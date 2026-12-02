@@ -71,9 +71,11 @@ The codes the server says with a catalogue sentence (`server.error.<code>` in
 | `captcha_bad_value`, `captcha_out_of_bounds`, `captcha_no_secret_key` | Admin → Bot protection refused a value (`params.field`; the bounds as `min`/`max`), or there is no `FILEX_SECRET_KEY` to store the secret with (409). |
 | `e2e_policy_undecided` | The encryption policy could not be checked (500). |
 | `kind_mismatch`, `not_requestable`, `path_missing`, `too_many_pending` | An encryption request that no longer fits the folder ([BACKEND.md → Encryption policy](BACKEND.md#encryption-policy)). `not_requestable` with a `reason` says the rule's own sentence. |
+| `folder_held` | A permanent delete of a deleted folder that items which are not deleted are still under (409, `code: HELD`; a queued purge's row keeps it too). Nothing was deleted; Admin → Trash lists the folder with the way out ([TRASH-VERSIONING.md](TRASH-VERSIONING.md#deleted-folders-the-trash-cannot-empty)). |
+| `folder_not_held`, `held_folder_not_there` | A held folder's *Put back* or *Move to trash*: nothing live is under it any more (404, `code: NOT_HELD`) / no folder stands at its path and the storage no longer has one, or its parent is not catalogued (409, `code: NOT_THERE`, `params.path`). Nothing changed. |
 | `not_in_trash`, `restarted` | A queued job's failure: the entry left the trash meanwhile / the server restarted before an archive job finished. |
 | `timeout`, `out_of_memory`, `crashed`, `app_removed`, `action_removed`, `engine_missing`, `office_unconfigured`, `office_preparing` | Why an app's job failed. An administrator reads the form that says what to fix. |
-| `storage_unavailable` | The storage cannot be reached right now (503, an app's doors). |
+| `storage_unavailable` | The storage cannot be reached right now (503): an app's doors, and on the agent API (`/api/ai`, upload tickets) with a `hint` instead of `message` - the storage did not answer in time, refused the connection or failed after its retries; send the same call again later. |
 | `handler_off` | An administrator turned the app off for that file type (403; `params.ext`). |
 | `not_granted` | The app was not given the right the call needs when it was installed (403; `params.permission`, e.g. `files:write`). |
 | `folder_not_offered`, `bad_folder` | A job's result was sent to a chosen folder by an action that writes beside its file / a folder not named as `storage://path` (400). |

@@ -569,7 +569,8 @@ also means a full check walks the server tree once, not twice.
 The server keeps the name a file was given, and your computer may not be able
 to hold it. Windows refuses `< > : " | ? * \`, control characters, a name
 ending in a dot or a space, and the device names `CON`, `PRN`, `AUX`, `NUL`,
-`COM1`-`COM9` and `LPT1`-`LPT9`, with any extension. A Linux or macOS disk
+`COM1`-`COM9`, `LPT1`-`LPT9`, `COM¹`-`COM³`, `LPT¹`-`LPT³`, `CONIN$` and
+`CONOUT$`, with any extension. A Linux or macOS disk
 holds 255 bytes in one name, Windows 255 UTF-16 units. Windows and macOS treat
 `Rapor.docx` and `rapor.docx` as one name, and macOS also treats a name
 composed and decomposed (`Bütçe.txt` from a keyboard and from a Mac) as one.

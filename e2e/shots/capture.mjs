@@ -220,6 +220,8 @@ async function seed() {
       sync_interval_s: 0,
       enabled: true,
       read_only: false,
+      // #381: new storages are born with per-item access control on since 0.63; these pictures were taken of one with it off.
+      rbac_enabled: false,
     }),
   });
   if (!made.ok) throw new Error(`storage create failed: ${made.status} ${await made.text()}`);

@@ -81,7 +81,7 @@ func TestShareLink_CachedFolderZipAnswersTheCreatorsDownloadRule(t *testing.T) {
 	drv := &local.Driver{}
 	require.NoError(t, drv.Init(context.Background(), map[string]any{"root": pf.RootA}))
 	h := handlers.NewShare(share.NewService(pf.Store), pf.Store,
-		func(int64) (storage.Driver, error) { return drv, nil }, "", sharezip.New(t.TempDir()))
+		func(int64) (storage.Driver, error) { return drv, nil }, "", sharezip.New(zipCacheDir(t)))
 	h.AttachACL(acl.New(pf.Store))
 
 	req := httptest.NewRequest(http.MethodGet, "/s/"+token+"?zip=wait", nil)

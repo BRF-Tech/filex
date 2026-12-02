@@ -82,6 +82,35 @@ var LazyDrivers = []string{"local"}
 // a folder nobody watches is read again (the safety net under the watches).
 const DefaultSyncIntervalS = 900
 
+// DefaultRBACEnabled is whether a NEW storage starts with per-item access
+// control on when whoever creates it does not say (task #381, 0.63).
+//
+// It used to be off. A storage with RBAC off is open to every signed-in
+// account with the access of its role (internal/acl), and a sign-in provider
+// opens an account for anybody it lets in at the first sign-in unless told
+// otherwise (auto_create on, no allowed_groups): together, everybody the
+// identity provider knows could read and write a storage the administrator had
+// just added. On, a new storage is seen by administrators only until it, or a
+// folder in it, is given to someone.
+//
+// ⚠ A default for new storages only. No migration touches a saved row, so an
+// upgrade changes nobody's access; the storage list warns about a storage with
+// RBAC off that a first sign-in opens (handlers/open_first_sign_in.go).
+const DefaultRBACEnabled = true
+
+// RBACEnabledFor is the RBAC switch of a NEW storage: what whoever creates it
+// said, or DefaultRBACEnabled when nothing was said (nil) - the one place that
+// decides it. The admin API (and the admin MCP tool, which runs the same
+// handler), the env seed, `filex storage add` and the new-storage form (through
+// the driver descriptor's default_rbac_enabled) all read it, so no surface
+// keeps a default of its own.
+func RBACEnabledFor(said *bool) bool {
+	if said == nil {
+		return DefaultRBACEnabled
+	}
+	return *said
+}
+
 // DefaultSyncModeFor is the sync mode a NEW storage on driver gets when nobody
 // chose one - the one place that decides it (task #351). The env seed, the
 // admin API, `filex storage add` and the storage form (through the driver
@@ -166,11 +195,16 @@ type Storage struct {
 	Enabled       bool            `json:"enabled"`
 	ReadOnly      bool            `json:"read_only"`
 	// RBACEnabled turns on per-user/per-item access control for this storage.
-	// When false (default) the storage is visible to every authenticated user
-	// and capability is governed purely by account role (RBAC-off passthrough,
+	// When false the storage is visible to every authenticated user and
+	// capability is governed purely by account role (RBAC-off passthrough,
 	// preserving pre-00012 behavior). When true the storage is hidden by
 	// default and only paths explicitly granted (directly or via an ancestor
 	// folder) are visible; see internal/acl. Added in migration 00012.
+	//
+	// A NEW storage gets it from RBACEnabledFor (on unless whoever creates it
+	// says otherwise, 0.63); the zero value of the field is NOT that default,
+	// so a create path must ask RBACEnabledFor. An existing row keeps what it
+	// was saved with.
 	RBACEnabled bool      `json:"rbac_enabled"`
 	CreatedAt   time.Time `json:"created_at"`
 	// Replica pairing — `role` and `replica_of_id` are LEGACY columns

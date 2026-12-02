@@ -27,6 +27,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/antivirus"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/enginebin"
+	"github.com/brf-tech/filex/backend/internal/external"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/search/extract"
 	"github.com/brf-tech/filex/backend/internal/storage"
@@ -66,41 +67,6 @@ type Service struct {
 	// office engine comes and goes with the document server's configuration
 	// (0.50), which an administrator changes without a restart.
 	appPluginEngines func(context.Context) map[string]bool
-
-	// internal is the address filex reaches a service at when it is not the
-	// row's URL (SetInternalURLs, GitHub #143), by service name.
-	internal map[string]string
-}
-
-// SetInternalURLs gives the addresses the health probe reaches the services
-// at when they are not the rows' URLs (FILEX_ONLYOFFICE_INTERNAL_URL,
-// FILEX_DRAWIO_INTERNAL_URL), by service name - the same map the external
-// resolver is given. The row's URL stays the one the capabilities report: it
-// is the browser's.
-func (s *Service) SetInternalURLs(m map[string]string) {
-	next := make(map[string]string, len(m))
-	for name, u := range m {
-		if u = strings.TrimRight(strings.TrimSpace(u), "/"); u != "" {
-			next[name] = u
-		}
-	}
-	s.mu.Lock()
-	s.internal = next
-	s.cached = nil
-	s.mu.Unlock()
-}
-
-// probeAddress is the address the health probe asks a service at: its
-// internal address when one is set, else url (the row's, or the admin page's
-// unsaved one).
-func (s *Service) probeAddress(name, url string) string {
-	s.mu.RLock()
-	in := s.internal[name]
-	s.mu.RUnlock()
-	if in != "" {
-		return in
-	}
-	return url
 }
 
 // New constructs a Service.
@@ -216,7 +182,7 @@ func (s *Service) ProbeExternal(ctx context.Context, name string) (*model.Extern
 	if err != nil {
 		return nil, err
 	}
-	st := externalState(name, es.Enabled, es.URL, s.probeAddress(name, es.URL), es.SecretEnc)
+	st := externalState(name, es.Enabled, es.URL, external.ServerAddress(es.URL, es.OptionsJSON), es.SecretEnc)
 	_ = s.store.UpdateExternalServiceState(ctx, name, *st.LastCheck, st.State)
 	s.Invalidate()
 	return st, nil
@@ -226,8 +192,15 @@ func (s *Service) ProbeExternal(ctx context.Context, name string) (*model.Extern
 // row's - the admin page's unsaved form (issue #80: "Test now" tested the
 // saved address, not the one in the box) - and stores nothing: the row's
 // verdict stays about the row, and the configuration in force is untouched.
-func (s *Service) ProbeExternalValues(name string, enabled bool, url, secret string) *model.ExternalServiceState {
-	return externalState(name, enabled, url, s.probeAddress(name, url), secret)
+//
+// internal is the form's internal address (GitHub #143): where the probe
+// goes when it is set, url otherwise.
+func (s *Service) ProbeExternalValues(name string, enabled bool, url, internal, secret string) *model.ExternalServiceState {
+	probe := strings.TrimRight(strings.TrimSpace(internal), "/")
+	if probe == "" {
+		probe = url
+	}
+	return externalState(name, enabled, url, probe, secret)
 }
 
 // externalState is the one verdict both probes give. url is the service's
@@ -379,7 +352,7 @@ func (s *Service) refresh(ctx context.Context) (*model.Capabilities, error) {
 				st.State = "unconfigured"
 				_ = s.store.UpdateExternalServiceState(ctx, es.Name, time.Now(), "unconfigured")
 			} else if es.Enabled && es.URL != "" {
-				if probeHTTP(externalProbeURL(es.Name, s.probeAddress(es.Name, es.URL))) {
+				if probeHTTP(externalProbeURL(es.Name, external.ServerAddress(es.URL, es.OptionsJSON))) {
 					st.State = "ok"
 					_ = s.store.UpdateExternalServiceState(ctx, es.Name, time.Now(), "ok")
 				} else {
@@ -626,7 +599,7 @@ func externalProbeHint(name, detail string) string {
 	// is not one filex can follow to the service. The internal address is
 	// the way to give filex its own.
 	if env := internalURLEnv[name]; env != "" && strings.Contains(detail, " (redirected to ") {
-		return detail + " - if filex reaches this service at another address than the browser does (a reverse proxy that ends TLS, a container name), set " + env + " to that address"
+		return detail + " - if filex reaches this service at another address than the browser does (a reverse proxy that ends TLS, a container name), put that address in the card's Internal address (or " + env + ")"
 	}
 	return detail
 }

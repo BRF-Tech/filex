@@ -390,6 +390,10 @@ func ActionForPath(method, p, id, name string) (string, string, string) {
 		return "file_association.reset", "file_type", ""
 	case method == http.MethodPut && strings.HasPrefix(p, "/api/admin/app-plugins/") && strings.HasSuffix(p, "/thumbnails"):
 		return "app_plugin.thumbnail_limits", "app_plugin", id
+	// "Run on share links" (0.63, handlers/app_plugins_share_links.go sets
+	// the before and after).
+	case method == http.MethodPut && strings.HasPrefix(p, "/api/admin/app-plugins/") && strings.HasSuffix(p, "/share-links"):
+		return "app_plugin.share_links", "app_plugin", id
 	// A file an administrator adds to an app or takes away (handlers/
 	// app_plugins_extras.go sets the path, and an added file's size and
 	// sha256). Before the generic fallback, which would call a removed
@@ -595,6 +599,13 @@ func ActionForPath(method, p, id, name string) (string, string, string) {
 	// ── trash ──
 	case method == http.MethodPost && p == "/api/admin/trash/empty":
 		return "trash.empty", "trash", ""
+	// A held folder's two ways out (issue #383): its live rows put back where
+	// the storage has them, or the folder put in the trash the ordinary way -
+	// the explorer's delete, and its name in the log.
+	case method == http.MethodPost && strings.HasPrefix(p, "/api/admin/trash/held/") && strings.HasSuffix(p, "/reattach"):
+		return "trash.repair", "node", id
+	case method == http.MethodPost && strings.HasPrefix(p, "/api/admin/trash/held/") && strings.HasSuffix(p, "/discard"):
+		return "file.delete", "node", id
 
 	// ── search ──
 	case method == http.MethodPost && p == "/api/admin/search/rebuild":

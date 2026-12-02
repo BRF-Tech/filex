@@ -106,6 +106,11 @@ type PurgeResult struct {
 	Deleted int   `json:"deleted"`
 	Failed  int   `json:"failed"`
 	Bytes   int64 `json:"bytes"`
+	// Held counts the folders the run kept because live rows still name them
+	// as their parent (ErrRowsStillUnder). They are counted in Failed too -
+	// they were not purged - but they are not an error of the run: Admin →
+	// Trash lists them with what to do about each (HeldFolders, issue #383).
+	Held int `json:"held"`
 }
 
 // PurgeExpired hard-deletes nodes whose deleted_at is older than the
@@ -502,6 +507,7 @@ func (s *Service) RunDailyLoop(ctx context.Context, interval time.Duration) {
 					slog.Int("scanned", res.Scanned),
 					slog.Int("deleted", res.Deleted),
 					slog.Int("failed", res.Failed),
+					slog.Int("held", res.Held),
 					slog.Int64("bytes", res.Bytes))
 			}
 		}
@@ -538,6 +544,21 @@ func (s *Service) purgeOlderThan(ctx context.Context, cutoff time.Time, scope []
 	const batchSize = 500
 	var res PurgeResult
 	var after int64
+	// ⚠⚠ A held folder is said once per run, at INFO, never once per folder
+	// at WARN (issue #383). It is not a failure anybody can fix by retrying:
+	// the same folders were kept every night, and each one was a WARN with an
+	// `err`, which the error tracker takes as an event - nine events a day on
+	// one install, for two months, about a state the run reports correctly.
+	// The state itself is shown where an administrator can act on it (Admin →
+	// Trash, HeldFolders).
+	var held []int64
+	defer func() {
+		if res.Held > 0 {
+			slog.Info("trash purge: kept folders that live rows are still under; Admin → Trash lists them",
+				slog.Int("held", res.Held),
+				slog.Any("node_ids", held))
+		}
+	}()
 	for {
 		// Narrowed in the SQL as well as by reaches() below, so rows of
 		// storages the run may not touch are never even read — and walked by
@@ -569,10 +590,17 @@ func (s *Service) purgeOlderThan(ctx context.Context, cutoff time.Time, scope []
 			// bytes were already gone: listed, "restorable", and nothing to
 			// restore. Cancelling stops the run at the next row (above).
 			if err := s.purgeOne(context.WithoutCancel(ctx), n); err != nil {
-				slog.Warn("trash purge one failed",
-					slog.Int64("node_id", n.ID),
-					slog.String("err", err.Error()))
 				res.Failed++
+				if errors.Is(err, ErrRowsStillUnder) {
+					res.Held++
+					if len(held) < heldLogMax {
+						held = append(held, n.ID)
+					}
+				} else {
+					slog.Warn("trash purge one failed",
+						slog.Int64("node_id", n.ID),
+						slog.String("err", err.Error()))
+				}
 			} else {
 				res.Deleted++
 				res.Bytes += n.Size
@@ -677,8 +705,13 @@ func (s *Service) purgeOne(ctx context.Context, n *model.Node) error {
 
 // ErrRowsStillUnder: a folder was not purged because live rows still name it
 // as their parent, and the cascade would take them with it (purgeOne). The
-// purge counts it as failed and tries again on its next run.
+// purge counts it as held (and failed) and tries again on its next run; Admin
+// → Trash lists it (HeldFolders) with the two ways out (Reattach, or putting
+// the folder in the trash the ordinary way).
 var ErrRowsStillUnder = errors.New("trash: live rows are still under the folder")
+
+// heldLogMax bounds the node ids the run's one held-folders line names.
+const heldLogMax = 50
 
 // forgetHistory deletes a purged file's snapshots from its storage.
 func (s *Service) forgetHistory(ctx context.Context, storageID, nodeID int64, keys []string) {

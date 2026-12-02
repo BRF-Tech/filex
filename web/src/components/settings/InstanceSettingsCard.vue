@@ -10,9 +10,11 @@
  * Every row says what it is, the bounds it accepts, the variable that gave it
  * its first value, and - when the server reads it at start - that a change
  * waits for the next one (and that one is waiting). A switch saves on the
- * click; numbers and languages save with the card's button, the server
- * checking each against its bounds and refusing under the field it is about
- * (one refusal, nothing written).
+ * click; numbers, languages and address lists save with the card's button,
+ * the server checking each against its bounds and refusing under the field it
+ * is about (one refusal, nothing written). An address list (`origins`, the
+ * trusted return addresses) is edited as chips, the sign-in security page's
+ * own list editor.
  */
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -24,10 +26,12 @@ import {
   instanceSettingSlug,
   type InstanceSettingGroup,
   type InstanceSettingItem,
+  type InstanceSettingValue,
 } from '@/api/instanceSettings';
 import { extractError } from '@/api/client';
 import { useToastStore } from '@/stores/toast';
 
+import AddressListEditor from '@/components/loginSecurity/AddressListEditor.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
@@ -44,8 +48,8 @@ const items = ref<InstanceSettingItem[]>([]);
 const loadError = ref('');
 const loaded = ref(false);
 const saving = ref(false);
-/** What the person typed, per key (numbers and languages). */
-const draft = reactive<Record<string, number | string>>({});
+/** What the person typed, per key (numbers, languages, address lists). */
+const draft = reactive<Record<string, number | string | string[]>>({});
 /** The server's refusal, under the field it is about. */
 const fieldError = reactive<Record<string, string>>({});
 
@@ -55,7 +59,8 @@ const label = (it: InstanceSettingItem, part: 'label' | 'hint' | 'risk') =>
 function apply(next: InstanceSettingItem[]) {
   items.value = next;
   for (const it of next) {
-    if (it.kind !== 'bool') draft[it.key] = it.value as number | string;
+    if (it.kind === 'origins') draft[it.key] = Array.isArray(it.value) ? [...it.value] : [];
+    else if (it.kind !== 'bool') draft[it.key] = it.value as number | string;
     delete fieldError[it.key];
   }
 }
@@ -80,13 +85,21 @@ const languageOptions = (it: InstanceSettingItem) => [
 ];
 
 /** A field typed in: its value kept, its refusal (if any) cleared. */
-function edit(key: string, v: number | string) {
+function edit(key: string, v: number | string | string[]) {
   draft[key] = v;
   delete fieldError[key];
 }
 
+/** Two values the same: a list by its entries, in order. */
+function same(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
+  }
+  return a === b;
+}
+
 const changed = computed(() =>
-  items.value.filter((it) => it.kind !== 'bool' && draft[it.key] !== undefined && draft[it.key] !== it.value),
+  items.value.filter((it) => it.kind !== 'bool' && draft[it.key] !== undefined && !same(draft[it.key], it.value)),
 );
 
 /** The refused field and the server's sentence, or null for another failure. */
@@ -97,7 +110,7 @@ function refusal(e: unknown): { field: string; message: string } | null {
     : null;
 }
 
-async function send(patch: Record<string, number | boolean | string>) {
+async function send(patch: Record<string, InstanceSettingValue>) {
   saving.value = true;
   try {
     apply(await InstanceSettingsApi.save(props.group, patch));
@@ -112,10 +125,11 @@ async function send(patch: Record<string, number | boolean | string>) {
 }
 
 function saveChanged() {
-  const patch: Record<string, number | string> = {};
+  const patch: Record<string, InstanceSettingValue> = {};
   for (const it of changed.value) {
     const v = draft[it.key];
-    patch[it.key] = it.kind === 'int' ? Number(v) : String(v);
+    if (it.kind === 'origins') patch[it.key] = Array.isArray(v) ? [...v] : [];
+    else patch[it.key] = it.kind === 'int' ? Number(v) : String(v);
   }
   if (Object.keys(patch).length) void send(patch);
 }
@@ -164,6 +178,19 @@ const anyRestart = computed(() => items.value.some((it) => it.restart));
           :error="fieldError[it.key] || null"
           class="max-w-md"
           @update:model-value="(v) => edit(it.key, v as number)"
+        />
+        <AddressListEditor
+          v-else-if="it.kind === 'origins'"
+          :model-value="(draft[it.key] as string[]) ?? []"
+          :label="label(it, 'label')"
+          :hint="label(it, 'hint')"
+          :placeholder="t('instanceSettings.origins.placeholder')"
+          :empty="t('instanceSettings.origins.empty')"
+          :error="fieldError[it.key] || null"
+          :remove-label="(entry: string) => t('instanceSettings.origins.remove', { entry })"
+          :test-id="`instance-origins-${it.key}`"
+          class="max-w-xl"
+          @update:model-value="(v: string[]) => edit(it.key, v)"
         />
         <template v-else>
           <Select

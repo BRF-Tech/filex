@@ -95,6 +95,13 @@ export interface LoginResponse {
    * The server's fixed path; the sign-in page checks it (lib/loginReturn).
    */
   resume?: string;
+  /**
+   * A redeemed handoff of a single sign-on that another application started
+   * with `return_to` (#372): the absolute address the browser goes back to,
+   * which the server already checked against the trusted return addresses
+   * (auth.return_origins) when the sign-in began. Wins over `resume`.
+   */
+  return_to?: string;
 }
 
 /** Driver names the backend registers. Not a closed set in practice —
@@ -157,6 +164,13 @@ export interface StorageDriverDescriptor {
    * The new-storage form starts from it. Absent from a server before 0.61.
    */
   default_sync_mode?: SyncMode;
+  /**
+   * Whether a new storage starts with per-item access control on when nobody
+   * chooses (model.RBACEnabledFor, task #381: on). The new-storage form's
+   * switch starts from it. Absent from a server before 0.63, whose new
+   * storages started with it off.
+   */
+  default_rbac_enabled?: boolean;
 }
 
 /**
@@ -189,8 +203,15 @@ export interface StorageRef {
   sync_interval_s?: number;
   /** Per-storage RBAC toggle. When true, non-admins see only paths granted
    *  to them (via the permissions panel); when false the storage is open to
-   *  every authenticated user (capability by account role). Default false. */
+   *  every authenticated user (capability by account role). A new storage
+   *  starts with it on unless the request says otherwise (0.63, task #381);
+   *  a saved one keeps what it was saved with. */
   rbac_enabled?: boolean;
+  /** Task #381: per-item access control is off AND these sign-in providers
+   *  open an account for anybody at a first sign-in, so every newcomer opens
+   *  the storage with the access of their role. Absent when that is not so
+   *  (and for a tenant's administrator, who is not told about providers). */
+  open_first_sign_in?: OpenDoor[];
   created_at: string;
   updated_at: string;
   /** `push` is LEGACY: the server refuses it on write (nothing implements a
@@ -539,6 +560,18 @@ export interface ExternalService {
    */
   callback_url?: string;
   /**
+   * The address FILEX itself reaches the service at, when it is not `url`
+   * (GitHub #143): behind a reverse proxy that ends TLS the browser opens
+   * `https://draw.example.com` and the filex container `http://drawio:8080`.
+   * `url` stays the browser's. Empty means `url`.
+   */
+  internal_url?: string;
+  /**
+   * Where the server's own requests go - `internal_url` when set, else `url`.
+   * The server's answer, so this page keeps no copy of the rule.
+   */
+  server_url?: string;
+  /**
    * ONLYOFFICE only: the editor's language, `auto` (each person's own filex
    * language) or a fixed one. The server decides with it what every editor
    * opens in (backend onlyoffice/lang.go); the page only shows and sets it.
@@ -632,8 +665,29 @@ export interface AuthProviderTenant {
 }
 
 /** `GET /api/admin/auth-providers`, read whole. */
+/** A sign-in provider that opens an account for anybody at a first sign-in
+ *  (handlers/open_first_sign_in.go). */
+export interface OpenDoor {
+  /** The provider's slug (the driver's name for its first instance). */
+  name: string;
+  driver: string;
+  /** What the sign-in page calls it; absent = the driver's own words. */
+  label?: string;
+}
+
+/** A storage a first sign-in opens to anybody, and through which providers. */
+export interface OpenStorage {
+  id: number;
+  name: string;
+  providers: OpenDoor[];
+}
+
 export interface AuthProvidersOverview {
   providers: AuthProvider[];
+  /** Task #381: the storages with per-item access control off that a first
+   *  sign-in through one of these providers opens to anybody. Optional: a
+   *  server before 0.63 does not say. */
+  openStorages?: OpenStorage[];
   /** FILEX_MULTI_TENANT: providers are bound to tenants. */
   multiTenant: boolean;
   /** The upgrade bound every provider to every tenant; the operator has not reviewed it yet. */

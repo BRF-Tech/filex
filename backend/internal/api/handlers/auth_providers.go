@@ -158,6 +158,10 @@ func (h *AuthProviders) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := map[string]any{"providers": out, "multi_tenant": h.multiTenant()}
+	// The storages a first sign-in opens to anybody, and through which of
+	// these providers (task #381; open_first_sign_in.go): the page warns,
+	// and links to each storage's Access section.
+	body["open_storages"] = openStoragesOf(r.Context(), h.Store, h.Live)
 	if h.Live != nil {
 		set := h.Live.Current()
 		body["password_sign_in"] = set.PasswordLogin()

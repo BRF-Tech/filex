@@ -59,6 +59,11 @@ func TestHEIC_AnImageMagickThatDrawsTheSampleDecodes(t *testing.T) {
 	if len(args) != len(want) || !strings.HasSuffix(args[0], "[0]") || strings.Join(args[1:], " ") != strings.Join(want[1:], " ") {
 		t.Fatalf("ImageMagick was run with %q, not the thumbnailer's arguments %q", args, want)
 	}
+	// By its bare name in the run's folder: the policy's path rule allows
+	// that on every ImageMagick release (task #387, second review).
+	if args[0] != "probe.heic[0]" {
+		t.Fatalf("the sample was named %q, want its bare name probe.heic[0]", args[0])
+	}
 }
 
 // Ubuntu 24.04 without libheif-plugin-libde265: ImageMagick is installed, and

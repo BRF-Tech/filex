@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -61,6 +63,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
 	"github.com/brf-tech/filex/backend/internal/replica"
+	"github.com/brf-tech/filex/backend/internal/returnto"
 	"github.com/brf-tech/filex/backend/internal/search"
 	"github.com/brf-tech/filex/backend/internal/secretbox"
 	"github.com/brf-tech/filex/backend/internal/sftpsrv"
@@ -237,6 +240,15 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	// start that has none, and the row's value is written into cfg here,
 	// before the first consumer below is built from it.
 	instancesettings.Boot(ctx, store, &cfg)
+	// The trusted return addresses (internal/returnto) in force, replaced at
+	// once when the Identity providers page saves the list: the SSO start's
+	// return_to and an app connection's redirect_uri read this one holder.
+	returnOrigins := returnto.NewOrigins(cfg.Auth.ReturnOrigins)
+	instancesettings.SetLive("auth.return_origins", func(_ context.Context, v any) {
+		if list, ok := v.([]string); ok {
+			returnOrigins.Set(list)
+		}
+	})
 	// Before the first storage opens: a driver reads its certificate switch as
 	// it connects. From here on cfg says whether this is the start the 0.58.2
 	// variable counted on, which the storage seeded at the end of New asks.
@@ -536,6 +548,14 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	if idx != nil {
 		worker.AttachIndex(idx)
 	}
+	// The catalogue repair of a storage that states none (issue #383), set
+	// before the first scan. A value that is neither mode is said here, once;
+	// the built-in default stays.
+	if !storage.SetCatalogueRepairDefault(cfg.Sync.CatalogueRepair) {
+		slog.Warn("config: FILEX_CATALOGUE_REPAIR (sync.catalogue_repair) is neither automatic nor warn; keeping the default",
+			slog.String("value", cfg.Sync.CatalogueRepair),
+			slog.String("default", storage.CatalogueRepairDefault()))
+	}
 
 	// Staging area for resumable uploads, plus the byte-source resolver every
 	// read surface consults. Both are constructed HERE, before the services
@@ -687,6 +707,11 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 			MaxOutputBytes:  int64(cfg.AppPluginMaxOutputMB) << 20,
 			MaxWasmBytes:    int64(cfg.AppPluginMaxWasmMB) << 20,
 			MaxUIBytes:      int64(cfg.AppPluginMaxUIMB) << 20,
+			// The stream sessions of media:stream (media.go): their limits
+			// as instancesettings.Boot left them in cfg, and the base path
+			// their addresses are under.
+			BasePath: cfg.BasePath,
+			Media:    mediaOptions(cfg.Media),
 		})
 		if err != nil {
 			slog.Warn("app-plugins: runtime unavailable; continuing without them", slog.Any("err", err))
@@ -781,15 +806,6 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	// `external_services` table on every use, so what the admin UI saves is
 	// what the running process does.
 	extResolver := external.New(store)
-	// The addresses filex itself reaches the services at, when they are not
-	// the rows' (GitHub #143): the resolver hands them to the document
-	// server's client, the capability probe asks there.
-	internalURLs := cfg.ExternalServices.InternalURLs()
-	for name, u := range internalURLs {
-		slog.Info("external service: filex reaches it at its internal address", slog.String("name", name), slog.String("internal_url", u))
-	}
-	extResolver.SetInternalURLs(internalURLs)
-	caps.SetInternalURLs(internalURLs)
 
 	// OnlyOffice integration.
 	//
@@ -956,6 +972,13 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 			}
 			return set.CanSee(rel)
 		})
+		// A stream (media:stream, task #385) asks again while it is read
+		// whether its person may still read its file; its limits follow
+		// Admin → Settings → Plugins at once; what ffmpeg and the hardware
+		// can do is found now, in the background, when an app may stream.
+		appPlugins.SetMediaAccess(handlers.MediaAccess(store, aclRes, cfg.MultiTenant))
+		wireMediaLimits(appPlugins.SetMediaLimits, cfg.Media)
+		go appPlugins.WarmMedia(context.Background())
 		opsSvc.SetPluginRunner(appPlugins)
 		opsSvc.SetDecorator(appPlugins.DecorateOps)
 		// The other direction: scheduled work (the hourly wake-up an app
@@ -1557,6 +1580,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		OIDCAuth:                 oidcDrv,
 		Directory:                dirDrv,
 		AuthLive:                 authLive,
+		ReturnOrigins:            returnOrigins,
 		Mailer:                   srvObj.mailer,
 		Templates:                srvObj.templates,
 		ZipCache:                 zipCache,
@@ -1834,8 +1858,8 @@ func migrateShareZipDir(legacy, dst string) {
 }
 
 // seedExternalDefaults writes what the environment / config.yaml says about
-// the external services (FILEX_ONLYOFFICE_URL / _JWT / _CALLBACK_URL / _LANG,
-// FILEX_DRAWIO_URL) into the `external_services` table under the ONE rule
+// the external services (FILEX_ONLYOFFICE_URL / _JWT / _CALLBACK_URL /
+// _INTERNAL_URL / _LANG, FILEX_DRAWIO_URL / _INTERNAL_URL) into the `external_services` table under the ONE rule
 // every setting a variable gives a first value to follows since 0.57 (task
 // #258, package dbsetting): a SEED, never an override.
 //
@@ -1847,8 +1871,8 @@ func migrateShareZipDir(legacy, dst string) {
 //     log, naming the way to write it anyway (`filex settings reseed
 //     --external`).
 //   - An option the environment pins alone (the callback address, the
-//     editor's language) is written onto a row that has none of its own, and
-//     nothing else on the row is touched.
+//     internal address, the editor's language) is written onto a row that
+//     has none of its own, and nothing else on the row is touched.
 //
 // ⚠ Until 0.57 a service the environment named was RE-ASSERTED at every start
 // ("compose is declarative"): an edit on External services lasted until the
@@ -1956,8 +1980,78 @@ func applyExternalFromConfig(ctx context.Context, store db.Store, cfg config.Con
 			wrote = append(wrote, d.name)
 		}
 	}
+	for _, name := range seedInternalURLs(ctx, store, cfg, force) {
+		if !slices.Contains(wrote, name) {
+			wrote = append(wrote, name)
+		}
+	}
 	if seedOnlyOfficeEditorLang(ctx, store, cfg.ExternalServices.OnlyOffice.EditorLang, force) {
 		wrote = append(wrote, external.EnvPinEditorLang)
+	}
+	return wrote
+}
+
+// seedInternalURLs writes FILEX_ONLYOFFICE_INTERNAL_URL and
+// FILEX_DRAWIO_INTERNAL_URL (GitHub #143: the address filex itself reaches
+// the service at) onto their rows under the seed rule: onto a row that has no
+// internal address of its own, or with force over the one it has. It answers
+// the services it wrote.
+//
+// ⚠ Only that option. The row's switch, address and secret are not the
+// variable's to touch (writeRowOptions), so an install that configured the
+// service on the admin page and gives only the internal address keeps the
+// rest as the page left it - the lesson of #214, where a callback address
+// given alone switched ONLYOFFICE off.
+//
+// From 0.62.1 to the release that put the field on the admin page the
+// variable was read at every start and never stored: an install upgrading
+// from there has its value written on the first start, so nothing changes for
+// it, and the page owns it after that. A value that is not an absolute
+// http(s) address is said once and not written (the config package refuses
+// one from the environment already; this is the config file's).
+func seedInternalURLs(ctx context.Context, store db.Store, cfg config.Config, force bool) []string {
+	pins := []struct{ name, value string }{
+		{external.OnlyOffice, cfg.ExternalServices.OnlyOffice.InternalURL},
+		{external.Drawio, cfg.ExternalServices.Drawio.InternalURL},
+	}
+	var wrote []string
+	for _, p := range pins {
+		want := strings.TrimRight(strings.TrimSpace(p.value), "/")
+		if want == "" {
+			continue
+		}
+		if u, err := url.Parse(want); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			slog.Warn("external_services."+p.name+".internal_url is not an absolute http(s) address and is not used - docs/CONFIGURATION.md#external-services",
+				slog.String("value", want))
+			continue
+		}
+		cur, err := store.GetExternalService(ctx, p.name)
+		if err != nil || cur == nil {
+			// The loop in applyExternalFromConfig creates the row; without it
+			// there is nothing to write on.
+			slog.Warn("seed external internal URL: no row", slog.String("name", p.name))
+			continue
+		}
+		stored := external.InternalURLFromOptions(cur.OptionsJSON)
+		if stored == want {
+			continue
+		}
+		if stored != "" && !force {
+			slog.Info("external service: the environment's internal URL differs from the stored one; the stored one stands (filex settings reseed --external writes the environment's)",
+				slog.String("name", p.name), slog.String("stored", stored), slog.String("env", want))
+			continue
+		}
+		options, err := external.WithInternalURL(cur.OptionsJSON, want)
+		if err != nil {
+			slog.Warn("external service options are not an object; the internal URL was not applied",
+				slog.String("name", p.name), slog.String("err", err.Error()))
+			continue
+		}
+		if err := writeRowOptions(ctx, store, cur, options); err != nil {
+			slog.Warn("seed external internal URL", slog.String("name", p.name), slog.String("err", err.Error()))
+			continue
+		}
+		wrote = append(wrote, p.name)
 	}
 	return wrote
 }
@@ -2073,6 +2167,7 @@ func (s *Server) Start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("server: first run: %w", err)
 	}
+	warnSeedIgnored(slog.Default(), fr)
 	// An installation from before the bootstrap administrator was recorded
 	// gets it recorded now, once — recovery sign-in needs to know who it is.
 	if admin, err := authlocal.EnsureBootstrapAdmin(ctx, s.store); err != nil {

@@ -84,7 +84,7 @@ La misma interfaz como componente de Vue 3, componente de React y componente web
 
 **🤖 Aplicaciones y agentes de IA**
 
-Aplicaciones en un entorno aislado - Firma electrónica, Convertir, draw.io - y un servidor MCP integrado que un agente puede manejar.
+Aplicaciones en un entorno aislado - Firma electrónica, Convertir, un reproductor de video, draw.io - y un servidor MCP integrado que un agente puede manejar.
 
 [Aplicaciones →](#aplicaciones) · [Agentes de IA / MCP →](#agentes-de-ia--mcp)
 
@@ -188,6 +188,9 @@ en [docs/FEATURES.md](docs/FEATURES.md).
 - Un panel de navegación con **Inicio · Mis archivos · Compartido conmigo · Mis enlaces · Recientes ·
   Destacados · Borradores · Papelera**; vistas de lista, cuadrícula y galería; pestañas, etiquetas y una paleta ⌘K.
 - Los avatares de presencia y los cambios en los archivos llegan en vivo, por WebSocket.
+- Una subida, o una copia entre dos almacenamientos, dice a qué velocidad va y cuánto le
+  queda. Un video que el navegador no puede reproducir lo dice y ofrece la aplicación que lo
+  reproduce.
 - Cree un tema con sus propios colores y establézcalo como predeterminado: la página de inicio de
   sesión y cada enlace público también lo usan, y un teléfono instala la aplicación web con el
   nombre y el logotipo de su instancia.
@@ -408,9 +411,9 @@ Todas las funciones de almacenamiento y protocolos, en detalle: [docs/FEATURES.m
   tiene que llegar y **cargadores**: una clave para ShareX, curl o un script que deja archivos en
   una carpeta y responde a cada uno con un enlace. **Mis enlaces** lista cada enlace que usted
   creó, para copiarlo o revocarlo.
-- Comparta una carpeta con una persona o un grupo y aparece en su **Compartido conmigo**. El
-  almacenamiento necesita activado el **Control de acceso por elemento (RBAC)**, que no lo está de
-  forma predeterminada.
+- Comparta una carpeta con una persona o un grupo y aparece en su **Compartido conmigo**. Para
+  ello el almacenamiento necesita activado el **Control de acceso por elemento (RBAC)**: uno
+  nuevo empieza con él activado, y uno creado por una versión anterior conserva lo que tenía.
 - Las eliminaciones se pueden deshacer dentro de un periodo de retención y las escrituras guardan
   instantáneas, ambas dentro del almacenamiento que usted ya montó.
 - Carpetas cifradas de extremo a extremo: se cifran en el navegador, y el servidor nunca recibe una
@@ -751,20 +754,28 @@ Una aplicación es un módulo de WebAssembly que se ejecuta dentro de filex en u
 interfaz propia en un marco aislado, o ambas cosas. Se instala desde el enlace de una tienda o desde
 su dirección de GitHub, usted lee cada permiso que pide, y nada se actualiza solo. Las personas de
 su filex pueden explorar una tienda de confianza en su pantalla **Tienda de aplicaciones** y pedirle
-una aplicación o un complemento de almacenamiento. Cinco se distribuyen como repositorios públicos:
+una aplicación o un complemento de almacenamiento. Seis se distribuyen como repositorios públicos:
 
 | Aplicación | Qué agrega |
 |---|---|
 | [Firma electrónica](https://github.com/BRF-Tech/filex-sign) | Firme un PDF, o pida a otras personas que lo firmen: las personas de este filex firman dentro de él, cualquier otra persona mediante un enlace privado, detrás de un PIN de forma predeterminada |
 | [Convertir](https://github.com/BRF-Tech/filex-convert) | **Convertir…** en cualquier archivo o selección: imágenes, video, audio, documentos, libros electrónicos, archivos comprimidos, datos, subtítulos y fuentes |
-| [Office editor](https://github.com/BRF-Tech/filex-office-editor) | Documentos de Word, Excel y PowerPoint en el editor de ONLYOFFICE, en el navegador y sin Document Server; sus versiones 0.2.0 y 0.3.0, hechas para filex 0.56, añaden las carpetas cifradas y varias personas a la vez |; su 0.4.0, hecha para filex 0.57, abre todos los tipos que abre un Document Server (`.doc`, `.xls`, `.ppt`, `.csv`...) y trae un motor de ofimática que filex ejecuta en el servidor para las miniaturas y las conversiones de documentos de oficina ([docs/OFFICE-EDITOR.md](docs/OFFICE-EDITOR.md))
+| [Office editor](https://github.com/BRF-Tech/filex-office-editor) | Documentos de Word, Excel y PowerPoint en el editor de ONLYOFFICE, en el navegador y sin Document Server; sus versiones 0.2.0 y 0.3.0, hechas para filex 0.56, añaden las carpetas cifradas y varias personas a la vez; su 0.4.0, hecha para filex 0.57, abre todos los tipos que abre un Document Server (`.doc`, `.xls`, `.ppt`, `.csv`...) y trae un motor de ofimática que filex ejecuta en el servidor para las miniaturas y las conversiones de documentos de oficina ([docs/OFFICE-EDITOR.md](docs/OFFICE-EDITOR.md)) |
 | [filextext](https://github.com/BRF-Tech/filextext-app) | Un espacio de trabajo de texto cifrado de extremo a extremo en un único archivo `.fxtxt` |
 | [draw.io](https://github.com/BRF-Tech/filex-drawio) | El editor de diagramas draw.io, en archivos `.drawio` y `.dio` |
+| [Reproductor de video](https://github.com/BRF-Tech/filex-video) | Reproduce videos, también los que el navegador no puede (el HEVC 4:2:2 de 10 bits de una cámara, ProRes, MXF, AVCHD, AVI, WMV): tal como son, o convertidos por el ffmpeg del servidor mientras los ve, en la tarjeta gráfica cuando la hay ([Instalación con GPU](docs/INSTALLATION.md#gpu-installation-for-videos)) |
 
 Una aplicación que usted permita puede editar un archivo **junto con** otras personas - el relé de
 filex pone sus cambios en un solo orden sin leerlos, y quien solo puede leer lo sigue en vivo - y
 puede abrir un archivo de una **carpeta cifrada**, que su navegador descifra para ella y vuelve a
 cifrar antes de guardarlo.
+
+Una aplicación puede **transmitir** un video con el que se abrió, tal como es o convertido por
+el ffmpeg del servidor mientras se reproduce, y donde usted lo permita, su visor abre un archivo
+compartido directamente en la **página del enlace**, para quien tenga el enlace, con todas las
+reglas del enlace en vigor
+([docs/APP-PLUGINS.md → A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063),
+[para autores de aplicaciones](docs/APP-PLUGINS-API.md#streaming-media-mediastream-063)).
 
 Una aplicación también puede pedir que se la configure una vez antes de ejecutarse - sus
 propias preguntas, las direcciones en las que responde, quién puede usarla -, guardar un pequeño
@@ -1036,7 +1047,9 @@ hay stacks listos para usar en [`deploy/`](deploy/):
   `helm repo add brf-tech https://helm.brf.sh` y luego `helm install filex brf-tech/filex`
   (o `oci://ghcr.io/brf-tech/charts/filex`). Cada servicio adicional de arriba es un interruptor
   `enabled` en `values.yaml` - incluya PostgreSQL / Redis / un servidor S3, o conecte
-  OnlyOffice / Drawio externos.
+  OnlyOffice / Drawio externos. Un bloque `gpu` entrega la tarjeta gráfica del nodo a las
+  conversiones de las aplicaciones de video
+  ([docs/INSTALLATION.md → GPU with Kubernetes](docs/INSTALLATION.md#gpu-with-kubernetes-helm)).
 
 Las instrucciones paso a paso de cada nivel están en
 [docs/INSTALLATION.md](docs/INSTALLATION.md).
@@ -1064,18 +1077,18 @@ Empiece por [Instalación](docs/INSTALLATION.md), [Configuración](docs/CONFIGUR
 
 | Área | Lo que obtiene |
 |---|---|
-| **El explorador** | Un solo diseño en la aplicación de administración, la aplicación de escritorio y cada integración: un panel de navegación, vistas de lista, cuadrícula y galería, pestañas, etiquetas personales y de equipo, una paleta de comandos ⌘K, atajos de teclado reasignables, documentos nuevos desde el menú **+ Nuevo** y temas que compone un operador ([Integración](docs/INTEGRATION.md), [Temas](docs/INTEGRATION.md#themes)) |
+| **El explorador** | Un solo diseño en la aplicación de administración, la aplicación de escritorio y cada integración: un panel de navegación, vistas de lista, cuadrícula y galería, pestañas, etiquetas personales y de equipo, una paleta de comandos ⌘K, atajos de teclado reasignables, documentos nuevos desde el menú **+ Nuevo**, subidas que dicen a qué velocidad van y cuánto les queda, y temas que compone un operador ([Integración](docs/INTEGRATION.md), [Temas](docs/INTEGRATION.md#themes), [Subidas](docs/UPLOADS.md)) |
 | **Almacenamiento** | Discos locales, S3, FTP, SFTP, WebDAV y SMB/NAS montados lado a lado, copiar y mover entre ellos, y un complemento para cualquier otra cosa, desde el panel de administración o una tienda de aplicaciones; un pequeño agente, filex-watch, en la máquina dueña de un disco al que filex llega por la red, para que los cambios hechos allí aparezcan al instante ([Almacenamiento](docs/STORAGE.md), [Complementos de almacenamiento](docs/PLUGINS.md), [filex-watch](docs/FILEX-WATCH.md)) |
 | **Sin navegador** | El mismo árbol servido como S3, SFTP, FTPS, NFSv3 y WebDAV - un movimiento o una eliminación allí es tan seguro junto a un escaneo del almacenamiento como uno en la interfaz web - más `filex mount` por HTTPS ([Protocolos](docs/PROTOCOLS.md)) |
 | **Inicio de sesión** | OIDC, LDAP / Active Directory, cuentas de Windows y Linux, límites de intentos de inicio de sesión y una verificación contra bots en el inicio de sesión y los formularios públicos - Turnstile o reCAPTCHA, con una prueba de trabajo local cuando el proveedor no responde ([SSO](docs/SSO.md), [LDAP](docs/LDAP.md), [Cuentas del sistema operativo](docs/OS-LOGIN.md), [Protección contra bots](docs/BOT-PROTECTION.md)) |
 | **Personas y acceso** | Roles y permisos por persona, grupos, acceso por carpeta y multiinquilino nativo ([Permisos](docs/PERMISSIONS.md), [Grupos](docs/GROUPS.md), [Multiinquilino](docs/MULTI-TENANCY.md)) |
 | **Uso compartido** | Enlaces públicos con PIN, caducidad y límite de descargas, solicitudes de archivos e invitaciones para compartir por correo electrónico ([Uso compartido](docs/SHARING.md)); herramientas de captura y scripts que suben un archivo y reciben un enlace ([Cargadores](docs/UPLOADERS.md)); cada correo y cada página pública como plantilla editable ([Plantillas](docs/TEMPLATES.md)) |
 | **Protección** | Papelera e historial de versiones, análisis opcional con ClamAV, carpetas cifradas de extremo a extremo, replicación a un segundo almacenamiento (con una copia inicial de lo que ya hay) y un registro de auditoría ([Papelera y versiones](docs/TRASH-VERSIONING.md), [Protección](docs/PROTECTION.md), [Cifrado E2E](docs/E2E-ENCRYPTION.md), [Replicación](docs/REPLICATION.md), [Registro de auditoría](docs/BACKEND.md#admin-audit-log)) |
-| **Visores y editores** | Imágenes, video, audio, PDF, Markdown, código (Monaco), documentos de Office en la aplicación de editor ofimático o mediante ONLYOFFICE, diagramas de draw.io, diagramas de Mermaid dibujados y editados como texto, modelos 3D, y archivos comprimidos en ZIP, 7z y TAR ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archivos comprimidos](docs/ARCHIVES.md)) |
+| **Visores y editores** | Imágenes, video, audio, PDF, Markdown, código (Monaco), documentos de Office en la aplicación de editor ofimático o mediante ONLYOFFICE, diagramas de draw.io, diagramas de Mermaid dibujados y editados como texto, modelos 3D, y archivos comprimidos en ZIP, 7z y TAR; un video que el navegador no puede reproducir lo dice y se abre en la aplicación reproductor de video, que lo convierte en el servidor ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archivos comprimidos](docs/ARCHIVES.md), [Instalación con GPU](docs/INSTALLATION.md#gpu-installation-for-videos)) |
 | **Búsqueda y miniaturas** | Búsqueda de texto completo integrada que respeta los permisos, y miniaturas para imágenes, video, PDF, carpetas y documentos de Office - las de Office las dibuja en el servidor el motor de la app de editor de Office o un ONLYOFFICE conectado ([Búsqueda](docs/SEARCH.md), [Miniaturas](docs/thumbnails.md)) |
 | **Tiempo real** | Presencia y actualizaciones de archivos en vivo por WebSocket, y la edición conjunta de un archivo en una aplicación, a través del relé de filex ([Tiempo real](docs/REALTIME.md), [Edición conjunta](docs/APP-PLUGINS-API.md#editing-together-coedit-056)) |
 | **Clientes** | Una aplicación de escritorio con sincronización de carpetas, una aplicación web que un teléfono instala con el nombre y el logotipo de su instancia, una CLI, integraciones de Vue / React / componente web, una API REST y un servidor MCP ([Escritorio](docs/DESKTOP.md), [Sincronización](docs/SYNC.md), [CLI](docs/CLI.md), [Integración](docs/INTEGRATION.md), [MCP](docs/MCP.md)) |
-| **Aplicaciones e idiomas** | Aplicaciones en un entorno aislado (Firma electrónica, Convertir, Office editor, filextext, draw.io) que imprimen a través de filex, editan un archivo entre varias personas a través de su relé y abren el archivo de una carpeta cifrada solo cuando usted lo permite, descifrado en su navegador; paquetes de idioma y un diseño de derecha a izquierda ([Aplicaciones](docs/APP-PLUGINS.md), [Editar en una aplicación](docs/E2E-ENCRYPTION.md#editing-in-an-app), [RTL](docs/RTL.md)) |
+| **Aplicaciones e idiomas** | Aplicaciones en un entorno aislado (Firma electrónica, Convertir, Office editor, filextext, draw.io, reproductor de video) que imprimen a través de filex, editan un archivo entre varias personas a través de su relé y abren el archivo de una carpeta cifrada solo cuando usted lo permite, descifrado en su navegador; que transmiten un video que el servidor convierte mientras se reproduce y abren un archivo compartido en la página de su enlace donde usted lo permite; paquetes de idioma y un diseño de derecha a izquierda ([Aplicaciones](docs/APP-PLUGINS.md), [A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063), [Editar en una aplicación](docs/E2E-ENCRYPTION.md#editing-in-an-app), [RTL](docs/RTL.md)) |
 | **Ponerlo en marcha** | Un solo binario o un solo contenedor; SQLite, PostgreSQL o MySQL; un panel de administración con una sola búsqueda para cada página, ajuste y registro; webhooks, una campana en la aplicación y Web Push a teléfonos y navegadores, con un resumen opcional; una vista de uso y costo (Backblaze B2 por ahora); comprobación de actualizaciones, con versiones de parche que se instalan solas una vez que usted lo permite ([Bases de datos](docs/DATABASES.md), [Panel de administración](docs/ADMIN-PANEL.md), [Notificaciones](docs/NOTIFICATIONS.md), [Uso](docs/USAGE.md), [Actualizaciones](docs/UPDATES.md)) |
 
 Cada función como entrada propia - cómo se comporta, sus límites y la página que la documenta:

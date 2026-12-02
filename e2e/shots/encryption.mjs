@@ -57,6 +57,8 @@ async function main() {
       sync_interval_s: 0,
       enabled: true,
       read_only: false,
+      // #381: new storages are born with per-item access control on since 0.63; these pictures were taken of one with it off.
+      rbac_enabled: false,
     });
     for (const name of ['Contracts', 'Payroll', 'Board']) {
       await admin.post('/api/files/manager?action=newfolder', { path: 'Team://', name });

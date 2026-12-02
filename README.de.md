@@ -84,7 +84,7 @@ Dieselbe Oberfläche als Vue-3-Komponente, als React-Komponente und als Webkompo
 
 **🤖 Apps und KI-Agenten**
 
-Apps in einer Sandbox - E-Signatur, Konvertieren, draw.io - und ein integrierter MCP-Server, den ein Agent steuern kann.
+Apps in einer Sandbox - E-Signatur, Konvertieren, ein Videoplayer, draw.io - und ein integrierter MCP-Server, den ein Agent steuern kann.
 
 [Apps →](#apps) · [KI-Agenten / MCP →](#ki-agenten--mcp)
 
@@ -189,6 +189,9 @@ ihren Grenzen und der Anleitung, die sie beschreibt, steht in [docs/FEATURES.md]
   Zuletzt verwendet · Favoriten · Entwürfe · Papierkorb**; Listen-, Raster- und
   Galerieansicht; Tabs, Tags und eine ⌘K-Befehlspalette.
 - Anwesenheits-Avatare und Dateiänderungen kommen live an, über WebSocket.
+- Ein Upload oder eine Kopie zwischen zwei Speichern zeigt, wie schnell es geht und wie lange
+  es noch dauert. Ein Video, das der Browser nicht abspielen kann, sagt das und bietet die App
+  an, die es abspielt.
 - Stellen Sie ein Design in Ihren eigenen Farben zusammen und machen Sie es zum Standard:
   Die Anmeldeseite und jeder öffentliche Link tragen es ebenfalls, und ein Smartphone
   installiert die Web-App unter dem Namen und dem Logo Ihrer Instanz.
@@ -413,7 +416,8 @@ Alle Funktionen zu Speicher und Protokollen im Detail: [docs/FEATURES.md → Sto
   jeden Link auf, den Sie erstellt haben, zum Kopieren oder Widerrufen.
 - Teilen Sie einen Ordner mit einer Person oder einer Gruppe, und er erscheint bei ihnen unter
   **Mit mir geteilt**. Dafür muss beim Speicher die **Zugriffskontrolle pro Element (RBAC)**
-  eingeschaltet sein, was sie standardmäßig nicht ist.
+  eingeschaltet sein: Ein neuer Speicher beginnt damit, einer aus einer früheren Version
+  behält, was er hatte.
 - Löschungen sind innerhalb einer Aufbewahrungsdauer umkehrbar, und Schreibvorgänge
   hinterlassen Snapshots, beides in dem Speicher, den Sie bereits eingebunden haben.
 - Ende-zu-Ende-verschlüsselte Ordner: im Browser verschlüsselt, und der Server erhält nie
@@ -753,20 +757,28 @@ Oberfläche in einem Sandbox-Frame oder beides. Sie installieren sie über den L
 Stores oder über ihre GitHub-Adresse, lesen jede Berechtigung, die sie verlangt, und nichts
 aktualisiert sich von selbst. Die Personen Ihres filex können auf der Seite **App-Store**
 einen vertrauenswürdigen Store durchsuchen und Sie um eine App oder ein Speicher-Plug-in
-bitten. Fünf gibt es als öffentliche Repositorys:
+bitten. Sechs gibt es als öffentliche Repositorys:
 
 | App | Was sie hinzufügt |
 |---|---|
 | [E-Signatur](https://github.com/BRF-Tech/filex-sign) | Ein PDF unterschreiben oder andere darum bitten: Personen auf diesem filex unterschreiben darin, alle anderen über einen privaten Link, standardmäßig hinter einer PIN |
 | [Konvertieren](https://github.com/BRF-Tech/filex-convert) | **Konvertieren…** für jede Datei oder Auswahl: Bilder, Video, Audio, Dokumente, E-Books, Archive, Daten, Untertitel und Schriftarten |
-| [Office editor](https://github.com/BRF-Tech/filex-office-editor) | Word-, Excel- und PowerPoint-Dokumente im Editor von ONLYOFFICE, im Browser und ohne Document Server; seine für filex 0.56 gebauten Versionen 0.2.0 und 0.3.0 bringen verschlüsselte Ordner und mehrere Personen gleichzeitig dazu |; Version 0.4.0, für filex 0.57 gebaut, öffnet jede Art, die ein Document Server öffnet (`.doc`, `.xls`, `.ppt`, `.csv`...), und bringt eine Office-Engine mit, die filex auf dem Server für Office-Vorschaubilder und -Konvertierungen ausführt ([docs/OFFICE-EDITOR.md](docs/OFFICE-EDITOR.md))
+| [Office editor](https://github.com/BRF-Tech/filex-office-editor) | Word-, Excel- und PowerPoint-Dokumente im Editor von ONLYOFFICE, im Browser und ohne Document Server; seine für filex 0.56 gebauten Versionen 0.2.0 und 0.3.0 bringen verschlüsselte Ordner und mehrere Personen gleichzeitig dazu; Version 0.4.0, für filex 0.57 gebaut, öffnet jede Art, die ein Document Server öffnet (`.doc`, `.xls`, `.ppt`, `.csv`...), und bringt eine Office-Engine mit, die filex auf dem Server für Office-Vorschaubilder und -Konvertierungen ausführt ([docs/OFFICE-EDITOR.md](docs/OFFICE-EDITOR.md)) |
 | [filextext](https://github.com/BRF-Tech/filextext-app) | Ein Ende-zu-Ende-verschlüsselter Text-Arbeitsbereich in einer einzigen `.fxtxt`-Datei |
 | [draw.io](https://github.com/BRF-Tech/filex-drawio) | Der Diagrammeditor draw.io, für `.drawio`- und `.dio`-Dateien |
+| [Videoplayer](https://github.com/BRF-Tech/filex-video) | Spielt Videos ab, auch die, die der Browser nicht abspielen kann (das 4:2:2-10-Bit-HEVC einer Kamera, ProRes, MXF, AVCHD, AVI, WMV): so, wie sie sind, oder vom ffmpeg des Servers umgewandelt, während Sie zusehen, auf der Grafikkarte, wenn es eine gibt ([GPU-Installation](docs/INSTALLATION.md#gpu-installation-for-videos)) |
 
 Eine App, die Sie zulassen, kann eine Datei **gemeinsam** mit anderen bearbeiten - das Relay
 von filex bringt ihre Änderungen in eine Reihenfolge, ohne sie zu lesen, und wer nur lesen
 darf, sieht live zu - und eine Datei eines **verschlüsselten Ordners** öffnen, die Ihr Browser
 für sie entschlüsselt und vor dem Speichern wieder verschlüsselt.
+
+Eine App kann ein Video, mit dem sie geöffnet wurde, **streamen**, so, wie es ist, oder vom
+ffmpeg des Servers umgewandelt, während es läuft, und wo Sie es zulassen, öffnet ihr Viewer
+eine freigegebene Datei direkt auf der **Seite des Freigabelinks**, für jeden, der den Link
+hat, und jede Regel des Links gilt weiter
+([docs/APP-PLUGINS.md → A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063),
+[für App-Autoren](docs/APP-PLUGINS-API.md#streaming-media-mediastream-063)).
 
 Eine App kann außerdem verlangen, vor dem ersten Lauf einmal eingerichtet zu werden - ihre
 eigenen Fragen, die Adressen, unter denen sie antwortet, wer sie benutzen darf -, einen kleinen
@@ -1035,7 +1047,9 @@ liegen fertige Stacks in [`deploy/`](deploy/):
   `helm repo add brf-tech https://helm.brf.sh`, dann `helm install filex brf-tech/filex`
   (oder `oci://ghcr.io/brf-tech/charts/filex`). Jedes der oben genannten Add-ons ist ein
   `enabled`-Schalter in `values.yaml` - installieren Sie PostgreSQL / Redis / einen
-  S3-Server mit, oder binden Sie ein externes ONLYOFFICE / Drawio an.
+  S3-Server mit, oder binden Sie ein externes ONLYOFFICE / Drawio an. Ein `gpu`-Block gibt
+  die Grafikkarte des Knotens an die Umwandlungen der Video-Apps weiter
+  ([docs/INSTALLATION.md → GPU with Kubernetes](docs/INSTALLATION.md#gpu-with-kubernetes-helm)).
 
 Schritt-für-Schritt-Anleitungen für jede Ausbaustufe stehen in
 [docs/INSTALLATION.md](docs/INSTALLATION.md).
@@ -1064,18 +1078,18 @@ gibt jeder Funktion einen Eintrag mit ihren Grenzen und ihrer Anleitung.
 
 | Bereich | Was Sie bekommen |
 |---|---|
-| **Der Explorer** | Ein einziges Layout im Adminbereich, in der Desktop-App und in jeder Einbettung: ein Navigationsbereich, Listen-, Raster- und Galerieansicht, Tabs, persönliche Tags und Team-Tags, eine ⌘K-Befehlspalette, neu belegbare Tastenkürzel, neue Dokumente aus dem Menü **+ Neu** und Designs, die ein Betreiber zusammenstellt ([Integration](docs/INTEGRATION.md), [Designs](docs/INTEGRATION.md#themes)) |
+| **Der Explorer** | Ein einziges Layout im Adminbereich, in der Desktop-App und in jeder Einbettung: ein Navigationsbereich, Listen-, Raster- und Galerieansicht, Tabs, persönliche Tags und Team-Tags, eine ⌘K-Befehlspalette, neu belegbare Tastenkürzel, neue Dokumente aus dem Menü **+ Neu**, Uploads, die zeigen, wie schnell sie gehen und wie lange sie noch dauern, und Designs, die ein Betreiber zusammenstellt ([Integration](docs/INTEGRATION.md), [Designs](docs/INTEGRATION.md#themes), [Uploads](docs/UPLOADS.md)) |
 | **Speicher** | Lokale Datenträger, S3, FTP, SFTP, WebDAV und SMB/NAS nebeneinander eingebunden, Kopieren und Verschieben zwischen ihnen und ein Plug-in für alles andere, aus dem Adminbereich oder aus einem App-Store; ein kleiner Agent, filex-watch, auf dem Rechner, dem eine über das Netz erreichte Festplatte gehört, damit Änderungen dort sofort erscheinen ([Speicher](docs/STORAGE.md), [Speicher-Plug-ins](docs/PLUGINS.md), [filex-watch](docs/FILEX-WATCH.md)) |
 | **Ohne Browser** | Derselbe Baum, bereitgestellt als S3, SFTP, FTPS, NFSv3 und WebDAV - ein Verschieben oder Löschen dort ist neben einem Speicher-Scan so sicher wie eines in der Weboberfläche -, dazu `filex mount` über HTTPS ([Protokolle](docs/PROTOCOLS.md)) |
 | **Anmeldung** | OIDC, LDAP / Active Directory, Windows- und Linux-Konten, die Begrenzung der Anmeldeversuche und eine Bot-Prüfung bei der Anmeldung und den öffentlichen Formularen - Turnstile oder reCAPTCHA, mit einem lokalen Proof of Work, wenn der Anbieter nicht erreichbar ist ([SSO](docs/SSO.md), [LDAP](docs/LDAP.md), [Betriebssystemkonten](docs/OS-LOGIN.md), [Bot-Schutz](docs/BOT-PROTECTION.md)) |
 | **Personen und Zugriff** | Rollen und Berechtigungen pro Person, Gruppen, Zugriff pro Ordner und native Mandantenfähigkeit ([Berechtigungen](docs/PERMISSIONS.md), [Gruppen](docs/GROUPS.md), [Mandantenfähigkeit](docs/MULTI-TENANCY.md)) |
 | **Freigaben** | Öffentliche Links mit PIN, Ablaufdatum und Download-Limit, Dateianforderungen und Einladungen zur Freigabe per E-Mail ([Freigaben](docs/SHARING.md)); Screenshot-Werkzeuge und Skripte, die hochladen und einen Link zurückbekommen ([Uploader](docs/UPLOADERS.md)); jede E-Mail und jede öffentliche Seite als bearbeitbare Vorlage ([Vorlagen](docs/TEMPLATES.md)) |
 | **Schutz** | Papierkorb und Versionsverlauf, optionaler ClamAV-Scan, Ende-zu-Ende-verschlüsselte Ordner, Replikation auf einen zweiten Speicher (mit einer ersten Kopie dessen, was schon da ist) und ein Audit-Protokoll ([Papierkorb & Versionierung](docs/TRASH-VERSIONING.md), [Schutz](docs/PROTECTION.md), [E2E-Verschlüsselung](docs/E2E-ENCRYPTION.md), [Replikation](docs/REPLICATION.md), [Audit-Protokoll](docs/BACKEND.md#admin-audit-log)) |
-| **Vorschauen und Editoren** | Bilder, Video, Audio, PDF, Markdown, Code (Monaco), Office-Dokumente in der Office-Editor-App oder über ONLYOFFICE, draw.io-Diagramme, Mermaid-Diagramme, gezeichnet und als Text bearbeitet, 3D-Modelle und Archive in ZIP, 7z und TAR ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archive](docs/ARCHIVES.md)) |
+| **Vorschauen und Editoren** | Bilder, Video, Audio, PDF, Markdown, Code (Monaco), Office-Dokumente in der Office-Editor-App oder über ONLYOFFICE, draw.io-Diagramme, Mermaid-Diagramme, gezeichnet und als Text bearbeitet, 3D-Modelle und Archive in ZIP, 7z und TAR; ein Video, das der Browser nicht abspielen kann, sagt das und öffnet sich in der Videoplayer-App, die es auf dem Server umwandelt ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archive](docs/ARCHIVES.md), [GPU-Installation](docs/INSTALLATION.md#gpu-installation-for-videos)) |
 | **Suche und Vorschaubilder** | Eingebettete Volltextsuche, die Berechtigungen beachtet, und Vorschaubilder für Bilder, Video, PDF, Ordner und Office-Dokumente - die der Office-Dokumente zeichnet auf dem Server die Engine der Office-Editor-App oder ein angebundenes ONLYOFFICE ([Suche](docs/SEARCH.md), [Vorschaubilder](docs/thumbnails.md)) |
 | **Echtzeit** | Anwesenheit und Live-Aktualisierungen von Dateien über WebSocket, und gemeinsames Bearbeiten einer Datei in einer App, über das Relay von filex ([Echtzeit](docs/REALTIME.md), [Gemeinsam bearbeiten](docs/APP-PLUGINS-API.md#editing-together-coedit-056)) |
 | **Clients** | Eine Desktop-App mit Ordner-Sync, eine Web-App, die sich auf dem Smartphone unter dem Namen und dem Logo Ihrer Instanz installieren lässt, eine CLI, Einbettungen als Vue-, React- und Webkomponente, eine REST-API und ein MCP-Server ([Desktop](docs/DESKTOP.md), [Sync](docs/SYNC.md), [CLI](docs/CLI.md), [Integration](docs/INTEGRATION.md), [MCP](docs/MCP.md)) |
-| **Apps und Sprachen** | Apps in einer Sandbox (E-Signatur, Konvertieren, Office editor, filextext, draw.io), die über filex drucken, eine Datei über sein Relay gemeinsam bearbeiten und die Datei eines verschlüsselten Ordners nur öffnen, wenn Sie es zulassen, in Ihrem Browser entschlüsselt; Sprachpakete und ein Layout von rechts nach links ([Apps](docs/APP-PLUGINS.md), [In einer App bearbeiten](docs/E2E-ENCRYPTION.md#editing-in-an-app), [RTL](docs/RTL.md)) |
+| **Apps und Sprachen** | Apps in einer Sandbox (E-Signatur, Konvertieren, Office editor, filextext, draw.io, Videoplayer), die über filex drucken, eine Datei über sein Relay gemeinsam bearbeiten und die Datei eines verschlüsselten Ordners nur öffnen, wenn Sie es zulassen, in Ihrem Browser entschlüsselt; die ein Video streamen, das der Server beim Abspielen umwandelt, und eine freigegebene Datei auf der Seite ihres Links öffnen, wo Sie es zulassen; Sprachpakete und ein Layout von rechts nach links ([Apps](docs/APP-PLUGINS.md), [A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063), [In einer App bearbeiten](docs/E2E-ENCRYPTION.md#editing-in-an-app), [RTL](docs/RTL.md)) |
 | **Betrieb** | Eine Binärdatei oder ein Container; SQLite, PostgreSQL oder MySQL; ein Adminbereich mit einer einzigen Suche für jede Seite, jede Einstellung und jeden Datensatz; Webhooks, eine Glocke in der Anwendung und Web Push auf Smartphones und Browser, mit optionaler Zusammenfassung; eine Ansicht für Nutzung und Kosten (heute Backblaze B2); Update-Prüfungen, mit Patch-Releases, die sich selbst installieren, sobald Sie es erlauben ([Datenbanken](docs/DATABASES.md), [Adminbereich](docs/ADMIN-PANEL.md), [Benachrichtigungen](docs/NOTIFICATIONS.md), [Nutzung](docs/USAGE.md), [Updates](docs/UPDATES.md)) |
 
 Jede Funktion als eigener Eintrag - wie sie sich verhält, ihre Grenzen und die Seite, die

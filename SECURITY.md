@@ -111,6 +111,16 @@ not in scope: an interface sending out what it can see through WebRTC in a
 browser that ignores the measures filex takes against it
 ([APP-PLUGINS.md](docs/APP-PLUGINS.md#an-apps-own-interface)).
 
+A thumbnailer, and an engine an app runs (`engine_run`: ffmpeg, ImageMagick,
+Ghostscript, poppler, rsvg), reads the file it was handed and writes into
+its own folder. In scope: an uploaded file, a staged file or an argument
+that makes one read or write any other file, reach the network or start
+another program. ImageMagick runs under filex's own policy
+([CONFIGURATION.md → ImageMagick security policy](docs/CONFIGURATION.md#imagemagick-security-policy)),
+which keeps it inside the run's folder, and filex uses ImageMagick only where
+a check at start shows that policy in force; an ImageMagick that runs
+without it, or past it, is in scope.
+
 The ONLYOFFICE editor's frame (`/filex-frame/editor` on the Document Server's
 own origin, `FILEX_ONLYOFFICE_FRAME_ORIGIN`) is the one page filex answers on
 that host. In scope: filex answering anything else there, the page running on

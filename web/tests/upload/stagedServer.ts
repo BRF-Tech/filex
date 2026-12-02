@@ -58,6 +58,9 @@ export class FakeStagedServer {
   /** Make the op row unreadable, so the wait cannot resolve from it. */
   opUnreadable = false;
   opCalls = 0;
+  /** The next answers of GET /ops/{id}, one per read, before `opStatus`
+   *  takes over: a running commit's `bytes_done` / `bytes_total` (#144). */
+  opAnswers: Array<Record<string, unknown>> = [];
 
   failChunkAt(start: number, fault: ChunkFault): void {
     this.faults.push({ match: (s) => s === start, fault });
@@ -192,6 +195,8 @@ export class FakeStagedServer {
     if (op && method === 'GET') {
       this.opCalls++;
       if (this.opUnreadable) throw this.err(404, 'op not found');
+      const next = this.opAnswers.shift();
+      if (next) return { id: Number(op[1]), ...next };
       return { id: Number(op[1]), status: this.opStatus, error: this.opError };
     }
 

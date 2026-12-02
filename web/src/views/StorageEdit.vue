@@ -19,7 +19,7 @@ import { useStorageDriversStore } from '@/stores/storageDrivers';
 import { useToastStore } from '@/stores/toast';
 import { extractError } from '@/api/client';
 import { secretNeededOf, type SecretNeeded } from '@/lib/secretNeeded';
-import type { DriftReport, StorageRef, SyncMode, SyncRun } from '@/api/types';
+import type { DriftReport, OpenStorage, StorageRef, SyncMode, SyncRun } from '@/api/types';
 import { formatBytes, formatDate, formatDuration, formatNumber, formatRelative } from '@/lib/format';
 import { minutesFromSeconds, secondsFromMinutes } from '@/lib/syncInterval';
 
@@ -38,6 +38,7 @@ import StorageLiveWatchOffer from '@/components/StorageLiveWatchOffer.vue';
 import StorageCatalogStatus from '@/components/StorageCatalogStatus.vue';
 import StorageAccess from '@/components/StorageAccess.vue';
 import StorageWatchAgent from '@/components/StorageWatchAgent.vue';
+import OpenFirstSignInNotice from '@/components/OpenFirstSignInNotice.vue';
 
 const { t, locale } = useI18n();
 const route = useRoute();
@@ -68,6 +69,18 @@ const scanFields = computed(() => drivers.scanFields(item.value?.driver));
 // protocol, so a mount or bookmark that used the old one stops resolving. The
 // warning is shown while the field differs from what is saved, which is the
 // only moment it can still be reconsidered.
+/**
+ * Task #381 - this storage is open to every account a sign-in provider opens at
+ * a first sign-in (`open_first_sign_in`, the server's judgement). Read with
+ * the SAVED switch: the moment access control is on (the Access section's
+ * dialog, or a save), the warning goes, without waiting for a reload.
+ */
+const openHere = computed<OpenStorage[]>(() => {
+  const s = item.value;
+  if (!s || s.rbac_enabled !== false || !s.open_first_sign_in?.length) return [];
+  return [{ id: s.id, name: s.name, providers: s.open_first_sign_in }];
+});
+
 const nameChanged = computed(
   () => !!item.value && name.value.trim() !== '' && name.value.trim() !== item.value.name,
 );
@@ -139,6 +152,10 @@ async function refreshCatalogue() {
         // watching it comes from here.
         sync_suggestion: s.sync_suggestion,
         filesystem: s.filesystem,
+        // #381: a save answers with the row alone; whether a first sign-in
+        // opens the storage comes from here (a save that turns access
+        // control off draws the warning).
+        open_first_sign_in: s.open_first_sign_in,
       };
     }
   } catch {
@@ -389,6 +406,8 @@ onMounted(load);
         </Button>
       </div>
     </div>
+
+    <OpenFirstSignInNotice :storages="openHere" here />
 
     <form
       class="card card-body space-y-3"

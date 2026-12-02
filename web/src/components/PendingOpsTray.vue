@@ -12,12 +12,34 @@
  *
  * Initial mount kicks off polling; if the backend doesn't expose a list
  * endpoint the tray simply stays hidden.
+ *
+ * A transfer says how fast it goes and how long is left (GitHub #144), with
+ * the same rule as the explorer's operations center: core lib/transferRate
+ * measures, core lib/opProgress `opTransferBytes` says which bytes count.
+ *
+ * A staged upload's commit (`upload-commit`) that the explorer's upload row
+ * already shows is not a row here (core lib/uploadOps, the explorer tray's
+ * rule too); one nothing shows says "Saving to the storage", the upload row's
+ * word read from the explorer's catalogue - it fell through to "Copying".
  */
-import { computed, onBeforeUnmount, onMounted } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Archive, Copy, Image as ImageIcon, Move, PenLine, Trash2, Undo2, RotateCcw, X, AlertTriangle, Check } from 'lucide-vue-next';
+import { Archive, Copy, Image as ImageIcon, Move, PenLine, Trash2, Undo2, Upload, RotateCcw, X, AlertTriangle, Check } from 'lucide-vue-next';
 
-import { opObjects, opPercent } from '@brftech/filex-core';
+import {
+  createRateBook,
+  createTicker,
+  durationWordsOf,
+  isUploadCommit,
+  opObjects,
+  opPercent,
+  opShownByUpload,
+  opTransferBytes,
+  savingVerb,
+  sayDuration,
+  translate,
+  type RateEstimate,
+} from '@brftech/filex-core';
 import { usePendingOpsStore } from '@/stores/pendingOps';
 import { formatBytes } from '@/lib/format';
 import type { PendingOp } from '@/api/ops';
@@ -32,11 +54,99 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   store.stop();
+  ticker.stop();
 });
 
-const visibleItems = computed(() => store.items.slice().reverse());
+// ---- speed and time left (#144) ----
+/** Each poll's byte counts, measured (core lib/transferRate). */
+const rates = createRateBook();
+const TICK_MS = 1000;
+/** A second of the clock: the time left counts down, and "stalled" appears,
+ *  between two polls. */
+const tick = ref(0);
+const ticker = createTicker(() => (tick.value += 1), TICK_MS);
+
+/** The rows this tray draws: every op but an upload commit the explorer's
+ *  upload row already shows (core lib/uploadOps). */
+const shownItems = computed(() => store.items.filter((it) => !opShownByUpload(it.op)));
+
+/** The counts of every transfer, as one value that changes when one moves. */
+const readings = computed(() =>
+  shownItems.value
+    .map((it) => {
+      const bytes = opTransferBytes(it.op);
+      return bytes ? `${it.op.id}:${bytes.done}:${bytes.total}` : '';
+    })
+    .filter(Boolean)
+    .join(','),
+);
+
+watch(
+  readings,
+  () => {
+    const kept: string[] = [];
+    for (const it of shownItems.value) {
+      const bytes = opTransferBytes(it.op);
+      if (!bytes) continue;
+      kept.push(String(it.op.id));
+      rates.push(String(it.op.id), 'transfer', bytes.done);
+    }
+    rates.keep(kept);
+    ticker.set(kept.length > 0);
+  },
+  { immediate: true },
+);
+
+/** The catalogue keys this screen says a time with. */
+const DURATION_KEYS = {
+  seconds: 'pendingOps.duration.seconds',
+  minutes: 'pendingOps.duration.minutes',
+  hours: 'pendingOps.duration.hours',
+  hoursMinutes: 'pendingOps.duration.hoursMinutes',
+};
+
+/** A stretch of time in this screen's words (lib/transferRate `sayDuration`).
+ *  ⚠ A function: the words are read when the time is said, in the language
+ *  on screen then, not once at setup. */
+function sayTime(seconds: number, opts: { nearest?: boolean } = {}): string {
+  return sayDuration(seconds, durationWordsOf((key, vars) => t(key, vars), DURATION_KEYS), opts);
+}
+
+function rateOf(op: PendingOp): RateEstimate | null {
+  void tick.value;
+  const bytes = opTransferBytes(op);
+  return bytes && bytes.total > 0 ? rates.estimate(String(op.id), bytes.total) : null;
+}
+
+function rateText(rate: number): string {
+  return t('pendingOps.rate', { size: formatBytes(rate, locale.value) });
+}
+
+/** " · 85 MB/s · ~6 min left", " · calculating…" or " · stalled", or ''. */
+function paceSuffix(op: PendingOp): string {
+  const e = rateOf(op);
+  if (!e) return '';
+  if (e.state === 'estimating') return ` · ${t('pendingOps.estimating')}`;
+  if (e.state === 'stalled') return ` · ${t('pendingOps.stalled')}`;
+  const parts = e.rate !== null ? [rateText(e.rate)] : [];
+  if (e.etaSeconds !== null && e.etaSeconds > 0) parts.push(t('pendingOps.eta', { time: sayTime(e.etaSeconds) }));
+  return parts.map((p) => ` · ${p}`).join('');
+}
+
+/** The hover text: the average speed and how long it has run. */
+function paceTitle(op: PendingOp): string | undefined {
+  const e = rateOf(op);
+  if (!e) return undefined;
+  const parts: string[] = [];
+  if (e.averageRate !== null && e.averageRate > 0) parts.push(t('pendingOps.average', { rate: rateText(e.averageRate) }));
+  parts.push(t('pendingOps.elapsed', { time: sayTime(e.elapsedMs / 1000, { nearest: true }) }));
+  return parts.join(' · ');
+}
+
+const visibleItems = computed(() => shownItems.value.slice().reverse());
 
 function iconFor(opType: string) {
+  if (isUploadCommit({ op_type: opType })) return Upload;
   if (opType === 'archive-create' || opType === 'archive-extract') return Archive;
   if (opType === 'move') return Move;
   if (opType === 'rename') return PenLine;
@@ -47,6 +157,9 @@ function iconFor(opType: string) {
 }
 
 function verbFor(opType: string): string {
+  // An upload being saved: the explorer's own word for it, from its
+  // catalogue (one source), not a second sentence here.
+  if (isUploadCommit({ op_type: opType })) return savingVerb((key) => translate(locale.value, key));
   switch (opType) {
     case 'archive-create':
       return t('pendingOps.verb.archiveCreate');
@@ -88,11 +201,13 @@ function progressLine(op: PendingOp): string {
   const bytesDone = op.bytes_done ?? 0;
   const bytesTotal = op.bytes_total ?? 0;
   if (bytesTotal > 0) {
-    return t('pendingOps.progressBytes', {
-      done: formatBytes(bytesDone, locale.value),
-      total: formatBytes(bytesTotal, locale.value),
-      percent: percentFor(op) ?? 0,
-    });
+    return (
+      t('pendingOps.progressBytes', {
+        done: formatBytes(bytesDone, locale.value),
+        total: formatBytes(bytesTotal, locale.value),
+        percent: percentFor(op) ?? 0,
+      }) + paceSuffix(op)
+    );
   }
   if (bytesDone > 0) {
     return t('pendingOps.progressBytesOpen', { done: formatBytes(bytesDone, locale.value) });
@@ -118,7 +233,7 @@ function isTerminal(status: string): boolean {
 
 <template>
   <div
-    v-if="store.visible"
+    v-if="shownItems.length > 0"
     class="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-end p-4 sm:p-6"
     aria-live="polite"
   >
@@ -168,7 +283,10 @@ function isTerminal(status: string): boolean {
                   :label="t('common.loading')"
                 />
               </div>
-              <p class="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400">
+              <p
+                class="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400"
+                :title="item.op.status === 'error' ? undefined : paceTitle(item.op)"
+              >
                 <template v-if="item.op.status === 'error'">
                   {{ item.op.error_message || t('pendingOps.failed') }}
                 </template>

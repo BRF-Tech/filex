@@ -187,8 +187,9 @@ describe('two languages and the synonyms', () => {
 describe('the settings that left the environment (task #258)', () => {
   it('are the server’s list, key for key, each in both catalogues', () => {
     const go = readFileSync(path.join(WEB, '../backend/internal/instancesettings/instancesettings.go'), 'utf8');
-    // An entry names its key as `Key: "…", Group:`, or as appMB's first argument.
-    const backend = [...go.matchAll(/\bKey: "([a-z_.]+)", Group:|appMB\("([a-z_.]+)"/g)].map((m) => m[1] ?? m[2]).sort();
+    // An entry names its key as `Key: "…", Group:`, or as the first argument
+    // of a helper that builds one (appMB; mediaInt since 0.63, task #385).
+    const backend = [...go.matchAll(/\bKey: "([a-z_.]+)", Group:|\b(?:appMB|mediaInt)\("([a-z_.]+)"/g)].map((m) => m[1] ?? m[2]).sort();
     expect(backend.length).toBeGreaterThan(10);
     expect(INSTANCE_SEARCH_SETTINGS.map((s) => s.id.replace(/^instance-/, '')).sort()).toEqual(backend);
     for (const s of INSTANCE_SEARCH_SETTINGS) {

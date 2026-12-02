@@ -27,6 +27,27 @@ func TestEnvOverride(t *testing.T) {
 	_ = os.Setenv // keep env import path
 }
 
+// FILEX_CATALOGUE_REPAIR (issue #383) reaches sync.catalogue_repair; it is
+// checked where it is applied (storage.SetCatalogueRepairDefault, at start).
+func TestCatalogueRepairEnv(t *testing.T) {
+	t.Setenv("FILEX_CATALOGUE_REPAIR", " warn ")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Sync.CatalogueRepair != "warn" {
+		t.Fatalf("FILEX_CATALOGUE_REPAIR: got %q", cfg.Sync.CatalogueRepair)
+	}
+	t.Setenv("FILEX_CATALOGUE_REPAIR", "")
+	cfg, err = Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Sync.CatalogueRepair != "" {
+		t.Fatalf("unset: got %q, want empty (the built-in default)", cfg.Sync.CatalogueRepair)
+	}
+}
+
 // TestOIDCRedirectDefault — issuer + public URL are enough; the callback URL
 // defaults automatically.
 func TestOIDCRedirectDefault(t *testing.T) {
@@ -341,5 +362,31 @@ func TestE2EVaultIsOffUnlessAsked(t *testing.T) {
 	}
 	if cfg.E2EVault {
 		t.Fatal("FILEX_E2E_VAULT=false must turn it off again")
+	}
+}
+
+// TestSeedStorageRBACEnv - task #381: FILEX_DEFAULT_STORAGE_RBAC_ENABLED is the
+// seeded storage's per-item access control; unset leaves it to the default of
+// every new storage (on).
+//
+// Break: drop the envBool line from applyEnv - false never reaches the seed.
+func TestSeedStorageRBACEnv(t *testing.T) {
+	t.Setenv("FILEX_DEFAULT_STORAGE_RBAC_ENABLED", "")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Seed.Storage.RBACEnabled != nil {
+		t.Fatalf("unset: want nil (the default of every new storage), got %v", *cfg.Seed.Storage.RBACEnabled)
+	}
+	for v, want := range map[string]bool{"false": false, "0": false, "off": false, "true": true, "1": true} {
+		t.Setenv("FILEX_DEFAULT_STORAGE_RBAC_ENABLED", v)
+		cfg, err := Load("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Seed.Storage.RBACEnabled == nil || *cfg.Seed.Storage.RBACEnabled != want {
+			t.Fatalf("FILEX_DEFAULT_STORAGE_RBAC_ENABLED=%s: got %v, want %v", v, cfg.Seed.Storage.RBACEnabled, want)
+		}
 	}
 }

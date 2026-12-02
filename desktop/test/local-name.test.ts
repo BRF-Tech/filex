@@ -62,6 +62,12 @@ test('the RLO name shows its true extension, and the hostile Windows names their
   assert.equal(safeLocalName(hostileName('three-dots').name), '___');
   assert.equal(safeLocalName(hostileName('win-con').name), '_CON');
   assert.equal(safeLocalName(hostileName('win-aux-ext').name), '_aux.txt');
+  assert.equal(safeLocalName('CONIN$'), '_CONIN$');
+  assert.equal(safeLocalName('conout$.txt'), '_conout$.txt');
+  assert.equal(safeLocalName('CONIN$x.txt'), 'CONIN$x.txt');
+  assert.equal(safeLocalName('COM¹'), '_COM¹');
+  assert.equal(safeLocalName('lpt².txt'), '_lpt².txt');
+  assert.equal(safeLocalName('COM¹x'), 'COM¹x');
   assert.equal(safeLocalName(hostileName('colon').name), '10_30 notes.txt');
   assert.equal(safeLocalName(hostileName('control-tab').name), 'tab_name.txt');
   assert.equal(safeLocalName(''), 'file');

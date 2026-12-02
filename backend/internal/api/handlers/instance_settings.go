@@ -87,6 +87,8 @@ func instanceSettingRefusal(r *http.Request, fe *instancesettings.FieldError) st
 		return srvtext.Text(lang, "server.protection.whole_number", nil)
 	case "language":
 		return srvtext.Text(lang, "server.settings.not_a_language", nil)
+	case "origin":
+		return srvtext.Text(lang, "server.settings.not_an_origin", srvtext.Vars{"entry": fe.Entry})
 	}
 	return srvtext.Text(lang, "server.settings.unknown_setting", nil)
 }

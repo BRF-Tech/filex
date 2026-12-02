@@ -3,6 +3,7 @@ package wasmplugin
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"sort"
 	"strings"
 )
@@ -112,6 +113,33 @@ const uiPermissionsPolicy = "accelerometer=(), bluetooth=(), browsing-topics=(),
 	"publickey-credentials-create=(), publickey-credentials-get=(), screen-wake-lock=(), serial=(), " +
 	"storage-access=(), usb=(), web-share=(), window-management=(), xr-spatial-tracking=()"
 
+// uiPermissionsPolicyFor is the policy an interface's page is served with:
+// uiPermissionsPolicy, and with `ui:media-stream` (a player, 0.63)
+// `fullscreen=(self)` - the page may put its own player full screen, on the
+// person's click, as the frame's `allow="fullscreen; autoplay"` lets it
+// (AppFrame.vue). Its frames may not (the sandbox has none but its own
+// package's, and `self` is the page's own opaque origin).
+func uiPermissionsPolicyFor(grants Grants) string {
+	if grants.Has(PermUIMediaStream) {
+		return strings.Replace(uiPermissionsPolicy, "fullscreen=()", "fullscreen=(self)", 1)
+	}
+	return uiPermissionsPolicy
+}
+
+// uiPageETag is an interface page's validator: over the policies it is
+// served with (the CSP, the Connection-Allowlist and the Permissions-Policy,
+// each the GRANT's) and the bytes, so a narrowed or widened grant is a new
+// page at the next opening.
+func uiPageETag(csp, allow, permissions string, doc []byte) string {
+	sum := sha256.New()
+	for _, part := range []string{csp, allow, permissions} {
+		sum.Write([]byte(part))
+		sum.Write([]byte{0})
+	}
+	sum.Write(doc)
+	return `"` + hex.EncodeToString(sum.Sum(nil)[:12]) + `"`
+}
+
 // UIPolicy is the Content-Security-Policy and the Connection-Allowlist an
 // interface's HTML is served with. `pkg` is <P>: the explicit origin and
 // version path the interface is served from, ending in "/"
@@ -160,13 +188,25 @@ func UIPolicy(grants Grants, pkg string) (csp, allowlist string) {
 	if grants.Has(PermUIFramePackage) {
 		frame = pkg
 	}
+	// media-src: with `ui:media-stream`, THIS app's stream address (media.go)
+	// as well - a path of filex's interface origin that answers only a
+	// session's token, never filex's API, another app's streams or a page.
+	// connect-src does not change: the page plays a stream and cannot fetch
+	// one.
+	media := []string{pkg, "blob:"}
+	stream := ""
+	if grants.Has(PermUIMediaStream) {
+		if stream = mediaSource(pkg); stream != "" {
+			media = append(media, stream)
+		}
+	}
 	csp = strings.Join([]string{
 		"default-src 'none'",
 		"script-src " + strings.Join(script, " "),
 		"style-src " + src([]string{pkg, "'unsafe-inline'"}, "style"),
 		"img-src " + src([]string{pkg, "data:", "blob:"}, "img"),
 		"font-src " + src([]string{pkg, "data:"}, "font"),
-		"media-src " + src([]string{pkg, "blob:"}, "media"),
+		"media-src " + src(media, "media"),
 		"connect-src " + strings.Join(connect, " "),
 		"worker-src blob:",
 		"frame-src " + frame,
@@ -187,6 +227,9 @@ func UIPolicy(grants Grants, pkg string) (csp, allowlist string) {
 	// it is no network address, and e2e 228 measures in Chromium that a page
 	// with `ui:connect-blob` reads its own blob: under this allowlist.
 	patterns := []string{`"` + pkg + `*"`}
+	if stream != "" {
+		patterns = append(patterns, `"`+stream+`*"`)
+	}
 	for _, u := range liveURLs {
 		if strings.HasSuffix(u, "/") {
 			u += "*"
@@ -221,4 +264,19 @@ func uiInjectBootstrap(doc []byte) []byte {
 	out = append(out, uiBootstrapTag...)
 	out = append(out, doc[i:]...)
 	return out
+}
+
+// mediaSource is the stream address of the app whose package `pkg` is
+// (`<O><base>/_appui/<app>/<sha>/` → `<O><base>/_appui/_media/<app>/`), or ""
+// when pkg is not an interface package path.
+func mediaSource(pkg string) string {
+	i := strings.LastIndex(pkg, UIPrefix)
+	if i < 0 {
+		return ""
+	}
+	app, _, ok := strings.Cut(pkg[i+len(UIPrefix):], "/")
+	if !ok || !nameRe.MatchString(app) {
+		return ""
+	}
+	return pkg[:i] + UIPrefix + mediaPathSegment + "/" + app + "/"
 }

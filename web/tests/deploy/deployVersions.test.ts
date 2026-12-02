@@ -182,4 +182,52 @@ describe('github release body', () => {
     expect(section.startsWith(prose)).toBe(true);
     expect(section[prose.length]).toBe('\n');
   });
+
+  it('puts Security first, one line an entry, and names the groups it leaves out', async () => {
+    // ⚠⚠ filex opens no advisory for a hole it found itself, so the release
+    // page is where an operator learns a release closes one. In the
+    // changelog's order (Security last) 0.63.0's ~17,000-character Added
+    // pushed the whole Security group past the cap and off the page.
+    const { githubReleaseBody } = await load();
+    const added = Array.from({ length: 40 }, (_, i) => `- **Feature ${i}.** ${'Some words about it. '.repeat(8)}`).join('\n');
+    const changelog = [
+      '## [9.9.9] - 2099-01-01',
+      '',
+      '### Added',
+      '',
+      added,
+      '',
+      '### Changed',
+      '',
+      '- **A change.**',
+      '',
+      '### Fixed',
+      '',
+      '- **A fix.**',
+      '',
+      '### Security',
+      '',
+      '- **The hole is closed** (task #1). How it was closed, step by step,',
+      '  over two lines. Exposure: what a reader saw.',
+      '  Affected: 1.0.0 through 9.9.8. Fixed in 9.9.9.',
+      '- **Another hole** ([#7](https://github.com/BRF-Tech/filex/issues/7)).',
+      '',
+    ].join('\n');
+
+    const capped = (await githubReleaseBody(changelog, '9.9.9', { max: 3000 }))!;
+    expect([...capped.matchAll(/^### (.+)$/gm)].map((m) => m[1])).toEqual(['Security', 'Added']);
+    expect(capped).toContain('### Security\n\n- **The hole is closed**. Exposure: what a reader saw. Affected: 1.0.0 through 9.9.8.\n');
+    expect(capped).toContain('- **Another hole** ([#7](https://github.com/BRF-Tech/filex/issues/7)).');
+    // The entry's body says how the hole was closed; the page carries none of it.
+    expect(capped).not.toContain('step by step');
+    expect(capped).not.toContain('task #1');
+    expect(capped).toContain('Not shown here: the rest of Added, Changed and Fixed.');
+    expect(capped).toContain('each security fix in full');
+    expect(capped.length).toBeLessThan(3600);
+
+    // Room for everything: every group shows, Security still first.
+    const whole = (await githubReleaseBody(changelog, '9.9.9'))!;
+    expect([...whole.matchAll(/^### (.+)$/gm)].map((m) => m[1])).toEqual(['Security', 'Added', 'Changed', 'Fixed']);
+    expect(whole).not.toContain('more to it than fits on one page');
+  });
 });

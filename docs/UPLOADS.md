@@ -205,6 +205,23 @@ for the transfer. `ok` means the bytes are on the driver and the node is
 `stored`; `failed` means the staging directory has been kept and `commit` can be
 called again to retry, without re-uploading a byte.
 
+While the transfer runs, the row carries `bytes_total` (the file's size) and
+`bytes_done` (what has been written into the storage so far), as a transfer
+between two storages does (GitHub #144). A storage that reads each part twice
+(S3 signs it, then sends it) is not counted twice. The counters are live: they
+are gone once the op ends, and an older server never sends them. The browser
+client reads them into its `transferring` phase (`UploadJob.transferBytes` /
+`transferTotal`), and the operations center says "Saving · 40% · 120 MB/s ·
+~2 min left" instead of a bare "Saving".
+
+The same op is also in the ops listing (`GET /api/files/ops`), with
+`target_path` naming where the file is being written. The explorer shows it
+once: an op its own upload row follows is that row's, and the listing does
+not draw it again; an op no row on the page follows (another tab's upload, the
+desktop app's) is drawn as an upload being saved, under its `target_path`.
+The admin panel's tray follows the same rule and says "Saving to the storage",
+not "Copying" (`packages/core/src/lib/uploadOps.ts`, task #384).
+
 ⚠ **`ok` is only answered once the node says `stored`.** After the driver write
 two catalogue writes remain - the backend's metadata and the `stored` flip -
 and they used to be fire-and-forget, with the staging and the session deleted
@@ -422,6 +439,7 @@ curl -s https://filex.example/api/files/upload/$ID -b cookies.txt
 curl -sX POST https://filex.example/api/files/upload/$ID/commit -b cookies.txt
 # → {"op_id":42,"node_id":915,"transfer_state":"staged"}
 curl -s https://filex.example/api/files/ops/42 -b cookies.txt
+# → {"id":42,"kind":"upload-commit","status":"running","bytes_total":734003200,"bytes_done":293601280,…}
 ```
 
 ---

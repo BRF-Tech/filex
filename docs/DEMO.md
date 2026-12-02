@@ -210,8 +210,9 @@ filex serve
 ```
 
 ⚠ `FILEX_DEMO_USER` / `FILEX_DEMO_PASS` only decide what the CTA submits and
-prints. Neither creates the account - seed it (`FILEX_ADMIN_*`, or
-`filex admin`) and keep the two in step yourself.
+prints. Neither creates the account - seed it (`FILEX_ADMIN_*`, which counts
+only while the data directory has no users yet, or `filex admin`) and keep the
+two in step yourself.
 
 See also: [CONFIGURATION.md § Demo mode](CONFIGURATION.md#demo-mode) ·
 [BACKEND.md § Capabilities](BACKEND.md#capabilities) · [PLUGINS.md](PLUGINS.md)

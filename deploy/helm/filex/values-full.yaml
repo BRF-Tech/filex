@@ -42,6 +42,10 @@ storage:
 #     clientSecret: change-me-oidc
 #     roleClaim: realm_access.roles
 #     adminGroup: filex-admin
+# ⚠ First-boot seed: `admin` is used only when the database has no users yet;
+# later changes are ignored (the pod logs a warning saying so). Uncomment it
+# before the first install, or reset the password in the pod with
+# `filex admin random-password --email <email>`.
 # admin:
 #   email: admin@example.com
 #   password: change-me-admin
@@ -58,10 +62,12 @@ onlyoffice:
   enabled: false
   url: ""                           # https://office.example.com - browser-facing
   jwtSecret: ""                     # must match the Document Server's JWT_SECRET
+  internalUrl: ""                   # filex's own address for it, e.g. its Service; empty = url
 
 drawio:
   enabled: true
   url: https://draw.example.com     # self-host jgraph/drawio
+  internalUrl: ""                   # filex's own address for it (http://drawio:8080); empty = url
 
 # Mermaid needs nothing — it renders in the browser.
 
@@ -73,3 +79,16 @@ drawio:
 # antivirus:
 #   mode: daemon
 #   address: "clamav:3310"
+
+# ── Video on a graphics card ────────────────────────────────────────────
+# For apps that convert video while it plays (the Video player app): an
+# image with the GPU's driver, built on ours, and the render node from
+# Intel's GPU device plugin. Off here; docs/INSTALLATION.md -> "GPU
+# installation (for videos)" has the image and the other ways.
+# image:
+#   repository: registry.example.com/filex-gpu
+#   tag: v0.62.1
+# gpu:
+#   enabled: true
+#   resources:
+#     gpu.intel.com/i915: 1

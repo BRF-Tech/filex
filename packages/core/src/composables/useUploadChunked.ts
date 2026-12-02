@@ -85,6 +85,14 @@ export interface UploadJob {
   resumedFrom?: number;
   /** Background transfer op, once the commit is accepted. */
   opId?: number;
+  /**
+   * While `transferring`: the bytes the server has written into the storage
+   * so far, and the size it is writing (the op row's `bytes_done` /
+   * `bytes_total`, GitHub #144). Absent until the server says, and from a
+   * server too old to count them.
+   */
+  transferBytes?: number;
+  transferTotal?: number;
   nodeId?: number;
   error?: string;
   cancel(): void;
@@ -614,12 +622,21 @@ export function useUploadChunked(
       for (;;) {
         if (cancelled) throw new DOMException('Aborted by user', 'AbortError');
         try {
-          const op = await api.jsonFetch<{ status?: string; error?: string }>(url);
+          const op = await api.jsonFetch<{ status?: string; error?: string; bytes_done?: number; bytes_total?: number }>(url);
           if (op?.status === 'ok') return;
           if (op?.status === 'failed' || op?.status === 'partial') {
             throw new TransferFailedError(op.error || 'transfer failed');
           }
           misses = 0;
+          // How far the server's write into the storage has got (#144): the
+          // row's "Saving" then says a percentage, a speed and a time left.
+          const total = Number(op?.bytes_total ?? 0);
+          if (Number.isFinite(total) && total > 0) {
+            const done = Number(op?.bytes_done ?? 0);
+            job.transferTotal = total;
+            job.transferBytes = Math.min(total, Math.max(0, Number.isFinite(done) ? done : 0));
+            opts.onProgress?.(job);
+          }
         } catch (err) {
           // ⚠ The verdict is told apart from the hiccup by TYPE, not by
           // message. It used to be `message === 'transfer failed'`, which only

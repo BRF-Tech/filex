@@ -26,27 +26,9 @@ const maxUICallBytes = 4 << 20
 // UICall runs `ui_call` for view (an interface view of plugin) with method
 // and params, on the files the interface was opened with.
 func (r *Registry) UICall(ctx context.Context, plugin, view string, storageID int64, rels []string, actor *model.User, locale, method string, params json.RawMessage) (json.RawMessage, error) {
-	p, ok := r.ByName(plugin)
-	if !ok {
-		return nil, &CallError{Code: CodeUnsupported, Message: "no such plugin"}
-	}
-	if !p.HasModule() {
-		return nil, &CallError{Code: CodeUnsupported, Message: "this app is only an interface; it has no module to call"}
-	}
-	c, err := p.running()
+	p, method, err := r.uiCallTarget(ctx, plugin, view, method)
 	if err != nil {
 		return nil, err
-	}
-	v, ok := p.Manifest.View(view)
-	if !ok || v.UI == "" {
-		return nil, &CallError{Code: CodeUnsupported, Message: "no such interface"}
-	}
-	if has, herr := c.HasExport(ctx, "ui_call"); herr != nil || !has {
-		return nil, &CallError{Code: CodeUnsupported, Export: "ui_call", Message: "the app's module has no ui_call export (built with a pluginkit older than the interface bridge)"}
-	}
-	method = strings.TrimSpace(method)
-	if method == "" || len(method) > 128 {
-		return nil, &CallError{Code: CodeRefused, Message: "method is 1-128 characters"}
 	}
 	// A call from the interface is a screen call like a view event: it takes
 	// one of the app's slots (enterCall), so an interface cannot start more
@@ -57,7 +39,8 @@ func (r *Registry) UICall(ctx context.Context, plugin, view string, storageID in
 	}
 	defer release()
 	// Asked again with the slot held (runJob says why).
-	if c, err = p.running(); err != nil {
+	c, err := p.running()
+	if err != nil {
 		return nil, err
 	}
 	scope, err := r.screenScope(ctx, p, storageID, rels, actor, locale)
@@ -71,6 +54,40 @@ func (r *Registry) UICall(ctx context.Context, plugin, view string, storageID in
 		a := r.wireActor(ctx, p, actor, actorIPFrom(ctx))
 		in.Context.Actor = &a
 	}
+	return r.callUI(ctx, c, scope, in, locale)
+}
+
+// uiCallTarget is the running app with a module and an interface view that
+// `ui_call` asks, and the method trimmed: the same refusals for a person's
+// screen and a share link's viewer (share_view.go).
+func (r *Registry) uiCallTarget(ctx context.Context, plugin, view, method string) (*Installed, string, error) {
+	p, ok := r.ByName(plugin)
+	if !ok {
+		return nil, "", &CallError{Code: CodeUnsupported, Message: "no such plugin"}
+	}
+	if !p.HasModule() {
+		return nil, "", &CallError{Code: CodeUnsupported, Message: "this app is only an interface; it has no module to call"}
+	}
+	c, err := p.running()
+	if err != nil {
+		return nil, "", err
+	}
+	v, ok := p.Manifest.View(view)
+	if !ok || v.UI == "" {
+		return nil, "", &CallError{Code: CodeUnsupported, Message: "no such interface"}
+	}
+	if has, herr := c.HasExport(ctx, "ui_call"); herr != nil || !has {
+		return nil, "", &CallError{Code: CodeUnsupported, Export: "ui_call", Message: "the app's module has no ui_call export (built with a pluginkit older than the interface bridge)"}
+	}
+	method = strings.TrimSpace(method)
+	if method == "" || len(method) > 128 {
+		return nil, "", &CallError{Code: CodeRefused, Message: "method is 1-128 characters"}
+	}
+	return p, method, nil
+}
+
+// callUI runs `ui_call` with in, in scope, and reads its answer.
+func (r *Registry) callUI(ctx context.Context, c *Compiled, scope *Scope, in wire.UICallInput, locale string) (json.RawMessage, error) {
 	inb, _ := json.Marshal(in)
 	outb, err := c.Call(WithScope(ctx, scope), "ui_call", inb, 0)
 	if err != nil {

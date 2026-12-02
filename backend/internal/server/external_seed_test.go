@@ -188,3 +188,63 @@ func TestSeedExternalDefaults_TheEditorLanguageOnTheFirstBoot(t *testing.T) {
 	assert.Equal(t, "tr", external.EditorLangFromOptions(oo.OptionsJSON))
 	assert.False(t, oo.Enabled)
 }
+
+// GitHub #143: FILEX_ONLYOFFICE_INTERNAL_URL and FILEX_DRAWIO_INTERNAL_URL
+// seed the rows' internal address under the same rule as the URL: written
+// onto a row that has none (an install that set the variable in 0.62.1, when
+// it was read at every start and never stored, keeps it on its first start
+// here), the admin page's value stands after that, `reseed --external`
+// writes the variable's again, and nothing else on the row is touched.
+func TestSeedExternalDefaults_TheInternalAddressIsSeededLikeTheURL(t *testing.T) {
+	ctx := context.Background()
+	_, store := dbtest.NewTestDB(t)
+	require.NoError(t, store.UpsertExternalService(ctx, "onlyoffice", true, "https://docs.ui", "ui-secret",
+		`{"callback_url":"http://filex:5212","editor_lang":"tr"}`, time.Time{}, "ok"))
+
+	var cfg config.Config
+	cfg.ExternalServices.OnlyOffice.InternalURL = "http://onlyoffice/"
+	cfg.ExternalServices.Drawio.URL = "https://draw.example.com"
+	cfg.ExternalServices.Drawio.InternalURL = "http://drawio:8080"
+	seedExternalDefaults(ctx, store, cfg)
+
+	oo, err := store.GetExternalService(ctx, "onlyoffice")
+	require.NoError(t, err)
+	assert.Equal(t, "http://onlyoffice", external.InternalURLFromOptions(oo.OptionsJSON), "the environment's internal address")
+	assert.True(t, oo.Enabled, "the page's switch stands")
+	assert.Equal(t, "https://docs.ui", oo.URL, "the page's address stands")
+	assert.Equal(t, "ui-secret", oo.SecretEnc)
+	assert.Equal(t, "http://filex:5212", external.CallbackURLFromOptions(oo.OptionsJSON), "the other options are kept")
+	assert.Equal(t, "tr", external.EditorLangFromOptions(oo.OptionsJSON))
+	assert.Equal(t, "ok", oo.LastState)
+
+	dio, err := store.GetExternalService(ctx, "drawio")
+	require.NoError(t, err)
+	assert.Equal(t, "https://draw.example.com", dio.URL, "a first boot: the row is made from the environment")
+	assert.Equal(t, "http://drawio:8080", external.InternalURLFromOptions(dio.OptionsJSON))
+
+	// The page changed it: that value stands across restarts.
+	opts, err := external.WithInternalURL(oo.OptionsJSON, "http://ds-moved")
+	require.NoError(t, err)
+	require.NoError(t, store.UpsertExternalService(ctx, "onlyoffice", true, "https://docs.ui", "ui-secret", opts, time.Time{}, "ok"))
+	seedExternalDefaults(ctx, store, cfg)
+	oo, err = store.GetExternalService(ctx, "onlyoffice")
+	require.NoError(t, err)
+	assert.Equal(t, "http://ds-moved", external.InternalURLFromOptions(oo.OptionsJSON))
+
+	// On request, the environment's.
+	wrote := applyExternalFromConfig(ctx, store, cfg, true)
+	assert.Contains(t, wrote, "onlyoffice")
+	oo, err = store.GetExternalService(ctx, "onlyoffice")
+	require.NoError(t, err)
+	assert.Equal(t, "http://onlyoffice", external.InternalURLFromOptions(oo.OptionsJSON))
+
+	// A config-file value that is not an address is not written.
+	_, store2 := dbtest.NewTestDB(t)
+	var bad config.Config
+	bad.ExternalServices.Drawio.URL = "https://draw.example.com"
+	bad.ExternalServices.Drawio.InternalURL = "drawio:8080"
+	seedExternalDefaults(ctx, store2, bad)
+	dio, err = store2.GetExternalService(ctx, "drawio")
+	require.NoError(t, err)
+	assert.Empty(t, external.InternalURLFromOptions(dio.OptionsJSON))
+}

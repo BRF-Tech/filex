@@ -283,7 +283,9 @@ describe('the explorer takes every OS drop through it', () => {
   it('makes a dropped folder the way New folder makes one, and uploads into each', () => {
     const drop = fn('uploadDrop');
     expect(drop).toMatch(/await uploadDroppedTree\(tree, target, \{\s*mkdir: \(at, name\) => stay\(\(\) => createFolderAt\(at, name\)\),/);
-    expect(drop).toMatch(/upload: \(files, at\) => stay\(\(\) => uploadFiles\(files, at, \{ reload: false \}\)\)/);
+    // The whole tree is one batch (#144): each folder's call carries it and
+    // takes its files out of it when the call ends.
+    expect(drop).toMatch(/upload: \(files, at\) => stay\(\(\) => uploadFiles\(files, at, \{ reload: false, batch \}\)\)\.finally\(\(\) => settle\(files\)\)/);
     expect(drop).toMatch(/await vault\.upload\(target, files\)/);
     expect(drop.indexOf('e2eLocked.value'), 'a locked encrypted folder is refused before a folder is made').toBeLessThan(
       drop.indexOf('uploadDroppedTree('),

@@ -167,6 +167,10 @@ services:
       # hostname that does not resolve on the compose network, say). Empty
       # keeps the public URL, which is right for this stack as written.
       FILEX_ONLYOFFICE_CALLBACK_URL: ${FILEX_ONLYOFFICE_CALLBACK_URL:-}
+      # The other direction: where filex reaches the document server, when the
+      # browser's address is not it (http://onlyoffice behind a proxy that
+      # ends TLS). Empty keeps FILEX_ONLYOFFICE_URL for both.
+      FILEX_ONLYOFFICE_INTERNAL_URL: ${FILEX_ONLYOFFICE_INTERNAL_URL:-}
       # The editor's api.js in a frame on the document server's own origin
       # instead of in filex's pages: https://${ONLYOFFICE_DOMAIN} (the Caddyfile
       # sends /filex-frame/* there to filex). Empty keeps it in filex's pages.
@@ -175,6 +179,9 @@ services:
       # filex language; a code (de, fr, tr, pt-PT, ...) is everybody's.
       FILEX_ONLYOFFICE_LANG: ${FILEX_ONLYOFFICE_LANG:-}
       FILEX_DRAWIO_URL: ${FILEX_DRAWIO_URL:-}
+      # Where filex's health check reaches draw.io, when the browser's address
+      # is not it. Empty keeps FILEX_DRAWIO_URL.
+      FILEX_DRAWIO_INTERNAL_URL: ${FILEX_DRAWIO_INTERNAL_URL:-}
       # ── Zero-touch config (fill in .env) ────────────────────────────────
       # SSO: set FILEX_AUTH_DRIVERS=local,oidc + the FILEX_OIDC_* vars. These
       # are read on EVERY boot; the admin, SMTP, site name, trash retention and
@@ -187,6 +194,11 @@ services:
       FILEX_OIDC_ROLE_CLAIM: ${FILEX_OIDC_ROLE_CLAIM:-}
       FILEX_OIDC_ADMIN_GROUP: ${FILEX_OIDC_ADMIN_GROUP:-}
       FILEX_OIDC_EXTRA_SCOPES: ${FILEX_OIDC_EXTRA_SCOPES:-}
+      # Trusted return addresses (an SSO start's return_to, an app connected
+      # with "Allow"): origins such as https://portal.example.com. Seeds the
+      # list on the Identity providers page at the first start only; an edit
+      # here later needs `filex settings reseed auth.return_origins` and a restart.
+      FILEX_AUTH_RETURN_ORIGINS: ${FILEX_AUTH_RETURN_ORIGINS:-}
       FILEX_ADMIN_EMAIL: ${FILEX_ADMIN_EMAIL:-}
       FILEX_ADMIN_PASSWORD: ${FILEX_ADMIN_PASSWORD:-}
       FILEX_SMTP_HOST: ${FILEX_SMTP_HOST:-}

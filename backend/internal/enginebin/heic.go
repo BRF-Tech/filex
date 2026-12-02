@@ -149,6 +149,10 @@ func binaryIdentity(bin string) string {
 // box it is never enlarged to, as a PNG on stdout. thumb.generateHEIF runs
 // them for every HEIC, HEIF and AVIF, and the HEIC probe runs the same ones:
 // the probe measures the command the thumbnails use, not a cousin of it.
+//
+// src is the file's bare name in the run's folder, which is ImageMagick's
+// working directory (MagickEnv): the policy's path rule allows a bare name on
+// every ImageMagick release.
 func MagickThumbArgs(src string, w, h int) []string {
 	return []string{src + "[0]", "-auto-orient", "-thumbnail", fmt.Sprintf("%dx%d>", w, h), "png:-"}
 }
@@ -162,13 +166,21 @@ func probeHEIC(bin string) (status HEICStatus, settled bool) {
 		return HEICStatus{Detail: "the HEIC probe could not make a temporary folder: " + err.Error()}, false
 	}
 	defer os.RemoveAll(dir)
-	src := filepath.Join(dir, "probe.heic")
-	if err := os.WriteFile(src, heicProbeSample, 0o600); err != nil {
+	const src = "probe.heic"
+	if err := os.WriteFile(filepath.Join(dir, src), heicProbeSample, 0o600); err != nil {
 		return HEICStatus{Detail: "the HEIC probe could not write its sample: " + err.Error()}, false
+	}
+	// Under the thumbnailer's policy and environment too (MagickEnv): a
+	// policy that refused HEIC would show here, not in every thumbnail.
+	runDir, env, err := MagickEnv(dir)
+	if err != nil {
+		return HEICStatus{Detail: "the HEIC probe could not write ImageMagick's security policy: " + err.Error()}, false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), heicProbeTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, MagickThumbArgs(src, heicProbeSize, heicProbeSize)...)
+	cmd.Dir = runDir
+	cmd.Env = env
 	cmd.WaitDelay = time.Second
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr

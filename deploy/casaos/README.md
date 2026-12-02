@@ -17,7 +17,7 @@ and screenshot links point at the store's copies under
 | Setting | Notes |
 |---|---|
 | `FILEX_PUBLIC_URL` | Set it before installing to the address you open filex at, for example `http://192.168.1.10:5212` (the device's IP or your domain). Share links and sign-in redirects are built from it; the default, `http://localhost:5212`, only works on the device itself. A path in it (`https://example.com/filex`) is the sub-path filex is served under, and the proxy must pass that path through ([Base path](../../docs/CONFIGURATION.md#base-path)). |
-| `FILEX_ADMIN_EMAIL` / `FILEX_ADMIN_PASSWORD` | Optional, empty by default. Empty: the administrator `admin@local` is created with a random password. |
+| `FILEX_ADMIN_EMAIL` / `FILEX_ADMIN_PASSWORD` | Optional, empty by default. Empty: the administrator `admin@local` is created with a random password. ⚠ First-boot seed: used only when the database has no users yet; later changes are ignored (reset with `filex admin random-password`). |
 | `FILEX_SECRET_KEY` | Optional, empty by default. 32 or more random characters; needed for S3 access keys, push notifications and sign-in provider secrets saved in the admin panel ([The secret key](../../docs/CONFIGURATION.md#the-secret-key)). Back it up and keep it unchanged once set. |
 | `/DATA/AppData/$AppID/data` → `/data` | Database (SQLite), search index, thumbnail cache, first-run password file. |
 | `/DATA/AppData/$AppID/files` → `/srv/files` | The first storage, created on the first start (`FILEX_DEFAULT_STORAGE_DRIVER` / `FILEX_DEFAULT_STORAGE_PATH`), with live watching: a file put in the folder from outside filex shows up when you open its folder ([Which mode a new storage gets](../../docs/STORAGE.md#which-mode-a-new-storage-gets)). |

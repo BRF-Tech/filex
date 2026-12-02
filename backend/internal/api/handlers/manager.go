@@ -759,7 +759,7 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 	// would serve an empty body. Size 0 keeps the whole-object path, which
 	// is byte-identical for a genuinely empty file.
 	if src.CanRange() && stat.Size > 0 {
-		seek := newRangeSeeker(r.Context(), src, stat.Size)
+		seek := storage.NewRangeSeeker(r.Context(), src, stat.Size)
 		defer seek.Close()
 		// Without a Range header the request is a plain download: open
 		// the one stream up front, exactly where the old code did, so a
@@ -770,7 +770,7 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 				writeStagingGone(w, err)
 				return
 			}
-			seek.adopt(rc)
+			seek.Adopt(rc)
 		}
 		http.ServeContent(w, r, path.Base(rel), stat.Mtime, seek)
 		return

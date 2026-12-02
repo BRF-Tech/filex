@@ -164,6 +164,9 @@ export interface DropUploadSteps {
   upload(files: File[], dirWire: string): Promise<void>;
   /** A folder could not be made (nothing below it is sent), or its files could not be. */
   failed(relPath: string, err: unknown): void;
+  /** Files that will not be sent because their folder could not be made: the
+   *  operations center stops counting them as still to come (#144). */
+  skipped?(files: File[]): void;
 }
 
 /**
@@ -191,7 +194,10 @@ export async function uploadDroppedTree(tree: DroppedTree, targetWire: string, s
   }
   for (const [dir, files] of byDir) {
     const at = wireOf.get(dir);
-    if (at === undefined) continue;
+    if (at === undefined) {
+      steps.skipped?.(files);
+      continue;
+    }
     try {
       await steps.upload(files, at);
     } catch (err) {

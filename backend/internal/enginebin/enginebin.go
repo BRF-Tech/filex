@@ -25,9 +25,11 @@ package enginebin
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -58,6 +60,21 @@ const (
 	// office engine, the same everywhere).
 	LibreOffice = officecmd.LegacyEngine
 )
+
+// FFprobe is ffmpeg's companion that reads a media file's streams (an app's
+// media_probe, internal/wasmplugin media_probe.go). It is NOT an engine: no
+// `engines:ffprobe` permission, not in Candidates, not in Available. A probe
+// looks for it beside the ffmpeg it found first (the same package installs
+// both), then on PATH; Set.Path(FFprobe) answers it.
+const FFprobe = "ffprobe"
+
+// ffprobeName is the companion's file name on this system.
+func ffprobeName() string {
+	if runtime.GOOS == "windows" {
+		return "ffprobe.exe"
+	}
+	return "ffprobe"
+}
 
 // Candidates lists, per BINARY engine, the binaries that count as it, in
 // order of preference. The office engine has none (see Office).
@@ -183,9 +200,14 @@ func (s *Set) Missing(engines []string) []string {
 // prober is the probe with its three outside dependencies named, so a test
 // can stand in a Windows host without being one.
 type prober struct {
-	lookPath   func(string) (string, error)
-	banner     func(bin string) []byte
+	lookPath func(string) (string, error)
+	banner   func(bin string) []byte
+	// policy answers whether filex's ImageMagick policy is in force under
+	// bin (magickPolicyCheck). nil: no ImageMagick is ever taken.
+	policy     func(bin string) error
 	systemRoot string
+	// isFile answers whether a path is a regular file (nil: os.Stat).
+	isFile func(string) bool
 }
 
 func (p prober) probe() *Set {
@@ -201,6 +223,21 @@ func (p prober) probe() *Set {
 			}
 			s.bins[name] = path
 			break
+		}
+	}
+	if ff := s.bins[FFmpeg]; ff != "" {
+		beside := filepath.Join(filepath.Dir(ff), ffprobeName())
+		isFile := p.isFile
+		if isFile == nil {
+			isFile = func(path string) bool {
+				fi, err := os.Stat(path)
+				return err == nil && fi.Mode().IsRegular()
+			}
+		}
+		if isFile(beside) {
+			s.bins[FFprobe] = beside
+		} else if path, err := p.lookPath("ffprobe"); err == nil && path != "" {
+			s.bins[FFprobe] = path
 		}
 	}
 	return s
@@ -219,6 +256,10 @@ func (p prober) probe() *Set {
 //   - Anything else must say "ImageMagick" in its `-version` banner, `magick`
 //     included: a wrapper script or an unrelated `convert` elsewhere on PATH
 //     is not the engine the converter's arguments were written for.
+//
+// And then the ImageMagick that passes both must hold filex's security
+// policy (magick_check.go, task #387): one that does not is not used, and
+// the log says why.
 func (p prober) genuine(engine, path string) bool {
 	if engine != ImageMagick {
 		return true
@@ -226,7 +267,19 @@ func (p prober) genuine(engine, path string) bool {
 	if inSystemDir(path, p.systemRoot) {
 		return false
 	}
-	return bytes.Contains(p.banner(path), []byte("ImageMagick"))
+	if !bytes.Contains(p.banner(path), []byte("ImageMagick")) {
+		return false
+	}
+	if p.policy == nil {
+		return false
+	}
+	if err := p.policy(path); err != nil {
+		slog.Warn("enginebin: ImageMagick is not used: filex's security policy does not hold under it",
+			slog.String("imagemagick", path),
+			slog.String("reason", err.Error()))
+		return false
+	}
+	return true
 }
 
 // inSystemDir reports whether path is inside %SystemRoot%\System32 (or its
@@ -271,6 +324,7 @@ func systemProber() prober {
 			return p, nil
 		},
 		banner:     versionBanner,
+		policy:     magickPolicyCheck,
 		systemRoot: os.Getenv("SYSTEMROOT"),
 	}
 }

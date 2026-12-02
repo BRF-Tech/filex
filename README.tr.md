@@ -84,7 +84,7 @@ Aynı arayüz bir Vue 3 bileşeni, bir React bileşeni ve bir `<filex-explorer>`
 
 **🤖 Uygulamalar ve yapay zekâ ajanları**
 
-Yalıtılmış uygulamalar - e-İmza, Dönüştür, draw.io - ve bir ajanın kullanabileceği yerleşik bir MCP sunucusu.
+Yalıtılmış uygulamalar - e-İmza, Dönüştür, video oynatıcı, draw.io - ve bir ajanın kullanabileceği yerleşik bir MCP sunucusu.
 
 [Uygulamalar →](#uygulamalar) · [Yapay zekâ ajanları / MCP →](#yapay-zekâ-ajanları--mcp)
 
@@ -187,6 +187,9 @@ onu anlatan kılavuzla birlikte tam hâli [docs/FEATURES.md](docs/FEATURES.md) b
   görünümleri; sekmeler, etiketler ve bir ⌘K paleti.
 - Kimin açık olduğunu gösteren avatarlar ve dosya değişiklikleri WebSocket üzerinden canlı
   gelir.
+- Bir yükleme ya da iki depo arasındaki bir kopyalama ne hızla gittiğini ve ne kadar
+  kaldığını söyler. Tarayıcının oynatamadığı bir video bunu söyler ve onu oynatan uygulamayı
+  önerir.
 - Kendi renklerinizle bir tema oluşturup varsayılan yapın: oturum açma sayfası ve herkese
   açık her bağlantı da onu kullanır; telefon da web uygulamasını kurulumunuzun adı ve
   logosuyla kurar.
@@ -409,7 +412,8 @@ Depolama ve protokollerin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
   **Paylaştıklarım**, oluşturduğunuz her bağlantıyı kopyalamanız ya da iptal etmeniz için listeler.
 - Bir klasörü bir kişiyle ya da bir grupla paylaşın, klasör onların **Benimle
   paylaşılanlar** görünümünde belirir. Bunun için deponun **Öğe bazlı erişim denetimi
-  (RBAC)** ayarı açık olmalıdır; varsayılan olarak kapalıdır.
+  (RBAC)** ayarı açık olmalıdır: yeni bir depo bu ayar açık olarak başlar, önceki bir sürümle
+  oluşturulmuş bir depo ise ayarını korur.
 - Silmeler bir saklama süresi boyunca geri alınabilir, yazmalar anlık kopya bırakır; ikisi
   de zaten bağladığınız deponun içinde durur.
 - Uçtan uca şifreli klasörler: tarayıcıda şifrelenir, sunucu hiçbir zaman bir anahtar almaz.
@@ -746,21 +750,29 @@ Bir uygulama, filex'in içinde bir yalıtım alanında çalışan bir WebAssembl
 yalıtılmış bir çerçevede kendi arayüzü ya da ikisi birdendir. Onu bir mağaza
 bağlantısından ya da GitHub adresinden kurarsınız, istediği her izni okursunuz ve hiçbir
 şey kendini güncellemez. filex'inizin kişileri güvenilen bir mağazaya **Uygulama mağazası**
-ekranında göz atıp sizden bir uygulama ya da depolama eklentisi isteyebilir. Beşi
+ekranında göz atıp sizden bir uygulama ya da depolama eklentisi isteyebilir. Altısı
 herkese açık repo olarak gelir:
 
 | Uygulama | Ne ekler |
 |---|---|
 | [e-İmza](https://github.com/BRF-Tech/filex-sign) | Bir PDF'i imzalayın ya da başkalarından imzalamalarını isteyin: bu filex kurulumundaki kişiler filex'in içinde imzalar, diğer herkes varsayılan olarak PIN arkasında duran özel bir bağlantıyla |
 | [Dönüştür](https://github.com/BRF-Tech/filex-convert) | Herhangi bir dosyada ya da seçimde **Dönüştür…**: görseller, video, ses, belgeler, e-kitaplar, arşivler, veri, altyazılar ve yazı tipleri |
-| [Ofis düzenleyici](https://github.com/BRF-Tech/filex-office-editor) | Word, Excel ve PowerPoint belgeleri ONLYOFFICE düzenleyicisinde, tarayıcıda ve Document Server olmadan; filex 0.56 için yapılan 0.2.0 ve 0.3.0 sürümleri şifreli klasörleri ve aynı anda birkaç kişiyle düzenlemeyi ekler |; filex 0.57 için yapılan 0.4.0 bir Document Server'ın açtığı her türü (`.doc`, `.xls`, `.ppt`, `.csv`...) açar ve filex'in sunucuda ofis küçük resimleri ve dönüşümleri için çalıştırdığı bir ofis motoru getirir ([docs/OFFICE-EDITOR.md](docs/OFFICE-EDITOR.md))
+| [Ofis düzenleyici](https://github.com/BRF-Tech/filex-office-editor) | Word, Excel ve PowerPoint belgeleri ONLYOFFICE düzenleyicisinde, tarayıcıda ve Document Server olmadan; filex 0.56 için yapılan 0.2.0 ve 0.3.0 sürümleri şifreli klasörleri ve aynı anda birkaç kişiyle düzenlemeyi ekler; filex 0.57 için yapılan 0.4.0 bir Document Server'ın açtığı her türü (`.doc`, `.xls`, `.ppt`, `.csv`...) açar ve filex'in sunucuda ofis küçük resimleri ve dönüşümleri için çalıştırdığı bir ofis motoru getirir ([docs/OFFICE-EDITOR.md](docs/OFFICE-EDITOR.md)) |
 | [filextext](https://github.com/BRF-Tech/filextext-app) | Tek bir `.fxtxt` dosyasında uçtan uca şifreli bir metin çalışma alanı |
 | [draw.io](https://github.com/BRF-Tech/filex-drawio) | `.drawio` ve `.dio` dosyalarında draw.io diyagram düzenleyicisi |
+| [Video oynatıcı](https://github.com/BRF-Tech/filex-video) | Videoları oynatır, tarayıcının oynatamadıklarını da (bir kameranın 4:2:2 10-bit HEVC kayıtları, ProRes, MXF, AVCHD, AVI, WMV): olduğu gibi ya da siz izlerken sunucunun ffmpeg'iyle dönüştürülerek, varsa ekran kartında ([GPU kurulumu](docs/INSTALLATION.md#gpu-installation-for-videos)) |
 
 İzin verdiğiniz bir uygulama bir dosyayı başkalarıyla **birlikte** düzenleyebilir - filex
 kişilerin değişikliklerini okumadan tek bir sıraya koyup aktarır, yalnız okuyabilen kişi de
 canlı izler - ve **şifreli bir klasördeki** bir dosyayı açabilir; tarayıcınız dosyayı
 uygulama için çözer ve kaydedilmeden önce yeniden şifreler.
+
+Bir uygulama, açıldığı videoyu **akış** olarak oynatabilir: olduğu gibi ya da oynarken
+sunucunun ffmpeg'iyle dönüştürülerek. İzin verdiğiniz yerde uygulamanın görüntüleyicisi,
+paylaşılan bir dosyayı doğrudan **paylaşım bağlantısının sayfasında**, bağlantıya sahip olan
+herkes için açar; bağlantının bütün kuralları geçerli kalır
+([docs/APP-PLUGINS.md → A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063),
+[uygulama yazarları için](docs/APP-PLUGINS-API.md#streaming-media-mediastream-063)).
 
 Bir uygulama çalışmadan önce bir kez kurulmayı da isteyebilir - kendi soruları, yanıt
 verdiği adresler, kimin kullanabileceği - filex'in veritabanının yanında kendine ait küçük bir
@@ -1025,7 +1037,9 @@ yığınlar [`deploy/`](deploy/) dizinindedir:
   `helm repo add brf-tech https://helm.brf.sh`, ardından `helm install filex brf-tech/filex`
   (ya da `oci://ghcr.io/brf-tech/charts/filex`). Yukarıdaki her ek bileşen, `values.yaml`
   dosyasında bir `enabled` anahtarıdır - PostgreSQL / Redis / bir S3 sunucusunu birlikte
-  kurun ya da dışarıdaki bir OnlyOffice / Drawio'yu bağlayın.
+  kurun ya da dışarıdaki bir OnlyOffice / Drawio'yu bağlayın. Bir `gpu` bloğu düğümün ekran
+  kartını video uygulamalarının dönüştürmelerine verir
+  ([docs/INSTALLATION.md → GPU with Kubernetes](docs/INSTALLATION.md#gpu-with-kubernetes-helm)).
 
 Her kurulum türü için adım adım talimatlar
 [docs/INSTALLATION.md](docs/INSTALLATION.md) belgesindedir.
@@ -1055,18 +1069,18 @@ ayırır.
 
 | Alan | Neler sunar |
 |---|---|
-| **Gezgin** | Yönetim uygulamasında, masaüstü uygulamasında ve her gömülü gezginde tek düzen: gezinti paneli, liste, ızgara ve galeri görünümleri, sekmeler, kişisel ve ekip etiketleri, ⌘K komut paleti, yeniden atanabilen klavye kısayolları, **+ Yeni** menüsünden yeni belgeler ve işletmecinin oluşturduğu temalar ([Entegrasyon](docs/INTEGRATION.md), [Temalar](docs/INTEGRATION.md#themes)) |
+| **Gezgin** | Yönetim uygulamasında, masaüstü uygulamasında ve her gömülü gezginde tek düzen: gezinti paneli, liste, ızgara ve galeri görünümleri, sekmeler, kişisel ve ekip etiketleri, ⌘K komut paleti, yeniden atanabilen klavye kısayolları, **+ Yeni** menüsünden yeni belgeler, ne hızla gittiğini ve ne kadar kaldığını söyleyen yüklemeler ve işletmecinin oluşturduğu temalar ([Entegrasyon](docs/INTEGRATION.md), [Temalar](docs/INTEGRATION.md#themes), [Yüklemeler](docs/UPLOADS.md)) |
 | **Depolama** | Yan yana bağlanan yerel diskler, S3, FTP, SFTP, WebDAV ve SMB/NAS, aralarında kopyalama ve taşıma, geri kalan her şey için de yönetim panelinden ya da bir uygulama mağazasından kurulan bir eklenti; filex'in ağ üzerinden eriştiği bir diskin sahibi olan makinede küçük bir ajan, filex-watch, orada yapılan değişiklikler hemen görünsün diye ([Depolama](docs/STORAGE.md), [Depolama eklentileri](docs/PLUGINS.md), [filex-watch](docs/FILEX-WATCH.md)) |
 | **Tarayıcı olmadan** | S3, SFTP, FTPS, NFSv3 ve WebDAV olarak sunulan aynı ağaç - orada yapılan bir taşıma ya da silme, bir depo taramasının yanında web arayüzündeki kadar güvenlidir - ayrıca HTTPS üzerinden `filex mount` ([Protokoller](docs/PROTOCOLS.md)) |
 | **Oturum açma** | OIDC, LDAP / Active Directory, Windows ve Linux hesapları, giriş denemesi sınırları ve oturum açma ile herkese açık formlarda bot doğrulaması - Turnstile ya da reCAPTCHA, sağlayıcıya ulaşılamazsa yerel iş ispatı ([SSO](docs/SSO.md), [LDAP](docs/LDAP.md), [İşletim sistemi hesapları](docs/OS-LOGIN.md), [Bot koruması](docs/BOT-PROTECTION.md)) |
 | **Kişiler ve erişim** | Roller ve kişiye özel izinler, gruplar, klasör bazlı erişim ve yerleşik çok kiracılılık ([İzinler](docs/PERMISSIONS.md), [Gruplar](docs/GROUPS.md), [Çok kiracılılık](docs/MULTI-TENANCY.md)) |
 | **Paylaşım** | PIN'li, son kullanma tarihli ve indirme limitli herkese açık bağlantılar, dosya istekleri ve e-postayla paylaşım davetleri ([Paylaşım](docs/SHARING.md)); yükleyip bağlantı alan ekran görüntüsü araçları ve betikler ([Yükleyiciler](docs/UPLOADERS.md)); her e-posta ve herkese açık sayfa düzenlenebilir bir şablon ([Şablonlar](docs/TEMPLATES.md)) |
 | **Koruma** | Çöp kutusu ve sürüm geçmişi, isteğe bağlı ClamAV taraması, uçtan uca şifreli klasörler, ikinci bir depoya replikasyon (depoda zaten bulunanların ilk kopyasıyla birlikte) ve bir denetim kaydı ([Çöp kutusu ve sürümleme](docs/TRASH-VERSIONING.md), [Koruma](docs/PROTECTION.md), [Uçtan uca şifreleme](docs/E2E-ENCRYPTION.md), [Replikasyon](docs/REPLICATION.md), [Denetim kaydı](docs/BACKEND.md#admin-audit-log)) |
-| **Görüntüleyiciler ve düzenleyiciler** | Görseller, video, ses, PDF, Markdown, kod (Monaco), ofis düzenleyici uygulamasında ya da ONLYOFFICE üzerinden Office belgeleri, draw.io diyagramları, çizilen ve metin olarak düzenlenen Mermaid diyagramları, 3B modeller ve ZIP, 7z, TAR arşivleri ([ONLYOFFICE](docs/ONLYOFFICE.md), [Arşivler](docs/ARCHIVES.md)) |
+| **Görüntüleyiciler ve düzenleyiciler** | Görseller, video, ses, PDF, Markdown, kod (Monaco), ofis düzenleyici uygulamasında ya da ONLYOFFICE üzerinden Office belgeleri, draw.io diyagramları, çizilen ve metin olarak düzenlenen Mermaid diyagramları, 3B modeller ve ZIP, 7z, TAR arşivleri; tarayıcının oynatamadığı bir video bunu söyler ve onu sunucuda dönüştüren video oynatıcı uygulamasında açılır ([ONLYOFFICE](docs/ONLYOFFICE.md), [Arşivler](docs/ARCHIVES.md), [GPU kurulumu](docs/INSTALLATION.md#gpu-installation-for-videos)) |
 | **Arama ve küçük resimler** | İzinlere uyan gömülü tam metin arama; görseller, video, PDF, klasörler ve Office belgeleri için küçük resimler - Office belgelerinin küçük resmini sunucuda ofis düzenleyici uygulamasının motoru ya da bağlı bir ONLYOFFICE çizer ([Arama](docs/SEARCH.md), [Küçük resimler](docs/thumbnails.md)) |
 | **Gerçek zamanlı** | WebSocket üzerinden kimin açık olduğu ve canlı dosya güncellemeleri, bir de bir uygulamada filex üzerinden birlikte düzenleme ([Gerçek zamanlılık](docs/REALTIME.md), [Birlikte düzenleme](docs/APP-PLUGINS-API.md#editing-together-coedit-056)) |
 | **İstemciler** | Klasör eşitlemeli bir masaüstü uygulaması, telefonun kurulumunuzun adı ve logosuyla kurduğu bir web uygulaması, bir CLI, Vue / React / web bileşeni olarak gömme, bir REST API ve bir MCP sunucusu ([Masaüstü](docs/DESKTOP.md), [Eşitleme](docs/SYNC.md), [CLI](docs/CLI.md), [Entegrasyon](docs/INTEGRATION.md), [MCP](docs/MCP.md)) |
-| **Uygulamalar ve diller** | filex üzerinden yazdıran, bir dosyayı filex üzerinden birlikte düzenleyen ve şifreli bir klasördeki dosyayı yalnız siz izin verdiğinizde, tarayıcınızda çözülmüş olarak açan yalıtılmış uygulamalar (e-İmza, Dönüştür, Ofis düzenleyici, filextext, draw.io); dil paketleri ve sağdan sola yerleşim ([Uygulamalar](docs/APP-PLUGINS.md), [Bir uygulamada düzenleme](docs/E2E-ENCRYPTION.md#editing-in-an-app), [Sağdan sola diller](docs/RTL.md)) |
+| **Uygulamalar ve diller** | filex üzerinden yazdıran, bir dosyayı filex üzerinden birlikte düzenleyen ve şifreli bir klasördeki dosyayı yalnız siz izin verdiğinizde, tarayıcınızda çözülmüş olarak açan yalıtılmış uygulamalar (e-İmza, Dönüştür, Ofis düzenleyici, filextext, draw.io, Video oynatıcı); oynarken sunucuda dönüştürülen bir videonun akışı ve izin verdiğiniz yerde paylaşılan bir dosyanın kendi bağlantı sayfasında açılması; dil paketleri ve sağdan sola yerleşim ([Uygulamalar](docs/APP-PLUGINS.md), [Paylaşım bağlantısında görüntüleyici](docs/APP-PLUGINS.md#a-viewer-on-share-links-063), [Bir uygulamada düzenleme](docs/E2E-ENCRYPTION.md#editing-in-an-app), [Sağdan sola diller](docs/RTL.md)) |
 | **İşletme** | Tek bir ikili dosya ya da tek bir konteyner; SQLite, PostgreSQL ya da MySQL; her sayfa, ayar ve kayıt için tek bir araması olan yönetim paneli; webhook'lar, uygulama içi çan ve telefonlara ve tarayıcılara Web Push, isteğe bağlı bir özetle; bir kullanım ve maliyet görünümü (bugün Backblaze B2); güncelleme denetimleri ve izin verdiğinizde kendini kuran yama sürümleri ([Veritabanları](docs/DATABASES.md), [Yönetim paneli](docs/ADMIN-PANEL.md), [Bildirimler](docs/NOTIFICATIONS.md), [Kullanım](docs/USAGE.md), [Güncellemeler](docs/UPDATES.md)) |
 
 Her özellik kendi maddesiyle - nasıl davrandığı, sınırları ve onu anlatan sayfa:

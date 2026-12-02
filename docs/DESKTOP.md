@@ -393,9 +393,20 @@ only `read` for a viewer.
 
 Only your **signed-in browser session** can finish the pairing.
 `POST /api/auth/desktop/complete` answers `403` with `reason:
-"session_required"` to any API token of either kind, and mints nothing - so no
+"session_required"` to any API token of either kind, and parks nothing - so no
 token can mint a wider one for its owner, or turn an integration's token into a
 person's.
+
+**The token is made when the app collects it**
+(`POST /api/auth/desktop/exchange`), not when the browser finishes: a sign-in you
+abandon before the app gets its code leaves no token behind. (Before 0.63 the
+browser's half made it, and an abandoned pairing left one in the token list.)
+
+Other apps sign in to filex the same way, with a redirect to their own address
+instead of the deep link, and one more step on the same page: you are asked
+**Connect &lt;app&gt; to filex?** and answer **Allow** or **Cancel**
+([INTEGRATION.md → Connecting an app with Allow](INTEGRATION.md#4h-connecting-an-app-with-allow)).
+The desktop app is not asked: its code comes back to your own computer.
 
 **Pairings from older versions are not converted on upgrade:**
 

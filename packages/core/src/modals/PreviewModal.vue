@@ -63,6 +63,8 @@ import type { PluginViewRow } from '../types/Plugins';
 import type { AppPlaintextDoor } from '../lib/appPlaintext';
 import type { FileApi } from '../composables/useFileApi';
 import { labelOf as pluginLabelOf } from '../lib/pluginLabel';
+import { BUILTIN_VIEWER, openHandlerLabel, type OpenHandler } from '../lib/appViewer';
+import VideoPreview, { type VideoOpener } from '../components/VideoPreview.vue';
 import DraftConflictModal from './DraftConflictModal.vue';
 import OutsideChangeModal from './OutsideChangeModal.vue';
 import RemoteImageDialog from './RemoteImageDialog.vue';
@@ -212,6 +214,13 @@ const props = defineProps<{
    * (`e2ePlaintext`).
    */
   appE2e?: AppPlaintextDoor | null;
+  /**
+   * #145 - the handlers that open this file (lib/appViewer `openHandlersFor`
+   * `.on`, what the file menu's Open with lists). A video this browser cannot
+   * play offers "Open with <app>" for each app among them, as `open-with`;
+   * absent, or no app, it offers the download alone.
+   */
+  openHandlers?: OpenHandler[] | null;
 }>();
 
 const emit = defineEmits<{
@@ -249,6 +258,9 @@ const emit = defineEmits<{
   /** #184: what became of an `outsideChange` - taken in without a question
    *  ('reloaded'), or the person's answer. */
   (e: 'outside-resolved', answer: OutsideAnswer): void;
+  /** #145: "Open with <app>" from a file the viewer cannot show - the host
+   *  opens it with that handler (an `openHandlers` id). */
+  (e: 'open-with', id: string): void;
 }>();
 
 const { t, formatSize, formatDate, nodeDisplayName } = useLocale(() => props.locale);
@@ -638,6 +650,13 @@ const showChrome = computed(() => !props.chromeless);
 const viewerEl = ref<HTMLElement | null>(null);
 
 const tileHtml = computed(() => (props.file ? fileIconTile(props.file) : ''));
+/** #145 - the apps an unplayable video can be opened with: every handler but
+ *  filex's own viewer, which is the one that could not play it. */
+const videoOpeners = computed<VideoOpener[]>(() =>
+  (props.openHandlers ?? [])
+    .filter((h) => h.id !== BUILTIN_VIEWER)
+    .map((h) => ({ id: h.id, label: openHandlerLabel(h, t, props.locale) })),
+);
 const displayName = computed(() => (props.file ? nodeDisplayName(props.file) : ''));
 
 /** "1 of 9" — only when the host answered BOTH halves. */
@@ -2346,7 +2365,17 @@ onBeforeUnmount(() => {
             />
           </template>
           <template v-else-if="kind === 'video'">
-            <video :src="src" controls preload="metadata" class="fe-preview__video" />
+            <!-- #145: played by the browser; when it cannot, says so, why,
+                 and offers the download and the apps that open it. -->
+            <VideoPreview
+              :src="src"
+              :locale="locale"
+              :download-url="download"
+              :openers="videoOpeners"
+              :credentials="authCredentials || 'same-origin'"
+              video-class="fe-preview__video"
+              @open-with="(id: string) => emit('open-with', id)"
+            />
           </template>
           <template v-else-if="kind === 'audio'">
             <audio :src="src" controls class="fe-preview__audio" />

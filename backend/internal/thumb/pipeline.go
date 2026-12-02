@@ -381,7 +381,7 @@ func (p *Pipeline) drawBuiltin(ctx context.Context, node *model.Node, drv storag
 	case p.missingTool(mime) != "":
 		return drawOutcome{state: "skipped", reason: noToolReason(p.missingTool(mime))}
 	case isHEIF(mime):
-		err = p.generateHEIF(ctx, node, drv)
+		err = p.generateHEIF(ctx, node, drv, mime)
 	case strings.HasPrefix(mime, "image/"):
 		err = p.generateImage(ctx, node, drv)
 	case strings.HasPrefix(mime, "video/"):
@@ -408,6 +408,10 @@ func (p *Pipeline) drawBuiltin(ctx context.Context, node *model.Node, drv storag
 		return drawOutcome{state: "skipped", reason: SkipArchiveEncrypted}
 	case errors.Is(err, errArchiveLimits):
 		return drawOutcome{state: "skipped", reason: SkipArchiveTooLarge}
+	case errors.Is(err, errThumbBusy):
+		// Not the file's failure: left pending, drawn again once the row is
+		// older than pendingStale (Assess).
+		return drawOutcome{state: "pending", reason: err.Error()}
 	}
 	// Report the PATH, not just the node id. A decode failure almost always
 	// means the stored bytes are damaged, and the next question is always

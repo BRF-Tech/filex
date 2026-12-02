@@ -22,7 +22,7 @@ func (nopSeekCloser) Close() error { return nil }
 // upload) nor count the replayed bytes twice.
 func TestCountBytes_SeekableStaysSeekableAndRewindIsNotCountedTwice(t *testing.T) {
 	var reported int64
-	rc := countBytes(nopSeekCloser{bytes.NewReader([]byte("0123456789"))}, func(n int64) { reported += n })
+	rc := CountBytes(nopSeekCloser{bytes.NewReader([]byte("0123456789"))}, func(n int64) { reported += n })
 
 	sk, ok := rc.(io.Seeker)
 	require.True(t, ok, "a seekable source must stay seekable")
@@ -41,7 +41,7 @@ func TestCountBytes_SeekableStaysSeekableAndRewindIsNotCountedTwice(t *testing.T
 }
 
 func TestCountBytes_NonSeekableStaysNonSeekable(t *testing.T) {
-	rc := countBytes(io.NopCloser(bytes.NewReader([]byte("abc"))), func(int64) {})
+	rc := CountBytes(io.NopCloser(bytes.NewReader([]byte("abc"))), func(int64) {})
 	_, ok := rc.(io.Seeker)
 	require.False(t, ok, "wrapping must not invent a Seek the source cannot do")
 }

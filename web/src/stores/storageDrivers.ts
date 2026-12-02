@@ -68,6 +68,16 @@ export const useStorageDriversStore = defineStore('storageDrivers', () => {
   }
 
   /**
+   * Whether a new storage on this driver starts with per-item access control
+   * on: the server's default (`default_rbac_enabled`, model.RBACEnabledFor -
+   * on since 0.63, task #381), never one of the form's own. A server that
+   * does not say (before 0.63) started new storages with it off.
+   */
+  function defaultRbacEnabled(driver: StorageDriver | undefined): boolean {
+    return descriptor(driver)?.default_rbac_enabled ?? false;
+  }
+
+  /**
    * Fresh config for a driver: every declared field seeded with its
    * default (or an empty value of the right type). Switching drivers
    * replaces the config wholesale — stale keys from the previous driver
@@ -94,5 +104,19 @@ export const useStorageDriversStore = defineStore('storageDrivers', () => {
     return out;
   }
 
-  return { items, loading, loaded, error, names, fetch, descriptor, fields, scanFields, lazyFields, defaultSyncMode, defaults };
+  return {
+    items,
+    loading,
+    loaded,
+    error,
+    names,
+    fetch,
+    descriptor,
+    fields,
+    scanFields,
+    lazyFields,
+    defaultSyncMode,
+    defaultRbacEnabled,
+    defaults,
+  };
 });

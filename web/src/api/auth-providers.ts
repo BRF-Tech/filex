@@ -8,6 +8,7 @@ import type {
   AuthProviderTenant,
   AuthProviderTestResult,
   AuthProvidersOverview,
+  OpenStorage,
 } from './types';
 
 export interface AuthProviderUpdate {
@@ -67,6 +68,7 @@ interface ListResponse {
   multi_tenant?: boolean;
   review_pending?: boolean;
   tenants?: AuthProviderTenant[];
+  open_storages?: OpenStorage[];
 }
 
 /**
@@ -176,6 +178,7 @@ export const AuthProvidersApi = {
       multiTenant: data.multi_tenant === true,
       reviewPending: data.review_pending === true,
       tenants: data.tenants ?? [],
+      openStorages: data.open_storages ?? [],
     };
   },
 

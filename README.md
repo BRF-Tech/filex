@@ -80,7 +80,7 @@ The same UI as a Vue 3 component, a React component and a `<filex-explorer>` web
 
 **🤖 Apps and AI agents**
 
-Sandboxed apps - e-Signature, Convert, draw.io - a built-in MCP server an agent can drive, and an AI assistant in the explorer that can run fully local.
+Sandboxed apps - e-Signature, Convert, a video player, draw.io - a built-in MCP server an agent can drive, and an AI assistant in the explorer that can run fully local.
 
 [Apps →](#apps) · [AI agents / MCP →](#ai-agents--mcp)
 
@@ -182,6 +182,8 @@ full, with its limits and the guide that documents it, is in [docs/FEATURES.md](
 - A navigation panel with **Home · My files · Shared with me · My shares · Recent · Starred ·
   Drafts · Trash**; list, grid and gallery views; tabs, tags and a ⌘K palette.
 - Presence avatars and file changes arrive live, over WebSocket.
+- An upload, or a copy between two storages, says how fast it goes and how long is left. A
+  video the browser cannot play says so and offers the app that plays it.
 - Compose a theme in your own colours and make it the default: the sign-in page and every
   public link use it too, and a phone installs the web app under your instance's name and logo.
 - English and Turkish are built in, other languages install as packs, and the interface turns
@@ -401,8 +403,9 @@ Every storage and protocol feature in full: [docs/FEATURES.md → Storage and pr
   in, and **uploaders**: a key for ShareX, curl or a script that drops files into one folder
   and answers each with a link. **My shares** lists every link you created, to copy or revoke.
 - Share a folder with a person or a group and it appears under their **Shared with me**, or
-  give them a whole storage from its **Access** section, on every protocol at once. The
-  storage needs **Per-item access control (RBAC)** switched on, which it is not by default.
+  give them a whole storage from its **Access** section, on every protocol at once. This
+  needs **Per-item access control (RBAC)** on that storage: a new storage starts with it on,
+  and one made by an earlier version keeps what it had.
 - Deletes are reversible within a retention window and writes keep snapshots, both inside the
   storage you already mounted.
 - End-to-end encrypted folders: encrypted in the browser, and the server never receives a key.
@@ -721,8 +724,9 @@ import { FileManager } from '@brftech/filex-react';
 
 Styles, bundlers, the `sidenav` / `connections` / `ui-profile` attributes, the language an
 embed speaks (its visitor's, with a Language setting of its own), confined tokens
-for multi-tenant hosts, a session cookie from another origin and printing from an app:
-[docs/INTEGRATION.md](docs/INTEGRATION.md), summed up in
+for multi-tenant hosts, a session cookie from another origin, printing from an app,
+single sign-on inside your page's frame and an app of yours connecting a person's own
+key with **Allow**: [docs/INTEGRATION.md](docs/INTEGRATION.md), summed up in
 [docs/FEATURES.md → Embedding](docs/FEATURES.md#embedding). ⚠ Keep the packages and the
 server on one version ([docs/API.md](docs/API.md)).
 
@@ -758,7 +762,7 @@ in a sandboxed frame, or both. You install it from a store link or its GitHub ad
 every permission it asks for, and nothing updates itself. The people of your filex can browse a
 trusted store on its **App store** screen and ask you for an app or a storage plugin. The reference store,
 [filex Apps](https://apps.filex.sh), is open source as well ([BRF-Tech/filex-apps](https://github.com/BRF-Tech/filex-apps)):
-anyone can run a store of their own. Five apps ship as public repositories:
+anyone can run a store of their own. Six apps ship as public repositories:
 
 | App | What it adds |
 |---|---|
@@ -767,11 +771,18 @@ anyone can run a store of their own. Five apps ship as public repositories:
 | [Office editor](https://github.com/BRF-Tech/filex-office-editor) | Word, Excel and PowerPoint documents in ONLYOFFICE's editor, running in the browser with no Document Server; its 0.2.0 and 0.3.0, made for filex 0.56, add encrypted folders and several people at once, and its 0.4.0, made for filex 0.57, every kind a Document Server opens (`.doc`, `.xls`, `.ppt`, `.csv`...) and an office engine filex runs on the server for office thumbnails and conversions ([docs/OFFICE-EDITOR.md](docs/OFFICE-EDITOR.md), [docs/ONLYOFFICE.md](docs/ONLYOFFICE.md#the-office-engine-without-a-document-server)) |
 | [filextext](https://github.com/BRF-Tech/filextext-app) | An end-to-end encrypted text workspace in a single `.fxtxt` file |
 | [draw.io](https://github.com/BRF-Tech/filex-drawio) | The draw.io diagram editor, on `.drawio` and `.dio` files |
+| [Video player](https://github.com/BRF-Tech/filex-video) | Plays videos, the ones the browser cannot included (a camera's 4:2:2 10-bit HEVC, ProRes, MXF, AVCHD, AVI, WMV): as they are, or converted by the server's ffmpeg while you watch, on the graphics card when there is one ([GPU installation](docs/INSTALLATION.md#gpu-installation-for-videos)) |
 
 An app you allow can edit a file **together** with other people - filex's relay puts their
 changes in one order without reading them, and someone who may only read watches live - and
 can open a file of an **encrypted folder**, which your browser decrypts for it and encrypts
 again before it is saved.
+
+An app can **stream** a video it was opened with, as it is or converted by the server's
+ffmpeg while it plays, and where you allow it, its viewer opens a shared file right on the
+**share link's page**, for whoever holds the link, with every rule of the link still in force
+([docs/APP-PLUGINS.md → A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063),
+[for app authors](docs/APP-PLUGINS-API.md#streaming-media-mediastream-063)).
 
 An app can also ask to be set up once before it runs - its own questions, the addresses it
 answers on, who may use it - keep a small store of data of its own beside filex's database,
@@ -1058,7 +1069,9 @@ ready-made stacks live in [`deploy/`](deploy/):
   `helm repo add brf-tech https://helm.brf.sh`, then `helm install filex brf-tech/filex`
   (or `oci://ghcr.io/brf-tech/charts/filex`). Every add-on above is an `enabled`
   toggle in `values.yaml` - bundle PostgreSQL / Redis / an S3 server, or wire an
-  external ONLYOFFICE Document Server / Drawio.
+  external ONLYOFFICE Document Server / Drawio - and a `gpu` block hands the node's
+  graphics card to the video apps' conversions
+  ([docs/INSTALLATION.md → GPU with Kubernetes](docs/INSTALLATION.md#gpu-with-kubernetes-helm)).
 
 Step-by-step instructions for each tier are in
 [docs/INSTALLATION.md](docs/INSTALLATION.md). To try what the next release brings,
@@ -1081,8 +1094,9 @@ The guides are published as a site at [docs.filex.sh](https://docs.filex.sh), an
 
 Start with [Installation](docs/INSTALLATION.md), [Configuration](docs/CONFIGURATION.md), the
 [desktop app](docs/DESKTOP.md), [protocols](docs/PROTOCOLS.md), [apps](docs/APP-PLUGINS.md)
-and [ONLYOFFICE](docs/ONLYOFFICE.md). [Features](docs/FEATURES.md) gives every feature an
-entry with its limits and its guide.
+and [ONLYOFFICE](docs/ONLYOFFICE.md); a graphics card for the video apps' conversions is
+[GPU installation (for videos)](docs/INSTALLATION.md#gpu-installation-for-videos).
+[Features](docs/FEATURES.md) gives every feature an entry with its limits and its guide.
 
 <br>
 
@@ -1090,19 +1104,19 @@ entry with its limits and its guide.
 
 | Area | What you get |
 |---|---|
-| **The explorer** | One layout in the admin app, the desktop app and every embed: a navigation panel, list, grid and gallery views, tabs, personal and team tags, a ⌘K command palette, remappable keyboard shortcuts, new documents from the **+ New** menu and themes an operator composes ([Integration](docs/INTEGRATION.md), [Themes](docs/INTEGRATION.md#themes)) |
+| **The explorer** | One layout in the admin app, the desktop app and every embed: a navigation panel, list, grid and gallery views, tabs, personal and team tags, a ⌘K command palette, remappable keyboard shortcuts, new documents from the **+ New** menu, uploads that say how fast they go and how long is left, and themes an operator composes ([Integration](docs/INTEGRATION.md), [Themes](docs/INTEGRATION.md#themes), [Uploads](docs/UPLOADS.md)) |
 | **Storage** | Local disks, S3, FTP, SFTP, WebDAV and SMB/NAS mounted side by side, copy and move across them, and a plugin for anything else, from the admin panel or an app store; a small agent, filex-watch, on the machine that owns a disk filex reaches over the network, so changes made there show at once ([Storage](docs/STORAGE.md), [Storage plugins](docs/PLUGINS.md), [filex-watch](docs/FILEX-WATCH.md)) |
 | **Without a browser** | The same tree served as S3, SFTP, FTPS, NFSv3 and WebDAV - a move or delete there is as safe beside a storage scan as one in the web UI - plus `filex mount` over HTTPS ([Protocols](docs/PROTOCOLS.md)) |
 | **Sign-in** | OIDC, LDAP / Active Directory, Windows and Linux accounts, sign-in attempt limits, and a bot check on the sign-in and the public forms - Turnstile or reCAPTCHA, with a local proof of work when the provider is down ([SSO](docs/SSO.md), [LDAP](docs/LDAP.md), [OS accounts](docs/OS-LOGIN.md), [Bot protection](docs/BOT-PROTECTION.md)) |
 | **People and access** | Roles and per-person permissions, groups, per-folder access and native multi-tenancy ([Permissions](docs/PERMISSIONS.md), [Groups](docs/GROUPS.md), [Multi-tenancy](docs/MULTI-TENANCY.md)) |
 | **Sharing** | Public links with a PIN, an expiry and a download limit, file requests and share invites by email ([Sharing](docs/SHARING.md)); screenshot tools and scripts that upload and get a link back ([Uploaders](docs/UPLOADERS.md)); short links through an app ([Short links](docs/APP-PLUGINS.md#short-links)); every mail and public page an editable template ([Templates](docs/TEMPLATES.md)) |
 | **Protection** | Trash and version history, optional ClamAV scanning, end-to-end encrypted folders, replication to a second storage (with an initial copy of what is already there) and an audit log ([Trash & versioning](docs/TRASH-VERSIONING.md), [Protection](docs/PROTECTION.md), [E2E encryption](docs/E2E-ENCRYPTION.md), [Replication](docs/REPLICATION.md), [Audit log](docs/BACKEND.md#admin-audit-log)) |
-| **Viewers and editors** | Images, video, audio, PDF, Markdown, code (Monaco), Office documents in the office editor app or through ONLYOFFICE, draw.io diagrams, Mermaid diagrams drawn and edited as text, 3D models, and archives in ZIP, 7z and TAR ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archives](docs/ARCHIVES.md)) |
+| **Viewers and editors** | Images, video, audio, PDF, Markdown, code (Monaco), Office documents in the office editor app or through ONLYOFFICE, draw.io diagrams, Mermaid diagrams drawn and edited as text, 3D models, and archives in ZIP, 7z and TAR; a video the browser cannot play says so and opens in the video player app, which converts it on the server ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archives](docs/ARCHIVES.md), [GPU installation](docs/INSTALLATION.md#gpu-installation-for-videos)) |
 | **Search and thumbnails** | Embedded full-text search that respects permissions, and thumbnails for images, video, PDF, folders and Office documents - drawn on the server by the office editor app's engine or a connected ONLYOFFICE ([Search](docs/SEARCH.md), [Thumbnails](docs/thumbnails.md)) |
 | **Real-time** | Presence and live file updates over WebSocket, and editing a file together in an app, through filex's relay ([Realtime](docs/REALTIME.md), [Editing together](docs/APP-PLUGINS-API.md#editing-together-coedit-056)) |
 | **Clients** | A desktop app with folder sync, a web app a phone installs under your instance's name and logo, a CLI, Vue / React / web component embeds, a REST API and an MCP server ([Desktop](docs/DESKTOP.md), [Sync](docs/SYNC.md), [CLI](docs/CLI.md), [Integration](docs/INTEGRATION.md), [MCP](docs/MCP.md)) |
 | **AI assistant** | An assistant in the explorer, off until you set it up, against Anthropic, OpenAI or an OpenAI-compatible server, or a local Ollama; it works as the person who asks, with Undo for changes, approval cards for what cannot be undone, and never sends an encrypted folder to a model ([AI assistant](docs/AI-ASSISTANT.md)) |
-| **Apps and languages** | Sandboxed apps (e-Signature, Convert, the office editor, filextext, draw.io) that print through filex, edit a file together through its relay and open a file of an encrypted folder only when you allow it, decrypted in your browser; an app set up once in a wizard, with data and public addresses of its own; language packs and a right-to-left layout ([Apps](docs/APP-PLUGINS.md), [Setting an app up](docs/APP-PLUGINS.md#setting-an-app-up), [Editing in an app](docs/E2E-ENCRYPTION.md#editing-in-an-app), [RTL](docs/RTL.md)) |
+| **Apps and languages** | Sandboxed apps (e-Signature, Convert, the office editor, filextext, draw.io, the video player) that print through filex, edit a file together through its relay and open a file of an encrypted folder only when you allow it, decrypted in your browser; stream a video converted on the server while it plays, and open a shared file on its link page where you allow it; an app set up once in a wizard, with data and public addresses of its own; language packs and a right-to-left layout ([Apps](docs/APP-PLUGINS.md), [Setting an app up](docs/APP-PLUGINS.md#setting-an-app-up), [A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063), [Editing in an app](docs/E2E-ENCRYPTION.md#editing-in-an-app), [RTL](docs/RTL.md)) |
 | **Running it** | One binary or one container; SQLite, PostgreSQL or MySQL; an admin panel with one search for every page, setting and record; webhooks, an in-app bell and Web Push to phones and browsers, with an optional digest; a usage and cost view (Backblaze B2 today); update checks, with patch releases that install themselves once you allow it ([Databases](docs/DATABASES.md), [Admin panel](docs/ADMIN-PANEL.md), [Notifications](docs/NOTIFICATIONS.md), [Usage](docs/USAGE.md), [Updates](docs/UPDATES.md)) |
 
 Every feature as its own entry - how it behaves, its limits and the page that documents it:

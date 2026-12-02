@@ -37,6 +37,8 @@ database and are edited in the admin panel; their variable only
 - [Versioning on overwrite](#versioning-on-overwrite)
 - [End-to-end encryption: the vault](#end-to-end-encryption-the-vault)
 - [Editing together](#editing-together)
+- [Streaming media](#streaming-media)
+  - [Transcoding with a graphics card](#transcoding-with-a-graphics-card)
 - [Downloads from slow storage (prepared copies)](#downloads-from-slow-storage-prepared-copies)
 - [Thumbnails](#thumbnails)
 - [Search](#search)
@@ -76,7 +78,7 @@ Most installs set a handful of variables and leave the rest at their defaults:
 | `FILEX_DEFAULT_STORAGE_DRIVER` + `FILEX_DEFAULT_STORAGE_PATH` | `local` and the folder to serve | Seeds the first storage on a fresh install, so the first screen has files; a `local` one with live watching, so files written into the folder without filex show up when it is opened ([Zero-touch seeding](#zero-touch-seeding)). |
 | `FILEX_DATA_DIR` | a directory that survives a rebuild (the images use `/data`: mount a named volume there) | filex's own data: the SQLite database, the search index, the thumbnail cache ([Server & networking](#server--networking)). |
 | `FILEX_SECRET_KEY` | a long random value, backed up like the database | Seals the secrets filex has to read back. Without it S3 access keys, Web Push and several other features are refused or off ([The secret key](#the-secret-key)). |
-| `FILEX_ADMIN_EMAIL` + `FILEX_ADMIN_PASSWORD` | optional | The first administrator. Omitted, filex creates `admin@local` with a random password printed once ([Zero-touch seeding](#zero-touch-seeding)). |
+| `FILEX_ADMIN_EMAIL` + `FILEX_ADMIN_PASSWORD` | optional | The first administrator. Omitted, filex creates `admin@local` with a random password printed once ([Zero-touch seeding](#zero-touch-seeding)). ⚠ First-boot seed: used only when the database has no users yet; later changes are ignored, with a warning in the log (reset with `filex admin random-password`). |
 | `FILEX_DB_DRIVER` + `FILEX_DB_DSN` | optional: `postgres` and its DSN | SQLite is the default; PostgreSQL is recommended for teams ([Database](#database)). |
 
 ```bash
@@ -139,9 +141,11 @@ panel: `FILEX_DEFAULT_LOCALE`, `FILEX_SYNC_INTERVAL`,
 `FILEX_THUMBS_SWEEP_INTERVAL` (**Admin → Settings → General**),
 `FILEX_VERSIONS_ON_OVERWRITE` (**Protection**), `FILEX_APP_PLUGIN_MAX_*_MB`,
 `FILEX_PLUGIN_REQUEST_TTL_DAYS`, `FILEX_COEDIT_MAX_MEMBERS`,
-`FILEX_COEDIT_UNSAVED_DAYS` (**Plugins → Apps**), `FILEX_NOTIFY_ENABLED`
-(**Notifications**), `FILEX_WEBHOOK_LANG` (**Webhooks**) and
-`FILEX_TRUSTED_PROXIES` (**Sign-in security**, [Trusted
+`FILEX_COEDIT_UNSAVED_DAYS`, the five `FILEX_MEDIA_*` stream limits
+(**Plugins → Apps**), `FILEX_NOTIFY_ENABLED`
+(**Notifications**), `FILEX_WEBHOOK_LANG` (**Webhooks**),
+`FILEX_AUTH_RETURN_ORIGINS` (**Identity providers → Trusted return
+addresses**) and `FILEX_TRUSTED_PROXIES` (**Sign-in security**, [Trusted
 proxies](#trusted-proxies)). The server defaults and the trusted proxies were
 read at every start up to 0.56; an install upgraded with the variable set and
 nothing stored gets the variable's value written at its first 0.57 start, so
@@ -563,6 +567,7 @@ the page can never lock the instance out. See
 | `FILEX_OIDC_AUTO_CREATE` | `false` stops SSO from opening an account at a person's first sign-in (only existing accounts sign in). Default `true`. See [LDAP.md → the first sign-in rule](LDAP.md#the-first-sign-in-rule-who-gets-an-account), the one rule every provider follows. |
 | `FILEX_OIDC_ALLOWED_GROUPS` | Comma list, judged against the `FILEX_OIDC_ROLE_CLAIM` claim: only members of one of these groups get an account on their first sign-in. |
 | `FILEX_OIDC_TRUST_EMAIL` | `true` takes every email address the provider sends as verified, `email_verified` or not. Off, an unverified address signs in to no account that is not yet bound to its SSO identity, and opens a new account switched off for an administrator to approve. Unset: the answer the upgrade to 0.50 took once (on when the database had accounts that came through SSO), off on a fresh install. ⚠ Only for a provider whose addresses all belong to their people. See [SSO.md](SSO.md#trust-this-providers-email-addresses). |
+| `FILEX_AUTH_RETURN_ORIGINS` | The **trusted return addresses** (default: none): origins outside filex a sign-in may send the browser back to - an SSO start's `return_to` ([SSO.md → Coming back to another app after SSO](SSO.md#coming-back-to-another-app-after-sso)) and an app connected with **Allow**, which may then send people back only to one of these ([INTEGRATION.md → Connecting an app with Allow](INTEGRATION.md#4h-connecting-an-app-with-allow)). Origins separated by commas or spaces, `https://portal.example.com`; https only, http only for `localhost` and `127.0.0.1`; compared parsed (scheme, host, port), never as a prefix. Empty: no `return_to` is honoured, and no app connects with **Allow** (`connect_not_enabled`; since 0.63, before it any https address was accepted). A **seed**: the list is written from it on the first start only, and editing the variable later and restarting changes nothing (the start logs that the stored list wins). After that, change it on *Admin → Identity providers → Trusted return addresses* - a save applies at once - or write the variable again with `filex settings reseed auth.return_origins` and restart. YAML `auth.return_origins`. |
 | `FILEX_OIDC_LOGOUT` | What **Sign out** ends for an SSO session (default `idp`): `idp` - filex's session **and** the IdP's (RP-initiated logout, when the IdP's discovery has an `end_session_endpoint`); the IdP must allow `https://<host>/admin/login?signed_out=1` and `https://<host>/drive/login?signed_out=1` (or `https://<host>/*`) as post-logout redirect URIs. `local` - filex's session only; the person stays signed in at the IdP. See [SSO.md](SSO.md#signing-out). |
 
 **LDAP** (enable with `FILEX_AUTH_DRIVERS=local,ldap`):
@@ -766,6 +771,17 @@ so are configured in [Authentication](#authentication), not here.)
 | `FILEX_ADMIN_EMAIL` | `admin@local` | Email of the seeded admin account. Its username is `admin` either way (reserved for this one account). |
 | `FILEX_ADMIN_PASSWORD` | *(random, printed once)* | Password for that admin. Omit both to get a random `admin@local` (see [INSTALLATION.md → first run](INSTALLATION.md#first-run)). |
 
+⚠ **First-boot seed:** these two are used only when the database has no users
+yet; later changes are ignored. An install whose first start ran without them
+(the Helm chart's `admin` block left commented, say) already has `admin@local`
+with the random password it printed, and setting them afterwards changes
+nothing. At every start where they name an account or a password the database
+does not have, filex logs a warning saying so. Set the password with
+`filex admin random-password --email <email>`, which also creates the
+administrator when no account has that e-mail
+([INSTALLATION.md → First run](INSTALLATION.md#first-run) has the Docker and
+Kubernetes forms).
+
 **SMTP** (mailer) - seeded when host, port and from are all set:
 
 | Env var | Description |
@@ -800,12 +816,23 @@ other driver polls. Both can be changed on the storage's page afterwards. A
 storage seeded by an older release keeps its mode, and its page offers the
 switch ([STORAGE.md → Which mode a new storage gets](STORAGE.md#which-mode-a-new-storage-gets)).
 
+Since 0.63 the seeded storage starts with **per-item access control on**, like
+every new storage: the administrator sees it, and every other account sees only
+what it, or a folder in it, is given to them (Admin → Storages → the storage →
+**Access**). `FILEX_DEFAULT_STORAGE_RBAC_ENABLED=false` seeds it with access
+control off, open to every signed-in account with the access of its role, as
+older releases did ([RBAC.md → New storages start with it
+on](RBAC.md#new-storages-start-with-it-on)). It applies when the storage is
+seeded, on a fresh install only: a storage seeded by an older release keeps
+what it has.
+
 | Env var | Applies to | Description |
 |---|---|---|
 | `FILEX_DEFAULT_STORAGE_DRIVER` | all | Which driver to seed; empty = seed no storage. `local` and `s3` have dedicated variables below; **any other built-in driver** (`sftp`, `webdav`, `ftp`, `smb`) is seeded by supplying its configuration as JSON in `FILEX_DEFAULT_STORAGE_CONFIG`. |
 | `FILEX_DEFAULT_STORAGE_CONFIG` | all | The driver's configuration as **raw JSON**, e.g. `{"host":"…","user":"…"}`. Required for a driver that has no dedicated variables, and accepted for `local`/`s3` too, where it **replaces** them rather than merging. Invalid JSON seeds nothing and logs a warning. |
 | `FILEX_DEFAULT_STORAGE_NAME` | both | Display name / top-level folder label. |
 | `FILEX_DEFAULT_STORAGE_MOUNT` | both | Logical mount point (default `/`). |
+| `FILEX_DEFAULT_STORAGE_RBAC_ENABLED` | all | Per-item access control of the seeded storage. Unset = on (the default of every new storage since 0.63); `false` = off, every signed-in account opens it with the access of its role. |
 | `FILEX_DEFAULT_STORAGE_PATH` | local | On-disk directory to serve. |
 | `FILEX_DEFAULT_STORAGE_S3_BUCKET` | s3 | Bucket name. |
 | `FILEX_DEFAULT_STORAGE_S3_PREFIX` | s3 | Key prefix = storage root (keep non-empty - root guard). |
@@ -848,11 +875,11 @@ run `filex settings reseed --external` and restart
 | `FILEX_ONLYOFFICE_URL` | ONLYOFFICE Document Server URL - optional: the [Office editor app](ONLYOFFICE.md#the-office-editor-app) edits office documents without one (see [ONLYOFFICE.md](ONLYOFFICE.md)) |
 | `FILEX_ONLYOFFICE_JWT` | Shared JWT secret - must match the Document Server |
 | `FILEX_ONLYOFFICE_CALLBACK_URL` | Address the Document Server uses to reach filex; empty means `FILEX_PUBLIC_URL`. Only needed when the browser's address and the container's address differ |
-| `FILEX_ONLYOFFICE_INTERNAL_URL` | The other direction: the address **filex** uses to reach the Document Server, when the browser's (`FILEX_ONLYOFFICE_URL`) is another - behind a reverse proxy that ends TLS, `https://office.example.com` for the browser and `http://onlyoffice` for the filex container. The health check, the Test, conversions, office thumbnails and the download of a saved document go there; the editor's `api.js`, the CSP and the capabilities keep the Document Server URL. Empty means the Document Server URL. Environment only, read at start; a value that is not an absolute http(s) address is logged and not used ([ONLYOFFICE.md → When filex needs a different address for the Document Server](ONLYOFFICE.md#when-filex-needs-a-different-address-for-the-document-server)) |
+| `FILEX_ONLYOFFICE_INTERNAL_URL` | The other direction: the address **filex** uses to reach the Document Server, when the browser's (`FILEX_ONLYOFFICE_URL`) is another - behind a reverse proxy that ends TLS, `https://office.example.com` for the browser and `http://onlyoffice` for the filex container. The health check, the Test, conversions, office thumbnails and the download of a saved document go there; the editor's `api.js`, the CSP and the capabilities keep the Document Server URL. Empty means the Document Server URL. Seeds the row's *Internal address* like the URL (an admin-page value stands; `filex settings reseed --external` writes the variable's again); a value that is not an absolute http(s) address is logged and not used. YAML: `external_services.onlyoffice.internal_url`, Helm: `onlyoffice.internalUrl` ([ONLYOFFICE.md → When filex needs a different address for the Document Server](ONLYOFFICE.md#when-filex-needs-a-different-address-for-the-document-server)) |
 | `FILEX_ONLYOFFICE_FRAME_ORIGIN` | The Document Server's own origin (`https://docs.example.com`), whose reverse proxy sends `/filex-frame/*` to filex: the editor's `api.js` then runs in a frame there instead of in filex's page ([ONLYOFFICE.md → The editor in a frame of its own](ONLYOFFICE.md#the-editor-in-a-frame-of-its-own)). The same site as filex is fine. On that host filex answers `/filex-frame/editor` and nothing else. Read at start (not on the admin page); a value that is not an origin, filex's own or `FILEX_APP_UI_ORIGIN` stops the server. YAML: `external_services.onlyoffice.frame_origin` |
 | `FILEX_ONLYOFFICE_LANG` | The editor's language: `auto` (each person's own filex language) or a language the editor offers (`de`, `fr`, `tr`, `pt-PT`, `zh-TW`, ...) for everybody. Seeds the editor language of the ONLYOFFICE row when it has none (an admin-UI choice stands; `filex settings reseed --external` writes the variable's again); unset, *External services → ONLYOFFICE → Editor language* decides, `auto` by default. A value the editor does not offer is logged and ignored. YAML: `external_services.onlyoffice.editor_lang` ([ONLYOFFICE.md → The editor's language](ONLYOFFICE.md#the-editors-language)) |
 | `FILEX_DRAWIO_URL` | Drawio embed URL (diagram editing) - the browser's: the diagram editor's frame loads from it |
-| `FILEX_DRAWIO_INTERNAL_URL` | The address filex's health check (and *Test now*) reaches draw.io at, when the browser's (`FILEX_DRAWIO_URL`) is another - `http://drawio:8080` behind a proxy that serves `https://draw.example.com`. Empty means `FILEX_DRAWIO_URL`. Environment only, read at start; a value that is not an absolute http(s) address is logged and not used. The [draw.io app](APP-PLUGINS.md#the-apps-that-ship-alongside-filex) needs neither: it is served by filex itself |
+| `FILEX_DRAWIO_INTERNAL_URL` | The address filex's health check (and *Test now*) reaches draw.io at, when the browser's (`FILEX_DRAWIO_URL`) is another - `http://drawio:8080` behind a proxy that serves `https://draw.example.com`. Empty means `FILEX_DRAWIO_URL`. Seeds the row's *Internal address* like the URL; a value that is not an absolute http(s) address is logged and not used. YAML: `external_services.drawio.internal_url`, Helm: `drawio.internalUrl`. The [draw.io app](APP-PLUGINS.md#the-apps-that-ship-alongside-filex) needs neither: it is served by filex itself |
 
 **One service, two addresses.** A service's URL is the address the **browser**
 uses: the draw.io frame and the ONLYOFFICE editor load from it, and the
@@ -861,10 +888,14 @@ that ends TLS, filex's own container usually reaches the same service
 somewhere else (a container or Service name, over plain HTTP), and an
 `http://` URL redirected to `https://` by the proxy does not work for either
 side: the browser refuses an `http://` frame on an `https://` page, and filex's
-requests follow the redirect back to the proxy. `FILEX_DRAWIO_INTERNAL_URL` and
-`FILEX_ONLYOFFICE_INTERNAL_URL` give filex that second address (with the Helm
-chart, through `extraEnv`); when the server's check fails after a redirect, its
-detail line says where the redirect went and names the variable.
+requests follow the redirect back to the proxy. Each card on *External
+services* has an **Internal address (filex → service)** box under the URL for
+that second address; `FILEX_DRAWIO_INTERNAL_URL` and
+`FILEX_ONLYOFFICE_INTERNAL_URL` (`external_services.<service>.internal_url`, the
+Helm chart's `drawio.internalUrl` and `onlyoffice.internalUrl`) seed it, the
+same way the URL is seeded. The card's server line names the address it
+measured, and when the server's check fails after a redirect, its detail line
+says where the redirect went.
 
 The same Document Server draws the thumbnails of office documents and runs the
 apps' office conversions, unless the office engine the Office editor app
@@ -1016,6 +1047,10 @@ do not set their own `sync_interval_s`. A storage that does set one wins.
 > ⚠ The variable is `FILEX_SYNC_INTERVAL`, **not** `FILEX_SYNC_DEFAULT_INTERVAL`.
 > An unparseable value logs a warning at boot and keeps the default rather than
 > failing silently.
+
+| Env var | Default | Description |
+|---|---|---|
+| `FILEX_CATALOGUE_REPAIR` | `automatic` | The [catalog repair](STORAGE.md#catalog-repair) of a storage that states none of its own (`sync.catalogue_repair` in the config file): `automatic` - a scan puts a row filed under another folder back in the folder its path is in (only its parent changes) - or `warn` - the scan leaves such rows and counts them, once per pass at INFO. A storage's own **Catalog repair** (storage form, `config.catalogue_repair`) wins. Read at every start, not a seed; a value that is neither logs a warning at boot and keeps `automatic`. Since 0.63. |
 
 The sync worker runs one goroutine per enabled storage, so concurrency is the
 number of enabled storages and there is no pool to size: **`FILEX_SYNC_WORKERS`
@@ -1266,6 +1301,112 @@ processes at most twice a second: these are fixed.
 
 ---
 
+## Streaming media
+
+An app granted `media:stream` (a video player) plays the files it is opened
+on through filex: the file as it is, with byte ranges, or a fragmented MP4
+that **filex's own ffmpeg** makes from it while the person watches
+([APP-PLUGINS-API.md → Streaming media](APP-PLUGINS-API.md#streaming-media-mediastream-063)).
+Nothing is copied first and nothing is written: ffmpeg reads the file from
+filex itself, over a listener on `127.0.0.1` with a port of its own, so a
+40 GB film streams the way a small one does. The player and the decisions
+about formats are the app's; filex runs ffmpeg with the options the app
+names, inside the [rule](APP-PLUGINS-API.md#what-a-transcode-may-say) that
+keeps it to output options.
+
+The **full image** has ffmpeg and ffprobe; the **slim image** has neither,
+and an app there sees "no engine" and can only play what the browser plays
+as it is. The limits below protect the server: a transcode keeps a processor
+core busy (or the graphics card, see below), so the defaults are what a
+small NAS (a four-core Celeron with 8 GB) keeps up with.
+
+| Env var | Default | Description |
+|---|---|---|
+| `FILEX_MEDIA_MAX_TRANSCODES` | `2` | [**Seed**](#variables-that-seed-a-stored-setting) of `media.max_transcodes` (0-64, **Admin → Settings → Plugins → Apps**; applies to the next session opened): transcodes running at once on the server. `0` switches transcoding off; the file as it is still plays. One more is refused (`busy`) and the app says so. |
+| `FILEX_MEDIA_MAX_TRANSCODES_PER_USER` | `1` | Seed of `media.max_transcodes_per_user` (1-16): transcodes one person runs at once. One more in the **same app** replaces their oldest (a new film replaces the one before it); one held by another app is `busy`. |
+| `FILEX_MEDIA_MAX_SESSIONS_PER_USER` | `8` | Seed of `media.max_sessions_per_user` (1-64): stream sessions of either kind one person holds, the same way. |
+| `FILEX_MEDIA_IDLE_TIMEOUT` | `300` | Seed of `media.idle_timeout_seconds` (15-3600): a session that sent nothing for this long ends and its ffmpeg stops. A paused film counts as idle; the app opens a new session when the person plays again. |
+| `FILEX_MEDIA_SESSION_TTL` | `240` | Seed of `media.session_ttl_minutes` (5-1440): the longest a session lives, watched or not. |
+| `FILEX_MEDIA_RENDER_DEVICE` | - | The render node a hardware transcode uses, for example `/dev/dri/renderD129` on a machine with two GPUs. Unset: the first `/dev/dri/renderD*` there is. `off`: no hardware at all. Read at start only, never an admin setting (it is a path filex opens). With `PUID`, the image keeps the group of a node under `/dev/dri/` only. |
+
+In `config.yaml`: `media: {max_transcodes, max_transcodes_per_user,
+max_sessions_per_user, idle_timeout_seconds, session_ttl_minutes,
+render_device}`. The five limits are stored settings like the others on that
+page: the variable gives the first value, the page changes it at once (no
+restart), and `filex settings reseed media.max_transcodes` applies a changed
+variable. In Helm, set them in `extraEnv`.
+
+A session is in memory only: a restart ends them all, and with several
+filex processes behind one address each counts its own (the limits are per
+process). A session also ends when the person's account is switched off,
+they sign out or the API token the player used is revoked, they lose access
+to the file (asked again every 30 seconds while it plays), the file is
+rewritten or replaced, and when the app is disabled or removed. A
+transcode's address starts ffmpeg again (a seek) at most 8 times in a row
+and then once every 4 seconds; more often is answered `429`.
+
+⚠ **The stream address is the credential, and it is in the path**
+(`<base>/_appui/_media/<app>/<token>`). filex's own access log writes the
+path with the token replaced, but a reverse proxy, a load balancer or a CDN
+in front of filex that logs request paths writes the token down: whoever
+reads those logs can play the stream until its session ends (4 hours at
+most, sooner when the player closes it or goes idle). Leave `/_appui/_media/`
+out of such logs, or keep them as private as filex's own data.
+
+**On share links (0.63).** Where an administrator lets an app's viewer run on
+share links ([APP-PLUGINS.md → A viewer on share links](APP-PLUGINS.md#a-viewer-on-share-links-063)),
+a link counts as one "person" for these limits, with limits of its own: one
+transcode per link at a time (whatever `media.max_transcodes_per_user` says;
+every visitor of the link shares it) and at most 4 sessions per link. Share
+links together run at most half of `media.max_transcodes` (rounded down: a
+server that runs one runs none for links, and the visitor's player plays
+the file as it is) and hold at most 32 sessions, so visitors nobody signed
+in never take what the server keeps for its people. A link with a download
+limit does not stream at all (a stream serves the file any number of times
+over): the visitor downloads the file. A link's session ends when the link
+is revoked, expires, gets a new PIN or a download limit, its creator can no
+longer hand the file out, or the app is no longer allowed on links. There is
+no variable for it: the switch is per app, on the app's page.
+
+**engine_run's ffmpeg is not put in a network namespace.** The rule an app's
+command line is held to (bare input and output names, a format list, a
+closed list of options, filter graphs decoded as ffmpeg decodes them,
+inputs read through the file protocol and a closed list of formats that
+hold their media themselves:
+[APP-PLUGINS-API.md → Host functions](APP-PLUGINS-API.md#host-functions-guest-side-pkgpluginkithostgo)) is what keeps it
+off the network. A namespace of its own (`unshare -n`) would need a
+privilege the official container does not have: Docker's default seccomp
+profile refuses `unshare` to an unprivileged process (measured with the
+0.62.1 image, 2026-12-02). An operator who wants that second wall runs filex
+with a network policy of their own that lets the container reach only what
+it needs.
+
+### Transcoding with a graphics card
+
+filex asks for hardware by kind (`vaapi`, `qsv`, `nvenc`), adds the device
+and the flags itself, and finds once per process, with a half-second test
+encode per kind, what really works: it logs the answer at start
+(`app-plugins: media: hardware for streams`), and an app reads it from
+`media_capabilities`. The official image carries no GPU driver and no
+NVENC. Adding the driver (an image built on ours), mapping `/dev/dri`, the
+render group, Compose, Helm (`gpu:`), the binary, the store installs,
+NVIDIA and what to do when the GPU is not used:
+[INSTALLATION.md → GPU installation (for videos)](INSTALLATION.md#gpu-installation-for-videos).
+
+The variables of filex's environment an ffmpeg it runs sees are `PATH`
+and the drivers' own: `LIBVA_DRIVERS_PATH`, `LIBVA_DRIVER_NAME` (`iHD`,
+`i965`, `radeonsi`), `LIBVA_MESSAGING_LEVEL`, `ONEVPL_SEARCH_PATH`,
+`CUDA_VISIBLE_DEVICES`, `NVIDIA_VISIBLE_DEVICES` and
+`NVIDIA_DRIVER_CAPABILITIES`. A driver that lives somewhere else is named
+with them.
+
+**QNAP (Container Station):** the Intel models expose `/dev/dri`. Create the
+container from your GPU image as an application (the Compose block in the
+guide above), or as a container with the device `/dev/dri` added in its
+advanced settings.
+
+---
+
 ## Downloads from slow storage (prepared copies)
 
 When a **big** file lives on a **slow** backend, filex fetches it to local disk
@@ -1339,6 +1480,106 @@ unavailable kind and the package that draws it
 (`thumbs: some previews will fall back to a plain type tile…`). The cache dir is `config.yaml`
 only (`thumbs.cache_dir`); which kinds are drawn follows the tools installed, not a list in the
 configuration. See [thumbnails.md](thumbnails.md).
+
+---
+
+## ImageMagick security policy
+
+Every ImageMagick run filex starts carries one policy, filex's own (0.63):
+the HEIC, HEIF and AVIF thumbnails, the HEIC decode check at start, and an
+app's `engine_run` with the `imagemagick` engine (the converter app, for
+one). There is nothing to configure. The policy is
+[`backend/internal/enginebin/magick_policy.xml`](../backend/internal/enginebin/magick_policy.xml),
+compiled into the binary; for each run filex writes it as `policy.xml` into a
+folder of that run's own, with that run's folder in its path rule, and points
+`MAGICK_CONFIGURE_PATH` there. ImageMagick reads it before the system's
+`policy.xml` (on the full image `/etc/ImageMagick-7/policy.xml`, which
+restricts nothing). The run gets a minimal environment: `PATH` (and
+`SYSTEMROOT` on Windows) from the server, its own folder as home and
+temporary folder (ImageMagick's temporary files go to `.magick/tmp` inside
+it), and nothing else of the server's environment, an operator's `MAGICK_*`
+variables included.
+
+**Why.** ImageMagick picks some formats by a file's content, whatever its name
+says, and some formats name other files, programs or the network inside them:
+an MVG or MSL script, text read from a file, an SVG's picture reference handed
+to `rsvg-convert`, PostScript handed to Ghostscript. A file a person uploaded,
+or a file an app staged, must make ImageMagick read and write that file and
+nothing else.
+
+**What ImageMagick no longer opens:**
+
+| Refused | What it is | Use instead |
+|---|---|---|
+| MVG, MSL | ImageMagick's drawing and scripting languages; both name other files inside them | - |
+| MSVG | ImageMagick's internal SVG renderer, which draws through MVG | the `rsvg` engine |
+| TEXT, and `@file` anywhere (`label:@note.txt`, `caption:@…`) | text read from a file | the text in the argument (`label:Hello`) |
+| EPHEMERAL, INLINE, URL, HTTP, HTTPS, FTP, FILE, VID, X, SCREENSHOT, CLIPBOARD | read-then-delete, base64 in the file name, the network, a glob of files, the X server, the screen and the clipboard (Windows) | - |
+| a file outside the run's own folder | an absolute path, `../`, another folder or a drive (`C:`) in the name, the run's folder followed by `/../`, a link in the folder that leads outside (ImageMagick 7.1.2 and later check where a link leads), an inherited file descriptor (`fd:3`, `FD:3`) | the file staged into the run, named by its bare name |
+| Windows' device names, on every system | `NUL`, `CON`, `PRN`, `AUX`, `COM0` to `COM9`, `LPT0` to `LPT9` (and `COM¹`, `LPT²` …), the console's `CONIN$` and `CONOUT$`, in any case, alone or with an extension, a colon or trailing spaces (`nul.png`, `aux:`), as a bare name or in the run's folder: Windows opens the device, not a file | any other name (`null.png`, `console.png` are fine) |
+| PS, PS2, PS3, EPS, EPI, EPSF, EPSI, EPT, EPT2, EPT3, PDF, PDFA, EPDF, AI, XPS, PCL, **reading** | PostScript and PDF, which ImageMagick hands to Ghostscript | the `poppler` or `ghostscript` engine. Writing a PDF from pictures still works |
+| every delegate | an external program ImageMagick would start: the Ghostscript commands, `rsvg-convert` (how an ImageMagick without librsvg reads SVG, the full image's included), `curl`, `ffmpeg`, `html2ps`, `darktable` | the engine itself |
+| a file name that starts with the pipe character | a command whose output is read as the picture | - |
+
+HEIC, HEIF, AVIF, PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, PSD, XCF, DDS and EXR
+are read and written as before, a PDF is still written from pictures, and
+`label:`, `caption:` (with the system's fonts, `-font` by name included) and
+the built-in patterns (`xc:`, `gradient:`) work with their text in the
+argument (measured on the 0.62.1 image, ImageMagick 7.1.2-35, with the
+converter's own arguments for every one of its ImageMagick conversions). A
+refused format or file fails with ImageMagick's own words: *attempt to perform
+an operation not authorized by the security policy*.
+
+**What it changes for conversions.** ImageMagick no longer turns a PDF, a
+PostScript or EPS file, or (on an ImageMagick without librsvg, the full image's
+included) an SVG into pictures. The converter reaches those through poppler,
+Ghostscript and rsvg, which the full image carries. On a server without them,
+PDF, PostScript, EPS and SVG can no longer be converted to pictures: install
+`poppler-utils`, `ghostscript` or `rsvg-convert` and restart.
+
+**Resource limits of one run:** memory 1 GiB, then 2 GiB mapped, then 4 GiB
+of disk in the run's own folder; 512 megapixels of area and 32K pixels of
+width or height (a 200 MP phone photo fits); 1024 images in a sequence; 768
+open files; 2 threads; 900 seconds (the longest `engine_run` an app may ask
+for; the thumbnail's own clock is 60 s).
+
+**Checked at start.** ImageMagick applies the last coder, delegate or path
+rule that matches, and it reads the system's `policy.xml` after filex's, so
+writing the policy is not enough: when filex first looks for its engines it
+runs ImageMagick once under the policy and uses it only if the policy is seen
+to hold. ImageMagick is treated as not installed (no HEIC, HEIF or AVIF
+thumbnails, no `imagemagick` engine for apps) when:
+
+- it did not read filex's policy at all (a build without configuration files);
+- a policy file read after filex's grants back something filex refuses: a
+  coder it refuses (a system `policy.xml` that grants `MSL` lets MSL scripts
+  run again, measured; one that grants reading `PDF` hands PDF to Ghostscript
+  again), any delegate, or a file outside the run's folder (any path rule
+  with `*` or `?` in it reaches one). A grant of what filex leaves open
+  passes: a hardened policy that refuses every coder and then allows a few
+  picture formats only narrows filex's (HEIC thumbnails then need HEIC in
+  its list);
+- it reads `policy.xml` from its working directory, which a build without
+  installed configuration paths (a portable one) does: an app could stage one;
+- it refuses to write a picture in the run's own folder, or to read it back
+  and print its size, or it reads or writes a file beside the folder (by
+  `../`, or by the folder's own path and `/../`).
+
+ImageMagick's own websafe policy is one such: it allows the modules of a few
+picture formats only (not `XC`, `INFO` or `HEIC`) and refuses standard
+output, which thumbnails come back through, so ImageMagick is not used under
+it, and the log names the module rule that refused the check. So is a
+temporary folder (`TMPDIR`; `TMP` or `TEMP` on
+Windows) with a folder on its path named like a Windows device (`con.d`,
+`nul.x`) or `...`: ImageMagick 7.1.2 matches the path rules against the
+folder a file is in as well, so it refuses every file in the run's folder;
+the log names that folder, and a temporary folder without one fixes it.
+
+The server log says which, under *enginebin: ImageMagick is not used*. Remove
+the grant from the system's `policy.xml`, or install a regular (installed)
+build of ImageMagick, and restart. None of the images filex ships needs
+anything; a distribution's own policy (Debian, Ubuntu) only refuses more, and
+resource limits are taken from filex's file, which comes first.
 
 ---
 
@@ -1563,7 +1804,10 @@ What it does and does not touch:
 - **A dashboard that shows filex in an `<iframe>`** needs its origin in
   `FILEX_FRAME_ANCESTORS`; without it the browser shows its own "refused to
   connect" page in the frame. The same applies to a share link (`/s/…`)
-  shown inside another site's frame.
+  shown inside another site's frame. A sign-in page in such a frame signs in
+  with SSO in a window of its own, since the identity provider's page cannot
+  be framed, and a frame on another site may not see the session the window
+  opened ([SSO.md → Signing in inside a frame](SSO.md#signing-in-inside-a-frame)).
 - **The web component is not a frame.** `<filex-explorer>` embedded in another
   site ([INTEGRATION.md](INTEGRATION.md)) runs in the host's page and is not
   affected, and neither is what it shows from filex there - a PDF, an image, a
@@ -1803,6 +2047,7 @@ db:    { driver: sqlite, dsn: "" }
 auth:
   drivers: [local, oidc]           # local | oidc | ldap | proxy_header (windows / pam: Admin → Identity providers only)
   login_email_token: ""            # FILEX_OS_LOGIN_EMAIL_TOKEN - set once, never change (empty = local)
+  return_origins: []               # FILEX_AUTH_RETURN_ORIGINS - trusted return addresses (first value; the Identity providers page keeps it)
   oidc:
     issuer: https://id.example.com/realms/main
     client_id: filex
@@ -1847,10 +2092,10 @@ auth:
     allowed_groups: ""             # judged against group_header (recorded as groups either way)
 
 external_services:
-  onlyoffice: { url: https://office.example.com, jwt_secret: "…" }
-  drawio:     { url: "" }        # mermaid renders client-side - no service
+  onlyoffice: { url: https://office.example.com, jwt_secret: "…" }  # internal_url: filex's own address for it
+  drawio:     { url: "" }        # mermaid renders client-side - no service; internal_url as for onlyoffice
 
-sync:   { default_interval: 15m }   # ⚠ no `workers` key - see Storage sync
+sync:   { default_interval: 15m, catalogue_repair: automatic }   # ⚠ no `workers` key - see Storage sync
 thumbs: { enabled: true, cache_dir: "", url_ttl: 24h }
 search: { enabled: true, index_path: "" }
 cors:

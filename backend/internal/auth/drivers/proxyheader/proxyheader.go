@@ -126,6 +126,10 @@ func (d *Driver) load(cfg map[string]any) error {
 	return nil
 }
 
+// FirstLoginRule is the first-login rule this provider runs
+// (auth.FirstLoginReporter).
+func (d *Driver) FirstLoginRule() auth.FirstLoginPolicy { return d.firstLogin }
+
 // Capabilities implements auth.Driver. Header-proxy auth offers no
 // in-band sign-in / logout — those are handled by the upstream proxy.
 func (d *Driver) Capabilities() auth.Capabilities {

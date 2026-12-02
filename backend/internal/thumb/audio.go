@@ -19,6 +19,9 @@ import (
 // caches every state as `<id>.jpg` regardless of source). showwavespic
 // writes PNG by default — we let ffmpeg re-encode to JPEG via the
 // output extension.
+//
+// ⚠ ffmpeg reads the file as a media container and nothing else, under the
+// same guard as a video (video.go, generateVideo; task #390).
 func (p *Pipeline) generateAudio(ctx context.Context, node *model.Node, drv storage.Driver) error {
 	in, err := p.sourceInput(ctx, drv, node, "filex-aud-*.bin")
 	if err != nil {
@@ -29,16 +32,25 @@ func (p *Pipeline) generateAudio(ctx context.Context, node *model.Node, drv stor
 	if err := os.MkdirAll(p.cacheDir, 0o755); err != nil {
 		return err
 	}
-	outPath := filepath.Join(p.cacheDir, fmt.Sprintf("%d.jpg", node.ID))
-	cmd := in.command(ctx, "ffmpeg",
-		"-y",
-		"-i", in.path,
+	return drawWaveform(ctx, in, filepath.Join(p.cacheDir, fmt.Sprintf("%d.jpg", node.ID)))
+}
+
+// drawWaveform writes the waveform of the audio `in` to `outPath`. Split out
+// from generateAudio so it can be measured against real files without a
+// store, a driver or a node behind it (as extractFirstFrame is).
+func drawWaveform(ctx context.Context, in input, outPath string) error {
+	cmd := in.command(ctx, "ffmpeg", ffmpegArgs(
+		[]string{"-y"},
+		in.path,
 		"-filter_complex",
 		fmt.Sprintf("aformat=channel_layouts=mono,showwavespic=s=%dx120:colors=0x3b82f6", thumbMaxWidth),
 		"-frames:v", "1",
 		outPath,
-	)
+	)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
+		if refusedFormat(out) {
+			return errNotMedia
+		}
 		return fmt.Errorf("thumb: ffmpeg(audio): %w (%s)", err, string(out))
 	}
 	return nil

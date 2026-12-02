@@ -1,6 +1,7 @@
 package capability
 
-// FILEX_ONLYOFFICE_INTERNAL_URL / FILEX_DRAWIO_INTERNAL_URL (GitHub #143): the
+// The internal address (GitHub #143; External services → Internal address,
+// seeded by FILEX_ONLYOFFICE_INTERNAL_URL / FILEX_DRAWIO_INTERNAL_URL): the
 // health probe asks the service where filex reaches it, and the capabilities
 // keep the row's URL, which is the browser's - the draw.io frame and api.js
 // load from it, so it is the one the explorer has to be handed.
@@ -16,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/brf-tech/filex/backend/internal/external"
 	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
@@ -31,11 +33,11 @@ func TestInternalURL_TheProbeAsksTheInternalAddress(t *testing.T) {
 	_, store := dbtest.NewTestDB(t)
 	// The browser's address: nothing here can reach it.
 	const browser = "https://draw.invalid"
-	require.NoError(t, store.UpsertExternalService(ctx, "drawio", true, browser, "", "{}", time.Time{}, "unknown"))
+	opts, err := external.WithInternalURL("{}", drawio.URL+"/")
+	require.NoError(t, err)
+	require.NoError(t, store.UpsertExternalService(ctx, "drawio", true, browser, "", opts, time.Time{}, "unknown"))
 
 	s := New(store)
-	s.SetInternalURLs(map[string]string{"drawio": drawio.URL + "/"})
-
 	caps, err := s.Get(ctx)
 	require.NoError(t, err)
 	got := caps.External["drawio"]
@@ -48,23 +50,14 @@ func TestInternalURL_TheProbeAsksTheInternalAddress(t *testing.T) {
 	assert.Equal(t, "ok", st.State, "Test now, on the saved row")
 	assert.Equal(t, browser, st.URL)
 
-	// Test now on the admin page's unsaved address: the server's leg is still
-	// filex's own address for the service.
-	st = s.ProbeExternalValues("drawio", true, "https://draw-new.invalid", "")
+	// Test now on the admin page's unsaved values: the form's internal
+	// address is where the server's leg goes.
+	st = s.ProbeExternalValues("drawio", true, "https://draw-new.invalid", drawio.URL, "")
 	assert.Equal(t, "ok", st.State)
 	assert.Equal(t, "https://draw-new.invalid", st.URL)
 
-	// Without one, the row's URL is probed, as before.
-	plain := New(store)
-	st, err = plain.ProbeExternal(ctx, "drawio")
-	require.NoError(t, err)
+	// The form cleared it: the URL is probed, as before.
+	st = s.ProbeExternalValues("drawio", true, browser, "", "")
 	assert.Equal(t, "unreachable", st.State)
 	assert.Contains(t, st.Detail, "GET "+browser)
-}
-
-func TestInternalURL_AnAddressForAnotherServiceChangesNothingHere(t *testing.T) {
-	s := New(nil)
-	s.SetInternalURLs(map[string]string{"onlyoffice": "http://onlyoffice", "drawio": "  "})
-	assert.Equal(t, "https://draw.example", s.probeAddress("drawio", "https://draw.example"), "a blank value is no address")
-	assert.Equal(t, "http://onlyoffice", s.probeAddress("onlyoffice", "https://office.example"))
 }

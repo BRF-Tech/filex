@@ -226,6 +226,10 @@ func (d *Driver) Init(ctx context.Context, cfg map[string]any) error {
 	return nil
 }
 
+// FirstLoginRule is the first-login rule this provider runs
+// (auth.FirstLoginReporter).
+func (d *Driver) FirstLoginRule() auth.FirstLoginPolicy { return d.firstLogin }
+
 // Capabilities implements auth.Driver.
 func (d *Driver) Capabilities() auth.Capabilities {
 	return auth.Capabilities{
@@ -245,6 +249,48 @@ func (d *Driver) Authenticate(r *http.Request) (*model.User, error) {
 	return nil, auth.ErrUnauthorized
 }
 
+// Start is what the caller of a sign-in asks of the identity provider round
+// itself, beside the flow a dispatcher decides (Flow): the two are separate
+// context values because the dispatcher stamps its Flow over whatever the
+// request carried.
+type Start struct {
+	// Silent asks the identity provider not to show anything (`prompt=none`):
+	// a session it has signs the person in, none is answered with
+	// login_required / interaction_required instead of a form.
+	Silent bool
+	// OnState is told the state of the round, before the browser is sent to
+	// the identity provider: what the caller binds its own record of the
+	// sign-in to (handlers: the return address of `return_to`). The state is
+	// also this browser's state cookie (StateFromRequest).
+	OnState func(state string)
+}
+
+type startKey struct{}
+
+// WithStart stamps what the caller asks of the round on the request context
+// StartFlow is given.
+func WithStart(ctx context.Context, s Start) context.Context {
+	return context.WithValue(ctx, startKey{}, s)
+}
+
+func startFrom(ctx context.Context) Start {
+	s, _ := ctx.Value(startKey{}).(Start)
+	return s
+}
+
+// StateFromRequest is the state this browser's sign-in round was started
+// with: its state cookie, "" for none. The callback compares it with the
+// identity provider's answer (HandleCallback); a caller that bound something
+// to the round (Start.OnState) finds it again by this value - never by the
+// callback's query, which anybody can write.
+func StateFromRequest(r *http.Request) string {
+	c, err := r.Cookie(stateCookieName)
+	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+
 // StartFlow redirects the browser to the IdP authorization endpoint.
 func (d *Driver) StartFlow(w http.ResponseWriter, r *http.Request) error {
 	d.mu.RLock()
@@ -255,6 +301,10 @@ func (d *Driver) StartFlow(w http.ResponseWriter, r *http.Request) error {
 	state, err := randString(24)
 	if err != nil {
 		return err
+	}
+	start := startFrom(r.Context())
+	if start.OnState != nil {
+		start.OnState(state)
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     stateCookieName,
@@ -268,7 +318,11 @@ func (d *Driver) StartFlow(w http.ResponseWriter, r *http.Request) error {
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   600,
 	})
-	url := oauthFor(d.oauth, flowFrom(r.Context())).AuthCodeURL(state)
+	var opts []oauth2.AuthCodeOption
+	if start.Silent {
+		opts = append(opts, oauth2.SetAuthURLParam("prompt", "none"))
+	}
+	url := oauthFor(d.oauth, flowFrom(r.Context())).AuthCodeURL(state, opts...)
 	http.Redirect(w, r, url, http.StatusFound)
 	return nil
 }

@@ -19,14 +19,63 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.62.0, 27 November 2026
-MCP clients can now connect to filex with OAuth, thanks to @benjaminstary (issue #140, PR #141). A client that takes only a server URL - Confer was the one asked for - is given filex's MCP address and nothing else: it finds filex's authorization server, registers itself and opens a browser on filex's own sign-in, a password, LDAP or whatever identity provider is behind it, so nothing is set up at the provider. The person then sees which app asks, at which address, as which account and for what, and allows it or not. The app gets a key of the person's, listed among their API keys as MCP OAuth with the app's name, that opens the MCP endpoint and nothing else and lasts an hour, with a refresh token that rotates; it never gets more than the person may do, never admin, and removing the key ends the connection. It needs FILEX_PUBLIC_URL set to the HTTPS address people use. On a multi-tenant install every address - the platform's and each tenant's own - is an issuer of its own, and what was issued at one is refused at every other. Under a base path the two discovery documents come before the base: the Helm chart's Ingress routes them, and so do the sub-path samples of the deployment guide. API keys work as before. MCP also answers behind a reverse proxy on the same machine now: with filex on 127.0.0.1 behind Caddy or nginx, every MCP request - with an API key or through OAuth - was refused with 403 (invalid Host header). The upgrade runs one database migration.
+::: tip Latest - v0.62.1, 28 November 2026
+A patch for draw.io and ONLYOFFICE behind a reverse proxy that ends TLS (issue #143), and for the Add user dialog. Each external service had one address, read both by the browser and by filex's own requests, so a setup where the browser opens https://draw.example.com and the filex container reaches http://drawio:8080 could not work: the browser refuses an http frame on an https page, and the proxy's redirect sent filex's own check back to the proxy, where it failed on the certificate. FILEX_DRAWIO_INTERNAL_URL and FILEX_ONLYOFFICE_INTERNAL_URL now give the address filex reaches the service at - the health check and Test, and for ONLYOFFICE the conversions, office thumbnails and the download of a saved document go there - while everything the browser loads keeps the service's URL. Unset, nothing changes, and a check that fails after a redirect now says where the redirect went. In the admin panel, Enter in Add user right after the username was filled in from the address makes the account instead of doing nothing, and the profile dialog's Save no longer stays disabled for a corrected address or username while its check is on the way.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.62.0
-docker pull ghcr.io/brf-tech/filex:full-v0.62.0
+docker pull ghcr.io/brf-tech/filex:slim-v0.62.1
+docker pull ghcr.io/brf-tech/filex:full-v0.62.1
 ```
+
+## v0.62.1
+
+<span class="filex-release-date">28 November 2026</span>
+
+A patch for draw.io and ONLYOFFICE behind a reverse proxy that ends TLS (issue #143), and for the Add user dialog. Each external service had one address, read both by the browser and by filex's own requests, so a setup where the browser opens https://draw.example.com and the filex container reaches http://drawio:8080 could not work: the browser refuses an http frame on an https page, and the proxy's redirect sent filex's own check back to the proxy, where it failed on the certificate. FILEX_DRAWIO_INTERNAL_URL and FILEX_ONLYOFFICE_INTERNAL_URL now give the address filex reaches the service at - the health check and Test, and for ONLYOFFICE the conversions, office thumbnails and the download of a saved document go there - while everything the browser loads keeps the service's URL. Unset, nothing changes, and a check that fails after a redirect now says where the redirect went. In the admin panel, Enter in Add user right after the username was filled in from the address makes the account instead of doing nothing, and the profile dialog's Save no longer stays disabled for a corrected address or username while its check is on the way.
+
+## What changed
+
+### Fixed
+
+- **Add user: Enter right after the username is filled in from the address
+  makes the account** (task #311). The form asks the server about the
+  address and the username while they are typed, and it asked first with
+  the username still empty ("Enter a username."). When the address's
+  suggestion then filled the username in, that answer stood under the new
+  name until the next check came back, and the form, which sends nothing
+  while a box says what is wrong, ignored an Enter pressed in that moment:
+  the dialog stayed open and nothing was made. An answer now counts only
+  while its box still holds the value it was about. The same in the profile
+  dialog, where **Save** stayed disabled for a corrected address or username
+  until its check returned.
+- **draw.io and ONLYOFFICE work behind a reverse proxy that ends TLS**
+  ([#143](https://github.com/BRF-Tech/filex/issues/143)). A service had one
+  URL, used both by the browser (the draw.io frame, ONLYOFFICE's `api.js`)
+  and by filex's own requests, so a setup where the browser opens
+  `https://draw.example.com` and the filex container reaches
+  `http://drawio:8080` could not be expressed: an `http://` URL is refused by
+  the browser on an `https://` page, and the proxy's redirect to `https://`
+  sent filex's check to the proxy, where it failed on its certificate or name.
+  `FILEX_DRAWIO_INTERNAL_URL` and `FILEX_ONLYOFFICE_INTERNAL_URL` give the
+  address filex reaches the service at: the health check and *Test now*, and
+  for ONLYOFFICE the conversions, office thumbnails, the Test's route back and
+  the download of a saved document go there, while everything the browser
+  loads keeps the service's URL. A saved document or a conversion result the
+  Document Server names on its browser-facing address is downloaded from the
+  internal one; any other address is still refused. Unset, nothing changes. A
+  server check that fails after a redirect now says where the redirect went.
+  [CONFIGURATION.md → External services](./CONFIGURATION.md#external-services),
+  [ONLYOFFICE.md → When filex needs a different address for the Document Server](./ONLYOFFICE.md#when-filex-needs-a-different-address-for-the-document-server).
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0621---2026-11-28)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.62.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.62.1`
 
 ## v0.62.0
 
@@ -1218,46 +1267,13 @@ Security patch: a file request's total cap now holds when uploads overlap. Uploa
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.57.2) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.57.2`
 
-## v0.57.1
-
-<span class="filex-release-date">17 October 2026</span>
-
-A decimal typed into a CSV in ONLYOFFICE keeps the file's comma: in the Turkish or the German editor a number like 4,5 typed into a semicolon file no longer goes back to the file as 4.5 (or 1,1 as 1.1000000000000001), wherever its column writes decimal commas - and a CSV saved from the Office editor app gets the same rule. Contributed by Berk Başarır.
-
-## What changed
-
-### Fixed
-
-- **A decimal typed into a CSV in ONLYOFFICE keeps the file's comma.** In the
-  Turkish or the German editor a decimal typed with a comma is a number, and
-  the save wrote it with a point: `3,5` typed over as `4,5` in a semicolon
-  file went to the file as `4.5`, and `1,1` as `1.1000000000000001`, in a
-  column of `3,5` and `1250,75` that ONLYOFFICE kept as they were (measured on
-  Docs 9.4.0). A number written with a point that somebody typed, or put in a
-  row they added, is now written with a decimal comma where its column writes
-  one - a file not separated by commas, a column with decimal commas and no
-  decimal point, still standing where it stood, and a number that did not
-  move there from elsewhere in the file - with 16 or 17 significant digits as
-  the shortest decimal that is the same number (`1,1`). An exponent, a
-  percent and a date are written as before. A CSV saved from the Office
-  editor app gets the same rule
-  ([ONLYOFFICE.md → A decimal you type keeps the file's comma](./ONLYOFFICE.md#a-decimal-you-type-keeps-the-files-comma)).
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0571---2026-10-17)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.57.1) · `ghcr.io/brf-tech/filex:slim-v0.57.1`
-
 ## Earlier releases
 
-The 141 releases before v0.57.1, in brief. Full notes are on GitHub.
+The 142 releases before v0.57.2, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.57.1](https://github.com/BRF-Tech/filex/releases/tag/v0.57.1) | 17 October 2026 | A decimal typed into a CSV in ONLYOFFICE keeps the file's comma: in the Turkish or the German editor a number like 4,5 typed into a semicolon file no longer goes back to the file as 4.5 (or 1,1 as 1.1000000000000001), wherever… |
 | [v0.57.0](https://github.com/BRF-Tech/filex/releases/tag/v0.57.0) | 17 October 2026 | Office documents no longer need a Document Server: the Office editor app (0.4.0 or later) edits Word, Excel and PowerPoint in the browser and, on the server, converts them and draws their thumbnails with ONLYOFFICE's own… |
 | [v0.56.3](https://github.com/BRF-Tech/filex/releases/tag/v0.56.3) | 13 October 2026 | df, Explorer and Mountain Duck show the real disk instead of a made-up 1 PB: every surface that is asked how much room there is - SFTP, FTPS, NFS, WebDAV and filex mount - gives the same answer, the storage's own disk (or the… |
 | [v0.56.2](https://github.com/BRF-Tech/filex/releases/tag/v0.56.2) | 12 October 2026 | Video, audio and PDF thumbnails read a file on a local storage in place instead of copying it whole to the temp directory first, so a folder of films no longer fills /tmp, and the copies a killed process left behind are removed… |
@@ -1402,4 +1418,4 @@ The 141 releases before v0.57.1, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-11-27 from 161 published releases.</small>
+<small>Last refreshed 2026-11-28 from 162 published releases.</small>

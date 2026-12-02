@@ -37,6 +37,8 @@ test.describe('A storage and its scan, from the admin panel', () => {
         driver: 'local',
         config: { path: `/tmp/filex-${PANEL}` },
         read_only: false,
+        // #381: the form sends its access-control switch, which starts on.
+        rbac_enabled: true,
         sync_interval_s: 900,
         sync_mode: 'ondemand',
       },

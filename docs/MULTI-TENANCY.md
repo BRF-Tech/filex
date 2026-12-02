@@ -1048,8 +1048,9 @@ it never measured.
 ### 16.6 RBAC is not a tenant boundary, and on a default install it is not a boundary at all
 
 Recorded here because it is the reason so many of the fixes above could not
-simply lean on the existing ACL check. `storages.rbac_enabled` defaults to
-**false**, and with RBAC off `acl.Set.Effective` returns `roleBase(role)` for
+simply lean on the existing ACL check. `storages.rbac_enabled` defaulted to
+**false** (a new storage is born with it on since 0.63, and a storage saved
+before keeps what it has), and with RBAC off `acl.Set.Effective` returns `roleBase(role)` for
 every path in every storage - Editor for a plain `user`, Owner for any admin.
 So an `aclAllowID` / `aclAllowName` check satisfies *any authenticated caller*
 against *any storage on the box*. Wherever an endpoint's only gate was RBAC, it

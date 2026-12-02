@@ -14,7 +14,7 @@
  */
 
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 
 import {
@@ -22,6 +22,7 @@ import {
   followOpenWithChoices,
   isExternalUsable,
   isOfficeHandler,
+  openHandlersFor,
   openKindOf,
   openWithChoice,
   pickOpenHandler,
@@ -46,6 +47,7 @@ import { useAuthStore } from '@/stores/auth';
 
 const { locale } = useI18n();
 const route = useRoute();
+const router = useRouter();
 
 function readBearerToken(): string | null {
   return sessionStorage.getItem('filex.bearer');
@@ -162,6 +164,16 @@ const openHandler = computed(() =>
   }),
 );
 const appViewer = computed(() => openHandler.value?.view ?? null);
+/** #145 - the handlers that open this file, for the viewer's own offer when it
+ *  cannot show it (a video this browser cannot play): the explorer's list. */
+const openHandlers = computed(() =>
+  openHandlersFor(appViews.value, node.value, appRules.value, { onlyOffice: !!onlyOfficeBase.value }).on,
+);
+/** The viewer's "Open with <app>": this tab opens the file with it (`app=`),
+ *  the way a tab opened from the explorer's Open with does. */
+function openWith(id: string): void {
+  void router.replace({ query: { ...route.query, app: id } });
+}
 const inOffice = computed(() => isOfficeHandler(openHandler.value));
 const stopFollowingOpenWith = followOpenWithChoices();
 onBeforeUnmount(stopFollowingOpenWith);
@@ -340,6 +352,7 @@ onMounted(() => {
       :drafts-endpoint="api('/api/files/drafts')"
       :app-viewer="appViewer"
       :in-office="inOffice"
+      :open-handlers="openHandlers"
       :api="fileApi"
       :auth-headers="authHeaders"
       :auth-credentials="'same-origin'"
@@ -349,6 +362,7 @@ onMounted(() => {
       @draft-saved="onDraftSaved"
       @office-edited="onOfficeEdited"
       @outside-resolved="onOutsideResolved"
+      @open-with="openWith"
       @close="closeWindow"
     />
     <div v-else-if="!node" class="empty">

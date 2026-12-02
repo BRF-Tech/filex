@@ -21,9 +21,15 @@
  *   - error rows are STICKY: they stay in `active` until the user
  *     dismisses or retries them — even after the source list swept them
  *     (usePendingOps drops terminal ops after its RETAIN window).
+ *
+ * Speed and time left (GitHub #144): every `sync` is a reading of each running
+ * row's byte count, measured by lib/transferRate (the one rule, shared with the
+ * admin app's tray). `rateOf` and `totalEstimate` read where they stand on the
+ * store's clock; the readings are dropped when a row stops running.
  */
 
 import { computed, getCurrentScope, onScopeDispose, ref } from 'vue';
+import { combineEstimates, createRateBook, type RateEstimate, type TotalEstimate } from '../lib/transferRate';
 
 /** `plugin` — an app-plugin job (docs/APP-PLUGINS-API.md); also what any
  *  queue kind this package has no drawing for is shown as. */
@@ -61,9 +67,17 @@ export interface OperationInput {
    *  job on one storage): "25 of 100 items" instead of a source count of 0/1. */
   itemsDone?: number;
   itemsTotal?: number;
-  /** Byte progress for uploads. */
+  /** Byte progress: an upload's, or a queued transfer's (lib/opProgress
+   *  `opTransferBytes`). What the speed and the time left are measured from. */
   uploadedBytes?: number;
   totalBytes?: number;
+  /**
+   * What the byte counts above are counting, when it is not the transfer
+   * itself: `saving` is an upload's bytes being written by the server into
+   * its storage, after every byte reached filex. A change of phase starts a
+   * new speed measurement - the browser's speed is not the storage's.
+   */
+  phase?: 'saving' | null;
   cancellable?: boolean;
   retryable?: boolean;
   /** A plugin job's last progress message — shown under the name while it runs. */
@@ -109,6 +123,7 @@ export interface Operation {
   itemsTotal: number | null;
   uploadedBytes: number | null;
   totalBytes: number | null;
+  phase: 'saving' | null;
   cancellable: boolean;
   retryable: boolean;
   message: string | null;
@@ -118,10 +133,29 @@ export interface Operation {
   settledAt: number | null;
 }
 
+/**
+ * A publisher's batch: files it was handed together (an upload's pick) and
+ * has not started yet - what the total time left adds to the running rows -
+ * and how many the batch holds, so the center can say "File 3 of 5".
+ */
+export interface OperationBacklog {
+  /** Files not started yet. */
+  count: number;
+  /** Their bytes. */
+  bytes: number;
+  /** Every file of the batch, started or not. */
+  files?: number;
+}
+
+export interface UseOperationsOptions {
+  /** The clock speeds are read on (ms). A test passes a fake one. */
+  now?: () => number;
+}
+
 const DONE_LINGER_MS = 4000;
 const HISTORY_CAP = 50;
 
-function toOperation(key: string, input: OperationInput, prev?: Operation): Operation {
+function toOperation(key: string, input: OperationInput, now: number, prev?: Operation): Operation {
   const terminal = input.status !== 'running';
   return {
     key,
@@ -140,19 +174,30 @@ function toOperation(key: string, input: OperationInput, prev?: Operation): Oper
     itemsTotal: input.itemsTotal ?? null,
     uploadedBytes: input.uploadedBytes ?? null,
     totalBytes: input.totalBytes ?? null,
+    phase: input.phase ?? null,
     cancellable: input.cancellable ?? false,
     retryable: input.retryable ?? false,
     message: input.message ?? null,
     outputs: input.outputs ?? [],
     outputMode: input.outputMode ?? null,
-    startedAt: prev?.startedAt ?? Date.now(),
-    settledAt: prev?.settledAt ?? (terminal ? Date.now() : null),
+    startedAt: prev?.startedAt ?? now,
+    settledAt: prev?.settledAt ?? (terminal ? now : null),
   };
 }
 
-export function useOperations() {
+/** A running row's byte count is a reading worth measuring. */
+function carriesBytes(o: Pick<Operation, 'status' | 'queued' | 'uploadedBytes' | 'totalBytes'>): boolean {
+  return o.status === 'running' && !o.queued && ((o.totalBytes ?? 0) > 0 || (o.uploadedBytes ?? 0) > 0);
+}
+
+export function useOperations(opts: UseOperationsOptions = {}) {
+  const now = opts.now ?? (() => Date.now());
   const active = ref<Operation[]>([]);
   const history = ref<Operation[]>([]);
+  /** The readings of each running row's bytes (lib/transferRate). */
+  const rates = createRateBook(now);
+  /** Each publisher's files not started yet, by group. */
+  const backlogs = ref<Record<string, OperationBacklog>>({});
 
   const actions = new Map<string, OperationActions>();
   /** Keys already moved to history — sync must not resurrect them. */
@@ -218,7 +263,8 @@ export function useOperations() {
       if (item.actions) actions.set(key, item.actions);
       if (retired.has(key)) continue; // already history — don't resurrect
       const idx = next.findIndex((o) => o.key === key);
-      const op = toOperation(key, item.input, idx === -1 ? undefined : next[idx]);
+      const op = toOperation(key, item.input, now(), idx === -1 ? undefined : next[idx]);
+      if (carriesBytes(op)) rates.push(key, op.phase ?? 'transfer', op.uploadedBytes ?? 0);
       if (idx === -1) {
         next = [op, ...next];
         changed = true;
@@ -261,7 +307,61 @@ export function useOperations() {
       }
     }
 
+    // A row that stopped running (finished, failed, gone) has no speed left
+    // to say: its readings go with it. `next` holds every group's rows.
+    rates.keep(next.filter(carriesBytes).map((o) => o.key));
+
     if (changed) active.value = next;
+  }
+
+  /**
+   * Where a running row's bytes stand (GitHub #144): its speed, its time left,
+   * its average and how long it has run, read now. null for a row that counts
+   * no bytes, or is not running.
+   */
+  function rateOf(key: string): RateEstimate | null {
+    const row = active.value.find((o) => o.key === key);
+    if (!row || !carriesBytes(row)) return null;
+    return rates.estimate(key, row.totalBytes ?? 0);
+  }
+
+  /** Say where a publisher's batch stands (null: it has none running). */
+  function setBacklog(group: string, backlog: OperationBacklog | null): void {
+    const next = { ...backlogs.value };
+    const files = Math.max(backlog?.files ?? 0, backlog?.count ?? 0);
+    if (backlog && files > 0) {
+      next[group] = { count: Math.max(0, backlog.count), bytes: Math.max(0, backlog.bytes), files };
+    } else {
+      delete next[group];
+    }
+    backlogs.value = next;
+  }
+
+  /** Every publisher's batch, together. */
+  const backlog = computed<Required<OperationBacklog>>(() => {
+    let count = 0;
+    let bytes = 0;
+    let files = 0;
+    for (const b of Object.values(backlogs.value)) {
+      count += b.count;
+      bytes += b.bytes;
+      files += b.files ?? b.count;
+    }
+    return { count, bytes, files };
+  });
+
+  /**
+   * The time left for every running row that counts bytes, and for the files
+   * still waiting their turn (lib/transferRate `combineEstimates`). null when
+   * nothing running counts bytes.
+   */
+  function totalEstimate(): TotalEstimate | null {
+    const rows: RateEstimate[] = [];
+    for (const o of active.value) {
+      const e = carriesBytes(o) ? rates.estimate(o.key, o.totalBytes ?? 0) : null;
+      if (e) rows.push(e);
+    }
+    return combineEstimates(rows, backlog.value.bytes);
   }
 
   function cancel(key: string) {
@@ -353,6 +453,10 @@ export function useOperations() {
     errorCount,
     hasError,
     overallPercent,
+    rateOf,
+    totalEstimate,
+    backlog,
+    setBacklog,
     sync,
     cancel,
     retry,

@@ -780,6 +780,9 @@ async function seedCypressStorage(baseURL, dataDir) {
       // against a polled one (a full first scan, Sync now picking up files
       // written to disk), so it says so; 147-lazy-catalog covers the other.
       sync_mode: 'poll',
+      // #381: new storages are born with per-item access control on since 0.63; the
+      // Cypress specs open this storage as accounts nothing was granted to.
+      rbac_enabled: false,
       config: { path: root },
     }),
   });
@@ -855,6 +858,9 @@ async function startS3(baseURL) {
         driver: 's3',
         mount_path: '/',
         enabled: true,
+        // #381: new storages are born with per-item access control on since 0.63; the
+        // specs on it were written against one open to every account by role.
+        rbac_enabled: false,
         config: {
           endpoint: `http://127.0.0.1:${port}`,
           region: S3_REGION,

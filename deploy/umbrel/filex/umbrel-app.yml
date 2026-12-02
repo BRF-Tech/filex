@@ -18,7 +18,7 @@ environment:
       The address share links, upload links and emails point to. By default it's this Umbrel's local address. Set it, for example to https://files.example.com, if people open filex through another address.
 category: files
 name: filex
-version: "0.62.1"
+version: "0.63.0"
 tagline: Self-hosted file manager for all your storages
 description: >-
   Sign in with the username and password Umbrel shows for the app. filex opens on a Files folder that is ready for uploads, and you can add more storages from its admin panel.
@@ -41,9 +41,12 @@ description: >-
 
   - Word, Excel and PowerPoint files edited in the browser once you install the office editor app from filex's own app store
 releaseNotes: |-
-  filex v0.62.1 - 2026-11-28
-  • Add user: Enter right after the username is filled in from the address makes the account
-  • draw.io and ONLYOFFICE work behind a reverse proxy that ends TLS
+  filex v0.63.0 - 2026-12-02
+  • Streaming media for apps, and a Video player app that plays what the browser cannot: as it is, or converted by the server's ffmpeg while it plays
+  • Uploads and transfers say how fast they go and how long is left
+  • A video the browser cannot play says so
+  • A shared file opens in an app's viewer right on its link page, where the administrator allows it
+  • A graphics card for the video apps, on every install path
   Full changelog: https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md
 
 developer: BRF-Tech

@@ -48,6 +48,11 @@ const (
 	// hands the app each of its links a person asks to shorten, and the app
 	// may ask whether such a link is still open (link_live).
 	PermLinkShortener Permission = "link_shortener"
+	// PermMediaStream opens stream sessions on the files the app was opened
+	// on, and may have filex transcode them while the person watches
+	// (filex 0.63, media.go): the server's processor or graphics card
+	// works for the app, which is what the review says.
+	PermMediaStream Permission = "media:stream"
 	// The interface's own permissions (uiperm.go) — DERIVED from the
 	// manifest's `ui` block, never listed in `permissions`: `ui` for having
 	// an interface at all, `ui:eval` / `ui:wasm-eval` for its script-policy
@@ -75,6 +80,10 @@ const (
 	// sandboxed frame may not open the browser's print dialog. The same
 	// kind of grant as ui:download - the print dialog can save the PDF.
 	PermUIPrint Permission = "ui:print"
+	// PermUIMediaStream: the interface plays the stream sessions filex
+	// opens for this app - the app's stream address, and nothing else, in
+	// the page's media-src (`ui.media_stream`, filex 0.63).
+	PermUIMediaStream Permission = "ui:media-stream"
 )
 
 // Parameterised prefixes.
@@ -136,9 +145,9 @@ var bare = map[Permission]bool{
 	PermFilesRead: true, PermFilesWrite: true, PermFilesLock: true, PermSign: true, PermMailSend: true,
 	PermNotifySend: true, PermUsersLookup: true, PermSettings: true, PermState: true,
 	PermPublicPages: true, PermSchedule: true,
-	PermData: true, PermPublicRoutes: true, PermLinkShortener: true,
+	PermData: true, PermPublicRoutes: true, PermLinkShortener: true, PermMediaStream: true,
 	PermUI: true, PermUIEval: true, PermUIWasmEval: true, PermUIPackageFetch: true, PermUIDownload: true,
-	PermUIFramePackage: true, PermUIConnectBlob: true, PermUIPrint: true,
+	PermUIFramePackage: true, PermUIConnectBlob: true, PermUIPrint: true, PermUIMediaStream: true,
 	// Derived from `encrypted_folders` (e2eplain.go); parsed here so a stored
 	// grant and an approval naming it read back.
 	PermFilesE2EPlaintext: true,
@@ -343,6 +352,8 @@ func (p Permission) Label(lang string) string {
 		return permText(lang, "public_routes", nil)
 	case p == PermLinkShortener:
 		return permText(lang, "link_shortener", nil)
+	case p == PermMediaStream:
+		return permText(lang, "media_stream", nil)
 	case p == PermFilesCoEdit:
 		return permText(lang, "files_co_edit", nil)
 	case p == PermOfficeEngine:
@@ -363,6 +374,8 @@ func (p Permission) Label(lang string) string {
 		return permText(lang, "ui_connect_blob", nil)
 	case p == PermUIPrint:
 		return permText(lang, "ui_print", nil)
+	case p == PermUIMediaStream:
+		return permText(lang, "ui_media_stream", nil)
 	case strings.HasPrefix(s, permPrefixUINet):
 		as, u, _ := parseUINet(strings.TrimPrefix(s, permPrefixUINet))
 		return permText(lang, "ui_net_"+as, srvtext.Vars{"url": u})

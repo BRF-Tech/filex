@@ -99,6 +99,8 @@ var instanceWideRoutes = []struct {
 	{"office engine order", http.MethodPut, "/api/admin/file-types/engines/office", map[string]any{"order": []string{}, "off": []string{}}},
 	{"office engine reset", http.MethodDelete, "/api/admin/file-types/engines/office", nil},
 	{"app thumbnail limits", http.MethodPut, "/api/admin/app-plugins/1/thumbnails", map[string]any{"timeout_s": 60}},
+	// Whether an app's viewer runs on every tenant's share links (0.63).
+	{"app share links", http.MethodPut, "/api/admin/app-plugins/1/share-links", map[string]any{"enabled": true}},
 	// The files an administrator adds to an app (0.57): the platform's, like
 	// the app they are served to.
 	{"app extras read", http.MethodGet, "/api/admin/app-plugins/1/extras", nil},

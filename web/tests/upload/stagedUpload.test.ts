@@ -344,6 +344,41 @@ describe('staged upload (browser)', () => {
     expect(states).toContain('done');
     expect(server.opCalls).toBeLessThanOrEqual(8);
   }, 20_000);
+
+  // #144: while the server writes the staged file into its storage, the op row
+  // carries how far it has got. The row said a bare "Saving" over all of it.
+  it('reads how far the server has written the file while it waits', async () => {
+    const total = CHUNK * 2;
+    server.opAnswers = [
+      { status: 'running', bytes_done: 0, bytes_total: total },
+      { status: 'running', bytes_done: total / 2, bytes_total: total },
+    ];
+    const up = useUploadChunked(config, fakeApi(server), memoryStorage());
+    const saving: Array<[number | undefined, number | undefined]> = [];
+    await up.uploadFile({
+      path: 'main://docs',
+      file: makeFile(pattern(total)),
+      onProgress: (j) => {
+        if (j.status === 'transferring') saving.push([j.transferBytes, j.transferTotal]);
+      },
+    });
+    expect(saving).toContainEqual([0, total]);
+    expect(saving).toContainEqual([total / 2, total]);
+    expect(saving.at(-1), 'the last word before "done" is the half the server reported').toEqual([total / 2, total]);
+  });
+
+  it('says nothing of the write when the server does not count it', async () => {
+    // An older server, or the moment before the copy starts: no bytes, no number.
+    server.opAnswers = [{ status: 'running' }, { status: 'running', bytes_done: 0, bytes_total: 0 }];
+    const up = useUploadChunked(config, fakeApi(server), memoryStorage());
+    const seen: Array<number | undefined> = [];
+    await up.uploadFile({
+      path: 'main://docs',
+      file: makeFile(pattern(CHUNK * 2)),
+      onProgress: (j) => seen.push(j.transferTotal),
+    });
+    expect(seen.every((t) => t === undefined)).toBe(true);
+  });
 });
 
 describe('staged upload — resume bookmarks', () => {

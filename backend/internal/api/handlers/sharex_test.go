@@ -39,7 +39,7 @@ func newShareXFixture(t *testing.T) (*handlers.ShareX, *handlers.Share, string) 
 	resolver := func(id int64) (storage.Driver, error) { return drv, nil }
 	shareSvc := share.NewService(store)
 	sx := handlers.NewShareX(store, resolver, shareSvc, shareXPublicURL)
-	sh := handlers.NewShare(shareSvc, store, resolver, shareXPublicURL, sharezip.New(t.TempDir()))
+	sh := handlers.NewShare(shareSvc, store, resolver, shareXPublicURL, sharezip.New(zipCacheDir(t)))
 	return sx, sh, root
 }
 

@@ -155,7 +155,9 @@ func TestAdmin_StorageDrivers_CarryTheScanFields(t *testing.T) {
 	testutil.ReadJSON(t, resp, &got)
 	require.NotEmpty(t, got)
 	for _, d := range got {
-		require.Len(t, d.ScanFields, 1, d.Driver)
+		// scan_exclude (#44) and catalogue_repair (#383), in that order.
+		require.Len(t, d.ScanFields, 2, d.Driver)
+		assert.Equal(t, storage.CatalogueRepairKey, d.ScanFields[1].Key, d.Driver)
 		f := d.ScanFields[0]
 		assert.Equal(t, storage.ScanExcludeKey, f.Key)
 		assert.True(t, f.Multiline)

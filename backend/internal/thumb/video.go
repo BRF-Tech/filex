@@ -2,12 +2,15 @@ package thumb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/storage"
+	"github.com/brf-tech/filex/backend/pkg/pluginkit/mediacmd"
 )
 
 const (
@@ -22,6 +25,37 @@ const (
 	// never turns into a full decode of a feature film.
 	firstFrameWindowSeconds = "10"
 )
+
+// ThumbThreads is the most threads a thumbnail's ffmpeg decodes and filters
+// with (task #385): mediacmd.Processors, at most this. A thumbnail is
+// background work after one picture, and its speed does not matter; each
+// frame thread decodes a picture ahead and holds it. Up to the first 0.63
+// candidates the thumbnail ffmpeg had no thread count at all, opened a frame
+// thread per core it saw (16 on a 20-core machine, whatever the container's
+// share), and a 4K 4:2:2 10-bit HEVC thumbnail reached 535-588 MB and was
+// killed by a 1280 MiB memory limit next to a stream; with 1 or 2 threads
+// the same decode stays at about 300-450 MB. Not Processors alone: a
+// container with a memory limit and no CPU limit counts every core. 2, not
+// 1: the first pass decodes the opening seconds looking for a bright frame.
+const ThumbThreads = 2
+
+// ThumbVideoSlots is how many video thumbnails' ffmpeg this process runs at
+// once (task #385). The thumbnail work comes from several places at the
+// same time (the storage scan's four workers, the listing refresher's two,
+// one per upload or sync), and two 4K decodes that started together next to
+// a stream were killed by a 1280 MiB memory limit. A render that waits past
+// its time is left pending, not failed, and drawn again later (Assess).
+const ThumbVideoSlots = 1
+
+// videoSlots holds ThumbVideoSlots.
+var videoSlots = make(chan struct{}, ThumbVideoSlots)
+
+// errThumbBusy is a render that ran out of time waiting for a video slot:
+// nothing was drawn and nothing is wrong with the file.
+var errThumbBusy = errors.New("thumb: waited for a free video thumbnail slot")
+
+// thumbThreads is the n of a thumbnail ffmpeg's mediacmd.LimitThreads.
+func thumbThreads() int { return min(mediacmd.Processors(), ThumbThreads) }
 
 // generateVideo writes the video's FIRST frame to the cache as a JPEG.
 //
@@ -52,6 +86,14 @@ const (
 //
 // The video is read in place when it is a local file (source_file.go, issue
 // #114): ffmpeg reads the opening seconds, not the whole film.
+//
+// ⚠⚠ ffmpeg reads the file as a media container and nothing else (task
+// #390). It picks the demuxer from the bytes, whatever the name, and a DASH
+// manifest or an ffconcat script named film.mp4 made it open what the list
+// names: through 0.62.1 a manifest drew the first frame of any video on the
+// server, by absolute path, as this file's thumbnail. Every run carries
+// mediacmd.InputGuard (containers only, read over file) before its -i; a
+// file that is not one fails with errNotMedia, and nothing else is opened.
 func (p *Pipeline) generateVideo(ctx context.Context, node *model.Node, drv storage.Driver) error {
 	in, err := p.sourceInput(ctx, drv, node, "filex-vid-*.bin")
 	if err != nil {
@@ -62,7 +104,23 @@ func (p *Pipeline) generateVideo(ctx context.Context, node *model.Node, drv stor
 	if err := os.MkdirAll(p.cacheDir, 0o755); err != nil {
 		return err
 	}
+	release, err := acquireVideoSlot(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	return extractFirstFrame(ctx, in, filepath.Join(p.cacheDir, fmt.Sprintf("%d.jpg", node.ID)))
+}
+
+// acquireVideoSlot waits for one of the ThumbVideoSlots, or for ctx:
+// errThumbBusy then.
+func acquireVideoSlot(ctx context.Context) (release func(), err error) {
+	select {
+	case videoSlots <- struct{}{}:
+		return func() { <-videoSlots }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("%w: %w", errThumbBusy, ctx.Err())
+	}
 }
 
 // extractFirstFrame writes the opening frame of the video `src` to
@@ -80,10 +138,9 @@ func extractFirstFrame(ctx context.Context, src input, outPath string) error {
 		"signalstats,metadata=mode=select:key=lavfi.signalstats.YAVG:value=%d:function=greater,scale=%d:-1",
 		minFrameLuma, thumbMaxWidth,
 	)
-	first := src.command(ctx, "ffmpeg",
-		"-y",
-		"-t", firstFrameWindowSeconds,
-		"-i", src.path,
+	first := src.command(ctx, "ffmpeg", ffmpegArgs(
+		[]string{"-y", "-t", firstFrameWindowSeconds},
+		src.path,
 		"-vf", selectBright,
 		"-frames:v", "1",
 		"-q:v", "5",
@@ -92,26 +149,34 @@ func extractFirstFrame(ctx context.Context, src input, outPath string) error {
 		// muxer never gets it, and the run writes nothing at all.
 		"-update", "1",
 		outPath,
-	)
+	)...)
 	firstOut, firstErr := first.CombinedOutput()
 	if firstErr == nil && wroteFrame(outPath) {
 		return nil
+	}
+	if firstErr != nil && refusedFormat(firstOut) {
+		// Not a container ffmpeg may read: the second pass would be refused
+		// the same way.
+		return errNotMedia
 	}
 
 	// Pass 2 — the literal first frame. Reached when the opening really is
 	// dark (an all-black clip, a night shot) or when signalstats is not
 	// available in this ffmpeg build.
 	_ = os.Remove(outPath)
-	second := src.command(ctx, "ffmpeg",
-		"-y",
-		"-i", src.path,
+	second := src.command(ctx, "ffmpeg", ffmpegArgs(
+		[]string{"-y"},
+		src.path,
 		"-vf", fmt.Sprintf("scale=%d:-1", thumbMaxWidth),
 		"-frames:v", "1",
 		"-q:v", "5",
 		"-update", "1",
 		outPath,
-	)
+	)...)
 	secondOut, secondErr := second.CombinedOutput()
+	if secondErr != nil && refusedFormat(secondOut) {
+		return errNotMedia
+	}
 	if secondErr != nil {
 		return fmt.Errorf("thumb: ffmpeg: %w (%s)", secondErr, string(secondOut))
 	}
@@ -125,6 +190,32 @@ func extractFirstFrame(ctx context.Context, src input, outPath string) error {
 		)
 	}
 	return nil
+}
+
+// errNotMedia is a thumbnail's reason when ffmpeg found no container it may
+// read the file as (mediacmd.FormatWhitelist): a manifest, a playlist, a
+// concat script or an image sequence under a video or audio name. ffmpeg
+// opened nothing else.
+var errNotMedia = errors.New("thumb: ffmpeg: the content is not a media container filex reads (a playlist, manifest or list is not opened)")
+
+// ffmpegArgs is a thumbnail ffmpeg's command line: the options before the
+// input, mediacmd.InputGuard, the input, then the rest, with the thread
+// counts of mediacmd.LimitThreads at thumbThreads (task #385). The guard is
+// the one rule for every user's file filex gives ffmpeg (task #390); both
+// are written here once so no pass can leave them out.
+func ffmpegArgs(before []string, input string, after ...string) []string {
+	args := append([]string(nil), before...)
+	args = append(args, mediacmd.InputGuard(mediacmd.LocalProtocols)...)
+	args = append(args, "-i", input)
+	return mediacmd.LimitThreads(append(args, after...), thumbThreads())
+}
+
+// refusedFormat says whether ffmpeg's transcript is the format whitelist
+// refusing the input ("Format not on whitelist", or the "not on the
+// whitelist" a nested open prints).
+func refusedFormat(out []byte) bool {
+	s := strings.ToLower(string(out))
+	return strings.Contains(s, "not on whitelist") || strings.Contains(s, "not on the whitelist")
 }
 
 // wroteFrame answers the only question that matters after an ffmpeg or

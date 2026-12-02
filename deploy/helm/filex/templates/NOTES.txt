@@ -5,6 +5,14 @@ filex is installing.
 
 2. Grab the first-run admin credentials from the logs (shown once):
    kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "filex.fullname" . }} | grep -A3 "First run"
+{{- if .Values.admin.password }}
+   admin.password is set, so the banner says "Password: (from FILEX_ADMIN_PASSWORD)":
+   sign in as {{ .Values.admin.email | default "admin@local" }} with that password.
+{{- end }}
+   Note: admin.email / admin.password are a first-boot seed, used only when the
+   database has no users yet; later changes are ignored (the log warns). To set
+   the password afterwards:
+   kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "filex.fullname" . }} -- filex admin random-password --email <email>
 
 {{- if .Values.ingress.enabled }}
 
@@ -27,6 +35,7 @@ Config in use:
   Office:     the Office editor app edits office documents (install it under Admin -> Plugins -> Apps)
   OnlyOffice: {{ if and .Values.onlyoffice.enabled .Values.onlyoffice.url }}{{ .Values.onlyoffice.url }}{{ else }}not connected (optional){{ end }}
   Drawio:     {{ if and .Values.drawio.enabled .Values.drawio.url }}{{ .Values.drawio.url }}{{ else }}off{{ end }}
+  GPU:        {{ if .Values.gpu.enabled }}on, from {{ if .Values.gpu.devicePath }}{{ .Values.gpu.devicePath }} (hostPath, {{ if and (hasKey (.Values.securityContext | default dict) "privileged") (not .Values.securityContext.privileged) }}NOT privileged: see the warning{{ else }}privileged{{ end }}){{ else }}the device plugin{{ end }}; the image must carry the driver. Check the log: kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "filex.fullname" . }} | grep "hardware for streams"{{ else }}off (video conversions run on the processor; gpu.enabled, docs/INSTALLATION.md -> GPU installation){{ end }}
   Antivirus:  {{- with .Values.extraEnv }}{{ with index . "FILEX_CLAMAV_ADDR" }} clamd at {{ . }}{{ else }} off (run clamav/clamav and set extraEnv.FILEX_CLAMAV_ADDR){{ end }}{{ else }} off (run clamav/clamav and set extraEnv.FILEX_CLAMAV_ADDR){{ end }}
 
 Next: add a storage in the admin UI (Storages -> Add) - see docs/STORAGE.md.
@@ -35,6 +44,32 @@ Next: add a storage in the admin UI (Storages -> Add) - see docs/STORAGE.md.
 
 WARNING: postgresql.password is the default. Set a real one:
   --set postgresql.password=$(openssl rand -hex 24)
+{{- end }}
+{{- if and .Values.gpu.enabled .Values.gpu.devicePath (hasKey (.Values.securityContext | default dict) "privileged") (not .Values.securityContext.privileged) }}
+
+WARNING: gpu.devicePath is set and securityContext.privileged is false, which
+the chart keeps. Kubernetes lets a container open a device mounted from the
+node only when it is privileged, so filex cannot open the render node and
+conversions stay on the processor. Use a device plugin (gpu.resources)
+instead of gpu.devicePath.
+{{- end }}
+{{- if include "filex.gpuPrivilegedRoot" . }}
+
+WARNING: gpu.devicePath runs the filex container privileged, and filex runs
+as root in it. A code execution flaw in a media engine (ffmpeg, ImageMagick)
+would then be root on the node, and a privileged container sees the node's
+devices. Use a device plugin (gpu.resources) instead; if devicePath is the
+only way, run filex as another user: extraEnv PUID/PGID (filex keeps the
+render node's group), or podSecurityContext.runAsUser with the node's
+render group number in gpu.supplementalGroups. Namespaces that enforce the
+Pod Security Standards' baseline or restricted level refuse this pod.
+{{- end }}
+{{- if and .Values.gpu.enabled (eq .Values.image.repository "ghcr.io/brf-tech/filex") }}
+
+WARNING: gpu.enabled is on with the official image, which carries no GPU
+driver: conversions stay on the processor. Build an image on ours with the
+driver (docs/INSTALLATION.md -> GPU installation (for videos)) and set
+image.repository / image.tag to it.
 {{- end }}
 {{- if and .Values.versitygw.enabled (eq .Values.versitygw.secretKey "change-me-s3") }}
 

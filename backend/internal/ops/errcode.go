@@ -39,6 +39,10 @@ func errCode(err error) (string, apierr.Params) {
 		return "name_taken", nil
 	case errors.Is(err, trash.ErrNotInTrash):
 		return "not_in_trash", nil
+	case errors.Is(err, trash.ErrRowsStillUnder):
+		// A queued purge of a folder live rows are still under (issue #383):
+		// nothing was deleted, and Admin → Trash lists it with the way out.
+		return "folder_held", nil
 	case errors.As(err, &le) && le.Lock != nil:
 		return "locked", apierr.Params{"app": le.Lock.PluginName}
 	case errors.Is(err, writegate.ErrLocked):

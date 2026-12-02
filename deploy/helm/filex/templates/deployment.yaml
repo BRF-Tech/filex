@@ -1,3 +1,4 @@
+{{- include "filex.gpuCheck" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -19,13 +20,13 @@ spec:
         checksum/env: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
     spec:
       securityContext:
-        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        {{- include "filex.podSecurityContext" . | nindent 8 }}
       containers:
         - name: filex
           image: {{ include "filex.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
-            {{- toYaml .Values.securityContext | nindent 12 }}
+            {{- include "filex.securityContext" . | nindent 12 }}
           envFrom:
             - secretRef:
                 name: {{ include "filex.fullname" . }}-env
@@ -41,13 +42,17 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 10
           resources:
-            {{- toYaml .Values.resources | nindent 12 }}
+            {{- include "filex.resources" . | nindent 12 }}
           volumeMounts:
             - name: data
               mountPath: /data
             {{- if and (eq .Values.storage.type "local") (ne .Values.storage.local.volume.type "data") }}
             - name: storage-files
               mountPath: /srv/files
+            {{- end }}
+            {{- if and .Values.gpu.enabled .Values.gpu.devicePath }}
+            - name: gpu
+              mountPath: {{ .Values.gpu.devicePath | quote }}
             {{- end }}
       volumes:
         - name: data
@@ -71,6 +76,12 @@ spec:
             path: {{ required "storage.local.volume.hostPath is required for hostPath" .Values.storage.local.volume.hostPath | quote }}
             type: DirectoryOrCreate
           {{- end }}
+        {{- end }}
+        {{- if and .Values.gpu.enabled .Values.gpu.devicePath }}
+        - name: gpu
+          hostPath:
+            path: {{ .Values.gpu.devicePath | quote }}
+            type: Directory
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}

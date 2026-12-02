@@ -29,6 +29,7 @@ import { usePluginSurface, type PluginSurfaceStore } from './usePluginSurface';
 import { foreignText } from '../lib/direction';
 import { checkDropFiles, type DropRefusal } from '../lib/dropLimits';
 import { captchaAnswerOf, type CaptchaFields, type CaptchaReply } from '../lib/captcha';
+import { shareAppApi } from '../lib/shareAppApi';
 import type { CaptchaOutcome, CaptchaStore } from './useCaptcha';
 
 export type PublicStatus =
@@ -530,6 +531,9 @@ export function usePublicShare(token: string, opts: PublicLinkOptions) {
     ...link,
     downloadUrl: (o: { zip?: boolean; path?: string } = {}) => shareDownloadUrl(opts.base, token, o),
     noJsUrl: () => shareNoJsUrl(opts.base, token),
+    // An app's viewer on the link, where the administrator lets one run
+    // there (filex 0.63, lib/shareAppApi). One visit id for the page.
+    viewerApi: shareAppApi(shareRoot(opts.base, token), { base: opts.base, locale: opts.locale, fetchImpl: opts.fetchImpl }),
   };
 }
 

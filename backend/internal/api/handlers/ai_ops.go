@@ -182,12 +182,27 @@ func newLeafErr(need perm.Perm, rel string) error {
 // writeNeed is the permission a write to rel needs: files.modify when a file
 // is already there, files.create when it is not.
 func (a *aiOps) writeNeed(ctx context.Context, s *model.Storage, rel string) perm.Perm {
-	if drv, err := a.resolver(s.ID); err == nil {
-		if _, serr := drv.Stat(ctx, rel); serr == nil {
-			return perm.FilesModify
-		}
+	need, _ := a.statNeed(ctx, s, rel)
+	return need
+}
+
+// statNeed is writeNeed with the stat's failure kept: nil when the answer was
+// a file or a clean "not found", otherwise what the storage said - for a
+// caller that must not read a storage that is down as "nothing there"
+// (the upload ticket's mint, task #382). The permission is writeNeed's either
+// way.
+func (a *aiOps) statNeed(ctx context.Context, s *model.Storage, rel string) (perm.Perm, error) {
+	drv, err := a.resolver(s.ID)
+	if err != nil {
+		return perm.FilesCreate, nil
 	}
-	return perm.FilesCreate
+	if _, serr := drv.Stat(ctx, rel); serr != nil {
+		if errors.Is(serr, storage.ErrNotFound) {
+			return perm.FilesCreate, nil
+		}
+		return perm.FilesCreate, serr
+	}
+	return perm.FilesModify, nil
 }
 
 func (a *aiOps) allow(ctx context.Context, s *model.Storage, rel string, need acl.Level) bool {

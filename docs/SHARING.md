@@ -250,6 +250,37 @@ wakes that app within seconds, and the app finds the link gone and acts on it:
 the e-Signature app closes the signature request the link belonged to, tells
 the requester whose link it was, and releases the document. Nothing is sent to
 the app; it is woken and asks (see APP-PLUGINS-API.md → `share_state`).
+Revoking a link also ends at once any stream an app's viewer is playing on it
+([below](#a-file-opened-in-an-app-on-the-link-063)).
+
+### A file opened in an app on the link (0.63)
+
+The link's page shows a picture as itself and offers everything else for
+download. Where an administrator lets an app run on share links (the app's
+page → **Share links** → **Run on share links**, off by default), a file that
+app's viewer opens - a video in a player, say - opens in it right on the
+page, for whoever holds the link, without signing in. A folder link shows
+**Open** beside each such file. The Download button stays.
+
+- **The link's rules hold**: nothing before the PIN; nothing past the
+  expiry; a folder link opens only the files it serves; a revoke ends what is
+  playing at once, and so does a new PIN.
+- **A link with a download limit does not stream.** Each time the viewer
+  reads the file one download is spent, as the page's own inline view does;
+  a player offers the Download button instead of playing, since a stream
+  serves the file for hours, any number of times over. Setting a limit on a
+  link ends what is playing on it.
+- **It only looks.** The app reads the shared file and plays it, and nothing
+  else: it saves nothing, sends nothing, keeps nothing, and is told the file
+  by its place in the link, never by where it is on the server.
+- **One conversion per link** at a time, whoever holds it, and share links
+  together never take more than half the server's conversions: the people
+  signed in keep the rest ([CONFIGURATION.md → Streaming media](CONFIGURATION.md#streaming-media)).
+- **The file as it was shared**: replacing or rewriting the file ends what
+  is playing; the visitor opens it again to see the new one.
+
+The administrator's side, and what to weigh before turning it on, is in
+[APP-PLUGINS.md → A viewer on share links](APP-PLUGINS.md#a-viewer-on-share-links-063).
 
 ### Your own links, and their PINs
 

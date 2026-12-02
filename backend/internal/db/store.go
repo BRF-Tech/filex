@@ -138,6 +138,11 @@ type Store interface {
 	// CountChildRows counts the rows, live or deleted, whose parent_id is
 	// parentID: what the parent_id cascade would take with that row.
 	CountChildRows(ctx context.Context, parentID int64) (int, error)
+	// ListHeldFolders returns, in id order, up to limit of a storage's
+	// deleted rows that live rows still name as their parent, each with how
+	// many: the folders the trash purge keeps (trash.ErrRowsStillUnder,
+	// issue #383). See VanishedSQL.
+	ListHeldFolders(ctx context.Context, storageID int64, limit int) ([]HeldFolder, error)
 	// MarkNodeUnavailable records that the storage could not answer for the
 	// live row id (migration 00078, issue #104), and reports whether that
 	// changed the row. See NodeUnavailableSQL.

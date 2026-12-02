@@ -196,6 +196,10 @@ func New(store db.Store) *Driver {
 // Name implements auth.Driver.
 func (d *Driver) Name() string { return Name }
 
+// FirstLoginRule is the first-login rule this provider runs
+// (auth.FirstLoginReporter).
+func (d *Driver) FirstLoginRule() auth.FirstLoginPolicy { return d.firstLogin }
+
 // Capabilities implements auth.Driver.
 func (d *Driver) Capabilities() auth.Capabilities {
 	return auth.Capabilities{SignIn: true, Logout: true}

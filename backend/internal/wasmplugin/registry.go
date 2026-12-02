@@ -112,6 +112,11 @@ type Options struct {
 	// shortener calls at once (FILEX_APP_ROUTE_POOL; 0 = half the CPUs,
 	// 1 to 16). See pool.go.
 	RoutePool int
+	// BasePath is the path filex is served under (FILEX_BASE_PATH, "" at
+	// the root): the stream addresses an app gets are path-absolute.
+	BasePath string
+	// Media configures the stream sessions of media:stream (media.go).
+	Media MediaOptions
 }
 
 const (
@@ -340,6 +345,11 @@ type Registry struct {
 	uiOriginURL string
 	// upgraded hears every approved version change (versions.go).
 	upgraded UpgradeListener
+	// The stream sessions (media.go), made on first use.
+	mediaRegistryState
+	// shareCalls counts the calls each share link's viewer has in flight
+	// (share_view.go).
+	shareCalls shareCallState
 }
 
 // SetUIOrigin sets the separate origin interfaces are served from
@@ -521,6 +531,8 @@ func (r *Registry) Close(ctx context.Context) {
 	r.closing = true
 	r.upgradeMu.Unlock()
 	r.stopRoutes()
+	// Every stream session ends, its ffmpeg with it (media_session.go).
+	r.media().closeAll()
 	// A visit's count waiting to be written is written now.
 	r.counters.close(ctx)
 	r.mu.Lock()
@@ -1706,6 +1718,12 @@ func (r *Registry) Install(ctx context.Context, in *InstallInput) (*Status, *Dry
 	if row, _ := r.opts.Store.GetAppPluginByName(ctx, st.m.Name); row != nil {
 		return nil, nil, installErr(ErrCodeNameTaken, "a plugin named "+st.m.Name+" is already installed")
 	}
+	// A new app starts off on share links, whatever an app of the same name
+	// left behind (Remove clears it first; this holds for a database
+	// restored from before): not cleared, not installed.
+	if err := r.opts.Store.DeleteSettingsWithPrefix(ctx, shareLinksKey(st.m.Name)); err != nil {
+		return nil, nil, fmt.Errorf("app-plugins: clear share links: %w", err)
+	}
 	if err := r.writeFiles(st.m.Name, st, in.Manifest); err != nil {
 		return nil, nil, err
 	}
@@ -1882,8 +1900,15 @@ func (r *Registry) Upgrade(ctx context.Context, id int64, in *InstallInput) (*St
 	// The version this one replaced is KEPT (versions.go): "Back to …" puts
 	// it back without a new approval.
 	r.keepPrevious(ctx, &oldRow, backup, in.ActorID)
+	wasOnLinks := r.shareLinksOn(ctx, p)
 	r.put(np)
 	r.loadPrevious(ctx, np)
+	if wasOnLinks && !r.shareLinksOn(ctx, np) {
+		// Its viewers open more than was approved (shareApproval): off on
+		// links until an administrator turns it on again for this version.
+		np.log("warn", "no longer opens files on share links: this version's viewers open other kinds of file, and an administrator turns \"Run on share links\" on again for them")
+		r.media().endShare(0, np.Row.Name)
+	}
 	if !np.Row.Enabled {
 		// Proven, and still off: what the administrator switched off stays off.
 		r.unload(ctx, np)
@@ -1964,6 +1989,15 @@ func (r *Registry) Remove(ctx context.Context, id int64) error {
 	if r.opts.Demo {
 		return installErr(ErrCodeDemo, "app plugins cannot be changed on the demo instance")
 	}
+	// ⚠ Its "Run on share links" (share_view.go) goes FIRST, and a removal
+	// that cannot clear it stops before anything else goes: the setting is
+	// kept by the app's NAME, and left behind it would let an app installed
+	// again under that name open visitors' files without an administrator
+	// turning it on. Up to the first 0.63 candidates the error was dropped.
+	if err := r.opts.Store.DeleteSettingsWithPrefix(ctx, shareLinksKey(p.Row.Name)); err != nil {
+		return fmt.Errorf("app-plugins: its \"Run on share links\" could not be cleared, nothing was removed: %w", err)
+	}
+	r.media().endShare(0, p.Row.Name)
 	// What the app keeps goes with it (its own data, the links it opened):
 	// told first, while the module still runs (setup.go). The handler asked
 	// for the app's name typed back when there is anything (ConfirmRemove).

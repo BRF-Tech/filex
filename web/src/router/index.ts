@@ -2,7 +2,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { appBase } from '@brftech/filex-core';
 import { useAuthStore } from '@/stores/auth';
 import { useCapabilitiesStore } from '@/stores/capabilities';
-import { stashDesktopHandoff } from '@/lib/desktopHandoff';
+import { stashHandoffFromQuery } from '@/lib/desktopHandoff';
 import { applyDocumentTitle } from '@/lib/documentTitle';
 import { holdInView } from '@/lib/anchorHold';
 import { startRouteName } from '@/lib/startPage';
@@ -804,7 +804,8 @@ router.beforeEach(async (to) => {
 
   const auth = useAuthStore();
 
-  // ⚠ Desktop pairing params must be stashed HERE, not only in the login
+  // ⚠ Desktop pairing params (and an application's connect request, its
+  // redirect delivery mode) must be stashed HERE, not only in the login
   // view. A browser that already has a session never mounts Login.vue — the
   // dashboard redirect below fires first and destroys the query string, so
   // the desktop app sat on its waiting screen forever and the browser showed
@@ -812,7 +813,7 @@ router.beforeEach(async (to) => {
   // only ever worked from a browser with no session. Stashing before the
   // first await also beats App.vue's post-fetchMe hasPendingHandoff() check.
   if (to.name === 'login') {
-    stashDesktopHandoff(to.query.desktop_state, to.query.desktop_challenge);
+    stashHandoffFromQuery(to.query);
   }
 
   // Hydrate session on cold-load before guarding.

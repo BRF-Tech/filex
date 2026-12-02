@@ -34,9 +34,10 @@ import (
 
 // Why a name cannot exist on a computer, as a stable code.
 const (
-	// Reserved: a Windows device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9),
-	// with or without an extension - `aux.txt` included, which Windows 10
-	// still opens as the device.
+	// Reserved: a Windows device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9,
+	// COM¹-³ and LPT¹-³ with superscript digits, and the console's CONIN$
+	// and CONOUT$), with or without an extension -
+	// `aux.txt` included, which Windows 10 still opens as the device.
 	Reserved = "reserved"
 	// Forbidden: a character Windows refuses in a name - < > : " | ? * \ /
 	// or a control character.
@@ -193,6 +194,9 @@ var windowsReserved = map[string]bool{
 	"COM6": true, "COM7": true, "COM8": true, "COM9": true,
 	"LPT1": true, "LPT2": true, "LPT3": true, "LPT4": true, "LPT5": true,
 	"LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true,
+	"COM¹": true, "COM²": true, "COM³": true,
+	"LPT¹": true, "LPT²": true, "LPT³": true,
+	"CONIN$": true, "CONOUT$": true,
 }
 
 func forbiddenOnWindows(r rune) bool {

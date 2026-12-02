@@ -1495,6 +1495,37 @@ filex-explorer {
   display: block;
   margin-bottom: 12px;
 }
+/* A video this browser cannot play (#145, VideoPreview). */
+.fe-vpreview__title {
+  margin: 0 0 6px;
+  color: var(--fe-text);
+  font-weight: 600;
+}
+.fe-vpreview__why {
+  margin: 0 auto 16px;
+  max-width: 52ch;
+}
+.fe-vpreview__acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+/* Sound alone (task #384): the player as an audio bar, not a black box. */
+.fe-vpreview__sound {
+  width: min(480px, 100%);
+  height: 54px;
+  background: transparent;
+}
+/* "Only the sound plays": the note goes under the bar. */
+.fe-vpreview--note {
+  text-align: center;
+  color: var(--fe-text-muted);
+}
+.fe-preview:has(> .fe-vpreview--note) {
+  flex-direction: column;
+  gap: 12px;
+}
 .fe-preview__pre {
   margin: 0;
   padding: 16px;
@@ -3641,7 +3672,23 @@ filex-explorer {
 .fe-opc__count {
   font-weight: 600;
 }
-.fe-opc__pct {
+.fe-opc__pct,
+.fe-opc__eta {
+  color: var(--fe-text-muted);
+  font-size: 12px;
+}
+.fe-opc__eta {
+  white-space: nowrap;
+}
+/* The panel head's "~6 min left in all · 2 more files waiting" (#144). */
+.fe-opc__total {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0 8px;
+  overflow: hidden;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--fe-text-muted);
   font-size: 12px;
 }
@@ -14813,6 +14860,29 @@ filex-explorer {
   border-radius: var(--fe-radius);
   border: 1px solid var(--fe-border);
   object-fit: contain;
+}
+/* An app's viewer on the link (filex 0.63): the frame fills the card's
+   width, at a height a player or a document reads well in. */
+.fe-ppage__viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  height: min(70vh, 720px);
+  min-height: 320px;
+  border-radius: var(--fe-radius);
+  overflow: hidden;
+}
+.fe-ppage__viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--fe-text-muted);
+}
+.fe-ppage__viewer > :last-child {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 /* PublicRequestBody.vue */

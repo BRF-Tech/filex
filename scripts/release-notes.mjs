@@ -196,9 +196,65 @@ function clampSection(body, max) {
   return { text: body.slice(0, cut > 0 ? cut : max).trimEnd(), truncated: true };
 }
 
+/** A section's lead text (before its first `### `) and its `### ` groups. */
+function sectionParts(body) {
+  const parts = body.split(/^### /m);
+  const lead = parts.shift().trim();
+  const groups = parts.map((p) => {
+    const nl = p.indexOf('\n');
+    return {
+      title: (nl < 0 ? p : p.slice(0, nl)).trim(),
+      text: nl < 0 ? '' : p.slice(nl + 1).trim(),
+    };
+  });
+  return { lead, groups };
+}
+
+/**
+ * One line for a Security entry: its headline, a parenthetical right after
+ * it when that carries a link (an issue, an advisory; a private task number
+ * does not travel), and the entry's own `Exposure:` and `Affected:` sentences
+ * when it has them. Nothing else of the entry: the body says how the hole was
+ * closed, and on a page this short that reads as how to open it.
+ */
+function securityLine(bullet) {
+  const flat = bullet.replace(/\s+/g, ' ').trim();
+  const bold = flat.match(/^\*\*(.+?)\*\*\s*/);
+  const head = (bold ? bold[1] : headline(flat)).trim().replace(/[.:]+$/, '');
+  let refs = '';
+  if (bold) {
+    const paren = flat.slice(bold[0].length).match(/^\(((?:[^()]|\([^()]*\))*)\)/);
+    if (paren && /\]\(https?:/.test(paren[1])) refs = ` (${paren[1]})`;
+  }
+  const exposure = flat.match(/\bExposure: (.+?)(?=\s+Affected:|$)/);
+  const affected = flat.match(/\bAffected: (.+?)(?=\s+Fixed in\b|$)/);
+  const tail = [exposure && `Exposure: ${exposure[1].trim()}`, affected && `Affected: ${affected[1].trim()}`]
+    .filter(Boolean)
+    .join(' ');
+  return `- **${head}**${refs}.${tail ? ` ${tail}` : ''}`;
+}
+
+/** "a", "a and b", "a, b and c". */
+function listJoin(items) {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+}
+
+/** Groups that may be cut at a bullet when the whole does not fit. */
+const CUTTABLE = new Set(['Upgrade notes', 'Added']);
+
 /**
  * The markdown body for the GitHub release of `version`: that version's
  * CHANGELOG.md section, capped, with a link to the full entry.
+ *
+ * ⚠⚠ The order is not the changelog's. Security comes first, right after the
+ * section's lead text, one line an entry (what it exposed, which versions):
+ * filex opens no advisory for a hole it found itself, so this page is where an
+ * operator learns that a release closes one, and with the changelog's order a
+ * long Added pushed the Security group past the cap and off the page (0.63.0's
+ * Added alone is ~17,000 characters). Then the other groups in the
+ * changelog's order, whole, while they fit; Upgrade notes and Added (or
+ * whichever group comes first) are cut at a bullet when they do not, and the
+ * groups after a cut are named in the closing line instead of shown.
  *
  * Returns null when the changelog has no section for the version — the caller
  * is expected to fail rather than publish an empty page, which is the whole
@@ -209,15 +265,74 @@ export async function githubReleaseBody(changelog, version, { max = GITHUB_MAX }
   if (!sec) return null;
   const anchor = await anchorFor(sec.heading);
   const full = `${CHANGELOG_FILE_URL}${anchor}`;
-  const { text, truncated } = clampSection(sec.body.trim(), max);
+  const { lead, groups } = sectionParts(sec.body.trim());
 
-  const out = ['## What changed', '', text, ''];
+  const security = groups.filter((g) => g.title === 'Security');
+  const rest = groups.filter((g) => g.title !== 'Security');
+  const lines = security.flatMap((g) => bullets(g.text)).map(securityLine);
+  let securityBlock = '';
+  let truncated = false;
+  if (lines.length) {
+    securityBlock = '### Security\n';
+    for (const [i, l] of lines.entries()) {
+      if (i > 0 && securityBlock.length + l.length + 1 > max) {
+        truncated = true;
+        break;
+      }
+      securityBlock += `\n${l}`;
+    }
+  }
+
+  const blocks = [];
+  let room = max;
+  const put = (s) => {
+    blocks.push(s);
+    room -= s.length + 2;
+  };
+  if (lead) {
+    const c = clampSection(lead, Math.max(room - securityBlock.length - 2, 0));
+    if (c.text) put(c.text);
+    truncated ||= c.truncated;
+  }
+  if (securityBlock) put(securityBlock);
+
+  let cutGroup = null;
+  const left = [];
+  for (const g of rest) {
+    if (cutGroup || left.length) {
+      left.push(g.title);
+      continue;
+    }
+    const block = `### ${g.title}\n\n${g.text}`;
+    if (block.length <= room) {
+      put(block);
+      continue;
+    }
+    const first = !blocks.some((b) => b.startsWith('### ') && b !== securityBlock);
+    if (CUTTABLE.has(g.title) || first) {
+      const c = clampSection(g.text, room - g.title.length - 6);
+      if (c.text) {
+        put(`### ${g.title}\n\n${c.text}`);
+        cutGroup = g.title;
+        continue;
+      }
+    }
+    left.push(g.title);
+  }
+  truncated ||= Boolean(cutGroup) || left.length > 0;
+
+  const out = ['## What changed', '', blocks.join('\n\n'), ''];
+  const inFull = security.length ? 'each security fix in full and ' : '';
   if (truncated) {
+    const missing = [...(cutGroup ? [`the rest of ${cutGroup}`] : []), ...left];
     out.push(
-      `**This release has more to it than fits on one page.** The rest of the`,
-      `entry - and every earlier release - is in [CHANGELOG.md](${full}).`,
+      `**This release has more to it than fits on one page.** Not shown here:` +
+        ` ${missing.length ? listJoin(missing) : 'the rest of the entry'}. It is in` +
+        ` [CHANGELOG.md](${full}), with ${inFull}every earlier release.`,
       '',
     );
+  } else if (security.length) {
+    out.push(`[Full changelog entry](${full}), with each security fix in full.`, '');
   } else {
     out.push(`[Full changelog entry](${full})`, '');
   }

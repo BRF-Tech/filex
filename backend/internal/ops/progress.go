@@ -18,6 +18,11 @@ import (
 // the ones that stream bytes (a same-storage move is a rename or a server-side
 // copy), so those are measured in bytes while they run.
 //
+// So is an upload's commit (`upload-commit`, issue #144): the server copies the
+// staged file into its storage from the first byte to the last, a second time
+// after the browser sent it, and on a NAS taking hundreds of GB that is
+// minutes the client used to draw as a bare "Saving" with no number.
+//
 // The counters live in memory beside the worker and are merged into Get/List
 // answers. They are not written to pending_ops: they change on every read
 // buffer, and a restart ends the transfer they describe anyway.
@@ -116,11 +121,16 @@ func measureDir(ctx context.Context, drv storage.Driver, dir string, budget *int
 	return total, true
 }
 
-// countBytes wraps a transfer's source reader so every byte read the first
+// CountBytes wraps a transfer's source reader so every byte read the first
 // time is reported. A seekable source stays seekable — the S3 driver rewinds a
 // seekable body when a signed request is retried — and a rewind is not counted
 // twice: only reads past the furthest position already reached report bytes.
-func countBytes(rc io.ReadCloser, report func(int64)) io.ReadCloser {
+//
+// Exported for the staged upload's commit (handlers/upload_staged.go), which
+// copies the staged file into its storage and counts that copy the same way
+// (issue #144): one counter, so a cross-storage move and a "Saving" upload
+// cannot disagree about what a rewind is.
+func CountBytes(rc io.ReadCloser, report func(int64)) io.ReadCloser {
 	if report == nil {
 		return rc
 	}

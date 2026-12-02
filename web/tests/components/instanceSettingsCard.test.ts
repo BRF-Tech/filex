@@ -103,3 +103,62 @@ describe('the server defaults card', () => {
     w.unmount();
   });
 });
+
+// The trusted return addresses (#370, #372): a list, drawn as the sign-in
+// security page's chips, saved with the button as a list, compared by its
+// entries.
+describe('an address list row', () => {
+  const ORIGINS: InstanceSettingItem = {
+    key: 'auth.return_origins', group: 'identity', kind: 'origins', value: ['https://portal.example.com'], default: [],
+    env: 'FILEX_AUTH_RETURN_ORIGINS', restart: false, restart_pending: false,
+  };
+
+  async function identityCard() {
+    const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en, tr } });
+    const m = await import('@/components/settings/InstanceSettingsCard.vue');
+    const w = mount(m.default, { props: { group: 'identity' }, global: { plugins: [i18n] }, attachTo: document.body });
+    await flushPromises();
+    return w;
+  }
+
+  beforeEach(() => {
+    now = [{ ...ORIGINS, value: [...(ORIGINS.value as string[])] }];
+  });
+
+  it('draws the entries as chips, with the label, the hint and the variable', async () => {
+    const w = await identityCard();
+    const row = w.get('[data-testid="instance-setting-auth.return_origins"]');
+    expect(row.text()).toContain(en.instanceSettings.items.auth_return_origins.label);
+    expect(row.text()).toContain('https://portal.example.com');
+    expect(row.text()).toContain('First value from FILEX_AUTH_RETURN_ORIGINS');
+    expect(w.text()).toContain(en.instanceSettings.groups.identity.title);
+    // Unchanged: nothing to save.
+    expect(w.get('[data-testid="instance-settings-identity-save"]').attributes('disabled')).toBeDefined();
+    w.unmount();
+  });
+
+  it('an added entry saves the whole list, as a list', async () => {
+    const w = await identityCard();
+    const row = w.get('[data-testid="instance-setting-auth.return_origins"]');
+    await row.get('input').setValue('https://mail.example.com');
+    await row.get('[data-testid="address-add"]').trigger('click');
+    await w.get('form').trigger('submit');
+    await flushPromises();
+    expect(save).toHaveBeenCalledWith('identity', { 'auth.return_origins': ['https://portal.example.com', 'https://mail.example.com'] });
+    w.unmount();
+  });
+
+  it('removing the last entry saves an empty list, and a refusal lands under the list', async () => {
+    save.mockImplementation(async () => {
+      throw { response: { status: 400, data: { field: 'auth.return_origins', message: 'Use an origin such as https://portal.example.com.' } } };
+    });
+    const w = await identityCard();
+    const row = w.get('[data-testid="instance-setting-auth.return_origins"]');
+    await row.get('[aria-label="Remove https://portal.example.com"]').trigger('click');
+    await w.get('form').trigger('submit');
+    await flushPromises();
+    expect(save).toHaveBeenCalledWith('identity', { 'auth.return_origins': [] });
+    expect(row.text()).toContain('Use an origin such as https://portal.example.com.');
+    w.unmount();
+  });
+});

@@ -20,7 +20,14 @@
 //                    queue's worktree), e.g. --check 'cd web && npx vitest run'
 //   --no-go          skip the Go build + vet after every merge
 //   --no-packages    skip the install and the workspace packages' builds that
-//                    come before the --check commands
+//                    come before the --check commands (and with them the
+//                    web build and size check, which read them)
+//   --no-web         skip that web build and size check: `pnpm -C web build
+//                    && pnpm -C web size` after a merge that changed
+//                    packages/core, packages/app-ui or web/src, and the
+//                    stylesheet check (core's and the web component's
+//                    style.css, byte for byte) after one that changed
+//                    packages/core, packages/app-ui or packages/webcomponent
 //   --pnpm CMD       the pnpm to install and build with (default: pnpm)
 //   --env FILE       settings (default: $FILEX_TRAIN_ENV, else
 //                    ~/.config/filex-train.env): who is told when it ends
@@ -71,7 +78,12 @@
 //      importers are tested (below), the workspace packages are installed and
 //      built from this merge (only those another workspace project depends
 //      on; one whose dist was built from exactly this source is proved so and
-//      not built again), and every --check;
+//      not built again), the admin app's build and its main chunk against the
+//      2 MiB precache limit when the merge touched packages/core, packages/
+//      app-ui or web/src (webSizeGate, below), core's and the web
+//      component's style.css byte for byte when it touched packages/core,
+//      packages/app-ui or packages/webcomponent (stylesheetGate, below), and
+//      every --check;
 //   7. green: the release branch fast-forwards to the checked merge. Red: the
 //      release branch does not move, the merge stays in the worktree to look
 //      at, and the queue stops - fix the branch and run the queue again.
@@ -89,6 +101,29 @@
 // packages the branch changed and of every package that imports one
 // (scripts/release/gates/go-targeted.sh, without -race). GitHub's full
 // matrix runs on it at the patch release's gate, before anything is tagged.
+//
+// ⚠⚠ Why a merge touching the explorer or the admin app is built (0.63,
+// 2026-12-02): the admin app's main chunk (web/dist/assets/index-*.js, the
+// app shell with the explorer from packages/core) is precached by the service
+// worker, and vite-plugin-pwa fails the build when it is over 2 MiB
+// (web/pwa.config.ts). No test sees that: vitest imports the source, and the
+// queue's checks built only the workspace packages. 0.54's integration branch
+// was over it (lesson #1276) and 0.63's was too - 2.1 MB once eight branches
+// were in, with the video viewer reaching the shell through an app surface's
+// preview node - and both times the first thing that built the app was the
+// image build after the merge. Now the queue builds it after every merge that
+// can grow it, and `pnpm -C web size` says how much room is left.
+//
+// ⚠⚠ Why the two shipped stylesheets are compared (0.63, 2026-12-02):
+// web/tests/deploy/packageLook.test.ts holds that @brftech/filex's style.css
+// is @brftech/filex-core's, byte for byte, and it runs only where the
+// packages are built (it.runIf(built)), so neither vitest on a fresh
+// checkout nor the checks above saw it go red. Both files are written by the
+// UMD build in the order modules are first reached: when 0.63 made the
+// Connections overlay a lazy surface of the explorer, core reached it later
+// than the web component did, and 64 rules stood in another place (lesson
+// #2066). The workspace gate builds both dists from the merge, so the check
+// itself is a `cmp`.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -154,7 +189,7 @@ export function goCheckScript() {
 
 /** The command line, parsed. */
 export function parseArgs(argv) {
-  const o = { queue: null, onto: 'main', msgDir: null, repo: null, plan: false, checks: [], go: true, packages: true, pnpm: 'pnpm', env: '' };
+  const o = { queue: null, onto: 'main', msgDir: null, repo: null, plan: false, checks: [], go: true, packages: true, web: true, pnpm: 'pnpm', env: '' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => {
@@ -170,6 +205,7 @@ export function parseArgs(argv) {
     else if (a === '--check') o.checks.push(next());
     else if (a === '--no-go') o.go = false;
     else if (a === '--no-packages') o.packages = false;
+    else if (a === '--no-web') o.web = false;
     else if (a === '--pnpm') o.pnpm = next();
     else if (a === '--env') o.env = next();
     else if (a === '-h' || a === '--help') o.help = true;
@@ -203,6 +239,53 @@ export function embargoGoGate({ branch, changed, wt, bash, hasGoFiles }) {
       more: ` FILEX_GO_DIRS=${shq(dirs)}`,
       bash: bash ?? 'bash',
     }),
+  };
+}
+
+/** What can grow the admin app's main chunk: the explorer and the packages it
+ *  imports, the app's own source, its build settings, the lockfile. */
+export const WEB_SIZE_PATHS = /^(packages\/(core|app-ui)\/|web\/(src|public)\/|web\/(vite|pwa)\.config\.ts$|web\/(package\.json|index\.html)$|pnpm-lock\.yaml$)/;
+
+/**
+ * The admin app's build and its main chunk against the precache limit, for a
+ * merge that changed what goes into it (`changed`: the files the merge changed
+ * against the release branch). It runs `after` the workspace packages are
+ * built from the merge, since the app imports packages/core's dist. null when
+ * the merge changed nothing the chunk is made of.
+ */
+export function webSizeGate({ changed, pnpm = 'pnpm', after = [] }) {
+  if (!changed.some((f) => WEB_SIZE_PATHS.test(f))) return null;
+  return {
+    name: 'web: the admin app builds and its main chunk fits the precache (pnpm -C web build && pnpm -C web size)',
+    sh: `${pnpm} -C web build && ${pnpm} -C web size`,
+    env: { NODE_OPTIONS: process.env.NODE_OPTIONS || '--max-old-space-size=4096' },
+    after,
+  };
+}
+
+/** What goes into core's or the web component's shipped style.css. */
+export const STYLESHEET_PATHS = /^packages\/(core|app-ui|webcomponent)\//;
+
+const SHEETS = ['packages/core', 'packages/webcomponent'];
+
+/**
+ * core's and the web component's style.css, byte for byte, for a merge that
+ * changed what goes into either (`changed`, as for webSizeGate). `libs` are
+ * the workspace packages the workspace gate builds (workspaceLibraries): the
+ * web component is one of them while @brftech/filex-react imports it, and the
+ * check is then a `cmp` of the two dists it built. A sheet's package the gate
+ * does not build is built here first, so the check never reads a dist older
+ * than the merge. null when the merge changed nothing that goes into them.
+ */
+export function stylesheetGate({ changed, libs = [], pnpm = 'pnpm', after = [] }) {
+  if (!changed.some((f) => STYLESHEET_PATHS.test(f))) return null;
+  const build = SHEETS.filter((d) => !libs.includes(d));
+  const cmp = `cmp ${SHEETS.map((d) => `${d}/dist/style.css`).join(' ')}`;
+  return {
+    name: "packages: the web component's style.css is core's, byte for byte",
+    sh: build.length ? `${pnpm} ${build.map((d) => `--filter ./${d}`).join(' ')} run build && ${cmp}` : cmp,
+    ...(build.length ? { env: { NODE_OPTIONS: process.env.NODE_OPTIONS || '--max-old-space-size=4096' } } : {}),
+    after,
   };
 }
 
@@ -597,7 +680,14 @@ async function main(argv) {
 
     // ── the checks, in the worktree ────────────────────────────────────────
     const gates = new Gates({ logsDir: path.join(runDir, `${String(i + 1).padStart(2, '0')}-${msgName(r.branch).replace(/\.txt$/, '')}`), bash, repo: wt });
-    const workspace = o.packages && o.checks.length > 0 && fs.existsSync(path.join(wt, 'pnpm-workspace.yaml'));
+    const changed = gitOut(wt, 'diff', '--name-only', '--no-renames', before, after).split('\n').filter(Boolean);
+    const hasWorkspace = fs.existsSync(path.join(wt, 'pnpm-workspace.yaml'));
+    const web = o.web && o.packages && hasWorkspace ? webSizeGate({ changed, pnpm: o.pnpm, after: [WORKSPACE_GATE] }) : null;
+    const sheet =
+      o.web && o.packages && hasWorkspace
+        ? stylesheetGate({ changed, libs: workspaceLibraries(wt).map((l) => l.dir), pnpm: o.pnpm, after: [WORKSPACE_GATE] })
+        : null;
+    const workspace = o.packages && (o.checks.length > 0 || !!web || !!sheet) && hasWorkspace;
     const stateFile = path.join(gitOut(wt, 'rev-parse', '--absolute-git-dir'), STATE_FILE);
     const specs = [
       {
@@ -618,7 +708,6 @@ async function main(argv) {
         : []),
       ...(() => {
         if (!o.go || !fs.existsSync(path.join(wt, 'backend', 'go.mod'))) return [];
-        const changed = gitOut(wt, 'diff', '--name-only', '--no-renames', before, after).split('\n').filter(Boolean);
         const hasGoFiles = (d) => {
           try {
             return fs.readdirSync(path.join(wt, 'backend', d)).some((f) => f.endsWith('.go'));
@@ -630,6 +719,8 @@ async function main(argv) {
         return g ? [{ ...g, after: ['go: build + vet'] }] : [];
       })(),
       ...(workspace ? [{ name: WORKSPACE_GATE, check: () => freshenWorkspace({ dir: wt, bash, pnpm: o.pnpm, stateFile }) }] : []),
+      ...(web ? [web] : []),
+      ...(sheet ? [sheet] : []),
       ...o.checks.map((sh, k) => ({ name: `check ${k + 1}: ${sh}`, sh, ...(workspace ? { after: [WORKSPACE_GATE] } : {}) })),
     ];
     const green_ = await gates.all('merge', specs, {});

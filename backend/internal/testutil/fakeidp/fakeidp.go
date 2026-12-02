@@ -51,6 +51,11 @@ type IdP struct {
 	lastIDToken string
 	codes       map[string]bool
 	logouts     []url.Values
+	// authorizes are the query strings the authorization endpoint was
+	// called with; signedOut makes it answer like a provider where nobody
+	// has a session (SetSignedOut).
+	authorizes []url.Values
+	signedOut  bool
 }
 
 // Option configures New.
@@ -124,6 +129,25 @@ func (p *IdP) SetExtraClaims(claims map[string]any) {
 	p.mu.Unlock()
 }
 
+// SetSignedOut makes the authorization endpoint behave like a provider where
+// nobody has a session: a request with `prompt=none` is answered at once with
+// `error=login_required` (OpenID Connect Core 3.1.2.6); any other still
+// signs the current identity in, as if the person had filled in the form.
+func (p *IdP) SetSignedOut(out bool) {
+	p.mu.Lock()
+	p.signedOut = out
+	p.mu.Unlock()
+}
+
+// Authorizes are the query strings the authorization endpoint was called
+// with, in order: how many rounds reached the provider, and what they asked
+// (`prompt`, `state`, `redirect_uri`).
+func (p *IdP) Authorizes() []url.Values {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]url.Values(nil), p.authorizes...)
+}
+
 // LastIDToken is the raw id_token the token endpoint handed out last.
 func (p *IdP) LastIDToken() string {
 	p.mu.Lock()
@@ -187,9 +211,20 @@ func (p *IdP) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	code := "code-" + q.Get("state")
 	p.mu.Lock()
-	p.codes[code] = true
+	p.authorizes = append(p.authorizes, q)
+	silentRefused := p.signedOut && q.Get("prompt") == "none"
+	if !silentRefused {
+		p.codes[code] = true
+	}
 	p.mu.Unlock()
 	bq := back.Query()
+	if silentRefused {
+		bq.Set("error", "login_required")
+		bq.Set("state", q.Get("state"))
+		back.RawQuery = bq.Encode()
+		http.Redirect(w, r, back.String(), http.StatusFound)
+		return
+	}
 	bq.Set("code", code)
 	bq.Set("state", q.Get("state"))
 	back.RawQuery = bq.Encode()

@@ -12,7 +12,10 @@
  * read as stuck. So:
  *
  *   - a running cross-storage transfer reports bytes (`bytes_done` /
- *     `bytes_total`); when the total is known that is the percentage;
+ *     `bytes_total`), and so does an upload's commit (#144); when the total
+ *     is known that is the percentage, and those bytes are what the speed
+ *     and the time left are measured from (`opTransferBytes`,
+ *     lib/transferRate);
  *   - bytes moving with no total yet, or a single source with nothing but a
  *     source count, has NO honest percentage: `null`, and the surface shows
  *     an indeterminate indicator instead of a fake 0%;
@@ -30,6 +33,30 @@ export interface OpProgressLike {
   bytes_done?: number;
   objects_total?: number;
   objects_done?: number;
+  /** The queue kind (`copy`, `move`, `upload-commit`, …): only needed by
+   *  `opTransferBytes`. */
+  op_type?: string;
+}
+
+/**
+ * The kinds whose `bytes_done` / `bytes_total` are bytes CARRIED, at a speed
+ * worth saying: a transfer between two storages, and an upload's commit (the
+ * staged file written into its storage, GitHub #144). An app job reports its
+ * own done/total through the same fields in whatever unit it likes, and an
+ * emptied trash counts bytes freed, so neither has a speed or a time left.
+ */
+const CARRYING_KINDS: ReadonlySet<string> = new Set(['copy', 'move', 'upload-commit']);
+
+/**
+ * A running op's carried bytes - what a surface measures a speed and a time
+ * left from (lib/transferRate) - or null. `total` is 0 while the server is
+ * still measuring the sources.
+ */
+export function opTransferBytes(op: OpProgressLike): { done: number; total: number } | null {
+  if (op.status !== 'running' || !CARRYING_KINDS.has(op.op_type ?? '')) return null;
+  const done = op.bytes_done ?? 0;
+  const total = op.bytes_total ?? 0;
+  return done > 0 || total > 0 ? { done, total } : null;
 }
 
 function clampPercent(n: number): number {

@@ -743,7 +743,7 @@ func (h *AppPlugins) Run(w http.ResponseWriter, r *http.Request) {
 		// c.storage, not req.StorageID: with adapter-qualified paths the
 		// request carries no id, and a view opened on storage 0 would see
 		// no files and no qualified paths.
-		s, err := h.Registry.ViewEvent(r.Context(), pluginName, c.action.View, c.storage.ID, c.rels, auth.UserFrom(r.Context()), pluginLang(r),
+		s, err := h.Registry.ViewEvent(withMediaGrant(r, h.Store), pluginName, c.action.View, c.storage.ID, c.rels, auth.UserFrom(r.Context()), pluginLang(r),
 			wire.ViewEventInput{Event: "open"})
 		if err != nil {
 			h.callFail(w, r, err)
@@ -954,7 +954,9 @@ func (h *AppPlugins) viewEvent(w http.ResponseWriter, r *http.Request, req *view
 	}
 	// The person's own address, for `context.actor.ip` — the same reading
 	// (trusted proxies included) a public page gets as `visitor_ip`.
-	r = r.WithContext(wasmplugin.WithActorIP(r.Context(), clientIP(r)))
+	// And what they signed in with, for a stream the screen opens
+	// (app_media_access.go).
+	r = r.WithContext(wasmplugin.WithActorIP(withMediaGrant(r, h.Store), clientIP(r)))
 	// `paths` is the selection the screen was opened on, echoed by the browser
 	// on every event; `path` is the older single-row spelling, still honoured
 	// for a client that sends nothing else. ⚠ `paths` wins when both come: a

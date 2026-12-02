@@ -7,17 +7,21 @@
  */
 import { api } from '@/api/client';
 
-export type InstanceSettingGroup = 'general' | 'protection' | 'apps' | 'notifications' | 'webhooks' | 'connections';
+export type InstanceSettingGroup = 'general' | 'protection' | 'apps' | 'notifications' | 'webhooks' | 'connections' | 'identity';
+
+export type InstanceSettingValue = number | boolean | string | string[];
 
 export interface InstanceSettingItem {
   key: string;
   group: InstanceSettingGroup;
-  kind: 'int' | 'bool' | 'language';
-  value: number | boolean | string;
-  default: number | boolean | string;
+  /** `origins`: a list of addresses (`https://portal.example.com`), drawn as
+   *  chips and saved as a list. */
+  kind: 'int' | 'bool' | 'language' | 'origins';
+  value: InstanceSettingValue;
+  default: InstanceSettingValue;
   min?: number;
   max?: number;
-  /** minutes | hours | days | MB | GB | people */
+  /** seconds | minutes | hours | days | MB | GB | people | streams */
   unit?: string;
   /** The variable that gave the setting its first value. */
   env?: string;
@@ -36,7 +40,7 @@ export const InstanceSettingsApi = {
     return data.items;
   },
   /** Every value checked first; one refused, nothing written (`field` + `message`). */
-  async save(group: InstanceSettingGroup, patch: Record<string, number | boolean | string>): Promise<InstanceSettingItem[]> {
+  async save(group: InstanceSettingGroup, patch: Record<string, InstanceSettingValue>): Promise<InstanceSettingItem[]> {
     const { data } = await api.patch<{ items: InstanceSettingItem[] }>('/admin/instance-settings', patch, { params: { group } });
     return data.items;
   },

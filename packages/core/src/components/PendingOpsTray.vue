@@ -12,13 +12,20 @@
  *
  * Queue ops are not client-retryable: the normalized PendingOp no longer
  * carries the source list, so a failed op only offers dismiss.
+ *
+ * #144 - a staged upload's commit (`upload-commit`) that an upload row on
+ * this page follows is that row's, not a second row here (lib/uploadOps, the
+ * rule the admin panel's tray keeps too). One nothing here follows - another
+ * tab's upload, the desktop app's - is drawn as an upload being saved, with
+ * the upload row's words, never as "App".
  */
 import { watch } from 'vue';
 import type { LocaleCode } from '../types/ExplorerConfig';
 import type { PendingOp } from '../composables/usePendingOps';
 import type { OperationKind, OperationsStore, OperationStatus } from '../composables/useOperations';
-import { opObjects, opPercent } from '../lib/opProgress';
+import { opObjects, opPercent, opTransferBytes } from '../lib/opProgress';
 import { opFailure } from '../lib/errorWords';
+import { isUploadCommit, opShownByUpload } from '../lib/uploadOps';
 import { useLocale } from '../composables/useLocale';
 
 const props = defineProps<{
@@ -68,6 +75,7 @@ const DRAWN_KINDS: ReadonlySet<string> = new Set([
 /** A queue kind the center can draw. Anything it has no glyph for is shown as
  *  a generic job (`plugin`), never folded into delete. */
 function mapKind(op: PendingOp): OperationKind {
+  if (isUploadCommit(op)) return 'upload';
   if (op.op_type === 'trash-empty') return 'trash';
   if (op.op_type === 'thumb-repair') return 'thumbs';
   return (DRAWN_KINDS.has(op.op_type) ? op.op_type : 'plugin') as OperationKind;
@@ -112,8 +120,24 @@ function itemsOf(op: PendingOp): { itemsDone?: number; itemsTotal?: number } {
   return objects ? { itemsDone: objects.done, itemsTotal: objects.total } : {};
 }
 
+/** A transfer's bytes: what the row's speed and time left are measured from
+ *  (#144, lib/opProgress `opTransferBytes`). An app job's own units are not. */
+function bytesOf(op: PendingOp): { uploadedBytes?: number; totalBytes?: number } {
+  const bytes = opTransferBytes(op);
+  return bytes ? { uploadedBytes: bytes.done, totalBytes: bytes.total } : {};
+}
+
+/** An upload commit nothing here follows, while it runs: an upload being
+ *  saved, in the upload row's words and with its measurement (#144). */
+function savingOf(op: PendingOp): { phase?: 'saving'; message?: string } {
+  if (!isUploadCommit(op) || op.status !== 'running') return {};
+  return { phase: 'saving', message: t('upload.saving') };
+}
+
 watch(
-  () => props.ops,
+  // ⚠ The filter is read in the source: a row appears or goes when an upload
+  // row takes or lets go of its op, not only when the list is polled.
+  () => props.ops.filter((op) => !opShownByUpload(op)),
   (ops) => {
     props.center.sync(
       'ops',
@@ -132,9 +156,11 @@ watch(
           doneCount: op.progress_done,
           totalCount: op.progress_total,
           ...itemsOf(op),
+          ...bytesOf(op),
           cancellable: mayCancel(op),
           retryable: false,
           message: op.message ?? null,
+          ...savingOf(op),
           outputs: (op.outputs ?? []).map((o) => o.path),
           outputMode: (isPluginJob(op) ? props.outputModeOf?.(op) : undefined) ?? null,
         },

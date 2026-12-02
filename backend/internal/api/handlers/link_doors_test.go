@@ -99,7 +99,7 @@ func newDoorsFixture(t *testing.T) *doorsFixture {
 		Share:           svc,
 		StorageResolver: resolver,
 		LocalAuth:       localDrv,
-		ZipCache:        sharezip.New(t.TempDir()),
+		ZipCache:        sharezip.New(zipCacheDir(t)),
 	}))
 	t.Cleanup(srv.Close)
 	uid, _ := testutil.SeedAdminUser(t, store)

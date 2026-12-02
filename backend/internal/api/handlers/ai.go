@@ -440,8 +440,23 @@ func writeAIError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, ue.body(""))
 		return
 	}
+	// A storage that is down (storage.ErrUnavailable: no answer in time, the
+	// connection refused, a 5xx after the retries) gets the answer the upload
+	// ticket's redeem gives it (TicketUpload.failWrite): 503 with its own code
+	// and a hint saying the call was fine and to retry it. Before task #382
+	// /api/ai/download answered such a store with mapDriverErr's 500, which
+	// reads as "your request was wrong".
+	if errors.Is(err, storage.ErrUnavailable) {
+		ticketRefusal(w, http.StatusServiceUnavailable, "storage_unavailable", aiStorageUnavailableHint, nil)
+		return
+	}
 	writeJSON(w, aiStatus(err), aiErrorBody(err))
 }
+
+// aiStorageUnavailableHint is the hint of an agent call refused because the
+// storage is down (writeAIError).
+const aiStorageUnavailableHint = "The storage did not answer - this is not your request. " +
+	"Retry the same call in a minute or two, and tell the user the storage is down if it keeps failing."
 
 func aiErrorBody(err error) map[string]any {
 	body := map[string]any{"error": aiErrText(err)}

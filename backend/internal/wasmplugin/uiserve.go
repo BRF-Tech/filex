@@ -1,8 +1,6 @@
 package wasmplugin
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"io"
 	"net/http"
 	"os"
@@ -175,19 +173,14 @@ func (r *Registry) serveUIFile(w http.ResponseWriter, req *http.Request, grants 
 	// middleware must not add filex's own.
 	secheaders.OpenFraming(req)
 	h.Set("Connection-Allowlist", allow)
-	h.Set("Permissions-Policy", uiPermissionsPolicy)
-	// ⚠ UI-4 · UI-12: the policy is the GRANT's and names the host it was
-	// served on, so the page is revalidated (no-cache + a validator over the
-	// bytes AND the policy) and varied on Host: a narrowed grant takes effect
-	// at the next opening, and no shared cache hands one host's policy to
-	// another.
-	sum := sha256.New()
-	sum.Write([]byte(csp))
-	sum.Write([]byte{0})
-	sum.Write([]byte(allow))
-	sum.Write([]byte{0})
-	sum.Write(doc)
-	etag := `"` + hex.EncodeToString(sum.Sum(nil)[:12]) + `"`
+	pp := uiPermissionsPolicyFor(grants)
+	h.Set("Permissions-Policy", pp)
+	// ⚠ UI-4 · UI-12: the policies are the GRANT's and name the host they
+	// were served on, so the page is revalidated (no-cache + a validator over
+	// the bytes AND every policy, the Permissions-Policy included) and varied
+	// on Host: a narrowed grant takes effect at the next opening, and no
+	// shared cache hands one host's policy to another.
+	etag := uiPageETag(csp, allow, pp, doc)
 	h.Set("Cache-Control", "no-cache")
 	h.Set("ETag", etag)
 	h.Add("Vary", "Host")

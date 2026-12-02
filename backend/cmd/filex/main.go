@@ -496,6 +496,17 @@ func storageAddSync(driver, mode string, intervalS int, configJSON string, lazy 
 	if len(lazy) > 0 && m != model.SyncModeLazy {
 		return "", 0, "", fmt.Errorf("--lazy-fill, --lazy-max-watches and --lazy-watch-ttl apply to --sync-mode lazy only")
 	}
+	if strings.TrimSpace(configJSON) != "" {
+		// The scan settings with a fixed set of values (catalogue_repair,
+		// #383), held to what the admin API holds them to.
+		scanCfg := map[string]any{}
+		if err := json.Unmarshal([]byte(configJSON), &scanCfg); err != nil {
+			return "", 0, "", fmt.Errorf("--config is not a JSON object: %w", err)
+		}
+		if err := storage.ValidateScanConfig(scanCfg); err != nil {
+			return "", 0, "", err
+		}
+	}
 	if m != model.SyncModeLazy {
 		return m, intervalS, configJSON, nil
 	}
@@ -521,6 +532,7 @@ func storageAddSync(driver, mode string, intervalS int, configJSON string, lazy 
 func storageAddCmd() *cobra.Command {
 	var name, driver, mount, configJSON, syncMode, lazyFill string
 	var syncInterval, lazyMaxWatches, lazyWatchTTL int
+	var rbac bool
 	c := &cobra.Command{
 		Use:   "add",
 		Short: "Add a new storage row",
@@ -562,15 +574,11 @@ func storageAddCmd() *cobra.Command {
 			}
 			defer conn.Close()
 			store := drv.NewStore(conn)
-			st := &model.Storage{
-				Name:          name,
-				Driver:        driver,
-				MountPath:     mount,
-				ConfigJSON:    []byte(cfgJSON),
-				SyncMode:      mode,
-				SyncIntervalS: interval,
-				Enabled:       true,
+			var saidRBAC *bool
+			if cmd.Flags().Changed("rbac") {
+				saidRBAC = &rbac
 			}
+			st := storageAddRow(name, driver, mount, cfgJSON, mode, interval, saidRBAC)
 			created, err := store.CreateStorage(context.Background(), st)
 			if err != nil {
 				return err
@@ -588,7 +596,24 @@ func storageAddCmd() *cobra.Command {
 	c.Flags().StringVar(&lazyFill, "lazy-fill", "", "lazy: "+storage.LazyFillBackground+" (catalogue the rest in the background) | "+storage.LazyFillOnOpen+" (only the folders people open)")
 	c.Flags().IntVar(&lazyMaxWatches, "lazy-max-watches", storage.LazyMaxWatchesDefault, "lazy: the most visited folders watched at once")
 	c.Flags().IntVar(&lazyWatchTTL, "lazy-watch-ttl", storage.LazyWatchTTLDefault, "lazy: minutes a visited folder stays watched after it was last opened")
+	c.Flags().BoolVar(&rbac, "rbac", model.DefaultRBACEnabled, "per-item access control: only administrators see the storage until it, or a folder in it, is given to someone (--rbac=false: every signed-in account opens it with the access of its role)")
 	return c
+}
+
+// storageAddRow is the row `filex storage add` writes: switched on, and with
+// per-item access control as --rbac says, or every new storage's default
+// (model.RBACEnabledFor; on since task #381) when the flag is not given.
+func storageAddRow(name, driver, mount, cfgJSON string, mode model.SyncMode, interval int, rbac *bool) *model.Storage {
+	return &model.Storage{
+		Name:          name,
+		Driver:        driver,
+		MountPath:     mount,
+		ConfigJSON:    []byte(cfgJSON),
+		SyncMode:      mode,
+		SyncIntervalS: interval,
+		Enabled:       true,
+		RBACEnabled:   model.RBACEnabledFor(rbac),
+	}
 }
 
 func storageRemoveCmd() *cobra.Command {

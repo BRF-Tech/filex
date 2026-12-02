@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { defineAsyncComponent, onMounted, ref, shallowRef, watch } from 'vue';
 import { RouterView } from 'vue-router';
 import ToastContainer from '@/components/ToastContainer.vue';
 import InstallPrompt from '@/components/InstallPrompt.vue';
 import NotificationsPanel from '@/components/NotificationsPanel.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useCapabilitiesStore } from '@/stores/capabilities';
-import { completeDesktopHandoff, hasPendingHandoff } from '@/lib/desktopHandoff';
+import { completeDesktopHandoff, hasPendingHandoff, pendingHandoff, type PendingHandoff } from '@/lib/desktopHandoff';
 import { useNotificationWatcher } from '@/composables/useNotificationWatcher';
 import { onPublicPageBase } from '@/router';
 import {
@@ -63,6 +63,22 @@ async function copyCode() {
   }
 }
 
+/*
+ * #370 - an application connecting to filex (the hand-off's redirect mode):
+ * the request waiting in this tab, put to the person as ONE question
+ * (components/ConnectConsent) instead of being completed for them.
+ */
+// Its own chunk: the main one carries the explorer and has a size budget
+// (docs/CONTRIBUTING.md, Web), and this screen is seldom seen.
+const ConnectConsent = defineAsyncComponent(() => import('@/components/ConnectConsent.vue'));
+const connectRequest = shallowRef<Extract<PendingHandoff, { mode: 'connect' }> | null>(null);
+
+/** The question was answered with a refusal and dismissed: the panel behind is usable. */
+function dismissConnect() {
+  connectRequest.value = null;
+  handingOff.value = false;
+}
+
 // Desktop authorization: if the browser got here to authorize the desktop app,
 // finish that instead of dropping the user into a file manager they did not come
 // for. Lives here rather than in the login view because the OIDC path never
@@ -89,6 +105,13 @@ async function runHandoffIfPending() {
   if (!auth.user || !hasPendingHandoff()) return;
   handoffStarted = true;
   handingOff.value = true;
+  // An application's connect request is ASKED (lib/desktopHandoff): never
+  // completed on the person's behalf.
+  const pending = pendingHandoff();
+  if (pending?.mode === 'connect') {
+    connectRequest.value = pending;
+    return;
+  }
   try {
     handoffCode.value = await completeDesktopHandoff();
   } catch {
@@ -241,7 +264,10 @@ onMounted(async () => {
     class="fixed inset-0 z-50 flex items-center justify-center bg-white/95 dark:bg-zinc-950/95"
     data-testid="desktop-handoff"
   >
-    <div class="w-full max-w-sm px-6 text-center">
+    <!-- #370: an application asks to connect - ONE question, in the words and
+         with the names the server answered. -->
+    <ConnectConsent v-if="connectRequest" :request="connectRequest" @dismiss="dismissConnect" />
+    <div v-else class="w-full max-w-sm px-6 text-center">
       <p v-if="handoffError" class="text-sm text-red-600 dark:text-red-400" data-testid="handoff-error">
         {{ $t('desktop.handoffError') }}
       </p>

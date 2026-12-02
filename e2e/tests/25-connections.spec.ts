@@ -109,6 +109,9 @@ async function makeTestStorage(request: import('@playwright/test').APIRequestCon
       config: { path: MOUNT },
       read_only: false,
       enabled: true,
+      // #381: new storages are born with per-item access control on since 0.63: the
+      // non-admin test below must see this storage, as when it was written.
+      rbac_enabled: false,
     },
   });
   expect(

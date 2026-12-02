@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  filex's ImageMagick security policy: the ONE policy every ImageMagick run
+  filex starts carries (thumbnails of HEIC, HEIF and AVIF photos, the HEIC
+  decode probe, the policy check at start, and an app's engine_run
+  "imagemagick"). enginebin.MagickEnv writes this file, as policy.xml, into a
+  folder of the run's own, with the placeholder of the run-folder path rule
+  below replaced by the run's folder, and names that folder in
+  MAGICK_CONFIGURE_PATH. ⚠ The placeholder is written once in this file,
+  in that rule: MagickPolicy replaces its first occurrence, so the name
+  spelled out in a comment above it leaves the rule matching nothing and
+  every file in the run's folder refused (0.63's trial image). There is no
+  second copy: edit this file, and docs/CONFIGURATION.md ("ImageMagick
+  security policy") with it.
+
+  Why: ImageMagick picks some formats by the file's CONTENT, whatever its
+  name says, and some formats name other files or programs inside them
+  (an MVG or MSL script, an SVG's image reference, text read from a file,
+  a pipe, a URL). A file a user uploaded, or a file an app staged, must
+  never make ImageMagick read, write or run anything but that file.
+
+  ImageMagick applies the LAST matching coder, delegate and path rule, and
+  the FIRST resource limit it finds. This file is read before the system's
+  policy.xml, so its limits hold; a system policy that explicitly grants a
+  coder denied here would widen it (none of the images filex ships does).
+-->
+<policymap>
+  <!-- Resource limits for one run. A 200 MP phone photo (16320x12240)
+       fits; anything larger in memory than "memory" spills to "map" and
+       then to "disk" in the run's own temporary folder. -->
+  <policy domain="resource" name="memory" value="1GiB"/>
+  <policy domain="resource" name="map" value="2GiB"/>
+  <policy domain="resource" name="disk" value="4GiB"/>
+  <policy domain="resource" name="area" value="512MP"/>
+  <policy domain="resource" name="width" value="32KP"/>
+  <policy domain="resource" name="height" value="32KP"/>
+  <policy domain="resource" name="list-length" value="1024"/>
+  <policy domain="resource" name="file" value="768"/>
+  <policy domain="resource" name="thread" value="2"/>
+  <policy domain="resource" name="time" value="900"/>
+
+  <!-- No external program: every delegate (Ghostscript commands, rsvg-convert,
+       curl, ffmpeg, html2ps, darktable, lpr) is refused. filex runs those
+       engines itself where it needs them. -->
+  <policy domain="delegate" rights="none" pattern="*"/>
+
+  <!-- Files: the run's own folder and nothing else. ImageMagick checks a
+       name as it was given and, from 7.1.2 on, also as its resolved path
+       (links followed); the last matching rule decides, and both must allow.
+         - A bare name (no folder in it) is a file in the run's folder, the
+           working directory: allowed. A file that does not exist yet has no
+           resolved path, so refusing every name by default would refuse
+           every output, standard output ("-") included.
+         - A name with a folder (/ or a backslash) or a drive (C:) in it is
+           refused: an absolute path, "../", another folder.
+         - The run's own folder is allowed again. The placeholder in that
+           rule becomes its resolved path and "*" (enginebin.MagickEnv);
+           left as it is, it matches nothing and every existing file is
+           refused.
+       A link in the folder that points outside resolves outside: refused.
+       The backslash class is written doubled because ImageMagick's policy
+       reader turns two backslashes into one. -->
+  <policy domain="path" rights="read|write" pattern="*"/>
+  <policy domain="path" rights="none" pattern="*/*"/>
+  <policy domain="path" rights="none" pattern="*[\\\\]*"/>
+  <policy domain="path" rights="none" pattern="?:*"/>
+  <policy domain="path" rights="read|write" pattern="FILEX_RUN_FOLDER"/>
+
+  <!-- No way up out of the run's folder: a name that holds ".." as a part
+       ("../x", "<run folder>/../x", "<run folder>\..\x", "<run folder>/..",
+       and the forms Windows reads alike: "..:stream", "...", ".. ") is
+       refused. Without it, the run's folder followed by "/../" passes the
+       rule above, and a file that does not exist yet has no resolved path to
+       be refused by: an output could be written beside the folder (third
+       review of #387; measured: ImageMagick 7.1.1 wrote it whole, 7.1.2 left
+       it empty). Written by part, not as "*..*": ImageMagick 7.1.2 also
+       matches every rule against the folder a name resolves to, bare names
+       included, so a rule matching the server's own folder refuses every
+       file (measured: under a folder named "..x", a rule refusing any part
+       that starts with ".." refused even "in.png"). A server folder with
+       ".." inside or at the start of one of its names, and a name like
+       "a..b.png", stay allowed. -->
+  <policy domain="path" rights="none" pattern=".."/>
+  <policy domain="path" rights="none" pattern="..[/\\\\:. ]*"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\].."/>
+  <policy domain="path" rights="none" pattern="*[/\\\\]..[/\\\\:. ]*"/>
+
+  <!-- No file lists or text read from a file ("@name"), no pipes ("|cmd"),
+       no inherited file descriptors ("fd:3"; ImageMagick takes "FD:3" as
+       well, so the letters are classes: a brace list followed by more of the
+       pattern never matches in ImageMagick 7.1.1). -->
+  <policy domain="path" rights="none" pattern="@*"/>
+  <policy domain="path" rights="none" pattern="|*"/>
+  <policy domain="path" rights="none" pattern="[fF][dD]:*"/>
+
+  <!-- Windows' device names, as a bare name or in the run's folder, alone,
+       with an extension, a colon or trailing spaces ("NUL", "aux.png",
+       "COM1:", "<run folder>\con.txt", "CONIN$"): Windows opens the device,
+       not a file. In any case, as Windows reads them; refused on every
+       system, so an app that names a file this way fails everywhere, not
+       only on Windows. AUX's last class holds "|" (no Windows file name
+       does): ImageMagick 7.1.2 reads a pattern that ends in "[...]" with no
+       "*", "?" or "{" as a frame number when what is inside could be a
+       size, and "[xX]" could, so "[aA][uU][xX]" never matches there
+       (measured on 7.1.2-35; 7.1.1 took a class right after another one as
+       part of the name). "$" is a plain character to ImageMagick.
+       ImageMagick 7.1.2 also matches these rules against the folder a name
+       resolves to: under a server folder named like a device ("con.d",
+       "nul.x") or "...", every file is refused, and the check at start
+       turns ImageMagick off and names the folder. -->
+  <policy domain="path" rights="none" pattern="[cC][oO][nN]"/>
+  <policy domain="path" rights="none" pattern="[cC][oO][nN][.: ]*"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\][cC][oO][nN]"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\][cC][oO][nN][.: ]*"/>
+  <policy domain="path" rights="none" pattern="[cC][oO][nN][iI][nN]$"/>
+  <policy domain="path" rights="none" pattern="[cC][oO][nN][iI][nN]$[.: ]*"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\][cC][oO][nN][iI][nN]$"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\][cC][oO][nN][iI][nN]$[.: ]*"/>
+  <policy domain="path" rights="none" pattern="[cC][oO][nN][oO][uU][tT]$"/>
+  <policy domain="path" rights="none" pattern="[cC][oO][nN][oO][uU][tT]$[.: ]*"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\][cC][oO][nN][oO][uU][tT]$"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\][cC][oO][nN][oO][uU][tT]$[.: ]*"/>
+  <policy domain="path" rights="none" pattern="[pP][rR][nN]"/>
+  <policy domain="path" rights="none" pattern="[pP][rR][nN][.: ]*"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\][pP][rR][nN]"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\][pP][rR][nN][.: ]*"/>
+  <policy domain="path" rights="none" pattern="[aA][uU][xX|]"/>
+  <policy domain="path" rights="none" pattern="[aA][uU][xX][.: ]*"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\][aA][uU][xX|]"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\][aA][uU][xX][.: ]*"/>
+  <policy domain="path" rights="none" pattern="[nN][uU][lL]"/>
+  <policy domain="path" rights="none" pattern="[nN][uU][lL][.: ]*"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\][nN][uU][lL]"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\][nN][uU][lL][.: ]*"/>
+  <policy domain="path" rights="none" pattern="[cC][oO][mM][0-9¹²³]"/>
+  <policy domain="path" rights="none" pattern="[cC][oO][mM][0-9¹²³][.: ]*"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\][cC][oO][mM][0-9¹²³]"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\][cC][oO][mM][0-9¹²³][.: ]*"/>
+  <policy domain="path" rights="none" pattern="[lL][pP][tT][0-9¹²³]"/>
+  <policy domain="path" rights="none" pattern="[lL][pP][tT][0-9¹²³][.: ]*"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\][lL][pP][tT][0-9¹²³]"/>
+  <policy domain="path" rights="none" pattern="*[/\\\\][lL][pP][tT][0-9¹²³][.: ]*"/>
+
+  <!-- Formats that name other files, the network or a program inside them:
+       MVG and MSL scripts, the internal SVG renderer (MSVG, which draws
+       through MVG), text read from a file (TEXT), read-then-delete
+       (EPHEMERAL), base64 in the file name (INLINE), URLs (URL, HTTP,
+       HTTPS, FTP, FILE), a glob of files (VID), the X server (X), and on
+       Windows the screen (SCREENSHOT) and the clipboard (CLIPBOARD). -->
+  <policy domain="coder" rights="none" pattern="{MVG,MSL,MSVG,TEXT,EPHEMERAL,INLINE,URL,HTTP,HTTPS,FTP,FILE,VID,X,SCREENSHOT,CLIPBOARD}"/>
+
+  <!-- The Ghostscript family is not read: PostScript is a program, and
+       ImageMagick hands it to Ghostscript (linked in, so the delegate rule
+       above does not cover it). filex reads PDF with poppler or Ghostscript
+       directly. -->
+  <policy domain="coder" rights="none" pattern="{PS,PS2,PS3,EPS,EPI,EPSF,EPSI,EPT,EPT2,EPT3,PDF,PDFA,EPDF,AI,XPS,PCL}"/>
+  <!-- Writing a PDF is ImageMagick's own code, not Ghostscript: allowed. -->
+  <policy domain="coder" rights="write" pattern="{PDF,PDFA}"/>
+</policymap>

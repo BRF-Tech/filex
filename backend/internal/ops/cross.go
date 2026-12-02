@@ -410,7 +410,7 @@ func transferFile(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage
 	if err != nil {
 		return fmt.Errorf("read %q: %w", src, err)
 	}
-	rc = countBytes(rc, hooks.OnBytes)
+	rc = CountBytes(rc, hooks.OnBytes)
 	werr := wr.Write(ctx, dst, rc, stat.Size)
 	cerr := rc.Close()
 	if werr != nil {

@@ -14,6 +14,9 @@
  * URL the host's `fileUrl` resolver hands out, and the browser's own
  * viewer draws it (`<img>` for a picture, `<embed>` for a PDF or anything
  * else) — so the page never buffers a document in memory.
+ *
+ * A video the browser cannot play says so and offers its download, like the
+ * explorer's viewer (VideoPreview, #145).
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import type { LocaleCode } from '../../../types/ExplorerConfig';
@@ -22,6 +25,12 @@ import type { FileRefResolver } from '../../../types/Plugins';
 import { useLocale } from '../../../composables/useLocale';
 import { labelOfWire } from '../../../lib/destinationTree';
 import { fileIconTile } from '../../../lib/fileIcons';
+import { lazySurface } from '../../../lib/lazySurface';
+
+/* The video viewer (and its track probe) loads with the first video an app
+ * surface shows, not with the explorer: the admin app's main chunk has to
+ * fit the 2 MiB precache (packages/core/lazySurfaces.ts). */
+const VideoPreview = lazySurface(() => import('../../VideoPreview.vue'));
 
 const props = defineProps<{
   /** Adapter-qualified path of a storage file. */
@@ -108,7 +117,14 @@ onBeforeUnmount(() => {
     <p v-else-if="state === 'error'" class="fe-surface__text fe-surface__text--muted">{{ t('plugin.view.preview_failed') }}</p>
     <template v-else>
       <img v-if="kind === 'image' && url" class="fe-spreview__media" :src="url" :alt="name" />
-      <video v-else-if="kind === 'video' && url" class="fe-spreview__media" :src="url" controls preload="metadata"></video>
+      <VideoPreview
+        v-else-if="kind === 'video' && url"
+        :src="url"
+        :locale="locale"
+        :download-url="url"
+        :download-name="name"
+        video-class="fe-spreview__media"
+      />
       <audio v-else-if="kind === 'audio' && url" class="fe-spreview__audio" :src="url" controls preload="metadata"></audio>
       <embed v-else-if="fileRef && url" class="fe-spreview__media fe-spreview__embed" :src="url" :type="mime || undefined" />
       <!-- eslint-disable-next-line vue/no-v-html -- static markup from lib/fileIcons -->

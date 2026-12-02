@@ -2,14 +2,18 @@ package enginebin
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 )
 
-// fakeHost is a PATH and a set of version banners.
+// fakeHost is a PATH, a set of version banners and the answer of the
+// policy check (magickPolicyCheck) per binary.
 type fakeHost struct {
-	path    map[string]string // binary name → resolved path
-	banners map[string]string // resolved path → `-version` output
-	ran     []string          // paths whose banner was asked for
+	path      map[string]string // binary name → resolved path
+	banners   map[string]string // resolved path → `-version` output
+	policyErr map[string]error  // resolved path → the policy check's answer (nil: holds)
+	ran       []string          // paths whose banner was asked for
+	checked   []string          // paths whose policy was checked
 }
 
 func (h *fakeHost) prober(systemRoot string) prober {
@@ -23,6 +27,10 @@ func (h *fakeHost) prober(systemRoot string) prober {
 		banner: func(bin string) []byte {
 			h.ran = append(h.ran, bin)
 			return []byte(h.banners[bin])
+		},
+		policy: func(bin string) error {
+			h.checked = append(h.checked, bin)
+			return h.policyErr[bin]
 		},
 		systemRoot: systemRoot,
 	}
@@ -49,8 +57,8 @@ func TestTheWindowsDiskToolIsNeverImageMagick(t *testing.T) {
 		if s.Has(ImageMagick) {
 			t.Errorf("%s was taken for ImageMagick", path)
 		}
-		if len(h.ran) != 0 {
-			t.Errorf("%s was run to ask its version; a system disk tool is refused by where it lives", path)
+		if len(h.ran) != 0 || len(h.checked) != 0 {
+			t.Errorf("%s was run to ask its version or its policy; a system disk tool is refused by where it lives", path)
 		}
 	}
 }
@@ -90,6 +98,51 @@ func TestConvertCountsOnlyWhenItSaysImageMagick(t *testing.T) {
 	}
 }
 
+// Task #387, second review: an ImageMagick under which filex's security
+// policy does not hold (a zero-configuration build, a later policy that
+// grants what filex's refuses, one that reads policy.xml from its working
+// directory, path rules it does not apply) is not used at all: no thumbnail,
+// no engine_run, the capability says no. Fail-closed: a prober with no
+// policy check takes no ImageMagick either.
+func TestImageMagickWhosePolicyDoesNotHoldIsNotUsed(t *testing.T) {
+	const bin = "/usr/bin/magick"
+	h := &fakeHost{
+		path:      map[string]string{"magick": bin},
+		banners:   map[string]string{bin: imBanner},
+		policyErr: map[string]error{bin: errors.New("ImageMagick did not read filex's security policy")},
+	}
+	if h.prober("").probe().Has(ImageMagick) {
+		t.Fatal("an ImageMagick whose policy does not hold was taken")
+	}
+	if len(h.checked) != 1 || h.checked[0] != bin {
+		t.Fatalf("policy checked for %v, want %s", h.checked, bin)
+	}
+
+	h.policyErr = nil
+	if !h.prober("").probe().Has(ImageMagick) {
+		t.Fatal("an ImageMagick whose policy holds was refused")
+	}
+
+	p := h.prober("")
+	p.policy = nil
+	if p.probe().Has(ImageMagick) {
+		t.Fatal("ImageMagick was taken without its policy being checked")
+	}
+}
+
+// A binary that does not say ImageMagick is not asked about the policy:
+// the check runs ImageMagick's own arguments.
+func TestThePolicyIsCheckedOnlyOnImageMagick(t *testing.T) {
+	h := &fakeHost{
+		path:    map[string]string{"convert": "/usr/local/bin/convert", "ffmpeg": "/usr/bin/ffmpeg"},
+		banners: map[string]string{"/usr/local/bin/convert": "convert: some other tool 1.0"},
+	}
+	h.prober("").probe()
+	if len(h.checked) != 0 {
+		t.Fatalf("the policy check ran %v", h.checked)
+	}
+}
+
 // The other engines have no namesake to guard against; they are taken as
 // found, without running anything.
 func TestOtherEnginesAreTakenAsFound(t *testing.T) {
@@ -106,8 +159,8 @@ func TestOtherEnginesAreTakenAsFound(t *testing.T) {
 	if s.Has(ImageMagick) {
 		t.Error("no ImageMagick on this PATH")
 	}
-	if len(h.ran) != 0 {
-		t.Errorf("nothing needed running: %v", h.ran)
+	if len(h.ran) != 0 || len(h.checked) != 0 {
+		t.Errorf("nothing needed running: %v %v", h.ran, h.checked)
 	}
 	if got := s.Missing([]string{FFmpeg, ImageMagick}); len(got) != 1 || got[0] != ImageMagick {
 		t.Errorf("missing %v", got)
@@ -182,5 +235,30 @@ func TestLibreOfficeIsAnAliasOfTheOfficeEngine(t *testing.T) {
 	}
 	if a := AliasesOf(Office); len(a) != 1 || a[0] != LibreOffice {
 		t.Errorf("AliasesOf(office) = %v", a)
+	}
+}
+
+// ffprobe is found beside the ffmpeg that was found (the same package
+// installs both), then on PATH; it is never an engine of its own.
+func TestFFprobeIsFoundBesideFFmpeg(t *testing.T) {
+	h := &fakeHost{path: map[string]string{"ffmpeg": "/opt/ff/bin/ffmpeg", "ffprobe": "/usr/bin/ffprobe"}}
+	p := h.prober("")
+	beside := filepath.Join(filepath.Dir("/opt/ff/bin/ffmpeg"), ffprobeName())
+	p.isFile = func(path string) bool { return path == beside }
+	if got := p.probe().Path(FFprobe); got != beside {
+		t.Errorf("beside ffmpeg: %q", got)
+	}
+	p.isFile = func(string) bool { return false }
+	if got := p.probe().Path(FFprobe); got != "/usr/bin/ffprobe" {
+		t.Errorf("on PATH: %q", got)
+	}
+	none := (&fakeHost{path: map[string]string{"ffprobe": "/usr/bin/ffprobe"}}).prober("")
+	none.isFile = func(string) bool { return true }
+	if got := none.probe().Path(FFprobe); got != "" {
+		t.Errorf("without ffmpeg there is no media probe: %q", got)
+	}
+	s := p.probe()
+	if Known(FFprobe) || s.Available()[FFprobe] {
+		t.Error("ffprobe is not an engine")
 	}
 }

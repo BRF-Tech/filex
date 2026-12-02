@@ -23,7 +23,9 @@ required settings. Common to all of them:
 - **First run** - with an empty user table filex creates `admin@local` with a
   random password printed **once** in the logs (and saved to
   `/data/.first-run.txt`), unless `FILEX_ADMIN_EMAIL`/`FILEX_ADMIN_PASSWORD`
-  preset it.
+  preset it. ⚠ Those two are a first-boot seed: used only when the database
+  has no users yet; later changes are ignored, with a warning in the log
+  (reset with `filex admin random-password`).
 - **Volumes** - `/data` (DB, search index, thumbnail cache) and a files folder
   (default `/srv/files`, seeded as the first storage when
   `FILEX_DEFAULT_STORAGE_DRIVER=local`). Since 0.61 that storage uses live

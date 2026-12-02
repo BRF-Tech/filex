@@ -155,6 +155,13 @@ type Descriptor struct {
 	// form starts from it rather than from a mode of its own. Filled by the
 	// admin descriptor endpoint, like LazyFields.
 	DefaultSyncMode string `json:"default_sync_mode,omitempty"`
+
+	// DefaultRBACEnabled is whether a new storage starts with per-item access
+	// control on when nobody chooses (model.RBACEnabledFor, task #381): the
+	// new-storage form's switch starts from it. The same for every driver;
+	// filled by the admin descriptor endpoint, like DefaultSyncMode. Always
+	// said (no omitempty): false is an answer too.
+	DefaultRBACEnabled bool `json:"default_rbac_enabled"`
 }
 
 // ScanExcludeKey is the storage config key holding a storage's scan
@@ -188,6 +195,25 @@ func ScanFields() []Field {
 		Placeholder: ".*\ndownloads/incomplete/**\n*.tmp",
 		Monospace:   true,
 		Multiline:   true,
+	}, {
+		// Issue #383 (catalogue_repair.go). The default shown is the server's,
+		// so a form never offers a mode the storage would not get.
+		Key:     CatalogueRepairKey,
+		Type:    FieldSelect,
+		Label:   "Catalog repair",
+		I18nKey: "storages.fields.catalogueRepair",
+		Help: "Automatic: a scan puts a file or folder that the catalog has filed under another folder back in the " +
+			"folder its path is in (an older version left such items behind, and the file manager did not show them " +
+			"in their folder). Only the folder it is filed under changes - never its name, path, shares, versions or " +
+			"access. Warn only: the scan leaves such items as they are and counts them in its log, and Admin → Trash " +
+			"lists the deleted folders that still hold items, with Put back and Move to trash.",
+		HelpI18nKey: "storages.fieldHelp.catalogueRepair",
+		Default:     CatalogueRepairDefault(),
+		Options: []SelectOption{
+			{Value: CatalogueRepairAutomatic, Label: "Automatic", I18nKey: "storages.catalogueRepair.automatic"},
+			{Value: CatalogueRepairWarn, Label: "Warn only", I18nKey: "storages.catalogueRepair.warn"},
+		},
+		Advanced: true,
 	}}
 }
 

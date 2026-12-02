@@ -40,3 +40,10 @@ func hostDataDelete([]byte) []byte      { return nil }
 func hostDataList([]byte) []byte        { return nil }
 func hostDataIncr([]byte) []byte        { return nil }
 func hostLinkLive([]byte) []byte        { return nil }
+
+func hostMediaCapabilities([]byte) []byte { return nil }
+func hostMediaProbe([]byte) []byte        { return nil }
+func hostMediaStreamOpen([]byte) []byte   { return nil }
+func hostMediaStreamState([]byte) []byte  { return nil }
+func hostMediaStreamClose([]byte) []byte  { return nil }
+func hostFileReadAt([]byte) []byte        { return nil }

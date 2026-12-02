@@ -759,9 +759,29 @@ func (o *Ops) List(w http.ResponseWriter, r *http.Request) {
 		if !opInCallerRoot(r.Context(), o.Store, op) {
 			continue
 		}
-		rows = append(rows, newOpListRow(op))
+		row := newOpListRow(op)
+		if op.Kind == ops.OpUploadCommit {
+			row.TargetPath = o.uploadCommitPath(r.Context(), op)
+		}
+		rows = append(rows, row)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ops": rows})
+}
+
+// uploadCommitPath is the file an upload commit writes: its staged upload's
+// storage-relative path (no leading slash, like source_dir), "" once the
+// staging is gone. The op's sources name the staged upload by id, which says
+// nothing on screen; a tray drawing the row of an upload it did not start
+// (another tab's, the desktop app's) names the file by this (issue #144).
+func (o *Ops) uploadCommitPath(ctx context.Context, op *ops.Op) string {
+	if o.Store == nil || len(op.Sources) == 0 {
+		return ""
+	}
+	row, err := o.Store.GetStagedUpload(ctx, op.Sources[0])
+	if err != nil || row == nil {
+		return ""
+	}
+	return strings.TrimPrefix(row.StorageKey, "/")
 }
 
 // readerCtx is the request's context carrying the language its rows are
@@ -916,6 +936,8 @@ type opListRow struct {
 	SourceCount      int      `json:"source_count"`
 	SourcesTruncated bool     `json:"sources_truncated,omitempty"`
 	SourceDir        string   `json:"source_dir,omitempty"`
+	// TargetPath is the file an upload commit writes (uploadCommitPath).
+	TargetPath string `json:"target_path,omitempty"`
 }
 
 func newOpListRow(op *ops.Op) opListRow {

@@ -34,9 +34,11 @@
 // load from it, and the CSP and the capabilities carry it. The filex process
 // may have to reach the same service somewhere else - behind a reverse proxy
 // that ends TLS the browser opens https://draw.example.com while the filex
-// container talks to http://drawio:8080. FILEX_ONLYOFFICE_INTERNAL_URL and
-// FILEX_DRAWIO_INTERNAL_URL give that address (Settings.InternalURL); every
-// request the filex process makes goes to Settings.ServerURL().
+// container talks to http://drawio:8080. The row's internal address gives it
+// (Settings.InternalURL, in options_json; External services → Internal
+// address, seeded by FILEX_ONLYOFFICE_INTERNAL_URL and
+// FILEX_DRAWIO_INTERNAL_URL); every request the filex process makes goes to
+// Settings.ServerURL().
 package external
 
 import (
@@ -75,8 +77,9 @@ type Settings struct {
 	// migration is needed and the row keeps one shape.
 	CallbackURL string
 	// InternalURL is the address FILEX itself reaches the service at, when it
-	// is not URL (FILEX_ONLYOFFICE_INTERNAL_URL, FILEX_DRAWIO_INTERNAL_URL;
-	// GitHub #143). Empty means URL. URL stays the browser's; the health check
+	// is not URL (GitHub #143): External services → Internal address, seeded
+	// by FILEX_ONLYOFFICE_INTERNAL_URL and FILEX_DRAWIO_INTERNAL_URL. In
+	// options_json like CallbackURL, so no migration. Empty means URL. URL stays the browser's; the health check
 	// and, for ONLYOFFICE, every conversion, thumbnail, Test question and the
 	// download of a saved document go to ServerURL().
 	//
@@ -105,6 +108,9 @@ func (s Settings) ServerURL() string {
 // OptionKeyCallbackURL is where CallbackURL lives inside options_json.
 const OptionKeyCallbackURL = "callback_url"
 
+// OptionKeyInternalURL is where InternalURL lives inside options_json.
+const OptionKeyInternalURL = "internal_url"
+
 // OptionKeyEditorLang is where EditorLang lives inside options_json.
 const OptionKeyEditorLang = "editor_lang"
 
@@ -125,6 +131,28 @@ func CallbackURLFromOptions(optionsJSON string) string {
 // when url is empty), preserving every other key the blob carries.
 func WithCallbackURL(optionsJSON, rawURL string) (string, error) {
 	return withOption(optionsJSON, OptionKeyCallbackURL, strings.TrimRight(strings.TrimSpace(rawURL), "/"))
+}
+
+// InternalURLFromOptions reads the internal address out of a row's options
+// blob ("" when absent or the blob is malformed).
+func InternalURLFromOptions(optionsJSON string) string {
+	return strings.TrimRight(optionString(optionsJSON, OptionKeyInternalURL), "/")
+}
+
+// WithInternalURL returns optionsJSON with the internal address set (or
+// removed, when url is empty), preserving every other key the blob carries.
+func WithInternalURL(optionsJSON, rawURL string) (string, error) {
+	return withOption(optionsJSON, OptionKeyInternalURL, strings.TrimRight(strings.TrimSpace(rawURL), "/"))
+}
+
+// ServerAddress is the address filex reaches a stored service at: the row's
+// internal address when it has one, else its URL. For the code that reads a
+// row rather than Settings (the capability probe, the admin page).
+func ServerAddress(rowURL, optionsJSON string) string {
+	if u := InternalURLFromOptions(optionsJSON); u != "" {
+		return u
+	}
+	return strings.TrimRight(strings.TrimSpace(rowURL), "/")
 }
 
 // EditorLangFromOptions reads the editor language out of a row's options
@@ -196,31 +224,6 @@ type Resolver struct {
 	mu     sync.RWMutex
 	cache  map[string]Settings
 	loaded time.Time
-
-	// internal is the address filex reaches each service at when it is not
-	// the row's URL (SetInternalURLs), by service name.
-	internal map[string]string
-}
-
-// SetInternalURLs gives the addresses filex reaches the services at when they
-// are not the rows' URLs (FILEX_ONLYOFFICE_INTERNAL_URL,
-// FILEX_DRAWIO_INTERNAL_URL), by service name. Set once, at start, before the
-// resolver is asked; an empty value is no address. Each one applies while its
-// service is configured: a switched-off service is off whatever is set here.
-func (r *Resolver) SetInternalURLs(m map[string]string) {
-	if r == nil {
-		return
-	}
-	next := make(map[string]string, len(m))
-	for name, u := range m {
-		if u = strings.TrimRight(strings.TrimSpace(u), "/"); u != "" {
-			next[name] = u
-		}
-	}
-	r.mu.Lock()
-	r.internal = next
-	r.loaded = time.Time{}
-	r.mu.Unlock()
 }
 
 // New constructs a Resolver. A nil store yields a Resolver that reports
@@ -267,9 +270,6 @@ func (r *Resolver) Get(ctx context.Context, name string) Settings {
 		r.mu.RUnlock()
 		return s
 	}
-	r.mu.RLock()
-	internal := r.internal
-	r.mu.RUnlock()
 	next := make(map[string]Settings, len(rows))
 	for _, row := range rows {
 		if row == nil {
@@ -281,7 +281,7 @@ func (r *Resolver) Get(ctx context.Context, name string) Settings {
 			URL:         url,
 			Secret:      row.SecretEnc,
 			CallbackURL: CallbackURLFromOptions(row.OptionsJSON),
-			InternalURL: internal[row.Name],
+			InternalURL: InternalURLFromOptions(row.OptionsJSON),
 			EditorLang:  EditorLangFromOptions(row.OptionsJSON),
 		}
 	}

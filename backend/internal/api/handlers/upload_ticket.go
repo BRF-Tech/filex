@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/filebody"
+	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
 	"github.com/brf-tech/filex/backend/internal/search"
@@ -79,6 +81,20 @@ const (
 	// this long an in-flight claim is considered abandoned and reusable.
 	uploadTicketClaimTTL = 2 * time.Hour
 )
+
+// uploadTicketMintBudget is how long a mint may spend on its questions about
+// the destination, to the database and to the storage, in all.
+//
+// ⚠ One budget for all of them, not each its own: every storage call is
+// bounded by the storage's own settings (S3: 10 s an attempt), and the mint
+// makes several - a stat to tell create from modify, the kind guard's stat.
+// Against a store that stopped answering, two 10 s stats added up to 20 s,
+// which is exactly when the work MCP's client gives up: on fm.example.com
+// (2026-11-30, task #382) eight mints in a row ran 19.99 s, and the client
+// had left before each answer. Ten seconds is far more than a store that
+// answers needs for two HEADs and leaves room under the 20 s an MCP client
+// waits; past it the answer is 503 storage_unavailable, with no ticket.
+const uploadTicketMintBudget = 10 * time.Second
 
 // uploadTicket is one minted, not-yet-redeemed upload authorization.
 type uploadTicket struct {
@@ -255,50 +271,19 @@ func (a *aiOps) CreateUploadTicket(ctx context.Context, req uploadTicketRequest)
 	if owner == nil || owner.ID <= 0 {
 		return nil, errAIForbidden
 	}
-	s, rel, err := a.resolveStorage(ctx, req.Path)
+	asked, cancel := context.WithTimeout(ctx, uploadTicketMintBudget)
+	defer cancel()
+	s, rel, err := a.ticketDestination(asked, req)
+	if err == nil {
+		// A question that fails open - the kind guard's stat, a lock read -
+		// leaves no error behind when its answer never came; the clock does.
+		// And a caller that stopped waiting gets no ticket: before task #382
+		// a cancelled mint carried on through every check that failed open
+		// and minted, and the log said 200 to a client long gone.
+		err = asked.Err()
+	}
 	if err != nil {
-		return nil, err
-	}
-	if rel == "" {
-		return nil, errors.New("path required")
-	}
-	if s.ReadOnly {
-		return nil, storage.ErrReadOnly
-	}
-	// Everything the redeem's WriteStream will ask, asked now, so the agent
-	// learns before it transfers 130 MB: the write gate (filex's own names,
-	// an encrypted folder's key file, an app's lock), the grant, and an
-	// encrypted destination without allow_plaintext.
-	if err := a.gate(ctx, s, writegate.Writes(rel)); err != nil {
-		return nil, err
-	}
-	need := a.writeNeed(ctx, s, rel)
-	if err := a.can(ctx, s, rel, need); err != nil {
-		return nil, err
-	}
-	if err := newLeafErr(need, rel); err != nil {
-		return nil, err
-	}
-	ctx = withPlaintextConsent(ctx, req.AllowPlaintext)
-	if err := a.plaintextRefusal(ctx, s, aiParent(rel)); err != nil {
-		return nil, err
-	}
-	// A folder as `path` would write a file at the folder's own key - the
-	// kind conflict EnsureFileTarget exists to prevent. Catch it at mint time
-	// so the agent learns before it transfers 130 MB, not after.
-	drv, err := a.resolver(s.ID)
-	if err != nil {
-		return nil, err
-	}
-	if err := storage.EnsureFileTarget(ctx, drv, rel); err != nil {
-		// "path exists with a different kind" is true and useless to a caller
-		// that just handed us a folder. Say what it did and what to send.
-		if errors.Is(err, storage.ErrKindConflict) {
-			return nil, denied(storage.ErrKindConflict,
-				"%q already exists as a FOLDER. A ticket uploads one file, so `path` must be the full destination file path (e.g. %q), not the folder to put it in",
-				req.Path, strings.TrimRight(req.Path, "/")+"/<filename>")
-		}
-		return nil, err
+		return nil, mintRefusal(ctx, asked, s, err)
 	}
 
 	ttl := uploadTicketDefaultTTL
@@ -348,6 +333,108 @@ func (a *aiOps) CreateUploadTicket(ctx context.Context, req uploadTicketRequest)
 			"A successful upload answers {\"entry\":{...}}; confirm the size with file_info afterwards.",
 	}, nil
 }
+
+// ticketDestination resolves the mint's destination and asks, now, everything
+// the redeem's WriteStream will ask, so the agent learns before it transfers
+// 130 MB: the write gate (filex's own names, an encrypted folder's key file,
+// an app's lock), the grant, an encrypted destination without
+// allow_plaintext, and a folder where the file would go. It returns the
+// storage as soon as it is known, for mintRefusal's words.
+func (a *aiOps) ticketDestination(ctx context.Context, req uploadTicketRequest) (*model.Storage, string, error) {
+	s, rel, err := a.resolveStorage(ctx, req.Path)
+	if err != nil {
+		return nil, "", err
+	}
+	if rel == "" {
+		return s, "", errors.New("path required")
+	}
+	if s.ReadOnly {
+		return s, "", storage.ErrReadOnly
+	}
+	if err := a.gate(ctx, s, writegate.Writes(rel)); err != nil {
+		return s, "", err
+	}
+	// A storage that says it is down is the mint's answer (task #382): the
+	// stat that tells create from modify used to read any failure as
+	// "create", and the kind guard's as "allowed", so a dead store got a
+	// ticket the redeem could only answer 503 to - and a silent one cost
+	// both stats their full wait first.
+	need, serr := a.statNeed(ctx, s, rel)
+	if errors.Is(serr, storage.ErrUnavailable) {
+		return s, "", serr
+	}
+	if err := a.can(ctx, s, rel, need); err != nil {
+		return s, "", err
+	}
+	if err := newLeafErr(need, rel); err != nil {
+		return s, "", err
+	}
+	ctx = withPlaintextConsent(ctx, req.AllowPlaintext)
+	if err := a.plaintextRefusal(ctx, s, aiParent(rel)); err != nil {
+		return s, "", err
+	}
+	// A folder as `path` would write a file at the folder's own key - the
+	// kind conflict EnsureFileTarget exists to prevent. Catch it at mint time
+	// so the agent learns before it transfers 130 MB, not after.
+	drv, err := a.resolver(s.ID)
+	if err != nil {
+		return s, "", err
+	}
+	if err := storage.EnsureFileTarget(ctx, drv, rel); err != nil {
+		// "path exists with a different kind" is true and useless to a caller
+		// that just handed us a folder. Say what it did and what to send.
+		if errors.Is(err, storage.ErrKindConflict) {
+			return s, "", denied(storage.ErrKindConflict,
+				"%q already exists as a FOLDER. A ticket uploads one file, so `path` must be the full destination file path (e.g. %q), not the folder to put it in",
+				req.Path, strings.TrimRight(req.Path, "/")+"/<filename>")
+		}
+		return s, "", err
+	}
+	return s, rel, nil
+}
+
+// mintRefusal is the error of a mint that did not mint. ctx is the caller's
+// request, asked the mint's budget on top of it (uploadTicketMintBudget).
+//
+//   - The caller stopped waiting: its own error, which writeAIError answers
+//     with a 5xx the access log records as 499 (statusWriter) - not 200.
+//   - The storage said it is down, or the budget ran out first: whatever the
+//     last question got once the clock had run out (a grant read refused, a
+//     stat that failed open) is not the reason, the silence is.
+//     storage.ErrUnavailable, which the agent surface answers with 503
+//     storage_unavailable and a hint (writeAIError).
+func mintRefusal(ctx, asked context.Context, s *model.Storage, err error) error {
+	if cerr := ctx.Err(); cerr != nil {
+		return fmt.Errorf("upload ticket: the request ended before a ticket was minted: %w", cerr)
+	}
+	if !errors.Is(err, storage.ErrUnavailable) && asked.Err() == nil {
+		return err
+	}
+	name := ""
+	if s != nil {
+		name = s.Name
+	}
+	slog.Warn("upload ticket: the storage did not answer, no ticket minted",
+		slog.String("storage", name),
+		slog.Duration("budget", uploadTicketMintBudget),
+		slog.String("err", err.Error()),
+	)
+	return &ticketStorageDownError{storage: name}
+}
+
+// ticketStorageDownError is a mint refused because the destination's storage
+// did not answer in time, or said it is down. It matches
+// storage.ErrUnavailable; its words are the whole answer an MCP client reads
+// (toolErr), so they say what to do.
+type ticketStorageDownError struct{ storage string }
+
+func (e *ticketStorageDownError) Error() string {
+	return fmt.Sprintf("storage %s did not answer within %s, so no upload ticket was minted. "+
+		"This is not your request: retry the same call in a minute or two, and tell the user the storage is down if it keeps failing",
+		e.storage, uploadTicketMintBudget)
+}
+
+func (e *ticketStorageDownError) Is(target error) bool { return target == storage.ErrUnavailable }
 
 // UploadTicket → POST /api/ai/upload/ticket (scope: write).
 func (h *AI) UploadTicket(w http.ResponseWriter, r *http.Request) {

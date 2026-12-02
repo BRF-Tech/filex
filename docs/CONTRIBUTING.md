@@ -187,6 +187,10 @@ from `packages/core` and must fit workbox's 2 MiB precache limit
 runs `pnpm -C web build && pnpm -C web size` before it is merged (it prints
 the chunk's size and the room left) and moves a dialog a person opens out of
 the chunk (`packages/core/lazySurfaces.ts`) rather than raising the limit.
+No test sees it (vitest imports the source and builds nothing), so the
+release train's merge queue runs the same two commands after every merge
+that changed `packages/core`, `packages/app-ui` or `web/src`
+([The merge queue](#the-merge-queue-pnpm-merge-queue---queue-file)).
 
 **A unit test never reaches the network, and it does not tidy up after
 itself.** `web/tests/setup.ts` refuses every request a test did not mock
@@ -866,6 +870,7 @@ showed it. A row leaves the list with the commit that removes its cause.
 | `158-sidebar-storage-order`: "sort by name writes a name order", then on the retry "the administrator drags a storage to the top of the Storages table" | `Playwright (webkit 2/4)` | red in 37613557303 | WebKit's network process crashed (see below): the page's loads failed at once with "WebKit encountered an internal error", the panel's row never came, and on the retry `GET /api/admin/storages` answered 401 - the session cookie lives in the network process and went with it. Since #199 WebKit runs without the service worker; the night runs measure whether this goes. |
 | `109-notifications-non-admin`: "paging reaches rows the bell never showed" | `Playwright (webkit 1/4)` | red in 37624094959, green on its re-run | WebKit's network process crashed (see below): ten loads of `/drive/explore` failed within two milliseconds, the explorer's chunk with them, and the page stayed blank under "The server could not be reached"; the retry's `page.goto` timed out. Since #199 WebKit runs without the service worker; the night runs measure whether this goes. |
 | `139-table-scrollbar-loop`: "the table as shipped settles in a pane its rows just fit" | `Playwright (webkit 4/4)` | red in 37606303144 | WebKit's network process crashed: the trace says so ("WebSocket network error: Network process crashed"), `page.goto` failed with "WebKit encountered an internal error", and the retry's `page.goto` timed out. Since #199 WebKit runs without the service worker; the night runs measure whether this goes. |
+| `cmd/filex` `TestLiveFilePairListensToItsFolderOnly` | `Go -race (rest)` | red in 46087543784 (the v0.62.1 gate, export 33da87c1), 52/52 on its re-run (attempt 2); green in 46086442862 an hour before, on export 1fb3a8c1 with the same Go code | The live-sync loop's test (`synclive_test.go`) waits by the clock - `r.none(100ms)`, then `r.next(time.Second)` - and failed in 0.00 s under `-race` with the handlers shards beside it. The part keeps only the `--- FAIL` line, so what it saw is not known; the code it drives (`synclive.go`, `filesync`, `cliclient`) did not change in that release. Go retries nothing: a part red on this test alone is re-run. |
 
 The three rows above are one fault, and it is the browser's: Playwright's
 WebKit on GitHub's `ubuntu-latest` lost its network process for a moment
@@ -4635,8 +4640,19 @@ For every line, in order:
    `@brftech/filex-app-ui` the same way), dependencies first. A package whose
    dist the queue built itself from exactly this source, and that is still the
    file it left, is proved fresh and not built again; anything else is built.
-   Then every `--check '<command>'` (only once the packages are green);
-   `--no-packages` skips the packages, `--pnpm` names another pnpm;
+   Then, for a merge that changed `packages/core`, `packages/app-ui`, `web/src`,
+   `web/public`, the app's build settings or the lockfile, the admin app's
+   build and its main chunk against the precache limit:
+   `pnpm -C web build && pnpm -C web size` (below). For a merge that changed
+   `packages/core`, `packages/app-ui` or `packages/webcomponent`, the two
+   shipped stylesheets byte for byte:
+   `cmp packages/core/dist/style.css packages/webcomponent/dist/style.css`,
+   on the dists the workspace gate built from the merge (below; it needs
+   **4 GB of memory and about 70 s** on four cores, the package builds, and
+   the `cmp` itself is instant). Then every
+   `--check '<command>'` (only once the packages are green); `--no-packages`
+   skips the packages and with them the web build and the stylesheet check,
+   `--no-web` skips those two alone, `--pnpm` names another pnpm;
 7. green: the release branch fast-forwards to that merge. Red: the release
    branch does not move, the red merge stays in the worktree to look at, and
    the queue stops (exit 1). Fix the branch and run the queue again.
@@ -4655,6 +4671,39 @@ replays on the real run.
 > `git reset --hard` is refused, so the fix went in as a second merge), and a
 > web check that day read the checkout's `packages/core/dist`, built from an
 > older core, and was red for a change that was right.
+
+> ⚠ Why a merge that changed the explorer or the admin app is built (0.63):
+> the admin app's main chunk is precached by the service worker, and
+> vite-plugin-pwa fails the build when it is over 2 MiB (`web/pwa.config.ts`;
+> [the size budget](#web)). No test sees it, and the queue built only the
+> workspace packages. So at 0.54 (lesson #1276), and again at 0.63, the
+> branches went in green and the first thing that built the app failed. At
+> 0.63 that was the image build: 2.1 MB once eight branches were in, because
+> the video viewer had reached the shell through an app surface's preview
+> node.
+>
+> What the web build needs: about 3 GiB of memory at its peak. It was
+> measured in a 4 GB container with a 3 GiB Node heap. The queue sets
+> `NODE_OPTIONS=--max-old-space-size=4096` for it unless `NODE_OPTIONS` is
+> already set. 2 GB is not enough: with a 1.4 GiB heap the core build runs
+> out of heap, and with 1.8 GiB the container is killed. On four cores it
+> takes about two and a half minutes: about 70 s for core and the other
+> packages, and 70 s for the app. A machine without that room runs the queue
+> with `--no-web`, and the two commands run where the memory is.
+
+> ⚠ Why the queue compares the two shipped stylesheets (0.63): `@brftech/filex`
+> ships `@brftech/filex-core`'s `style.css` byte for byte
+> (`web/tests/deploy/packageLook.test.ts`), and both files are written by the
+> UMD build in the order modules are first reached. When 0.63 made the
+> Connections overlay a lazy surface of the explorer, core reached it later
+> than the web component did, and 64 rules stood in another place
+> (lesson #2066; the fix keeps `ConnectionsPanel` exported right after
+> `FileExplorer` in `packages/core/src/index.ts`). packageLook runs only where
+> the packages are built, so neither vitest on a fresh checkout nor the
+> queue's checks saw it; the integration branch's first package build did.
+> Now every merge that changes core, app-ui or the web component builds the
+> three packages (the workspace gate: about 70 s, 4 GB; with 2 GB core's
+> build runs out of memory) and compares the two files with `cmp`.
 
 `node scripts/train/changelog-merge.mjs` is the CHANGELOG part on its own:
 `--git` during a conflicted merge (it reads the three versions git holds),

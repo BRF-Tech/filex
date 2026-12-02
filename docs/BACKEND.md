@@ -229,13 +229,70 @@ web app sends the browser there so the provider's session ends too
 through a provider that has since been replaced.
 
 ### `GET /api/auth/oidc/start` ![public](https://img.shields.io/badge/-public-lightgrey)
-Redirects (302) the browser to the configured OIDC issuer authorise URL.
+Redirects (302) the browser to the identity provider's authorization endpoint.
+A browser navigation, never a call: every failure goes back to the sign-in page
+(`/admin/login?error=oidc[&reason=…]`).
 
-**Query**: `?next=/path/to/return/to` (optional)
+**Query** (all optional):
+
+- `instance`, `realm` - which SSO of which tenant ([TENANT-ADMIN.md](TENANT-ADMIN.md#the-sign-in-page-per-realm));
+- `return_to` - where the sign-in ends instead of the panel: an absolute
+  address whose origin is on the trusted return addresses
+  (`FILEX_AUTH_RETURN_ORIGINS`), or `/api/auth/oidc/done` (below). A browser
+  that has a session goes there at once (`303`), without the provider. A round
+  that opens no session ends there too, with `filex_sso=failed` added. Any
+  other value is ignored (an address is logged and audited as
+  `auth.return_refused`). [SSO.md → Coming back to another app after SSO](SSO.md#coming-back-to-another-app-after-sso);
+- `silent=1` - ask the provider for no form (`prompt=none`).
 
 ### `GET /api/auth/oidc/callback` ![public](https://img.shields.io/badge/-public-lightgrey)
-OIDC redirect target. Validates `code`, exchanges for tokens, creates/updates
-the user, sets the session cookie, redirects to `next`.
+OIDC redirect target. Validates `state` against its cookie and `code`,
+exchanges for tokens, creates/updates the user, sets the session cookie and
+answers a one-second HTML page that sends the browser on: to the panel
+(`/admin/`), to an MCP authorization waiting in this browser, or to the start's
+`return_to` - the one kept on the server with this round's `state`, never one
+in this request's query.
+
+### `GET /api/auth/oidc/done` ![public](https://img.shields.io/badge/-public-lightgrey)
+"Signed in - you can close this window": the end of the SSO window a sign-in
+page inside a frame opens ([SSO.md → Signing in inside a frame](SSO.md#signing-in-inside-a-frame)).
+It posts `{"type": "filex-sso", "ok": true}` to its opener (on filex's own
+origin only) and on the `filex-sso` BroadcastChannel, then closes itself.
+Nothing else travels.
+
+### Connecting an app
+
+The browser sign-in the desktop app pairs with, and an app connected with
+**Allow** ([INTEGRATION.md → Connecting an app with Allow](INTEGRATION.md#4h-connecting-an-app-with-allow)).
+The sign-in page calls the first three for the signed-in person; an app
+calls only the exchange. `desktop/*` and `connect/*` are the same handlers;
+the kind of grant follows from `redirect_uri`.
+
+| Route | Caller | Body → answer |
+|---|---|---|
+| `POST /api/auth/connect/check` | a browser session (`access.api`) | `{state, redirect_uri, name, scope}` → `{host, origin, name, email, scope, verbs, comments, deny_url}`: what connecting would give, nothing parked |
+| `POST /api/auth/desktop/complete`, `POST /api/auth/connect/complete` | a browser session (`access.desktop` for the deep link, `access.api` for a redirect) | the deep link `{state, challenge, label}` → `{code, email}`; a redirect `{state, challenge, redirect_uri, name, scope, allow: true}` → `{code, email, redirect}` (`redirect_uri?code&state`) |
+| `POST /api/auth/desktop/exchange`, `POST /api/auth/connect/exchange` | anonymous: the `verifier` is the proof | `{state, code, verifier[, redirect_uri]}` → `{token, email}` |
+
+- An API token is refused at the browser half (`403`,
+  `reason: "session_required"`).
+- A redirect without `allow: true` is refused (`400 connect_consent_required`),
+  and so is an address the rules refuse (`400 connect_redirect_invalid`, or
+  `connect_redirect_not_listed` naming its host): https (http only for this
+  machine), no fragment, no user info, on the trusted return addresses. With
+  no trusted return address at all no app connects (`403 connect_not_enabled`,
+  naming the host asked for; since 0.63), and `/api/auth/connect/exchange`
+  answers every request so, an empty one included (an app's probe). The deep
+  link and `/api/auth/desktop/exchange` are not affected.
+- The code is 32 random bytes, one use, 10 minutes for the deep link and 5 for
+  a redirect, bound to `state`, the S256 `challenge` and the `redirect_uri` (the
+  deep link's to none). A wrong exchange (`403`) spends it; an unknown or
+  expired one is `400`; too many from one network `429 connect_rate_limited`.
+- The token is minted at the exchange: kind `user`, source `desktop` (scopes
+  `read,write,delete,comments:rw`, `read,write,comments:rw` for a viewer) or
+  `connect` (what `scope` asked, trimmed: never `admin`, `read` only for a
+  viewer, `comments:rw` only when asked; labelled `<name> (<host>)`). The
+  account must still be enabled and hold the permission when it is minted.
 
 ### `GET /api/auth/me` ![user](https://img.shields.io/badge/-user-blue)
 **Response 200**
@@ -2319,6 +2376,19 @@ cancel, all of them.
   walk finishes, or when the tree is too large to measure; draw a moving
   indicator then, not a percentage. They are live counters in the worker's
   memory and are gone once the operation ends.
+  An upload's commit (`upload-commit`) carries them too, while the staged file
+  is written into its storage: `bytes_total` is the file's size from the
+  first moment, `bytes_done` what has been written (GitHub #144). A storage
+  that reads a part twice to sign it (S3) does not count it twice.
+  The browser measures the speed and the time left from these readings
+  (`packages/core/src/lib/transferRate.ts`); the server sends no speed.
+- `target_path` appears on an `upload-commit`: where the staged file is being
+  written, relative to the storage's root (`tatil/film.mov`). Its `sources`
+  hold the staged upload's id, not a path, so this is the name a client shows
+  for an upload it did not start itself (another tab, the desktop app). The
+  explorer draws such an op as an upload being saved, and leaves out the ones
+  its own upload rows already follow (`packages/core/src/lib/uploadOps.ts`,
+  task #384).
 - `objects_total` / `objects_done` appear while a copy, move, delete, rename,
   restore or purge **within one storage** runs on a driver that works through
   a folder object by object (S3 and the S3-compatible stores, and the trash's
@@ -2389,7 +2459,9 @@ hardcoding a field list, and the root-path guard reads the same declaration.
 `scan_exclude`); the storage form draws them, the replication-target dialog
 does not. `default_sync_mode` is the sync mode a new storage on the driver gets
 when nobody chooses one (`lazy` for `local`, `poll` for the rest - since 0.61),
-and `lazy_fields` (local only) are the settings of `lazy`.
+and `lazy_fields` (local only) are the settings of `lazy`. `default_rbac_enabled`
+(0.63) is whether a new storage starts with per-item access control on when
+nobody says (`true`).
 **Response 200**
 ```json
 [
@@ -2646,6 +2718,18 @@ watching) for `local` since 0.61, `poll` for the rest; without
 for the saved mode and interval - an agent creating a storage through
 `admin_storages_create` hears it too.
 
+Without `rbac_enabled` a storage is born with per-item access control **on**
+since 0.63 (task #381): only administrators see it until it, or a folder in it,
+is given to someone. `"rbac_enabled": false` keeps it off. A saved storage is
+never changed by the default ([RBAC.md → New storages start with it
+on](RBAC.md#new-storages-start-with-it-on)). On `GET /api/admin/storages` and
+`GET /api/admin/storages/:id`, a storage with access control off carries
+`open_first_sign_in` - the sign-in providers that open an account for anybody
+at a first sign-in, `[{name, driver, label?}]` - when there are any; the
+platform's administrators are told, a tenant's administrator is not.
+`GET /api/admin/auth-providers` carries the same as `open_storages`:
+`[{id, name, providers}]`, `[]` when nothing is open.
+
 A storage is created **enabled** unless the body says `"enabled": false`. (Until
 this release a body without the key, which is what the admin panel's form sends,
 created it disabled.)
@@ -2658,6 +2742,14 @@ answers **400** `{"error": "SCAN_EXCLUDE_INVALID", "message": "…"}`, and an
 empty or `/` root **400** `{"error": "ROOT_PATH_FORBIDDEN", "message": "…"}` -
 the `message` names the pattern and is in the reader's language (server
 catalogue, `server.storage.*`). The same on `PATCH`.
+
+`config.catalogue_repair` - every driver, since 0.63 - is the storage's
+[catalog repair](STORAGE.md#catalog-repair): `automatic` (a scan puts a row
+filed under another folder back in the folder its path is in) or `warn` (it
+leaves such rows and counts them). Absent or empty follows the server's
+default (`FILEX_CATALOGUE_REPAIR`, `automatic` unless set); any other value
+answers **400** `{"error": "catalogue_repair must be one of automatic, warn"}`.
+The same on `PATCH`.
 
 > ⚠ A storage on a **plugin** driver (`plugin:<name>`) is probed against this
 > exact configuration *before the row is written*: filex opens the driver,
@@ -3440,6 +3532,7 @@ admin-scoped key where its page says so.
 | `POST /api/files/onlyoffice/session` `{path, key, action, token}` | whether an open editing session is still on the document's current version (`state`), and the person's answer when it is not (`mine`, `theirs`); answers need `files.modify` and, since 0.54, to be one of that session's own editors - `token` is the editor configuration's signed token, which any instance can check (else `403 not_your_session`); each answer is audited (`file.office_session_answered`). A key that is not the document's is answered `{"stale": false, "known": false}`. Kept in the database (`office_sessions`), so every instance sees it | [ONLYOFFICE.md](ONLYOFFICE.md#when-the-document-changes-while-it-is-open) |
 | `GET` · `HEAD /filex-frame/editor` | only with `FILEX_ONLYOFFICE_FRAME_ORIGIN`, and only on that host (normally the Document Server's, whose proxy sends `/filex-frame/*` here), at its root whatever the base path; every other path there is a `404`, and `/filex-frame/` is a `404` on every other host: the page the ONLYOFFICE editor's `api.js` runs in, credential-free and `no-store`, under a policy naming the Document Server in force (`404` while there is none) | [ONLYOFFICE.md](ONLYOFFICE.md#the-editor-in-a-frame-of-its-own) |
 | `GET` · `HEAD /_appui/_onlyoffice/editor` | the same page on `FILEX_APP_UI_ORIGIN`, only on that host, when there is no frame origin. The editor config (`POST /api/files/onlyoffice/config`) names the one in use in `frame` | [ONLYOFFICE.md](ONLYOFFICE.md#the-editor-in-a-frame-of-its-own) |
+| `GET` · `HEAD /_appui/_media/{app}/{token}` | a stream session an app opened with `media_stream_open` (`media:stream`, 0.63): the file as it is with byte ranges (`direct`), or ffmpeg's fragmented MP4 from `?start=` seconds (`transcode`; a seek is a new request, a browser that leaves stops the run). The token in the path is the only credential: never a cookie or a bearer, bound to the person, the app and the file, `no-store`, `Referrer-Policy: no-referrer`, kept out of the access log; anything that is not an open session of that app is a `404`, and the person's access is asked again every 30 seconds. ffmpeg reads the file from a second listener on `127.0.0.1` (a random port, never routed, its own token per session) | [APP-PLUGINS-API.md](APP-PLUGINS-API.md#streaming-media-mediastream-063), [CONFIGURATION.md](CONFIGURATION.md#streaming-media) |
 | `GET` · `HEAD /_print/` | the page filex prints an app's PDF from (`ui.print`, 0.55): the same for everybody, credential-free, reading nothing on the server; its policy frames only the `blob:` PDF it made from the bytes its parent posted (`frame-src blob:`), and only filex, the desktop app (`app://filex`) and the origins of `FILEX_FRAME_ANCESTORS` may frame it (a page any site could frame would let any site open the print dialog on a PDF of its own under filex's address). It prints only on the person's click on its own button (a trusted click while the browser reports their activation on the page), never by itself. filex's pages may frame it by path | [APP-PLUGINS-API.md](APP-PLUGINS-API.md#printing-a-pdf-uiprint-055) |
 | `GET /api/admin/panel-search?q=&kinds=&limit=`, `GET` · `POST` · `DELETE /api/admin/panel-search/recent`, `DELETE …/recent/{id}` | the admin panel's search: the people, groups, API keys (by name), apps and their actions, storages and shares that match, each read through the list its page reads and behind that page's permission - a kind the caller may not open is left out of `searched`; the caller's own recent searches (the newest 20, never in the audit log). An administrator, or a signed-in session holding a delegated `admin.*` permission | [ADMIN-PANEL.md](ADMIN-PANEL.md#search) |
 
@@ -3542,6 +3635,12 @@ administers everything. See
 `LastState` is one of `ok | unreachable | disabled | unconfigured | unknown`.
 Secrets are never returned - a configured one reads `"***"`.
 
+Every row also carries `callback_url` (the address the service reaches filex
+at; `onlyoffice` alone reads it), `internal_url` (the address filex reaches
+the service at when it is not `URL`, the browser's: GitHub #143; `""` for none)
+and `server_url` - where filex's own requests to it go, `internal_url` when set,
+else `URL`.
+
 `env_managed` says env/`config.yaml` names the service. They SEED its row
 (first value only, since 0.57); a `PATCH` applies immediately and stands across
 restarts, and `filex settings reseed --external` writes the environment's
@@ -3557,9 +3656,12 @@ list: `[{ "code": "de", "name": "Deutsch" }, …]`, each named in itself) and
 ### `PATCH /api/admin/external/:name` ![admin](https://img.shields.io/badge/-admin-red)
 ```json
 { "enabled": true, "url": "https://docs.example.com", "secret": "…",
-  "options_json": "{}" }
+  "options_json": "{}", "callback_url": "", "internal_url": "http://onlyoffice" }
 ```
-Every field is optional; an omitted one keeps its stored value.
+Every field is optional; an omitted one keeps its stored value. `url` is the
+browser's address; `internal_url` is filex's own for the service, `""` clears
+it, and it is kept in `options_json` beside the row's other options. An
+address that is not an absolute http(s) URL is `400 url_invalid`.
 
 `onlyoffice` also takes `"editor_lang"`: `"auto"` or a language the editor
 offers (one of the row's `editor_languages`; `de-DE` and `de_DE` are stored
@@ -3589,15 +3691,16 @@ Probes the service's health endpoint - `${url}/healthcheck` for `onlyoffice`,
 `${url}/healthz` for `convert`, the bare URL for `drawio` - for up to 5 s,
 stores the verdict on the row and returns
 `200 + { ok, name, reachable, url, state, detail }`. An unknown name is `404`.
-When `FILEX_ONLYOFFICE_INTERNAL_URL` or `FILEX_DRAWIO_INTERNAL_URL` is set
-(the address filex reaches the service at, when the browser's is another:
+When the row has an `internal_url` (the address filex reaches the service at,
+when the browser's is another:
 [CONFIGURATION.md → External services](CONFIGURATION.md#external-services)),
 the probe and, for `onlyoffice`, the questions of `service_to_filex` go there
-instead of `${url}`; `url` in the answer stays the service's URL, the browser's.
+instead of `${url}`; `url` in the answer stays the service's URL, the browser's,
+and `internal_url` and `server_url` say where the probe went.
 
 The body is optional. With none, the **saved** configuration is tested. With
-`{ "enabled", "url", "secret", "callback_url" }` (any of them, the same fields
-as `PATCH`), those values are laid over the saved row and tested **as they
+`{ "enabled", "url", "secret", "callback_url", "internal_url" }` (any of them,
+the same fields as `PATCH`), those values are laid over the saved row and tested **as they
 are, without saving anything**: the row's verdict is not touched, the running
 configuration is not changed, and the answer carries `"unsaved": true` when
 they differ from the row. An empty `secret` (or `"***"`) keeps the stored one.

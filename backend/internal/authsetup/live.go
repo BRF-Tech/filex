@@ -118,6 +118,16 @@ func (e Entry) Config() map[string]any { return e.config }
 // Live reports whether the provider is running.
 func (e Entry) Live() bool { return e.Driver != nil }
 
+// OpensToAnyone reports whether the provider is running and opens an account
+// for whoever it lets in at a first sign-in (auth.FirstLoginPolicy
+// OpensToAnyone), by the rule its driver really runs. A provider that does not
+// open accounts (local, which has no first sign-in) or is not running opens
+// nothing.
+func (e Entry) OpensToAnyone() bool {
+	r, ok := e.Driver.(auth.FirstLoginReporter)
+	return ok && r.FirstLoginRule().OpensToAnyone()
+}
+
 // Directory is an external password authority (protocolauth.Directory).
 type Directory interface {
 	VerifyPassword(ctx context.Context, identifier, password string) (*model.User, error)
@@ -243,6 +253,20 @@ func (s *Set) Serves(e Entry, tenantID int64) bool {
 		tenantID = s.binds.Main
 	}
 	return s.binds.Bound(e.InstanceID, tenantID) && (e.Owner == 0 || e.Owner == tenantID)
+}
+
+// OpenDoors lists the providers that open an account for anybody who signs in
+// to a tenant (0: the platform's own) for the first time: running, serving it
+// (Serves) and opening to anyone (Entry.OpensToAnyone). The storage list warns
+// with them about a storage whose per-item access control is off (task #381).
+func (s *Set) OpenDoors(tenantID int64) []Entry {
+	var out []Entry
+	for _, e := range s.Entries {
+		if e.OpensToAnyone() && s.Serves(e, tenantID) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // wholeView is the single-tenant answer: the set itself.

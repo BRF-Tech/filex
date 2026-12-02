@@ -35,8 +35,11 @@ var originGuardExempt = []string{
 	"/u",
 	// The document server's save callback, signed with the shared secret.
 	"/api/files/onlyoffice/callback",
-	// The desktop sign-in's second half: the PKCE verifier is the proof.
+	// The desktop sign-in's second half: the PKCE verifier is the proof. Its
+	// other name, for an app connected by redirect, is called by the app's
+	// server (a webmail's credential proxy), which sends no Origin of its own.
 	"/api/auth/desktop/exchange",
+	"/api/auth/connect/exchange",
 	// OAuth machine endpoints authenticate clients/codes, never browser cookies.
 	"/api/oauth/register",
 	"/api/oauth/token",

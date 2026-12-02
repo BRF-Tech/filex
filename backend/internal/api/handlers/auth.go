@@ -11,16 +11,19 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/auth"
 	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
+	authoidc "github.com/brf-tech/filex/backend/internal/auth/drivers/oidc"
 	"github.com/brf-tech/filex/backend/internal/authsetup"
 	"github.com/brf-tech/filex/backend/internal/basepath"
 	"github.com/brf-tech/filex/backend/internal/captcha"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/loginguard"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/returnto"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 	"github.com/brf-tech/filex/backend/internal/tenant"
 	"github.com/brf-tech/filex/backend/internal/tenanturl"
@@ -74,6 +77,17 @@ type Auth struct {
 	// ticket carries the waiting authorization to the tenant's address
 	// (MCPOAuth.adopt). Nil = none.
 	MCPOAuth *MCPOAuth
+	// ReturnOrigins is the trusted return addresses in force (package
+	// returnto): where an SSO start's `return_to` may lead (sso_return.go).
+	// Nil or empty: nowhere outside filex.
+	ReturnOrigins *returnto.Origins
+
+	// The rounds whose return is bound to their state (sso_return.go), and
+	// the bucket that keeps a stranger from filling the audit log with
+	// refused return addresses.
+	returnsOnce   sync.Once
+	returns       *ssoReturnBook
+	returnLimiter oauthLimiter
 }
 
 // handoffTTL is how long a sign-in handed to a tenant's address may take to
@@ -455,6 +469,12 @@ func (h *Auth) Handoff(w http.ResponseWriter, r *http.Request) {
 	if resume != "" {
 		out["resume"] = resume
 	}
+	// An SSO round whose return is outside filex (sso_return.go) ends there,
+	// from this address: the sign-in page goes on to it. Only an address the
+	// start accepted travels in a ticket.
+	if t.ReturnTo != "" {
+		out["return_to"] = t.ReturnTo
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -462,7 +482,7 @@ func (h *Auth) Handoff(w http.ResponseWriter, r *http.Request) {
 // an address of its own and the callback arrived elsewhere, it issues the
 // handoff ticket and answers the tenant's sign-in page to bounce to, with the
 // ticket in the fragment; "" to open the session here.
-func (h *Auth) oidcHandOff(r *http.Request, u *model.User, session string) string {
+func (h *Auth) oidcHandOff(r *http.Request, u *model.User, session string, ret *ssoReturn) string {
 	if h.Handoffs == nil || !h.MultiTenant || u == nil || u.ProviderID == nil {
 		return ""
 	}
@@ -485,6 +505,9 @@ func (h *Auth) oidcHandOff(r *http.Request, u *model.User, session string) strin
 	}
 	t := auth.HandoffTicket{Purpose: auth.HandoffLogin, ActorID: u.ID, SubjectID: u.ID, Host: strings.ToLower(strings.TrimSpace(p.Host)), ProviderID: p.ID,
 		OAuthRequest: h.MCPOAuth.pendingKey(r)}
+	if ret != nil && ret.external {
+		t.ReturnTo = ret.target
+	}
 	code, err := h.Handoffs.Issue(t, handoffTTL)
 	if err != nil {
 		slog.Warn("oidc: could not hand the sign-in to the tenant's address; it stays here", slog.String("err", err.Error()))
@@ -620,10 +643,25 @@ func (h *Auth) idpLogoutURL(w http.ResponseWriter, r *http.Request, session stri
 // would tell a stranger which realms exist. Any other failure to start goes
 // back the same way, with a code only when the person can act on it (too many
 // sign-ins in flight: try again shortly); its words stay in the log.
+//
+// `return_to` and `silent` name where the round ends and ask the identity
+// provider for no form (sso_return.go).
 func (h *Auth) OIDCStart(w http.ResponseWriter, r *http.Request) {
+	ret := h.ssoReturnOf(r)
 	if !available(h.OIDCAuth) {
+		// A chain that passes through filex goes on, marked failed.
+		if failReturn(w, r, ret) {
+			return
+		}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "OIDC not configured"})
 		return
+	}
+	if ret != nil {
+		h.startWithReturn(w, r, ret)
+		return
+	}
+	if r.URL.Query().Get("silent") == "1" {
+		r = r.WithContext(authoidc.WithStart(r.Context(), authoidc.Start{Silent: true}))
 	}
 	if err := h.OIDCAuth.StartFlow(w, r); err != nil {
 		if errors.Is(err, authsetup.ErrNoSSOForTenant) {
@@ -644,6 +682,9 @@ func (h *Auth) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base := h.redirectBase(r)
+	// Where this round ends, when its start said (sso_return.go): found by
+	// this browser's state cookie, spent whatever happens below.
+	ret := h.returnBook().take(authoidc.StateFromRequest(r))
 	usr, token, err := h.OIDCAuth.HandleCallback(w, r)
 	if err != nil {
 		// The callback is a browser navigation (the IdP redirected here), so
@@ -660,6 +701,9 @@ func (h *Auth) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 		// the whole error either way.
 		reason := auth.SSOReason(err)
 		slog.Warn("oidc callback failed", slog.String("err", err.Error()), slog.String("reason", reason))
+		if failReturn(w, r, ret) {
+			return
+		}
 		http.Redirect(w, r, base+oidcFailedPage(reason), http.StatusFound)
 		return
 	}
@@ -669,6 +713,9 @@ func (h *Auth) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 		// mode. The page says which; it used to say nothing at all.
 		_ = h.Store.DeleteSession(r.Context(), token)
 		slog.Warn("oidc sign-in refused", slog.String("reason", reason), slog.Int64("user_id", usr.ID))
+		if failReturn(w, r, ret) {
+			return
+		}
 		page := "/admin/login?maintenance=1&reason=" + reason
 		if reason == auth.SSOReasonAccountDisabled || reason == auth.SSOReasonAccountPending {
 			page = oidcFailedPage(reason)
@@ -681,7 +728,7 @@ func (h *Auth) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 	// own that gained one, a shared OIDC started on the platform's page with
 	// the realm): the session belongs on the tenant's address, so it goes
 	// there in a handoff ticket, as a password sign-in does.
-	if target := h.oidcHandOff(r, usr, token); target != "" {
+	if target := h.oidcHandOff(r, usr, token, ret); target != "" {
 		writeOIDCBounce(w, r, target)
 		return
 	}
@@ -702,6 +749,12 @@ func (h *Auth) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 	if resume := mcpOAuthResumeTarget(r); resume != "" {
 		target = resume
 	}
+	// The end the round's start named (sso_return.go): an accepted address
+	// outside filex, or the close page. Through the same 200 page: the
+	// session cookie above must survive the CDN on the way out too.
+	if ret != nil {
+		target = ret.target
+	}
 	writeOIDCBounce(w, r, target)
 }
 
@@ -720,7 +773,8 @@ func oidcFailedPage(reason string) string {
 // oidcBounceTmpl is the 200 "signing in…" page that carries the session
 // Set-Cookie past a CDN that strips it from 3xx responses. html/template
 // context-escapes the target in the meta/JS/href sinks; the caller only ever
-// passes a fixed relative path. Its two phrases are the server catalogue's
+// passes a fixed path on this address or a return address package returnto
+// accepted for this round (sso_return.go). Its two phrases are the server catalogue's
 // (`server.public.signing_in` / `continue`), in the browser's language: the
 // person is not signed in yet, so there is no account to read one from.
 var oidcBounceTmpl = template.Must(template.New("oidcbounce").Parse(

@@ -74,6 +74,8 @@ func TestBoot_EverySettingLandsInTheConfiguration(t *testing.T) {
 				want = !s.Default().(bool)
 			case KindLanguage:
 				want = "tr"
+			case KindOrigins:
+				want = []string{"https://portal.example.com"}
 			}
 			st[s.Key] = s.text(want)
 			if s.Key == "thumbs.sweep_interval_minutes" {
@@ -212,12 +214,53 @@ func TestItems_AGroupHoldsItsOwnSettingsWithTheirBounds(t *testing.T) {
 		assert.Equal(t, GroupApps, it.Group)
 	}
 	assert.Equal(t, []string{"apps.max_input_mb", "apps.max_output_mb", "apps.max_wasm_mb", "apps.max_ui_mb",
-		"apps.request_ttl_days", "coedit.max_members", "coedit.unsaved_days"}, keys)
+		"apps.request_ttl_days", "coedit.max_members", "coedit.unsaved_days",
+		"media.max_transcodes", "media.max_transcodes_per_user", "media.max_sessions_per_user",
+		"media.idle_timeout_seconds", "media.session_ttl_minutes"}, keys)
 	in := find(t, items, "apps.max_input_mb")
 	require.NotNil(t, in.Min)
 	assert.Equal(t, 1, *in.Min)
 	assert.Equal(t, 256, in.Default)
 	assert.Equal(t, "FILEX_APP_PLUGIN_MAX_INPUT_MB", in.Env)
+}
+
+// The stream sessions' limits (task #385): the defaults a four-core Celeron
+// keeps up with, 0 transcodes as "off", the configuration's 0 seeding the
+// row like any other value that is not the default, and no restart: they
+// apply at once (server/media.go), and up to the first 0.63 candidates they
+// were marked as waiting for one.
+func TestItems_TheStreamLimits(t *testing.T) {
+	items := Items(context.Background(), memStore{}, "apps")
+	for key, want := range map[string][3]int{
+		"media.max_transcodes":          {2, 0, 64},
+		"media.max_transcodes_per_user": {1, 1, 16},
+		"media.max_sessions_per_user":   {8, 1, 64},
+		"media.idle_timeout_seconds":    {300, 15, 3600},
+		"media.session_ttl_minutes":     {240, 5, 1440},
+	} {
+		it := find(t, items, key)
+		assert.Equal(t, want[0], it.Default, key)
+		require.NotNil(t, it.Min, key)
+		require.NotNil(t, it.Max, key)
+		assert.Equal(t, want[1], *it.Min, key)
+		assert.Equal(t, want[2], *it.Max, key)
+		s, ok := ByKey(key)
+		require.True(t, ok, key)
+		assert.False(t, s.Restart, key+": live")
+		assert.False(t, it.Restart, key+": live, with no hook wired yet too")
+	}
+	assert.Equal(t, "FILEX_MEDIA_MAX_TRANSCODES", find(t, items, "media.max_transcodes").Env)
+
+	s, ok := ByKey("media.max_transcodes")
+	require.True(t, ok)
+	cfg := config.Config{}
+	cfg.Media.MaxTranscodes = 0
+	v, set := s.fromConfig(&cfg)
+	assert.True(t, set, "0 is a value: transcoding off")
+	assert.Equal(t, 0, v)
+	cfg.Media.MaxTranscodes = 2
+	_, set = s.fromConfig(&cfg)
+	assert.False(t, set, "the default seeds nothing")
 }
 
 // ── the explicit way back to the configuration ──────────────────────────
@@ -350,4 +393,80 @@ func TestItems_ASettingThatTurnsSecurityOffSaysSo(t *testing.T) {
 	assert.True(t, row.SecurityOff)
 	assert.Equal(t, "FILEX_FTPS_ALLOW_PLAIN", row.Env)
 	assert.True(t, row.Restart)
+}
+
+// ── a list of origins (auth.return_origins) ──
+
+func TestOrigins_TheConfigurationSeedsTheListCanonical(t *testing.T) {
+	st := memStore{}
+	cfg := config.Default()
+	cfg.Auth.ReturnOrigins = []string{"https://Portal.Example.com/", "https://portal.example.com", "http://127.0.0.1:8080"}
+
+	Boot(context.Background(), st, &cfg)
+
+	assert.Equal(t, "https://portal.example.com http://127.0.0.1:8080", st["auth.return_origins"])
+	assert.Equal(t, []string{"https://portal.example.com", "http://127.0.0.1:8080"}, cfg.Auth.ReturnOrigins)
+}
+
+func TestOrigins_AListEmptiedOnThePageStaysEmpty(t *testing.T) {
+	s, ok := ByKey("auth.return_origins")
+	require.True(t, ok)
+	text, val, ferr := s.Canonical(raw([]string{}))
+	require.Nil(t, ferr)
+	assert.Equal(t, "none", text, "an emptied list is a value, not a missing row")
+	assert.Equal(t, []string{}, val)
+
+	st := memStore{"auth.return_origins": text}
+	cfg := config.Default()
+	cfg.Auth.ReturnOrigins = []string{"https://portal.example.com"} // FILEX_AUTH_RETURN_ORIGINS
+	Boot(context.Background(), st, &cfg)
+
+	assert.Equal(t, "none", st["auth.return_origins"], "the variable does not come back at the next start")
+	assert.Empty(t, cfg.Auth.ReturnOrigins)
+	items := Items(context.Background(), st, string(GroupIdentity))
+	require.Len(t, items, 1)
+	assert.Equal(t, []string{}, items[0].Value)
+	assert.Equal(t, KindOrigins, items[0].Kind)
+}
+
+func TestOrigins_ABadEntryIsRefusedByName(t *testing.T) {
+	s, _ := ByKey("auth.return_origins")
+	for _, bad := range []any{
+		[]string{"https://portal.example.com", "https://portal.example.com/path"},
+		[]string{"http://portal.example.com"},
+		[]string{"*"},
+		"https://a.example.com, https://user@b.example.com",
+	} {
+		_, _, ferr := s.Canonical(raw(bad))
+		require.NotNil(t, ferr, "%v", bad)
+		assert.Equal(t, "origin", ferr.Code)
+		assert.NotEmpty(t, ferr.Entry)
+	}
+	_, _, ferr := s.Canonical(raw(42))
+	require.NotNil(t, ferr)
+	assert.Equal(t, "type", ferr.Code)
+
+	text, val, ferr := s.Canonical(raw("https://b.example.com https://a.example.com/"))
+	require.Nil(t, ferr)
+	assert.Equal(t, "https://b.example.com https://a.example.com", text)
+	assert.Equal(t, []string{"https://b.example.com", "https://a.example.com"}, val)
+}
+
+func TestOrigins_ARowWrittenByHandThatIsNotAListReadsAsNone(t *testing.T) {
+	st := memStore{"auth.return_origins": "https://ok.example.com https://bad.example.com/x"}
+	s, _ := ByKey("auth.return_origins")
+	assert.Equal(t, []string{}, s.Resolve(context.Background(), st), "a list that does not parse opens nothing")
+}
+
+func TestOrigins_WriteAppliesAtOnce(t *testing.T) {
+	var got []string
+	SetLive("auth.return_origins", func(_ context.Context, v any) { got = v.([]string) })
+	t.Cleanup(func() { SetLive("auth.return_origins", nil) })
+	st := memStore{}
+	_, err := Write(context.Background(), st, map[string]json.RawMessage{"auth.return_origins": raw([]string{"https://portal.example.com/"})})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"https://portal.example.com"}, got)
+	items := Items(context.Background(), st, string(GroupIdentity))
+	require.Len(t, items, 1)
+	assert.False(t, items[0].Restart, "a live setting waits for no restart")
 }

@@ -7,6 +7,8 @@ export interface ExternalServiceUpdate {
   enabled?: boolean;
   /** The address the document server reaches filex at. '' clears it. */
   callback_url?: string | null;
+  /** The address filex reaches the service at, when it is not `url`. '' clears it. */
+  internal_url?: string | null;
   /** ONLYOFFICE's editor language: 'auto' or one of the row's `editor_languages`. */
   editor_lang?: string;
 }
@@ -34,6 +36,8 @@ interface BackendExternal {
   env_managed?: boolean;
   advisories?: ExternalAdvisory[] | null;
   callback_url?: string;
+  internal_url?: string;
+  server_url?: string;
   editor_lang?: string;
   editor_languages?: Array<{ code: string; name: string }> | null;
   editor_lang_env_managed?: boolean;
@@ -95,6 +99,8 @@ function toExternal(b: BackendExternal): ExternalService {
     env_managed: b.env_managed === true,
     advisories: b.advisories ?? [],
     callback_url: b.callback_url ?? '',
+    internal_url: b.internal_url ?? '',
+    server_url: b.server_url ?? '',
     // Only the ONLYOFFICE row carries these; absent, the card shows no field.
     ...(b.editor_languages
       ? {
@@ -121,6 +127,8 @@ export interface ExternalTestResult {
   error: string | null;
   advisories: ExternalAdvisory[];
   publicURL: string;
+  /** The address the server's probe went to: the internal one when set, else the URL. */
+  serverURL: string;
   /**
    * The third leg: did the DOCUMENT SERVER's request actually reach filex?
    * `checked: false` means the question could not be put — never render that
@@ -185,6 +193,7 @@ export const ExternalApi = {
     if (patch.url !== undefined) body.url = patch.url;
     if (patch.jwt_secret !== undefined) body.secret = patch.jwt_secret;
     if (patch.callback_url !== undefined) body.callback_url = patch.callback_url ?? '';
+    if (patch.internal_url !== undefined) body.internal_url = patch.internal_url ?? '';
     if (patch.editor_lang !== undefined) body.editor_lang = patch.editor_lang;
     await api.patch(`/admin/external/${id}`, body);
     const all = await ExternalApi.list();
@@ -217,6 +226,7 @@ export const ExternalApi = {
       if (draft.url !== undefined) body.url = draft.url ?? '';
       if (draft.jwt_secret) body.secret = draft.jwt_secret;
       if (draft.callback_url !== undefined) body.callback_url = draft.callback_url ?? '';
+      if (draft.internal_url !== undefined) body.internal_url = draft.internal_url ?? '';
     }
     const { data } = await api.post<{
       ok: boolean;
@@ -233,6 +243,8 @@ export const ExternalApi = {
       server_reachable?: boolean;
       has_warnings?: boolean;
       callback_url?: string;
+      internal_url?: string;
+      server_url?: string;
       service_to_filex?: {
         checked?: boolean;
         ok?: boolean;
@@ -253,6 +265,7 @@ export const ExternalApi = {
       error: data.error ?? null,
       advisories: data.advisories ?? [],
       publicURL: data.public_url ?? lastPublicURL,
+      serverURL: data.server_url ?? '',
       serviceToFilex: {
         checked: data.service_to_filex?.checked === true,
         ok: data.service_to_filex?.ok === true,

@@ -98,3 +98,37 @@ func TestStorageAdd_RefusesWhatTheAdminAPIRefuses(t *testing.T) {
 		assert.Error(t, err, name)
 	}
 }
+
+// Task #381: a storage added from the command line starts with per-item access
+// control on, like one made on the admin API, by the env seed or in the panel
+// - only administrators see it until it is given to someone. --rbac=false
+// still adds it with access control off.
+//
+// Break: drop RBACEnabled from storageAddRow (the field's zero value, off), or
+// give the flag a default of its own.
+func TestStorageAdd_PerItemAccessControlIsOnUnlessSaidOtherwise(t *testing.T) {
+	c := storageAddCmd()
+	f := c.Flags().Lookup("rbac")
+	require.NotNil(t, f, "--rbac")
+	assert.Equal(t, "true", f.DefValue, "the flag's default is model.DefaultRBACEnabled")
+
+	assert.True(t, storageAddRow("a", "local", "/", `{}`, model.SyncModeLazy, 900, nil).RBACEnabled, "no --rbac: the default")
+	off, on := false, true
+	assert.False(t, storageAddRow("a", "local", "/", `{}`, model.SyncModeLazy, 900, &off).RBACEnabled, "--rbac=false")
+	assert.True(t, storageAddRow("a", "local", "/", `{}`, model.SyncModeLazy, 900, &on).RBACEnabled, "--rbac")
+	row := storageAddRow("a", "local", "/m", `{"root":"/srv"}`, model.SyncModePoll, 60, nil)
+	assert.True(t, row.Enabled)
+	assert.Equal(t, "/m", row.MountPath)
+	assert.Equal(t, 60, row.SyncIntervalS)
+}
+
+// catalogue_repair (#383) in --config is held to the admin API's rule.
+func TestStorageAdd_CatalogueRepairIsHeldToTheAPIsRule(t *testing.T) {
+	_, _, _, err := storageAddSync("s3", "", 900, `{"bucket":"b","prefix":"p","catalogue_repair":"often"}`, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "catalogue_repair must be one of automatic, warn")
+
+	_, _, cfg, err := storageAddSync("s3", "", 900, `{"bucket":"b","prefix":"p","catalogue_repair":"warn"}`, nil)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"bucket":"b","prefix":"p","catalogue_repair":"warn"}`, cfg)
+}

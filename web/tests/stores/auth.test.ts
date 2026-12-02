@@ -142,6 +142,24 @@ describe('stores/auth', () => {
     expect(await store.redeemHandoff('T')).toBe(false);
   });
 
+  // #372: a single sign-on another application started with return_to comes
+  // back through a handoff with the address to go back to; only an absolute
+  // web address is kept.
+  it('redeemHandoff keeps the return_to the server answered, and only a web address', async () => {
+    const user = { id: 7, email: 'alex@acme.local', display_name: 'Alex', role: 'user', created_at: '', updated_at: '' };
+    (AuthApi.me as ReturnType<typeof vi.fn>).mockResolvedValue({ user, permissions: [] });
+    const store = useAuthStore();
+    (AuthApi.handoff as ReturnType<typeof vi.fn>).mockResolvedValue({ user, return_to: 'https://portal.example.com/go/mail?x=1' });
+    expect(await store.redeemHandoff('T')).toBe(true);
+    expect(store.handoffReturnTo).toBe('https://portal.example.com/go/mail?x=1');
+    (AuthApi.handoff as ReturnType<typeof vi.fn>).mockResolvedValue({ user, return_to: 'javascript:alert(1)' });
+    expect(await store.redeemHandoff('T')).toBe(true);
+    expect(store.handoffReturnTo).toBeNull();
+    (AuthApi.handoff as ReturnType<typeof vi.fn>).mockResolvedValue({ user });
+    expect(await store.redeemHandoff('T')).toBe(true);
+    expect(store.handoffReturnTo).toBeNull();
+  });
+
   it('fetchMe(401) returns null without error', async () => {
     (AuthApi.me as ReturnType<typeof vi.fn>).mockRejectedValue({ response: { status: 401 } });
     const store = useAuthStore();

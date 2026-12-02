@@ -52,6 +52,10 @@ func TestActionForPath(t *testing.T) {
 		{"app extra add", http.MethodPut, "/api/admin/app-plugins/4/extras/dictionaries/pl_PL/pl_PL.dic.txt", "4", "", "app_plugin.extra_add", "app_plugin", "4"},
 		{"app extra remove", http.MethodDelete, "/api/admin/app-plugins/4/extras/dictionaries/pl_PL/pl_PL.dic.txt", "4", "", "app_plugin.extra_remove", "app_plugin", "4"},
 		{"app extra from the catalog", http.MethodPost, "/api/admin/app-plugins/4/extras-catalog/dictionaries/pl_PL", "4", "", "app_plugin.extra_add", "app_plugin", "4"},
+		// A held folder's two ways out (issue #383): a repair of the trash,
+		// and the explorer's own delete - never the fallback's trash.create.
+		{"held folder put back", http.MethodPost, "/api/admin/trash/held/2386/reattach", "2386", "", "trash.repair", "node", "2386"},
+		{"held folder to the trash", http.MethodPost, "/api/admin/trash/held/2386/discard", "2386", "", "file.delete", "node", "2386"},
 		// Generic fallback: replica isn't in the explicit switch.
 		{"generic replica patch", http.MethodPatch, "/api/admin/replica/settings", "", "", "replica.update", "replica", ""},
 		{"generic queue retry", http.MethodPost, "/api/admin/queue/abc/retry", "abc", "", "queue.create", "queue", "abc"},

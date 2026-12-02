@@ -23,7 +23,8 @@
  *     the end of its stem, never its extension;
  *   - trailing dots and spaces become `_` (Windows drops them, and `report.`
  *     would land on `report`);
- *   - a Windows device name (`CON`, `aux.txt`, `com1.log`) gets `_` in front.
+ *   - a Windows device name (`CON`, `aux.txt`, `com1.log`, `CONIN$`) gets `_`
+ *     in front.
  *   A leading space stays: Windows allows it, and it is part of the name.
  *
  * The rules are applied on every platform for a drag-out (a drop may land on
@@ -41,6 +42,8 @@ const DEVICE_NAMES: ReadonlySet<string> = new Set([
   'CON', 'PRN', 'AUX', 'NUL',
   'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
   'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9',
+  'COM¹', 'COM²', 'COM³', 'LPT¹', 'LPT²', 'LPT³',
+  'CONIN$', 'CONOUT$',
 ]);
 
 /** Unicode's bidi controls: ALM, LRM, RLM, LRE..RLO, LRI..PDI. */

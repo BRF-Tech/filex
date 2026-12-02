@@ -47,7 +47,7 @@ func brandingShareFixture(t *testing.T) (*handlers.Share, *handlers.BrandingSour
 	require.NoError(t, err)
 
 	src := handlers.NewBrandingSource(store, false)
-	sharH := handlers.NewShare(shareSvc, store, resolver, "", sharezip.New(t.TempDir()))
+	sharH := handlers.NewShare(shareSvc, store, resolver, "", sharezip.New(zipCacheDir(t)))
 	sharH.AttachBranding(src)
 	return sharH, src, store, sh.Token
 }

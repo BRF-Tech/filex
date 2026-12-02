@@ -64,6 +64,11 @@ export async function seedLocalStorage(
       sync_interval_s: 0,
       enabled: true,
       read_only: false,
+      // #381: new storages are born with per-item access control on since 0.63.
+      // The specs were written against a storage every signed-in account opens
+      // by its role, so the seed says so; a spec that wants it on overrides
+      // it, and 318-rbac-default covers the default itself.
+      rbac_enabled: false,
       ...overrides,
     },
   });

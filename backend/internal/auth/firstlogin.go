@@ -98,6 +98,23 @@ func (p FirstLoginPolicy) Decide(groups []string) string {
 	return ""
 }
 
+// OpensToAnyone reports whether the policy opens an account for whoever the
+// provider lets in at a first sign-in: auto_create on and no allowed_groups.
+// Such a provider puts every person its identity source knows one sign-in away
+// from every storage with per-item access control off (internal/acl), with the
+// access of their role - the administrator is warned (task #381).
+func (p FirstLoginPolicy) OpensToAnyone() bool {
+	return p.AutoCreate && len(p.AllowedGroups) == 0
+}
+
+// FirstLoginReporter is an optional capability: a provider that opens accounts
+// at a first sign-in says the rule it really runs - its own defaults included
+// (an operating-system provider's auto_create is off unless told otherwise) -
+// so nothing outside the driver re-derives it from the configuration.
+type FirstLoginReporter interface {
+	FirstLoginRule() FirstLoginPolicy
+}
+
 // GroupsIntersect reports whether two group lists share a member. Compared with
 // tagname.Key: case, surrounding space and the Turkish dotted/dotless I fold, so
 // "Yöneticiler" and "YÖNETİCİLER" are the one group.

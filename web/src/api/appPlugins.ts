@@ -663,6 +663,18 @@ export interface AppThumbLimitsAnswer {
 }
 
 /**
+ * `GET/PUT …/{id}/share-links` (wasmplugin.ShareLinksAnswer, filex 0.63):
+ * whether the app's viewer opens shared files on share links, for a visitor
+ * nobody signed in. Off until an administrator turns it on.
+ */
+export interface AppShareLinksAnswer {
+  enabled: boolean;
+  /** The views that would run on a link: viewers with an interface of their
+   *  own that need no user permission. Empty: it cannot be turned on. */
+  viewers: string[];
+}
+
+/**
  * One file an administrator added to an app (`GET …/{id}/extras`,
  * backend wasmplugin/extras.go): served to its interface under its package
  * address, `extra/<path>`.
@@ -1192,6 +1204,19 @@ export const AppPluginsApi = {
   async putThumbLimits(id: number, limits: AppThumbLimits): Promise<AppThumbLimitsAnswer> {
     const { data } = await api.put<AppThumbLimitsAnswer>(`${BASE}/${id}/thumbnails`, limits);
     return data;
+  },
+
+  /** Whether an app's viewer runs on share links (filex 0.63). */
+  async shareLinks(id: number): Promise<AppShareLinksAnswer> {
+    const { data } = await api.get<Partial<AppShareLinksAnswer>>(`${BASE}/${id}/share-links`);
+    return { enabled: data.enabled === true, viewers: data.viewers ?? [] };
+  },
+
+  /** Turn it on or off. 409 `no_share_viewer`: the app has no viewer that
+   *  could run on a link; an API key gets 403 `session_required`. */
+  async putShareLinks(id: number, enabled: boolean): Promise<AppShareLinksAnswer> {
+    const { data } = await api.put<Partial<AppShareLinksAnswer>>(`${BASE}/${id}/share-links`, { enabled });
+    return { enabled: data.enabled === true, viewers: data.viewers ?? [] };
   },
 
   /** The files an administrator added to an app (its extra dictionaries). */

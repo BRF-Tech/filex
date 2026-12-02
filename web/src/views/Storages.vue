@@ -9,7 +9,7 @@ import { useSyncNow } from '@/composables/useSyncNow';
 import { useStorageDelete } from '@/composables/useStorageDelete';
 import { useToastStore } from '@/stores/toast';
 import { extractError } from '@/api/client';
-import type { StorageRef } from '@/api/types';
+import type { OpenStorage, StorageRef } from '@/api/types';
 import { fileCountOf, formatBytes, formatNumber, formatRelative } from '@/lib/format';
 
 import Button from '@/components/ui/Button.vue';
@@ -17,6 +17,7 @@ import Badge from '@/components/ui/Badge.vue';
 import Modal from '@/components/ui/Modal.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
 import Spinner from '@/components/ui/Spinner.vue';
+import OpenFirstSignInNotice from '@/components/OpenFirstSignInNotice.vue';
 import { syncStateLabel, syncTone } from '@/lib/syncTone';
 import {
   DataTable,
@@ -45,6 +46,15 @@ const deleting = del.busy;
 async function load() {
   await storages.fetch();
 }
+
+/* Task #381 - the storages a first sign-in opens to anybody, as the server
+ * says them on each row (`open_first_sign_in`): access control off, and a
+ * sign-in provider that opens an account for whoever it lets in. */
+const openStorages = computed<OpenStorage[]>(() =>
+  storages.items
+    .filter((s) => s.open_first_sign_in?.length)
+    .map((s) => ({ id: s.id, name: s.name, providers: s.open_first_sign_in ?? [] })),
+);
 
 const syncNow = useSyncNow();
 
@@ -222,6 +232,8 @@ onMounted(load);
         </Button>
       </div>
     </div>
+
+    <OpenFirstSignInNotice :storages="openStorages" />
 
     <div v-if="storages.loading && storages.empty" class="card card-body text-center text-zinc-500">
       <Spinner />

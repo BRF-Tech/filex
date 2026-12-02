@@ -153,6 +153,10 @@ func validDomain(s string) bool {
 	return true
 }
 
+// FirstLoginRule is the first-login rule this provider runs
+// (auth.FirstLoginReporter).
+func (d *Driver) FirstLoginRule() auth.FirstLoginPolicy { return d.firstLogin }
+
 // Capabilities implements auth.Driver.
 func (d *Driver) Capabilities() auth.Capabilities {
 	return auth.Capabilities{SignIn: true, Logout: true}

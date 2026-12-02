@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/pkg/pluginkit"
+	"github.com/brf-tech/filex/backend/pkg/pluginkit/enginecmd"
 	"github.com/brf-tech/filex/backend/pkg/pluginkit/officecmd"
 	"github.com/brf-tech/filex/backend/pkg/pluginkit/wire"
 )
@@ -194,6 +195,17 @@ type Host struct {
 	// HTTPFn answers http_request for a granted host. The default is a
 	// 200 with an empty body.
 	HTTPFn func(req pluginkit.HTTPRequest) (*pluginkit.HTTPResponse, error)
+
+	// MediaCaps is what media_capabilities answers (media.go). nil: ffmpeg
+	// and ffprobe installed, no working hardware, the host's default limits.
+	// Set Transcode false, a hardware kind Available, or the limits to play
+	// another server.
+	MediaCaps *pluginkit.MediaCapabilities
+	// MediaProbeFn answers media_probe for a ref. The default is a probe
+	// that found no streams.
+	MediaProbeFn func(ref string) (*pluginkit.MediaProbe, error)
+	// Streams are the stream sessions the app opened, in order (media.go).
+	Streams []*Stream
 
 	// MailPerHour is the quota mail_send enforces (the real host: 60).
 	MailPerHour int
@@ -777,13 +789,16 @@ func (h *Host) engineRunLocked(req pluginkit.EngineRequest) (*pluginkit.EngineRe
 	if err := h.needJob("engines run"); err != nil {
 		return nil, err
 	}
-	if len(req.Args) > 256 {
-		return nil, hostErr(wire.ErrInvalid, "too many arguments")
+	// The host's own rule (pluginkit/enginecmd), not a copy of it.
+	if err := enginecmd.Check(req.Engine, req.Args); err != nil {
+		return nil, hostErr(wire.ErrInvalid, err.Error())
 	}
-	for _, a := range req.Args {
-		if err := checkEngineArg(a); err != nil {
-			return nil, err
-		}
+	inputs := make([]string, 0, len(req.Inputs))
+	for name := range req.Inputs {
+		inputs = append(inputs, name)
+	}
+	if err := enginecmd.CheckInputs(req.Engine, inputs); err != nil {
+		return nil, hostErr(wire.ErrInvalid, err.Error())
 	}
 	var office *officecmd.Command
 	if officecmd.IsEngine(req.Engine) {
@@ -841,27 +856,6 @@ func (h *Host) artefactLocked(name string, data []byte) wire.OutputRef {
 	h.files[ref] = f
 	h.order = append(h.order, ref)
 	return wire.OutputRef{Ref: ref, Name: name}
-}
-
-// checkEngineArg mirrors the host's rule: every argument is a bare token —
-// no path separators, no `..`, no `@list`, no protocol prefixes.
-func checkEngineArg(a string) error {
-	if len(a) > 4096 {
-		return hostErr(wire.ErrInvalid, "argument too long")
-	}
-	if strings.ContainsAny(a, "/\\\x00") || strings.Contains(a, "..") {
-		return hostErr(wire.ErrInvalid, "argument may not contain path separators or '..': "+a)
-	}
-	if strings.HasPrefix(a, "@") {
-		return hostErr(wire.ErrInvalid, "argument may not read a file list: "+a)
-	}
-	lower := strings.ToLower(a)
-	for _, bad := range []string{"file:", "http:", "https:", "ftp:", "pipe:", "tcp:", "udp:", "rtsp:", "rtmp:", "concat:", "subfile:", "data:", "-safe", "-protocol_whitelist", "--infilter", "-shell"} {
-		if strings.HasPrefix(lower, bad) || strings.Contains(lower, "="+bad) {
-			return hostErr(wire.ErrInvalid, "argument not allowed: "+a)
-		}
-	}
-	return nil
 }
 
 // ── people, notifications, mail, network ───────────────────────────────

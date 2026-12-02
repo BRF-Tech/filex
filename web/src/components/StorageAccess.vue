@@ -239,7 +239,9 @@ async function enable() {
 </script>
 
 <template>
-  <section class="card" data-testid="storage-access">
+  <!-- id: the address of this section (`/admin/storages/<id>#storage-access`),
+       where the "open to every new account" warning links (task #381). -->
+  <section id="storage-access" class="card" data-testid="storage-access">
     <header class="card-header flex items-center justify-between gap-2">
       <h2 class="flex items-center gap-2 text-sm font-semibold">
         <UsersRound class="h-4 w-4" /> {{ t('storages.access.title') }}

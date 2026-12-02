@@ -28,6 +28,11 @@ const api = vi.hoisted(() => ({
 }));
 const fx = vi.hoisted(() => ({ providers: [] as unknown[], review: true }));
 
+// The server's defaults card (components/settings/InstanceSettingsCard, #258):
+// the trusted return addresses on this page have their own test
+// (instanceSettingsCard.test.ts); here it would only reach the network.
+vi.mock('@/components/settings/InstanceSettingsCard.vue', () => ({ default: { template: '<div />' } }));
+
 vi.mock('@/api/auth-providers', () => ({
   AuthProvidersApi: {
     overview: vi.fn(async () => ({

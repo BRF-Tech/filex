@@ -42,6 +42,8 @@
  *     same as an administrator editing it.
  *   • Thumbnails (0.50): only for an app that draws them - the kinds, and
  *     its limits (AppPluginThumbLimits).
+ *   • Share links (0.63): only for an app with a viewer - whether it runs
+ *     on share links (AppPluginShareLinks).
  *   • Dictionaries (0.57): only for an app that names them in its manifest
  *     (`ui.extras.dictionaries`) and reads its own package - the
  *     dictionaries an administrator adds or installs from the app's release
@@ -79,6 +81,7 @@ import ChipInput from '@/components/ui/ChipInput.vue';
 import Modal from '@/components/ui/Modal.vue';
 import { DataTable, type ContextAction, type DataColumn } from '@brftech/filex-core';
 import AppPluginThumbLimits from './AppPluginThumbLimits.vue';
+import AppPluginShareLinks from './AppPluginShareLinks.vue';
 import AppPluginDictionaries from './AppPluginDictionaries.vue';
 import { declaresExtra } from '@/lib/appDictionaries';
 
@@ -662,6 +665,10 @@ function onLockAction(key: string, row: AppPluginLock) {
 
         <!-- Thumbnails (0.50): an app that draws them, its limits. -->
         <AppPluginThumbLimits v-if="detail.manifest.thumbnails" :plugin-id="detail.id" />
+
+        <!-- Share links (0.63): an app with a viewer, whether it opens shared
+             files on a link's page. -->
+        <AppPluginShareLinks v-if="detail.manifest.views?.some((v) => v.placement === 'viewer')" :plugin-id="detail.id" />
 
         <!-- Dictionaries (0.57): what an administrator adds for an app whose
              interface reads its own package - the office editor's languages

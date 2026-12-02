@@ -1,17 +1,21 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/brf-tech/filex/backend/internal/auth/drivers/local"
+	"github.com/brf-tech/filex/backend/internal/identity"
 	"github.com/brf-tech/filex/backend/internal/identitystore"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/testutil"
@@ -127,6 +131,148 @@ func TestFirstRun_NoOpWhenUsersPresent(t *testing.T) {
 	// File MUST NOT have been written.
 	_, err = os.Stat(filepath.Join(dataDir, ".first-run.txt"))
 	assert.True(t, os.IsNotExist(err), "first-run.txt should not exist on second-run")
+}
+
+// TestFirstRun_ASeedOnAnInstalledDatabaseIsReportedNotApplied - GitHub #147.
+// FILEX_ADMIN_EMAIL / FILEX_ADMIN_PASSWORD are a first-boot seed: with users
+// present they change nothing. FirstRun returned the same empty result as when
+// nothing was supplied, so the skip was silent and the values' password met
+// "Wrong credentials". It now reports a seed the database does not hold, and
+// stays quiet when a restart passes the values the database already has.
+func TestFirstRun_ASeedOnAnInstalledDatabaseIsReportedNotApplied(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name, email, password string
+		ignored               bool
+	}{
+		{"nothing supplied", "", "", false},
+		{"the same e-mail and password again", "boss@example.com", "seeded-pw", false},
+		{"the same e-mail, no password", "boss@example.com", "", false},
+		{"another password for that account", "boss@example.com", "changed-in-values", true},
+		{"an e-mail with no account", "admin@example.com", "change-me-admin", true},
+		{"an e-mail with no account, no password", "admin@example.com", "", true},
+		{"a password only, and no admin@local account", "", "change-me-admin", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, store := testutil.NewTestDB(t)
+			hash, err := local.HashPassword("seeded-pw")
+			require.NoError(t, err)
+			_, err = store.CreateUser(ctx, "boss@example.com", hash, model.RoleAdmin, "en", model.TimezoneUnset)
+			require.NoError(t, err)
+			dataDir := t.TempDir()
+
+			creds, err := FirstRun(ctx, store, dataDir, tc.email, tc.password)
+			require.NoError(t, err)
+			assert.Equal(t, tc.ignored, creds.SeedIgnored)
+			assert.Empty(t, creds.AdminEmail, "no bootstrap: the banner prints no first-run block")
+			assert.False(t, creds.Preset)
+
+			// Nothing was applied: still one account, its password unchanged.
+			cnt, err := store.CountUsers(ctx)
+			require.NoError(t, err)
+			assert.EqualValues(t, 1, cnt)
+			user, err := store.GetUserByEmail(ctx, "boss@example.com")
+			require.NoError(t, err)
+			require.NoError(t, bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("seeded-pw")))
+			_, err = os.Stat(filepath.Join(dataDir, ".first-run.txt"))
+			assert.True(t, os.IsNotExist(err))
+		})
+	}
+}
+
+// TestFirstRun_TheIssue147Install - the first start had no admin block, so
+// admin@local came up with a random password; the block filled in afterwards
+// is reported on every later start until the database holds it.
+func TestFirstRun_TheIssue147Install(t *testing.T) {
+	ctx := context.Background()
+	_, store := testutil.NewTestDB(t)
+	first, err := FirstRun(ctx, store, t.TempDir(), "", "")
+	require.NoError(t, err)
+	require.Equal(t, "admin@local", first.AdminEmail)
+	assert.False(t, first.SeedIgnored, "a bootstrap applies the seed, it does not ignore it")
+
+	later, err := FirstRun(ctx, store, t.TempDir(), "admin@example.com", "change-me-admin")
+	require.NoError(t, err)
+	assert.True(t, later.SeedIgnored, "the values name an account that does not exist")
+	// When the database was set up comes with it: the reporter's database
+	// turned out to be older than the install.
+	setUp, err := store.GetSetting(ctx, "first_run_at")
+	require.NoError(t, err)
+	require.NotEmpty(t, setUp)
+	assert.Equal(t, setUp, later.DatabaseSetUpAt)
+	_, err = time.Parse(time.RFC3339, later.DatabaseSetUpAt)
+	assert.NoError(t, err)
+
+	later, err = FirstRun(ctx, store, t.TempDir(), "", "change-me-admin")
+	require.NoError(t, err)
+	assert.True(t, later.SeedIgnored, "a password only: not the one admin@local has")
+
+	later, err = FirstRun(ctx, store, t.TempDir(), "", first.AdminPassword)
+	require.NoError(t, err)
+	assert.False(t, later.SeedIgnored, "the password admin@local really has")
+	assert.Empty(t, later.DatabaseSetUpAt, "only told with a seed that was ignored")
+}
+
+// TestFirstRun_AMixedCaseSeedEmailSignsIn - sign-in lowercases what is typed
+// and looks the e-mail up exactly, and every other door that creates an
+// account stores it lower case. FirstRun kept FILEX_ADMIN_EMAIL as written, so
+// an administrator seeded as "Boss@Example.COM" was never found by its e-mail:
+// "Wrong credentials" with the right password.
+func TestFirstRun_AMixedCaseSeedEmailSignsIn(t *testing.T) {
+	ctx := context.Background()
+	_, store := testutil.NewTestDB(t)
+	creds, err := FirstRun(ctx, store, t.TempDir(), " Boss@Example.COM ", "s3cret-preset-pw")
+	require.NoError(t, err)
+	assert.Equal(t, "boss@example.com", creds.AdminEmail)
+
+	u, err := identity.Resolve(ctx, store, "Boss@Example.COM")
+	require.NoError(t, err, "sign-in finds the administrator by the e-mail as the operator wrote it")
+	assert.Equal(t, model.RoleAdmin, u.Role)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte("s3cret-preset-pw")))
+
+	again, err := FirstRun(ctx, store, t.TempDir(), "Boss@Example.COM", "s3cret-preset-pw")
+	require.NoError(t, err)
+	assert.False(t, again.SeedIgnored, "a restart with the same values holds")
+
+	// An administrator seeded with its capitals kept, as FirstRun used to:
+	// the same values still name it, so no warning at every start.
+	_, older := testutil.NewTestDB(t)
+	hash, err := local.HashPassword("s3cret-preset-pw")
+	require.NoError(t, err)
+	_, err = older.CreateUser(ctx, "Boss@Example.COM", hash, model.RoleAdmin, "en", model.TimezoneUnset)
+	require.NoError(t, err)
+	kept, err := FirstRun(ctx, older, t.TempDir(), "Boss@Example.COM", "s3cret-preset-pw")
+	require.NoError(t, err)
+	assert.False(t, kept.SeedIgnored)
+}
+
+// TestWarnSeedIgnored_OneWarningLineWithoutTheValues - what Start logs for
+// SeedIgnored: one WARN line naming the variables and the command that sets
+// the password, never the values themselves; nothing at all otherwise.
+func TestWarnSeedIgnored_OneWarningLineWithoutTheValues(t *testing.T) {
+	ctx := context.Background()
+	_, store := testutil.NewTestDB(t)
+	_, err := FirstRun(ctx, store, t.TempDir(), "", "")
+	require.NoError(t, err)
+	fr, err := FirstRun(ctx, store, t.TempDir(), "admin@example.com", "change-me-admin")
+	require.NoError(t, err)
+	require.True(t, fr.SeedIgnored)
+
+	var buf bytes.Buffer
+	warnSeedIgnored(slog.New(slog.NewTextHandler(&buf, nil)), fr)
+	out := buf.String()
+	assert.Equal(t, 1, strings.Count(out, "\n"), "one line: %q", out)
+	assert.Contains(t, out, "level=WARN")
+	assert.Contains(t, out, "FILEX_ADMIN_EMAIL / FILEX_ADMIN_PASSWORD ignored")
+	assert.Contains(t, out, "only while the database has no users")
+	assert.Contains(t, out, "filex admin random-password --email <email>")
+	assert.Contains(t, out, "database_set_up_at="+fr.DatabaseSetUpAt, "when the database was set up")
+	assert.NotContains(t, out, "change-me-admin", "the password is never logged")
+	assert.NotContains(t, out, "admin@example.com", "nor the e-mail")
+
+	buf.Reset()
+	warnSeedIgnored(slog.New(slog.NewTextHandler(&buf, nil)), FirstRunCredentials{})
+	assert.Empty(t, buf.String(), "no seed ignored, no line")
 }
 
 // TestFirstRun_PresetAdminFromEnv — supplying admin email+password (from

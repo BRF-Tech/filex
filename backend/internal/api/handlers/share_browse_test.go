@@ -54,7 +54,7 @@ func newBrowseFixture(t *testing.T, files map[string]string) (*handlers.Share, d
 	sh, err := shareSvc.Create(ctx, share.CreateOpts{NodeID: node.ID})
 	require.NoError(t, err)
 
-	return handlers.NewShare(shareSvc, store, resolver, "", sharezip.New(t.TempDir())), store, sh
+	return handlers.NewShare(shareSvc, store, resolver, "", sharezip.New(zipCacheDir(t))), store, sh
 }
 
 func browseGet(h *handlers.Share, token, query string) *httptest.ResponseRecorder {
@@ -193,7 +193,7 @@ func TestShareBrowse_PinEnforced(t *testing.T) {
 	shareSvc := share.NewService(store)
 	sh, err := shareSvc.Create(ctx, share.CreateOpts{NodeID: node.ID, PIN: "1234"})
 	require.NoError(t, err)
-	h := handlers.NewShare(shareSvc, store, resolver, "", sharezip.New(t.TempDir()))
+	h := handlers.NewShare(shareSvc, store, resolver, "", sharezip.New(zipCacheDir(t)))
 
 	// Browse without PIN → the PIN form, not the listing.
 	rec := browseGet(h, sh.Token, "")

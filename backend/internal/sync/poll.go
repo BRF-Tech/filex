@@ -121,6 +121,21 @@ func (s *storageSyncer) run(ctx context.Context) error {
 		return err
 	}
 
+	if c.rehomed > 0 {
+		// Once per pass: an older version's leftovers are repaired in one
+		// pass, and a storage without any says nothing.
+		slog.Info("sync: rows put back under the folder their path is in",
+			slog.Int("rows", c.rehomed),
+			slog.String("storage", s.storage.Name))
+	}
+	if c.misplaced > 0 {
+		// Catalogue repair `warn`: said once per pass, at INFO - a known
+		// state the operator chose to keep, not an error to file each pass.
+		slog.Info("sync: rows name another folder than the one their path is in; catalogue repair is warn only, so they stay",
+			slog.Int("rows", c.misplaced),
+			slog.String("storage", s.storage.Name))
+	}
+
 	s.reconcileTrash(ctx)
 	s.reconcileInternalTrees(ctx)
 	s.dropVanished(ctx)
@@ -240,6 +255,12 @@ type walkCounts struct {
 	// reconciled is the part of updated that settled a staged upload whose
 	// bytes were already on the storage (settleTransfer).
 	reconciled int
+	// rehomed is the part of updated put back under the folder its path is
+	// in (rehome, issue #383).
+	rehomed int
+	// misplaced counts the rows rehome would have put back on a storage
+	// whose catalogue repair is `warn` (storage.CatalogueRepairOf).
+	misplaced int
 	// partial is set when a directory below the walk's root could not be
 	// listed, or was left uncatalogued: the walk carries on past it, and
 	// everything under it looks unseen without being gone.
@@ -737,6 +758,9 @@ func markerFirst(objs []storage.Object) {
 func (s *storageSyncer) catalogueEntry(ctx context.Context, p string, parent *int64, obj storage.Object, c *walkCounts, b *entryBatch) (n *model.Node, descend bool, err error) {
 	hash := pathkey.Hash(s.storage.ID, obj.Path)
 	if existing, _ := s.store.GetNodeByPath(ctx, s.storage.ID, hash); existing != nil {
+		if err := s.rehome(ctx, p, parent, existing, c, b); err != nil {
+			return nil, false, err
+		}
 		s.refreshEntry(ctx, existing, obj, c, b)
 		return existing, existing.Type == model.NodeTypeDirectory, nil
 	}
@@ -873,6 +897,91 @@ func (s *storageSyncer) catalogueEntry(ctx context.Context, p string, parent *in
 	// of an existing storage, and the reason the hook exists.
 	b.scan = append(b.scan, created)
 	return created, obj.Kind == storage.KindDirectory, nil
+}
+
+// rehome puts a row the listing found by its path under the folder the walk
+// is listing, when the row names another folder as its parent (issue #383).
+//
+// ⚠⚠ The catalogue finds a row by its PATH and used to never ask about its
+// parent, while the file manager, the folder sizes and the path lookups find
+// rows by their PARENT. A row whose two disagree is listed nowhere its path
+// says: measured on a live install (2026-12-02), 194 files bound to nine
+// folder rows an older scan had deleted alone (the next scan made new rows
+// for the folders), 248 bound to a neighbouring folder's row, and 49 at the
+// root with paths below it - every one of them on the storage, in search, and
+// missing from its folder in the file manager, pass after pass.
+//
+// Only the parent changes: the row keeps its id, its path, its shares,
+// versions and comments. Access is decided by path (grants, locks, a share's
+// folder), so nobody's changes. It moves only when the walk knows the row of
+// the folder it lists (parent; nil only at the storage root) and the row's
+// path is directly in that folder.
+//
+// errRetryOutsideTx: the move failed inside the directory's transaction (see
+// applyListing). Outside one a failure is left as it was, for the next pass.
+func (s *storageSyncer) rehome(ctx context.Context, p string, parent *int64, existing *model.Node, c *walkCounts, b *entryBatch) error {
+	if sameParent(existing.ParentID, parent) {
+		return nil
+	}
+	dir := relDir(p)
+	if parent == nil && dir != "" {
+		// A walk that does not know its folder's row: no answer to move to.
+		return nil
+	}
+	if relDir(path.Dir("/"+relDir(existing.Path))) != dir {
+		return nil
+	}
+	if s.repairMode() == storage.CatalogueRepairWarn {
+		// The operator chose to see these rather than have them moved:
+		// counted, said once per pass, and Admin -> Trash lists the deleted
+		// folders still holding items, with Put back and Move to trash.
+		c.misplaced++
+		return nil
+	}
+	if err := s.store.MoveNode(ctx, existing.ID, parent, existing.Name, existing.Path, existing.PathHash); err != nil {
+		if b.inTx {
+			return errRetryOutsideTx
+		}
+		slog.Info("sync: a row names another folder than the one its path is in, and could not be moved; left for the next pass",
+			slog.Int64("node", existing.ID),
+			slog.String("path", existing.Path),
+			slog.String("storage", s.storage.Name),
+			slog.String("err", err.Error()))
+		return nil
+	}
+	existing.ParentID = parent
+	c.updated++
+	c.rehomed++
+	return nil
+}
+
+// repairMode is the storage's catalogue repair (storage.CatalogueRepairOf):
+// its own value, else the server's default. Read only for a row out of place,
+// so a pass over a clean catalogue never decodes the config for it.
+func (s *storageSyncer) repairMode() string {
+	cfg := map[string]any{}
+	if len(s.storage.ConfigJSON) > 0 {
+		_ = jsonToMap(s.storage.ConfigJSON, &cfg)
+	}
+	return storage.CatalogueRepairOf(cfg)
+}
+
+// sameParent reports whether two parent ids name the same row (nil: the root).
+func sameParent(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+// relDir is p as a storage-relative path without leading or trailing slash
+// ("" for the root), whichever spelling it came in.
+func relDir(p string) string {
+	c := strings.Trim(path.Clean("/"+strings.Trim(p, "/")), "/")
+	if c == "." {
+		return ""
+	}
+	return c
 }
 
 // refreshEntry is catalogueEntry for an entry that already has a row. A row

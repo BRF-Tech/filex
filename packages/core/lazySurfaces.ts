@@ -36,6 +36,10 @@ export const LAZY_SURFACES = [
   // The viewer (and Quick Look, which wraps it): opened with a file.
   'modals/PreviewModal.vue',
   'components/QuickLook.vue',
+  // The video viewer, with its track probe and playability rules (#145):
+  // the viewer above imports it, and an app surface's preview node loads
+  // it with its first video (0.63).
+  'components/VideoPreview.vue',
   // The person's own settings, drawn in the explorer for a host that asks
   // (`config.account.settings`, the desktop app), and its time-zone picker.
   'components/UserSettingsDialog.vue',
@@ -60,6 +64,17 @@ export const LAZY_SURFACES = [
   'components/E2eRecoveryUnlockModal.vue',
   'components/E2eFileEncryptModal.vue',
   'components/E2eFileUnlockModal.vue',
+  // The Connections and API-keys overlays (0.63). The panels and the guide
+  // builder below are re-exported by src/index.ts for hosts, so each needs a
+  // chunk of its own too, or the entry's re-export keeps it in the explorer's
+  // chunk; only ConnectionsPanel draws them.
+  'components/ConnectionsPanel.vue',
+  'components/TokensPanel.vue',
+  'components/ConnectionGuideView.vue',
+  'components/S3KeysPanel.vue',
+  'components/SSHKeysPanel.vue',
+  'components/NFSExportsPanel.vue',
+  'lib/connectionGuides.ts',
 ] as const;
 
 export type LazySurface = (typeof LAZY_SURFACES)[number];

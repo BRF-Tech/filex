@@ -1,7 +1,7 @@
 name: filex
 services:
   filex:
-    image: ghcr.io/brf-tech/filex:v0.62.1
+    image: ghcr.io/brf-tech/filex:v0.63.0
     container_name: filex
     restart: unless-stopped
     network_mode: bridge
@@ -40,10 +40,10 @@ services:
             en_US: Container path of the storage created on the first start.
         - container: FILEX_ADMIN_EMAIL
           description:
-            en_US: Optional. Email of the first administrator. Leave empty for admin@local.
+            en_US: "Optional. Email of the first administrator, used only on the first start: a later change is ignored (reset with filex admin random-password). Leave empty for admin@local."
         - container: FILEX_ADMIN_PASSWORD
           description:
-            en_US: Optional. Password of the first administrator. Leave empty for a random password, printed once in the app log.
+            en_US: "Optional. Password of the first administrator, used only on the first start: a later change is ignored (reset with filex admin random-password). Leave empty for a random password, printed once in the app log."
         - container: FILEX_SECRET_KEY
           description:
             en_US: Optional. 32 or more random characters used to encrypt stored secrets (S3 access keys, push notifications, sign-in provider secrets). Back it up and keep it unchanged once set.
@@ -97,7 +97,7 @@ x-casaos:
         On the first start filex creates the administrator admin@local with a random password. The password is printed once in the app log and saved in /DATA/AppData/filex/data/.first-run.txt. To choose the first administrator yourself, set FILEX_ADMIN_EMAIL and FILEX_ADMIN_PASSWORD before installing.
 
         The app opens at /admin, where the administrator signs in. Accounts you create for other people sign in at /drive.
-  version: "0.62.1"
+  version: "0.63.0"
   update_at: "2026-11-12"
   release_notes:
     en_US: First version in the ZimaOS App Store.

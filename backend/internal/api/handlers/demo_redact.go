@@ -381,5 +381,6 @@ func newDemoAwareStorages(d AIAdminDeps) *Storages {
 	h.DemoMode = d.DemoMode
 	h.ForgetStorage = d.ForgetStorage
 	h.ReplicaLinks = d.ReplicaLinks
+	h.AuthLive = d.AuthLive
 	return h
 }

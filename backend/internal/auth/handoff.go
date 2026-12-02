@@ -106,8 +106,13 @@ type HandoffTicket struct {
 	// ticket and continues it there. Only the key travels - the stored hash
 	// of the request's nonce, never the nonce.
 	OAuthRequest string
-	IssuedAt     time.Time
-	ExpiresAt    time.Time
+	// ReturnTo is where an SSO round that started elsewhere ends once the
+	// session is open on the target: a return address the start accepted
+	// (handlers/sso_return.go, package returnto), "" for none. The target
+	// answers it to the sign-in page, which goes on there.
+	ReturnTo  string
+	IssuedAt  time.Time
+	ExpiresAt time.Time
 }
 
 // HandoffStore holds the tickets in flight.

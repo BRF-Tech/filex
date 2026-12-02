@@ -42,7 +42,12 @@ A file action needs **both** of these:
 
 1. **The path** - the folder grant level (RBAC.md): viewer to read, editor to
    change, owner to share with a person or a group. A `viewer` account is capped at viewer
-   everywhere; an app lock caps a frozen file at viewer for everyone.
+   everywhere; an app lock caps a frozen file at viewer for everyone. On a
+   storage whose per-item access control is off there are no grants to ask:
+   every signed-in account reaches all of it at its role's level. A new storage
+   starts with it on since 0.63, so nobody reaches it until it is given to
+   them; a storage saved before keeps what it had
+   ([RBAC.md → New storages start with it on](RBAC.md#new-storages-start-with-it-on)).
 2. **The permission** - resolved per account, lowest layer first:
 
 | Layer | Source |
@@ -107,7 +112,7 @@ A write decides create vs modify **per file**: replacing a file that is there is
 | `access.ftp` | FTPS |
 | `access.s3` | S3 - creating keys and signing with them |
 | `access.nfs` | NFS - creating exports and mounting them |
-| `access.api` | Creating API keys and [uploaders](UPLOADERS.md) **and using any API key or uploader key** |
+| `access.api` | Creating API keys and [uploaders](UPLOADERS.md), connecting an app with **Allow** ([INTEGRATION.md](INTEGRATION.md#4h-connecting-an-app-with-allow)), **and using any API key, uploader key or connected app's key** |
 | `access.desktop` | Desktop sign-in, and using the key a desktop pairing made |
 
 ### Own account

@@ -627,9 +627,12 @@ filex migrate down       # roll back exactly one migration
 - [ ] **Read-only storages where writes aren't needed.** Set `read_only: true` on
       archive/replica mounts so uploads, renames, moves and deletes are refused
       (see [STORAGE.md → Read-only mounts](STORAGE.md#read-only-mounts)).
-- [ ] **RBAC per storage.** Enable `rbac_enabled` on storages that shouldn't be
-      visible to every authenticated user; grants then gate access (see
-      [RBAC.md](RBAC.md)).
+- [ ] **RBAC per storage.** A new storage starts with `rbac_enabled` on; one
+      made by an earlier version keeps what it had. Check it is on for every
+      storage that shouldn't be visible to every authenticated user (the
+      storage list flags one that is open to every account a sign-in provider
+      makes); grants then gate access (see
+      [RBAC.md → New storages start with it on](RBAC.md#new-storages-start-with-it-on)).
 - [ ] **Least-privilege API tokens.** Scope tokens to only the verbs they need
       (`read` / `write` / `delete` / `mcp` / `admin`) and use **`root:`
       confinement** to lock a token to one sub-folder. Confinement is enforced in

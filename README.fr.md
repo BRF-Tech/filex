@@ -84,7 +84,7 @@ La même interface en composant Vue 3, en composant React et en composant web `<
 
 **🤖 Applications et agents IA**
 
-Des applications en bac à sable - Signature électronique, Convertir, draw.io - et un serveur MCP intégré qu’un agent peut piloter.
+Des applications en bac à sable - Signature électronique, Convertir, un lecteur vidéo, draw.io - et un serveur MCP intégré qu’un agent peut piloter.
 
 [Applications →](#applications) · [Agents IA / MCP →](#agents-ia--mcp)
 
@@ -190,6 +190,8 @@ en entier, avec ses limites et le guide qui la documente, se trouve dans
   Récents · Favoris · Brouillons · Corbeille** ; des vues liste, grille et galerie ; des
   onglets, des étiquettes et une palette ⌘K.
 - Les avatars de présence et les modifications de fichiers arrivent en direct, par WebSocket.
+- Un envoi, ou une copie entre deux stockages, indique sa vitesse et le temps qu’il reste. Une
+  vidéo que le navigateur ne peut pas lire le dit et propose l’application qui la lit.
 - Composez un thème à vos couleurs et faites-en le thème par défaut : la page de connexion et
   chaque lien public le portent aussi, et un téléphone installe l’application web sous le nom
   et le logo de votre instance.
@@ -413,8 +415,8 @@ Toutes les fonctionnalités de stockage et de protocoles en détail : [docs/FEA
   script qui dépose des fichiers dans un dossier et répond à chacun par un lien. **Mes
   partages** liste chaque lien que vous avez créé, pour le copier ou le révoquer.
 - Partagez un dossier avec une personne ou un groupe et il apparaît dans ses **Partagés avec
-  moi**. Le stockage doit avoir **Contrôle d’accès par élément (RBAC)** activé, ce qui n’est
-  pas le cas par défaut.
+  moi**. Le stockage doit avoir **Contrôle d’accès par élément (RBAC)** activé : un nouveau
+  stockage commence avec, et celui qu’une version antérieure a créé garde ce qu’il avait.
 - Les suppressions sont réversibles pendant une durée de conservation et les écritures
   gardent des instantanés, les deux à l’intérieur du stockage que vous avez déjà monté.
 - Dossiers chiffrés de bout en bout : chiffrés dans le navigateur, et le serveur ne reçoit
@@ -759,7 +761,7 @@ interface qui lui est propre dans un cadre en bac à sable, ou les deux. Vous l�
 depuis le lien d’une boutique ou depuis son adresse GitHub, vous lisez chaque autorisation
 qu’elle demande, et rien ne se met à jour tout seul. Les personnes de votre filex peuvent
 parcourir une boutique de confiance sur son écran **Boutique d’applications** et vous
-demander une application ou une extension de stockage. Cinq sont livrées sous forme de
+demander une application ou une extension de stockage. Six sont livrées sous forme de
 dépôts publics :
 
 | Application | Ce qu’elle ajoute |
@@ -769,11 +771,19 @@ dépôts publics :
 | [Office editor](https://github.com/BRF-Tech/filex-office-editor) | Les documents Word, Excel et PowerPoint dans l’éditeur d’ONLYOFFICE, dans le navigateur et sans Document Server ; ses versions 0.2.0 et 0.3.0, faites pour filex 0.56, ajoutent les dossiers chiffrés et l’édition à plusieurs en même temps | ; sa 0.4.0, faite pour filex 0.57, ouvre tous les types qu’ouvre un Document Server (`.doc`, `.xls`, `.ppt`, `.csv`...) et apporte un moteur bureautique que filex exécute sur le serveur pour les vignettes et les conversions des documents bureautiques ([docs/OFFICE-EDITOR.md](docs/OFFICE-EDITOR.md))
 | [filextext](https://github.com/BRF-Tech/filextext-app) | Un espace de travail texte chiffré de bout en bout dans un seul fichier `.fxtxt` |
 | [draw.io](https://github.com/BRF-Tech/filex-drawio) | L’éditeur de diagrammes draw.io, sur les fichiers `.drawio` et `.dio` |
+| [Lecteur vidéo](https://github.com/BRF-Tech/filex-video) | Lit les vidéos, y compris celles que le navigateur ne lit pas (le HEVC 4:2:2 10 bits d’une caméra, ProRes, MXF, AVCHD, AVI, WMV) : telles quelles, ou converties par le ffmpeg du serveur pendant que vous regardez, sur la carte graphique quand il y en a une ([Installation GPU](docs/INSTALLATION.md#gpu-installation-for-videos)) |
 
 Une application que vous autorisez peut modifier un fichier **à plusieurs** - le relais de
 filex met les modifications de chacun dans un seul ordre sans les lire, et qui ne peut que lire
 suit en direct - et ouvrir un fichier d’un **dossier chiffré**, que votre navigateur déchiffre
 pour elle et chiffre de nouveau avant qu’il soit enregistré.
+
+Une application peut **diffuser** une vidéo avec laquelle elle a été ouverte, telle quelle ou
+convertie par le ffmpeg du serveur pendant la lecture, et là où vous l’autorisez, sa visionneuse
+ouvre un fichier partagé directement sur la **page du lien de partage**, pour quiconque détient
+le lien, toutes les règles du lien restant en vigueur
+([docs/APP-PLUGINS.md → A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063),
+[pour les auteurs d’applications](docs/APP-PLUGINS-API.md#streaming-media-mediastream-063)).
 
 Une application peut aussi demander à être configurée une fois avant de s’exécuter - ses
 propres questions, les adresses auxquelles elle répond, qui peut l’utiliser -, garder un petit
@@ -1045,7 +1055,9 @@ des stacks prêtes à l’emploi se trouvent dans [`deploy/`](deploy/) :
   `helm repo add brf-tech https://helm.brf.sh`, puis `helm install filex brf-tech/filex`
   (ou `oci://ghcr.io/brf-tech/charts/filex`). Chaque service optionnel ci-dessus est une
   option `enabled` dans `values.yaml` - embarquez PostgreSQL / Redis / un serveur S3, ou
-  raccordez un OnlyOffice / Drawio externe.
+  raccordez un OnlyOffice / Drawio externe. Un bloc `gpu` confie la carte graphique du nœud
+  aux conversions des applications vidéo
+  ([docs/INSTALLATION.md → GPU with Kubernetes](docs/INSTALLATION.md#gpu-with-kubernetes-helm)).
 
 Les instructions pas à pas pour chaque configuration se trouvent dans
 [docs/INSTALLATION.md](docs/INSTALLATION.md).
@@ -1074,18 +1086,18 @@ limites et son guide.
 
 | Domaine | Ce que vous obtenez |
 |---|---|
-| **L’explorateur** | Une même mise en page dans l’application d’administration, l’application de bureau et chaque intégration : un panneau de navigation, des vues liste, grille et galerie, des onglets, des étiquettes personnelles et d’équipe, une palette de commandes ⌘K, des raccourcis clavier reconfigurables, de nouveaux documents depuis le menu **+ Nouveau** et des thèmes composés par l’opérateur ([Intégration](docs/INTEGRATION.md), [Thèmes](docs/INTEGRATION.md#themes)) |
+| **L’explorateur** | Une même mise en page dans l’application d’administration, l’application de bureau et chaque intégration : un panneau de navigation, des vues liste, grille et galerie, des onglets, des étiquettes personnelles et d’équipe, une palette de commandes ⌘K, des raccourcis clavier reconfigurables, de nouveaux documents depuis le menu **+ Nouveau**, des envois qui indiquent leur vitesse et le temps restant, et des thèmes composés par l’opérateur ([Intégration](docs/INTEGRATION.md), [Thèmes](docs/INTEGRATION.md#themes), [Envois](docs/UPLOADS.md)) |
 | **Stockage** | Disques locaux, S3, FTP, SFTP, WebDAV et SMB/NAS montés côte à côte, la copie et le déplacement de l’un à l’autre, et une extension pour tout le reste, depuis le panneau d’administration ou une boutique d’applications ; un petit agent, filex-watch, sur la machine à qui appartient un disque que filex atteint par le réseau, pour que les changements faits là-bas apparaissent aussitôt ([Stockage](docs/STORAGE.md), [Extensions de stockage](docs/PLUGINS.md), [filex-watch](docs/FILEX-WATCH.md)) |
 | **Sans navigateur** | La même arborescence servie en S3, SFTP, FTPS, NFSv3 et WebDAV - un déplacement ou une suppression faits par là sont aussi sûrs, à côté d’une analyse du stockage, que dans l’interface web - plus `filex mount` en HTTPS ([Protocoles](docs/PROTOCOLS.md)) |
 | **Connexion** | OIDC, LDAP / Active Directory, comptes Windows et Linux, limites de tentatives de connexion et une vérification anti-robot à la connexion et sur les formulaires publics - Turnstile ou reCAPTCHA, avec une preuve de travail locale quand le fournisseur ne répond pas ([SSO](docs/SSO.md), [LDAP](docs/LDAP.md), [Comptes du système](docs/OS-LOGIN.md), [Protection anti-robot](docs/BOT-PROTECTION.md)) |
 | **Personnes et accès** | Rôles et autorisations par personne, groupes, accès par dossier et multilocataire natif ([Autorisations](docs/PERMISSIONS.md), [Groupes](docs/GROUPS.md), [Multilocataire](docs/MULTI-TENANCY.md)) |
 | **Partage** | Liens publics avec PIN, expiration et limite de téléchargements, demandes de fichiers et invitations au partage par e-mail ([Partage](docs/SHARING.md)) ; outils de capture d’écran et scripts qui téléversent et reçoivent un lien ([Téléverseurs](docs/UPLOADERS.md)) ; chaque e-mail et chaque page publique en modèle modifiable ([Modèles](docs/TEMPLATES.md)) |
 | **Protection** | Corbeille et historique des versions, analyse ClamAV facultative, dossiers chiffrés de bout en bout, réplication vers un second stockage (avec une copie initiale de ce qui s’y trouve déjà) et un journal d’audit ([Corbeille et versions](docs/TRASH-VERSIONING.md), [Protection](docs/PROTECTION.md), [Chiffrement de bout en bout](docs/E2E-ENCRYPTION.md), [Réplication](docs/REPLICATION.md), [Journal d’audit](docs/BACKEND.md#admin-audit-log)) |
-| **Visionneuses et éditeurs** | Images, vidéo, audio, PDF, Markdown, code (Monaco), documents Office dans l’application d’édition bureautique ou avec ONLYOFFICE, diagrammes draw.io, diagrammes Mermaid dessinés et modifiables en texte, modèles 3D, et archives ZIP, 7z et TAR ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archives](docs/ARCHIVES.md)) |
+| **Visionneuses et éditeurs** | Images, vidéo, audio, PDF, Markdown, code (Monaco), documents Office dans l’application d’édition bureautique ou avec ONLYOFFICE, diagrammes draw.io, diagrammes Mermaid dessinés et modifiables en texte, modèles 3D, et archives ZIP, 7z et TAR ; une vidéo que le navigateur ne peut pas lire le dit et s’ouvre dans l’application lecteur vidéo, qui la convertit sur le serveur ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archives](docs/ARCHIVES.md), [Installation GPU](docs/INSTALLATION.md#gpu-installation-for-videos)) |
 | **Recherche et miniatures** | Une recherche plein texte intégrée qui respecte les autorisations, et des miniatures pour les images, la vidéo, les PDF, les dossiers et les documents Office - celles des documents Office, dessinées sur le serveur par le moteur de l’app d’édition Office ou par un ONLYOFFICE connecté ([Recherche](docs/SEARCH.md), [Miniatures](docs/thumbnails.md)) |
 | **Temps réel** | Présence et mises à jour des fichiers en direct par WebSocket, et la modification à plusieurs d’un fichier dans une application, par le relais de filex ([Temps réel](docs/REALTIME.md), [Modifier à plusieurs](docs/APP-PLUGINS-API.md#editing-together-coedit-056)) |
 | **Clients** | Une application de bureau avec synchronisation de dossiers, une application web qu’un téléphone installe sous le nom et le logo de votre instance, une CLI, des intégrations Vue / React / composant web, une API REST et un serveur MCP ([Bureau](docs/DESKTOP.md), [Synchronisation](docs/SYNC.md), [CLI](docs/CLI.md), [Intégration](docs/INTEGRATION.md), [MCP](docs/MCP.md)) |
-| **Applications et langues** | Des applications en bac à sable (Signature électronique, Convertir, Office editor, filextext, draw.io) qui impriment en passant par filex, modifient un fichier à plusieurs par son relais et n’ouvrent le fichier d’un dossier chiffré que si vous l’autorisez, déchiffré dans votre navigateur ; des packs de langue et une mise en page de droite à gauche ([Applications](docs/APP-PLUGINS.md), [Modifier dans une application](docs/E2E-ENCRYPTION.md#editing-in-an-app), [RTL](docs/RTL.md)) |
+| **Applications et langues** | Des applications en bac à sable (Signature électronique, Convertir, Office editor, filextext, draw.io, lecteur vidéo) qui impriment en passant par filex, modifient un fichier à plusieurs par son relais et n’ouvrent le fichier d’un dossier chiffré que si vous l’autorisez, déchiffré dans votre navigateur, diffusent une vidéo que le serveur convertit pendant la lecture et ouvrent un fichier partagé sur la page de son lien là où vous l’autorisez ; des packs de langue et une mise en page de droite à gauche ([Applications](docs/APP-PLUGINS.md), [A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063), [Modifier dans une application](docs/E2E-ENCRYPTION.md#editing-in-an-app), [RTL](docs/RTL.md)) |
 | **Exploitation** | Un seul binaire ou un seul conteneur ; SQLite, PostgreSQL ou MySQL ; un panneau d’administration avec une seule recherche pour chaque page, chaque paramètre et chaque enregistrement ; des webhooks, une cloche dans l’application et Web Push vers les téléphones et les navigateurs, avec un récapitulatif facultatif ; une vue de l’utilisation et des coûts (Backblaze B2 pour l’instant) ; des vérifications de mises à jour, avec des versions correctives qui s’installent toutes seules une fois que vous l’autorisez ([Bases de données](docs/DATABASES.md), [Panneau d’administration](docs/ADMIN-PANEL.md), [Notifications](docs/NOTIFICATIONS.md), [Utilisation](docs/USAGE.md), [Mises à jour](docs/UPDATES.md)) |
 
 Chaque fonctionnalité sous forme d’entrée propre - son comportement, ses limites et la page

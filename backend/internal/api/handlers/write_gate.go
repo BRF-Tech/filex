@@ -119,6 +119,12 @@ func answerGate(w http.ResponseWriter, r *http.Request, err error) bool {
 	case errors.Is(err, writegate.ErrLocked):
 		writeError(w, r, http.StatusLocked, "locked", nil)
 		return true
+	case errors.Is(err, writegate.ErrLocksUnread):
+		// The request ended before the storage's locks came back: nothing
+		// is written on a lock table nobody read (task #382). A client that
+		// left reads nothing, and the log records 499 (statusWriter).
+		writeError(w, r, http.StatusInternalServerError, "internal_error", nil)
+		return true
 	}
 	return false
 }

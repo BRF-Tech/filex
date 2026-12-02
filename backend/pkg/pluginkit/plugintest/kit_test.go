@@ -217,6 +217,14 @@ func TestHostErrorCodesMatchTheRealOnes(t *testing.T) {
 	if _, err := h.EngineRun(pluginkit.EngineRequest{Engine: "ffmpeg", Args: []string{"../etc/passwd"}}); !plugintest.IsCode(err, wire.ErrInvalid) {
 		t.Fatalf("a path argument is invalid, got %q", plugintest.Code(err))
 	}
+	// The host's own rule (pluginkit/enginecmd): a filter that opens a socket,
+	// and Ghostscript's -dNOSAFER, which the kit's copy of the list missed.
+	if _, err := h.EngineRun(pluginkit.EngineRequest{Engine: "ffmpeg", Args: []string{"-i", "a.mp4", "-vf", "zmq", "b.mp4"}}); !plugintest.IsCode(err, wire.ErrInvalid) {
+		t.Fatalf("-vf zmq is invalid, got %q", plugintest.Code(err))
+	}
+	if _, err := h.EngineRun(pluginkit.EngineRequest{Engine: "ffmpeg", Args: []string{"-dNOSAFER"}}); !plugintest.IsCode(err, wire.ErrInvalid) {
+		t.Fatalf("-dNOSAFER is invalid, got %q", plugintest.Code(err))
+	}
 	if _, err := h.EngineRun(pluginkit.EngineRequest{Engine: "imagemagick"}); !plugintest.IsCode(err, wire.ErrPermissionDenied) {
 		t.Fatalf("an ungranted engine is permission_denied, got %q", plugintest.Code(err))
 	}
@@ -693,4 +701,26 @@ func TestManifestWave2Words(t *testing.T) {
 	half := manifest()
 	half.Messages = map[string]wire.Text{"held": {"en": "held"}}
 	find(t, plugintest.InspectManifestLanguages(half, plugintest.LangOpts{}), plugintest.SevError, "has no tr")
+}
+
+// ⚠ Task #388, second review: the kit stages inputs under the names the
+// host does, and holds them to the host's rule (enginecmd.CheckInputs): a
+// Ghostscript input may not carry the name of one of Ghostscript's own
+// files. The first 0.63 candidate's kit took it.
+func TestEngineRun_GhostscriptInputsKeepTheirOwnNames(t *testing.T) {
+	h := plugintest.NewHost(func() wire.Manifest {
+		m := manifest()
+		m.Permissions = append(m.Permissions, "engines:ghostscript")
+		return m
+	}())
+	h.EnterJob()
+	h.InstallEngine("ghostscript")
+	ref := h.AddInput(plugintest.File{Name: "a.pdf", Data: []byte("%PDF-1.4")})
+	args := []string{"-sDEVICE=pdfwrite", "-o", "out.pdf", "in.pdf"}
+	if _, err := h.EngineRun(pluginkit.EngineRequest{Engine: "ghostscript", Args: args, Inputs: map[string]string{"in.pdf": ref.Ref, "gs_init.ps": ref.Ref}}); !plugintest.IsCode(err, wire.ErrInvalid) {
+		t.Fatalf("an input staged as gs_init.ps is invalid, got %q", plugintest.Code(err))
+	}
+	if _, err := h.EngineRun(pluginkit.EngineRequest{Engine: "ghostscript", Args: args, Inputs: map[string]string{"in.pdf": ref.Ref}}); err != nil {
+		t.Fatalf("an ordinary input: %v", err)
+	}
 }

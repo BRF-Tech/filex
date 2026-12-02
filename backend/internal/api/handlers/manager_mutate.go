@@ -1427,6 +1427,14 @@ func mapDriverErr(err error) int {
 	if err == nil {
 		return http.StatusOK
 	}
+	// The storage is down (storage.ErrUnavailable): the request was fine and
+	// may be sent again, as storage/driver.go says - 503, never the 500 below
+	// (task #382: /api/ai/download answered a store that stopped answering
+	// with 500, 55 times in two days). First, so the text matches below never
+	// read a store's words as a 404 or a 409.
+	if errors.Is(err, storage.ErrUnavailable) {
+		return http.StatusServiceUnavailable
+	}
 	// A name the rule refuses, or one longer than the storage holds, is the
 	// client's to change (task #238): a 500 told a person with a 256-byte name
 	// that the server had broken.

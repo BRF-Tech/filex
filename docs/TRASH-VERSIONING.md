@@ -226,16 +226,18 @@ database cascade, releasing nothing). ⚠ A folder that still has **live** rows
 under it is not purged: an earlier version could leave a folder deleted where
 it stood with its contents live (see
 [what the trash holds](#what-the-trash-holds)), and purging it took those
-files with it. Such a folder is counted in `failed` and stays until nothing
-live is under it - the storage sync removes those rows once it finds their
-files gone - and the next run purges it.
+files with it. Such a folder is counted in `failed` and in `held`, and stays
+until nothing live is under it. Since 0.63 the run says so once, at INFO,
+naming the folders - never once per folder as a warning, which an error
+tracker filed every day - and the admin **Trash** page lists them with the
+way out: [Deleted folders the trash cannot empty](#deleted-folders-the-trash-cannot-empty).
 
 The first tick fires **one interval after startup**, not immediately, so a
 restart-looping server doesn't hammer the backend. The purge walks the trash in
 batches of 500 rows, **by id**, so every row is met once per run - a row it may
 not touch (another storage, another tenant) or cannot purge is passed over, not
 read again - and reports a summary (`scanned` / `deleted` / `failed` /
-`bytes`). **One purge sweep runs at a time:** the daily loop waits for an admin
+`held` / `bytes`). **One purge sweep runs at a time:** the daily loop waits for an admin
 "empty trash" that is running, and an "empty trash" asked for while another
 sweep runs waits its turn (see below). Two sweeps over the same rows would each release the
 owner's quota for them.
@@ -247,6 +249,70 @@ trashed rows on other storages, emptying one storage's trash re-read the same
 500 until the request timed out, and purged nothing. A batch in which not one
 row could be purged now ends the run as well (the failures are counted and
 logged; the next run tries again).
+
+### Deleted folders the trash cannot empty
+
+A **held folder** is a deleted folder row that rows which are **not** deleted
+still name as their parent (issue #383). The purge never takes one (above):
+the database would take those rows with it. Older versions left this shape
+behind, and nothing undid it:
+
+- up to 0.47 the storage sync took a folder as gone on the listing alone. On
+  an object store, a scan whose listing came back short "lost" folders whose
+  files still answered a check of their own: each folder's row was deleted
+  where it stood, its files stayed live under it, and the next scan
+  catalogued the folder again as a **new** row. The files kept naming the
+  deleted row as their parent, so the file manager, which lists a folder by
+  its rows' parent, showed the folder **empty** while its files were on the
+  storage and in search;
+- up to 0.49 the operations queue deleted a folder's row alone in its
+  "already missing" branches (see [what the trash holds](#what-the-trash-holds)).
+
+A scan puts such items back on its own when a folder stands at their path
+again ([STORAGE.md → Sync](STORAGE.md#sync)), and a deleted folder left with
+nothing under it is removed; the list below shows what no scan has settled
+yet - a storage that is not scanned, one whose scan has not run since, or one
+whose [catalog repair](STORAGE.md#catalog-repair) is **Warn only**, where the
+scan leaves them for you to settle here.
+
+Such a folder is not a trash entry - it was deleted where it stood, or its
+contents are not in the trash - so the trash listing never shows it. The admin
+**Trash** page shows them in a notice above the list, one row per folder:
+where it was, how many items are still under it, when it was deleted, and
+whether a folder stands at that path again. Each row has two ways out, and
+neither deletes anything for good:
+
+- **Put back** moves the items under the live folder their own path names -
+  the folder found again, usually - and changes nothing else: not their ids,
+  not their paths, not their shares, versions, comments or tags. When no
+  folder stands at the path and the storage still has it, the held folder's
+  own row comes back instead (that row alone: rows under its path whose files
+  are gone stay deleted). The held row, with nothing under it any more, goes
+  with the next purge; its path holds no bytes of its own, so the files of
+  the live folder at that path are not touched. An item whose folder is not
+  in the catalogue stays where it was (`skipped`); the next scan files it.
+- **Move to trash** does the same, then queues the folder's ordinary delete,
+  the explorer's own: the folder and everything in it **now** - including
+  what the folder found again holds of its own, which the confirmation names
+  - go to the trash, restorable until retention ends.
+
+**Access does not change.** Who may do what is decided by path - a grant is a
+path prefix, an app lock and a protocol lock are paths, a share link's folder
+is browsed by path - and putting the items back changes no path. What changes
+is what the parent chain finds: the folder's listing in the file manager, its
+size, and the lookups that walk from a row to its folder.
+
+The same three calls, for a script or an agent:
+
+| Method & path | Answer |
+|---|---|
+| `GET /api/admin/trash/held` | `{ "folders": [{ "id", "storage_id", "storage_name", "path", "deleted_at", "live_rows", "in_trash", "replaced_by", "replaced_rows" }], "total" }`, the folders of the storages the caller reaches (a tenant's administrator: their own). `replaced_by` is the live folder at `path` now, `replaced_rows` what it holds itself. |
+| `POST /api/admin/trash/held/{id}/reattach` | **Put back**: `{ "ok", "folder_id", "moved", "skipped", "revived", "from_trash" }`. **404** `folder_not_held` when nothing live is under it any more; **409** `held_folder_not_there` when no folder stands at the path and the storage no longer has one (or its parent is not catalogued) - nothing changed; **409** `name_taken` when a folder in the trash comes back to a taken place. |
+| `POST /api/admin/trash/held/{id}/discard` | **Move to trash**: put back, then **202** `{ "op", "moved", "revived" }`, the queued delete (`GET /api/files/ops/{id}` follows it). **403** `read_only` on a read-only storage, and the refusals above. |
+
+The admin MCP tools `admin_trash_held_list`, `admin_trash_held_reattach` and
+`admin_trash_held_discard` are the same handlers ([MCP.md](MCP.md)). The audit
+log names a put back `trash.repair` and a move to the trash `file.delete`.
 
 ### Trash endpoints
 
@@ -400,6 +466,15 @@ can force it with `POST /api/admin/trash/empty`.
 **Can't delete (or restore) on a particular mount.**
 That storage is likely **read-only** - writes (including trashing and restoring)
 return **403 `storage is read-only`**. See [read-only mounts](STORAGE.md#read-only-mounts).
+
+**The log or the error tracker says `trash purge one failed … live rows are
+still under the folder`, every day.**
+Up to 0.62 the purge said so for each [held folder](#deleted-folders-the-trash-cannot-empty)
+on every run, as a warning an error tracker files as an event. Since 0.63 it
+is one INFO line per run (`trash purge: kept folders that live rows are still
+under`), and the admin **Trash** page lists the folders with **Put back** and
+**Move to trash**. A folder that the file manager shows empty while its files
+are on the storage is usually one of them.
 
 **Leftover `.filex-trash/…` objects on the backend.**
 Purge deletes the DB row even when the storage delete fails (permissions, outage).

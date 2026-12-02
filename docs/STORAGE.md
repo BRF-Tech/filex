@@ -305,6 +305,15 @@ implement. Since 0.61 a lazy setting given without `--sync-mode` is fine on a
 filex storage add --name archive --driver local --mount / --config '{"root":"/srv/archive"}' --lazy-fill on_open
 ```
 
+Who opens the storage is chosen as on the storage form too: since 0.63 a new
+storage is born with per-item access control on, so only administrators see it
+until it, or a folder in it, is given to someone
+([RBAC.md → New storages start with it on](RBAC.md#new-storages-start-with-it-on)).
+
+| Flag | Default | What it sets |
+|---|---|---|
+| `--rbac` | `true` | per-item access control; `--rbac=false` makes a storage every signed-in account opens with the access of its role |
+
 ### Connect a storage at install time (env / Compose / Helm)
 
 You don't have to open the admin UI at all. A fresh install can come up with a
@@ -389,7 +398,7 @@ storage:
 | `sync_interval_s` | int (seconds) | `900` | Poll cadence - **Scan every (minutes)** on the storage form. On a `lazy` storage: how old an unwatched folder's listing may get before it is checked again. **Values < 5 s are clamped to 15 min.** |
 | `enabled` | bool | `true` | Disabled storages are hidden and not synced. |
 | `read_only` | bool | `false` | Block all writes to this mount. |
-| `rbac_enabled` | bool | `false` | When true, per-user [RBAC](RBAC.md) grants gate access; when false the storage is visible to all authenticated users. |
+| `rbac_enabled` | bool | `true` for a new storage (since 0.63; `false` before) | When true, per-user [RBAC](RBAC.md) grants gate access; when false the storage is visible to all authenticated users. Left out of a create it is on; `false` said in so many words keeps it off. A saved storage keeps what it was saved with ([RBAC.md → New storages start with it on](RBAC.md#new-storages-start-with-it-on)). |
 
 ---
 
@@ -439,6 +448,9 @@ replication-target dialog does not, since nothing scans a target.
 chooses one (`lazy` for `local`, `poll` for the rest); the new-storage form
 starts from it, so the form and the API cannot disagree about the default, and
 `lazy_fields` (local only) are the [Live watching](#lazy-catalogue) settings.
+`default_rbac_enabled` (0.63) is whether a new storage starts with per-item
+access control on when nobody says (`true`); the form's switch starts from it
+the same way.
 `watch_agent: true` marks a driver a [filex-watch](FILEX-WATCH.md) agent can
 serve - real folders on a disk: not S3 or another object store, not a driver
 that streams its own changes - and the storage page shows its filex-watch card
@@ -1303,6 +1315,26 @@ checked), nothing below a folder whose listing failed is removed, and a folder
 row is removed only when nothing is left under it. An object that comes back
 at the same path is catalogued as a **new** file.
 
+**A row is put back in the folder its path is in** (0.63, issue #383). The
+catalogue finds a row by its path, and the file manager, the folder sizes and
+the path lookups find it by its folder; when an earlier version left the two
+disagreeing, the row was on the storage and in search but missing from its
+folder in the file manager. Such rows are put back under the folder the walk
+is listing as the walk meets them - only the folder they name changes, never
+their id, path, shares, versions or comments, and nobody's access (access
+is decided by path). One scan repairs what an older version left: a folder an
+object store's short listing made a scan delete alone, with its files left
+under the deleted row while a new row stood for the folder; files bound to a
+neighbouring folder; rows at the root with paths below it. A full scan, a
+[rescan of one folder](#sync) and the [lazy catalogue](#lazy-catalogue) apply
+the same rule, and the scan's log says how many rows it put back, once.
+Folders deleted alone that are left with nothing under them are removed, like
+any row deleted where it stood; the admin **Trash** page lists those that still
+have items under them ([TRASH-VERSIONING.md → Deleted folders the trash cannot
+empty](TRASH-VERSIONING.md#deleted-folders-the-trash-cannot-empty)). A storage
+whose [catalog repair](#catalog-repair) is **Warn only** keeps such rows where
+they are and the scan only counts them.
+
 **An entry the storage could not answer for** (0.50, issue #104): when `Stat`
 answers neither "it is there" nor "not found" - a storage plugin that cannot
 look at a folder, a permission the account lacks, a backend error - the row is
@@ -1535,6 +1567,37 @@ the scan stays out.
 
 You can watch runs at `GET /api/admin/storages/{id}/sync-runs` and detect drift
 with `GET /api/admin/storages/{id}/drift`.
+
+### Catalog repair
+
+**Catalog repair** on the storage form (under *Advanced*, with the other scan
+settings; `config.catalogue_repair`, on every driver) says what a scan does
+with a file or folder that the catalog has filed under another folder than the
+one its path is in - what an older version left behind
+([Sync](#sync), issue #383):
+
+| Value | The scan |
+|---|---|
+| `automatic` (**Automatic**) | puts the row back under the folder its path is in. Only the folder it is filed under changes - never its id, name, path, shares, versions, comments or access (access is decided by path). The log says how many, once per pass. |
+| `warn` (**Warn only**) | leaves the row where it is and writes nothing for it. One INFO line per pass says how many rows it left (`catalogue repair is warn only, so they stay`). |
+
+Either way the trash purge keeps a deleted folder that items which are not
+deleted are still under, says so once per run at INFO, and the admin **Trash**
+page lists those folders with **Put back** and **Move to trash**
+([TRASH-VERSIONING.md → Deleted folders the trash cannot
+empty](TRASH-VERSIONING.md#deleted-folders-the-trash-cannot-empty)); under
+`warn` that page is the only way such a folder is settled.
+
+A storage that states no value of its own follows the server's default,
+`FILEX_CATALOGUE_REPAIR` (`sync.catalogue_repair` in the config file;
+[CONFIGURATION.md](CONFIGURATION.md#storage-sync)), and that is `automatic`
+unless set. The form shows the server's default until you choose; a new
+storage stores the key only when you do. The admin API and the admin MCP
+tools (`admin_storages_create` / `admin_storages_update`) carry the same key in
+the storage's config, and refuse a value that is neither mode (`400`,
+`catalogue_repair must be one of automatic, warn`); so does
+`filex storage add --config`. Changing it restarts the storage's scan loop,
+like any other scan setting.
 
 ### Lazy catalogue
 

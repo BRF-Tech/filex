@@ -32,7 +32,9 @@ func NewStorageDrivers() *StorageDrivers { return &StorageDrivers{} }
 //
 // Every driver carries `default_sync_mode`, the mode a new storage on it gets
 // (model.DefaultSyncModeFor, task #351): the new-storage form starts there,
-// so the form and the API cannot disagree about the default.
+// so the form and the API cannot disagree about the default. And
+// `default_rbac_enabled`, whether a new storage starts with per-item access
+// control on (model.RBACEnabledFor, task #381), for the form's switch.
 func (h *StorageDrivers) List(w http.ResponseWriter, r *http.Request) {
 	out := storage.Descriptors()
 	for i := range out {
@@ -40,6 +42,7 @@ func (h *StorageDrivers) List(w http.ResponseWriter, r *http.Request) {
 			out[i].LazyFields = storage.LazyFields()
 		}
 		out[i].DefaultSyncMode = string(model.DefaultSyncModeFor(out[i].Driver))
+		out[i].DefaultRBACEnabled = model.RBACEnabledFor(nil)
 	}
 	writeJSON(w, http.StatusOK, out)
 }

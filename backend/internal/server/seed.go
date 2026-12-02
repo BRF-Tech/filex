@@ -252,6 +252,8 @@ func seedDefaultStorage(ctx context.Context, store db.Store, cfg config.Config) 
 	// folder of every store package (CasaOS, Umbrel, Unraid, TrueNAS) - is
 	// catalogued with live watching, so a file written next to filex shows up
 	// when its folder is opened instead of at the next 15-minute scan.
+	// Per-item access control is every new storage's default (task #381: on)
+	// unless FILEX_DEFAULT_STORAGE_RBAC_ENABLED says otherwise.
 	st := &model.Storage{
 		Name:          name,
 		Driver:        s.Driver,
@@ -260,6 +262,7 @@ func seedDefaultStorage(ctx context.Context, store db.Store, cfg config.Config) 
 		SyncMode:      model.DefaultSyncModeFor(s.Driver),
 		SyncIntervalS: model.DefaultSyncIntervalS,
 		Enabled:       true,
+		RBACEnabled:   model.RBACEnabledFor(s.RBACEnabled),
 	}
 	if _, err := store.CreateStorage(ctx, st); err != nil {
 		slog.Warn("seed storage: create", slog.String("err", err.Error()))

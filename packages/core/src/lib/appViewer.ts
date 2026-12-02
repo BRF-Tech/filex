@@ -44,6 +44,7 @@ import { appliesItemOf, appliesMatches, stateKeysOf, type AppliesNodeLike } from
 import { e2eMimeForExt } from './e2emime';
 import { extensionOf } from './e2enames';
 import { isOfficeExt } from './serverRules';
+import { labelOf as pluginLabelOf } from './pluginLabel';
 
 /**
  * The grant an app holds to be handed a file of an encrypted folder in the
@@ -151,6 +152,21 @@ export function normalizeOpenChoice(choice: string | null | undefined): string |
 /** The handler is ONLYOFFICE's editor (not an app's interface, not filex's viewer). */
 export function isOfficeHandler(h: Pick<OpenHandler, 'id'> | null | undefined): boolean {
   return h?.id === ONLYOFFICE_VIEWER;
+}
+
+/**
+ * A handler as "Open with" names it, in the reader's words (`t`, the
+ * catalogue's `ctx.open_with*`): the file menu's rows and a viewer's offer
+ * for a file it cannot show (an unplayable video, #145) say it the same way.
+ */
+export function openHandlerLabel(
+  h: OpenHandler,
+  t: (key: string, vars?: Record<string, string | number>) => string,
+  locale: string,
+): string {
+  if (isOfficeHandler(h)) return t('ctx.open_with', { app: 'ONLYOFFICE' });
+  if (!h.view) return t('ctx.open_with_builtin');
+  return t('ctx.open_with', { app: pluginLabelOf(h.view.label, locale) || h.view.plugin });
 }
 
 /** A file's kind: its extension, lower-case, no dot ('' for none). */

@@ -41,6 +41,7 @@ vi.mock('@/api/client', async (importOriginal) => ({
       if (url === '/files/manager/trash') {
         return { data: { entries: listed, total: listed.length, limit: 50, offset: 0 } };
       }
+      if (url === '/admin/trash/held') return { data: { folders: [], total: 0 } };
       if (url === '/admin/trash/empty') return { data: { running: false } };
       if (url === '/files/ops') return { data: { ops: [] } };
       const m = url.match(/^\/files\/ops\/(\d+)$/);

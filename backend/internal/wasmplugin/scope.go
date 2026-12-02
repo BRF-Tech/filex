@@ -57,6 +57,10 @@ type scopeFile struct {
 	// Asset marks a file asset_fetch put in the app's cache: readable by the
 	// app, never an input, never an output (assets.go).
 	Asset bool
+	// Shown is the path an input is told by on a share link (share_view.go):
+	// relative to the link's root, the name for a one-file link. Rel stays
+	// the host's and is never told there.
+	Shown string
 }
 
 type handle struct {
@@ -130,6 +134,11 @@ type Scope struct {
 	// reads and counts the app's data, asks whether a link is live and reads
 	// its settings - every other host function refuses it (routeHostFns).
 	route bool
+	// share is set on a call an app's viewer makes on a share link
+	// (share_view.go, filex 0.63): a visitor nobody signed in. It reads the
+	// shared file and plays it - every other host function refuses it
+	// (shareHostFns) - and its stream sessions belong to the link.
+	share *shareScope
 	// tenant is the tenant of the call's `tenant` data scope (data.go): the
 	// actor's, or the visited address's. tenantSet is false until somebody
 	// decided it; a scope nobody decided is the platform's.
@@ -239,7 +248,13 @@ func (s *Scope) Inputs() []wire.FileRef {
 		if f == nil || f.Output || f.Asset || !s.holds(f) {
 			continue
 		}
-		out = append(out, wire.FileRef{Ref: f.Ref, Name: f.Name, Size: f.Size, Mime: f.Mime, PathRel: f.Rel, Path: s.qualified(f.Rel), ReadOnly: s.readOnly && f.Rel != ""})
+		rel, qualified := f.Rel, s.qualified(f.Rel)
+		if s.share != nil {
+			// A visitor is told where the file is in the link, never where it
+			// is on the server.
+			rel, qualified = f.Shown, ""
+		}
+		out = append(out, wire.FileRef{Ref: f.Ref, Name: f.Name, Size: f.Size, Mime: f.Mime, PathRel: rel, Path: qualified, ReadOnly: (s.readOnly || s.share != nil) && f.Rel != ""})
 	}
 	return out
 }

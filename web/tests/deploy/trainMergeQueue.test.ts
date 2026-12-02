@@ -41,6 +41,10 @@ import {
   parseQueue,
   samePath,
   splitConflicts,
+  STYLESHEET_PATHS,
+  stylesheetGate,
+  WEB_SIZE_PATHS,
+  webSizeGate,
   workspaceLibraries,
   workspaceProjects,
 } from '../../../scripts/train/merge-queue.mjs';
@@ -89,6 +93,60 @@ describe('the queue file', () => {
     const o = parseArgs(['--queue', 'q.md', '--check', 'a', '--check', 'b', '--no-go', '--onto', 'int/053']);
     expect(o).toMatchObject({ queue: 'q.md', checks: ['a', 'b'], go: false, onto: 'int/053', packages: true, pnpm: 'pnpm' });
     expect(parseArgs(['--queue', 'q.md', '--no-packages', '--pnpm', 'corepack pnpm'])).toMatchObject({ packages: false, pnpm: 'corepack pnpm' });
+    expect(parseArgs(['--queue', 'q.md'])).toMatchObject({ web: true });
+    expect(parseArgs(['--queue', 'q.md', '--no-web'])).toMatchObject({ web: false, packages: true });
+  });
+});
+
+describe('the admin app built after a merge that can grow its main chunk', () => {
+  // 0.63: eight branches merged green, and the first build of the admin app
+  // (the image build) failed - its main chunk was 2.1 MB, over the 2 MiB the
+  // service worker precaches. No test imports the build.
+  it('builds the app and measures its main chunk when the explorer, app-ui or the app changed', () => {
+    for (const f of ['packages/core/src/components/plugin/nodes/SurfacePreview.vue', 'packages/app-ui/src/index.ts', 'web/src/App.vue', 'web/pwa.config.ts', 'web/vite.config.ts', 'web/package.json', 'pnpm-lock.yaml']) {
+      const g = webSizeGate({ changed: ['CHANGELOG.md', f], pnpm: 'corepack pnpm', after: ['ws'] });
+      expect(g, f).not.toBeNull();
+      expect(g!.sh).toBe('corepack pnpm -C web build && corepack pnpm -C web size');
+      expect(g!.after, 'after the workspace packages are built from the merge').toEqual(['ws']);
+      expect(g!.env.NODE_OPTIONS).toMatch(/--max-old-space-size=\d+/);
+    }
+  });
+
+  it('leaves a merge alone that changed nothing the chunk is made of', () => {
+    for (const f of ['backend/internal/wasmplugin/engines.go', 'docs/PLUGIN-KIT.md', 'web/tests/lib/adminSearch.test.ts', 'web/scripts/size.mjs', 'charts/filex/values.yaml', 'packages/react/src/index.ts']) {
+      expect(webSizeGate({ changed: [f] }), f).toBeNull();
+    }
+    expect(WEB_SIZE_PATHS.test('web/srcx/a.ts')).toBe(false);
+  });
+});
+
+describe("core's and the web component's style.css compared after a merge that changes either", () => {
+  // 0.63: the Connections overlay became a lazy surface of the explorer, core
+  // reached it later than the web component did, and the two shipped sheets
+  // held the same rules in another order. packageLook.test.ts saw it only
+  // where the packages were built; nothing the queue ran did.
+  it('compares the two dists the workspace gate built when core, app-ui or the web component changed', () => {
+    for (const f of ['packages/core/src/index.ts', 'packages/app-ui/src/style.css', 'packages/webcomponent/src/index.ts', 'packages/webcomponent/vite.config.ts']) {
+      const g = stylesheetGate({ changed: ['CHANGELOG.md', f], libs: ['packages/app-ui', 'packages/core', 'packages/webcomponent'], after: ['ws'] });
+      expect(g, f).not.toBeNull();
+      expect(g!.sh).toBe('cmp packages/core/dist/style.css packages/webcomponent/dist/style.css');
+      expect(g!.after, 'after the workspace packages are built from the merge').toEqual(['ws']);
+    }
+  });
+
+  it('builds a sheet the workspace gate does not, so it never compares a dist older than the merge', () => {
+    const g = stylesheetGate({ changed: ['packages/webcomponent/src/index.ts'], libs: ['packages/core'], pnpm: 'corepack pnpm' });
+    expect(g!.sh).toBe('corepack pnpm --filter ./packages/webcomponent run build && cmp packages/core/dist/style.css packages/webcomponent/dist/style.css');
+    expect(g!.env!.NODE_OPTIONS).toMatch(/--max-old-space-size=\d+/);
+    const both = stylesheetGate({ changed: ['packages/core/src/a.vue'] });
+    expect(both!.sh).toBe('pnpm --filter ./packages/core --filter ./packages/webcomponent run build && cmp packages/core/dist/style.css packages/webcomponent/dist/style.css');
+  });
+
+  it('leaves a merge alone that changed nothing either sheet is made of', () => {
+    for (const f of ['web/src/App.vue', 'packages/react/src/index.ts', 'backend/go.mod', 'docs/CONTRIBUTING.md', 'pnpm-lock.yaml']) {
+      expect(stylesheetGate({ changed: [f] }), f).toBeNull();
+    }
+    expect(STYLESHEET_PATHS.test('packages/corex/a.ts')).toBe(false);
   });
 });
 
@@ -361,7 +419,7 @@ describe('the merge queue on a real history', () => {
 // from lib's OLD source, a branch changing that source, and a check that
 // reads the dist. pnpm is a stand-in (--pnpm) that records what it was asked.
 
-function makeWorkspaceFixture() {
+function makeWorkspaceFixture(opts: { sheets?: boolean } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'filex-queue-ws-'));
   roots.push(root);
   const env = isolatedEnv(root);
@@ -382,6 +440,30 @@ function makeWorkspaceFixture() {
   // A package nobody imports: never built (its build would fail).
   write(path.join(repo, 'packages/solo/package.json'), JSON.stringify({ name: 'solo', main: 'dist/solo.js', scripts: { build: 'node -e "process.exit(7)"' } }, null, 2));
   write(path.join(repo, 'web/package.json'), JSON.stringify({ name: 'web', private: true, dependencies: { lib: 'workspace:*' } }, null, 2));
+  if (opts.sheets) {
+    // Two packages that ship one stylesheet each from core's sources, in the
+    // order each one's order.txt lists them. Nothing imports the web
+    // component, so the stylesheet check builds both itself.
+    const sheet = (dir: string, name: string, deps: Record<string, string>, src: string) => {
+      write(path.join(repo, dir, 'package.json'), JSON.stringify({ name, main: 'dist/index.js', dependencies: deps, scripts: { build: 'node build.mjs' } }, null, 2));
+      write(
+        path.join(repo, dir, 'build.mjs'),
+        [
+          "import fs from 'node:fs';",
+          "const order = fs.readFileSync('order.txt', 'utf8').split(/\\r?\\n/).filter(Boolean);",
+          "fs.mkdirSync('dist', { recursive: true });",
+          `fs.writeFileSync('dist/style.css', order.map((f) => fs.readFileSync(${JSON.stringify(src)} + f, 'utf8')).join(''));`,
+          "fs.writeFileSync('dist/index.js', 'export {};');",
+          '',
+        ].join('\n'),
+      );
+      write(path.join(repo, dir, 'order.txt'), 'a.css\nb.css\n');
+    };
+    write(path.join(repo, 'packages/core/src/a.css'), '.a{color:red}\n');
+    write(path.join(repo, 'packages/core/src/b.css'), '.b{color:blue}\n');
+    sheet('packages/core', 'core', {}, 'src/');
+    sheet('packages/webcomponent', 'wc', { core: 'workspace:*' }, '../core/src/');
+  }
   git('add', '-A');
   git('commit', '-q', '-m', 'start');
   // The checkout's dist, built from the old source - what the maintainer's checkout held.
@@ -402,6 +484,12 @@ function makeWorkspaceFixture() {
   branch('feat/docs', 'README.md', 'docs\n');
   branch('feat/more', 'NOTES.md', 'more\n');
   branch('feat/broken', 'packages/lib/src/value.txt', null);
+  branch('feat/web', 'web/src/main.ts', 'export {};\n');
+  branch('feat/web-big', 'web/src/big.txt', 'a dialog in the shell\n');
+  if (opts.sheets) {
+    branch('feat/sheet', 'packages/core/src/a.css', '.a{color:green}\n');
+    branch('feat/sheet-drift', 'packages/webcomponent/order.txt', 'b.css\na.css\n');
+  }
 
   const calls = path.join(root, 'pnpm-calls.log');
   const fake = path.join(root, 'fake-pnpm.mjs');
@@ -414,11 +502,15 @@ function makeWorkspaceFixture() {
       'const args = process.argv.slice(2);',
       `const log = (l) => fs.appendFileSync(${JSON.stringify(calls)}, l + '\\n');`,
       "if (args[0] === 'install') { log('install'); fs.mkdirSync('node_modules', { recursive: true }); process.exit(0); }",
-      "const f = args.indexOf('--filter');",
-      "const dir = args[f + 1].replace(/^\\.\\//, '');",
-      "log('build ' + dir);",
-      "const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));",
-      "try { execSync(pkg.scripts.build, { cwd: dir, stdio: 'inherit' }); } catch (e) { process.exit(e.status || 1); }",
+      // `-C web build` / `-C web size`: the size check is red while web/src/big.txt is there.
+      "if (args[0] === '-C') { log(args[1] + ' ' + args[2]); process.exit(args[2] === 'size' && fs.existsSync(path.join(args[1], 'src', 'big.txt')) ? 1 : 0); }",
+      // `--filter ./a [--filter ./b] run build`: each one built, in that order.
+      "const dirs = args.flatMap((a, i) => (args[i - 1] === '--filter' ? [a.replace(/^\\.\\//, '')] : []));",
+      'for (const dir of dirs) {',
+      "  log('build ' + dir);",
+      "  const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));",
+      "  try { execSync(pkg.scripts.build, { cwd: dir, stdio: 'inherit' }); } catch (e) { process.exit(e.status || 1); }",
+      '}',
       '',
     ].join('\n'),
   );
@@ -474,6 +566,68 @@ describe('a check reads the workspace packages built from the merge', () => {
       expect(r.stdout).toMatch(/not run: it needs "workspace packages/);
       expect(f.git('rev-parse', 'HEAD')).toBe(before);
       expect(r.stdout).toContain('main did not move');
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'a merge that changed the admin app is built and its main chunk measured, after the packages; over the limit is red',
+    () => {
+      const f = makeWorkspaceFixture();
+      // feat/lib first: the fixture's check reads lib's new value.
+      const r = f.runQueue(['feat/lib', 'feat/web', 'feat/docs']);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      // feat/lib changed no part of the app, feat/web did (lib proved, the
+      // app built once), feat/docs changed nothing the chunk is made of.
+      expect(f.called()).toEqual(['install', 'build packages/lib', 'web build', 'web size']);
+      expect(r.stdout).toContain('web: the admin app builds and its main chunk fits the precache');
+
+      const before = f.git('rev-parse', 'HEAD');
+      const big = f.runQueue(['feat/web-big']);
+      expect(big.status, big.stdout + big.stderr).toBe(1);
+      expect(f.called().slice(-2)).toEqual(['web build', 'web size']);
+      expect(f.git('rev-parse', 'HEAD')).toBe(before);
+      expect(big.stdout).toContain('main did not move');
+
+      const skipped = f.runQueue(['feat/web-big'], '--no-web');
+      expect(skipped.status, skipped.stdout + skipped.stderr).toBe(0);
+      expect(f.called().filter((c) => c.startsWith('web ')), '--no-web builds no app').toHaveLength(4);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "a merge that changed core or the web component compares their shipped style.css; another order is red",
+    () => {
+      const f = makeWorkspaceFixture({ sheets: true });
+      const r = f.runQueue(['feat/lib', 'feat/sheet']);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      // feat/lib touched neither sheet. feat/sheet changed core: core built
+      // again by the workspace gate, the app measured, and the web component
+      // (which nothing imports here) built by the check itself.
+      expect(f.called()).toEqual([
+        'install',
+        'build packages/core',
+        'build packages/lib',
+        'build packages/core',
+        'web build',
+        'web size',
+        'build packages/webcomponent',
+      ]);
+      expect(r.stdout).toContain("packages: the web component's style.css is core's, byte for byte");
+
+      // The same rules in another order: what 0.63's lazy Connections overlay did.
+      const before = f.git('rev-parse', 'HEAD');
+      const drift = f.runQueue(['feat/sheet-drift']);
+      expect(drift.status, drift.stdout + drift.stderr).toBe(1);
+      expect(f.called().slice(-1)).toEqual(['build packages/webcomponent']);
+      expect(f.called().filter((c) => c.startsWith('web ')), 'the web component is not in the app').toHaveLength(2);
+      expect(f.git('rev-parse', 'HEAD')).toBe(before);
+      expect(drift.stdout).toContain('main did not move');
+
+      const skipped = f.runQueue(['feat/sheet-drift'], '--no-web');
+      expect(skipped.status, skipped.stdout + skipped.stderr).toBe(0);
+      expect(f.called().filter((c) => c === 'build packages/webcomponent'), '--no-web compares no sheet').toHaveLength(2);
     },
     TIMEOUT,
   );

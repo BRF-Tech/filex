@@ -53,7 +53,7 @@ func TestShare_DownloadFolder_StreamsZip(t *testing.T) {
 	sh, err := shareSvc.Create(ctx, share.CreateOpts{NodeID: docs.ID})
 	require.NoError(t, err)
 
-	sharH := handlers.NewShare(shareSvc, store, resolver, "", sharezip.New(t.TempDir()))
+	sharH := handlers.NewShare(shareSvc, store, resolver, "", sharezip.New(zipCacheDir(t)))
 
 	// ?zip=wait blocks until the (cached) zip is built, then serves it — the
 	// default GET now shows a progress page for a cold cache.
@@ -178,7 +178,7 @@ func TestShare_DownloadFolder_WaitPageAndStatus(t *testing.T) {
 	sh, err := shareSvc.Create(ctx, share.CreateOpts{NodeID: docs.ID})
 	require.NoError(t, err)
 
-	sharH := handlers.NewShare(shareSvc, store, resolver, "", sharezip.New(t.TempDir()))
+	sharH := handlers.NewShare(shareSvc, store, resolver, "", sharezip.New(zipCacheDir(t)))
 
 	get := func(q string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("GET", "/s/"+sh.Token+q, nil)

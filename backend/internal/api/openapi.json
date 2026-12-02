@@ -9799,6 +9799,10 @@
           "dest": {
             "type": "string"
           },
+          "target_path": {
+            "type": "string",
+            "description": "In a listing row of an upload's commit (`upload-commit`): where the staged file is being written, relative to the storage's root. Its `sources` hold the staged upload's id, not a path."
+          },
           "total": {
             "type": "integer"
           },
@@ -9813,11 +9817,13 @@
           },
           "bytes_total": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "While a transfer between two storages, or an upload's commit (`upload-commit`), runs: the bytes it will move. 0 or absent while the server is still measuring the sources, and once the operation ends."
           },
           "bytes_done": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "While a transfer between two storages, or an upload's commit (`upload-commit`), runs: the bytes moved so far (an upload's commit: written into the storage). A live counter, absent once the operation ends; a client measures speed and time left from successive readings."
           },
           "status": {
             "type": "string",

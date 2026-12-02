@@ -35,10 +35,14 @@ export const VIEWER_MATRIX: Record<string, ExtMatch> = {
   avif: { primary: '.fe-preview__image' },
   svg: { primary: '.fe-preview__image' },
 
-  // Media.
-  mp4: { primary: '.fe-preview__video' },
-  webm: { primary: '.fe-preview__video' },
-  mov: { primary: '.fe-preview__video' },
+  // Media. ⚠ #145: a video the browser cannot play gives way to
+  // VideoPreview's verdict ("This browser cannot play this video", the
+  // download, the apps that open it). Playwright's own Chromium is built
+  // without the proprietary codecs (H.264, AAC, HEVC), so an .mp4 or .mov
+  // fixture can land there - accepted, it is the viewer answering honestly.
+  mp4: { primary: '.fe-preview__video', fallback: '[data-testid="video-unplayable"]' },
+  webm: { primary: '.fe-preview__video', fallback: '[data-testid="video-unplayable"]' },
+  mov: { primary: '.fe-preview__video', fallback: '[data-testid="video-unplayable"]' },
   mp3: { primary: '.fe-preview__audio' },
   wav: { primary: '.fe-preview__audio' },
   ogg: { primary: '.fe-preview__audio' },

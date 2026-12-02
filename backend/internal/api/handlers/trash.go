@@ -1197,6 +1197,14 @@ func (h *Trash) Purge(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := detachedMutation(r.Context())
 	defer cancel()
 	if err := h.Service.PurgeOne(ctx, id); err != nil {
+		// A folder live rows are still under (issue #383): nothing was
+		// deleted, and the way out is on the Trash page (trash_held.go).
+		// First: its error carries the folder's path, which may say "not
+		// found" in its own name.
+		if errors.Is(err, trash.ErrRowsStillUnder) {
+			writeError(w, r, http.StatusConflict, "folder_held", nil, "code", "HELD")
+			return
+		}
 		msg := err.Error()
 		if errors.Is(err, trash.ErrNotInTrash) || strings.Contains(msg, "no rows in result set") || strings.Contains(msg, "not found") {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "trash entry not found"})

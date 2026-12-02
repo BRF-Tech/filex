@@ -163,6 +163,8 @@ async function main() {
         sync_mode: 'ondemand',
         sync_interval_s: 0,
         enabled: true,
+        // #381: new storages are born with per-item access control on since 0.63; these pictures were taken of one with it off.
+        rbac_enabled: false,
       }),
     });
     if (!storageRes.ok) throw new Error(`storage: ${storageRes.status} ${await storageRes.text()}`);

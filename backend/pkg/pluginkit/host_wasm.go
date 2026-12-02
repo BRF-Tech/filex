@@ -157,3 +157,30 @@ func hostDataDelete(b []byte) []byte { return call(hostDataDeleteRaw, b) }
 func hostDataList(b []byte) []byte   { return call(hostDataListRaw, b) }
 func hostDataIncr(b []byte) []byte   { return call(hostDataIncrRaw, b) }
 func hostLinkLive(b []byte) []byte   { return call(hostLinkLiveRaw, b) }
+
+// Streaming media, and a read at an offset (0.63).
+
+//go:wasmimport extism:host/user media_capabilities
+func hostMediaCapabilitiesRaw(ptr uint64) uint64
+
+//go:wasmimport extism:host/user media_probe
+func hostMediaProbeRaw(ptr uint64) uint64
+
+//go:wasmimport extism:host/user media_stream_open
+func hostMediaStreamOpenRaw(ptr uint64) uint64
+
+//go:wasmimport extism:host/user media_stream_state
+func hostMediaStreamStateRaw(ptr uint64) uint64
+
+//go:wasmimport extism:host/user media_stream_close
+func hostMediaStreamCloseRaw(ptr uint64) uint64
+
+//go:wasmimport extism:host/user file_read_at
+func hostFileReadAtRaw(ptr uint64) uint64
+
+func hostMediaCapabilities(b []byte) []byte { return call(hostMediaCapabilitiesRaw, b) }
+func hostMediaProbe(b []byte) []byte        { return call(hostMediaProbeRaw, b) }
+func hostMediaStreamOpen(b []byte) []byte   { return call(hostMediaStreamOpenRaw, b) }
+func hostMediaStreamState(b []byte) []byte  { return call(hostMediaStreamStateRaw, b) }
+func hostMediaStreamClose(b []byte) []byte  { return call(hostMediaStreamCloseRaw, b) }
+func hostFileReadAt(b []byte) []byte        { return call(hostFileReadAtRaw, b) }

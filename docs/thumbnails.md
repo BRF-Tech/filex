@@ -333,6 +333,24 @@ tiled photos (the test photo is a 2x2 grid of 512 px tiles, a colour per
 quarter). ffmpeg 8.1 decoded a single-tile HEIC too, but whether its command
 line composes tile grids could not be shown, so ImageMagick it is.
 
+**Only a HEIF reaches ImageMagick (0.63).** ImageMagick picks some formats by
+the content, whatever the name says: up to 0.62 a file named `.heic`, `.heif`
+or `.avif` that held an SVG was drawn through `rsvg-convert`, which reads
+pictures under the temporary folder, and one that held PostScript went to
+Ghostscript. Now three things hold, each on its own: the file must open with
+an ISO `ftyp` box of a HEIF or AVIF brand, 16 to 256 bytes long and whole in
+the file's first 256 bytes, or ImageMagick is not started and the row is
+`failed` saying so; the copy ImageMagick reads is named by the type the file
+was routed by (`input.heic`, `input.heif`, `input.avif`), never by the
+file's own name; and ImageMagick runs under filex's security policy with a
+minimal environment, the same as every ImageMagick run, which keeps it to
+the run's own folder
+([CONFIGURATION.md → ImageMagick security policy](CONFIGURATION.md#imagemagick-security-policy)).
+The HEIC check at start runs under the same policy, so a policy that refused
+HEIC would show there; and an ImageMagick under which the policy does not
+hold is not used at all, so HEIC, HEIF and AVIF files get no thumbnail, as
+without ImageMagick, and the log says why.
+
 **HEIC is measured, not assumed from ImageMagick.** ImageMagick reads HEIC
 through libheif, and libheif decodes the HEVC picture inside it through a
 plugin. Ubuntu 24.04's `libheif1` (1.17.6) only *suggests* that plugin
@@ -648,6 +666,25 @@ empties that directory at startup, and removes the `filex-vid-*`,
 versions before 0.56.2 left in the system temp directory when the process was
 killed ([#114](https://github.com/BRF-Tech/filex/issues/114)).
 
+**What ffmpeg reads a file as (0.63).** ffmpeg chooses how to read a file from
+its bytes, not from its name, and some of its readers take a list of other
+places to open (a DASH manifest, an ffconcat script, an HLS playlist, an SDP
+description). A video or audio thumbnail reads the file only as a media
+container that holds its own pictures and sound (mp4/mov, Matroska/WebM, AVI,
+MPEG-TS/PS, FLV, Ogg, MXF, ASF/WMV, the raw audio and video streams, ...) and
+only from the file itself: a list under a video or audio name gets no
+thumbnail, and nothing it names is opened. The same rule holds an app's
+stream and `media_probe` ([APP-PLUGINS-API.md](APP-PLUGINS-API.md#what-a-transcode-may-say)).
+
+**How much ffmpeg may take (0.63).** A thumbnail is background work after
+one picture, so its ffmpeg decodes with at most 2 threads (fewer when filex
+may use fewer processors), and one video thumbnail runs at a time in a
+filex process. ffmpeg alone opens a thread per core it sees, whatever the
+container's share: a 4K 4:2:2 10-bit HEVC file took 535-588 MB that way and
+was killed by a 1280 MiB memory limit next to a stream, and about 300-450 MB
+with 2. A video thumbnail that runs out of time waiting for its turn is left
+pending, not failed, and is drawn again later.
+
 Cached JPEGs are released two ways, both described in
 [Reclaiming the cache](#reclaiming-the-cache).
 
@@ -658,7 +695,7 @@ Cached JPEGs are released two ways, both described in
 | Kind | Source types | Generator | External binary (auto-detected on `PATH`) |
 |---|---|---|---|
 | **Image** | `image/*` - jpg, png, gif, bmp, tiff, webp | Built-in Go (stdlib + `x/image`) | **none** |
-| **HEIC / AVIF** | heic, heif, avif | ImageMagick (libheif), scaled into the 320 box; a phone's tiled photos are composed whole, and their rotation honoured | `magick` (or `convert`) **with** libheif, and for HEIC libheif's HEVC decoder (`libheif-plugin-libde265` on Debian/Ubuntu, `libheif-libde265` on Alpine), checked at boot by decoding a sample |
+| **HEIC / AVIF** | heic, heif, avif | ImageMagick (libheif), scaled into the 320 box; a phone's tiled photos are composed whole, and their rotation honoured. Only a file that is a HEIF or AVIF inside reaches it, under filex's [ImageMagick security policy](CONFIGURATION.md#imagemagick-security-policy) (0.63) | `magick` (or `convert`) **with** libheif, and for HEIC libheif's HEVC decoder (`libheif-plugin-libde265` on Debian/Ubuntu, `libheif-libde265` on Alpine), checked at boot by decoding a sample |
 | **Video** | `video/*` - mp4, webm, mov, mkv, avi, … | `ffmpeg` - the first frame that is **not black**, searched over the opening 10 s, scaled to 320 wide | `ffmpeg` |
 | **Audio** | `audio/*` - mp3, wav, ogg, flac, m4a, aac, opus | `ffmpeg` - a 320×120 waveform image (`showwavespic`) | `ffmpeg` |
 | **PDF** | `application/pdf` | Ghostscript renders page 1 at 96 dpi (falls back to poppler), then the page is scaled down to thumbnail size | `gs` **or** `pdftoppm` |
@@ -1292,6 +1329,12 @@ stored as `ready`: the error names it (`ffmpeg exited 0 but wrote no frame`,
 because gs and pdftoppm fail for different reasons and only one of them usually
 prints why.
 
+`the content is not a media container filex reads` (0.63): the file has a
+video or audio name, but its content is a playlist, a manifest, a concat list
+or an image sequence, which filex does not let ffmpeg open (it would read the
+files the list names). A real film in a container ffmpeg reads is not
+affected.
+
 ### HEIC / AVIF photos have no thumbnail
 Go's decoder only handles JPEG, PNG, GIF, BMP, TIFF and WebP, so HEIC, HEIF and
 AVIF are drawn through **ImageMagick** with **libheif** (0.50). The full image
@@ -1301,6 +1344,10 @@ rows are `skipped` with `no_tool:heif`. Install ImageMagick with HEIC support
 `apt install imagemagick libheif1 libheif-plugin-libde265`,
 `brew install imagemagick`) and restart. An AVIF row that is `failed` with "no
 decode delegate" means ImageMagick is there but was built without libheif.
+
+A row `failed` with "the content is not a HEIF or AVIF picture" is a file
+named `.heic`, `.heif` or `.avif` that holds something else (a JPEG renamed
+by hand, an SVG, a text file). ImageMagick was not started for it (0.63).
 
 ⚠ Where libheif ships its decoders as separate plugins (Ubuntu 24.04, libheif
 1.17), `libheif1` alone reads the HEIC container but cannot decode the HEVC

@@ -18,21 +18,41 @@
  * `?zip=1` are the escapes that mean "the thing, not the page"
  * (`handlers/public_shell.go`). A second download route under `/api/` would
  * be a second thing to keep working.
+ *
+ * filex 0.63: where the administrator lets an app's viewer run on share links
+ * (a video player, say), a file it opens is shown in it right here - the
+ * same AppFrame the explorer opens, in its share-link mode (`link`), over the
+ * link's own doors (lib/shareAppApi). Which viewer is the explorer's rule
+ * (lib/appViewer pickAppViewer, the administrator's Default apps order);
+ * with none, the page is what it always was. The Download button stays: the
+ * viewer is a way to look, not a second way in.
  */
-import { computed } from 'vue';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import type { LocaleCode, ThemeMode } from '../../types/ExplorerConfig';
 import type { PublicEntry, PublicShareInfo } from '../../types/Public';
+import type { PluginViewRow } from '../../types/Plugins';
 import type { PublicLinkStore } from '../../composables/usePublicLink';
+import type { FileApi } from '../../composables/useFileApi';
+import type { ShareAppApi, ShareViewers } from '../../lib/shareAppApi';
 import { useLocale } from '../../composables/useLocale';
 import { usePublicText } from '../../composables/usePublicText';
 import { visibleName } from '../../lib/nameRule';
+import { pickAppViewer } from '../../lib/appViewer';
+import { labelOf } from '../../lib/pluginLabel';
 import SurfaceConversation from '../plugin/SurfaceConversation.vue';
 import SurfaceFooterButtons from '../plugin/SurfaceFooterButtons.vue';
+import type { AppFrameFile } from '../plugin/AppFrame.vue';
+
+/* The frame is big and most links never need it: loaded when one opens. */
+const AppFrame = defineAsyncComponent(() => import('../plugin/AppFrame.vue'));
 
 const props = defineProps<{
   link: PublicLinkStore<PublicShareInfo> & {
     downloadUrl: (o?: { zip?: boolean; path?: string }) => string;
     noJsUrl: () => string;
+    /** An app's viewer on the link (lib/shareAppApi); absent: none (the
+     *  administrator's preview of the page). */
+    viewerApi?: ShareAppApi;
   };
   locale: LocaleCode | string;
   theme?: ThemeMode;
@@ -72,6 +92,52 @@ const parent = computed(() => {
   const i = p.lastIndexOf('/');
   return i <= 0 ? '' : p.slice(0, i);
 });
+
+/* ── an app's viewer on the link (filex 0.63) ─────────────────────────── */
+
+const viewers = ref<ShareViewers>({ views: [] });
+let viewersAsked = false;
+// Asked once the link is open (after its PIN), for a file or a folder.
+watch(
+  () => [info.value?.unlocked === true, kind.value, unavailable.value] as const,
+  ([open, k, gone]) => {
+    const api = props.link.viewerApi;
+    if (viewersAsked || !api || !open || gone || (k !== 'file' && k !== 'folder')) return;
+    viewersAsked = true;
+    void api.viewers().then((v) => {
+      viewers.value = v;
+    });
+  },
+  { immediate: true },
+);
+
+/** The viewer that opens a file of this name, as the explorer picks it. */
+function viewerFor(name: string, mime?: string): PluginViewRow | null {
+  if (!viewers.value.views.length) return null;
+  const v = pickAppViewer(viewers.value.views, { type: 'file', basename: name, mime_type: mime ?? '' }, null, viewers.value.open_rules ?? null);
+  return v?.ui ? v : null;
+}
+
+const viewerApi = computed(() => props.link.viewerApi as unknown as FileApi);
+
+/** The one file's viewer, for a file link. */
+const fileViewer = computed(() => (kind.value === 'file' && node.value ? viewerFor(node.value.name, node.value.mime) : null));
+const fileFrame = computed<AppFrameFile[]>(() =>
+  node.value ? [{ path: '', name: node.value.name, size: node.value.size, mime: node.value.mime, readOnly: true }] : [],
+);
+
+/** The folder's file open in its viewer; null shows the list. */
+const opened = ref<PublicEntry | null>(null);
+const openedViewer = computed(() => (opened.value ? viewerFor(opened.value.name, opened.value.mime) : null));
+const openedFrame = computed<AppFrameFile[]>(() =>
+  opened.value ? [{ path: opened.value.path, name: opened.value.name, size: opened.value.size, mime: opened.value.mime, readOnly: true }] : [],
+);
+watch(
+  () => info.value?.path,
+  () => {
+    opened.value = null;
+  },
+);
 </script>
 
 <template>
@@ -150,6 +216,29 @@ const parent = computed(() => {
            things a visitor actually came for are here, and the third is one
            link away. Writing a SECOND browse implementation against a
            different endpoint is what v3 exists to stop. -->
+      <div v-if="opened && openedViewer" class="fe-ppage__viewer" data-testid="public-share-viewer">
+        <div class="fe-ppage__viewer-bar">
+          <button type="button" class="fe-btn fe-btn--sm" data-testid="public-share-viewer-close" @click="opened = null">
+            {{ pt('view_close') }}
+          </button>
+          <span class="fe-ppage__crumb"><bdi>{{ visibleName(opened.name) }}</bdi></span>
+        </div>
+        <AppFrame
+          :key="opened.path"
+          :api="viewerApi"
+          :app="openedViewer.plugin"
+          :view="openedViewer.id"
+          placement="viewer"
+          :ui="openedViewer.ui!"
+          :files="openedFrame"
+          read-only
+          link
+          :locale="locale as LocaleCode"
+          :theme="theme"
+          :title="labelOf(openedViewer.label, String(locale))"
+        />
+      </div>
+
       <ul v-if="entries.length" class="fe-ppage__files" data-testid="public-share-entries">
         <li v-for="e in entries" :key="e.path" class="fe-ppage__file" :data-dir="e.is_dir ? '1' : undefined">
           <button
@@ -170,6 +259,15 @@ const parent = computed(() => {
           ><bdi>{{ visibleName(e.name) }}</bdi></a>
           <span v-if="!e.is_dir && e.size !== undefined" class="fe-ppage__filesize">{{ formatSize(e.size) }}</span>
           <span v-if="e.modified" class="fe-ppage__filesize">{{ formatDate(e.modified) }}</span>
+          <button
+            v-if="!e.is_dir && viewerFor(e.name, e.mime)"
+            type="button"
+            class="fe-btn fe-btn--sm"
+            :data-testid="`public-entry-open-${e.name}`"
+            @click="opened = e"
+          >
+            {{ pt('view_open') }}
+          </button>
         </li>
       </ul>
 
@@ -187,7 +285,22 @@ const parent = computed(() => {
   <!-- ── one document ───────────────────────────────────────────────── -->
   <template v-else>
     <div class="fe-ppage__file-one" data-testid="public-share-file">
-      <img v-if="isImage" class="fe-ppage__shot" :src="link.downloadUrl()" :alt="visibleName(node?.name ?? '')" />
+      <div v-if="fileViewer" class="fe-ppage__viewer" data-testid="public-share-viewer">
+        <AppFrame
+          :api="viewerApi"
+          :app="fileViewer.plugin"
+          :view="fileViewer.id"
+          placement="viewer"
+          :ui="fileViewer.ui!"
+          :files="fileFrame"
+          read-only
+          link
+          :locale="locale as LocaleCode"
+          :theme="theme"
+          :title="labelOf(fileViewer.label, String(locale))"
+        />
+      </div>
+      <img v-else-if="isImage" class="fe-ppage__shot" :src="link.downloadUrl()" :alt="visibleName(node?.name ?? '')" />
       <!-- ⚠ The name is NOT repeated here. The shell's heading is already the
            file's own name (`PublicLinkPage.title`), and printing it again
            under itself — "brand-guidelines.pdf" over "brand-guidelines.pdf ·

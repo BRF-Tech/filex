@@ -279,8 +279,10 @@ type APIToken struct {
 	// way; kind only decides whether the identity-bearing surfaces are drawn
 	// for it. See NormalizeTokenKind for why "" reads as app.
 	Kind string `json:"kind"`
-	// Source is which door minted the token (migration 00060): TokenSourceDesktop
-	// for a desktop pairing, "" for every other. It decides which permission
+	// Source is which door minted the token (migration 00069): TokenSourceDesktop
+	// for a desktop pairing, TokenSourceConnect for an app connected with
+	// "Allow", TokenSourceMCPOAuth and TokenSourceWatch for theirs, "" for
+	// every other. It decides which permission
 	// USING the token falls under — access.desktop or access.api (package perm).
 	Source string `json:"source,omitempty"`
 	// Permissions is the level this token holds of each permission of the
@@ -313,6 +315,12 @@ const (
 // TokenSourceDesktop marks a token minted by the desktop app's pairing
 // (handlers/desktop_auth.go).
 const TokenSourceDesktop = "desktop"
+
+// TokenSourceConnect marks a token an app was handed through the redirect
+// delivery of the desktop sign-in flow (handlers/desktop_auth.go, task #370):
+// a webmail plugin, a dashboard, connected with "Allow". Using it is
+// access.api, like an API key's; it is listed and revoked with them.
+const TokenSourceConnect = "connect"
 
 // TokenSourceMCPOAuth identifies an OAuth grant restricted to the MCP resource.
 const TokenSourceMCPOAuth = "mcp_oauth"

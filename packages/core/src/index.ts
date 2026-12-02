@@ -17,6 +17,15 @@
  */
 
 export { default as FileExplorer } from './FileExplorer.vue';
+/* ⚠ ConnectionsPanel is exported HERE, right after FileExplorer, and not in
+ * the connections block below. The explorer loads it lazily
+ * (lazySurfaces.ts), so the module that reaches it first decides where its
+ * styles go in the shipped style.css: the UMD build writes that file, in the
+ * order modules are first reached. The web component imports it right after
+ * FileExplorer. Exported in the block below, core reached it after
+ * PreviewModal and the other exports, and the two stylesheets differed in
+ * order (web/tests/deploy/packageLook.test.ts, 0.63). */
+export { default as ConnectionsPanel } from './components/ConnectionsPanel.vue';
 /* wiring:e2 names — the bell names an item inside an unlocked encrypted
  * folder through the mounted explorer (lib/e2eNameRegistry). */
 export { resolveE2eName, registerE2eNameResolver, type E2eNameResolver } from './lib/e2eNameRegistry';
@@ -309,6 +318,7 @@ export {
   OFFICE_OPEN_KINDS,
   officeOpensKind,
   isOfficeHandler,
+  openHandlerLabel,
   // 0.56 - the browser's kind rule for a file the server holds only as
   // ciphertext: the app chosen by its decrypted name (#189).
   plaintextOpenOf,
@@ -697,8 +707,16 @@ export type { NavApp } from './components/SideNav.vue';
 
 /* issue #27 — the one "how far along is this queued op" rule, shared by the
  * explorer's operations center and a host's own tray (the admin app's). */
-export { opObjects, opPercent } from './lib/opProgress';
+export { opObjects, opPercent, opTransferBytes } from './lib/opProgress';
+// #144 - an upload commit an upload row already shows is not a queue row too
+// (the explorer's tray and the admin panel's, one rule).
+export { UPLOAD_COMMIT, holdUploadOps, isUploadCommit, opShownByUpload, releaseUploadOps, savingVerb } from './lib/uploadOps';
 export type { OpProgressLike } from './lib/opProgress';
+/* GitHub #144 - the one "how fast, and how long is left" rule, shared the same
+ * way (the explorer's operations center measures with it, so does the admin
+ * app's tray). */
+export { createRateTracker, createRateBook, combineEstimates, sayDuration, durationWordsOf, createTicker } from './lib/transferRate';
+export type { RateBook, RateEstimate, RateState, RateTracker, TotalEstimate, DurationWords, DurationKeys, Ticker } from './lib/transferRate';
 
 /* The one follower of a storage's scan and deletion (the list's `running`
  * flag, one poll for everything followed): the explorer's "Catalog
@@ -1022,9 +1040,11 @@ export type {
   Operation,
   OperationInput,
   OperationActions,
+  OperationBacklog,
   OperationKind,
   OperationStatus,
   OperationsStore,
+  UseOperationsOptions,
 } from './composables/useOperations';
 export { default as OperationsCenter } from './components/OperationsCenter.vue';
 /* wiring:d1 — sekmeler + split panel */
@@ -1136,7 +1156,7 @@ export type { NamePassIo, NamePassRow, NamePassProgress } from './lib/e2enamepas
    every surface. The desktop app mounts <filex-connections> (the web
    component wrapper around this), the admin SPA mounts the SFC, embeds
    can do either — and none of them owns a copy of the form. */
-export { default as ConnectionsPanel } from './components/ConnectionsPanel.vue';
+/* ConnectionsPanel itself is exported after FileExplorer, at the top. */
 export { default as StorageTags } from './components/StorageTags.vue';
 export { default as StorageFields } from './components/StorageFields.vue';
 export { default as ConnectionGuideView } from './components/ConnectionGuideView.vue';

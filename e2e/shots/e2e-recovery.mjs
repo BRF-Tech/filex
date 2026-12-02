@@ -365,6 +365,8 @@ async function main(expectedKid) {
       sync_mode: 'poll',
       config: { path: STORAGE_ROOT },
       enabled: true,
+      // #381: new storages are born with per-item access control on since 0.63; these pictures were taken of one with it off.
+      rbac_enabled: false,
     });
     if (made.status >= 400) throw new Error(`storage create failed: ${made.text}`);
   } else {

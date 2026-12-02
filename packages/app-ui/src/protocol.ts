@@ -289,6 +289,18 @@ export interface Session {
   grants: string[];
   /** The administrator's non-secret settings for this app (grant `settings`). */
   settings?: Record<string, string>;
+  /**
+   * filex 0.63: true when the view runs on a share link (`/s/<token>`) for a
+   * visitor nobody signed in, where the administrator let the app run on
+   * links. There the interface reads the shared file and plays it, and
+   * nothing else: `file.read`, `engine.call` (its module, which reaches
+   * reading, the settings and `media_*` only) and `ui.title` answer;
+   * `ui.dirty` and `ui.close` are ignored; every other method answers
+   * `unavailable`. `user.name` is '' and `files[].readOnly` is true; the
+   * module is told the file by its place in the link, never its place on
+   * the server.
+   */
+  link?: boolean;
 }
 
 /** `file.read` params. */

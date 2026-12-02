@@ -74,6 +74,8 @@ async function seedS3Storage(request: APIRequestContext) {
       sync_interval_s: 0,
       enabled: true,
       read_only: false,
+      // #381: new storages are born with per-item access control on since 0.63; written against one with it off.
+      rbac_enabled: false,
     },
   });
   if (!res.ok()) {

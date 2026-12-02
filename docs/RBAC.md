@@ -1,9 +1,11 @@
 # filex - RBAC & per-file/folder permissions (API + MCP reference)
 
 Added in v0.1.41+ (backend `internal/acl`). This documents the access model and
-every endpoint / MCP tool the feature exposes. Backwards compatible: RBAC is
-**off per storage by default**, so an untouched deployment behaves exactly as
-before.
+every endpoint / MCP tool the feature exposes. Per-item access control is a
+switch on each storage. Since 0.63 a **new** storage is born with it **on**
+unless whoever makes it says otherwise; a storage saved before keeps what it was
+saved with, so an upgrade changes nobody's access
+([New storages start with it on](#new-storages-start-with-it-on)).
 
 > **What an account may *do*** - delete, share, download, use SFTP, manage users -
 > is the roles and per-user permission layer on top of this, in
@@ -44,7 +46,8 @@ Two layers combine, then a ceiling is applied:
    under the operator's prefix; a non-admin who follows an old `/admin/...` link
    is handed on to `/drive/` (and the backend re-checks the role on every
    `/api/admin/*` call regardless of which URL asked).
-2. **Per-storage RBAC toggle** (`storages.rbac_enabled`, default `false`):
+2. **Per-storage RBAC toggle** (`storages.rbac_enabled`; a new storage starts
+   with it on since 0.63, see below):
    - OFF → storage visible to every authenticated user; capability = account
      role (user→editor, viewer→viewer, admin→owner). No grants needed.
    - ON → storage hidden; a non-admin sees only paths granted to them (directly
@@ -65,6 +68,49 @@ Enforcement is server-side at every `/api/files/*` chokepoint AND the `/api/ai`
 (REST + MCP) surface, keyed off the authenticated user - so cookie sessions are
 filtered too, not just tokens. `internal/confine` (the token `root:` scope hard
 ceiling) still composes on top.
+
+### New storages start with it on
+
+Since 0.63 (task #381) a new storage is born with per-item access control
+**on**: only administrators see it until it, or a folder in it, is given to
+someone. Before, a new storage started with it off, so every account that signed
+in opened it with the access of its role - and with a sign-in provider that
+opens an account for anybody at a first sign-in, that was everybody the identity
+provider knows ([SSO.md → First sign-in and storages with access control
+off](SSO.md#first-sign-in-and-storages-with-access-control-off)).
+
+One default, `model.RBACEnabledFor`, on every way a storage is made:
+
+| Way in | Not said | Said off |
+|---|---|---|
+| **Admin → Storages → Add** | the switch starts on | turn the switch off; the form says what that means before the storage is made |
+| `POST /api/admin/storages`, and the `admin_storages_create` MCP tool | `rbac_enabled` left out of the body: on | `"rbac_enabled": false` |
+| `filex storage add` ([CLI.md](CLI.md)) | on | `--rbac=false` |
+| The storage seeded on a fresh install ([CONFIGURATION.md](CONFIGURATION.md#zero-touch-seeding)) | on | `FILEX_DEFAULT_STORAGE_RBAC_ENABLED=false` |
+
+The form learns the default from the driver list (`default_rbac_enabled` on each
+entry of `GET /api/admin/storage-drivers`), so it cannot disagree with the API.
+
+**Existing storages are not changed.** No migration touches a saved storage: one
+an older release made with access control off stays off after the upgrade, and
+nobody loses access by upgrading. The database column's own default is not
+changed either; every engine's insert names the value, so the default lives in
+the application, in one place for every engine.
+
+**Open to every new account.** A storage with access control off is warned
+about when a sign-in provider opens an account for anybody at a first sign-in
+(`auto_create` on and `allowed_groups` empty): on the storage list, on the
+storage's page and on **Admin → Identity providers**, with one click to the
+storage's **Access** section, where access control is turned on after choosing
+who keeps access. The warning goes when access control is on, or when the
+provider opens accounts only for members of some groups (or not at all). The
+data rides on answers the panel already reads: `open_first_sign_in` on a row of
+`GET /api/admin/storages` and `GET /api/admin/storages/{id}` (the providers that
+open it; absent when nothing does), and `open_storages` on `GET
+/api/admin/auth-providers`. On a multi-tenant install a storage is listed only
+with the providers whose newcomers would really reach it (a provider bound to a
+tenant, a storage linked to that tenant, every storage for the platform's own
+tenant), and a tenant's administrator, who manages no provider, is not told.
 
 ### API tokens: verbs on every surface
 
@@ -148,6 +194,9 @@ comment:
   (`POST /api/tokens`, `POST /api/admin/ai-tokens`), or **Comments → Read and
   write** on the API keys screens (Admin → API / MCP, and the API keys panel of
   the explorer and the desktop app);
+- **an app connected with Allow asks for it** - `comments` in the `scope` it
+  sends ([INTEGRATION.md](INTEGRATION.md#4h-connecting-an-app-with-allow));
+  nothing else hands an app's key more than `read`;
 - **or raise an existing one** - `PATCH /api/tokens/{id}` or
   `PATCH /api/admin/ai-tokens/{id}` with `{"permissions": {"comments": "rw"}}`
   (`"read"` takes it back), **Edit** on Admin → API / MCP, or the token's

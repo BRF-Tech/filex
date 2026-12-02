@@ -50,7 +50,7 @@ func isThumbPerm(p Permission) bool { return strings.HasPrefix(string(p), permPr
 // else answers permission_denied whatever the app was granted: a thumbnail
 // call runs for every file of its kinds, with nobody asking for it.
 var thumbHostFns = map[string]bool{
-	"file_open": true, "file_read": true, "file_close": true,
+	"file_open": true, "file_read": true, "file_close": true, "file_read_at": true,
 	"settings_get": true, "asset_fetch": true, "http_request": true,
 	"engine_available": true,
 }

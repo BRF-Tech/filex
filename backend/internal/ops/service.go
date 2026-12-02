@@ -89,8 +89,10 @@ type Op struct {
 	Total         int      `json:"total"`
 	Done          int      `json:"done"`
 	// BytesTotal / BytesDone are a running cross-storage transfer's byte
-	// counters (issue #27), merged in from memory by Get/List — never stored.
-	// BytesTotal 0 with BytesDone > 0 means the total is not known (yet).
+	// counters (issue #27), and a running upload commit's (the staged file
+	// copied into its storage, issue #144), merged in from memory by Get/List,
+	// never stored. BytesTotal 0 with BytesDone > 0 means the total is not
+	// known (yet).
 	BytesTotal int64 `json:"bytes_total,omitempty"`
 	BytesDone  int64 `json:"bytes_done,omitempty"`
 	// ObjectsTotal / ObjectsDone count the objects a running same-storage
@@ -384,8 +386,13 @@ func (s *Service) lockView(ctx context.Context, storageID int64) writegate.Locks
 // Without it an OpUploadCommit op fails loudly rather than silently doing
 // nothing: a staged upload whose bytes never move is data the user believes
 // is saved.
+//
+// progress receives the bytes copied so far and the file's size, as often as
+// the committer likes (issue #144). The worker keeps them as the op's live
+// byte counters (progress.go): Get and List answer them while the commit
+// runs, which is what the client's "Saving" phase draws. It may be nil.
 type UploadCommitter interface {
-	CommitUpload(ctx context.Context, uploadID string) error
+	CommitUpload(ctx context.Context, uploadID string, progress func(done, total int64)) error
 }
 
 // SetUploadCommitter wires the staged-upload transfer hook. Call once at boot,
@@ -1495,7 +1502,18 @@ func (s *Service) runOne(ctx context.Context, drv, dstDrv storage.Driver, op *Op
 		if s.uploadCommitter == nil {
 			return errors.New("ops: no upload committer wired")
 		}
-		return s.uploadCommitter.CommitUpload(ctx, src)
+		// The commit copies the whole file a second time, staging to storage
+		// (issue #144): its bytes are counted like a cross-storage transfer's,
+		// in memory, and gone with the run.
+		lp := &liveProgress{}
+		s.live.Store(op.ID, lp)
+		defer s.live.Delete(op.ID)
+		return s.uploadCommitter.CommitUpload(ctx, src, func(done, total int64) {
+			lp.done.Store(done)
+			if total > 0 {
+				lp.total.Store(total)
+			}
+		})
 	case OpDelete:
 		// Soft-delete: rename the file into `.filex-trash/` and flag the DB
 		// row so it's restorable AND leaves the listing. The async worker

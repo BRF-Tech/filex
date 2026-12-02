@@ -226,11 +226,5 @@ export function dropStoreFragment(fullPath: string): string {
 }
 
 /** Whether this document is inside a frame (a frame we cannot look out of
- *  counts as one). */
-export function isFramed(win: Window = window): boolean {
-  try {
-    return win.self !== win.top;
-  } catch {
-    return true;
-  }
-}
+ *  counts as one): the one answer, lib/framed. */
+export { isFramed } from './framed';

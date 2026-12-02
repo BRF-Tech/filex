@@ -275,6 +275,15 @@
       "email_unverified": "Your identity provider did not confirm that your email address is verified, so your account is not opened by the address alone. Contact your administrator.",
       "account_pending": "Your account was opened and is waiting for your administrator's approval. Sign in again once it is approved.",
       "identity_mismatch": "This account is bound to another SSO identity. Contact your administrator."
+    },
+    "popup": {
+      "waiting": "Finish signing in in the window that opened.",
+      "blocked": "Your browser blocked the sign-in window.",
+      "newTab": "Sign in in a new tab",
+      "apart": "You signed in, but this browser keeps the sign-in of a page shown inside another site apart. Open filex in a tab of its own.",
+      "openTab": "Open in a new tab",
+      "expired": "The sign-in window did not finish. Try again.",
+      "retry": "Try again"
     }
   },
   "dashboard": {
@@ -356,6 +365,7 @@
       "syncIntervalHint": "Periodic poll: how often filex walks the whole storage for changes made outside it; a scan that outlasts its interval is not started twice. Live watching: how old a folder nobody has open may get before it is read again. Leave empty for the server default (15 minutes).",
       "rbac": "Per-item access control (RBAC)",
       "rbacHint": "When on, non-admins see only the files and folders granted to them (listed under Folder access). When off, everyone opens the storage according to their role.",
+      "rbacOffWarning": "Off: every account that signs in opens this storage with the access of its role, including an account a sign-in provider opens at its first sign-in.",
       "path": "Filesystem path",
       "followSymlinks": "Follow symlinks that leave this folder",
       "scanExclude": "Paths to exclude from scanning",
@@ -363,6 +373,7 @@
       "lazyFill": "Catalog behavior",
       "lazyMaxWatches": "Watched folders (at most)",
       "lazyWatchTTL": "Stop watching after (minutes unopened)",
+      "catalogueRepair": "Catalog repair",
       "endpoint": "Endpoint",
       "region": "Region",
       "bucket": "Bucket",
@@ -402,6 +413,7 @@
       "path": "Directory on the server. It is created if missing; filex never mounts /.",
       "followSymlinks": "A symlink pointing INSIDE this folder is always followed. This governs only links pointing outside it: off, they are listed with a badge saying why they will not open, and cannot be opened, written to or deleted through; on, filex treats the linked files as part of the storage - including for indexing, virus scanning, quota and deletion.",
       "scanExclude": "One pattern per line, relative to the storage root: * matches within a name, ** any number of folders, and a pattern without a / matches that name at any depth (.* skips every hidden file and folder). The scan does not go into a matching folder, and matching files are not catalogued, indexed, thumbnailed or virus-scanned. This saves work; it is not access control - the files stay on the storage, reachable by path, over WebDAV/SFTP and through the AI tools. Anything catalogued before you add a pattern stays as it is.",
+      "catalogueRepair": "Automatic: a scan puts a file or folder that the catalog has filed under another folder back in the folder its path is in (an older version left such items behind, and the file manager did not show them in their folder). Only the folder it is filed under changes - never its name, path, shares, versions or access. Warn only: the scan leaves such items as they are and counts them in its log, and Admin → Trash lists the deleted folders that still hold items, with Put back and Move to trash.",
       "lazyFill": "Click first, fill in the background: the folder somebody opens is cataloged first, and a slow background pass catalogs the rest, so search, folder sizes and usage end up covering the whole storage. Only on open: nothing runs in the background. Only the folders people open are cataloged, and search, folder sizes and usage say that they cover those folders only. Sync now catalogs everything once.",
       "lazyMaxWatches": "Folders people open are watched for changes made outside filex. Past this many, the folder opened longest ago stops being watched and is checked again the next time somebody opens it.",
       "lazyWatchTTL": "A folder nobody has opened for this long stops being watched. It is checked again the next time somebody opens it.",
@@ -433,6 +445,10 @@
     "lazyFill": {
       "background": "Click first, fill in the background",
       "on_open": "Only on open"
+    },
+    "catalogueRepair": {
+      "automatic": "Automatic",
+      "warn": "Warn only"
     },
     "catalog": {
       "title": "Catalog",
@@ -547,6 +563,14 @@
       "apply": "Use {interval}",
       "memoryContainer": "During the last scan filex used {peak} of memory, {pct}% of the {limit} its container may use. If it runs out, the system stops filex. Give the container more memory, or exclude large folders from scanning.",
       "memoryHost": "During the last scan filex used {peak} of memory, {pct}% of this machine's {limit}. If it runs out, the system stops filex. Add memory, or exclude large folders from scanning."
+    },
+    "openFirstSignIn": {
+      "title": "Open to every new account",
+      "body": "{count} storage is open to every account that signs in for the first time through {providers}, with the access of that account's role: per-item access control is off on it. | {count} storages are open to every account that signs in for the first time through {providers}, with the access of that account's role: per-item access control is off on them.",
+      "bodyHere": "This storage is open to every account that signs in for the first time through {providers}, with the access of that account's role: per-item access control is off on it.",
+      "action": "Access of {name}",
+      "actionHere": "Go to “Access”",
+      "fix": "Turn on per-item access control in the storage's Access section after choosing who keeps access, or have the provider open accounts only for members of some groups (or none at all):"
     },
     "liveOffer": {
       "title": "Live watching",
@@ -704,7 +728,9 @@
       "days": "days",
       "MB": "MB",
       "GB": "GB",
-      "people": "people"
+      "people": "people",
+      "seconds": "seconds",
+      "streams": "streams"
     },
     "groups": {
       "general": {
@@ -717,7 +743,7 @@
       },
       "apps": {
         "title": "Apps and editing together",
-        "desc": "The largest files and packages an app may handle, how long an install request waits, and how many people may edit one file together."
+        "desc": "The largest files and packages an app may handle, how long an install request waits, how many people may edit one file together, and how many videos the server converts at once for the apps that play them."
       },
       "notifications": {
         "title": "Notifications on this server",
@@ -730,6 +756,10 @@
       "connections": {
         "title": "Connections without encryption",
         "desc": "Whether the protocols filex serves itself may go without TLS. Only FTPS has a switch: the web app, WebDAV and S3 take their encryption from what stands in front of filex, SFTP always encrypts and NFS never does."
+      },
+      "identity": {
+        "title": "Trusted return addresses",
+        "desc": "Where filex may send the browser back to once somebody has signed in: after single sign-on, to an address another application asked for, and when an application connects to an account with Allow."
       }
     },
     "items": {
@@ -790,6 +820,26 @@
         "label": "Keep unsaved shared edits for",
         "hint": "Changes made together that nobody saved are kept this long, then deleted."
       },
+      "media_max_transcodes": {
+        "label": "Videos converted at once",
+        "hint": "How many videos the server converts at the same time for apps that play them. Each one keeps a processor core or the graphics card busy. 0 turns converting off; files the browser plays as they are still play."
+      },
+      "media_max_transcodes_per_user": {
+        "label": "Videos converted at once for one person",
+        "hint": "A person who starts one more in the same app replaces their oldest."
+      },
+      "media_max_sessions_per_user": {
+        "label": "Open videos and sounds for one person",
+        "hint": "Played as they are or converted. A person who opens one more in the same app replaces their oldest."
+      },
+      "media_idle_timeout_seconds": {
+        "label": "End a stream nobody watches after",
+        "hint": "A stream that sent nothing for this long ends, and its conversion stops."
+      },
+      "media_session_ttl_minutes": {
+        "label": "Longest a stream lasts",
+        "hint": "The app asks again after this, even while it is watched."
+      },
       "notify_enabled": {
         "label": "Notifications",
         "hint": "The bell, the emails, push and the webhooks. Off, the server records and sends no notification."
@@ -803,7 +853,16 @@
         "label": "Allow plain FTP on the FTPS endpoint",
         "hint": "For a scanner or other device that cannot do TLS. Off, a client that does not ask for TLS is refused before it can send a password. A client that does ask stays on TLS on both channels either way.",
         "risk": "A client without TLS sends its password and its files in the clear: anybody on the network between it and this server can read and change them, and sign in with that password. Give such a device an API key of its own, never a person's password."
+      },
+      "auth_return_origins": {
+        "label": "Return addresses",
+        "hint": "After single sign-on filex goes back to an address another application asks for (return_to) only when its origin is listed here, and an application connecting with Allow may send people back to listed addresses only. Empty: nothing returns after sign-in, and no application can connect with Allow. https only; http only for localhost and 127.0.0.1. One origin each, such as https://portal.example.com."
       }
+    },
+    "origins": {
+      "placeholder": "https://portal.example.com",
+      "empty": "None listed.",
+      "remove": "Remove {entry}"
     }
   },
   "settings": {
@@ -873,6 +932,8 @@
     "subtitle": "Optional editors and renderers - mounted only when reachable",
     "fields": {
       "url": "Service URL",
+      "internalUrl": "Internal address (filex → service)",
+      "internalUrlHint": "Leave empty when filex reaches the service at the URL above. Fill it in when filex reaches it somewhere else - behind a reverse proxy that ends TLS, the container's own address such as http://my-service:8080. The browser always uses the URL above.",
       "jwtSecret": "JWT secret",
       "jwtSecretHint": "Leave blank to keep the current secret",
       "callbackUrl": "Callback URL (the address the document server reaches filex at)",
@@ -908,7 +969,7 @@
     "threeAddresses": {
       "title": "Three machines, three addresses",
       "browser": "Your browser loads the editor's JavaScript straight from the document server URL below, so that address has to work in a browser - not only inside the container network.",
-      "server": "The filex process fetches the document server's health endpoint from the same URL. This is what the Test button checks.",
+      "server": "The filex process fetches the document server's health endpoint from the same URL - or from the internal address, when one is set. This is what the Test button checks.",
       "callback": "The document server fetches the document from filex and posts the save back to filex's public URL, so that address has to work from inside the document server's container:",
       "publicUrlUnknown": "(not reported)",
       "diagnose": "When something fails, these two commands say which half is wrong:",
@@ -937,7 +998,7 @@
       "wrongContent": "something answered, but it is not this service",
       "unreachable": "not reachable from here",
       "timeout": "timed out - nothing answered and nothing refused",
-      "mixedContent": "blocked: this admin page is HTTPS and that address is HTTP"
+      "mixedContent": "blocked: this admin page is HTTPS and that address is HTTP. Put the browser's https address in the URL, and filex's own in the internal address"
     },
     "advisories": {
       "browser_bare_host": "“{host}” is a single-label host name. filex can reach it from inside the container network, but your browser loads this service directly and cannot resolve it. Use an address a browser can open.",
@@ -1605,7 +1666,24 @@
     "emptying_note": "It carries on if you leave this page.",
     "empty_busy": "The trash is already being emptied.",
     "empty_stop": "Stop",
-    "total_count": "Total: {n}"
+    "total_count": "Total: {n}",
+    "held": {
+      "title": "Deleted folders the trash cannot empty",
+      "body": "{count} folder was deleted, but items that are not deleted are still under it. An older version of filex deleted the folder alone: the files are still in the storage, and the file manager shows the folder empty. The daily cleanup leaves it alone until you choose. | {count} folders were deleted, but items that are not deleted are still under them. An older version of filex deleted the folders alone: the files are still in the storage, and the file manager shows the folders empty. The daily cleanup leaves them alone until you choose.",
+      "row": "{count} item under it, deleted {date} | {count} items under it, deleted {date}",
+      "replaced": "a folder is at this path again",
+      "reattach": "Put back",
+      "reattach_hint": "Put the items back in the folder at this path; nothing is deleted",
+      "discard": "Move to trash",
+      "discard_hint": "Move the folder and its items to the trash, restorable until retention ends",
+      "reattach_confirm": "Put the {count} item under {path} back where it is in the storage? Nothing is deleted. | Put the {count} items under {path} back where they are in the storage? Nothing is deleted.",
+      "discard_confirm": "Move {path} and the {count} item under it to the trash? It can be restored from the trash until retention ends. | Move {path} and the {count} items under it to the trash? They can be restored from the trash until retention ends.",
+      "discard_confirm_more": "Move {path} to the trash with everything in it now: the {count} item under the deleted folder, and what the folder at this path holds ({more} more)? They can be restored from the trash until retention ends. | Move {path} to the trash with everything in it now: the {count} items under the deleted folder, and what the folder at this path holds ({more} more)? They can be restored from the trash until retention ends.",
+      "reattached": "{count} item put back under {path}. | {count} items put back under {path}.",
+      "revived": "{path} is back, with the items under it.",
+      "skipped": "{count} item stayed where it was: something with the same name is there, or its folder is not in the catalog yet. | {count} items stayed where they were: something with the same name is there, or their folder is not in the catalog yet.",
+      "discard_queued": "{path} is being moved to the trash."
+    }
   },
   "tools": {
     "title": "Tools",
@@ -1765,7 +1843,7 @@
     "creds": "Demo account: {email} · password: {password}",
     "sandbox": "Shared sandbox - everything resets nightly; storages, plugins and apps are switched off here.",
     "adminHint": "The admin panel is read-only here for every account - run your own filex to change what it shows.",
-    "alsoIncluded": "Also included: apps - sandboxed WebAssembly add-ons installed through a permission review, with e-Signature, Convert, an office editor, filextext and draw.io shipping alongside · an app you allow editing a file together, or a file of an encrypted folder, decrypted in your browser · language packs, right-to-left layout included · instance themes on the Appearance screen · the links you made, under My shares · uploaders - a key for ShareX, curl or a script that answers each upload with a link · every mail and public page an editable template · personal and team tags · symlinked folders · a view and sort remembered per folder · roles, groups and per-person exceptions, per-file and per-folder access, and apps' own permissions · multi-tenancy, each tenant with its own sign-in realm and able to run itself - its own sign-in providers, domain and certificate · OIDC SSO, LDAP / Active Directory and sign-in with a Windows or Linux account · sign-in attempt limits with an IP allow-list · in-place viewers and editors, Office in the office editor app or through ONLYOFFICE · thumbnails of office documents, SVG, HEIC, text and archives, and folders drawn with the files that came into them last · Default apps: which app opens a kind of file · creating a document from + New - Markdown, text, CSV and code anywhere, Word, Excel, PowerPoint and OpenDocument wherever ONLYOFFICE is connected or the office editor app is installed · a whole selection downloaded as one streamed archive · trash and versioning · replication · quotas · audit log · webhooks and in-app notifications · storage plugins · local storages watched live, and filex-watch for a disk on another machine · a persistent operation queue · a usage and cost view built from your storage provider's own daily report.",
+    "alsoIncluded": "Also included: apps - sandboxed WebAssembly add-ons installed through a permission review, with e-Signature, Convert, an office editor, filextext, draw.io and a video player shipping alongside · an app you allow editing a file together, or a file of an encrypted folder, decrypted in your browser · language packs, right-to-left layout included · instance themes on the Appearance screen · the links you made, under My shares · uploaders - a key for ShareX, curl or a script that answers each upload with a link · every mail and public page an editable template · personal and team tags · symlinked folders · a view and sort remembered per folder · roles, groups and per-person exceptions, per-file and per-folder access, and apps' own permissions · multi-tenancy, each tenant with its own sign-in realm and able to run itself - its own sign-in providers, domain and certificate · OIDC SSO, LDAP / Active Directory and sign-in with a Windows or Linux account · sign-in attempt limits with an IP allow-list · in-place viewers and editors, Office in the office editor app or through ONLYOFFICE · thumbnails of office documents, SVG, HEIC, text and archives, and folders drawn with the files that came into them last · Default apps: which app opens a kind of file · creating a document from + New - Markdown, text, CSV and code anywhere, Word, Excel, PowerPoint and OpenDocument wherever ONLYOFFICE is connected or the office editor app is installed · a whole selection downloaded as one streamed archive · trash and versioning · replication · quotas · audit log · webhooks and in-app notifications · storage plugins · local storages watched live, and filex-watch for a disk on another machine · a persistent operation queue · a usage and cost view built from your storage provider's own daily report.",
     "features": {
       "storageTitle": "6 storage drivers, both directions",
       "storageBody": "Mount local disks, S3, SFTP, WebDAV, FTP/FTPS and SMB/NAS side by side as one tree - then reach that same tree back as S3, SFTP, FTPS, NFSv3 or WebDAV.",
@@ -2184,6 +2262,18 @@
     "progressItems": "{done} of {total} items · {percent}%",
     "progressBytes": "{done} of {total} · {percent}%",
     "progressBytesOpen": "{done} moved",
+    "rate": "{size}/s",
+    "eta": "~{time} left",
+    "estimating": "calculating time left…",
+    "stalled": "stalled",
+    "average": "Average: {rate}",
+    "elapsed": "Elapsed: {time}",
+    "duration": {
+      "seconds": "{n} sec",
+      "minutes": "{n} min",
+      "hours": "{h} h",
+      "hoursMinutes": "{h} h {m} min"
+    },
     "working": "Working…",
     "failed": "Operation failed",
     "retry": "Retry",
@@ -2604,7 +2694,18 @@
     "handoffError": "Authorizing the desktop app failed. Close this tab and try signing in from the app again.",
     "codeHint": "If the app did not open, copy this code into its waiting screen:",
     "copy": "Copy",
-    "copied": "Copied"
+    "copied": "Copied",
+    "connect": {
+      "checking": "Checking the application that asks to connect…",
+      "title": "Connect {name} to filex?",
+      "bodyRead": "{name} wants to use your filex account {email}. It will be able to see your files as you. After you allow it you will go back to {host}.",
+      "bodyWrite": "{name} wants to use your filex account {email}. It will be able to see, upload and share your files as you. After you allow it you will go back to {host}.",
+      "bodyDelete": "{name} wants to use your filex account {email}. It will be able to see, upload, share and delete your files as you. After you allow it you will go back to {host}.",
+      "warning": "Only allow this if you started it from {name} just now. You can revoke it any time under API keys.",
+      "allow": "Allow",
+      "cancel": "Cancel",
+      "error": "This application could not be connected. Start again from the application."
+    }
   },
   "connections": {
     "subtitle": "How to reach this server from your own computer - mount it, or connect with an S3 client, over SFTP, or with the filex app.",
@@ -3118,6 +3219,14 @@
         "outOfRange": "A whole number between {min} and {max} (0 is the default).",
         "saved": "Thumbnail limits saved.",
         "order": "Which kinds it is asked for first is decided in Plugins → Default apps."
+      },
+      "shareLinks": {
+        "title": "Share links",
+        "toggle": "Run on share links",
+        "desc": "When on, a file somebody shares with a link opens in this app's viewer right on the link's page ({viewers}), for whoever holds the link, without signing in. The viewer reads only the shared file and plays it: it saves nothing, sends nothing and keeps nothing. Every rule of the link still holds: its PIN, its expiry, its download limit, and a revoke ends what is open at once.",
+        "none": "This app has no viewer that could open a file on a share link (one with an interface of its own that needs no user permission), so it cannot be turned on.",
+        "on": "This app now runs on share links.",
+        "off": "This app no longer runs on share links. What was open on links has ended."
       },
       "dictionaries": {
         "title": "Dictionaries",

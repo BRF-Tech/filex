@@ -58,6 +58,13 @@ func InspectManifest(m wire.Manifest) Report {
 		}
 	}
 
+	// `ui.media_stream` lets the interface play what media_stream_open
+	// opens; without the permission there is nothing to play (the host
+	// refuses the manifest the same way, uimanifest.go).
+	if m.UI != nil && m.UI.MediaStream && !hasPermission(m, "media:stream") {
+		r = r.err("manifest.ui.media_stream", "ui.media_stream plays the streams media_stream_open opens: add \"media:stream\" to permissions")
+	}
+
 	langs := Languages(m)
 	hasEN := false
 	for i, l := range m.Languages {
@@ -177,10 +184,26 @@ func InspectManifest(m wire.Manifest) Report {
 			if v.Requires != "" {
 				r = r.err(w, "a setup view is an administrator's - leave requires out")
 			}
+		case "viewer":
+			// A viewer opens a FILE in the preview's place, as the host's
+			// manifest check says: only an interface can be one, and it
+			// names the files it opens (a media player, the office editor).
+			if v.UI == "" {
+				r = r.err(w, "placement viewer is for the app's own interface - give it a ui file")
+			}
+			if v.Applies.Kind != "" && v.Applies.Kind != "file" {
+				r = r.err(w, "a viewer opens files: applies.kind must be file, not %q", v.Applies.Kind)
+			}
+			if len(v.Applies.Ext) == 0 && len(v.Applies.Mime) == 0 {
+				r = r.err(w, "a viewer names the files it opens: give applies.ext or applies.mime")
+			}
+			if len(v.Applies.EngineExt) > 0 {
+				r = r.err(w, "a viewer opens the kinds it names: applies.engine_ext is for actions")
+			}
 		case "":
-			r = r.err(w, "placement is required (modal|page|inspector|home|setup)")
+			r = r.err(w, "placement is required (modal|page|inspector|home|viewer|setup)")
 		default:
-			r = r.err(w, "unknown placement %q (modal|page|inspector|home|setup)", v.Placement)
+			r = r.err(w, "unknown placement %q (modal|page|inspector|home|viewer|setup)", v.Placement)
 		}
 		if v.Placement == "inspector" && v.Applies.Kind == "" && len(v.Applies.Ext) == 0 && len(v.Applies.Mime) == 0 {
 			r = r.err(w, "an inspector section needs `applies`, or it is shown on every file")

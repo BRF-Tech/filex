@@ -11,11 +11,20 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 - [Installation](INSTALLATION.md) - minimal → full Compose → Helm → binary, and
   [nightly builds](INSTALLATION.md#nightly-builds) (the image and the desktop app
   of every night that passed its tests, on filex.sh/nightly and the Snap Store's
-  `edge`; not supported)
+  `edge`; not supported), and
+  [GPU installation (for videos)](INSTALLATION.md#gpu-installation-for-videos):
+  a graphics card for the video apps' conversions (Intel and AMD through
+  VA-API and Quick Sync, NVIDIA through NVENC) on Docker, Compose, Helm (the
+  `gpu` block), the binary and the app stores, and what the log line says
+  when the GPU is not used
 - [Configuration](CONFIGURATION.md) - every `FILEX_*` variable + `config.yaml`,
   and [which variables only seed a setting](CONFIGURATION.md#variables-that-seed-a-stored-setting)
   that then lives on the admin panel (0.57: the server defaults,
-  `FILEX_TRUSTED_PROXIES`, the external services; `filex settings reseed`)
+  `FILEX_TRUSTED_PROXIES`, the external services; `filex settings reseed`),
+  [streaming media](CONFIGURATION.md#streaming-media) (0.63: how many
+  conversions the apps' players may run, and the share links' own pool) and
+  [the ImageMagick security policy](CONFIGURATION.md#imagemagick-security-policy)
+  (0.63: what filex's own policy refuses, and the check at start)
 - [Features](FEATURES.md) - every feature as its own entry: how it behaves, its
   limits and the guide that documents it
 - [Admin panel](ADMIN-PANEL.md) - the administrator's menu: where every page
@@ -40,7 +49,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 - [Storage](STORAGE.md) - how mounts work, adding one, and the adapters:
   local · S3 / S3-compatible · SFTP · WebDAV · FTP · SMB/CIFS - including
   [symlinks inside a local storage](STORAGE.md#symlinks) and the
-  *Follow symlinks that leave this folder* option
+  *Follow symlinks that leave this folder* option, and
+  [catalog repair](STORAGE.md#catalog-repair) (0.63: a scan puts a row filed
+  under the wrong folder back, or only counts it)
 - [Private and self-signed certificates](STORAGE.md#private-and-self-signed-certificates) -
   trust the CA and keep the check on, or turn it off for one storage or
   replication target (0.59); turning it on for a saved connection needs the
@@ -81,10 +92,11 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   (kept, marked, and left alone until the storage answers)
 - [Apps (app plugins)](APP-PLUGINS.md) - sandboxed WebAssembly apps that add
   actions to the file menu, screens filex draws for them, and public links for
-  outside participants: the five that ship (**e-Signature**,
+  outside participants: the six that ship (**e-Signature**,
   `BRF-Tech/filex-sign`, **Convert**, `BRF-Tech/filex-convert`, the **Office
   editor**, `BRF-Tech/filex-office-editor`, **filextext**,
-  `BRF-Tech/filextext-app`, and **draw.io**, `BRF-Tech/filex-drawio`), installing
+  `BRF-Tech/filextext-app`, **draw.io**, `BRF-Tech/filex-drawio`, and the
+  **Video player**, `BRF-Tech/filex-video`), installing
   one from GitHub through the permission review, or
   [from a store](APP-PLUGINS.md#installing-from-a-store) - its
   [paid apps](APP-PLUGINS.md#paid-apps), and
@@ -112,8 +124,10 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   (0.60: its wizard, the addresses it answers on, Reconfigure,
   [an app's own data](APP-PLUGINS.md#an-apps-own-data)),
   [short links](APP-PLUGINS.md#short-links) through an app holding the
-  link-shortener role, what guards an app's public links, limits,
-  troubleshooting
+  link-shortener role,
+  [a viewer on share links](APP-PLUGINS.md#a-viewer-on-share-links-063) (0.63:
+  **Run on share links**, and what to weigh before turning it on), what guards
+  an app's public links, limits, troubleshooting
 - [Writing an app plugin](PLUGIN-KIT.md) - the manifest (and the
   [user permissions](PLUGIN-KIT.md#user-permissions-what-an-administrator-hands-out)
   an app declares for the administrator to hand out), the
@@ -132,7 +146,10 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   [a file of an encrypted folder, in the clear](APP-PLUGINS-API.md#a-file-of-an-encrypted-folder-in-the-clear-encrypted_folders-056)
   (`encrypted_folders`, `files:e2e-plaintext`, 0.56)
   and [editing together](APP-PLUGINS-API.md#editing-together-coedit-056)
-  (`coedit.*` through filex's relay, `files:co-edit`, 0.56; defined in 0.55)
+  (`coedit.*` through filex's relay, `files:co-edit`, 0.56; defined in 0.55),
+  and [streaming media](APP-PLUGINS-API.md#streaming-media-mediastream-063)
+  (`media:stream`, `media_stream_open`, `media_probe`, a player's frame, and
+  [what a transcode may say](APP-PLUGINS-API.md#what-a-transcode-may-say), 0.63)
 
 ## Language & direction
 
@@ -174,7 +191,11 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 
 ## Authentication & access
 
-- [SSO (OIDC)](SSO.md) - sign in with Keycloak / Auth0 / Authentik / Okta / …
+- [SSO (OIDC)](SSO.md) - sign in with Keycloak / Auth0 / Authentik / Okta / …;
+  [coming back to another app after SSO](SSO.md#coming-back-to-another-app-after-sso)
+  and [signing in inside a frame](SSO.md#signing-in-inside-a-frame) (0.63), and
+  [storages with access control off](SSO.md#first-sign-in-and-storages-with-access-control-off)
+  where a provider opens an account at a first sign-in
 - [LDAP & reverse-proxy auth](LDAP.md) - Active Directory / LDAP, groups and [directory sync](LDAP.md#directory-sync), several
   directories, header auth
 - [Sign in with an operating-system account](OS-LOGIN.md) - Windows (local or domain) and Linux PAM,
@@ -203,8 +224,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 - [RBAC, folder access & API tokens](RBAC.md) - account roles, per-storage RBAC, per-item grants
   (**Admin → Folder access**), what an API token's verbs allow on every surface,
   [comments, a permission with a level](RBAC.md#permissions-with-a-level-comments)
-  (`comments:rw` to add and delete one, since 0.53), and the acts that need an
-  administrator signed in
+  (`comments:rw` to add and delete one, since 0.53), the acts that need an
+  administrator signed in, and why
+  [new storages start with it on](RBAC.md#new-storages-start-with-it-on) (0.63)
 - [Roles & per-user permissions](PERMISSIONS.md) - what an account may do: 30
   permissions, built-in and custom roles, per-person exceptions, delegated
   admins, the permissions installed apps declare, public links that follow
@@ -288,7 +310,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   app's public address (0.60.1); the sandbox, the sanitizer and the
   Content-Security-Policy behind them (0.60)
 - [Uploads](UPLOADS.md) - the staged, resumable upload path: chunked, works on
-  every driver, survives a dropped connection
+  every driver, survives a dropped connection; the server's
+  [commit](UPLOADS.md#commit) counts its bytes, so a row says how fast and how
+  long is left (0.63)
 - [File names](FILE-NAMES.md) - the names filex refuses (and the one rule every
   door asks), a name too long for its storage, invisible and right-to-left
   override characters, spaces at the ends, composed and decomposed spellings,
@@ -300,7 +324,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   and [a link that follows its creator](SHARING.md#a-link-follows-its-creator);
   a link's state (active, expired, used up, revoked) and the download command
   the server writes for it, and [emailing a link](SHARING.md#emailing-a-link):
-  the mail written by the server from the link, never with its PIN (0.54)
+  the mail written by the server from the link, never with its PIN (0.54);
+  [a file opened in an app on the link](SHARING.md#a-file-opened-in-an-app-on-the-link-063)
+  (0.63: a video played on the link's page, where an administrator allows it)
 - [Thumbnails](thumbnails.md) - image, SVG (a built-in engine, on every
   install), HEIC/AVIF, video, PDF, Office, text and archive previews;
   [folder previews](thumbnails.md#folder-previews); thumbnails that follow
@@ -329,7 +355,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   browser with filex closed (0.54)
 - [Trash & versioning](TRASH-VERSIONING.md) - soft-delete/restore + file history;
   [the trash endpoints](TRASH-VERSIONING.md#trash-endpoints): a paged trash, and
-  the server's own count of what *Empty trash* deletes (0.54)
+  the server's own count of what *Empty trash* deletes (0.54), and
+  [deleted folders the trash cannot empty](TRASH-VERSIONING.md#deleted-folders-the-trash-cannot-empty)
+  (0.63: **Put back** or **Move to trash**)
 - [Replication](REPLICATION.md) - primary→replica mirroring, the initial copy of a linked storage & reconcile
 - [Quotas](QUOTAS.md) - per-user ceilings: what counts, when it is
   released, and how a public drop link is billed
@@ -418,7 +446,10 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   much of the explorer to show (`uiProfile`: `standard` · `simple` - two values,
   and the third one, `drive`, was **removed** after v0.40.0; pass `simple`);
   an app that prints from an embed on another site needs that site in
-  `FILEX_FRAME_ANCESTORS` (0.55)
+  `FILEX_FRAME_ANCESTORS` (0.55), and
+  [connecting an app with Allow](INTEGRATION.md#4h-connecting-an-app-with-allow)
+  (0.63: a webmail plugin or a dashboard gets a key of the person's after one
+  click, only back to a trusted return address)
 - [AI & MCP](MCP.md) - [connecting with OAuth](MCP.md#connecting-with-oauth-browser-sign-in) (a browser sign-in and an approval for a client that takes only a URL, an issuer per address on a multi-tenant install), API tokens (including the `user` / `app` token kinds), the permissions a token names - at least one, and never a blank list meaning all of them, and holding on every surface the token reaches - the ceiling that stops a narrow token issuing a wider credential (`403 token_ceiling`), the MCP endpoint for agents, the [plugin tools](MCP.md#plugin-tools) that read plugins and leave install requests, and credential-free upload tickets for large local files
 
 ## Repo only - not published to docs.filex.sh

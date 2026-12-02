@@ -106,8 +106,6 @@ import { assistantBase, assistantClient } from './lib/assistant';
 import SideNav, { type NavDest } from './components/SideNav.vue'; /* gezinti:g1 */
 import HomeView from './components/HomeView.vue'; /* gorunum:v3-shell */
 import DraftsView from './components/DraftsView.vue'; /* Drafts, issue #71 */
-import ConnectionsPanel from './components/ConnectionsPanel.vue'; /* gezinti:g1 */
-import TokensPanel from './components/TokensPanel.vue'; /* gezinti:g1 */
 /* cila:c wiring */
 import {
   advFilterParams,
@@ -292,6 +290,7 @@ import {
   type DragOutRow,
 } from './lib/dragOut';
 import { emptyDirs, readDrop, takeDrop, uploadDroppedTree, withRelativePath, type DropSource } from './lib/dropUpload';
+import { backlogOf, createUploadBatch, takeFromBatch, type UploadBatch } from './lib/uploadBatch';
 
 import NewFolderModal from './modals/NewFolderModal.vue';
 import ArchiveExtractModal from './modals/ArchiveExtractModal.vue';
@@ -313,6 +312,7 @@ import AppFrameModal from './components/plugin/AppFrameModal.vue'; /* App plugin
 import { appliesItemOf, appliesMatches } from './lib/pluginApplies';
 import {
   BUILTIN_VIEWER,
+  openHandlerLabel,
   isOfficeHandler,
   nameHiddenFromServer,
   officeOpensKind,
@@ -412,6 +412,11 @@ const RecoveryKeyModal = lazySurface(() => import('./components/RecoveryKeyModal
 const E2eRecoveryUnlockModal = lazySurface(() => import('./components/E2eRecoveryUnlockModal.vue'));
 const E2eFileEncryptModal = lazySurface(() => import('./components/E2eFileEncryptModal.vue'));
 const E2eFileUnlockModal = lazySurface(() => import('./components/E2eFileUnlockModal.vue'));
+/* gezinti:g1 - the Connections and API-keys overlays, opened from the
+   navigation panel, with the connection guide and the key panels they draw
+   (0.63: the main chunk was at 2,092,028 of 2,097,152 bytes). */
+const ConnectionsPanel = lazySurface(() => import('./components/ConnectionsPanel.vue'));
+const TokensPanel = lazySurface(() => import('./components/TokensPanel.vue'));
 
 const props = defineProps<{
   config: ExplorerConfig;
@@ -2114,11 +2119,24 @@ const previewAppViewer = computed<PluginViewRow | null>(() => previewHandler.val
  *  while ONLYOFFICE is configured, or chosen in "Open with"). */
 const previewInOffice = computed(() => isOfficeHandler(previewHandler.value));
 
-/** A handler as the file menu names it. */
+/** A handler as the file menu names it (lib/appViewer, the one label). */
 function openWithLabel(h: OpenHandler): string {
-  if (isOfficeHandler(h)) return t('ctx.open_with', { app: 'ONLYOFFICE' });
-  if (!h.view) return t('ctx.open_with_builtin');
-  return t('ctx.open_with', { app: pluginLabelOf(h.view.label, locale.value) || h.view.plugin });
+  return openHandlerLabel(h, t, locale.value);
+}
+
+/**
+ * #145 - the handlers that open the file being previewed, for the viewer's
+ * own offer when it cannot show the file (a video this browser cannot play):
+ * "Open with <app>" for each app, the same list as the file menu's.
+ */
+const previewOpenHandlers = computed<OpenHandler[]>(() => openHandlersOf(previewTarget.value).on);
+
+/** The viewer's "Open with <app>": the file in view, as Open with opens it. */
+function previewOpenWith(id: string): void {
+  const n = previewTarget.value;
+  if (!n) return;
+  openWithTarget.value = n;
+  openWithChosen(id, false);
 }
 
 /**
@@ -8397,8 +8415,11 @@ function onFilePicked(ev: Event) {
   void uploadFiles(list);
 }
 
-async function uploadFiles(list: File[], dest?: string, opts: { reload?: boolean } = {}) {
+async function uploadFiles(list: File[], dest?: string, opts: { reload?: boolean; batch?: UploadBatch } = {}) {
   if (list.length === 0) return;
+  // The files as handed: a batch that is larger than this call (a dropped
+  // tree, #144) holds these, not the encrypted copies made below.
+  const handed = [...list];
   // ⚠ The folder the files were dropped into or picked for, read ONCE. The
   // files go one after another, and each used to read the open folder again
   // when its turn came — so browsing while the first file was on its way sent
@@ -8440,36 +8461,59 @@ async function uploadFiles(list: File[], dest?: string, opts: { reload?: boolean
     }
   }
   /* /wiring:e2 */
-  for (const f of list) {
-    /* wiring:e2 stream — a file encrypted as it is sent only goes staged. */
-    const source = e2eUploadSources.get(f);
-    if (source) {
-      if (!(await chunkedUpload(f, target, source))) flashToast(t('e2e.upload.streaming_unsupported'));
-      continue;
-    }
-    // Anything above the chunk size goes on the STAGED path: chunked into
-    // filex's own staging area, resumable across a dropped connection and — via
-    // the bookmark in lib/uploadResume — across a reloaded tab. It works on
-    // every driver, unlike the S3-presigned path it replaced. Small files keep
-    // the single-POST fast path, and a server that has no staged path at all
-    // falls back to it too.
-    if (chunked.shouldChunk(f)) {
-      const pending = chunked.resumableFor(target, f);
-      if (pending) {
-        // Say so. An upload that silently starts over looks identical to one
-        // that never happened, which is precisely the complaint.
-        flashToast(
-          t('upload.resuming', {
-            name: e2eUploadNames.get(f) ?? f.name,
-            percent: f.size > 0 ? Math.round((pending.offset / f.size) * 100) : 0,
-          }),
-        );
+  // #144 - the files go one after another, and a row only appears when its
+  // file starts: the ones still waiting are told to the operations center, so
+  // its total time left counts them too, and it can say "File 3 of 5". A
+  // dropped tree hands its own batch (lib/uploadBatch): one count for the
+  // whole tree, not one per folder.
+  const own = opts.batch === undefined;
+  const waiting = opts.batch ?? createUploadBatch(list);
+  if (own) uploadsWaiting.add(waiting);
+  try {
+    for (const f of list) {
+      takeFromBatch(waiting, own ? f : handed.shift());
+      publishUploadsWaiting();
+      /* wiring:e2 stream — a file encrypted as it is sent only goes staged. */
+      const source = e2eUploadSources.get(f);
+      if (source) {
+        if (!(await chunkedUpload(f, target, source))) flashToast(t('e2e.upload.streaming_unsupported'));
+        continue;
       }
-      if (await chunkedUpload(f, target)) continue;
+      // Anything above the chunk size goes on the STAGED path: chunked into
+      // filex's own staging area, resumable across a dropped connection and — via
+      // the bookmark in lib/uploadResume — across a reloaded tab. It works on
+      // every driver, unlike the S3-presigned path it replaced. Small files keep
+      // the single-POST fast path, and a server that has no staged path at all
+      // falls back to it too.
+      if (chunked.shouldChunk(f)) {
+        const pending = chunked.resumableFor(target, f);
+        if (pending) {
+          // Say so. An upload that silently starts over looks identical to one
+          // that never happened, which is precisely the complaint.
+          flashToast(
+            t('upload.resuming', {
+              name: e2eUploadNames.get(f) ?? f.name,
+              percent: f.size > 0 ? Math.round((pending.offset / f.size) * 100) : 0,
+            }),
+          );
+        }
+        if (await chunkedUpload(f, target)) continue;
+      }
+      await legacyUpload(f, target);
     }
-    await legacyUpload(f, target);
+  } finally {
+    if (own) uploadsWaiting.delete(waiting);
+    publishUploadsWaiting();
   }
   if (opts.reload !== false) await load();
+}
+
+/** Each running upload batch - an `uploadFiles` call, or a whole dropped
+ *  tree: its files not started yet, and how many it was made of (#144). */
+const uploadsWaiting = new Set<UploadBatch>();
+
+function publishUploadsWaiting() {
+  opsCenter.setBacklog('upload', backlogOf(uploadsWaiting));
 }
 
 /** Which encrypted folder the screen is in and whether it is open: '' in a plain one. */
@@ -8522,14 +8566,32 @@ async function uploadDrop(sources: DropSource[], target: string) {
   // with a key that is not theirs): the rest stops instead, and says so.
   const stay = <T,>(go: () => Promise<T>): Promise<T> =>
     e2eDropState() === e2eAtDrop ? go() : Promise.reject(new Error('the encrypted folder was left during the upload'));
-  await uploadDroppedTree(tree, target, {
-    mkdir: (at, name) => stay(() => createFolderAt(at, name)),
-    upload: (files, at) => stay(() => uploadFiles(files, at, { reload: false })),
-    failed: (rel, err) => {
-      flashToast(t('upload.failed', { name: rel }));
-      emit('error', { message: (err as Error).message, context: { op: 'upload', file: rel } });
-    },
-  });
+  // #144 - the whole tree is one batch: "File 7 of 40" across its folders,
+  // and its time left counts the folders still to come. A folder's files
+  // leave the batch as each starts, and every one of them once its call ends
+  // (sent, refused or stopped), so nothing is counted as still to come for
+  // ever; files under a folder that could not be made leave it at once.
+  const batch = createUploadBatch(tree.files.map((f) => f.file));
+  const settle = (files: File[]) => {
+    for (const f of files) takeFromBatch(batch, f);
+    publishUploadsWaiting();
+  };
+  uploadsWaiting.add(batch);
+  publishUploadsWaiting();
+  try {
+    await uploadDroppedTree(tree, target, {
+      mkdir: (at, name) => stay(() => createFolderAt(at, name)),
+      upload: (files, at) => stay(() => uploadFiles(files, at, { reload: false, batch })).finally(() => settle(files)),
+      failed: (rel, err) => {
+        flashToast(t('upload.failed', { name: rel }));
+        emit('error', { message: (err as Error).message, context: { op: 'upload', file: rel } });
+      },
+      skipped: settle,
+    });
+  } finally {
+    uploadsWaiting.delete(batch);
+    publishUploadsWaiting();
+  }
   await load();
 }
 
@@ -9325,6 +9387,17 @@ watch(
 const showShortcutSettings = ref(false);
 const quickLookOpen = ref(false);
 const quickLookTarget = ref<FileNode | null>(null);
+/** #145 - the viewer's "Open with <app>" in the Space peek too (QuickLook is
+ *  the same viewer): the handlers of the file it shows, and the peek gives
+ *  way to the app. */
+const quickLookOpenHandlers = computed<OpenHandler[]>(() => openHandlersOf(quickLookTarget.value).on);
+function quickLookOpenWith(id: string): void {
+  const n = quickLookTarget.value;
+  if (!n) return;
+  quickLookOpen.value = false;
+  openWithTarget.value = n;
+  openWithChosen(id, false);
+}
 
 function quickLookToggle() {
   if (quickLookOpen.value) {
@@ -13400,6 +13473,7 @@ function closeRecoveryKey() {
       :app-viewer="previewAppViewer /* v4 — an app's own interface for this type */"
       :app-e2e="previewAppE2e /* 0.56 — an encrypted file handed to that app in the clear */"
       :in-office="previewInOffice /* 0.51 - a .csv in ONLYOFFICE */"
+      :open-handlers="previewOpenHandlers /* #145 - what a video it cannot play may be opened with */"
       :api="api"
       :user-name="props.config.userName || ''"
       :storages="(props.config.storages ?? []).map((st) => st.name) /* #149 — an app's save-as
@@ -13411,6 +13485,7 @@ function closeRecoveryKey() {
       @draft-discarded="onPreviewDraftDiscarded"
       @saved="onPreviewSaved"
       @app-dirty="onPreviewAppDirty /* 0.56 - a lock that closes it says what was lost */"
+      @open-with="previewOpenWith"
       @close="showPreview = false"
     />
     <!-- 0.50 - "Choose an app…": the handlers the administrator left on, and
@@ -13745,9 +13820,11 @@ function closeRecoveryKey() {
       :drawio-url="effectiveDrawioUrl"
       :pdf-worker-url="props.config.pdfWorkerUrl || null"
       :viewer-base-url="effectiveViewerBaseUrl"
+      :open-handlers="quickLookOpenHandlers /* #145 - a video it cannot play offers these too */"
       @close="quickLookOpen = false"
       @nav="quickLookNav"
       @open-full="quickLookOpenFull"
+      @open-with="quickLookOpenWith"
     />
     <!-- /wiring:c2 -->
     <!-- wiring:c4 — onboarding coach-mark tour (teleports itself to body) -->

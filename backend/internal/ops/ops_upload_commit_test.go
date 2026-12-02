@@ -11,11 +11,13 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/ops"
+	"github.com/brf-tech/filex/backend/internal/testutil/opswait"
 )
 
 type fakeCommitter struct {
@@ -25,7 +27,7 @@ type fakeCommitter struct {
 	fail bool
 }
 
-func (c *fakeCommitter) CommitUpload(_ context.Context, uploadID string) error {
+func (c *fakeCommitter) CommitUpload(_ context.Context, uploadID string, _ func(done, total int64)) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.got = append(c.got, uploadID)
@@ -74,4 +76,92 @@ func TestOps_Submit_RejectsUnknownKind(t *testing.T) {
 	f := newOpsFixture(t)
 	_, err := f.svc.Submit(context.Background(), "not-a-kind", f.st.ID, []string{"x"}, "")
 	require.Error(t, err)
+}
+
+// halfwayCommitter copies half of a file, says so through the worker's
+// progress callback, then waits for the test: an upload commit caught in the
+// middle of writing the staged file to its storage, the moment the browser
+// polls GET /ops/{id}.
+type halfwayCommitter struct {
+	total   int64
+	halfway chan struct{}
+	release chan struct{}
+}
+
+func (c *halfwayCommitter) CommitUpload(ctx context.Context, _ string, progress func(done, total int64)) error {
+	progress(0, c.total)
+	progress(c.total/2, c.total)
+	close(c.halfway)
+	select {
+	case <-c.release:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	progress(c.total, c.total)
+	return nil
+}
+
+// Issue #144: the commit copies the staged file into its storage from the first
+// byte to the last, and on a NAS taking a 40 GB video that is minutes of a row
+// that read only "Saving". The op carries the copy's bytes while it runs - on
+// Get, which the browser's upload polls, and on List, which the trays poll -
+// and drops them once it ends, like a cross-storage transfer's.
+func TestOps_UploadCommit_ReportsBytesWhileItRuns(t *testing.T) {
+	f := newOpsFixture(t)
+	const size = int64(40 << 20)
+	c := &halfwayCommitter{total: size, halfway: make(chan struct{}), release: make(chan struct{})}
+	f.svc.SetUploadCommitter(c)
+
+	ctx := context.Background()
+	op, err := f.svc.Submit(ctx, ops.OpUploadCommit, f.st.ID, []string{"cccccccc-2222-3333-4444-555555555555"}, "")
+	require.NoError(t, err)
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go f.svc.Run(runCtx)
+	defer f.svc.Stop()
+	// Registered after Stop so it runs before it: on a failed assertion the
+	// worker is still parked in the commit, and Stop would wait for ever.
+	release := sync.OnceFunc(func() { close(c.release) })
+	defer release()
+
+	select {
+	case <-c.halfway:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the commit never started")
+	}
+
+	mid, err := f.svc.Get(ctx, op.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ops.StatusRunning, mid.Status)
+	assert.Equal(t, size/2, mid.BytesDone, "Get carries the bytes copied so far")
+	assert.Equal(t, size, mid.BytesTotal, "and the size of the file")
+
+	listed, err := f.svc.List(ctx, "")
+	require.NoError(t, err)
+	var inList *ops.Op
+	for _, o := range listed {
+		if o.ID == op.ID {
+			inList = o
+		}
+	}
+	require.NotNil(t, inList)
+	assert.Equal(t, size/2, inList.BytesDone, "List carries them too")
+
+	release()
+	deadline := time.Now().Add(opswait.Budget)
+	for {
+		cur, err := f.svc.Get(ctx, op.ID)
+		require.NoError(t, err)
+		if cur.Status == ops.StatusOK {
+			assert.Zero(t, cur.BytesTotal, "a finished commit no longer carries live counters")
+			assert.Zero(t, cur.BytesDone)
+			break
+		}
+		require.NotEqual(t, ops.StatusFailed, cur.Status, cur.Error)
+		if time.Now().After(deadline) {
+			t.Fatalf("the commit never finished: %s", cur.Status)
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
 }

@@ -56,6 +56,7 @@ describe('one home per setting', () => {
       notifications: 'views/Notifications.vue',
       webhooks: 'views/Webhooks.vue',
       connections: 'views/LoginSecurity.vue',
+      identity: 'views/AuthProviders.vue',
     });
   });
 

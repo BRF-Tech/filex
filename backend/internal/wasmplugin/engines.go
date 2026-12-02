@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/enginebin"
+	"github.com/brf-tech/filex/backend/pkg/pluginkit/enginecmd"
+	"github.com/brf-tech/filex/backend/pkg/pluginkit/mediacmd"
 	"github.com/brf-tech/filex/backend/pkg/pluginkit/officecmd"
 	"github.com/brf-tech/filex/backend/pkg/pluginkit/wire"
 )
@@ -36,6 +38,26 @@ import (
 // separators, no `..`, no `@file` lists, no `file:` schemes — so the only
 // files an engine can name are the ones placed in its run directory, which
 // are the scope's own inputs. Engines run with that directory as cwd.
+//
+// ⚠ The argument rule does not see inside the files. ImageMagick reads
+// formats that name other files in their content (an MVG or MSL script,
+// text read from a file, an SVG through its delegate), and up to 0.62.1 an
+// app holding engines:imagemagick could have it read and write files outside
+// the run directory that way (task #387). So ImageMagick also runs under filex's
+// security policy (enginebin.MagickEnv, magick_policy.xml): those formats,
+// every delegate, `@file` reads and pipes refused, resources capped.
+//
+// ⚠ For ffmpeg that rule is not enough on its own: ffmpeg opens addresses
+// (`tcp:`, `tls:`, `tee:`, …, after `|` and `]` too) and some of its input
+// formats follow what a file names (a playlist, a manifest, a reference
+// movie) to another file or address. Its command line is read option by
+// option (mediacmd.CheckCommand), and the host reads every input through the
+// file protocol and a closed list of formats (runBinary). Ghostscript
+// runs with -dSAFER first, which no argument may take back (enginecmd).
+// The engines do run in the server's network namespace: an unprivileged
+// process cannot leave it in Docker's default seccomp profile (measured:
+// `unshare -n` and `unshare -rn` both EPERM, even as root), so the argument
+// rule is what keeps an engine off the network.
 
 type engineRequest struct {
 	Engine   string            `json:"engine"`
@@ -118,14 +140,18 @@ func (e *engineSet) run(ctx context.Context, s *Scope, req *engineRequest) (any,
 	// Arguments are judged before anything else, including whether the engine
 	// exists: a refused argument is a plugin bug the author must see on every
 	// host, not only on the one that happens to have ffmpeg.
+	// One rule, the kit's too (pluginkit/enginecmd): bare tokens, and for
+	// ffmpeg the stream rule's filter list (mediacmd).
 	args := append([]string(nil), req.Args...)
-	if len(args) > 256 {
-		return nil, hostErr(wire.ErrInvalid, "too many arguments")
+	if err := enginecmd.Check(req.Engine, args); err != nil {
+		return nil, hostErr(wire.ErrInvalid, err.Error())
 	}
-	for _, a := range args {
-		if err := checkEngineArg(a); err != nil {
-			return nil, err
-		}
+	names := make([]string, 0, len(req.Inputs))
+	for name := range req.Inputs {
+		names = append(names, safeName(name))
+	}
+	if err := enginecmd.CheckInputs(req.Engine, names); err != nil {
+		return nil, hostErr(wire.ErrInvalid, err.Error())
 	}
 	var (
 		bin    string
@@ -219,25 +245,35 @@ func (e *engineSet) run(ctx context.Context, s *Scope, req *engineRequest) (any,
 
 // runBinary runs a binary engine in its run directory.
 func (e *engineSet) runBinary(rctx context.Context, engine, bin string, args []string, runDir string) (*engineResult, error) {
-	if engine == "ghostscript" {
+	switch engine {
+	case "ghostscript":
 		args = append([]string{"-dSAFER", "-dBATCH", "-dNOPAUSE"}, args...)
+	case "ffmpeg":
+		// Every input from the run directory alone, read by a format of a
+		// closed list (mediacmd.CommandFormatWhitelist).
+		args = mediacmd.GuardCommandInputs(args)
+		// And thread counts sized by the processors filex may use, not the
+		// machine's (mediacmd.LimitThreads, task #385).
+		args = mediacmd.LimitThreads(args, ffmpegThreads())
+	}
+	// The minimal environment every engine binary runs with, and for
+	// ImageMagick filex's security policy on top (enginebin.MagickEnv,
+	// task #387): the argument rule keeps paths out of the arguments, the
+	// policy keeps them out of the files (an MVG or MSL script, an SVG's
+	// image reference), and outside the run directory. No policy, no run.
+	env := enginebin.Env(runDir)
+	dir := runDir
+	if engine == enginebin.ImageMagick {
+		// The run folder as the policy names it (links resolved).
+		mdir, menv, err := enginebin.MagickEnv(runDir)
+		if err != nil {
+			return nil, hostErr(wire.ErrInternal, engine+": "+err.Error())
+		}
+		dir, env = mdir, menv
 	}
 	cmd := exec.CommandContext(rctx, bin, args...)
-	cmd.Dir = runDir
-	cmd.Env = []string{
-		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + runDir,
-		"TMPDIR=" + runDir,
-		"TMP=" + runDir,
-		"TEMP=" + runDir,
-		"XDG_CACHE_HOME=" + filepath.Join(runDir, ".cache"),
-		"XDG_CONFIG_HOME=" + filepath.Join(runDir, ".config"),
-		"XDG_DATA_HOME=" + filepath.Join(runDir, ".data"),
-		"LANG=C.UTF-8",
-	}
-	if sr := os.Getenv("SYSTEMROOT"); sr != "" {
-		cmd.Env = append(cmd.Env, "SYSTEMROOT="+sr)
-	}
+	cmd.Dir = dir
+	cmd.Env = env
 	setProcAttr(cmd)
 	var stdout, stderr tailBuffer
 	stdout.max, stderr.max = engineTailBytes, engineTailBytes
@@ -248,7 +284,12 @@ func (e *engineSet) runBinary(rctx context.Context, engine, bin string, args []s
 
 	started := time.Now()
 	err := cmd.Run()
-	res := &engineResult{StdoutTail: stdout.String(), StderrTail: stderr.String(), Duration: time.Since(started).Milliseconds()}
+	// ⚠ Both spellings of the folder: ImageMagick runs in the resolved one
+	// (links followed) and names its files by it, so hiding runDir alone
+	// would hand a server path back wherever the two differ (a temporary
+	// folder behind a link).
+	hide := func(s string) string { return hideRunDir(hideRunDir(s, dir), runDir) }
+	res := &engineResult{StdoutTail: hide(stdout.String()), StderrTail: hide(stderr.String()), Duration: time.Since(started).Milliseconds()}
 	if rctx.Err() != nil {
 		return nil, hostErr(wire.ErrTimeout, engine+" exceeded its time budget")
 	}
@@ -260,6 +301,20 @@ func (e *engineSet) runBinary(rctx context.Context, engine, bin string, args []s
 		}
 	}
 	return res, nil
+}
+
+// hideRunDir takes the run directory's place on the server out of an
+// engine's output (a temporary file's name, a font cache): the app is told
+// the names in its run directory, not where the server keeps it.
+func hideRunDir(text, runDir string) string {
+	if runDir == "" {
+		return text
+	}
+	text = strings.ReplaceAll(text, runDir+string(os.PathSeparator), "")
+	if os.PathSeparator != '/' {
+		text = strings.ReplaceAll(text, filepath.ToSlash(runDir)+"/", "")
+	}
+	return strings.ReplaceAll(text, runDir, ".")
 }
 
 // collect hands back the run's artefacts: named outputs when asked for, else
@@ -298,27 +353,6 @@ func (e *engineSet) collect(s *Scope, req *engineRequest, runDir string, before 
 	}
 	s.plugin.log("debug", "engine "+req.Engine+" exit "+strconv.Itoa(res.Exit)+" in "+strconv.FormatInt(res.Duration, 10)+"ms")
 	return res, nil
-}
-
-// checkEngineArg refuses any argument that could name a file outside the run
-// directory or make the engine read a list of files.
-func checkEngineArg(a string) error {
-	if len(a) > 4096 {
-		return hostErr(wire.ErrInvalid, "argument too long")
-	}
-	if strings.ContainsAny(a, "/\\\x00") || strings.Contains(a, "..") {
-		return hostErr(wire.ErrInvalid, "argument may not contain path separators or '..': "+clip(a, 40))
-	}
-	if strings.HasPrefix(a, "@") {
-		return hostErr(wire.ErrInvalid, "argument may not read a file list: "+clip(a, 40))
-	}
-	lower := strings.ToLower(a)
-	for _, bad := range []string{"file:", "http:", "https:", "ftp:", "pipe:", "tcp:", "udp:", "rtsp:", "rtmp:", "concat:", "subfile:", "data:", "-safe", "-protocol_whitelist", "-dnosafer", "-dnosafer=", "--infilter", "-shell", "%pipe%", "-sdevice=pipe"} {
-		if strings.HasPrefix(lower, bad) || strings.Contains(lower, "="+bad) {
-			return hostErr(wire.ErrInvalid, "argument not allowed: "+clip(a, 40))
-		}
-	}
-	return nil
 }
 
 func copyFile(src, dst string) error {

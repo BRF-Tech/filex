@@ -27,7 +27,8 @@ before it lists it.
 The commands that run on the server machine against its own database
 (`filex serve`, `filex migrate`, `filex admin`, `filex storage`) are not
 remote: `filex storage add` - its driver, config and sync mode, the lazy
-catalogue's settings included - is in [STORAGE.md → CLI](STORAGE.md#cli).
+catalogue's settings and per-item access control (`--rbac`, on unless
+`--rbac=false`) included - is in [STORAGE.md → CLI](STORAGE.md#cli).
 
 ## Installation
 

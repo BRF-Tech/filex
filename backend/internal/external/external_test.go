@@ -121,7 +121,7 @@ func TestCallbackURL_RoundTrip(t *testing.T) {
 }
 
 // GitHub #143: the address filex reaches a service at, when it is not the
-// row's URL (FILEX_ONLYOFFICE_INTERNAL_URL, FILEX_DRAWIO_INTERNAL_URL). URL
+// row's URL - External services → Internal address, in options_json. URL
 // stays the browser's; ServerURL is where filex's own requests go.
 func TestInternalURL_ServerURLIsTheInternalAddressAndURLStaysTheBrowsers(t *testing.T) {
 	ctx := context.Background()
@@ -129,27 +129,54 @@ func TestInternalURL_ServerURLIsTheInternalAddressAndURLStaysTheBrowsers(t *test
 	require.NoError(t, store.UpsertExternalService(ctx, external.Drawio,
 		true, "https://draw.example.com/", "", "{}", time.Time{}, "ok"))
 	require.NoError(t, store.UpsertExternalService(ctx, external.OnlyOffice,
-		true, "https://office.example.com", "s3cr3t", "{}", time.Time{}, "ok"))
+		true, "https://office.example.com", "s3cr3t", `{"callback_url":"http://filex:5212"}`, time.Time{}, "ok"))
 	r := external.New(store)
 
 	got := r.Get(ctx, external.Drawio)
-	require.Empty(t, got.InternalURL, "none given: none")
+	require.Empty(t, got.InternalURL, "none stored: none")
 	require.Equal(t, "https://draw.example.com", got.ServerURL(), "and filex's requests go to the URL, as before")
 
-	r.SetInternalURLs(map[string]string{external.Drawio: " http://drawio:8080/ ", external.OnlyOffice: ""})
+	opts, err := external.WithInternalURL("{}", " http://drawio:8080/ ")
+	require.NoError(t, err)
+	require.NoError(t, store.UpsertExternalService(ctx, external.Drawio,
+		true, "https://draw.example.com", "", opts, time.Time{}, "ok"))
+	r.Invalidate()
 	got = r.Get(ctx, external.Drawio)
 	require.Equal(t, "https://draw.example.com", got.URL, "the browser's address")
 	require.Equal(t, "http://drawio:8080", got.InternalURL)
 	require.Equal(t, "http://drawio:8080", got.ServerURL())
 	require.Equal(t, "https://draw.example.com", r.URL(ctx, external.Drawio), "URL is what the browser is handed")
+	require.Equal(t, "http://drawio:8080", external.ServerAddress("https://draw.example.com", opts))
+	require.Equal(t, "https://draw.example.com", external.ServerAddress("https://draw.example.com/", "{}"))
 
 	oo := r.Get(ctx, external.OnlyOffice)
-	require.Empty(t, oo.InternalURL, "a blank value is no address")
+	require.Empty(t, oo.InternalURL)
 	require.Equal(t, "https://office.example.com", oo.ServerURL())
 
-	// Switched off is off, whatever the variable says.
+	// Switched off is off, whatever is stored beside it.
 	require.NoError(t, store.UpsertExternalService(ctx, external.Drawio,
-		false, "https://draw.example.com", "", "{}", time.Time{}, "disabled"))
+		false, "https://draw.example.com", "", opts, time.Time{}, "disabled"))
 	r.Invalidate()
 	require.False(t, r.Get(ctx, external.Drawio).Enabled)
+}
+
+// The internal address lives in options_json beside the callback address and
+// the editor language: writing one keeps the others, clearing it removes the
+// key.
+func TestInternalURL_RoundTrip(t *testing.T) {
+	got, err := external.WithInternalURL(`{"callback_url":"http://filex:5212","editor_lang":"tr"}`, "http://onlyoffice/")
+	require.NoError(t, err)
+	require.Equal(t, "http://onlyoffice", external.InternalURLFromOptions(got))
+	require.Equal(t, "http://filex:5212", external.CallbackURLFromOptions(got))
+	require.Equal(t, "tr", external.EditorLangFromOptions(got))
+
+	cleared, err := external.WithInternalURL(got, "")
+	require.NoError(t, err)
+	require.Empty(t, external.InternalURLFromOptions(cleared))
+	require.NotContains(t, cleared, "internal_url")
+	require.Equal(t, "http://filex:5212", external.CallbackURLFromOptions(cleared))
+
+	_, err = external.WithInternalURL(`["nope"]`, "http://onlyoffice")
+	require.Error(t, err)
+	require.Empty(t, external.InternalURLFromOptions(`{oops`))
 }

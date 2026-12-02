@@ -7,11 +7,13 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/basepath"
 	"github.com/brf-tech/filex/backend/internal/clientip"
 	"github.com/brf-tech/filex/backend/internal/httpx"
+	"github.com/brf-tech/filex/backend/internal/wasmplugin"
 )
 
 // Logger emits one structured log per request.
@@ -46,6 +48,8 @@ func loggerFor(base string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		ww := &statusWriter{ResponseWriter: w, status: 200, req: r.Context()}
+		// A stream address's token is its whole credential: never logged.
+		path := redactMediaPath(r.URL.Path)
 		// ⚠ Read BEFORE the handler runs. confine.Middleware rewrites the
 		// query of this very request (it shares the url.URL), so afterwards
 		// it is not the query the caller sent.
@@ -72,14 +76,14 @@ func loggerFor(base string, next http.Handler) http.Handler {
 		if slog.Default().Enabled(r.Context(), slog.LevelDebug) {
 			slog.LogAttrs(context.Background(), slog.LevelDebug, "http start",
 				slog.String("method", r.Method),
-				slog.String("path", r.URL.Path),
+				slog.String("path", path),
 				slog.String("ip", clientIP(r)),
 				slog.String("peer", r.RemoteAddr))
 		}
 		defer func() {
 			attrs := []slog.Attr{
 				slog.String("method", r.Method),
-				slog.String("path", r.URL.Path),
+				slog.String("path", path),
 				slog.Int("status", ww.status),
 				slog.String("ip", clientIP(r)),
 				slog.Int64("dur_us", time.Since(start).Microseconds()),
@@ -216,6 +220,24 @@ func (sw *statusWriter) clientGone() bool {
 // upgrades (GET /api/ws). Without it the Logger middleware's statusWriter
 // hides the Hijacker and the upgrade fails with 501.
 func (sw *statusWriter) Unwrap() http.ResponseWriter { return sw.ResponseWriter }
+
+// redactMediaPath writes an app's stream address
+// (`<base>/_appui/_media/<app>/<token>`, internal/wasmplugin media_serve.go)
+// with the token replaced: the token is the address's whole credential, and
+// an access log is read by more people, for longer, than the session lives.
+// Every other path is returned as it is.
+func redactMediaPath(p string) string {
+	i := strings.Index(p, wasmplugin.MediaPathPrefix)
+	if i < 0 {
+		return p
+	}
+	head := p[:i+len(wasmplugin.MediaPathPrefix)]
+	app, rest, ok := strings.Cut(p[len(head):], "/")
+	if !ok || rest == "" {
+		return p
+	}
+	return head + app + "/<token>"
+}
 
 // clientIP is the address the request came from (internal/clientip: the
 // socket's peer, or the forwarded address when the peer is a trusted proxy).

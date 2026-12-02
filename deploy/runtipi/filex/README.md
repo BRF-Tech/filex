@@ -17,7 +17,9 @@ The store assets Runtipi requires are in place: `metadata/logo.jpg` and
 
 - **No mandatory env.** The install form asks for an optional admin e-mail +
   password (`FILEX_ADMIN_EMAIL` / `FILEX_ADMIN_PASSWORD`); leave empty for a
-  random `admin@local` password printed once in the app logs.
+  random `admin@local` password printed once in the app logs. ⚠ They are a
+  first-boot seed: used only when the database has no users yet; later
+  changes are ignored (reset with `filex admin random-password`).
 - `FILEX_PUBLIC_URL` is derived automatically from Runtipi
   (`${APP_PROTOCOL:-http}://${APP_DOMAIN}`) - correct for both LAN and
   "expose app" modes.

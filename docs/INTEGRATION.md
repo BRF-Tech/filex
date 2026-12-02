@@ -18,7 +18,9 @@ All three render the **same** explorer - they differ only in how you mount it.
 None of them is an `<iframe>`: the explorer runs in your page. Showing filex's
 own pages inside a frame instead (a home dashboard's tile) is refused by the
 browser unless the dashboard's origin is in `FILEX_FRAME_ANCESTORS` - see
-[CONFIGURATION.md → Security headers and framing](CONFIGURATION.md#security-headers-and-framing).
+[CONFIGURATION.md → Security headers and framing](CONFIGURATION.md#security-headers-and-framing);
+signing in with SSO there opens a window of its own
+([SSO.md → Signing in inside a frame](SSO.md#signing-in-inside-a-frame)).
 
 **Apps with an interface of their own open in a frame INSIDE your page.** An
 app may bring its own HTML/JS interface ([APP-PLUGINS.md → An app's own
@@ -1077,6 +1079,99 @@ override of the viewer's rules is needed.
 No explorer dialog uses the browser's top layer (`<dialog>.showModal()`): that
 layer is above every z-index and makes the rest of the page inert, strip
 included.
+
+## 4h. Connecting an app with Allow
+
+An app on another server - a webmail plugin, a dashboard, a script with a web
+page - can get a person's own filex key without asking them to copy one: it
+sends them to filex's sign-in page, they sign in however this filex signs
+people in (password, SSO, passkey, two-factor), they answer **Allow**, and the
+app's server collects the key. It is the desktop app's sign-in
+([DESKTOP.md → Signing in](DESKTOP.md#signing-in)) with a redirect in place of
+the desktop's deep link, and OAuth 2.0's authorization code flow with PKCE in
+shape (RFC 7636, S256).
+
+**First, the administrator trusts the app's address.** An app connects only
+back to an origin on the **trusted return addresses** (*Admin → Identity
+providers → Trusted return addresses*; `FILEX_AUTH_RETURN_ORIGINS` gives it its
+first value at the first start only, and an address added to the variable
+later takes effect only after `filex settings reseed auth.return_origins` and
+a restart) - `https://mail.example.com` for a webmail plugin there. A filex
+whose list is empty connects no app at all: the page says so
+(`connect_not_enabled`, with the host it was asked for) and asks nothing, and
+`POST /api/auth/connect/exchange` answers every request with
+`403 connect_not_enabled` - an empty one included, so an app can ask before it
+sends anybody to filex and say on its own screen what the administrator has to
+do.
+Since 0.63; before it an empty list let an app connect back to any https
+address.
+
+1. **The app** picks a random `verifier` (43-128 characters of
+   `A-Z a-z 0-9 - . _ ~`) and a random `state`, and opens the person's browser
+   at
+
+   ```
+   <filex>/admin/login?connect_state=<state>
+       &connect_challenge=<BASE64URL(SHA-256(verifier)), no padding>
+       &redirect_uri=<the app's address that receives the code>
+       &name=<the app's own name, e.g. Bulwark Mail>
+       &scope=read,write
+   ```
+
+   `desktop_state` / `desktop_challenge` are the same two parameters by the
+   desktop's names. `scope` is what the key may do, out of `read`, `write`,
+   `delete` and `comments`; left out, `read`.
+2. **The person** signs in (a browser that is signed in already skips this) and
+   sees one question on the same page: **Connect &lt;name&gt; to filex?** - the
+   app's name, the account, what the key will do, and the host they go back
+   to. **Allow** or **Cancel**.
+3. **Allow** sends the browser to `redirect_uri?code=<code>&state=<state>`;
+   **Cancel** to `redirect_uri?error=access_denied&state=<state>`. Check that
+   `state` is the one you sent.
+4. **The app's server** exchanges the code, within 5 minutes, once:
+
+   ```
+   POST <filex>/api/auth/connect/exchange
+   {"state": "<state>", "code": "<code>", "verifier": "<verifier>", "redirect_uri": "<the same redirect_uri>"}
+   → 200 {"token": "<the key>", "email": "<the account's address>"}
+   ```
+
+   The key is sent as `Authorization: Bearer <token>` from then on. A webmail's
+   credential proxy that keeps a secret out of its plugins can capture `token`
+   (and `email` as the account's name) from this answer directly.
+
+**The rules on filex's side:**
+
+- `redirect_uri` is https (http only for `localhost` / `127.0.0.1`), with no
+  fragment, no user name, no backslash, and its origin is one of the **trusted
+  return addresses** (`FILEX_AUTH_RETURN_ORIGINS`, *Admin → Identity
+  providers*), compared parsed (scheme, host, port). An address of another
+  origin is `connect_redirect_not_listed`; with no list at all, no app
+  connects (`403 connect_not_enabled`), secure by default. A refused address is
+  said on the page, with what to do, and nothing is asked.
+- The question is not optional. A link to this page sent to somebody who is
+  signed in would otherwise hand their account to whoever wrote the link; the
+  server parks nothing unless the page says the person allowed it.
+- The code is 32 random bytes, lives 5 minutes, works once, and only with its
+  `state`, the `verifier` its challenge was made from and the same
+  `redirect_uri`. Any wrong exchange spends it. The exchange is limited per
+  network.
+- **The key is made at the exchange**, not before: a code nobody collects
+  leaves no key behind.
+- The key is the person's (kind `user`, source `connect`,
+  [MCP.md → Token kinds](MCP.md#token-kinds---user-vs-app)): it acts as them,
+  its use is the `access.api` permission (the one an API key needs; refused
+  without it, at the question and again at the exchange), and it holds what
+  was asked trimmed to what the person may hold - never `admin`, no folder
+  confinement, only `read` for a viewer, `comments:rw` only when asked. Its
+  label is the app's name and host, *Bulwark Mail (mail.example.com)*, and the
+  person revokes it on their **API keys** page like any other.
+- The audit log records **Allow** (`auth.connect_allowed`), the key it gave
+  (`auth.connect_token_issued`) and a refused exchange
+  (`auth.connect_exchange_refused`).
+
+The endpoints (the browser half is the signed-in page's; an app calls only the
+exchange): [BACKEND.md → Connecting an app](BACKEND.md#connecting-an-app).
 
 ## 5. Backend side (what the host must provide)
 

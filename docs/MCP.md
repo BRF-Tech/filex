@@ -207,7 +207,7 @@ with its `kind`:
 
 | Kind | What it is | Minted by | Identity surfaces |
 |---|---|---|---|
-| `user` | one person's own credential - their CLI, WebDAV/SFTP/FTPS/S3 client, `filex mount`, the desktop app | `POST /api/tokens` (self-service); the desktop app's sign-in (`POST /api/auth/desktop/complete`, browser session only - see [DESKTOP.md](DESKTOP.md#the-token-the-app-is-given)) | all of them |
+| `user` | one person's own credential - their CLI, WebDAV/SFTP/FTPS/S3 client, `filex mount`, the desktop app, an app they connected with **Allow** | `POST /api/tokens` (self-service); the desktop app's sign-in and an app connected with **Allow** - both minted at the exchange (`POST /api/auth/desktop/exchange`, `/api/auth/connect/exchange`) after a browser session finished the first half - see [DESKTOP.md](DESKTOP.md#the-token-the-app-is-given) and [INTEGRATION.md](INTEGRATION.md#4h-connecting-an-app-with-allow) | all of them |
 | `app` | an integration - a host app's proxy, a bot, an MCP client | `POST /api/admin/ai-tokens` | suppressed |
 
 For an `app` token filex refuses every **self-service credential surface** with
@@ -220,6 +220,15 @@ same scopes, same RBAC, same confinement, and the panel keeps Upload, the
 storage list, Trash and "Connections". Inside "Connections" the guides
 stay and the mint forms are replaced by a line saying this session cannot
 create credentials.
+
+A token also records which door made it (`source`): `desktop` for the
+desktop app's pairing (using it is the `access.desktop` permission), `connect`
+for an app connected with **Allow** (a webmail plugin, a dashboard; its label
+is the app's name and the host it went back to, e.g. *Bulwark Mail
+(mail.example.com)*), `mcp_oauth` for an MCP client's OAuth grant, `watch` for a
+filex-watch key, nothing for the rest. Every source but `desktop` is used under
+`access.api`, like an API key; `desktop` and `connect` tokens are listed and
+revoked on the person's API keys page with the others.
 
 All of them refuse from one implementation (`handlers.RequirePersonalCaller`),
 because they answer one question: *show me, and let me mint, the credentials of
@@ -548,7 +557,10 @@ Notes:
   message names the app, e.g. a document out for signature), `501`
   unsupported by the driver, `503` no storage configured or a transient
   refusal (a version of the file it would replace could not be kept, the
-  backend could not say whether a name is free), `400` bad request.
+  backend could not say whether a name is free), `503`
+  `{"error":"storage_unavailable","hint":…}` a storage that is down - it did
+  not answer in time, refused the connection or failed after its retries;
+  the call was fine, send it again later - and `400` bad request.
 
 ```bash
 # List a folder
@@ -823,7 +835,7 @@ tenants it serves: `admin_auth_providers_create`, `_delete`, `_set_tenants`),
 tenants (`admin_tenants_*`, the platform operator's,
 [TENANT-ADMIN.md](TENANT-ADMIN.md#mcp-tools)), external services (and their
 test, `admin_external_test`, which takes the form's unsaved
-`{enabled, url, secret, callback_url}` and measures ONLYOFFICE's way back to
+`{enabled, url, secret, callback_url, internal_url}` and measures ONLYOFFICE's way back to
 filex through the door a document uses; `admin_external_update` also sets
 ONLYOFFICE's [editor language](ONLYOFFICE.md#the-editors-language),
 `editor_lang`), replica,
@@ -882,7 +894,13 @@ and the operator's addresses as the panel does.
   deletes a selection in one call and `admin_trash_empty_preview` (`filters:
   {storage_id?, older_than_days?}`) is the dry run of `admin_trash_empty`:
   `{count, bytes, summary}`, counted the way the purge counts. Every answer
-  about the trash carries `summary`, the server's sentence for it.
+  about the trash carries `summary`, the server's sentence for it. Since 0.63
+  `admin_trash_held_list` lists the deleted folders the purge keeps because
+  items that are not deleted are still under them, and
+  `admin_trash_held_reattach` / `admin_trash_held_discard` (`{id}`) are their
+  two ways out: the items put back where the storage has them, or the folder
+  moved to the trash the ordinary way
+  ([TRASH-VERSIONING.md](TRASH-VERSIONING.md#deleted-folders-the-trash-cannot-empty)).
 - **Replica** (0.50): `admin_replica_failures_count`, `admin_replica_fix`
   (every unresolved failure) and `admin_replica_fix_one`
   (`{storage_id, path, op}`; 0.53 names the storage, a failure's path is
@@ -945,6 +963,12 @@ sign-in opened waiting for approval - and removes an account's SSO bind
 its `interval_advice`: what the saved scan interval would cost, measured on the
 storage's last scan - the judgement the storage form shows
 ([STORAGE.md → How long a scan takes](STORAGE.md#how-long-a-scan-takes-and-the-interval-filex-suggests)).
+A storage `admin_storages_create` makes without `rbac_enabled` is born with
+per-item access control on (since 0.63), like one made in the panel;
+`"rbac_enabled": false` keeps it off. `admin_storages_list` and
+`admin_storages_get` mark a storage with access control off that a sign-in
+provider opens to anybody at a first sign-in (`open_first_sign_in`,
+[RBAC.md → New storages start with it on](RBAC.md#new-storages-start-with-it-on)).
 
 ### Plugin tools
 
@@ -1165,6 +1189,11 @@ reaction differs and a bare code cannot express it:
 Minting refuses in the caller's own terms too: pointing `path` at a folder
 answers `"…" already exists as a FOLDER. …`path` must be the full destination
 file path (e.g. "…/<filename>")` rather than a driver-level kind-conflict.
+A storage that does not answer is asked for at most 10 seconds in all, so
+the reply comes well inside an MCP client's wait: `503
+{"error":"storage_unavailable","hint":…}` (over MCP, an error result saying
+the storage did not answer and no ticket was minted), and no ticket exists.
+A mint whose caller hung up before it finished mints nothing.
 
 ### `no storage configured` (503)
 No enabled storage exists to serve the request. Add one (see

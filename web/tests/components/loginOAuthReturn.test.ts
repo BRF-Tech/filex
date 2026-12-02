@@ -78,6 +78,29 @@ describe('OAuth login continuation', () => {
     wrapper.unmount();
   });
 
+  // #372: a single sign-on another application started with return_to, handed
+  // to this address, goes back there - before any resume.
+  it('goes back to the return_to a redeemed handoff carried', async () => {
+    window.location.hash = '#handoff=ticket';
+    const auth = useAuthStore();
+    vi.spyOn(auth, 'redeemHandoff').mockImplementation(async () => {
+      auth.handoffReturnTo = 'https://portal.example.com/go/mail';
+      auth.handoffResume = '/api/oauth/authorize?request=' + 'fedcba9876543210'.repeat(4);
+      return true;
+    });
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+    try {
+      const wrapper = mountLogin();
+      await flushPromises();
+      expect(assign).toHaveBeenCalledWith('https://portal.example.com/go/mail');
+      expect(state.navigate).not.toHaveBeenCalled();
+      expect(state.push).not.toHaveBeenCalled();
+      wrapper.unmount();
+    } finally {
+      assign.mockRestore();
+    }
+  });
+
   it('refuses a resume path the server did not shape', async () => {
     window.location.hash = '#handoff=ticket';
     const auth = useAuthStore();

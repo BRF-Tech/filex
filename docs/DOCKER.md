@@ -224,6 +224,17 @@ chown is what makes the existing database readable to the new user. It is
 one-way in practice - after it, removing `PUID` puts you back to root,
 which can still read files owned by anyone.
 
+filex keeps two kinds of group when it drops to `PUID`: the group of each
+GPU render node in `/dev/dri`, so `--device /dev/dri` alone is enough
+([INSTALLATION.md → GPU with Docker](INSTALLATION.md#gpu-with-docker)), and
+**every group you give the container with `--group-add`** (Compose
+`group_add`, Kubernetes `supplementalGroups` and `fsGroup`): it now passes
+to filex too. Give only the groups filex needs: a `--group-add` with the
+docker socket's group, for example, lets filex, and every engine it runs,
+talk to Docker. The image's own groups of root (`disk` among them) are
+never handed on. `PUID=0` (or `00`) keeps filex root; `PGID=0` runs it in
+root's group and says so in the log.
+
 ### `--user` / `user:` / `runAsUser` (Docker's and Kubernetes' way)
 
 ```yaml

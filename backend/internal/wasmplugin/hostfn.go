@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -85,6 +86,15 @@ func hostFunctions() []HostFunc {
 		jsonFn("data_list", PermData, hfDataList),
 		jsonFn("data_incr", PermData, hfDataIncr),
 		jsonFn("link_live", PermLinkShortener, hfLinkLive),
+		// Streaming media (media.go). file_read_at checks `files:read`
+		// itself, like file_read: a thumbnail's input and an asset are read
+		// without it.
+		jsonFn("media_capabilities", PermMediaStream, hfMediaCapabilities),
+		jsonFn("media_probe", PermMediaStream, hfMediaProbe),
+		jsonFn("media_stream_open", PermMediaStream, hfMediaStreamOpen),
+		jsonFn("media_stream_state", PermMediaStream, hfMediaStreamState),
+		jsonFn("media_stream_close", PermMediaStream, hfMediaStreamClose),
+		rawFn("file_read_at", "", hfFileReadAt),
 	}
 	return fns
 }
@@ -114,13 +124,17 @@ func jsonFn(name string, perm Permission, h jsonHandler) HostFunc {
 				stack[0] = writeJSON(p, errEnvelope(hostErr(wire.ErrPermissionDenied, routeDenied)))
 				return
 			}
+			if s.share != nil && !shareHostFns[name] {
+				stack[0] = writeJSON(p, errEnvelope(hostErr(wire.ErrPermissionDenied, shareDenied)))
+				return
+			}
 			if perm != "" && !s.plugin.Grants.Has(perm) {
 				stack[0] = writeJSON(p, errEnvelope(hostErr(wire.ErrPermissionDenied, "plugin was not granted "+string(perm))))
 				return
 			}
 			out, err := h(ctx, s, in)
 			if err != nil {
-				stack[0] = writeJSON(p, errEnvelope(err))
+				stack[0] = writeJSON(p, errEnvelope(guestError(err, s.share != nil)))
 				return
 			}
 			// The host's own times in the answer (a lock's end, a link's
@@ -155,13 +169,17 @@ func rawFn(name string, perm Permission, h rawHandler) HostFunc {
 				stack[0] = writeFrame(p, 2, errJSON(hostErr(wire.ErrPermissionDenied, routeDenied)))
 				return
 			}
+			if s.share != nil && !shareHostFns[name] {
+				stack[0] = writeFrame(p, 2, errJSON(hostErr(wire.ErrPermissionDenied, shareDenied)))
+				return
+			}
 			if perm != "" && !s.plugin.Grants.Has(perm) {
 				stack[0] = writeFrame(p, 2, errJSON(hostErr(wire.ErrPermissionDenied, "plugin was not granted "+string(perm))))
 				return
 			}
 			out, err := h(ctx, s, in)
 			if err != nil {
-				stack[0] = writeFrame(p, 2, errJSON(err))
+				stack[0] = writeFrame(p, 2, errJSON(guestError(err, s.share != nil)))
 				return
 			}
 			off, werr := p.WriteBytes(out)
@@ -197,6 +215,38 @@ func writeFrame(p *extism.CurrentPlugin, status byte, body []byte) uint64 {
 		return 0
 	}
 	return off
+}
+
+// guestError is a host function's failure as the app is told it, with the
+// server's own absolute paths taken out ("<server path>" in their place):
+// where a storage, the spool or a temporary file lives is the server's. An
+// operating system error ("open /srv/…: permission denied") is answered
+// `internal` or `unavailable`, and those are scrubbed in every scope; on a
+// share link every message is, since the app may relay it to a visitor
+// nobody signed in. The words of a refusal (`invalid`, `not_found`,
+// `permission_denied`) name what the app asked for and stay as they are.
+func guestError(err error, share bool) error {
+	he := asHostError(err)
+	switch {
+	case share:
+	case he.Code == wire.ErrInvalid, he.Code == wire.ErrNotFound, he.Code == wire.ErrPermissionDenied:
+		return he
+	}
+	msg := scrubServerPaths(he.Message)
+	if msg == he.Message {
+		return he
+	}
+	return &hostError{Code: he.Code, Message: msg}
+}
+
+// serverPathRe is an absolute path of two segments or more - `/a/b`, `C:\a\b`
+// - at the start of a message or after a space, a quote, a bracket or `=`.
+// A ref (`main://docs/a.txt`) and a URL start after `:` and are not one.
+var serverPathRe = regexp.MustCompile(`(^|[\s"'(\[=])((?:[A-Za-z]:)?[\\/](?:[^\s"'<>|*?:;,()\[\]\\/]+[\\/])+[^\s"'<>|*?:;,()\[\]\\/]*)`)
+
+// scrubServerPaths replaces every absolute path in text with <server path>.
+func scrubServerPaths(text string) string {
+	return serverPathRe.ReplaceAllString(text, "${1}<server path>")
 }
 
 func errEnvelope(err error) map[string]any {

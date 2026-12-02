@@ -45,6 +45,8 @@ interface Draft {
   enabled: boolean;
   /** Only OnlyOffice calls back, so only its card shows this. */
   callback_url: string;
+  /** Where filex reaches the service, when it is not `url` (GitHub #143). */
+  internal_url: string;
   /** ONLYOFFICE's editor language: 'auto' or a code from the row's list. */
   editor_lang: string;
 }
@@ -60,6 +62,7 @@ function ensureDraft(s: ExternalService): Draft {
       jwt_secret: '',
       enabled: s.enabled,
       callback_url: s.callback_url ?? '',
+      internal_url: s.internal_url ?? '',
       editor_lang: s.editor_lang ?? 'auto',
     };
   }
@@ -101,15 +104,21 @@ function urlError(v: string | null | undefined): string {
   return isHttpUrl(v) ? '' : t('forms.url');
 }
 
+/** Any box on the card that holds what is not an address. */
+function formInvalid(s: ExternalService, d: Draft): boolean {
+  return !!(urlError(d.url) || urlError(d.internal_url) || (callsBack(s) && urlError(d.callback_url)));
+}
+
 async function save(s: ExternalService) {
   const d = ensureDraft(s);
-  if (urlError(d.url) || (callsBack(s) && urlError(d.callback_url))) return;
+  if (formInvalid(s, d)) return;
   savingId.value = s.id;
   try {
     await ext.update(s.id, {
       url: d.url || null,
       enabled: d.enabled,
       jwt_secret: d.jwt_secret || undefined,
+      internal_url: d.internal_url,
       ...(callsBack(s) ? { callback_url: d.callback_url } : {}),
       ...(hasEditorLang(s) ? { editor_lang: d.editor_lang } : {}),
     });
@@ -130,7 +139,7 @@ async function save(s: ExternalService) {
 
 async function test(s: ExternalService) {
   const d = ensureDraft(s);
-  if (urlError(d.url) || (callsBack(s) && urlError(d.callback_url))) return;
+  if (formInvalid(s, d)) return;
   testingId.value = s.id;
   try {
     // ⚠ What is in the boxes, not what was saved (issue #80): an operator who
@@ -142,12 +151,18 @@ async function test(s: ExternalService) {
       url: d.url,
       enabled: d.enabled,
       jwt_secret: d.jwt_secret || undefined,
+      internal_url: d.internal_url,
       ...(callsBack(s) ? { callback_url: d.callback_url } : {}),
     });
     const browser = ext.browserProbes[s.id];
     if (server.serverReachable && browser?.state === 'ok' && !hasWarning(s.id)) {
       toast.success(t('external.testOk'));
-    } else if (server.serverReachable && browser && browser.state !== 'ok') {
+    } else if (
+      server.serverReachable &&
+      browser &&
+      browser.state !== 'ok' &&
+      sameAddress(ext.items.find((x) => x.id === s.id) ?? s)
+    ) {
       // ⚠ The sentence that would have saved two rounds: the two probes
       // disagree, and the browser is the one that opens the editor.
       toast.warn(t('external.legs.disagree'));
@@ -279,9 +294,19 @@ function browserLeg(s: ExternalService): { key: string; tone: string } {
   }
 }
 
+/**
+ * The two legs measured the same address. Not when the server's goes to the
+ * internal address (GitHub #143): then they are about two addresses, and "filex
+ * reaches it, your browser does not" would compare one with the other.
+ */
+function sameAddress(s: ExternalService): boolean {
+  const trim = (v: string | null | undefined) => (v ?? '').trim().replace(/\/+$/, '');
+  return !s.server_url || trim(s.server_url) === trim(s.url);
+}
+
 function legDisagrees(s: ExternalService): boolean {
   const p = ext.browserProbes[s.id];
-  return s.last_state === 'healthy' && !!p && p.state !== 'ok' && p.state !== 'skipped';
+  return sameAddress(s) && s.last_state === 'healthy' && !!p && p.state !== 'ok' && p.state !== 'skipped';
 }
 
 function legClass(tone: string): string {
@@ -445,6 +470,14 @@ function envVarOf(id: string): string {
             <span :data-testid="`leg-server-${s.id}`">
               <span class="text-zinc-600 dark:text-zinc-300">{{ t('external.legs.server') }}</span>
               <span :class="legClass(serverLeg(s).tone)"> {{ t(serverLeg(s).key) }}</span>
+              <!-- The address this leg measured: the internal one when it is
+                   set (GitHub #143), the server's answer. -->
+              <span
+                v-if="s.server_url"
+                class="block font-mono text-[10px] text-zinc-400 break-all"
+                :data-testid="`leg-server-url-${s.id}`"
+                >{{ s.server_url }}</span
+              >
               <span
                 v-if="serverDetail(s)"
                 class="block font-mono text-[10px] text-zinc-400 break-all"
@@ -543,6 +576,18 @@ function envVarOf(id: string): string {
           <Info v-else class="h-3.5 w-3.5 shrink-0 mt-px" />
           <span>{{ advisoryText(a) }}</span>
         </div>
+
+        <!-- Where filex itself reaches the service, when the browser's
+             address is not it (GitHub #143): behind a proxy that ends TLS. -->
+        <Input
+          v-model="ensureDraft(s).internal_url"
+          :label="t('external.fields.internalUrl')"
+          :error="urlError(ensureDraft(s).internal_url) || undefined"
+          monospace
+          :placeholder="ensureDraft(s).url || 'http://my-service:8080'"
+          :hint="t('external.fields.internalUrlHint')"
+          :data-testid="`external-internal-url-${s.id}`"
+        />
 
         <Input
           v-model="ensureDraft(s).jwt_secret"

@@ -957,9 +957,17 @@ func (h *Share) HandleDelete(w http.ResponseWriter, r *http.Request) {
 // ⚠ Nothing is sent TO the app — no event, no payload. The links are the
 // app's own facts to read, and a second channel beside the wake-up would be a
 // second thing to deliver, order and retry. nil-safe on every argument, and a
-// link no app opened is not the app layer's business at all.
+// link no app opened is not the app layer's business at all - except for one
+// thing every link gets (0.63): the stream sessions an app's viewer holds on
+// it end at once (Registry.EndShareMedia).
 func appLinkEnded(ctx context.Context, reg *wasmplugin.Registry, sh *model.Share, how string) {
-	if reg == nil || sh == nil || sh.PluginID == 0 {
+	if reg == nil || sh == nil {
+		return
+	}
+	// The stream sessions an app's viewer holds on the link end now, not at
+	// their next 30-second check (wasmplugin/share_view.go).
+	reg.EndShareMedia(sh.ID)
+	if sh.PluginID == 0 {
 		return
 	}
 	reg.WakeSoon(ctx, sh.PluginID, "one of its links (share "+strconv.FormatInt(sh.ID, 10)+") was "+how+" from Shares")

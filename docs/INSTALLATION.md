@@ -8,8 +8,11 @@ Pick the path that matches how far you want to go. Trying it out?
 | [**Minimal**](#minimal) | One container, SQLite, a local folder. No external services. | Trying it out, small/personal use |
 | [**Full stack (Compose)**](#full-stack-docker-compose) | filex + PostgreSQL + Redis + an S3 server + Caddy (auto-HTTPS); an ONLYOFFICE Document Server optional. | Real self-hosting, teams |
 | [**Kubernetes (Helm)**](#kubernetes-helm) | Helm chart with toggles for the same components. | Clusters |
-| [**App stores**](#app-stores) | Ready-made packages for Umbrel, CasaOS, Runtipi, Unraid, Portainer. | Home servers / NAS |
+| [**App stores**](#app-stores) | Ready-made packages for Umbrel, CasaOS, Runtipi, Unraid, Portainer, TrueNAS. | Home servers / NAS |
 | [**Binary**](#binary) | A single static binary. | No Docker, systemd, edge devices |
+
+A graphics card for the video apps' conversions, on any of these paths:
+[GPU installation (for videos)](#gpu-installation-for-videos).
 
 All paths end at the same place: the app at `…/admin` (the operator's door) or at
 `…/drive` (the neutral door, for the accounts you hand out). Both open **Home** -
@@ -254,6 +257,10 @@ helm install filex brf-tech/filex \
 > so a fresh release boots fully configured with no admin-UI setup. See
 > [CONFIGURATION.md](CONFIGURATION.md) (Authentication + Zero-touch seeding) and
 > the [`deploy/helm/filex/`](../deploy/helm/filex/) values examples.
+> ⚠ The first admin (`admin.email` / `admin.password`) is a first-boot seed:
+> used only when the database has no users yet; later changes are ignored, so
+> fill it in before the first `helm install`, or reset the password with
+> `filex admin random-password` ([First run](#first-run)).
 
 ---
 
@@ -275,14 +282,16 @@ the same [first run](#first-run).
   compose app; the install form asks for the (optional) first admin.
 - **Unraid** - in **Apps** (Community Applications): search for `filex`, from
   *BRF Tech's Repository*
-  ([BRF-Tech/unraid-templates](https://github.com/BRF-Tech/unraid-templates)).
+  ([listing](https://ca.unraid.net/apps/filex-1eb5cp21gj0b3m),
+  [BRF-Tech/unraid-templates](https://github.com/BRF-Tech/unraid-templates)).
   The template is [`deploy/unraid/filex.xml`](../deploy/unraid/); map a share
   to `/srv/files` and set the Public URL.
 - **Portainer** - [`deploy/portainer/`](../deploy/portainer/): App Templates
   v3 JSON; add the raw URL under *Settings → App Templates*.
-- **TrueNAS** - an app for the community train is proposed in
-  [truenas/apps#6515](https://github.com/truenas/apps/pull/6515); it lives in
-  that repository, not under `deploy/`.
+- **TrueNAS** - filex is in the community train of TrueNAS Apps
+  ([catalog page](https://apps.truenas.com/catalog/filex_community/)), added in
+  [truenas/apps#6515](https://github.com/truenas/apps/pull/6515); the app lives
+  in that repository, not under `deploy/`.
 
 ---
 
@@ -357,6 +366,19 @@ photos are listed under **Admin → Tools → Thumbnail repair** with the packag
 to install. Restart filex after installing any of these. See
 [thumbnails.md](thumbnails.md#generators--required-tools).
 
+filex runs ImageMagick under its own security policy (0.63), so the system's
+`/etc/ImageMagick-*/policy.xml` needs no editing; do not loosen it for filex
+either: a system policy that grants back a coder, a delegate or a file
+filex refuses would widen filex's, so filex then does not use ImageMagick at
+all, and says why in its log (*enginebin: ImageMagick is not used*). A
+hardened policy that only refuses more, or allows a few picture formats, is
+fine. The same goes for a portable
+ImageMagick (one that reads `policy.xml` from its working directory): install
+the regular build ([CONFIGURATION.md → ImageMagick security policy](CONFIGURATION.md#imagemagick-security-policy)).
+Converting PDF, PostScript, EPS or SVG to pictures needs `poppler-utils`,
+`ghostscript` or `librsvg2-bin` (`rsvg-convert`): ImageMagick no longer reads
+them for filex.
+
 ### Build from source
 
 Requires Go 1.25+, Node 20+, pnpm 9+.
@@ -397,6 +419,409 @@ beside it. The desktop downloads, with their links: [DESKTOP.md → Download](DE
 
 ---
 
+## GPU installation (for videos)
+
+Apps that play video, such as the
+[Video player](https://github.com/BRF-Tech/filex-video) app, convert a file
+the browser cannot play while it plays, with filex's own ffmpeg
+([CONFIGURATION.md → Streaming media](CONFIGURATION.md#streaming-media)).
+That works on the processor everywhere, and slowly: a camera's 4K HEVC
+10-bit 4:2:2 file is more than a small NAS processor decodes in real time.
+A graphics card (GPU) decodes and encodes it in hardware. Ten seconds of
+4K video converted to 1080p H.264 with the Video player's settings, on an
+Intel UHD Graphics 770 and on four cores of the same machine:
+
+| The file | On the GPU | On the processor |
+|---|---|---|
+| HEVC 10-bit HDR10, 24 fps, tone-mapped to SDR | 2.3 s (4.5 times real time) | 9.7 s (1.0 times) |
+| HEVC 10-bit 4:2:2 HLG, 50 fps | 3.2 s (3.1 times) | |
+| the same, tone-mapped (the processor does that part, at 25 fps) | 10.8 s (0.9 times) | |
+
+**When you need it.** A file the browser plays as it is (H.264 in MP4, VP9
+or AV1 in WebM, 4:2:0 HEVC where the browser has it) is streamed as it is
+and needs no GPU. A conversion is needed for 4:2:2 or 10-bit H.264, 4:2:2
+HEVC, ProRes, MXF, AVCHD, AVI, WMV and MPEG-2. Without a GPU the
+conversion runs on the processor: the Video player then halves a frame rate
+above 30 and starts at 720p, and a small processor may still fall behind on
+4K HEVC.
+
+### How filex finds the GPU
+
+filex converts with VA-API (Intel and AMD), Intel Quick Sync (QSV) or NVIDIA
+NVENC, and picks the kind itself. It runs a half-second test encode of each
+kind on the first render node, `/dev/dri/renderD*`, and uses a kind only
+when its test worked. The test runs once per filex process: at start when
+an app that streams (`media:stream`) is installed, otherwise the first time
+an app asks. So **restart filex after adding a driver or a device.** filex
+writes what it found to its log, once:
+
+```
+level=INFO msg="app-plugins: media: hardware for streams" preferred=vaapi device=/dev/dri/renderD128 vaapi=available qsv=available nvenc="this ffmpeg was built without NVENC"
+```
+
+`preferred` is the kind conversions use (`none`: the processor); a kind that
+is not `available` says why. `FILEX_MEDIA_RENDER_DEVICE` names another render
+node (a machine with two GPUs), `off` uses none
+([CONFIGURATION.md → Streaming media](CONFIGURATION.md#streaming-media)).
+
+A GPU needs three things, on every install:
+
+1. **its driver**, which ffmpeg loads (for VA-API, a `*_drv_video.so` in
+   `/usr/lib/dri` or wherever `LIBVA_DRIVERS_PATH` says);
+2. **its render node**, `/dev/dri/renderD128`, inside filex's container (or
+   on its machine);
+3. **permission** for filex's user to open it: root, or a member of the
+   node's group (`render`, on some systems `video`).
+
+The official image carries ffmpeg 8.1 with VA-API and QSV built in, and
+**no GPU driver and no NVENC**: drivers are large, follow the GPU's
+generation and change more often than filex, so you add the one your GPU
+needs to an image built on ours. The slim image has no ffmpeg at all.
+
+### Which driver
+
+| GPU | In an image built on ours (Alpine) | Debian and Ubuntu | Kinds |
+|---|---|---|---|
+| Intel from Broadwell (2015) on: HD, UHD, Iris Xe, Arc, Celeron and Pentium N (N5095, N100) | `intel-media-driver onevpl-intel-gpu` | `intel-media-va-driver-non-free`, and for QSV on Ubuntu 24.04 `libvpl2 libmfx-gen1.2` | `vaapi`, `qsv` |
+| Intel before Broadwell | `libva-intel-driver` | `i965-va-driver` | `vaapi` |
+| AMD | `mesa-va-gallium` | `mesa-va-drivers` | `vaapi` |
+| NVIDIA | not possible in the image, see [NVIDIA](#gpu-with-nvidia) | see [NVIDIA](#gpu-with-nvidia) | `nvenc` |
+
+- Quick Sync goes through oneVPL, whose Intel runtime is made for the
+  graphics of Tiger Lake (11th-generation Core) and newer. On older Intel
+  graphics, the N5095 among them, expect QSV's test to fail; VA-API, which
+  filex prefers anyway, does the work.
+- What a GPU decodes depends on its generation: `vainfo` lists it. For a
+  camera's HEVC 10-bit 4:2:2, look for
+  `VAProfileHEVCMain422_10 : VAEntrypointVLD`. Intel decodes no 4:2:2 or
+  10-bit H.264 and no GPU decodes ProRes: the processor decodes those, and
+  the GPU still scales and encodes.
+
+### GPU with Docker
+
+Build an image on ours with the driver. `Dockerfile.gpu`:
+
+```dockerfile
+ARG FILEX_VERSION=latest
+FROM ghcr.io/brf-tech/filex:${FILEX_VERSION}
+# Intel from Broadwell on: VA-API, and Quick Sync on Tiger Lake and newer.
+RUN apk add --no-cache intel-media-driver onevpl-intel-gpu
+# AMD instead:               RUN apk add --no-cache mesa-va-gallium
+# Intel before Broadwell:    RUN apk add --no-cache libva-intel-driver
+# Optional, for vainfo:      RUN apk add --no-cache libva-utils
+```
+
+```bash
+docker build -t filex-gpu --build-arg FILEX_VERSION=v0.63.0 -f Dockerfile.gpu .
+```
+
+Streaming came with 0.63.0: build on that or newer. Then give the container
+the render nodes with `--device /dev/dri`.
+
+**A new install** is the [Minimal](#minimal) command with the device and
+your image:
+
+```bash
+docker run -d --name filex -p 5212:5212 \
+  --device /dev/dri \
+  -e FILEX_PUBLIC_URL=http://localhost:5212 \
+  -e FILEX_DEFAULT_STORAGE_DRIVER=local \
+  -e FILEX_DEFAULT_STORAGE_PATH=/srv/files \
+  -v filex-data:/data \
+  -v "$PWD:/srv/files" \
+  filex-gpu
+```
+
+**An install that runs already** keeps its state in its `/data` volume, so
+the container is replaced, not changed: `docker inspect filex` shows the
+options it runs with; `docker stop filex && docker rm filex`, then the same
+`docker run` with `--device /dev/dri` added and `filex-gpu` in place of
+`ghcr.io/brf-tech/filex:…`.
+
+**Which user filex runs as** decides whether anything else is needed:
+
+- as root, the image's default: nothing.
+- with `PUID` and `PGID`: nothing. filex keeps the render node's group when
+  it drops to that user, and the groups the container was started with.
+- with `--user 1000:1000`: add the node's group by its number, which you
+  read on the host: `--group-add "$(stat -c %g /dev/dri/renderD128)"`.
+  A name (`--group-add render`) is refused: the image has no group by that
+  name, and its `video` group is not the host's.
+
+**Upgrading.** The image is yours: for each filex release, build it again
+with the new `FILEX_VERSION` and replace the container as above. A tool that
+pulls new images by itself (Watchtower) does not rebuild it.
+
+**Two GPUs** (an Intel one built in and an NVIDIA card, say): on the host,
+`ls -l /dev/dri/by-path` shows which `renderD` belongs to which card
+(`pci-0000:00:02.0` is Intel's built-in graphics); those links are not in
+the container. Pass only that node, `--device /dev/dri/renderD128`, or name
+it with `-e FILEX_MEDIA_RENDER_DEVICE=/dev/dri/renderD129`.
+
+### GPU with Docker Compose
+
+Put `Dockerfile.gpu` (above) beside the compose file and give the `filex`
+service a build, the image's name and the device:
+
+```yaml
+services:
+  filex:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+      args:
+        FILEX_VERSION: v0.63.0
+    image: filex-gpu
+    pull_policy: build
+    devices:
+      - /dev/dri:/dev/dri
+    # Only with `user:` - the number from `stat -c %g /dev/dri/renderD128`:
+    # group_add:
+    #   - "991"
+```
+
+For the stacks in [`deploy/compose/`](../deploy/compose/), keep that block in
+a file of its own, `docker-compose.gpu.yml`, and name both files: Compose
+merges them, and the stack's file stays as it ships. A new stack and one
+that runs already take the same command; Compose builds the image and
+recreates `filex` on its volumes:
+
+```bash
+docker compose -f docker-compose.full.yml -f docker-compose.gpu.yml --env-file .env up -d --build
+```
+
+Upgrading: change `FILEX_VERSION` and run it again.
+
+### GPU with Kubernetes (Helm)
+
+Build the image as for [Docker](#gpu-with-docker) and push it to a registry
+your cluster pulls from:
+
+```bash
+docker build -t registry.example.com/filex-gpu:v0.63.0 --build-arg FILEX_VERSION=v0.63.0 -f Dockerfile.gpu .
+docker push registry.example.com/filex-gpu:v0.63.0
+```
+
+The chart's `gpu` block, off by default, does the rest:
+
+```yaml
+# gpu-values.yaml
+image:
+  repository: registry.example.com/filex-gpu
+  tag: v0.63.0
+gpu:
+  enabled: true
+```
+
+```bash
+helm upgrade --install filex brf-tech/filex -f my-values.yaml -f gpu-values.yaml
+```
+
+- `gpu.enabled` asks for one `gpu.intel.com/i915`, the resource Intel's
+  [GPU device plugin](https://github.com/intel/intel-device-plugins-for-kubernetes)
+  offers: the plugin puts the node's render node in the pod, and the
+  scheduler places it on a node that has one. For AMD's device plugin set
+  `gpu.resources` to `{amd.com/gpu: 1}`.
+- A generic device plugin does the same for any GPU, again without
+  privilege: [generic-device-plugin](https://github.com/squat/generic-device-plugin)
+  or [smarter-device-manager](https://gitlab.com/arm-research/smarter/smarter-device-manager),
+  set up to offer only the `/dev/dri/renderD*` nodes, under the resource
+  name its configuration gives (`devic.es/…`, `smarter-devices/renderD128`); put that
+  name in `gpu.resources`. Not measured for this guide. Kubernetes' Dynamic
+  Resource Allocation (DRA), with a GPU driver that supports it, is the newer
+  way to hand a pod a device; the chart has no block for it yet.
+- As root (the default) or with `PUID`/`PGID` in `extraEnv`, filex opens the
+  node by itself. With `podSecurityContext.runAsUser`, list the node's group
+  number in `gpu.supplementalGroups`.
+- `gpu.renderDevice` sets `FILEX_MEDIA_RENDER_DEVICE` for a node with two
+  GPUs.
+
+**`gpu.devicePath`, the last resort.** Without any device plugin,
+`gpu.devicePath: /dev/dri` mounts the node's directory. A container opens a
+device mounted so only when it is privileged, so the chart then runs filex
+**privileged** (a `securityContext.privileged: false` of yours is kept, and
+the node then cannot be opened). A privileged container sees the node's
+devices, and if filex also runs as root in it, a code execution flaw in a
+media engine (ffmpeg, ImageMagick) is root on the node. So with
+`devicePath`, run filex as another user: `PUID`/`PGID` in `extraEnv`, or
+`podSecurityContext.runAsUser` with the node's render group number in
+`gpu.supplementalGroups`; the install notes warn when it runs as root.
+Keep the pod on the GPU's node with `nodeSelector`. Namespaces that enforce
+the Pod Security Standards' `baseline` or `restricted` level refuse a
+privileged pod. The chart accepts only `/dev/dri` or a path under it, for
+`gpu.devicePath` and `gpu.renderDevice` alike.
+
+Check it (release `filex`) with
+`kubectl logs deploy/filex-filex | grep "hardware for streams"`; the
+install notes print the same command with your release's name.
+
+### GPU with the binary (Linux)
+
+Install the driver on the machine. filex runs the `ffmpeg` it finds on
+`PATH`, and the `ffprobe` beside it (or on `PATH`); there is no setting that
+names another one.
+
+```bash
+# Debian and Ubuntu, Intel from Broadwell on (Debian: enable the non-free component)
+sudo apt install ffmpeg vainfo intel-media-va-driver-non-free
+sudo apt install libvpl2 libmfx-gen1.2         # Quick Sync on Ubuntu 24.04, Tiger Lake and newer
+# Debian and Ubuntu, AMD
+sudo apt install ffmpeg vainfo mesa-va-drivers
+```
+
+```bash
+# Fedora: through RPM Fusion (Fedora's own ffmpeg-free and Mesa leave H.264 and HEVC out)
+sudo dnf swap ffmpeg-free ffmpeg --allowerasing
+sudo dnf install libva-utils intel-media-driver intel-vpl-gpu-rt   # Intel (older: libva-intel-driver)
+sudo dnf install libva-utils mesa-va-drivers-freeworld             # AMD
+# Arch
+sudo pacman -S ffmpeg libva-utils intel-media-driver vpl-gpu-rt    # Intel (older: libva-intel-driver)
+sudo pacman -S ffmpeg libva-utils mesa                             # AMD (Mesa carries the VA-API driver)
+```
+
+The package names are the distributions' own (Debian 12, Ubuntu 24.04,
+Fedora 41 with RPM Fusion, Arch); the Debian and Ubuntu ffmpeg packages
+were checked to carry VA-API, QSV and NVENC.
+
+Then let filex's user open the render node, either way:
+
+```bash
+sudo usermod -aG render filex                  # the node's group: stat -c %G /dev/dri/renderD128
+```
+
+```ini
+# or in /etc/systemd/system/filex.service, [Service]
+SupplementaryGroups=render
+```
+
+Check as that user, then restart filex and read its log:
+
+```bash
+sudo -u filex vainfo --display drm --device /dev/dri/renderD128   # names the driver and what it decodes
+sudo systemctl restart filex
+journalctl -u filex | grep "hardware for streams"
+```
+
+To have filex run another ffmpeg (a newer one, or one with NVENC), put its
+directory first on the service's `PATH`:
+`Environment=PATH=/opt/ffmpeg/bin:/usr/local/bin:/usr/bin:/bin`.
+
+### GPU with NVIDIA
+
+An NVIDIA card converts through NVENC, with CUDA; it needs no render node,
+only NVIDIA's own driver and an ffmpeg built with NVENC.
+
+- **Docker and Kubernetes: not supported.** The image's ffmpeg (Alpine) is
+  built without NVENC and CUDA, and NVIDIA's container toolkit brings glibc
+  libraries an Alpine image cannot load. No package added to an image built
+  on ours changes that; the log line says
+  `nvenc="this ffmpeg was built without NVENC"`.
+- **The binary on Linux**: install NVIDIA's driver with its video encoding
+  library (`nvidia-smi` lists the card; on Ubuntu the library is
+  `libnvidia-encode-*`, which a compute-only install leaves out) and an
+  ffmpeg with NVENC, such as Debian's or Ubuntu's `ffmpeg` package, and
+  restart filex. The test needs no group: NVIDIA's device files are open to
+  every user. Debian's and Ubuntu's `ffmpeg` carry `h264_nvenc` and `cuda`;
+  an NVENC conversion on Linux has not been measured yet (the machine at
+  hand had the compute-only driver, and the log said
+  `Cannot load libnvidia-encode.so.1`).
+- **The binary on Windows**: see below.
+
+filex tries VA-API and QSV before NVENC, so on a machine whose built-in
+Intel graphics also work, conversions use those. To have the NVIDIA card do
+them, set `FILEX_MEDIA_RENDER_DEVICE=off`: VA-API and QSV are then off and
+NVENC, which needs no render node, is still tried.
+
+### GPU on Windows and macOS
+
+filex opens VA-API and Quick Sync only through a Linux render node; it does
+not use Windows' Direct3D video or macOS' VideoToolbox. The log line then
+says `VA-API and Quick Sync work on Linux only`.
+
+- **Windows, NVIDIA**: NVENC works. Put an ffmpeg built with NVENC on `PATH`
+  (the "full" builds from gyan.dev or BtbN carry it) with `ffprobe.exe`
+  beside it, and restart filex. Measured on Windows 11 with a GeForce RTX
+  4080 and gyan.dev's ffmpeg 9.0.1: filex's own test logged
+  `preferred=nvenc nvenc=available`, and the options a conversion adds
+  (`-hwaccel cuda` with `scale_cuda` and `h264_nvenc`) ran. A whole stream
+  through filex on Windows has not been tried yet.
+- **Windows, Intel or AMD**: not supported yet; conversions run on the
+  processor.
+- **macOS**: not supported yet; conversions run on the processor.
+
+The [desktop app](DESKTOP.md) converts nothing: the server does.
+
+### GPU with an app store install
+
+The store packages run the official image, so they need your image (built
+as for [Docker](#gpu-with-docker) and pushed to a registry the box pulls
+from) and the device. Where the store lets you change both:
+
+- **Unraid**: the host needs its GPU driver loaded so that `/dev/dri`
+  exists. Edit the filex container: **Repository** becomes your image, and
+  **Add another Path, Port, Variable, Label or Device** → *Device*,
+  `/dev/dri`. The template's `PUID` 99 and `PGID` 100 need nothing more.
+- **CasaOS and ZimaOS**: the app's settings, **Docker Image** your image
+  and under **Devices** `/dev/dri` on both sides.
+- **Portainer**: a container's **Duplicate/Edit**, the image yours and
+  under *Advanced container settings → Runtime & Resources → Devices*
+  `/dev/dri` on both sides; a stack takes the Compose block above.
+- **Runtipi**: Runtipi's own way to change an app, a
+  `docker-compose.yml` in `user-config/<app store>/filex/` (`migrated` is
+  the default store's name), with the image and the device, then the app
+  stopped and started:
+
+  ```yaml
+  services:
+    filex:
+      image: registry.example.com/filex-gpu:v0.63.0
+      devices:
+        - /dev/dri:/dev/dri
+  ```
+- **TrueNAS**: the community app has no GPU field; install filex as a
+  custom app from YAML with the [Compose](#gpu-with-docker-compose) block.
+- **Umbrel**: the store app takes neither a device nor an image of your
+  own; run filex with Docker beside it instead.
+
+### When the GPU is not used
+
+The log line names the reason for each kind:
+
+| The log says | Why, and what to do |
+|---|---|
+| `no render node in this container` | `--device /dev/dri` (Compose `devices:`) is missing, or the host has no GPU driver loaded: `ls /dev/dri` on the host lists nothing. |
+| `the trial encode failed: ... Failed to initialise VAAPI connection: -1 (unknown libva error)` | ffmpeg found no driver: the official image (it has none), or a driver for another generation. `ls /usr/lib/dri` in the container lists the drivers. `-e LIBVA_MESSAGING_LEVEL=2` makes libva say which one it tried (`va_openDriver() returns -1`). |
+| `the trial encode failed: ... No VA display found for device /dev/dri/renderD128.` | filex may not open the node. With `--user`, the node's group number is missing (see *Which user* above). In Kubernetes with `gpu.devicePath`, the container is not privileged (a `securityContext.privileged: false` of yours is kept; the install notes warn); use a device plugin instead. `docker exec filex sh -c 'ls -ln /dev/dri; grep Groups /proc/$(pidof filex)/status'` shows the node's group and filex's groups. |
+| `this ffmpeg was built without NVENC` | the official image, always: see [NVIDIA](#gpu-with-nvidia). |
+| `the trial encode failed: ... Cannot load libcuda.so.1` | NVENC: no NVIDIA driver on this machine. On a machine without an NVIDIA card this is expected and harmless. |
+| `the trial encode failed: ... Cannot load libnvidia-encode.so.1` | NVENC: the NVIDIA driver is installed without its video encoding library, as a compute-only install is (Ubuntu's `libnvidia-compute-*`); add the encoding library of the same version (Ubuntu: `libnvidia-encode-*`). |
+
+- **The wrong Intel driver.** iHD (`intel-media-driver`) drives Broadwell
+  and newer, i965 (`libva-intel-driver`) the older ones. With both
+  installed, libva picks; `LIBVA_DRIVER_NAME=iHD` (or `i965`) decides.
+- **VA-API works and QSV does not** on an Intel GPU older than Tiger Lake:
+  expected (see [Which driver](#which-driver)); filex uses VA-API.
+- **HDR in HLG** (most cameras and phones) is tone-mapped to SDR on the
+  processor, whatever the GPU: VA-API's tone-mapping takes HDR10 only. The
+  GPU still decodes, scales and encodes.
+- **Nothing changed after the fix**: the test runs once per process;
+  restart filex.
+
+**What was measured for this guide** (Intel UHD Graphics 770 with Docker
+29; filex's own test, the trial commands and `vainfo`): the Dockerfile and
+the Compose block above as written; root, `PUID`/`PGID` (1000:1000 and
+Unraid's 99:100) and `--user` with `--group-add`, each opening the node, and
+`--user` without it failing with the message in the table; HEVC 10-bit
+4:2:2 decoded on the GPU; Ubuntu 24.04's packages for the binary, as a user
+in the render group and as one without; the AMD and pre-Broadwell packages
+installing (not run on such a GPU); NVENC on Windows 11 (see
+[Windows and macOS](#gpu-on-windows-and-macos)). Not measured: an AMD GPU,
+NVENC on Linux, Kubernetes on a real cluster (the chart's output was
+checked with `helm template`), the app store screens, Fedora and Arch, and
+a whole stream through filex on Windows.
+
+---
+
 ## First run
 
 On the very first start (empty user table) filex creates an admin account and
@@ -424,8 +849,25 @@ its own to print. Sign in at `…/admin`, open it, and change the password under
 
 ```bash
 filex admin random-password --email admin@local
-# in Docker:  docker exec filex filex admin random-password --email admin@local
+# in Docker:      docker exec filex filex admin random-password --email admin@local
+# in Kubernetes (release "filex"):  kubectl exec deploy/filex-filex -- filex admin random-password --email admin@local
 ```
+
+⚠ **`FILEX_ADMIN_EMAIL` and `FILEX_ADMIN_PASSWORD` (the Helm chart's
+`admin.email` / `admin.password`) are a first-boot seed:** used only when the
+database has no users yet; later changes are ignored. Set before the first
+start, the banner names that e-mail, and for a password given this way it says
+`Password: (from FILEX_ADMIN_PASSWORD)`. Set afterwards (the chart's `admin`
+block uncommented after the install, say), they change nothing: the account is
+still `admin@local` with the password the first start printed, and signing in
+with the new values is refused. filex logs a warning about it at every start
+until the database holds them; set the password with the command above, which
+also creates the administrator when no account has that e-mail. The warning
+carries `database_set_up_at`, when the database's first administrator was
+made: if you did set the values before installing and that date is older than
+the install, the database is not new - its volume was kept from an earlier
+install (a PostgreSQL volume reused under the same namespace and claim name,
+say), and the first start of this one found its accounts already there.
 
 Enable TOTP 2FA per user under **user settings → Security**. Add SSO/LDAP via
 [SSO.md](SSO.md) / [CONFIGURATION.md](CONFIGURATION.md). On a binary install,

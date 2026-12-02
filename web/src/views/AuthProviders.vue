@@ -21,18 +21,20 @@ import { useI18n } from 'vue-i18n';
 import { ChevronRight, Lock, Plus, RefreshCw, ShieldCheck } from 'lucide-vue-next';
 
 import { AuthProvidersApi, type DirectorySyncStatus } from '@/api/auth-providers';
-import type { AuthProvider } from '@/api/types';
+import type { AuthProvider, OpenStorage } from '@/api/types';
 import { extractError } from '@/api/client';
 import { formatInterval, formatRelative } from '@/lib/format';
 import { useToastStore } from '@/stores/toast';
 import { useTenancy } from '@/composables/useTenancy';
 
+import InstanceSettingsCard from '@/components/settings/InstanceSettingsCard.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import Modal from '@/components/ui/Modal.vue';
 import Select from '@/components/ui/Select.vue';
 import Spinner from '@/components/ui/Spinner.vue';
+import OpenFirstSignInNotice from '@/components/OpenFirstSignInNotice.vue';
 
 const { t, locale } = useI18n();
 const toast = useToastStore();
@@ -47,6 +49,9 @@ const secretKey = ref(true);
 // (composables/useTenancy), not this page's own reading of its list.
 const { enabled: multiTenant } = useTenancy();
 const reviewPending = ref(false);
+/** Task #381: the storages a first sign-in through these providers opens to
+ *  anybody (the server's `open_storages`). */
+const openStorages = ref<OpenStorage[]>([]);
 /** Each LDAP provider's sync, for its card. */
 const syncs = reactive<Record<string, DirectorySyncStatus | undefined>>({});
 
@@ -119,6 +124,7 @@ async function load() {
     recoveryLogin.value = o.recoveryLogin;
     secretKey.value = o.secretKey;
     reviewPending.value = o.reviewPending === true;
+    openStorages.value = o.openStorages ?? [];
   } catch (e) {
     toast.error(extractError(e, t('errors.generic')));
   } finally {
@@ -218,6 +224,11 @@ onMounted(load);
       </Button>
     </div>
 
+    <!-- #381: a provider here opens an account for anybody, and a storage
+         with access control off is open to every account: said here too,
+         where the provider is changed. -->
+    <OpenFirstSignInNotice :storages="openStorages" class="max-w-3xl" />
+
     <!-- The upgrade bound every provider to every tenant (nothing changed for
          anyone): said until the operator has looked. -->
     <div
@@ -252,6 +263,11 @@ onMounted(load);
         </i18n-t>
       </div>
     </div>
+
+    <!-- Where a sign-in may send the browser back to: single sign-on's
+         return_to and an application connecting with "Allow" (#370, #372).
+         The instance's one list; this page is the platform operator's. -->
+    <InstanceSettingsCard group="identity" class="max-w-3xl" />
 
     <p
       v-if="!secretKey"

@@ -43,6 +43,7 @@ package writegate
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path"
 	"strings"
 
@@ -112,6 +113,19 @@ type Locks interface {
 	Lock(rel string) *model.AppPluginLock
 	LockWithin(rel string) *model.AppPluginLock
 }
+
+// Unread is a Locks that may not have been read at all: the lock view of a
+// request that ended (cancelled, or out of its time) before the storage's
+// locks came back says why (acl.Set). An unread lock table is not an empty
+// one, so Check refuses every write on it, with that reason - before task
+// #382 a cancelled upload-ticket mint read "nothing is locked" and minted.
+type Unread interface {
+	LocksUnread() error
+}
+
+// ErrLocksUnread is what Check's refusal wraps when the locks were never
+// read (Unread), next to the reason itself (the context's error).
+var ErrLocksUnread = errors.New("the storage's app locks were not read")
 
 // ErrLocked is what a refused write wraps when an app holds a lock.
 var ErrLocked = errors.New("locked by an app")
@@ -208,7 +222,9 @@ func vaultRule(v Vaults, t Target) error {
 // *syspath.ReservedError, a *VaultPathError or a *LockedError. Reserved names
 // are judged first and without a database: a name that can never be written
 // is refused the same way whether or not anything is locked. The vault rule
-// comes next, when locks can answer it (Vaults), then the app locks.
+// comes next, when locks can answer it (Vaults), then the app locks - and a
+// lock table that was never read (Unread) refuses every target the locks
+// would be asked about, wrapping ErrLocksUnread and the reason.
 //
 // app is the app plugin doing the write — 0 for a person, a protocol client
 // or a document server. A lock held by that same app does not stop it: the
@@ -226,6 +242,10 @@ func Check(locks Locks, app int64, targets ...Target) error {
 	if locks == nil {
 		return nil
 	}
+	var unread error
+	if u, ok := locks.(Unread); ok {
+		unread = u.LocksUnread()
+	}
 	if v, ok := locks.(Vaults); ok {
 		for _, t := range targets {
 			if err := vaultRule(v, t); err != nil {
@@ -236,6 +256,9 @@ func Check(locks Locks, app int64, targets ...Target) error {
 	for _, t := range targets {
 		if t.named {
 			continue
+		}
+		if unread != nil {
+			return fmt.Errorf("%w: %w", ErrLocksUnread, unread)
 		}
 		if l := locks.LockWithin(t.Rel); l != nil && (app == 0 || l.PluginID != app) {
 			return &LockedError{Lock: l, Rel: t.Rel}

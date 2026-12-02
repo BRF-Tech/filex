@@ -92,11 +92,17 @@ const INSTANCE_SETTING_PAGES: Record<string, { route: string; query?: Record<str
   apps: {
     route: 'plugins',
     query: { tab: 'apps' },
-    keys: ['apps.max_input_mb', 'apps.max_output_mb', 'apps.max_wasm_mb', 'apps.max_ui_mb', 'apps.request_ttl_days', 'coedit.max_members', 'coedit.unsaved_days'],
+    keys: [
+      'apps.max_input_mb', 'apps.max_output_mb', 'apps.max_wasm_mb', 'apps.max_ui_mb', 'apps.request_ttl_days', 'coedit.max_members', 'coedit.unsaved_days',
+      'media.max_transcodes', 'media.max_transcodes_per_user', 'media.max_sessions_per_user', 'media.idle_timeout_seconds', 'media.session_ttl_minutes',
+    ],
   },
   notifications: { route: 'notifications', keys: ['notify.enabled'] },
   webhooks: { route: 'webhooks', keys: ['notify.webhook_lang'] },
   connections: { route: 'login-security', keys: ['ftps.allow_plain'] },
+  // The trusted return addresses (#370, #372): single sign-on's return_to and
+  // the addresses an application connecting with "Allow" may go back to.
+  identity: { route: 'auth-providers', keys: ['auth.return_origins'] },
 };
 
 export const INSTANCE_SEARCH_SETTINGS: readonly AdminSearchSetting[] = Object.entries(INSTANCE_SETTING_PAGES).flatMap(

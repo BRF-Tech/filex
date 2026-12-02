@@ -127,6 +127,12 @@ export const useAuthStore = defineStore('auth', () => {
    */
   const handoffResume = ref<string | null>(null);
   /**
+   * Where the last redeemed handoff sends the browser back to, outside filex
+   * (LoginResponse.return_to, #372): an absolute http(s) address the server
+   * checked against the trusted return addresses. Null when it carried none.
+   */
+  const handoffReturnTo = ref<string | null>(null);
+  /**
    * The last refused sign-in's status and body, for the bot check
    * (`useCaptcha().protect`): a 409 carries the fallback's challenge, a 422
    * the check's own refusal. Null after a sign-in that went through.
@@ -260,9 +266,12 @@ export const useAuthStore = defineStore('auth', () => {
     error.value = null;
     refusal.value = null;
     handoffResume.value = null;
+    handoffReturnTo.value = null;
     try {
       const res = await AuthApi.handoff(code, String(i18n.global.locale.value));
       handoffResume.value = typeof res.resume === 'string' ? res.resume : null;
+      handoffReturnTo.value =
+        typeof res.return_to === 'string' && /^https?:\/\//i.test(res.return_to) ? res.return_to : null;
       return await adopt(res);
     } catch (e: unknown) {
       error.value = extractError(e, t('login.errHandoff'));
@@ -351,6 +360,7 @@ export const useAuthStore = defineStore('auth', () => {
     error,
     refusal,
     handoffResume,
+    handoffReturnTo,
     captchaReply,
     signInReason,
     ready,

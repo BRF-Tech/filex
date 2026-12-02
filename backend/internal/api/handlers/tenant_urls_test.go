@@ -153,7 +153,7 @@ func TestTenantURLs_WSTicket(t *testing.T) {
 
 func shareRouter(t *testing.T, f *tenantFixture, multi bool) *chi.Mux {
 	t.Helper()
-	sh := handlers.NewShare(share.NewService(f.store), f.store, f.resolver, tenantOperatorURL, sharezip.New(t.TempDir()))
+	sh := handlers.NewShare(share.NewService(f.store), f.store, f.resolver, tenantOperatorURL, sharezip.New(zipCacheDir(t)))
 	sh.AttachTenants(f.tenants(multi))
 	r := chi.NewRouter()
 	r.Post("/api/files/share", sh.HandleCreate)

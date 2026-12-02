@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/brf-tech/filex/backend/internal/auth"
+	"github.com/brf-tech/filex/backend/internal/authsetup"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/netfs"
@@ -51,8 +52,11 @@ func validateScanExclusions(st *model.Storage) error {
 			return err
 		}
 	}
-	_, err := scanrule.FromConfig(cfg)
-	return err
+	if _, err := scanrule.FromConfig(cfg); err != nil {
+		return err
+	}
+	// The scan settings with a fixed set of values (catalogue_repair, #383).
+	return storage.ValidateScanConfig(cfg)
 }
 
 // validateLazySettings refuses lazy catalogue settings that are out of range
@@ -151,6 +155,11 @@ type Storages struct {
 	// DemoMode marks a public playground, where "admin" is whoever read the
 	// credentials off the landing page. See denyOnDemo.
 	DemoMode bool
+	// AuthLive is the running set of sign-in providers: a storage with
+	// per-item access control off that a first sign-in opens says through
+	// which providers (`open_first_sign_in`, open_first_sign_in.go). Nil: not
+	// said.
+	AuthLive *authsetup.Live
 }
 
 // denyOnDemo refuses new storage backends when this instance is a public demo.
@@ -264,6 +273,17 @@ func (h *Storages) List(w http.ResponseWriter, r *http.Request) {
 		// storages_advice.go).
 		SyncSuggestion string      `json:"sync_suggestion,omitempty"`
 		Filesystem     *netfs.Info `json:"filesystem,omitempty"`
+		// OpenFirstSignIn: per-item access control is off and these
+		// providers open an account for anybody at a first sign-in, so
+		// every newcomer opens the storage with the access of their role
+		// (task #381; open_first_sign_in.go). Absent when that is not so.
+		OpenFirstSignIn []openDoor `json:"open_first_sign_in,omitempty"`
+	}
+	// Not on the bare list (`stats=none`), which skips the stats for the
+	// same reason: a caller that asks for names only draws no warning.
+	var open map[int64][]openDoor
+	if !bare && callerSeesInstance(r) {
+		open = openToFirstSignIn(r.Context(), h.Store, h.AuthLive, out)
 	}
 	enriched := make([]storageWithStats, 0, len(out))
 	for _, st := range out {
@@ -274,7 +294,7 @@ func (h *Storages) List(w http.ResponseWriter, r *http.Request) {
 		if roleFilter != "" && role != roleFilter {
 			continue
 		}
-		row := storageWithStats{Storage: storageShown(st), SyncSuggestion: suggestionOf(st)}
+		row := storageWithStats{Storage: storageShown(st), SyncSuggestion: suggestionOf(st), OpenFirstSignIn: open[st.ID]}
 		if bare {
 			enriched = append(enriched, row)
 			continue
@@ -323,13 +343,18 @@ func (h *Storages) Get(w http.ResponseWriter, r *http.Request) {
 			FileCount int64 `json:"file_count"`
 			TotalSize int64 `json:"total_size_bytes"`
 		} `json:"stats"`
-		// Catalogue, Coverage, SyncSuggestion, Filesystem: see List.
-		Catalogue      *syncpkg.CatalogueCoverage `json:"catalogue,omitempty"`
-		Coverage       *syncpkg.CatalogueCoverage `json:"coverage,omitempty"`
-		SyncSuggestion string                     `json:"sync_suggestion,omitempty"`
-		Filesystem     *netfs.Info                `json:"filesystem,omitempty"`
+		// Catalogue, Coverage, SyncSuggestion, Filesystem, OpenFirstSignIn:
+		// see List.
+		Catalogue       *syncpkg.CatalogueCoverage `json:"catalogue,omitempty"`
+		Coverage        *syncpkg.CatalogueCoverage `json:"coverage,omitempty"`
+		SyncSuggestion  string                     `json:"sync_suggestion,omitempty"`
+		Filesystem      *netfs.Info                `json:"filesystem,omitempty"`
+		OpenFirstSignIn []openDoor                 `json:"open_first_sign_in,omitempty"`
 	}
 	out := storageWithStats{Storage: storageShown(st), SyncSuggestion: suggestionOf(st), Filesystem: storageFS(st)}
+	if callerSeesInstance(r) {
+		out.OpenFirstSignIn = openToFirstSignIn(r.Context(), h.Store, h.AuthLive, []*model.Storage{st})[st.ID]
+	}
 	if c, sz, err := h.Store.StorageStats(r.Context(), st.ID); err == nil {
 		out.Stats.FileCount = c
 		out.Stats.TotalSize = sz
@@ -373,11 +398,22 @@ func (h *Storages) Create(w http.ResponseWriter, r *http.Request) {
 	// field is false: every storage made from the panel was saved switched
 	// off — no scan, "Disabled" in the list, and "Sync now" answering 404
 	// "storage not found" for a storage that plainly existed.
+	//
+	// ⚠⚠ Per-item access control likewise (task #381): a storage that does not
+	// say `rbac_enabled` gets model.RBACEnabledFor's default (on), not the
+	// field's zero value. Off, a new storage was open to every signed-in
+	// account with the access of its role - and, with a sign-in provider that
+	// opens an account at the first sign-in, to everybody that provider lets
+	// in. `"rbac_enabled": false` said in so many words still makes it off.
 	var said struct {
-		Enabled *bool `json:"enabled"`
+		Enabled     *bool `json:"enabled"`
+		RBACEnabled *bool `json:"rbac_enabled"`
 	}
-	if err := json.Unmarshal(raw, &said); err == nil && said.Enabled == nil {
-		st.Enabled = true
+	if err := json.Unmarshal(raw, &said); err == nil {
+		if said.Enabled == nil {
+			st.Enabled = true
+		}
+		st.RBACEnabled = model.RBACEnabledFor(said.RBACEnabled)
 	}
 	if st.Name == "" || st.Driver == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name and driver required"})

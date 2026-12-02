@@ -151,6 +151,11 @@ func (h *ExternalAdmin) List(w http.ResponseWriter, r *http.Request) {
 			// The address the service comes back to, lifted out of the options
 			// blob so a client never has to parse it.
 			"callback_url": external.CallbackURLFromOptions(row.OptionsJSON),
+			// Where filex itself reaches the service (GitHub #143), and the
+			// address its own requests go to: the internal one when set, else
+			// the URL - the server's answer, so the page keeps no copy.
+			"internal_url": external.InternalURLFromOptions(row.OptionsJSON),
+			"server_url":   external.ServerAddress(row.URL, row.OptionsJSON),
 			"LastCheck":    row.LastCheck,
 			"LastState":    row.LastState,
 			"env_managed":  h.EnvManaged[row.Name],
@@ -182,6 +187,9 @@ type extPatchReq struct {
 	// field rather than as a hand-assembled options blob so a client cannot
 	// wipe the row's other options by writing only this one.
 	CallbackURL *string `json:"callback_url,omitempty"`
+	// InternalURL is the address FILEX reaches the service at, when it is not
+	// URL (GitHub #143). "" clears it. Its own field, like CallbackURL.
+	InternalURL *string `json:"internal_url,omitempty"`
 	// EditorLang is ONLYOFFICE's editor language: "auto" (each person's own
 	// filex language) or one of the languages List offers (editor_languages).
 	// Its own field for the same reason as CallbackURL. ONLYOFFICE only.
@@ -247,7 +255,8 @@ func (h *ExternalAdmin) Update(w http.ResponseWriter, r *http.Request) {
 	// degil" was stored and then probed (release-candidate sweep, 2026-09-22,
 	// QA #38); the admin page checks the same rule (web lib/formCheck
 	// isHttpUrl) before it sends anything.
-	if !httpAddress(url) || (req.CallbackURL != nil && !httpAddress(*req.CallbackURL)) {
+	if !httpAddress(url) || (req.CallbackURL != nil && !httpAddress(*req.CallbackURL)) ||
+		(req.InternalURL != nil && !httpAddress(*req.InternalURL)) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
 			"error":   "url_invalid",
 			"message": srvtext.Text(langOf(r), "server.external.url_invalid", nil),
@@ -256,6 +265,14 @@ func (h *ExternalAdmin) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.CallbackURL != nil {
 		merged, err := external.WithCallbackURL(options, *req.CallbackURL)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		options = merged
+	}
+	if req.InternalURL != nil {
+		merged, err := external.WithInternalURL(options, *req.InternalURL)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
@@ -371,7 +388,7 @@ func (h *ExternalAdmin) Test(w http.ResponseWriter, r *http.Request) {
 	if cur, err := h.Store.GetExternalService(r.Context(), name); err == nil && cur != nil {
 		vals, unsaved = testValuesOf(cur, draft)
 	}
-	if unsaved && (!httpAddress(vals.url) || !httpAddress(vals.callback)) {
+	if unsaved && (!httpAddress(vals.url) || !httpAddress(vals.callback) || !httpAddress(vals.internal)) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
 			"error":   "url_invalid",
 			"message": srvtext.Text(langOf(r), "server.external.url_invalid", nil),
@@ -381,7 +398,7 @@ func (h *ExternalAdmin) Test(w http.ResponseWriter, r *http.Request) {
 	var state *model.ExternalServiceState
 	if unsaved {
 		// Probed, not stored: the row's verdict stays about the row.
-		state = h.Caps.ProbeExternalValues(name, vals.enabled, vals.url, vals.secret)
+		state = h.Caps.ProbeExternalValues(name, vals.enabled, vals.url, vals.internal, vals.secret)
 	} else {
 		var err error
 		state, err = h.Caps.ProbeExternal(r.Context(), name)
@@ -425,10 +442,10 @@ func (h *ExternalAdmin) Test(w http.ResponseWriter, r *http.Request) {
 			// it, since that is what is being tested.
 			target = &onlyoffice.Target{
 				DocumentServerURL: vals.url, Secret: vals.secret, CallbackURL: vals.callback, Draft: true,
-				// The questions go where filex reaches the document server
-				// (FILEX_ONLYOFFICE_INTERNAL_URL, GitHub #143): the form's
-				// URL is the browser's.
-				InternalURL: h.Live.Get(r.Context(), name).InternalURL,
+				// The questions go where filex reaches the document server -
+				// the form's internal address (GitHub #143): its URL is the
+				// browser's.
+				InternalURL: vals.internal,
 			}
 		}
 		reverse = h.ReversePath(r.Context(), target)
@@ -470,6 +487,10 @@ func (h *ExternalAdmin) Test(w http.ResponseWriter, r *http.Request) {
 		// The address the document server was sent to, so the admin page can
 		// show what it measured rather than what it assumed.
 		"callback_url": callbackURL,
+		// And where the server's own leg went (GitHub #143): the internal
+		// address when one is set, else the URL.
+		"internal_url": strings.TrimRight(strings.TrimSpace(vals.internal), "/"),
+		"server_url":   serverURLOf(state.URL, vals.internal),
 		"advisories":   adv,
 		// complete is false whenever anything is unsettled or wrong. It is
 		// deliberately NOT "the probe succeeded": that is the conflation this
@@ -497,6 +518,17 @@ type testValues struct {
 	url      string
 	secret   string
 	callback string
+	internal string
+}
+
+// serverURLOf is where the server's own requests go: the internal address
+// when one is set, else the URL (external.ServerAddress, for values that are
+// not a row's).
+func serverURLOf(url, internal string) string {
+	if in := strings.TrimRight(strings.TrimSpace(internal), "/"); in != "" {
+		return in
+	}
+	return strings.TrimRight(strings.TrimSpace(url), "/")
 }
 
 // testValuesOf lays a Test's body over the saved row. unsaved reports whether
@@ -508,6 +540,7 @@ func testValuesOf(cur *db.ExternalService, d extPatchReq) (testValues, bool) {
 		url:      cur.URL,
 		secret:   cur.SecretEnc,
 		callback: external.CallbackURLFromOptions(cur.OptionsJSON),
+		internal: external.InternalURLFromOptions(cur.OptionsJSON),
 	}
 	v := saved
 	if d.Enabled != nil {
@@ -521,6 +554,9 @@ func testValuesOf(cur *db.ExternalService, d extPatchReq) (testValues, bool) {
 	}
 	if d.CallbackURL != nil {
 		v.callback = *d.CallbackURL
+	}
+	if d.InternalURL != nil {
+		v.internal = strings.TrimRight(strings.TrimSpace(*d.InternalURL), "/")
 	}
 	return v, v != saved
 }

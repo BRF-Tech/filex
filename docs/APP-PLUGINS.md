@@ -51,11 +51,11 @@ The sections after that are reference.
 
 ## The apps that ship alongside filex
 
-All five are public repositories - read them before you install them, fork
+All six are public repositories - read them before you install them, fork
 them, or use them as the starting point for your own. e-Signature and Convert
 are modules; filextext, draw.io and the Office editor are
 [only an interface](#an-apps-own-interface), with nothing that runs on the
-server.
+server; the Video player is both.
 
 | App | Repository | What it adds |
 |---|---|---|
@@ -64,6 +64,7 @@ server.
 | **filextext** | [`BRF-Tech/filextext-app`](https://github.com/BRF-Tech/filextext-app) | An end-to-end encrypted text workspace in one `.fxtxt` file - pages and folders, AFFiNE's BlockSuite editor - encrypted in the browser with filex's own [end-to-end keys](E2E-ENCRYPTION.md), so the server stores ciphertext only. Opens `.fxtxt` in place of the preview and adds *Encrypted workspace (.fxtxt)* to **New document**. In English and Turkish. |
 | **draw.io** | [`BRF-Tech/filex-drawio`](https://github.com/BRF-Tech/filex-drawio) | The draw.io diagram editor: `.drawio` and `.dio` open in it in place of the preview, **Save** writes a new version, **New document** gets *draw.io diagram*. Loads its translations, shapes and templates from its own package (`ui:package-fetch`) and reaches nothing else. |
 | **Office editor** | [`BRF-Tech/filex-office-editor`](https://github.com/BRF-Tech/filex-office-editor) | ONLYOFFICE's editor in the browser, with no Document Server: Word, Excel and PowerPoint documents and their OpenDocument, legacy and template kinds open in it in place of the preview, several people edit one at once through filex's relay, a file of an unlocked encrypted folder too. **Save** writes a new version; a format it cannot write (`.doc`, `.xls`, `.ppt`) is saved beside the file, a file changed meanwhile gets a conflict copy, as with a Document Server. **New document** gets the office rows. From its 0.4.0 it also brings the [office engine](#the-office-engine) filex runs on the server - office conversions for apps and office thumbnails, with no Document Server - and [dictionaries](#dictionaries-for-the-office-editor) for more languages. AGPL-3.0. See [OFFICE-EDITOR.md](OFFICE-EDITOR.md) (everything 0.4.0 does, installing, updating, moving from a Document Server) and [docs/ONLYOFFICE.md → The Office editor app](ONLYOFFICE.md#the-office-editor-app). |
+| **Video player** | [`BRF-Tech/filex-video`](https://github.com/BRF-Tech/filex-video) | Plays videos, the ones the browser cannot play included (a camera's 4:2:2 10-bit HEVC or H.264, ProRes, MXF, AVCHD, AVI, WMV, MPEG-2): a file the browser plays is streamed as it is, anything else is converted by the server's ffmpeg while you watch, to H.264 and AAC at 1080p, 720p or 480p, HDR tone-mapped to SDR, on the graphics card when filex finds one ([GPU installation](INSTALLATION.md#gpu-installation-for-videos)). Asks for `files:read` and `media:stream`; nothing is stored. Needs filex 0.63.0, and ffmpeg on the server to convert (the full image has it). Plays a shared video on the link's page where you allow it: [A viewer on share links](#a-viewer-on-share-links-063). In English and Turkish. |
 
 ## Install one
 
@@ -677,7 +678,21 @@ On top of the permission list, an app with an interface gets an
     `blob:` addresses it made itself, which reach no server); `ui:print`
     (hands filex a PDF to print, each time you allow it - the print dialog
     can save it too). The last three need filex 0.55 or later
-    (`"filex": ">=0.55.0"`).
+    (`"filex": ">=0.55.0"`). `ui:media-stream` (0.63) plays the streams
+    filex makes for the app: only this app's stream address is added to the
+    page's media sources, and nothing it can read with a script; its player
+    may go full screen (the only app frame that may).
+  - **Streams videos and sound** - `media:stream` (0.63, the module's): the
+    app plays a file it was opened with, as it is or converted by the
+    server's ffmpeg while the person watches, on the processor or the
+    graphics card. Read it as server time: a conversion keeps a processor
+    core busy. It writes nothing anywhere, and the
+    [limits](CONFIGURATION.md#streaming-media) (two conversions at once by
+    default, one per person) are yours on **Settings → Plugins → Apps**
+    ([APP-PLUGINS-API.md → Streaming media](APP-PLUGINS-API.md#streaming-media-mediastream-063)).
+    Where you let the app [run on share links](#a-viewer-on-share-links-063),
+    its viewer plays a shared file for the link's visitor too, one
+    conversion per link.
   - **Opens files in encrypted folders you have unlocked** -
     `files:e2e-plaintext`: your browser decrypts each such file you open with
     the app and encrypts what it saves. ⚠ Read it as what it is: **the app
@@ -1877,6 +1892,65 @@ Dead links are swept, exposed copies and all, a week after they end. The
 routes, the states and every refusal are in
 [APP-PLUGINS-API.md → The visitor's routes](APP-PLUGINS-API.md#the-visitors-routes).
 
+## A viewer on share links (0.63)
+
+A file somebody shares with a link opens, on the link's page, only as a
+picture or a Download button. An app with a **viewer** (a video player, say)
+can open it there instead, for whoever holds the link, without signing in -
+if you let it. Each such app has a **Share links** section on its page with
+one switch, **Run on share links**:
+
+- **Off by default.** Nothing in the app's manifest can turn it on; only a
+  signed-in administrator can, and the change is audited
+  (`app_plugin.share_links`, with the value before and after). Turning it off
+  ends at once whatever its viewers have open on links.
+- **It approves what the viewers open now.** An update whose viewers open
+  more - a new file kind, a new viewer - is off on links until you turn it
+  on again for it (the app's log says so); an update that opens less stays
+  on. Removing the app removes the switch first, and a removal that cannot
+  clear it removes nothing, so an app installed again under the same name
+  starts off.
+- **Which views.** A `viewer` with an interface of its own that needs no user
+  permission. An app with none cannot be switched on (`409
+  no_share_viewer`). Which viewer opens a kind on the page is the same
+  **Default apps** order the explorer follows; a kind you switched off for
+  the app is not opened by it on a link either.
+- **Only the shared file.** A one-file link opens its file; a folder link
+  shows **Open** beside each file a viewer opens, under the link's own rules
+  (what the link's creator may still hand out). Nothing beside the link,
+  nothing inside filex's own folders, and the app is told the file by its
+  place in the link, never by its place on the server.
+- **Read-only, nothing kept.** On a link the app reads the file and plays it,
+  and nothing else: no save, no new file, no state, no notification, no job,
+  no mail, no request to another server, no clipboard, no download offer and
+  no question to the visitor. Its module reaches reading the file, its
+  settings and `media_*` only; every other host call is refused there.
+- **Every rule of the link still holds**, asked again while it plays: the PIN
+  (nothing is offered before it), the expiry, the creator's own access, and
+  a revoke - from the explorer, **My shares** or **Shares** - ends the open
+  streams at once. A link with a **download limit** does not stream: each
+  read the viewer makes spends one download, as the page's own inline view
+  does, and a stream - which serves the file for hours, any number of times
+  over - is refused there (the player offers the download). Replacing or
+  rewriting the shared file ends what is playing.
+- **Limits per link.** One conversion at a time per link (whoever holds it),
+  at most 4 sessions per link, two module calls at once per link; share
+  links together run at most half the server's conversions (none on a
+  server that runs one) and hold at most 32 sessions, so visitors nobody
+  signed in never take what your people need; and the server-wide limits
+  over all of it ([CONFIGURATION.md → Streaming media](CONFIGURATION.md#streaming-media)).
+  Two visitors of the same link never end each other's stream.
+
+What it protects against, and what it does not: a visitor without the link
+(or without its PIN) gets nothing; a leaked link gives what its Download
+button already gave, and its limits still bind; a visitor cannot use the
+viewer to read anything else, to write, or to keep a conversion running past
+the link's limits. ⚠ What it cannot do is make the app trustworthy: the
+viewer draws its own page in front of your visitor, so turn this on only for
+an app you would let show your visitors anything (a player that could ask
+them for a password is a reason to leave it off). Details for app authors:
+[APP-PLUGINS-API.md → On share links](APP-PLUGINS-API.md#on-share-links-063).
+
 ## Setting an app up
 
 Some apps are set up once, by an administrator, before they run: an app that
@@ -2007,7 +2081,8 @@ What filex holds around every short address, whichever app answers it:
 | Mail | 60 per hour per app | the server's SMTP reputation is yours, not the app's |
 | Outbound HTTP | hosts named in the grant; 8 MiB each way, 30 s, 5 redirects | private, loopback and link-local addresses are refused *after* DNS, so a granted name that resolves inward is refused too |
 | Pinned downloads (`asset_fetch`) | 32 MiB a file, 256 MiB an app (least recently used first), on the hosts named in the grant | a font or a dictionary an app fetches once instead of shipping it; every file is pinned by its SHA-256, and a mismatch keeps nothing |
-| Engines | arguments are bare tokens: no path separators, no `..`, no `@lists`, no `file:`/`http:` schemes | the only files an engine can name are the ones placed in its private run directory |
+| Engines | arguments are bare tokens: no path separators, no `..`, no `@lists`, no `file:`/`http:` schemes, no output handed to a program; ffmpeg's inputs and outputs are bare file names, its formats come from a list, its inputs are read through the file protocol and formats that follow no reference, and its filter graphs, decoded as ffmpeg decodes them, name no filter that opens a socket, loads code or reads or writes a file of its own (0.63); Ghostscript keeps `-dSAFER` under every spelling and writes only a bare file name | the only files an engine can name are the ones placed in its private run directory, and ffmpeg neither listens nor loads a library |
+| Streams (`media:stream`) | 2 conversions at once on the server, 1 per person (and 1 per share link, share links together half the server's, 0.63), 8 sessions per person, 4 per link and 32 for every link together, 5 minutes idle, 4 hours at most, a conversion restarted at most 8 times in a row and then once every 4 seconds (`FILEX_MEDIA_*`, **Settings → Plugins → Apps**, 0 conversions = off); an app names output options only, from a fixed list, and filters from a fixed list, never an input, an output or a path | a conversion is a processor core (or the graphics card) for as long as somebody watches; the defaults are a four-core NAS's ([CONFIGURATION.md → Streaming media](CONFIGURATION.md#streaming-media)) |
 | An app's public link | 16 files, 64 MiB each, 128 MiB total; PIN 5 strikes / 10 min; 12 h unlock cookie; the instance's maximum link life | a public link is a door; keep it small. A document larger than 64 MiB cannot be sent to an outside signer |
 
 ## ⚠⚠ A public demo must not offer this
@@ -2087,7 +2162,8 @@ a file); `app_plugin.e2e_read` / `app_plugin.e2e_save` (a file of an
 encrypted folder handed to an interface in the clear by the browser, or saved
 back encrypted - the app, the view, the file; never a byte of it);
 `app_plugin.thumbnail_sent` (a thumbnail call that reached the network: the
-app, the hosts, the file); `app_plugin.thumbnail_limits`;
+app, the hosts, the file); `app_plugin.thumbnail_limits`; `app_plugin.share_links`
+([A viewer on share links](#a-viewer-on-share-links-063), before and after);
 `file_association.update` / `.reset` ([Default apps](#default-apps-which-app-opens-a-file-and-which-draws-its-thumbnail),
 before and after); `app_plugin.signing_ca_import`; `share.pin_revealed` for
 every PIN read back; and `share.pin_locked` for a PIN gate that shut (the row
@@ -2105,7 +2181,7 @@ in short:
 |---|---|
 | The list, one app, install, upgrade, remove | `GET /` (the runtime and every row), `POST /` (install; `?dry_run=1` answers the permission review without installing), `GET /{id}`, `PATCH /{id}` (`{enabled}`; `{auto_update}` answers `400`: nothing updates itself), `POST /{id}/upgrade` (`{from_source: true}` takes the newer version the app's source has), `POST /{id}/rollback`, `DELETE /{id}` |
 | Updates | `POST /updates/check` - asks every app's source now and installs nothing |
-| An app's page | `GET/PUT /{id}/settings` (`***` keeps a secret), `GET/PUT /{id}/overrides` (menu actions only, stored as the change against the manifest), `GET /{id}/logs?after=N`, `GET/PUT /{id}/thumbnails` |
+| An app's page | `GET/PUT /{id}/settings` (`***` keeps a secret), `GET/PUT /{id}/overrides` (menu actions only, stored as the change against the manifest), `GET /{id}/logs?after=N`, `GET/PUT /{id}/thumbnails`, `GET/PUT /{id}/share-links` (0.63, `{"enabled": true}`; `409 no_share_viewer`) |
 | The signing authority | `GET /signing/ca.pem`, `GET /signing/cas`, `POST /signing/ca/rotate`, `POST /signing/ca/import` ([The signing authority](#the-signing-authority)) |
 | Links and locks | `GET /shares` (the public links apps opened), `GET /locks` · `DELETE /locks` (lifts one by force, audited `app_plugin.unlock`) |
 | Stores and licenses | `/stores`, `/store-intent`, `/store-intent/install`, `/store-intent/cancel`, `/licenses`, `/{id}/license…`, `/stores/connection`, `/store-view` ([APP-PLUGINS-API.md → filex's side](APP-PLUGINS-API.md#filexs-side-apiadminapp-plugins)) |
@@ -2144,7 +2220,7 @@ permission, the screen catalogue, [public links end to end](PLUGIN-KIT.md#public
 and [a test kit](PLUGIN-KIT.md#testing-with-plugintest) that runs before
 `plugin.wasm` exists - all in stock Go. The apps above are complete,
 readable examples (e-Signature and Convert for a module, filextext and draw.io
-for an interface); to start your own, copy the template repository
+for an interface, the Video player for a module and an interface that stream); to start your own, copy the template repository
 [BRF-Tech/filex-app-template](https://github.com/BRF-Tech/filex-app-template).
 
 ## Troubleshooting

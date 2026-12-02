@@ -214,7 +214,7 @@ func TestShare_FolderThumbsWarmOnCreate(t *testing.T) {
 
 	pipe := thumb.New(store, t.TempDir(), thumb.Capabilities{Image: true})
 	pipe.AttachStorage(st.ID, drv)
-	h := handlers.NewShare(share.NewService(store), store, resolver, "https://fm.example", sharezip.New(t.TempDir()))
+	h := handlers.NewShare(share.NewService(store), store, resolver, "https://fm.example", sharezip.New(zipCacheDir(t)))
 	h.AttachThumbs(pipe)
 
 	r := chi.NewRouter()

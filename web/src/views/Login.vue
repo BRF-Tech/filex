@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { stashDesktopHandoff } from '@/lib/desktopHandoff';
+import { stashHandoffFromQuery } from '@/lib/desktopHandoff';
 import { loginReturnTarget } from '@/lib/loginReturn';
+import { isFramed } from '@/lib/framed';
+import { createSsoPopup, ssoDonePath, type SsoPopupPhase } from '@/lib/ssoPopup';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import {
@@ -160,8 +162,14 @@ const ssoFailure = computed(() => ssoRefusalKey(route.query) ?? ssoRefusalKeyOf(
 // RP-initiated logout, FILEX_OIDC_LOGOUT=local) that would sign the same
 // account straight back in — which is what "Sign out" used to do.
 const signedOut = computed(() => route.query.signed_out !== undefined);
+// #371 - inside a frame (another application's sidebar app, a dashboard tile)
+// the identity provider's page cannot be shown: the host's frame-src and the
+// provider's own frame-ancestors refuse it. There the SSO button signs in in
+// a window of its own (lib/ssoPopup), and nothing starts by itself: a window
+// opened without a click is blocked.
+const framed = isFramed();
 const autoRedirect = computed(
-  () => caps.data.oidc_auto_redirect === true && oidcEnabled.value && !demoMode.value,
+  () => caps.data.oidc_auto_redirect === true && oidcEnabled.value && !demoMode.value && !framed,
 );
 // Recovery sign-in (FILEX_AUTH_RECOVERY_LOGIN, on by default): password sign-in
 // is off on this server, but the administrator created at installation may
@@ -238,7 +246,7 @@ onMounted(async () => {
   // Desktop hand-off: remember it NOW. The OIDC round-trip wipes the query
   // string, so reading these later would only ever work for password logins —
   // i.e. exactly the case the desktop flow does not need.
-  stashDesktopHandoff(route.query.desktop_state, route.query.desktop_challenge);
+  stashHandoffFromQuery(route.query);
   // A sign-in handed over from the platform's address (lib/realmHandoff): the
   // ticket leaves the address bar first, then becomes the session here.
   const ticket = typeof window !== 'undefined' ? readHandoffFragment(window.location.hash) : null;
@@ -248,6 +256,13 @@ onMounted(async () => {
     const ok = await auth.redeemHandoff(ticket);
     handingOver.value = false;
     if (ok) {
+      // A single sign-on another application started with return_to (#372)
+      // goes back there: the server checked the address against the trusted
+      // return addresses when the sign-in began.
+      if (auth.handoffReturnTo) {
+        window.location.assign(auth.handoffReturnTo);
+        return;
+      }
       // An MCP client's authorization the sign-in was for continues on this
       // address, where the server moved it (MCPOAuth.adopt).
       const resume = auth.handoffResume ? loginReturnTarget(auth.handoffResume, appBase()) : null;
@@ -360,14 +375,50 @@ async function openDemo() {
   }
 }
 
+/*
+ * #371 - the SSO window of a framed page (lib/ssoPopup): where it stands, the
+ * address it opened (the link when it was blocked), and the page to offer in
+ * a tab of its own when the browser keeps the frame's sign-in apart.
+ */
+const popupPhase = ref<SsoPopupPhase>('idle');
+const popupUrl = ref('');
+const apartHref = ref('');
+const ssoPopup = createSsoPopup({
+  hasSession: async () => {
+    try {
+      return !!(await AuthApi.me()).user;
+    } catch {
+      return false;
+    }
+  },
+  // The window opened the session: this page continues exactly as a
+  // password sign-in does.
+  onSession: async () => {
+    await auth.fetchMe();
+    if (auth.isAuthenticated) finishLogin();
+  },
+  onPhase: (p) => {
+    popupPhase.value = p;
+    if (p === 'apart') apartHref.value = window.location.href;
+  },
+});
+onBeforeUnmount(() => ssoPopup.stop());
+function retryPopup() {
+  if (popupUrl.value) ssoPopup.start(popupUrl.value);
+}
+
 /** Starts one SSO (the first when none is named) for the realm typed, if any. */
 function startOidc(c?: LoginSSO) {
   const choice = c ?? ssoChoices.value[0];
   const typed = realmEnabled.value ? (lockedRealm.value ?? realm.value.trim()) : '';
-  window.location.href = AuthApi.oidcStartUrl('oidc', (route.query.redirect as string) || '/admin/', {
-    instance: choice?.id || undefined,
-    realm: typed || undefined,
-  });
+  const pick = { instance: choice?.id || undefined, realm: typed || undefined };
+  if (framed) {
+    // A window of its own, which ends on the server's done page.
+    popupUrl.value = AuthApi.oidcStartUrl('oidc', ssoDonePath(appBase()), pick);
+    ssoPopup.start(popupUrl.value);
+    return;
+  }
+  window.location.href = AuthApi.oidcStartUrl('oidc', (route.query.redirect as string) || '/admin/', pick);
 }
 </script>
 
@@ -636,6 +687,42 @@ function startOidc(c?: LoginSSO) {
                 <KeyRound class="lg-i18" aria-hidden="true" />
                 {{ ssoText(c) }}
               </button>
+
+              <!-- #371: a framed page's SSO runs in a window of its own; what
+                   that window is doing, and what to do when it cannot. -->
+              <div
+                v-if="popupPhase !== 'idle'"
+                class="lg-popup"
+                role="status"
+                :data-phase="popupPhase"
+                data-testid="login-sso-popup"
+              >
+                <p v-if="popupPhase === 'waiting'" class="lg-note">{{ t('login.popup.waiting') }}</p>
+                <template v-else-if="popupPhase === 'blocked'">
+                  <p class="lg-note">{{ t('login.popup.blocked') }}</p>
+                  <!-- No `noopener`: the window may tell this page it signed
+                       in (the poll covers it either way). -->
+                  <a :href="popupUrl" target="_blank" rel="opener" class="lg-link" data-testid="login-sso-popup-link">
+                    {{ t('login.popup.newTab') }}
+                  </a>
+                </template>
+                <template v-else-if="popupPhase === 'apart'">
+                  <p class="lg-alert">{{ t('login.popup.apart') }}</p>
+                  <a :href="apartHref" target="_blank" rel="noopener" class="lg-link" data-testid="login-sso-open-tab">
+                    {{ t('login.popup.openTab') }}
+                  </a>
+                </template>
+                <p v-else class="lg-note">{{ t('login.popup.expired') }}</p>
+                <button
+                  v-if="popupPhase !== 'apart'"
+                  type="button"
+                  class="lg-link lg-popup__retry"
+                  data-testid="login-sso-popup-retry"
+                  @click="retryPopup"
+                >
+                  {{ t('login.popup.retry') }}
+                </button>
+              </div>
 
               <div v-if="showLocalForm && oidcEnabled" class="lg-or">
                 <span class="lg-or__line" />
@@ -1055,6 +1142,21 @@ function startOidc(c?: LoginSSO) {
 }
 .lg-link:hover {
   text-decoration: underline;
+}
+
+/* #371: the SSO window's line, its link and "Try again", under the buttons. */
+.lg-popup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.lg-popup > p {
+  align-self: stretch;
+}
+.lg-popup__retry {
+  margin-top: 2px;
 }
 
 .lg-hint {

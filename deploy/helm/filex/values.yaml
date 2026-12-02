@@ -130,6 +130,12 @@ onlyoffice:
   enabled: false
   url: ""                 # https://office.example.com — browser-facing
   jwtSecret: ""           # MUST equal the Document Server's JWT_SECRET
+  # The address filex itself reaches the Document Server at, when it is not
+  # `url` - behind an Ingress that ends TLS, usually its Service:
+  #   internalUrl: http://onlyoffice.default.svc.cluster.local
+  # Health checks, conversions, thumbnails and saved-document downloads go
+  # there; the browser keeps `url`. Empty means `url`.
+  internalUrl: ""
   # The address the Document Server uses to reach filex back. Empty means
   # publicURL, which is right whenever one address serves both the browser and
   # the cluster. Set it when they differ, e.g. a Service DNS name:
@@ -143,6 +149,9 @@ onlyoffice:
 drawio:
   enabled: false
   url: ""                 # https://draw.example.com (self-host jgraph/drawio)
+  # The address filex's health check reaches draw.io at, when it is not `url`
+  # (e.g. http://drawio.default.svc.cluster.local:8080). Empty means `url`.
+  internalUrl: ""
 
 # Mermaid diagrams render in the browser with no service — always available.
 
@@ -177,6 +186,15 @@ minio: {}
 # For SSO, set drivers "local,oidc" and fill oidc.* — that is the whole setup.
 auth:
   drivers: "local"
+  # Trusted return addresses: the origins outside filex a sign-in may send the
+  # browser back to - an SSO start's `return_to` and an app connected with
+  # "Allow" (docs/SSO.md). Comma or space separated, e.g.
+  # "https://portal.example.com https://mail.example.com". Empty: no return_to
+  # is honoured and no app connects with "Allow". Seeds the list on the
+  # Identity providers page on the first start only: changing this value later
+  # changes nothing. After that, edit the list on that page, or run
+  # `filex settings reseed auth.return_origins` in the pod and restart it.
+  returnOrigins: ""
   oidc:
     issuer: ""            # e.g. https://id.example.com/realms/main
     clientId: ""
@@ -215,6 +233,10 @@ auth:
 
 # First admin user, created on first boot. Blank password → a random
 # admin@local (printed once in the pod logs).
+# ⚠ First-boot seed: used only when the database has no users yet; later
+# changes here are ignored (the pod logs a warning saying so). Set it before
+# the first install, or reset the password in the pod with
+# `filex admin random-password --email <email>`.
 admin:
   email: ""
   password: ""
@@ -323,12 +345,68 @@ extraEnv: {}
   # the key is still refused, flag or no flag.
   # docs/CONFIGURATION.md#adopting-escrow-later
   # FILEX_INSTALLATION_E2E_ESCROW_ADOPT: "1"
+  # Streaming media (apps with media:stream). The five limits only seed
+  # Admin → Settings → Plugins → Apps at the first start; the render node is
+  # read at every start. docs/CONFIGURATION.md#streaming-media
+  # FILEX_MEDIA_MAX_TRANSCODES: "2"            # 0 = transcoding off
+  # FILEX_MEDIA_MAX_TRANSCODES_PER_USER: "1"
+  # FILEX_MEDIA_MAX_SESSIONS_PER_USER: "8"
+  # FILEX_MEDIA_IDLE_TIMEOUT: "300"            # seconds
+  # FILEX_MEDIA_SESSION_TTL: "240"             # minutes
+  # FILEX_MEDIA_RENDER_DEVICE: "off"   # no GPU even when one is there
+  # A conversion on a graphics card: the `gpu` block below.
 
 resources:
   requests:
     cpu: 100m
     memory: 256Mi
   limits: {}
+
+# Converting video on a graphics card, for apps that stream video (the Video
+# player app). Off by default. docs/INSTALLATION.md -> "GPU installation (for
+# videos)" has the whole recipe; in short:
+#   1. The image carries the GPU's driver. The official image has none: build
+#      one on ours (two lines, Intel or AMD) and point image.repository /
+#      image.tag at it.
+#   2. The render node reaches the pod through a device plugin, without
+#      privilege: `resources` is added to the filex container's limits
+#      (empty means gpu.intel.com/i915: 1).
+#      - Intel's GPU plugin offers gpu.intel.com/i915, AMD's amd.com/gpu.
+#      - A generic device plugin (squat/generic-device-plugin,
+#        smarter-device-manager) can offer just the render nodes, under the
+#        name its configuration gives them (devic.es/..., smarter-devices/...).
+#      - Kubernetes' Dynamic Resource Allocation (DRA) with a GPU driver
+#        that supports it is the newer way; this chart has no block for it.
+#   3. devicePath, the LAST RESORT: the node's /dev/dri as a hostPath. A
+#      container opens such a device only when it is PRIVILEGED, so the chart
+#      makes the filex container privileged (unless securityContext says
+#      `privileged: false`, which it keeps: the node then cannot be opened).
+#      ⚠ A privileged container sees the node's devices; running as root
+#      too, a code execution flaw in a media engine (ffmpeg, ImageMagick)
+#      is root on the node. With devicePath, run filex as another user:
+#      extraEnv PUID/PGID (filex keeps the render node's group), or
+#      podSecurityContext.runAsUser plus supplementalGroups below; the
+#      install notes warn when it runs as root. Namespaces that enforce the
+#      Pod Security Standards' baseline or restricted level refuse a
+#      privileged pod. Only /dev/dri or a path under it is accepted.
+#   4. filex says at start whether it works, in its log:
+#      "app-plugins: media: hardware for streams" ... vaapi=available
+gpu:
+  enabled: false
+  resources: {}
+    # gpu.intel.com/i915: 1
+    # amd.com/gpu: 1
+  devicePath: ""            # last resort, e.g. /dev/dri: privileged, see 3.
+  # The render node a conversion uses (FILEX_MEDIA_RENDER_DEVICE), for a node
+  # with two GPUs, e.g. /dev/dri/renderD129, or "off". Empty: the first one
+  # there is. Only a path under /dev/dri/ is accepted.
+  renderDevice: ""
+  # The NUMBERS of the groups that may open the render node on the node
+  # (`stat -L -c %g /dev/dri/renderD128` there), added to the pod's
+  # supplementalGroups. Only for a pod that runs as another user through
+  # podSecurityContext.runAsUser: as root (the default), or with PUID/PGID in
+  # extraEnv, filex keeps the render node's group by itself.
+  supplementalGroups: []
 
 nodeSelector: {}
 tolerations: []

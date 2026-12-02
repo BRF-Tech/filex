@@ -18,7 +18,12 @@
  *  - No `allow-same-origin`, ever: with it, an interface served from filex's
  *    own origin IS filex (measured: the bearer read in all three).
  *  - `referrerpolicy="no-referrer"` and no `allow` attribute: no camera, no
- *    microphone, no clipboard, no fullscreen for the frame itself.
+ *    microphone, no clipboard, no fullscreen for the frame itself. The one
+ *    exception (0.63): an app granted `ui:media-stream` (a player) gets
+ *    `allow="fullscreen; autoplay"`, set before `src` like the sandbox, so
+ *    its own player may go full screen on a click; its page is served with
+ *    `fullscreen=(self)` to match (wasmplugin uiPermissionsPolicyFor). Every
+ *    other app's frame stays without the attribute.
  *  - The bridge (lib/appBridge) takes the interface's hello only from THIS
  *    element's window, answers with a MessagePort once, and closes it when
  *    the frame loads a second document. Reloading = a new element.
@@ -187,6 +192,15 @@ const props = defineProps<{
    * absent, an encrypted file is refused to the interface as before.
    */
   e2e?: AppPlaintextDoor | null;
+  /**
+   * filex 0.63: the view runs on a share link for a visitor nobody signed in
+   * (PublicShareBody, lib/shareAppApi). The interface reads the shared file
+   * and plays it, and nothing else: `session.get`, `file.read`,
+   * `engine.call` and `ui.title` answer, `ui.dirty` and `ui.close` are
+   * ignored, every other method is not offered (`unavailable`). Its session
+   * says `link: true`; nothing is kept in this browser for it.
+   */
+  link?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -278,7 +292,7 @@ const holdsPlaintext = computed(() => (props.files ?? []).some(plaintextOf));
  *  holds it only as ciphertext and refuses the app its bytes and its save
  *  (`403 encrypted`), so the interface is told it is read-only. */
 function cannotSave(f: AppFrameFile): boolean {
-  return !!props.readOnly || !!f.readOnly || (isEncryptedKind(f.encrypted) && !plaintextOf(f));
+  return !!props.link || !!props.readOnly || !!f.readOnly || (isEncryptedKind(f.encrypted) && !plaintextOf(f));
 }
 
 function fileInfos(): FileInfo[] {
@@ -304,12 +318,13 @@ function session(): Session {
     locale: props.locale,
     dir: localeDir(props.locale),
     theme: themeInfo(),
-    user: { name: props.userName ?? '' },
+    user: { name: props.link ? '' : (props.userName ?? '') },
     // The document editors' fixed language (#214), as the server's list
     // said it for this interface (filex 0.57).
     ...(current.value.editor_lang ? { editor_lang: current.value.editor_lang } : {}),
     files: fileInfos(),
     grants: [...grants.value],
+    ...(props.link ? { link: true as const } : {}),
   };
 }
 
@@ -1487,8 +1502,25 @@ function buildFrame(): HTMLIFrameElement {
   f.setAttribute('title', props.title || props.app);
   f.className = 'fe-appframe__frame';
   f.dataset.testid = 'app-frame';
+  // A player (ui:media-stream, 0.63) may go full screen and play what the
+  // person opened; nothing else is delegated, and nothing to other apps.
+  // Before `src`, like the sandbox: the first document must see it.
+  if (grants.value.has('ui:media-stream')) f.setAttribute('allow', 'fullscreen; autoplay');
   f.setAttribute('src', src.value);
   return f;
+}
+
+/** On a share link (filex 0.63): what a viewer may ask there. The rest is
+ *  not offered, so the bridge answers `unavailable` for it. */
+const LINK_METHODS = ['session.get', 'file.read', 'engine.call', 'ui.title'] as const;
+const LINK_IGNORED = ['ui.dirty', 'ui.close'] as const;
+
+function bridgeHandlers(): Partial<typeof handlers> {
+  if (!props.link) return handlers;
+  const out: Partial<Record<keyof typeof handlers, (params: unknown) => unknown>> = {};
+  for (const m of LINK_METHODS) out[m] = handlers[m];
+  for (const m of LINK_IGNORED) out[m] = () => null;
+  return out as Partial<typeof handlers>;
 }
 
 function mount() {
@@ -1497,7 +1529,7 @@ function mount() {
   const f = buildFrame();
   const b = createAppBridge({
     frame: () => f,
-    handlers,
+    handlers: bridgeHandlers(),
     onConnect: () => {
       connected.value = true;
       emit('connected');
@@ -1540,6 +1572,8 @@ onMounted(() => {
   // A tab that closes unmounts nothing: the session is left on the way out.
   window.addEventListener('pagehide', leaveSession);
   mount();
+  // A visitor on a share link: no update notes, nothing kept in the browser.
+  if (props.link) return;
   offUpdated = onAppUpdated((app, version) => {
     if (app !== props.app || !version || version === appVersion.value) return;
     newer.value = version;

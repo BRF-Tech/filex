@@ -41,7 +41,7 @@ func TestShare_NeverServesFilexsOwnTrees(t *testing.T) {
 	require.NoError(t, err)
 
 	shareSvc := share.NewService(store)
-	h := handlers.NewShare(shareSvc, store, resolver, "", sharezip.New(t.TempDir()))
+	h := handlers.NewShare(shareSvc, store, resolver, "", sharezip.New(zipCacheDir(t)))
 
 	folder, err := shareSvc.Create(ctx, share.CreateOpts{NodeID: dir.ID})
 	require.NoError(t, err)

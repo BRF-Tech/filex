@@ -75,7 +75,9 @@ func (h *AppPlugins) UICall(w http.ResponseWriter, r *http.Request) {
 		}
 		storageID, rels = sid, resolved
 	}
-	ctx := wasmplugin.WithActorIP(r.Context(), clientIP(r))
+	// The person's address, and what they signed in with: a stream the call
+	// opens lives only while that still stands (app_media_access.go).
+	ctx := wasmplugin.WithActorIP(withMediaGrant(r, h.Store), clientIP(r))
 	out, err := h.Registry.UICall(ctx, p.Row.Name, v.ID, storageID, rels, auth.UserFrom(r.Context()), pluginLang(r), req.Method, req.Params)
 	if err != nil {
 		h.callFail(w, r, err)

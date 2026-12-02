@@ -387,6 +387,9 @@ func (a *AIAdmin) Register(r chi.Router) {
 		r.Post("/empty", a.trash.AdminEmpty)
 		r.Get("/empty", a.trash.EmptyStatus)
 		r.Delete("/{id}", a.trash.Purge)
+		r.Get("/held", a.trash.HeldList)
+		r.Post("/held/{id}/reattach", a.trash.HeldReattach)
+		r.Post("/held/{id}/discard", a.trash.HeldDiscard)
 	})
 
 	r.Route("/search", func(r chi.Router) {
@@ -874,16 +877,16 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 		})
 
 	// ── storages ──
-	regAdminTool(r, "admin_storages_list", "List configured storages with stats. Credentials in config are answered as *** (never in clear). filters: {role: primary|replica}.",
+	regAdminTool(r, "admin_storages_list", "List configured storages with stats. Credentials in config are answered as *** (never in clear). A storage with per-item access control off (rbac_enabled false) that a sign-in provider opens to anybody at a first sign-in carries open_first_sign_in: those providers - every newcomer they let in opens the storage with the access of their role. filters: {role: primary|replica}.",
 		func(in adminFiltersIn) reqSpec {
 			return reqSpec{handler: a.storages.List, method: http.MethodGet, path: "/api/ai/admin/storages", query: filtersToQuery(in.Filters)}
 		})
-	regAdminTool(r, "admin_storages_get", "Get a single storage by id (with stats).",
+	regAdminTool(r, "admin_storages_get", "Get a single storage by id (with stats, and open_first_sign_in as admin_storages_list says).",
 		func(in adminIDIn) reqSpec {
 			return reqSpec{handler: a.storages.Get, method: http.MethodGet, path: "/api/ai/admin/storages/" + itoa(in.ID),
 				urlParams: idParam(in.ID)}
 		})
-	regAdminTool(r, "admin_storages_create", "Create a storage. body: a storage object {name, driver, mount_path, config_json, sync_mode, sync_interval_s, …}; without sync_mode a local storage gets lazy (live watching), any other driver poll. The answer carries interval_advice: what the scan interval would cost, measured on the storage's last scan.",
+	regAdminTool(r, "admin_storages_create", "Create a storage. body: a storage object {name, driver, mount_path, config_json, sync_mode, sync_interval_s, rbac_enabled, …}; without sync_mode a local storage gets lazy (live watching), any other driver poll. Without rbac_enabled per-item access control is ON: only administrators see the storage until it, or a folder in it, is given to someone (admin_grant_set); rbac_enabled false opens it to every signed-in account with the access of its role. config_json also holds the storage's scan settings: scan_exclude, and catalogue_repair (automatic: a scan puts a row filed under another folder back in the folder its path is in; warn: it leaves and counts them; absent: the server's default). The answer carries interval_advice: what the scan interval would cost, measured on the storage's last scan.",
 		func(in adminBodyIn) reqSpec {
 			return reqSpec{handler: a.storages.Create, method: http.MethodPost, path: "/api/ai/admin/storages", body: in.Body}
 		})
@@ -994,6 +997,20 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 			return reqSpec{handler: a.trash.Purge, method: http.MethodDelete, path: "/api/ai/admin/trash/" + itoa(in.ID),
 				urlParams: idParam(in.ID), query: queuedQuery(in.Queued)}
 		})
+	regAdminTool(r, "admin_trash_held_list", "Deleted folders the trash purge keeps because live rows are still under them (an older version deleted the folder's row alone): {folders: [{id, storage_id, storage_name, path, deleted_at, live_rows, in_trash, replaced_by}], total}. replaced_by is the live folder now at that path. Each one is put right with admin_trash_held_reattach or admin_trash_held_discard.",
+		func(_ adminVoidIn) reqSpec {
+			return reqSpec{handler: a.trash.HeldList, method: http.MethodGet, path: "/api/ai/admin/trash/held"}
+		})
+	regAdminTool(r, "admin_trash_held_reattach", "Put the live rows under a held folder back where the storage has them: under the live folder at its path (only their parent changes; ids, shares, versions and comments stay), or, when none is there, the folder itself comes back. Deletes nothing. Answers {ok, folder_id, moved, skipped, revived}.",
+		func(in adminIDIn) reqSpec {
+			return reqSpec{handler: a.trash.HeldReattach, method: http.MethodPost, path: "/api/ai/admin/trash/held/" + itoa(in.ID) + "/reattach",
+				urlParams: idParam(in.ID)}
+		})
+	regAdminTool(r, "admin_trash_held_discard", "Put a held folder and everything under it in the trash, the ordinary way: its rows are reattached first, then the folder's delete is queued (202 {op, moved, revived}; follow it with op_get). Restorable from the trash for the retention period.",
+		func(in adminIDIn) reqSpec {
+			return reqSpec{handler: a.trash.HeldDiscard, method: http.MethodPost, path: "/api/ai/admin/trash/held/" + itoa(in.ID) + "/discard",
+				urlParams: idParam(in.ID)}
+		})
 	regAdminTool(r, "admin_trash_purge_batch", "Hard-delete several trashed nodes. body: {node_ids: [...]} (at most 1000), each judged like admin_trash_purge; with queued: true one job of the operations queue per storage (202 {ops}). Answers {done, failed, reason_code, summary}: summary is the server's sentence for it in the token user's language.",
 		func(in adminQueuedBodyIn) reqSpec {
 			return reqSpec{handler: a.trash.PurgeBatch, method: http.MethodPost, path: "/api/ai/admin/trash/purge", body: in.Body, query: queuedQuery(in.Queued)}
@@ -1060,12 +1077,12 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 		func(_ adminVoidIn) reqSpec {
 			return reqSpec{handler: a.external.List, method: http.MethodGet, path: "/api/ai/admin/external"}
 		})
-	regAdminTool(r, "admin_external_update", "Update an external service by name. body: {enabled?, url?, secret?, options_json?, callback_url?, editor_lang?}. editor_lang (onlyoffice only): \"auto\" (each person's own filex language) or one of the codes admin_external_list offers as editor_languages.",
+	regAdminTool(r, "admin_external_update", "Update an external service by name. body: {enabled?, url?, secret?, options_json?, callback_url?, internal_url?, editor_lang?}. url is the browser's address; internal_url, when set, is where filex's own requests to the service go (behind a reverse proxy that ends TLS). editor_lang (onlyoffice only): \"auto\" (each person's own filex language) or one of the codes admin_external_list offers as editor_languages.",
 		func(in adminNameBodyIn) reqSpec {
 			return reqSpec{handler: a.external.Update, method: http.MethodPatch, path: "/api/ai/admin/external/" + in.Name,
 				urlParams: nameParam(in.Name), body: in.Body}
 		})
-	regAdminTool(r, "admin_external_test", "Run a health probe against an external service by name. Optional body: {enabled?, url?, secret?, callback_url?} - values that are not saved, tested as they are and stored nowhere (the answer says unsaved: true); without a body the saved configuration is tested. For onlyoffice the answer also measures the document server's route back to filex (service_to_filex) and whether it enforces JWT.",
+	regAdminTool(r, "admin_external_test", "Run a health probe against an external service by name. Optional body: {enabled?, url?, secret?, callback_url?, internal_url?} - values that are not saved, tested as they are and stored nowhere (the answer says unsaved: true); without a body the saved configuration is tested. For onlyoffice the answer also measures the document server's route back to filex (service_to_filex) and whether it enforces JWT.",
 		func(in adminNameOptBodyIn) reqSpec {
 			return reqSpec{handler: a.external.Test, method: http.MethodPost, path: "/api/ai/admin/external/" + in.Name + "/test",
 				urlParams: nameParam(in.Name), body: in.Body}

@@ -16,6 +16,7 @@ import { extractError } from '@/api/client';
 import Button from '@/components/ui/Button.vue';
 import Modal from '@/components/ui/Modal.vue';
 import Select from '@/components/ui/Select.vue';
+import HeldFoldersNotice from '@/components/HeldFoldersNotice.vue';
 import { DataTable, translate, trashTimeLeft, type ContextAction, type DataColumn } from '@brftech/filex-core';
 import { Trash2, RotateCcw, AlertTriangle } from 'lucide-vue-next';
 import { formatBytes, formatDate, formatNumber } from '@/lib/format';
@@ -46,6 +47,15 @@ const offset = ref(0);
 const showEmptyDialog = ref(false);
 /** The days box: a number, or '' once it has been typed in and cleared. */
 const olderThanDays = ref<number | string | undefined>(undefined);
+
+/** The held-folders notice above the list (issue #383). */
+const heldNotice = ref<InstanceType<typeof HeldFoldersNotice> | null>(null);
+
+/** The page's refresh: the list, and the notice above it. */
+function refresh() {
+  void load();
+  void heldNotice.value?.load();
+}
 
 async function load() {
   loading.value = true;
@@ -509,7 +519,7 @@ function onRowAction(key: string, row: TrashEntry) {
         <p class="text-sm text-zinc-500">{{ t('trash.subtitle') }}</p>
       </div>
       <div class="flex items-center gap-2">
-        <Button variant="ghost" @click="load" :disabled="loading">↻</Button>
+        <Button variant="ghost" @click="refresh" :disabled="loading">↻</Button>
         <Button
           data-testid="trash-empty-open"
           variant="danger"
@@ -520,6 +530,11 @@ function onRowAction(key: string, row: TrashEntry) {
         </Button>
       </div>
     </header>
+
+    <!-- Deleted folders the purge keeps because items that are not deleted
+         are still under them (issue #383): not trash entries, so the list
+         below never shows them. Each has its two ways out here. -->
+    <HeldFoldersNotice ref="heldNotice" @changed="load" />
 
     <!-- The run's own strip, in the panel's palette (--fe-* tokens): it is the
          ops row the tray also shows, so it can be stopped from here too. -->

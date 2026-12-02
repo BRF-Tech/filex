@@ -72,7 +72,66 @@ export interface TrashEmptyStatus {
   summary?: string;
 }
 
+/**
+ * A deleted folder the purge keeps because rows that are not deleted are still
+ * under it (`GET /admin/trash/held`, issue #383). An older version deleted the
+ * folder's row alone; its items stayed, and the explorer does not show them in
+ * the folder. Not a trash entry: the list above never shows it.
+ */
+export interface HeldFolder {
+  id: number;
+  storage_id: number;
+  storage_name?: string;
+  /** Where the folder was. */
+  path: string;
+  deleted_at: string;
+  /** How many items that are not deleted are still under it. */
+  live_rows: number;
+  /** Its own bytes are in the trash; false: deleted where it stood. */
+  in_trash: boolean;
+  /** The live folder at the same path now (the scan found it again). */
+  replaced_by?: number;
+  /** What that folder holds itself: "Move to trash" takes it too. */
+  replaced_rows?: number;
+}
+
+/** What "Put back" did (`POST /admin/trash/held/{id}/reattach`). */
+export interface HeldReattach {
+  ok: boolean;
+  folder_id: number;
+  moved: number;
+  skipped: number;
+  revived: boolean;
+  /** The folder that came back was in the trash (the ordinary restore). */
+  from_trash?: boolean;
+}
+
 export const trashApi = {
+  /** Deleted folders the purge keeps (issue #383); [] on a server without
+   *  the endpoint, which has none to show. */
+  async held(): Promise<HeldFolder[]> {
+    try {
+      const res = await api.get<{ folders?: HeldFolder[] }>('/admin/trash/held');
+      return res.data?.folders ?? [];
+    } catch (err: any) {
+      if (err?.response?.status === 404) return [];
+      throw err;
+    }
+  },
+
+  /** Put a held folder's items back where the storage has them. */
+  async reattachHeld(id: number): Promise<HeldReattach> {
+    const res = await api.post<HeldReattach>(`/admin/trash/held/${id}/reattach`);
+    return res.data;
+  },
+
+  /** Move a held folder and its items to the trash, the ordinary way: a job of
+   *  the queue (`op`), restorable for the retention period. */
+  async discardHeld(id: number): Promise<{ op: PendingOp | null }> {
+    const res = await api.post<{ op?: PendingOp }>(`/admin/trash/held/${id}/discard`);
+    return { op: res.data?.op ?? null };
+  },
+
   /** List soft-deleted nodes across storages. */
   async list(params: { storage_id?: number; limit?: number; offset?: number } = {}) {
     const res = await api.get<TrashList>('/files/manager/trash', { params });

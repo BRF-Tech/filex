@@ -369,12 +369,17 @@ query, and still refuses an address on any other origin (the ONLYOFFICE
 connector for Nextcloud does the same with its "address for internal requests
 from the server").
 
-It is read from the environment at start and applies whether the Document
-Server was configured by `FILEX_ONLYOFFICE_URL` or on the admin page. Unset -
-the default - filex uses the Document Server URL for both, as before. A value
-that is not an absolute `http://` or `https://` address is logged at start and
-not used. A failed Test after a redirect now says where the redirect went
-(`GET http://… (redirected to https://…): …`) and names this variable.
+The same field is on the admin page, **Internal address (filex → service)**
+under the Document Server URL, and applies live; the card's server line says
+which address it measured. The variable (or
+`external_services.onlyoffice.internal_url`, Helm `onlyoffice.internalUrl`)
+seeds it the way `FILEX_ONLYOFFICE_URL` seeds the URL: written onto a row that
+has none, and after that the page's value stands (`filex settings reseed
+--external` writes the variable's again). Empty - the default - filex uses the
+Document Server URL for both, as before. A value that is not an absolute
+`http://` or `https://` address is refused on the page and logged, not used,
+from the environment. A failed Test after a redirect says where the redirect
+went (`GET http://… (redirected to https://…): …`).
 
 ## Configuration reference
 
@@ -382,7 +387,7 @@ not used. A failed Test after a redirect now says where the redirect went
 |---|---|---|---|
 | `FILEX_ONLYOFFICE_URL` | `external_services.onlyoffice.url` | yes | Document Server base URL (e.g. `https://office.example.com`) |
 | `FILEX_ONLYOFFICE_JWT` | `external_services.onlyoffice.jwt_secret` | yes | Shared HS256 secret - identical to the Document Server's `JWT_SECRET` |
-| `FILEX_ONLYOFFICE_INTERNAL_URL` | - (environment only) | no | The address **filex** uses to reach the Document Server, when the browser's address (`FILEX_ONLYOFFICE_URL`) is another: the health check, the Test, conversions, thumbnails and saved-document downloads go there; the browser keeps the Document Server URL. Empty (the default) means the Document Server URL. Read at start - see [When filex needs a different address for the Document Server](#when-filex-needs-a-different-address-for-the-document-server) |
+| `FILEX_ONLYOFFICE_INTERNAL_URL` | `external_services.onlyoffice.internal_url` | no | The address **filex** uses to reach the Document Server, when the browser's address (`FILEX_ONLYOFFICE_URL`) is another: the health check, the Test, conversions, thumbnails and saved-document downloads go there; the browser keeps the Document Server URL. Empty (the default) means the Document Server URL. Seeds the card's *Internal address* - see [When filex needs a different address for the Document Server](#when-filex-needs-a-different-address-for-the-document-server) |
 | `FILEX_ONLYOFFICE_CALLBACK_URL` | `external_services.onlyoffice.callback_url` | no | The address the **Document Server** uses to reach filex. Empty (the default) means `FILEX_PUBLIC_URL`. Set it only when those two must differ - see [When the Document Server needs a different address](#when-the-document-server-needs-a-different-address-from-your-users) |
 | `FILEX_ONLYOFFICE_FRAME_ORIGIN` | `external_services.onlyoffice.frame_origin` | no (recommended) | The Document Server's own origin (`https://docs.example.com`), whose proxy sends `/filex-frame/*` to filex: the editor's `api.js` runs in a frame there, not in filex's page. Read at start - see [The editor in a frame of its own](#the-editor-in-a-frame-of-its-own) |
 | `FILEX_APP_UI_ORIGIN` | `app_ui_origin` | no | The origin app interfaces are served from; when `FILEX_ONLYOFFICE_FRAME_ORIGIN` is empty the editor's frame is served there |

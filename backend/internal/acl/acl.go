@@ -20,6 +20,7 @@ package acl
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"path"
 	"strings"
@@ -205,9 +206,21 @@ type Set struct {
 	// admin short-circuit does not apply: a document under signature must
 	// not change under the signers, whoever is asking.
 	locks map[string]*model.AppPluginLock
+	// unread is why locks could not be read: the caller's context ended
+	// before the answer came (loadLocks). nil when they were read.
+	unread error
 	// vaults answers VaultRoot for this storage (Resolver.AttachVaults); nil =
 	// in no vault.
 	vaults func(rel string) (string, bool)
+}
+
+// LocksUnread is writegate.Unread: why this Set's locks were not read, nil
+// when they were - and on a nil Set.
+func (s *Set) LocksUnread() error {
+	if s == nil {
+		return nil
+	}
+	return s.unread
 }
 
 // VaultRoot is the vault folder rel is inside of, or is - writegate.Vaults,
@@ -240,7 +253,7 @@ func (r *Resolver) LoadSet(ctx context.Context, u *model.User, s *model.Storage)
 	if s != nil {
 		// Locks come before the admin/RBAC-off short-circuit on purpose:
 		// they bind everyone. See loadLocks. So does the vault rule.
-		set.locks = r.loadLocks(ctx, s.ID)
+		set.locks, set.unread = r.loadLocks(ctx, s.ID)
 		set.vaults = r.vaultLookup(ctx, s.ID)
 	}
 	if u == nil || u.IsAdmin() || s == nil || !s.RBACEnabled {
@@ -300,7 +313,8 @@ func (r *Resolver) Locks(ctx context.Context, storageID int64) *Set {
 	if r == nil {
 		return nil
 	}
-	return &Set{locks: r.loadLocks(ctx, storageID), vaults: r.vaultLookup(ctx, storageID)}
+	locks, unread := r.loadLocks(ctx, storageID)
+	return &Set{locks: locks, unread: unread, vaults: r.vaultLookup(ctx, storageID)}
 }
 
 // loadLocks reads the live locks of one storage, keyed by clean rel.
@@ -312,12 +326,22 @@ func (r *Resolver) Locks(ctx context.Context, storageID int64) *Set {
 // not confidentiality, and for everyone but an administrator the grants query
 // fails closed on the same outage anyway. The query is a primary-key range
 // scan on a table that is empty on most installs.
-func (r *Resolver) loadLocks(ctx context.Context, storageID int64) map[string]*model.AppPluginLock {
+//
+// ⚠ Except when the caller's own context ended (cancelled, or out of its
+// time) before the answer came: that is not a database outage to carry on
+// through, and "no locks" is not what an unread table says. unread is then
+// the reason, and writegate.Check refuses every write on the Set that holds
+// it. Before task #382 a cancelled upload-ticket mint logged "continuing
+// without them … context canceled" and went on to mint.
+func (r *Resolver) loadLocks(ctx context.Context, storageID int64) (_ map[string]*model.AppPluginLock, unread error) {
 	locks, err := r.store.ListAppPluginLocks(ctx, storageID)
 	if err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, fmt.Errorf("acl: the app locks of storage %d were not read: %w", storageID, cerr)
+		}
 		slog.Warn("acl: app plugin locks unavailable, continuing without them",
 			slog.Int64("storage_id", storageID), slog.String("err", err.Error()))
-		return nil
+		return nil, nil
 	}
 	var out map[string]*model.AppPluginLock
 	now := time.Now()
@@ -329,7 +353,7 @@ func (r *Resolver) loadLocks(ctx context.Context, storageID int64) map[string]*m
 			out[CleanRel(l.Rel)] = l
 		}
 	}
-	return out
+	return out, nil
 }
 
 // Effective returns the caller's effective capability on a storage-relative

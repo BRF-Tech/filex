@@ -30,6 +30,7 @@ import { inlineKeyStep } from '../lib/direction';
 import { eventMatchesShortcut, shortcutHint } from '../composables/useKeyboardShortcuts';
 import PreviewModal from '../modals/PreviewModal.vue';
 import { isTypingTarget } from '../lib/typingTarget';
+import type { OpenHandler } from '../lib/appViewer';
 
 const props = defineProps<{
   open: boolean;
@@ -56,6 +57,10 @@ const props = defineProps<{
   apiBase?: string;
   /** Draw the share action (the host must listen to `@share`). */
   shareEnabled?: boolean;
+  /** #145 - the handlers that open the file (PreviewModal `openHandlers`):
+   *  a video this browser cannot play offers "Open with <app>" here too, the
+   *  explorer's viewer's own screen. */
+  openHandlers?: OpenHandler[] | null;
 }>();
 
 const emit = defineEmits<{
@@ -70,6 +75,8 @@ const emit = defineEmits<{
   (e: 'share'): void;
   /** The viewer's star toggle succeeded. */
   (e: 'starred', value: boolean): void;
+  /** #145: "Open with <app>" from a video the viewer cannot play. */
+  (e: 'open-with', id: string): void;
 }>();
 
 // ⚠ RTL: `dir` on the teleported hint, and ← is "next" in a right-to-left
@@ -164,10 +171,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true));
     :api-base="apiBase"
     :share-enabled="shareEnabled"
     :nav-enabled="true"
+    :open-handlers="openHandlers"
     @close="emit('close')"
     @nav="(d: number) => emit('nav', d)"
     @share="emit('share')"
     @starred="(v: boolean) => emit('starred', v)"
+    @open-with="(id: string) => emit('open-with', id)"
   />
   <!--
     Teleported under <body> for the same reason as ContextMenu and

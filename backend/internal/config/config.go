@@ -26,6 +26,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/basepath"
 	"github.com/brf-tech/filex/backend/internal/clientip"
+	"github.com/brf-tech/filex/backend/internal/returnto"
 	"github.com/brf-tech/filex/backend/internal/secheaders"
 )
 
@@ -212,6 +213,9 @@ type Config struct {
 	// CoEdit is the relay apps edit a file together through (internal/coedit,
 	// task #189, docs/CONFIGURATION.md → Editing together).
 	CoEdit CoEditConfig `yaml:"coedit"`
+	// Media is the apps' stream sessions (media:stream, task #385,
+	// docs/CONFIGURATION.md → Streaming media).
+	Media MediaConfig `yaml:"media"`
 	// SecretKey (FILEX_SECRET_KEY) encrypts the secrets filex has to be able to
 	// read back rather than merely compare — today the S3 access keys, because
 	// SigV4 derives an HMAC chain from the secret and so cannot work off a
@@ -572,6 +576,11 @@ type SeedStorage struct {
 	AccessKey string `yaml:"access_key"`
 	SecretKey string `yaml:"secret_key"`
 	PathStyle bool   `yaml:"path_style"`
+	// RBACEnabled is the seeded storage's per-item access control
+	// (FILEX_DEFAULT_STORAGE_RBAC_ENABLED). nil = not said: the default of
+	// every new storage, model.RBACEnabledFor (on since 0.63, task #381) -
+	// administrators see the storage, everybody else what is given to them.
+	RBACEnabled *bool `yaml:"rbac_enabled"`
 }
 
 // SentryConfig — optional Sentry-wire error reporting (self-hosted GlitchTip at
@@ -713,10 +722,18 @@ type AuthConfig struct {
 	// it is part of every such account's e-mail address, so a later change makes
 	// `alex@evim` a second account beside `alex@local`. Environment only: no
 	// page or API edits it (identity.EmailToken).
-	LoginEmailToken string            `yaml:"login_email_token"`
-	OIDC            OIDCConfig        `yaml:"oidc"`
-	LDAP            LDAPConfig        `yaml:"ldap"`
-	Header          HeaderProxyConfig `yaml:"header_proxy"`
+	LoginEmailToken string `yaml:"login_email_token"`
+	// ReturnOrigins are the trusted return addresses (FILEX_AUTH_RETURN_ORIGINS,
+	// `auth.return_origins`; internal/returnto): the origins outside filex a
+	// sign-in may send the browser back to - an SSO start's `return_to`, and
+	// an app connection's `redirect_uri`. Empty: no SSO start returns
+	// anywhere but filex, and an app may connect back to any https address.
+	// Only the first value: the stored setting (Admin > Identity providers)
+	// wins from then on (internal/instancesettings).
+	ReturnOrigins []string          `yaml:"return_origins"`
+	OIDC          OIDCConfig        `yaml:"oidc"`
+	LDAP          LDAPConfig        `yaml:"ldap"`
+	Header        HeaderProxyConfig `yaml:"header_proxy"`
 }
 
 // OIDCConfig — Keycloak/Auth0/etc.
@@ -893,9 +910,10 @@ type OnlyOfficeConfig struct {
 	// it is not URL (GitHub #143, FILEX_ONLYOFFICE_INTERNAL_URL): URL is the
 	// browser's (api.js loads from it), and filex's own requests - the health
 	// check, conversions, thumbnails, the download of a saved document - go
-	// here. Empty means URL. Read from the environment alone, at start, and
-	// applied over the ONLYOFFICE row's URL for those requests.
-	InternalURL string `yaml:"-"`
+	// here. Empty means URL. Seeded onto the ONLYOFFICE row like CallbackURL
+	// (server.seedExternalDefaults); External services → ONLYOFFICE →
+	// Internal address is where it is changed after that.
+	InternalURL string `yaml:"internal_url"`
 	// FrameOrigin is where the editor's frame is served (task #92,
 	// FILEX_ONLYOFFICE_FRAME_ORIGIN): normally the document server's own
 	// origin, whose reverse proxy sends /filex-frame/* to filex. The editor's
@@ -919,24 +937,8 @@ type DrawioConfig struct {
 	URL string `yaml:"url"`
 	// InternalURL is the address filex's health check reaches draw.io at,
 	// when it is not URL (GitHub #143, FILEX_DRAWIO_INTERNAL_URL). Empty
-	// means URL. Read from the environment alone, at start.
-	InternalURL string `yaml:"-"`
-}
-
-// InternalURLs is the address filex reaches each external service at, when it
-// is not the one the browser uses (GitHub #143), by service name - the
-// `external_services` rows' names, "onlyoffice" and "drawio". Only the
-// services that have one are in it. The external resolver and the capability
-// probe are both given this one map.
-func (e ExtServices) InternalURLs() map[string]string {
-	out := map[string]string{}
-	if u := strings.TrimRight(strings.TrimSpace(e.OnlyOffice.InternalURL), "/"); u != "" {
-		out["onlyoffice"] = u
-	}
-	if u := strings.TrimRight(strings.TrimSpace(e.Drawio.InternalURL), "/"); u != "" {
-		out["drawio"] = u
-	}
-	return out
+	// means URL. Seeded onto the draw.io row, like the URL.
+	InternalURL string `yaml:"internal_url"`
 }
 
 // envServiceURL is a service address given by the environment: an absolute
@@ -969,6 +971,11 @@ type SyncConfig struct {
 	// DefaultInterval is the poll cadence for storages with no
 	// sync_interval_s of their own. FILEX_SYNC_INTERVAL.
 	DefaultInterval time.Duration `yaml:"default_interval"`
+	// CatalogueRepair is the catalogue repair of a storage that states none
+	// of its own (`automatic` or `warn`; empty: `automatic`, issue #383 -
+	// internal/storage/catalogue_repair.go). FILEX_CATALOGUE_REPAIR. Checked
+	// at start, where a value that is neither is said once and ignored.
+	CatalogueRepair string `yaml:"catalogue_repair"`
 }
 
 // ThumbsConfig — generation policy.
@@ -1125,6 +1132,13 @@ func Default() Config {
 			MaxLogMB:    64,
 			MaxBlobMB:   256,
 			UnsavedDays: 30,
+		},
+		Media: MediaConfig{
+			MaxTranscodes:        2,
+			MaxTranscodesPerUser: 1,
+			MaxSessionsPerUser:   8,
+			IdleTimeoutSeconds:   300,
+			SessionTTLMinutes:    240,
 		},
 		Upload: UploadConfig{
 			ChunkSize:     8 << 20,
@@ -1531,6 +1545,28 @@ func applyEnv(c *Config) {
 			}
 		}
 	}
+	// The stream sessions' limits. FILEX_MEDIA_MAX_TRANSCODES alone takes 0
+	// (transcoding off).
+	for _, kv := range []struct {
+		env string
+		dst *int
+		min int
+	}{
+		{"FILEX_MEDIA_MAX_TRANSCODES", &c.Media.MaxTranscodes, 0},
+		{"FILEX_MEDIA_MAX_TRANSCODES_PER_USER", &c.Media.MaxTranscodesPerUser, 1},
+		{"FILEX_MEDIA_MAX_SESSIONS_PER_USER", &c.Media.MaxSessionsPerUser, 1},
+		{"FILEX_MEDIA_IDLE_TIMEOUT", &c.Media.IdleTimeoutSeconds, 1},
+		{"FILEX_MEDIA_SESSION_TTL", &c.Media.SessionTTLMinutes, 1},
+	} {
+		if v := os.Getenv(kv.env); v != "" {
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= kv.min {
+				*kv.dst = n
+			}
+		}
+	}
+	if v, ok := os.LookupEnv("FILEX_MEDIA_RENDER_DEVICE"); ok {
+		c.Media.RenderDevice = strings.TrimSpace(v)
+	}
 	if v := os.Getenv("FILEX_COOKIE_DOMAIN"); v != "" {
 		c.CookieDomain = v
 	}
@@ -1689,6 +1725,9 @@ func applyEnv(c *Config) {
 	if v := os.Getenv("FILEX_OS_LOGIN_EMAIL_TOKEN"); v != "" {
 		c.Auth.LoginEmailToken = v
 	}
+	if v := os.Getenv("FILEX_AUTH_RETURN_ORIGINS"); strings.TrimSpace(v) != "" {
+		c.Auth.ReturnOrigins = returnto.Split(v)
+	}
 	if b, ok := envBool("FILEX_OIDC_AUTO_CREATE"); ok {
 		c.Auth.OIDC.AutoCreate = &b
 	}
@@ -1749,6 +1788,9 @@ func applyEnv(c *Config) {
 			slog.Warn("config: FILEX_SYNC_INTERVAL is not a Go duration; keeping default",
 				slog.String("value", v), slog.String("default", c.Sync.DefaultInterval.String()))
 		}
+	}
+	if v := strings.TrimSpace(os.Getenv("FILEX_CATALOGUE_REPAIR")); v != "" {
+		c.Sync.CatalogueRepair = v
 	}
 	// FILEX_SYNC_WORKERS is intentionally NOT parsed — see SyncConfig.
 	if v := os.Getenv("FILEX_THUMBS_SWEEP_INTERVAL"); v != "" {
@@ -2118,6 +2160,9 @@ func applyEnv(c *Config) {
 	if v := os.Getenv("FILEX_DEFAULT_STORAGE_S3_PATH_STYLE"); v != "" {
 		c.Seed.Storage.PathStyle = v == "1" || strings.EqualFold(v, "true")
 	}
+	if b, ok := envBool("FILEX_DEFAULT_STORAGE_RBAC_ENABLED"); ok {
+		c.Seed.Storage.RBACEnabled = &b
+	}
 }
 
 // envBool reads a boolean environment variable: ok is false when it is unset or
@@ -2164,6 +2209,35 @@ type TLSConfig struct {
 
 // ACME reports whether filex issues certificates itself.
 func (t TLSConfig) ACME() bool { return t.Mode == TLSModeACME }
+
+// MediaConfig is the apps' stream sessions (media:stream, task #385,
+// internal/wasmplugin media.go): an app plays a file it was opened on, as it
+// is or transcoded by this server's ffmpeg while the person watches. The
+// five limits are instance settings (Admin → Settings → Plugins) the
+// environment and this file seed; the render node is the operator's alone.
+// The defaults are what a small machine (four Celeron cores, 8 GB) keeps up
+// with: two transcodes at once, one per person.
+type MediaConfig struct {
+	// MaxTranscodes (FILEX_MEDIA_MAX_TRANSCODES, default 2) is how many
+	// transcode sessions are open at once on the server; 0 switches
+	// transcoding off (the file as it is still plays).
+	MaxTranscodes int `yaml:"max_transcodes"`
+	// MaxTranscodesPerUser (FILEX_MEDIA_MAX_TRANSCODES_PER_USER, default 1).
+	MaxTranscodesPerUser int `yaml:"max_transcodes_per_user"`
+	// MaxSessionsPerUser (FILEX_MEDIA_MAX_SESSIONS_PER_USER, default 8):
+	// sessions of either mode one person holds.
+	MaxSessionsPerUser int `yaml:"max_sessions_per_user"`
+	// IdleTimeoutSeconds (FILEX_MEDIA_IDLE_TIMEOUT, default 300) ends a
+	// session that delivered nothing this long.
+	IdleTimeoutSeconds int `yaml:"idle_timeout_seconds"`
+	// SessionTTLMinutes (FILEX_MEDIA_SESSION_TTL, default 240) is the
+	// longest a session lives.
+	SessionTTLMinutes int `yaml:"session_ttl_minutes"`
+	// RenderDevice (FILEX_MEDIA_RENDER_DEVICE) is the render node a hardware
+	// transcode uses: "" finds the first /dev/dri/renderD*, "off" uses no
+	// hardware. Never an admin setting: it is a path filex opens.
+	RenderDevice string `yaml:"render_device"`
+}
 
 // CoEditConfig is the editing-together relay (internal/coedit, task #189):
 // the server half of an app interface's coedit.* bridge methods, for an app

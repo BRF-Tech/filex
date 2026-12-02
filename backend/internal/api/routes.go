@@ -63,6 +63,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/realtime"
 	"github.com/brf-tech/filex/backend/internal/replica"
+	"github.com/brf-tech/filex/backend/internal/returnto"
 	"github.com/brf-tech/filex/backend/internal/s3api"
 	"github.com/brf-tech/filex/backend/internal/search"
 	"github.com/brf-tech/filex/backend/internal/secheaders"
@@ -172,6 +173,11 @@ type Deps struct {
 	// the Identity providers page changes it, and LocalAuth / OIDCAuth /
 	// Directory are its proxies, so a change applies without a restart.
 	AuthLive *authsetup.Live
+	// ReturnOrigins is the trusted return addresses in force (package
+	// returnto; the setting auth.return_origins keeps it up to date): the
+	// SSO start's return_to and an app connection's redirect_uri read it.
+	// Nil on a harness: the configuration's list, as the router was built.
+	ReturnOrigins *returnto.Origins
 	// Domains proves tenants' own domains (docs/TENANT-ADMIN.md); nil on a
 	// harness that has none, where the domain routes answer 503.
 	Domains *tenantdomain.Service
@@ -938,6 +944,7 @@ func BuildRouter(d *Deps) http.Handler {
 	stg.ForgetStorage = d.ForgetStorage
 	stg.ReplicaLinks = d.ReplicaLinks
 	stg.DemoMode = d.Cfg.Demo.Mode
+	stg.AuthLive = d.AuthLive
 	ush := handlers.NewUsers(d.Store)
 	ush.ACL = d.ACL
 	ush.Mailer, ush.Tenants = d.Mailer, tenants
@@ -958,6 +965,10 @@ func BuildRouter(d *Deps) http.Handler {
 	// A demo's settings page is a public page: the sign-in settings'
 	// addresses are masked (handlers/demo_redact.go).
 	seth.DemoMode = d.Cfg.Demo.Mode
+	returnOrigins := d.ReturnOrigins
+	if returnOrigins == nil {
+		returnOrigins = returnto.NewOrigins(d.Cfg.Auth.ReturnOrigins)
+	}
 	authh := handlers.NewAuth(d.Store, d.LocalAuth, d.OIDCAuth, d.Cfg.PublicURL, d.Cfg.MultiTenant, d.Cfg.CookieDomain)
 	authh.OIDCLocalLogout = d.Cfg.Auth.OIDC.LocalLogout()
 	authh.Guard = d.LoginGuard
@@ -976,6 +987,8 @@ func BuildRouter(d *Deps) http.Handler {
 	// A sign-in an MCP authorization sent the person to continues wherever
 	// the session is opened (handlers.MCPOAuth, the handoff ticket).
 	authh.MCPOAuth = mcpOAuth
+	// Where an SSO round may end outside filex (handlers/sso_return.go).
+	authh.ReturnOrigins = returnOrigins
 	ch.SSO = authh.SSOFor
 	// The realm's derived addresses end in the installation's e-mail token;
 	// server.New has already refused a bad one, so an error here is "unset".
@@ -1182,6 +1195,10 @@ func BuildRouter(d *Deps) http.Handler {
 	uploadsH.Shorten = shortH.ForUpload
 	selfTokensH := handlers.NewSelfTokens(d.Store, d.ACL, d.ProtocolAuth)
 	desktopAuthH := handlers.NewDesktopAuth(d.Store)
+	// Which permission each kind of grant needs (access.desktop, access.api),
+	// and where an app connected by redirect may send the person back.
+	desktopAuthH.ACL = d.ACL
+	desktopAuthH.ReturnOrigins = returnOrigins
 
 	// ────── public viewer ──────
 	r.Get("/api/files/share/{token}", sh.HandleMetadata)
@@ -1208,6 +1225,11 @@ func BuildRouter(d *Deps) http.Handler {
 		r.Post("/event", pubAPI.Event)
 		r.Get("/file/{ref}", pubAPI.File)
 		r.Get("/entries", pubAPI.Entries)
+		// An app's viewer on the link, where the administrator lets the app
+		// run on links (handlers/public_app.go, wasmplugin/share_view.go).
+		r.Get("/viewers", pubAPI.Viewers)
+		r.Get("/app/{plugin}/{view}/read", pubAPI.AppRead)
+		r.Post("/app/{plugin}/{view}/call", pubAPI.AppCall)
 		// The page's text slots, in the visitor's language
 		// (handlers/public_slots.go, internal/templates slot.share.*).
 		r.Get("/slots", pubAPI.ShareSlots)
@@ -1302,6 +1324,16 @@ func BuildRouter(d *Deps) http.Handler {
 		ui := d.AppPlugins.UIHandler(uiOrigin)
 		r.Get("/_appui/*", ui.ServeHTTP)
 		r.Head("/_appui/*", ui.ServeHTTP)
+		// An app's stream sessions (media:stream, task #385; wasmplugin
+		// media_serve.go): on the interface origin like the interfaces, and
+		// like them outside every auth chain - the token in the path is the
+		// credential, a cookie is never read. The access log writes the path
+		// without it (redactMediaPath). ⚠ The path is
+		// wasmplugin.MediaPathPrefix, spelt out so docs/BACKEND.md's route
+		// check reads it.
+		media := d.AppPlugins.MediaHandler()
+		r.Get("/_appui/_media/*", media.ServeHTTP)
+		r.Head("/_appui/_media/*", media.ServeHTTP)
 	}
 	// The editor's frame (task #92): ONLYOFFICE's api.js runs here, on the
 	// interface origin, instead of in filex's page. Only with that origin -
@@ -1347,10 +1379,17 @@ func BuildRouter(d *Deps) http.Handler {
 		r.Get("/methods", authh.Methods)
 		r.Get("/oidc/start", authh.OIDCStart)
 		r.Get("/oidc/callback", authh.OIDCCallback)
+		// Where the sign-in a framed sign-in page opened in a window of its
+		// own ends: "signed in, close this window" (handlers/sso_return.go).
+		r.Get("/oidc/done", authh.OIDCDone)
 		r.Get("/whoami", authh.WhoAmI)
 		// Desktop authorization, app half. Unauthenticated on purpose: the
 		// desktop has no session yet — holding the PKCE verifier IS the proof.
 		r.Post("/desktop/exchange", desktopAuthH.Exchange)
+		// The same, by a name that is not the desktop's: an app connected by
+		// redirect (task #370). Closed while no trusted return address is
+		// listed (0.63, connect_not_enabled); the desktop's door above is not.
+		r.Post("/connect/exchange", desktopAuthH.ConnectExchange)
 	})
 
 	r.Post("/api/oauth/register", mcpOAuth.Register)
@@ -1746,6 +1785,12 @@ func BuildRouter(d *Deps) http.Handler {
 		// away (403 `session_required`), because it MINTS a credential and a
 		// token must not be able to mint a wider one for its owner.
 		r.With(handlers.RequirePermission(d.ACL, perm.AccessDesktop)).Post("/api/auth/desktop/complete", desktopAuthH.Complete)
+		// An app connected with "Allow" (task #370): the consent step's
+		// question, and the same browser half by a name that is not the
+		// desktop's. The handler asks the permission of the kind of grant it
+		// makes - access.api for a redirect, access.desktop for a deep link.
+		r.Post("/api/auth/connect/check", desktopAuthH.Check)
+		r.Post("/api/auth/connect/complete", desktopAuthH.Complete)
 
 		// gorunum:v3 — what this person chose about the interface itself
 		// (theme, palette, density, language), one document per SURFACE
@@ -2447,6 +2492,9 @@ func BuildRouter(d *Deps) http.Handler {
 					r.Put("/{id}/settings", apAdm.PutSettings)
 					r.Get("/{id}/overrides", apAdm.GetOverrides)
 					r.Put("/{id}/overrides", apAdm.PutOverrides)
+					// "Run on share links" (wasmplugin/share_view.go, 0.63).
+					r.Get("/{id}/share-links", apAdm.GetShareLinks)
+					r.Put("/{id}/share-links", apAdm.PutShareLinks)
 					r.Get("/{id}/logs", apAdm.Logs)
 					// Setting an app up, Reconfigure (handlers/app_setup.go).
 					r.Get("/{id}/setup", apAdm.Setup)
@@ -2743,6 +2791,13 @@ func BuildRouter(d *Deps) http.Handler {
 					// explorer's "Delete permanently" of a selection).
 					r.Post("/purge", trashH.PurgeBatch)
 					r.Delete("/{id}", trashH.Purge)
+					// Deleted folders the purge keeps because live rows are
+					// still under them (issue #383), and the two ways out:
+					// the rows put back where the storage has them, or the
+					// folder put in the trash the ordinary way.
+					r.Get("/held", trashH.HeldList)
+					r.Post("/held/{id}/reattach", trashH.HeldReattach)
+					r.Post("/held/{id}/discard", trashH.HeldDiscard)
 				})
 
 				r.Route("/versions", func(r chi.Router) {

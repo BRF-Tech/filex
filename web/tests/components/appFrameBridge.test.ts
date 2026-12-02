@@ -177,6 +177,30 @@ describe('the frame (AppFrame.vue)', () => {
     expect(f.getAttribute('src')).toBe('about:blank#/_appui/sketch/0123456789abcdef/index.html');
   });
 
+  it('lets a player (ui:media-stream) go full screen, set before its address, and nobody else', async () => {
+    const order: string[] = [];
+    const set = Element.prototype.setAttribute;
+    vi.spyOn(Element.prototype, 'setAttribute').mockImplementation(function (this: Element, name: string, value: string) {
+      if (this.tagName === 'IFRAME') order.push(name);
+      return set.call(this, name, value);
+    });
+    const { w } = mountFrame({ ui: { ...UI, grants: ['files:read', 'ui', 'ui:media-stream'] } });
+    await settle();
+    const f = document.querySelector('iframe')!;
+    expect(f.getAttribute('allow')).toBe('fullscreen; autoplay');
+    expect(order.indexOf('allow')).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf('allow')).toBeLessThan(order.indexOf('src'));
+    expect(f.getAttribute('sandbox')).toBe('allow-scripts');
+    w.unmount();
+    vi.restoreAllMocks();
+
+    // media:stream alone (the back half) is not the interface's grant.
+    const other = mountFrame({ ui: { ...UI, grants: ['files:read', 'ui', 'media:stream'] } });
+    await settle();
+    expect(document.querySelector('iframe')!.hasAttribute('allow')).toBe(false);
+    other.w.unmount();
+  });
+
   it('answers the interface, deciding every call itself', async () => {
     const { w, api } = mountFrame();
     await settle();
@@ -264,6 +288,58 @@ describe('the frame (AppFrame.vue)', () => {
     hello(win);
     expect((await ask(win.sent[0].ports[0], 1, 'file.save', { data: 'x' })).error.code).toBe('read_only');
     expect(ro.api.pluginUISave).not.toHaveBeenCalled();
+  });
+});
+
+// ── on a share link (filex 0.63) ──────────────────────────────────────────
+
+describe('on a share link (filex 0.63)', () => {
+  it('reads the file, calls its module and says its title; nothing else is offered', async () => {
+    const pluginUIRead = vi.fn(async () => new Response('film', { headers: { 'content-length': '4' } }));
+    const pluginUICall = vi.fn(async () => ({ result: { ok: true } }));
+    const api = apiStub({ pluginUIRead, pluginUICall });
+    const { w, port } = await connectFrame({
+      api,
+      link: true,
+      userName: 'Someone',
+      readOnly: true,
+      ui: { ...UI, grants: ['files:read', 'files:write', 'ui', 'ui:media-stream'], engine: true },
+      files: [{ path: 'sub/clip.mp4', name: 'clip.mp4', size: 4, mime: 'video/mp4' }],
+    });
+
+    const s = (await ask(port, 1, 'session.get')).result;
+    expect(s.link).toBe(true);
+    expect(s.user).toEqual({ name: '' });
+    expect(s.files).toEqual([{ index: 0, name: 'clip.mp4', ext: 'mp4', size: 4, mime: 'video/mp4', readOnly: true }]);
+
+    expect((await ask(port, 2, 'file.read', { as: 'text' })).result.text).toBe('film');
+    expect(pluginUIRead).toHaveBeenCalledWith('sketch', 'editor', 'sub/clip.mp4');
+    expect((await ask(port, 3, 'engine.call', { method: 'open' })).result).toEqual({ ok: true });
+    expect(pluginUICall).toHaveBeenCalledWith('sketch', 'editor', { method: 'open', params: undefined, paths: ['sub/clip.mp4'] });
+
+    await ask(port, 4, 'ui.title', { text: 'Clip' });
+    expect(w.emitted('title')?.at(-1)).toEqual(['Clip']);
+    expect((await ask(port, 5, 'ui.dirty', { dirty: true })).result).toBeNull();
+    expect((await ask(port, 6, 'ui.close')).result).toBeNull();
+    expect(w.emitted('dirty')).toBeUndefined();
+    expect(w.emitted('close')).toBeUndefined();
+
+    let id = 10;
+    for (const method of [
+      'file.save', 'file.saveAs', 'ui.toast', 'ui.confirm', 'clipboard.write', 'ui.download', 'ui.print',
+      'job.submit', 'state.get', 'state.set', 'license.get', 'coedit.join',
+    ]) {
+      expect((await ask(port, id++, method, {})).error.code, method).toBe('unavailable');
+    }
+    expect(api.pluginUISave).not.toHaveBeenCalled();
+    expect(api.pluginActionRun).not.toHaveBeenCalled();
+  });
+
+  it('a signed-in opening is not a link: no link flag, the person named', async () => {
+    const { port } = await connectFrame({ userName: 'Someone' });
+    const s = (await ask(port, 1, 'session.get')).result;
+    expect(s.link).toBeUndefined();
+    expect(s.user).toEqual({ name: 'Someone' });
   });
 });
 

@@ -24,6 +24,7 @@ vi.mock('@/api/client', () => ({
       if (url === '/files/manager/trash') {
         return { data: { entries: listed, total: listed.length, limit: 50, offset: 0 } };
       }
+      if (url === '/admin/trash/held') return { data: { folders: [], total: 0 } };
       if (url === '/admin/trash/empty') return { data: { running: false } };
       throw new Error(`unexpected GET ${url}`);
     }),

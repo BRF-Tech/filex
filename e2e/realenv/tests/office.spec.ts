@@ -64,8 +64,9 @@ async function seed(api: APIRequestContext, name: string) {
     await okJSON(
       await api.post('/api/admin/storages', {
         // sync_mode: polled, as this spec was written (#351: local storages
-        // default to live watching since 0.61).
-        data: { name: STORE, driver: 'local', mount_path: '/srv/files', sync_mode: 'poll', config: { path: '/srv/files' }, enabled: true, read_only: false },
+        // default to live watching since 0.61). rbac_enabled: off, as written
+        // (#381: new storages are born with per-item access control on since 0.63).
+        data: { name: STORE, driver: 'local', mount_path: '/srv/files', sync_mode: 'poll', config: { path: '/srv/files' }, enabled: true, read_only: false, rbac_enabled: false },
       }),
       'a local storage',
     );

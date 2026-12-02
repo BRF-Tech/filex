@@ -51,7 +51,7 @@ func newLimitFixture(t *testing.T, max int) (*handlers.Share, db.Store, *model.S
 	sh, err := svc.Create(ctx, opts)
 	require.NoError(t, err)
 
-	return handlers.NewShare(svc, store, resolver, "", sharezip.New(t.TempDir())), store, sh
+	return handlers.NewShare(svc, store, resolver, "", sharezip.New(zipCacheDir(t))), store, sh
 }
 
 func limitGet(h *handlers.Share, token string) *httptest.ResponseRecorder {
@@ -139,7 +139,7 @@ func TestShareLimit_ConcurrentDownloadsCannotExceedCap(t *testing.T) {
 	one := 1
 	sh, err := svc.Create(ctx, share.CreateOpts{NodeID: node.ID, MaxDownloads: &one})
 	require.NoError(t, err)
-	h := handlers.NewShare(svc, store, resolver, "", sharezip.New(t.TempDir()))
+	h := handlers.NewShare(svc, store, resolver, "", sharezip.New(zipCacheDir(t)))
 
 	var mu sync.Mutex
 	served := 0
@@ -179,7 +179,7 @@ func TestShareLimit_FailedReadRefundsTheSlot(t *testing.T) {
 	three := 3
 	sh, err := svc.Create(ctx, share.CreateOpts{NodeID: node.ID, MaxDownloads: &three})
 	require.NoError(t, err)
-	h := handlers.NewShare(svc, store, resolver, "", sharezip.New(t.TempDir()))
+	h := handlers.NewShare(svc, store, resolver, "", sharezip.New(zipCacheDir(t)))
 
 	rec := limitGet(h, sh.Token)
 	require.Equal(t, 500, rec.Code)

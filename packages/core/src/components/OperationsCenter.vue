@@ -9,11 +9,19 @@
  * jobs, future convert/archive kinds — with one uniform row template.
  * Cancel / retry / dismiss route back through the store's action registry
  * to the owning publisher.
+ *
+ * A row that carries bytes says how fast they go and how long is left
+ * (GitHub #144): "12.4 GB / 40 GB · 85 MB/s · ~6 min left", the average speed
+ * and the time it has run on hover, and the badge the time left for all of it.
+ * The numbers are the store's (`rateOf`, `totalEstimate`, lib/transferRate);
+ * this file only says them. A clock ticks here while a row carries bytes, so
+ * the time left counts down, and "stalled" appears, between two readings.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { LocaleCode } from '../types/ExplorerConfig';
 import type { Operation, OperationsStore } from '../composables/useOperations';
 import { useLocale } from '../composables/useLocale';
+import { createTicker, durationWordsOf, sayDuration, type RateEstimate } from '../lib/transferRate';
 
 const props = defineProps<{
   center: OperationsStore;
@@ -67,6 +75,111 @@ const pctText = computed(() => {
 
 const badgeAria = computed(() => t('opc.aria_badge', { n: active.value.length }));
 
+// ---- speed and time left (#144) ----
+/** One second of the clock the estimates are read on. */
+const TICK_MS = 1000;
+const tick = ref(0);
+const ticker = createTicker(() => (tick.value += 1), TICK_MS);
+
+/** A running row with a byte total: what has a speed and a time left. */
+function measured(o: Operation): boolean {
+  return o.status === 'running' && !o.queued && !o.cancelling && (o.totalBytes ?? 0) > 0;
+}
+
+const measuring = computed(() => active.value.some(measured));
+
+watch(measuring, (on) => ticker.set(on), { immediate: true });
+
+/** The catalogue keys this screen says a time with. */
+const DURATION_KEYS = {
+  seconds: 'opc.duration.seconds',
+  minutes: 'opc.duration.minutes',
+  hours: 'opc.duration.hours',
+  hoursMinutes: 'opc.duration.hours_minutes',
+};
+
+/** A stretch of time in this screen's words (lib/transferRate `sayDuration`).
+ *  ⚠ A function: the words are read when the time is said, in the language
+ *  on screen then, not once at setup. */
+function sayTime(seconds: number, opts: { nearest?: boolean } = {}): string {
+  return sayDuration(seconds, durationWordsOf(t, DURATION_KEYS), opts);
+}
+
+/**
+ * Where a row's bytes stand, now. ⚠ Optional-chained, like `revealRequests`:
+ * a store written by hand (a test, an embed) may not measure speeds, and then
+ * the row says its bytes and nothing more.
+ */
+function rateOf(o: Operation): RateEstimate | null {
+  void tick.value;
+  return measured(o) ? (props.center.rateOf?.(o.key) ?? null) : null;
+}
+
+function rateText(rate: number): string {
+  return t('opc.rate', { size: formatSize(rate) });
+}
+
+/** "85 MB/s · ~6 min left", "calculating…" or "stalled" - never "0 B/s" or
+ *  an endless time left. */
+function paceParts(e: RateEstimate | null): string[] {
+  if (!e) return [];
+  if (e.state === 'estimating') return [t('opc.estimating')];
+  if (e.state === 'stalled') return [t('opc.stalled')];
+  const parts = e.rate !== null ? [rateText(e.rate)] : [];
+  if (e.etaSeconds !== null && e.etaSeconds > 0) parts.push(t('opc.eta', { time: sayTime(e.etaSeconds) }));
+  return parts;
+}
+
+/**
+ * The bytes, the speed and the time left, as the parts of the row's line. An
+ * upload being saved says its percentage instead of its sizes: the sizes are
+ * the ones it just finished sending.
+ */
+function transferParts(o: Operation): string[] {
+  if (!measured(o)) return [];
+  const amount =
+    o.phase === 'saving' && o.percent !== null
+      ? t('opc.percent', { n: o.percent })
+      : `${formatSize(o.uploadedBytes ?? 0)} / ${formatSize(o.totalBytes)}`;
+  return [amount, ...paceParts(rateOf(o))];
+}
+
+/** The hover text: the average speed and how long the row has run. */
+function paceTitle(o: Operation): string | undefined {
+  const e = rateOf(o);
+  if (!e) return undefined;
+  const parts: string[] = [];
+  if (e.averageRate !== null && e.averageRate > 0) parts.push(t('opc.average', { rate: rateText(e.averageRate) }));
+  parts.push(t('opc.elapsed', { time: sayTime(e.elapsedMs / 1000, { nearest: true }) }));
+  return parts.join(' · ');
+}
+
+/** "File 3 of 5" while a batch of files goes one after another (an upload's
+ *  pick, or a whole dropped folder tree - lib/uploadBatch): the one going
+ *  now, counted from the start of the batch. */
+const batchText = computed(() => {
+  const b = props.center.backlog?.value;
+  const files = b?.files ?? 0;
+  if (!b || files < 2) return '';
+  return t('opc.batch', { n: Math.min(files, files - b.count), total: files });
+});
+
+/** The time left for everything running, and what still waits its turn. */
+const totalEta = computed<string>(() => {
+  void tick.value;
+  if (!measuring.value) return '';
+  const e = props.center.totalEstimate?.() ?? null;
+  if (!e || e.state !== 'moving' || e.etaSeconds === null || e.etaSeconds <= 0) return '';
+  return sayTime(e.etaSeconds);
+});
+
+const headLine = computed(() => {
+  const parts: string[] = [];
+  if (batchText.value) parts.push(batchText.value);
+  if (totalEta.value) parts.push(t('opc.total_eta', { time: totalEta.value }));
+  return parts.join(SEP);
+});
+
 // ---- row helpers ----
 const KIND_ICONS: Record<Operation['kind'], string> = {
   upload: 'M12 16V5M7 9.5 12 5l5 4.5M5 19h14',
@@ -117,18 +230,22 @@ function outputModeTitle(o: Operation): string {
   return '';
 }
 
+const SEP = ' · ';
+const TRAILING_ELLIPSIS = /\s*(…|\.\.\.)$/;
+
 function statusText(o: Operation): string {
   if (o.status === 'running') {
     if (o.cancelling) return t('opc.cancelling');
     // Why it has not started, when the server says (#127: a scan of the
     // storage holds it back for a moment), in the reader's words already.
     if (o.queued) return o.waitText || t('opc.queued');
+    const transfer = transferParts(o);
     // A plugin job says what it is doing in its own words (`job_progress`
-    // message); that beats a bare count.
-    if (o.message) return o.message;
-    if (o.totalBytes && o.totalBytes > 0) {
-      return `${formatSize(o.uploadedBytes ?? 0)} / ${formatSize(o.totalBytes)}`;
-    }
+    // message); that beats a bare count. An upload being saved says so, then
+    // how far along the save is (#144) - its sentence's trailing "…" gives
+    // way to the numbers that follow it.
+    if (o.message) return transfer.length > 0 ? [o.message.replace(TRAILING_ELLIPSIS, ''), ...transfer].join(SEP) : o.message;
+    if (transfer.length > 0) return transfer.join(SEP);
     if ((o.kind === 'archive-create' || o.kind === 'archive-extract') && o.percent !== null) {
       return t('opc.percent', { n: o.percent });
     }
@@ -174,6 +291,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocPointerDown);
   document.removeEventListener('keydown', onDocKeydown);
+  ticker.stop();
 });
 </script>
 
@@ -188,6 +306,7 @@ onBeforeUnmount(() => {
       <section v-if="open" class="fe-opc__panel" role="dialog" :aria-label="t('opc.title')">
         <header class="fe-opc__head">
           <strong>{{ t('opc.title') }}</strong>
+          <span v-if="headLine" class="fe-opc__total" data-testid="opc-total">{{ headLine }}</span>
           <button
             type="button"
             class="fe-opc__x"
@@ -229,7 +348,7 @@ onBeforeUnmount(() => {
                       </span>
                     </template>
                     <span class="fe-opc__dot" aria-hidden="true">·</span>
-                    <span class="fe-opc__state">{{ statusText(o) }}</span>
+                    <span class="fe-opc__state" :title="paceTitle(o)">{{ statusText(o) }}</span>
                   </div>
                   <!-- An administrator's second line (lib/errorWords): the raw
                        words behind the sentence above. Nobody else gets them. -->
@@ -387,6 +506,7 @@ onBeforeUnmount(() => {
       </svg>
       <span class="fe-opc__count">{{ active.length }}</span>
       <span v-if="pctText" class="fe-opc__pct">{{ pctText }}</span>
+      <span v-if="totalEta" class="fe-opc__eta" data-testid="opc-badge-eta">{{ t('opc.eta', { time: totalEta }) }}</span>
     </button>
   </div>
 </template>

@@ -53,6 +53,13 @@ func TestProblem_Reasons(t *testing.T) {
 		"aux.txt":        Reserved,
 		"com1.log":       Reserved,
 		"console.txt":    "",
+		"CONIN$":         Reserved,
+		"conout$.txt":    Reserved,
+		"conin.txt":      "",
+		"CONIN$x.txt":    "",
+		"COM¹":           Reserved,
+		"lpt².txt":       Reserved,
+		"COM¹x":          "",
 		"a:b.txt":        Forbidden,
 		"tab\tname.txt":  Forbidden,
 		"report.":        Trailing,
@@ -62,6 +69,12 @@ func TestProblem_Reasons(t *testing.T) {
 	} {
 		if got := Problem(name, "windows"); got != want {
 			t.Errorf("Problem(%q, windows) = %q, want %q", name, got, want)
+		}
+		// A device name gets a `_` in front on Windows: `CONIN$` -> `_CONIN$`.
+		if want == Reserved {
+			if got := Safe(name, "windows"); got != "_"+name {
+				t.Errorf("Safe(%q, windows) = %q, want %q", name, got, "_"+name)
+			}
 		}
 	}
 }

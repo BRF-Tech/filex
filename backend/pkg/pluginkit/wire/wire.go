@@ -436,6 +436,15 @@ type UISpec struct {
 	// dialog can save the PDF too. filex 0.55 and later; an older filex
 	// refuses the field.
 	Print bool `json:"print,omitempty"`
+	// MediaStream lets the interface play the stream sessions filex opens
+	// for this app (`media_stream_open`): filex's stream address for this
+	// app, `<base>/_appui/_media/<app>/`, is added to the page's media-src
+	// and to Chrome's Connection-Allowlist, and nothing else - connect-src
+	// does not change, so the page plays a stream and cannot fetch one. A
+	// permission (`ui:media-stream`), derived like the rest of this block;
+	// it needs the `media:stream` permission in the manifest. filex 0.63 and
+	// later; an older filex refuses the field.
+	MediaStream bool `json:"media_stream,omitempty"`
 	// Extras are the kinds of file an administrator may add to the app for
 	// its interface to read under `<package>/extra/<kind>/` - today
 	// `dictionaries` (spell checking and hyphenation of the languages the
@@ -940,6 +949,13 @@ type CallContext struct {
 	// to make an address of its own (a short link typed on the app's page).
 	// Absent for an app with no routes, or one not set up yet.
 	Routes map[string][]RouteBase `json:"routes,omitempty"`
+	// Link is true on a call an app's viewer makes on a share link
+	// (/s/<token>, filex 0.63), for a visitor nobody signed in: Actor is
+	// absent, the input is the shared file (its PathRel is its place in the
+	// link), and only reading it, media_* and settings_get answer - every
+	// other host function is permission_denied. docs/APP-PLUGINS-API.md →
+	// On share links.
+	Link bool `json:"link,omitempty"`
 }
 
 // Surface is a declarative screen: nodes drawn by filex's own components.
@@ -1154,4 +1170,9 @@ const (
 	// ErrIntegrity: a downloaded asset did not match the sha256 the app
 	// pinned (asset_fetch). Nothing was stored; nothing may use it.
 	ErrIntegrity = "integrity"
+	// ErrLinkCapped: media_stream_open on a share link that hands the file
+	// out a set number of times (a download limit). A stream serves the
+	// file for hours, any number of times over, so such a link does not
+	// stream at all; the visitor downloads the file instead (filex 0.63).
+	ErrLinkCapped = "link_capped"
 )

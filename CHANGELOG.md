@@ -7,6 +7,557 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-02
+
+### Added
+
+- **Streaming media for apps, and a Video player app that plays what the
+  browser cannot: as it is, or converted by the server's ffmpeg while it
+  plays** ([#145](https://github.com/BRF-Tech/filex/issues/145)).
+  A new permission, `media:stream`, lets an app's screen open a stream
+  session on a file it was opened with (`media_stream_open`): `direct` serves
+  the file as it is with byte ranges, `transcode` runs ffmpeg with the
+  output options the app names and hands its fragmented MP4 to the browser
+  as it comes, from any second (`?start=`, a seek is a new request, a
+  browser that leaves stops ffmpeg's whole process group). Nothing is copied
+  first and nothing is written: ffmpeg reads the file from filex over a
+  listener on `127.0.0.1` with a random port, through the storage's ranged
+  read, so a 40 GB film streams the way a small one does. The address
+  `/_appui/_media/<app>/<token>` carries its own unguessable token (bound to
+  the person, the app and the file; never a cookie; kept out of the access
+  log) and an interface with `"ui": {"media_stream": true}` gets that one
+  path in its `media-src`, nothing else; its frame alone may go full screen
+  (`allow="fullscreen; autoplay"` on the frame, `fullscreen=(self)` on the
+  page, and the page's `ETag` now covers its `Permissions-Policy` too).
+  A person's stream is bound to the sign-in session or API token it was
+  opened with, the request's root, the tenant and the encrypted-folder
+  rule, all asked again while it plays, and to the file as it was: signed
+  out, revoked, or the file rewritten or replaced, the stream ends. The
+  address answers no `Access-Control-Allow-Origin: *`, so a page that
+  learns one cannot read the file with `fetch()`; it is still the
+  credential, and a proxy or CDN that logs paths writes it down
+  ([CONFIGURATION.md → Streaming media](docs/CONFIGURATION.md#streaming-media)).
+  `media_capabilities` says what the
+  server can do: ffmpeg or not (the slim image has none), the encoders, and
+  which of VA-API, Intel QSV and NVENC really work - filex finds the render
+  node, adds the flags and runs a half-second trial encode of each once.
+  `media_probe` answers ffprobe's view of a file as JSON (codecs, profile,
+  pixel format, chroma, bit depth, rotation, field order, HDR transfer,
+  sound and subtitle tracks), and `file_read_at` reads one range of an
+  input without a handle. An app names output options and filters only,
+  each from a fixed list (`mediacmd.CheckArgs`): no input, output, path or
+  protocol, and no filter off the list; ffmpeg's error output reaches it
+  with the source address scrubbed. Limits, safe on a four-core NAS: two
+  conversions at once, one per person, eight sessions per person, five
+  minutes idle, four hours at most, and a conversion restarted too often
+  (8 times in a row, then once every 4 seconds) is answered `429`
+  (`FILEX_MEDIA_*`, `media:` in the config
+  file, **Admin → Settings → Plugins → Apps**, `0` conversions = off); a
+  change there applies at once, with no restart, to the sessions opened
+  after it, and an open session keeps the idle time and the end it was told
+  at open. Both
+  permissions are read out in plain words at the install review, and an
+  update that adds one waits for approval. Hardware transcoding needs the
+  driver in an image of your own built on ours, and `/dev/dri` mapped in:
+  [INSTALLATION.md → GPU installation (for videos)](docs/INSTALLATION.md#gpu-installation-for-videos).
+  The player is an app's: the **Video player**
+  ([BRF-Tech/filex-video](https://github.com/BRF-Tech/filex-video) 0.1.0,
+  released with this version) plays camera HEVC and H.264 in 4:2:2 10-bit,
+  ProRes, MXF, AVCHD, AVI, WMV and MPEG-2 as H.264 and AAC at 1080p, 720p
+  or 480p, tone-maps HDR to SDR, uses the graphics card when there is one,
+  and needs filex 0.63.0. Writing a player of your own:
+  [APP-PLUGINS-API.md → Streaming media](docs/APP-PLUGINS-API.md#streaming-media-mediastream-063).
+- **Uploads and transfers say how fast they go and how long is left**
+  ([#144](https://github.com/BRF-Tech/filex/issues/144)). A row that moves
+  bytes - an upload, a copy or a move between two storages - reads
+  *12.4 GB / 40 GB · 85 MB/s · ~6 min left*, with the average speed and the
+  time it has run on hover; the operations badge and the panel's head say the
+  time left for everything running, the files of the same pick that have not
+  started included (*File 3 of 5*). The speed is measured over a sliding
+  window and smoothed, so an upload that goes 8 MB at a time does not saw up
+  and down; its first seconds say *calculating time left…*, and a transfer
+  that stops says *stalled* - never "0 B/s" or an endless time. The server's
+  own write of an upload into its storage, which was a bare *Saving* for
+  minutes, now counts its bytes: `GET /api/files/ops/{id}` carries
+  `bytes_done` / `bytes_total` on a running `upload-commit` (an S3 part read
+  twice to sign it is counted once), and the row says *Saving · 40% ·
+  120 MB/s · ~2 min left*, measured apart from the upload's own speed. The
+  admin panel's tray measures with the same rule
+  (`packages/core/src/lib/transferRate.ts`). App jobs, whose byte fields are
+  their own units, get no speed. One upload is one row: the server's commit
+  op no longer shows up a second time beside it (as *App* in the operations
+  center, as *Copying* in the admin panel's tray); a commit no row on the
+  page follows (another tab's upload, the desktop app's) is drawn as an
+  upload being saved, named by its destination (the ops listing's new
+  `target_path`), in the same words in both trays
+  (`packages/core/src/lib/uploadOps.ts`). A dropped folder tree counts as
+  one batch: *File 7 of 40* across all its folders, and its time left counts
+  the folders still to come.
+  [UPLOADS.md → commit](docs/UPLOADS.md#commit).
+- **A video the browser cannot play says so**
+  ([#145](https://github.com/BRF-Tech/filex/issues/145)). A phone's HEVC
+  `.mov` or a ProRes file opened in the preview as the browser's own player
+  with no picture, or a play button that did nothing. The preview now measures
+  it by playing: a decode or format error, metadata with no picture, or a play
+  that brings no frame within four seconds. Then it says *This browser cannot
+  play this video* and why (the codec, never the size), and offers the
+  download and *Open with &lt;app&gt;* for each installed app that opens the file -
+  the file menu's own Open with list; with no such app, the download alone.
+  The standalone viewer tab, the Space peek (Quick Look) and an app surface's
+  preview do the same. A file with sound and no video track (an `.mp4` of
+  music) is not called unplayable: it plays as sound, read from the file's
+  own header (`packages/core/src/lib/mediaTracks.ts`). A video that could not
+  be loaded (a 404, a server error, no connection) says *This video could
+  not be loaded* with *Try again*, instead of blaming its format.
+  Converting the video is an app's job, not the preview's.
+  [FEATURES.md → Viewers & editors](docs/FEATURES.md#the-explorer).
+- **A shared file opens in an app's viewer right on its link page, where the
+  administrator allows it** (task #385). Each app with a viewer has a **Share
+  links** section with one switch, **Run on share links**, off by default
+  and out of the manifest's reach (`GET/PUT /api/admin/app-plugins/{id}/share-links`,
+  a signed-in administrator, audited `app_plugin.share_links`). With it on,
+  `/s/<token>` opens a file that viewer opens - a video in a player - in the
+  same app frame the explorer uses, for whoever holds the link; a folder
+  link shows **Open** beside each such file, and the Download button stays.
+  On a link the app reads the shared file and plays it, nothing else: its
+  interface gets `session.get`, `file.read`, `engine.call` and `ui.title`
+  (`session.link` is true), its module runs in a share scope that reaches
+  reading, its settings and `media_*` only (`CallContext.link`), the file is
+  read-only and told by its place in the link. Every rule of the link holds
+  and is asked again while it plays: nothing before the PIN, the expiry,
+  the creator's own access, a folder link's members, and a revoke or a new
+  PIN ends what is playing at once. A link with a download limit opens the
+  file, each read spending one download, but does not stream it
+  (`link_capped`; the player offers the download instead), since a stream
+  serves the file any number of times over; setting a limit ends what is
+  playing, and so does replacing or rewriting the shared file. A link's
+  stream sessions belong to the link and the page visit, in a pool of
+  their own: one conversion and two module calls at once per link, at most
+  4 sessions per link and 32 for every link together, and links together
+  never more than half the server's conversions (none on a server that
+  runs one). The switch approves what the app's viewers open: an update
+  whose viewers open more is off on links until an administrator turns it
+  on again, removing the app clears the switch first (and removes nothing
+  when it cannot), and an app installed again under the same name starts
+  off. [APP-PLUGINS.md → A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063),
+  [SHARING.md → A file opened in an app on the link](docs/SHARING.md#a-file-opened-in-an-app-on-the-link-063).
+- **A graphics card for the video apps, on every install path** (task #392).
+  One guide, **GPU installation (for videos)**, says what a GPU is for (a
+  4K HEVC 10-bit file converts 4.5 times faster than real time on an Intel
+  UHD 770, at real time on four of its cores), which driver a GPU needs and
+  how to add it to an install that runs and to a new one: the image built on
+  ours (`intel-media-driver onevpl-intel-gpu`, `mesa-va-gallium`) with
+  `--device /dev/dri`, Compose (`build:` and `devices:` in a file of its
+  own), Helm, the Linux binary (Debian, Ubuntu, Fedora and Arch packages,
+  the render group or `SupplementaryGroups=render`), the app stores, NVIDIA
+  (the binary with an ffmpeg that has NVENC; not the image), Windows (NVENC
+  measured on an RTX 4080) and macOS (not yet), and a table of what each
+  failure says. The Helm chart has a **`gpu`** block, off by default:
+  `gpu.enabled` asks for Intel's device plugin resource
+  (`gpu.intel.com/i915: 1`, or `gpu.resources` for another),
+  `gpu.devicePath`, the last resort after the device plugins that need no
+  privilege and DRA, mounts `/dev/dri` from the node and runs the pod
+  privileged - unless your `securityContext` says `privileged: false`,
+  which is kept (the install notes then say the node cannot be opened);
+  `gpu.renderDevice` sets `FILEX_MEDIA_RENDER_DEVICE`, and it and
+  `gpu.devicePath` take only `/dev/dri` or a path under it, without `..`
+  (anything else fails at `helm template`); `gpu.supplementalGroups` adds
+  the node's render group. The install notes say whether the GPU is on,
+  warn when the image is still the official one, and warn when the pod is
+  privileged and runs as root: a code execution flaw in a media engine
+  would then be root on the node, and Pod Security Admission's `baseline`
+  and `restricted` levels refuse the pod. filex now says in its log, once,
+  what its hardware test found (`app-plugins: media: hardware for streams`,
+  `preferred=vaapi
+  device=/dev/dri/renderD128 vaapi=available ...`), with the reason for each
+  kind that is not available (on Windows and macOS: VA-API and Quick Sync
+  work on Linux only). The recipe that was in the configuration guide ended
+  with `USER filex`, which turns an image that starts as root into one that
+  starts as `filex`, so an install whose `/data` belongs to root could no
+  longer write it; it is gone.
+  [INSTALLATION.md → GPU installation (for videos)](docs/INSTALLATION.md#gpu-installation-for-videos).
+- **ffmpeg's threads are sized by the processors filex may use, and a
+  stream's state says when ffmpeg was killed** (task #385). ffmpeg counts
+  the machine's cores, not the container's share: given 4 CPUs on a
+  20-core machine, a software decode of a 4K HEVC 4:2:2 10-bit file opened
+  20 frame threads, reached 1.19 GB and was killed by a 1280 MiB memory
+  limit, which the player read as a dropped connection. A stream's
+  transcode and an `engine_run` ffmpeg now get `-threads <n>` before every
+  input whose options do not say `-threads`, and `-filter_threads <n>` and
+  `-filter_complex_threads <n>` unless the app gives them; `<n>` is Go's
+  `GOMAXPROCS` (which follows the container's CPU limit), 1 to 16, and an
+  operator lowers it with the `GOMAXPROCS` environment variable; an input
+  decoded on the graphics card gets at most 4, since each thread is another
+  surface in the card's frame pool (4K 4:2:2 HLG on VA-API: 1166 MB with 16,
+  535 MB with 4), and not 1, since a file the card cannot decode falls back
+  to the processor. Thumbnails too: a video or audio thumbnail's ffmpeg
+  decodes with at most 2 threads (a 4K 4:2:2 10-bit HEVC thumbnail took
+  535-588 MB with 16 and was killed next to a stream; about 300-450 MB with
+  2), and one video thumbnail runs at a time, a render that waits past its
+  time being left to draw later rather than marked failed.
+  `media_stream_state` gains `exit_reason` (`MediaStreamState.ExitReason`):
+  `killed` when a signal filex did not send ended ffmpeg, `out_of_memory`
+  when the memory cgroup counted an out-of-memory kill meanwhile, absent
+  for an exit of ffmpeg's own and for filex's own stop
+  ([APP-PLUGINS-API.md → What a transcode may say](docs/APP-PLUGINS-API.md#what-a-transcode-may-say)).
+- **Single sign-on that comes back to another app** (task #372).
+  `GET /api/auth/oidc/start?return_to=<address>[&silent=1]` ends the sign-in at an
+  address outside filex once filex's session is open - at once, without the
+  identity provider, when the browser is signed in already - so a portal can
+  pass its people through filex on the way to an app that shows filex in a
+  frame, and the frame opens signed in. Only origins on the new **trusted
+  return addresses** are honoured, compared parsed (scheme, host, port):
+  `FILEX_AUTH_RETURN_ORIGINS`, `auth.return_origins`, the **Trusted return
+  addresses** card on *Admin → Identity providers* (a save applies at once),
+  `auth.returnOrigins` in the Helm chart and the compose files. The address is
+  kept on the server with the round's `state` (the callback's query cannot
+  move it); `silent=1` asks the provider for no form (`prompt=none`); a round
+  that opens no session goes back with `filex_sso=failed`, so a chain never
+  stops in filex. A refused address is ignored and audited
+  (`auth.return_refused`). [SSO.md → Coming back to another app after SSO](docs/SSO.md#coming-back-to-another-app-after-sso).
+- **SSO inside a frame** (task #371). A sign-in page shown in another app's
+  frame (a webmail's sidebar app, a dashboard tile) signs in with SSO in a
+  window of its own, since the identity provider's page cannot be framed; the
+  window ends on filex's "Signed in" page (`/api/auth/oidc/done`), tells the
+  frame and closes, and the frame carries on as after a password sign-in. A
+  blocked window is offered as a link to a new tab, and a frame on another
+  site that still sees no session (third-party cookies) offers filex in a tab
+  of its own. [SSO.md → Signing in inside a frame](docs/SSO.md#signing-in-inside-a-frame).
+- **Connecting an app with Allow** (task #370). An app on another server - a
+  webmail plugin, a dashboard - sends the person to filex's sign-in page with
+  `connect_state`, `connect_challenge` (PKCE, S256), `redirect_uri`, `name` and
+  `scope`; after their sign-in the same page asks **Connect &lt;app&gt; to
+  filex?**, **Allow** sends a one-time code to the app's address, and the
+  app's server exchanges it at `POST /api/auth/connect/exchange` for
+  `{token, email}`. The key is the person's (kind `user`, source `connect`,
+  the `access.api` permission), with what the app asked trimmed to what the
+  person may hold, labelled with the app's name and host, and revoked on the
+  API keys page. Secure by default: an app connects only back to a trusted
+  return address (*Admin → Identity providers → Trusted return addresses*),
+  and while that list is empty no app connects at all - the page says so
+  (`connect_not_enabled`) and asks nothing. The desktop app's deep link needs
+  no list. [INTEGRATION.md → Connecting an app with Allow](docs/INTEGRATION.md#4h-connecting-an-app-with-allow).
+- **External services: an internal address for every service, on every
+  surface** ([#143](https://github.com/BRF-Tech/filex/issues/143)). The
+  draw.io and ONLYOFFICE cards have an **Internal address (filex → service)**
+  box right under the URL: the address filex's own requests go to when the
+  browser's is another - behind a reverse proxy that ends TLS, the
+  container's `http://` address. The URL stays the browser's (the frame,
+  `api.js`, the CSP, the capabilities); the health check and *Test now*, and
+  for ONLYOFFICE conversions, office thumbnails, the Test's route back and
+  saved-document downloads, go to the internal one. The card's server line
+  names the address it measured, and *Test now* tests the box's value without
+  saving it. The same setting is `internal_url` on `PATCH` and `POST …/test`
+  of `/api/admin/external/{name}` (with `internal_url` and `server_url` on
+  every row of `GET`) and on the admin MCP tools, `external_services.<service>.internal_url`
+  in the config file, `onlyoffice.internalUrl` and `drawio.internalUrl` in the
+  Helm chart, and the two variables in the compose files.
+  [CONFIGURATION.md → External services](docs/CONFIGURATION.md#external-services).
+
+### Changed
+
+- **A new storage is born with per-item access control on** (task #381). Only
+  administrators see it until it, or a folder in it, is given to someone. Until
+  now a new storage started with it off, so every account that signed in opened
+  it with the access of its role - and where a sign-in provider opens an
+  account for anybody at a first sign-in (`auto_create` on, no
+  `allowed_groups`: the default of OIDC, LDAP and the reverse-proxy header),
+  that was everybody the identity provider knows. One default on every way a
+  storage is made: the storage form (its switch starts on, and says what off
+  means before the storage is made), `POST /api/admin/storages` and the
+  `admin_storages_create` MCP tool (`rbac_enabled` left out: on;
+  `"rbac_enabled": false` keeps it off), `filex storage add` (`--rbac=false`)
+  and the storage seeded on a fresh install
+  (`FILEX_DEFAULT_STORAGE_RBAC_ENABLED=false`). The driver list says the
+  default (`default_rbac_enabled`). **Existing storages are unchanged**: no
+  migration touches a saved storage, so nobody loses access by upgrading.
+  [RBAC.md → New storages start with it on](docs/RBAC.md#new-storages-start-with-it-on).
+- **Open to every new account: a warning.** A storage with per-item access
+  control off, on an install where a sign-in provider opens an account for
+  anybody at a first sign-in, is marked on the storage list, on its page and on
+  *Admin → Identity providers*, naming the providers, with one click to the
+  storage's Access section. It goes when access control is on, or when the
+  provider opens accounts only for members of some groups. On the API:
+  `open_first_sign_in` on the storage list and page, `open_storages` on the
+  Identity providers list; a tenant's administrator is not told.
+  [SSO.md → First sign-in and storages with access control off](docs/SSO.md#first-sign-in-and-storages-with-access-control-off).
+- **`FILEX_DRAWIO_INTERNAL_URL` and `FILEX_ONLYOFFICE_INTERNAL_URL` seed the
+  card's Internal address**, like every other variable of External services:
+  on a row that has none, the variable's value is written at start, and from
+  then on the admin page's value stands (`filex settings reseed --external`
+  writes the variable's again). In 0.62.1 the variables were read at every
+  start and never stored; an install that set one keeps it - the first start
+  writes it onto the row - and changes it on the card from then on.
+- **The desktop app's token is made when the app collects its code**
+  (`POST /api/auth/desktop/exchange`), no longer when the browser finishes the
+  sign-in: a pairing abandoned before the exchange used to leave a working
+  token in the person's list. The app sees no difference.
+- **ImageMagick no longer reads PDF, PostScript or EPS, MVG or MSL scripts, or
+  text from a file, and starts no external program** (task #387). Every
+  ImageMagick run (HEIC, HEIF and AVIF thumbnails, the HEIC check at start,
+  an app's `engines:imagemagick`) carries filex's own security policy; the
+  formats it refuses are listed in
+  [CONFIGURATION.md → ImageMagick security policy](docs/CONFIGURATION.md#imagemagick-security-policy).
+  HEIC, HEIF, AVIF, PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, PSD, XCF, DDS and
+  EXR read and write as before, and a PDF is still written from pictures.
+  What it changes: ImageMagick no longer turns a PDF, a PostScript or EPS
+  file, or (on an ImageMagick without librsvg, the full image's included) an
+  SVG into pictures. The converter makes those with poppler, Ghostscript and
+  rsvg, which the full image carries; on a server without them, PDF,
+  PostScript, EPS and SVG can no longer be converted to pictures. An app that
+  asks ImageMagick for one of them gets a failed run with ImageMagick's "not
+  authorized by the security policy". A file named `.heic`, `.heif` or
+  `.avif` that is not a HEIF or AVIF picture inside is now `failed` with
+  that reason, without ImageMagick being started. ImageMagick reads and
+  writes only inside the run's own folder (an absolute path, `../`, the
+  folder's own path followed by `/../`, or a link that leads outside is
+  refused), and never a file with one of Windows' device names (`NUL`,
+  `CON`, `PRN`, `AUX`, `COM1`, `LPT1`, `CONIN$`, `CONOUT$` …, also
+  `nul.png`), on every system,
+  so an app that names a file that way fails everywhere alike. filex checks
+  at start that its policy is in force: an ImageMagick that did not read it,
+  one under a later system `policy.xml` that grants back something it
+  refuses (a refused coder, any delegate, a file outside the run's folder),
+  or a portable build that reads `policy.xml` from its working directory is
+  treated as not installed, and the log says why (*enginebin: ImageMagick
+  is not used*). A hardened system policy that only allows a few picture
+  formats passes. ImageMagick's own websafe policy refuses standard output
+  and the formats filex needs, so ImageMagick is not used under it; the log
+  names the step and the rule that refused it, or the folder on the
+  temporary folder's path whose name ImageMagick 7.1.2 refuses (`con.d`,
+  `nul.x`, `...`), which makes it refuse every file in the run's folder.
+
+### Fixed
+
+- **Deleted folders the trash cannot empty are shown, once, with a way out**
+  (task #383). Up to 0.47 a scan of an object store whose listing came back
+  short deleted folder rows alone while their files stayed, and the next scan
+  catalogued each folder again as a new row - with its files still bound to
+  the deleted one, so the file manager showed the folder empty. The purge
+  rightly keeps such a folder, but said so as a warning for each one on every
+  run, which an error tracker filed as a new event every day, and no screen
+  showed it. The run now says it once, at INFO (`held` in its summary), and
+  the admin **Trash** page lists these folders above the trash with **Put
+  back** (the items moved under the folder at their path; nothing else
+  changes, access included) and **Move to trash** (put back, then the
+  folder's ordinary delete). Nothing is deleted for good by either.
+  `GET /api/admin/trash/held`, `POST …/held/{id}/reattach` and
+  `POST …/held/{id}/discard`, and the admin MCP tools `admin_trash_held_*`;
+  a permanent delete of such a folder answers `409 folder_held`.
+  [TRASH-VERSIONING.md → Deleted folders the trash cannot empty](docs/TRASH-VERSIONING.md#deleted-folders-the-trash-cannot-empty).
+- **Files missing from their folder in the file manager come back on the next
+  scan** (task #383). The catalogue found a row by its path and never asked
+  which folder the row named, while the file manager lists a folder by that;
+  rows an older version had bound to another folder - a folder row deleted
+  alone, a neighbouring folder, the root - were on the storage and in search
+  but not in their folder, pass after pass. A scan now puts such a row under
+  the folder it is listing (a full scan, a folder rescan and the lazy
+  catalogue alike); only the folder it names changes, never its id, path,
+  shares, versions or access. The scan says once how many it put back.
+  [STORAGE.md → Sync](docs/STORAGE.md#sync).
+- **Catalog repair: Automatic or Warn only, per storage** (task #383). The
+  storage form's new **Catalog repair** (under *Advanced*;
+  `config.catalogue_repair`, the same key over REST, the admin MCP tools and
+  `filex storage add --config`) chooses whether a scan puts such rows back
+  (`automatic`) or leaves them and counts them once per pass (`warn`), with
+  the admin **Trash** page's **Put back** / **Move to trash** as the way out.
+  A storage that states none follows `FILEX_CATALOGUE_REPAIR`
+  (`sync.catalogue_repair`), `automatic` unless set. A value that is neither
+  mode is refused with `400`.
+  [STORAGE.md → Catalog repair](docs/STORAGE.md#catalog-repair).
+- **An upload ticket for a storage that does not answer: `503` within 10
+  seconds, and no ticket** (task #382). Minting asked the storage twice about
+  the destination and read a failure as "nothing there" both times, so
+  against an object store that took requests and never answered it waited
+  out both (20 s on S3's defaults, as long as an MCP client waits) and then
+  minted a ticket the upload could only fail. Every question a mint asks now
+  shares a 10-second budget; a storage that says it is down, or one that
+  outlasts the budget, answers `503 {"error":"storage_unavailable","hint":…}`
+  (the MCP tool says the same in words), and nothing is minted. A mint whose
+  caller stopped waiting mints nothing either - it used to finish, mint and
+  log `200` for a client long gone.
+- **The agent API answers a storage that is down with `503`**, not `500`:
+  `/api/ai/download`, and every `/api/ai` call, answers
+  `503 {"error":"storage_unavailable","hint":…}` - the upload ticket's own
+  answer - when the storage did not answer in time, refused the connection
+  or failed after its retries. Every other door that reports a storage's
+  error by its status says `503` for it too.
+- **A lock read cut short does not let a write through.** When a request
+  ended (its client left, or its time ran out) before the storage's app locks
+  were read, the write went on as if nothing were locked, and the log said
+  "continuing without them". Such a write is refused now; a database that
+  fails while the request is still alive is carried on through as before.
+- **`FILEX_ADMIN_EMAIL` / `FILEX_ADMIN_PASSWORD` set after the first start
+  are no longer ignored without a word**
+  ([GitHub #147](https://github.com/BRF-Tech/filex/issues/147), reported by
+  @factoryhub; task #391). They are a first-boot seed: filex uses them only
+  when the database has no users yet. A Helm install whose first start ran
+  with the chart's `admin` block still commented came up as `admin@local`
+  with a random password, and the block filled in afterwards changed nothing,
+  so signing in with it said "Wrong credentials" and no log line said why.
+  At every start where the two name an account or a password the database
+  does not have, filex now logs one warning (without either value) saying
+  they were ignored and that `filex admin random-password --email <email>`
+  sets the password; a restart with the values the database already holds
+  says nothing. The warning carries `database_set_up_at`, so a database kept
+  from an earlier install (a reused volume) shows as older than the install.
+  The chart's `values.yaml`, `values-full.yaml` and install notes, and the
+  configuration and installation guides, say it is a first-boot seed.
+  [INSTALLATION.md → First run](docs/INSTALLATION.md#first-run).
+- **An administrator seeded with capitals in `FILEX_ADMIN_EMAIL` signs in by
+  that e-mail** (task #391). Sign-in lowercases what is typed and every other
+  way of creating an account stores the e-mail lower case, but the first
+  start kept `FILEX_ADMIN_EMAIL` as written: `Admin@Example.com` was never
+  found by its e-mail, and the right password said "Wrong credentials" (the
+  username `admin` still worked). It is stored lower case now. An account
+  made that way before keeps its spelling and still signs in as `admin`.
+- **`PUID`/`PGID` keep the render node's group and the container's groups**
+  (task #392). With `PUID` set, the image's entrypoint switched to that user
+  with `su-exec uid:gid`, which leaves the one group and drops every other,
+  so `-e PUID=1000 --device /dev/dri --group-add 991` still could not open
+  the render node (*Permission denied*). The entrypoint now keeps the group
+  of every render node in `/dev/dri` (and of `FILEX_MEDIA_RENDER_DEVICE`
+  when it is a node under `/dev/dri`: a `by-path` link resolves to its
+  node, and a path or link outside it hands filex no group) and every
+  group the container was started with beyond root's own (Compose
+  `group_add`, Kubernetes `supplementalGroups`): it writes an account
+  `filex-puid` with those groups and switches to it by name. With nothing to
+  keep, it switches as before and `/etc` stays as it is; a read-only `/etc`
+  falls back to that with one line saying which groups are lost. As root
+  and with `--user`, nothing changes. `--device /dev/dri` alone is now
+  enough with `PUID`/`PGID`. ⚠ A change in behaviour: every group you give
+  the container (`--group-add`, Compose `group_add`, Kubernetes
+  `supplementalGroups` and `fsGroup`) is now filex's too under `PUID`; a
+  `--group-add` with the docker socket's group lets filex talk to Docker, so
+  give only the groups filex needs. `docker/test-entrypoint.sh` runs the
+  cases in throwaway containers (one preparation image, then every case
+  with `--network none`, names prefixed `FILEX_TEST_PREFIX`, default
+  `filex-entrytest-`, removed at the end).
+  [INSTALLATION.md → GPU with Docker](docs/INSTALLATION.md#gpu-with-docker),
+  [DOCKER.md → PUID / PGID](docs/DOCKER.md#puid--pgid-the-usual-self-hosted-way).
+- **`PUID=00` is root, and `PGID=0` is said** (task #392). A PUID with
+  leading zeros was compared as text, so `PUID=00` went on to chown `/data`
+  and to write an account with uid `00` that ran as root anyway; leading
+  zeros are now dropped (`PUID=01000` is 1000) and `PUID=00` stays root like
+  `PUID=0`, with `/etc` untouched. `PGID=0` still runs, with one line saying
+  it puts filex in root's group.
+- **`CONIN$`, `CONOUT$`, `COM¹`-`COM³` and `LPT¹`-`LPT³` are device names
+  on Windows too** (task #387). Sync, `filex decrypt` and the desktop app's
+  copies now write a server item named like one of them (`conout$.txt`,
+  `lpt².txt` too) with a `_` in front (`_CONIN$`, `_COM¹`), like `CON` or
+  `aux.txt`; before, they were written as they are, though Windows reserves
+  these names (the console's two, and ports written with superscript
+  digits).
+  [SYNC.md → Names your computer cannot hold](docs/SYNC.md#names-your-computer-cannot-hold).
+
+### Security
+
+- **ffmpeg reads a user's file as a media container and nothing else**
+  (task #390). ffmpeg chooses how to read a file from its bytes, not its
+  name, and some of its readers take a list of other places to open: a DASH
+  manifest, an ffconcat script, an HLS playlist, an SDP description. A user
+  who could upload could store one under a video or audio name, and the
+  thumbnail filex drew for it was the first frame (or the waveform) of
+  another media file: any file with a media extension (mp4, mov, webm, m4a,
+  ts, ...) the filex process could read, named by its absolute path, or a
+  file next to the upload in the thumbnail work folder. It was seen by
+  whoever could see the uploaded file's thumbnail. No network address was
+  reached (ffmpeg holds a local file's nested reads to local files) and no
+  text file was read. Every ffmpeg and ffprobe filex runs on a user's
+  file now reads it under one rule (`mediacmd.InputGuard`): a whitelist of
+  containers that hold their own media (no list, playlist, manifest,
+  image-sequence or device reader) and the one protocol it is read over
+  (`file` for a thumbnail, filex's loopback address for a stream and
+  `media_probe`). Such a file's thumbnail fails with "the content is not a
+  media container filex reads". In the whitelist, the YUV4MPEG entry named
+  no reader and is now `yuv4mpegpipe`, and Musepack SV8, DSF and DSDIFF
+  audio are read too.
+  Exposure: another media file's picture or waveform, shown to whoever
+  sees the upload's thumbnail. Affected: video thumbnails 0.1.0 through
+  0.62.1 and audio waveforms 0.1.7 through 0.62.1, with an ffmpeg that has
+  the DASH reader (built with libxml2, as the Docker image's and the usual
+  distribution builds are). Fixed in 0.63.0.
+- **ImageMagick runs under a restrictive policy and sees only the file it
+  was handed** (task #387). Up to 0.62 filex gave ImageMagick no policy of
+  its own, and the full image's system policy restricts nothing. ImageMagick
+  picks some formats by a file's content, and some formats name other files
+  inside them, which the argument rule of `engine_run` never saw. So an app
+  holding the `engines:imagemagick` permission could have ImageMagick read
+  files outside its run directory and write files outside it (since 0.43.0),
+  and a file uploaded under a HEIC, HEIF or AVIF name whose content was
+  another format was handed by the thumbnail pipeline to the SVG renderer
+  (which reads pictures under the server's temporary folder) or to
+  Ghostscript (since 0.50.0). Now every ImageMagick run carries filex's
+  policy, written into a folder of the run's own: the formats that name
+  other files, programs, the network, the screen or the clipboard refused,
+  every delegate refused, every file outside the run's own folder refused
+  however its name is spelled, Windows' device names refused on every
+  system (`NUL`, `AUX`, `COM1`, the console's `CONIN$` and `CONOUT$` …),
+  resources capped; it runs with a minimal environment, none of the
+  server's own variables; ImageMagick is used only where a check at start
+  shows the policy in force; and the thumbnail pipeline starts ImageMagick
+  only for content that is a HEIF or AVIF picture, under a name the file's
+  own name does not choose.
+  [CONFIGURATION.md → ImageMagick security policy](docs/CONFIGURATION.md#imagemagick-security-policy).
+  Exposure: files read and written outside the run directory by an app
+  granted `engines:imagemagick`; a disguised upload's thumbnail drawn by the
+  SVG renderer, which reads pictures under the server's temporary folder,
+  or by Ghostscript. Affected: apps 0.43.0 through 0.62.1, thumbnails
+  0.50.0 through 0.62.1. Fixed in 0.63.0.
+- **`engine_run` keeps every engine inside its run directory** (task
+  #388). Since `engine_run` arrived in 0.43.0, an app
+  granted an engine could pass arguments that took the engine past its
+  private run directory, although every argument had to be a bare token:
+  an output handed to a program on the server (ImageMagick, Ghostscript),
+  Ghostscript's `-dSAFER` turned off by a spelling the rule did not know,
+  ffmpeg made to read or write a network address or a file the run
+  directory does not hold (through a protocol, a format or an option that
+  reaches one), and ffmpeg filters that open a network socket, load a
+  shared library or read a file of their own. Only an app an administrator
+  installed and granted the engine (`engines:ffmpeg`, `engines:ghostscript`,
+  `engines:imagemagick`) could do it, for as long as its job ran. The rule
+  is one package now (`pluginkit/enginecmd`), called by the host and by the
+  test kit alike (the kit's own copy had fallen behind the host's): no
+  engine's output may be a program; Ghostscript keeps `-dSAFER` under every
+  spelling, looks for its own files only where filex installed them (no
+  `-P`, `-I…`, resource or font directories, and no input named like one
+  of its files, such as `gs_init.ps`, which `-P` made it run before
+  `-dSAFER`) and writes only a bare file name; ImageMagick writes only a
+  bare file name (an output name's `%[filename:…]` escape could take a
+  path from the input file's own comment), reads no arguments from a file
+  (`-script`), starts as no other tool (its first argument is an option,
+  an image or one of the tools engine_run runs: not `conjure`, `import`,
+  `mogrify`, a name ending in `script`, …) and reads neither the screen
+  nor the clipboard; no argument of any engine names a drive (on Windows
+  `D:secret.pdf` is drive D's current directory); ffmpeg's command line is
+  read option by option - bare input and output names, formats from a
+  list, options from a closed list (ffmpeg's own that open nothing, a bare
+  file name for `-attach` and `-passlogfile`, and the codec and format
+  options whose value cannot name a file or an address; the presets,
+  which apply a file of options, refused), no value that starts with a
+  protocol (`subfile,…` included; an encoder's own parameter list names no
+  drive), filter graphs decoded the way ffmpeg
+  decodes them (a quoted or escaped filter name is found) and held to a
+  list of refused filters, Windows' desktop and window capture among them -
+  and filex reads every ffmpeg input through the file protocol and a
+  closed list of formats that hold their media themselves. Upgrade if your
+  apps are granted engines; an app that used none of this sees no
+  difference, and an app that passes ffmpeg an option off the list gets
+  `invalid` with the option's name.
+  Exposure: a program run, files read or written and network addresses
+  reached outside the run directory, by an app granted an engine.
+  Affected: 0.43.0 through 0.62.1. Fixed in 0.63.0.
+- **An app is not told the server's paths in a host function's error**
+  (task #388).
+  Where a storage, the spool or a temporary file lives on the server was
+  part of some `internal` and `unavailable` errors (an operating system
+  error passed on); such paths are replaced with `<server path>` now, and
+  on a share link in every error. `engine_run`'s output tails name the
+  files of the run directory, not where the server keeps it.
+  Exposure: where the server keeps a storage, the spool or a temporary
+  file (no file content), told to an installed app. Affected: 0.43.0
+  through 0.62.1. Fixed in 0.63.0.
+
 ## [0.62.1] - 2026-11-28
 
 ### Fixed

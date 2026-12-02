@@ -209,6 +209,20 @@ export const en: Record<string, string> = {
   'viewer.save_error': 'Error',
   'viewer.editor_loading': 'Loading editor…',
   'viewer.no_preview': 'No preview for this file type yet.',
+  /* A video this browser cannot play (#145, VideoPreview): the reason is the
+     codec, measured by playing it - never its size. */
+  'viewer.video.unplayable': 'This browser cannot play this video',
+  'viewer.video.reason.codec': 'Its picture or sound is encoded in a codec this browser cannot decode.',
+  'viewer.video.reason.format': 'This browser does not support its format or its codec.',
+  'viewer.video.reason.no_picture': 'Its picture is encoded in a codec this browser cannot decode: only the sound would play.',
+  'viewer.video.reason.no_frames': 'It started, but no picture came: its codec is most likely one this browser does not decode.',
+  /* The video could not be LOADED (task #384): not a codec story, and the
+     viewer offers Try again (error.retry). */
+  'viewer.video.load_failed': 'This video could not be loaded',
+  'viewer.video.reason.network': 'The connection dropped while it was loading.',
+  'viewer.video.reason.server': 'The server could not send it (error {status}).',
+  /* Not known whether it has a picture at all: the sound plays. */
+  'viewer.video.sound_only': 'Only the sound of this file plays in this browser.',
   'viewer.edit': 'Edit',
   'viewer.close': 'Close',
   'presence.expand': 'Show names',
@@ -634,6 +648,21 @@ export const en: Record<string, string> = {
   'opc.kind.plugin': 'App',
   'opc.kind.trash': 'Empty trash',
   'opc.kind.thumbs': 'Thumbnail repair',
+
+  /* Speed and time left on a row that carries bytes (GitHub #144,
+     lib/transferRate): "12.4 GB / 40 GB · 85 MB/s · ~6 min left". */
+  'opc.rate': '{size}/s',
+  'opc.eta': '~{time} left',
+  'opc.estimating': 'calculating time left…',
+  'opc.stalled': 'stalled',
+  'opc.average': 'Average: {rate}',
+  'opc.elapsed': 'Elapsed: {time}',
+  'opc.total_eta': '~{time} left in all',
+  'opc.batch': 'File {n} of {total}',
+  'opc.duration.seconds': '{n} sec',
+  'opc.duration.minutes': '{n} min',
+  'opc.duration.hours': '{h} h',
+  'opc.duration.hours_minutes': '{h} h {m} min',
 
   /* A folder's contents on hover (FolderPeek, useFolderPeek). */
   'peek.items': '{n} items',

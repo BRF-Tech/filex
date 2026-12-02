@@ -66,7 +66,11 @@ export const AuthApi = {
   /** A navigation, not a request — under the API base (and so under the base
    *  path a sub-path deployment serves filex at). `instance` and `realm` pick
    *  one SSO of one tenant (a tenant with no address of its own signs in on
-   *  the platform's). */
+   *  the platform's). `returnTo` is where the sign-in ends: a framed sign-in
+   *  page's window passes the server's done page (lib/ssoPopup,
+   *  `<base>/api/auth/oidc/done`), which tells the frame and closes itself;
+   *  any other path the server does not follow, and the sign-in lands on the
+   *  panel as it always has. */
   oidcStartUrl(
     provider: string = 'oidc',
     returnTo: string = '/admin/',

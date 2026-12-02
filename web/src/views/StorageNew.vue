@@ -31,6 +31,10 @@ const drivers = useStorageDriversStore();
 const driver = ref<StorageDriver>('local');
 const name = ref('');
 const readOnly = ref(false);
+/** Per-item access control (task #381). It starts from the server's default
+ *  for a new storage (`default_rbac_enabled`: on), never a value of the
+ *  form's own, and is always sent, so what the switch shows is what is made. */
+const rbacEnabled = ref(false);
 /** Poll cadence in minutes; '' = the server default. Seconds on the wire. */
 const syncIntervalMin = ref<number | ''>('');
 /** How the catalog is kept current (StorageSyncMode). It starts from the
@@ -60,6 +64,7 @@ onMounted(async () => {
   }
   config.value = drivers.defaults(driver.value);
   syncMode.value = drivers.defaultSyncMode(driver.value);
+  rbacEnabled.value = drivers.defaultRbacEnabled(driver.value);
 });
 
 /** The storage's scan settings (issue #44): the same for every driver. */
@@ -110,6 +115,7 @@ async function submit() {
       driver: driver.value,
       config: config.value,
       read_only: readOnly.value,
+      rbac_enabled: rbacEnabled.value,
       sync_interval_s: secondsFromMinutes(syncIntervalMin.value),
       sync_mode: syncMode.value,
     });
@@ -214,6 +220,7 @@ async function createDiscovered() {
           driver: driver.value,
           config: { ...config.value, [rootKey.value]: c.root },
           read_only: readOnly.value,
+          rbac_enabled: rbacEnabled.value,
           sync_interval_s: secondsFromMinutes(syncIntervalMin.value),
           sync_mode: syncMode.value,
         });
@@ -286,6 +293,22 @@ async function createDiscovered() {
         v-model="readOnly"
         :label="t('storages.fields.readOnly')"
       />
+      <Toggle
+        v-model="rbacEnabled"
+        :label="t('storages.fields.rbac')"
+        :description="t('storages.fields.rbacHint')"
+        data-testid="storage-new-rbac"
+      />
+      <!-- Not before the server's default has arrived: the switch starts off
+           until then, and the warning would flash on an install where it
+           starts on. -->
+      <p
+        v-if="!rbacEnabled && drivers.loaded"
+        class="text-xs text-amber-600 dark:text-amber-500 -mt-1"
+        data-testid="storage-new-rbac-off"
+      >
+        {{ t('storages.fields.rbacOffWarning') }}
+      </p>
       <Input
         v-model="syncIntervalMin"
         type="number"

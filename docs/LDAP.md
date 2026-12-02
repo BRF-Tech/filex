@@ -688,6 +688,13 @@ Environment: `FILEX_OIDC_AUTO_CREATE`, `FILEX_OIDC_ALLOWED_GROUPS`,
 `FILEX_HEADER_AUTO_CREATE`, `FILEX_HEADER_ALLOWED_GROUPS` (or the same keys under
 `auth.<provider>.*` in `config.yaml`, or on the Identity providers page).
 
+**A provider that opens accounts to anybody** (`auto_create` on, `allowed_groups`
+empty) hands every storage whose per-item access control is off to everybody it
+lets in, the first time they sign in. The panel warns about each such storage on
+the storage list, its page and the Identity providers page, and a new storage is
+born with access control on since 0.63
+([SSO.md → First sign-in and storages with access control off](SSO.md#first-sign-in-and-storages-with-access-control-off)).
+
 **Group → role is not configured here.** It is the permission rules that already
 target an SSO group ([PERMISSIONS.md](PERMISSIONS.md)): a new account starts with
 the lowest-numbered enabled role whose SSO-group target matches one of its

@@ -40,6 +40,7 @@ package instancesettings
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -51,6 +52,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/config"
 	"github.com/brf-tech/filex/backend/internal/dbsetting"
+	"github.com/brf-tech/filex/backend/internal/returnto"
 )
 
 // Group is the admin page whose card draws the setting.
@@ -71,6 +73,8 @@ const (
 	// protocols filex serves itself. Its own card: it was first drawn under
 	// "Before a file is overwritten", where a TLS row reads as nonsense.
 	GroupConnections Group = "connections"
+	// GroupIdentity: Admin → Identity providers, the sign-in's own settings.
+	GroupIdentity Group = "identity"
 )
 
 // Kind is how the page draws the setting.
@@ -82,7 +86,17 @@ const (
 	// KindLanguage: a language tag, or "" for the setting's own fallback
 	// (the browser's language, the instance's default language).
 	KindLanguage Kind = "language"
+	// KindOrigins: a list of origins (`https://app.example.com`, package
+	// returnto), the value an array of strings. Stored as one line, the
+	// origins canonical and separated by spaces; a list emptied on the page
+	// is stored as `none`, so the next start does not seed the
+	// configuration's list over the operator's choice (an empty row reads as
+	// "never set", dbsetting.StringSpec).
+	KindOrigins Kind = "origins"
 )
+
+// noOrigins is how an emptied list of origins is stored.
+const noOrigins = "none"
 
 // Setting is one row of the list.
 type Setting struct {
@@ -126,6 +140,54 @@ func checkLanguage(v string) error {
 }
 
 func normLanguage(raw string) string { return strings.TrimSpace(raw) }
+
+// normOrigins writes a list of origins the one way it is stored: canonical
+// entries, duplicates left out, separated by spaces. An entry that is not an
+// origin is kept as typed, for checkOrigins to refuse by name.
+func normOrigins(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if strings.EqualFold(raw, noOrigins) {
+		return noOrigins
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, e := range returnto.Split(raw) {
+		if c, err := returnto.ParseOrigin(e); err == nil {
+			e = c
+		}
+		if !seen[e] {
+			seen[e] = true
+			out = append(out, e)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func checkOrigins(v string) error {
+	if v == "" || v == noOrigins {
+		return nil
+	}
+	_, err := returnto.ParseList(returnto.Split(v))
+	return err
+}
+
+// originsOf reads a stored list: `none` and "" are the empty list.
+func originsOf(text string) []string {
+	if text == "" || text == noOrigins {
+		return []string{}
+	}
+	list, err := returnto.ParseList(returnto.Split(text))
+	if err != nil {
+		return []string{}
+	}
+	return list
+}
+
+func originsSetting(s Setting, key, env string) Setting {
+	s.Kind = KindOrigins
+	s.stringSpec = &dbsetting.StringSpec{Key: key, EnvVar: env, Normalize: normOrigins, Check: checkOrigins}
+	return s
+}
 
 // ceilDiv rounds n/d up: a configuration's 30 s interval is 1 minute, never 0.
 func ceilDiv(n, d int64) int {
@@ -212,6 +274,24 @@ var all = []Setting{
 		},
 	}, dbsetting.IntSpec{Key: "thumbs.sweep_interval_minutes", EnvVar: "FILEX_THUMBS_SWEEP_INTERVAL", Default: 360, Min: 10, Max: 10080, Unit: "minutes"}),
 
+	// ── Identity providers ─────────────────────────────────────────────
+	// The trusted return addresses (internal/returnto): where an SSO start's
+	// return_to and an app connection's redirect_uri may lead. Live: the two
+	// doors read the holder the server keeps up to date (SetLive).
+	originsSetting(Setting{
+		Key: "auth.return_origins", Group: GroupIdentity, EnvVar: "FILEX_AUTH_RETURN_ORIGINS", ConfigKey: "auth.return_origins",
+		fromConfig: func(c *config.Config) (any, bool) {
+			list, err := returnto.ParseList(c.Auth.ReturnOrigins)
+			if err != nil {
+				// Stored as given: the seed refuses it by name and leaves the
+				// default (no return addresses) in force.
+				return append([]string(nil), c.Auth.ReturnOrigins...), true
+			}
+			return list, len(list) > 0
+		},
+		toConfig: func(c *config.Config, v any) { c.Auth.ReturnOrigins = v.([]string) },
+	}, "auth.return_origins", "FILEX_AUTH_RETURN_ORIGINS"),
+
 	// ── Protection ─────────────────────────────────────────────────────
 	boolSetting(Setting{
 		Key: "versions.on_overwrite", Group: GroupProtection, EnvVar: "FILEX_VERSIONS_ON_OVERWRITE", ConfigKey: "versions_on_overwrite", Restart: true,
@@ -261,6 +341,21 @@ var all = []Setting{
 		},
 		toConfig: func(c *config.Config, v any) { c.CoEdit.UnsavedDays = v.(int) },
 	}, dbsetting.IntSpec{Key: "coedit.unsaved_days", EnvVar: "FILEX_COEDIT_UNSAVED_DAYS", Default: 30, Min: 1, Max: 365, Unit: "days"}),
+	// The apps' stream sessions (media:stream, task #385). Live, so no
+	// Restart: the server registers a hook for each (server/media.go,
+	// wireMediaLimits). A change holds the sessions opened from then on; the
+	// open ones keep running with what they were opened with, idle timeout
+	// and end time included.
+	mediaInt("media.max_transcodes", "FILEX_MEDIA_MAX_TRANSCODES", "media.max_transcodes", "streams", 2, 0, 64,
+		func(c *config.Config) *int { return &c.Media.MaxTranscodes }),
+	mediaInt("media.max_transcodes_per_user", "FILEX_MEDIA_MAX_TRANSCODES_PER_USER", "media.max_transcodes_per_user", "streams", 1, 1, 16,
+		func(c *config.Config) *int { return &c.Media.MaxTranscodesPerUser }),
+	mediaInt("media.max_sessions_per_user", "FILEX_MEDIA_MAX_SESSIONS_PER_USER", "media.max_sessions_per_user", "streams", 8, 1, 64,
+		func(c *config.Config) *int { return &c.Media.MaxSessionsPerUser }),
+	mediaInt("media.idle_timeout_seconds", "FILEX_MEDIA_IDLE_TIMEOUT", "media.idle_timeout_seconds", "seconds", 300, 15, 3600,
+		func(c *config.Config) *int { return &c.Media.IdleTimeoutSeconds }),
+	mediaInt("media.session_ttl_minutes", "FILEX_MEDIA_SESSION_TTL", "media.session_ttl_minutes", "minutes", 240, 5, 1440,
+		func(c *config.Config) *int { return &c.Media.SessionTTLMinutes }),
 
 	// ── Notifications ──────────────────────────────────────────────────
 	boolSetting(Setting{
@@ -286,6 +381,19 @@ func appMB(key, env, yaml string, def, max int, field func(*config.Config) *int)
 	}, dbsetting.IntSpec{Key: key, EnvVar: env, Default: def, Min: 1, Max: max, Unit: "MB"})
 }
 
+// mediaInt is one of the stream sessions' limits, applied at once (no
+// Restart; up to the first 0.63 candidates it said Restart while the hook
+// applied it anyway). Unlike the other apps' numbers a value of the
+// configuration counts as set when it differs from the default, 0 included
+// (FILEX_MEDIA_MAX_TRANSCODES=0 is "off").
+func mediaInt(key, env, yaml, unit string, def, min, max int, field func(*config.Config) *int) Setting {
+	return intSetting(Setting{
+		Key: key, Group: GroupApps, EnvVar: env, ConfigKey: yaml, Unit: unit,
+		fromConfig: func(c *config.Config) (any, bool) { v := *field(c); return v, v >= min && v != def },
+		toConfig:   func(c *config.Config, v any) { *field(c) = v.(int) },
+	}, dbsetting.IntSpec{Key: key, EnvVar: env, Default: def, Min: min, Max: max, Unit: unit})
+}
+
 // All is the list, in order.
 func All() []Setting { return append([]Setting(nil), all...) }
 
@@ -306,6 +414,8 @@ func (s Setting) Default() any {
 		return s.intSpec.Default
 	case KindBool:
 		return s.boolSpec.Default
+	case KindOrigins:
+		return []string{}
 	default:
 		return s.stringSpec.Default
 	}
@@ -326,6 +436,8 @@ func (s Setting) Resolve(ctx context.Context, g dbsetting.Getter) any {
 		return s.intSpec.Resolve(ctx, g)
 	case KindBool:
 		return s.boolSpec.Resolve(ctx, g)
+	case KindOrigins:
+		return originsOf(s.stringSpec.Resolve(ctx, g))
 	default:
 		return s.stringSpec.Resolve(ctx, g)
 	}
@@ -340,6 +452,11 @@ func (s Setting) text(v any) string {
 		return dbsetting.FormatBool(t)
 	case string:
 		return t
+	case []string:
+		if len(t) == 0 {
+			return noOrigins
+		}
+		return strings.Join(t, " ")
 	}
 	return fmt.Sprint(v)
 }
@@ -349,11 +466,13 @@ func (s Setting) text(v any) string {
 type FieldError struct {
 	Key string
 	// Code: "range" (an int outside Min..Max), "type" (not a number / not a
-	// switch / not text), "language" (not a language tag), "unknown" (no such
-	// setting).
+	// switch / not text), "language" (not a language tag), "origin" (an entry
+	// of a list of origins that is not one, named in Entry), "unknown" (no
+	// such setting).
 	Code     string
 	English  string
 	Min, Max int
+	Entry    string
 }
 
 func (e *FieldError) Error() string { return e.Key + ": " + e.English }
@@ -376,6 +495,29 @@ func (s Setting) Canonical(raw json.RawMessage) (string, any, *FieldError) {
 			return "", nil, &FieldError{Key: s.Key, Code: "type", English: "must be true or false"}
 		}
 		return dbsetting.FormatBool(b), b, nil
+	case KindOrigins:
+		// An array of origins, or one text of them (an API client, the CLI).
+		var list []string
+		if err := json.Unmarshal(raw, &list); err != nil {
+			var one string
+			if err := json.Unmarshal(raw, &one); err != nil {
+				return "", nil, &FieldError{Key: s.Key, Code: "type", English: "must be a list of addresses such as https://app.example.com"}
+			}
+			list = returnto.Split(one)
+		}
+		clean, err := returnto.ParseList(list)
+		if err != nil {
+			fe := &FieldError{Key: s.Key, Code: "origin", English: err.Error()}
+			var ee *returnto.EntryError
+			if errors.As(err, &ee) {
+				fe.Entry = ee.Entry
+			}
+			return "", nil, fe
+		}
+		if len(clean) == 0 {
+			return noOrigins, clean, nil
+		}
+		return strings.Join(clean, " "), clean, nil
 	default:
 		var v string
 		if err := json.Unmarshal(raw, &v); err != nil {
@@ -508,6 +650,8 @@ func (s Setting) seedValue(ctx context.Context, st dbsetting.Store, v any, sourc
 		return s.intSpec.SeedValue(ctx, st, v.(int), source)
 	case KindBool:
 		return s.boolSpec.SeedValue(ctx, st, v.(bool), source)
+	case KindOrigins:
+		return s.stringSpec.SeedValueFrom(ctx, st, strings.Join(v.([]string), " "), source)
 	default:
 		return s.stringSpec.SeedValueFrom(ctx, st, v.(string), source)
 	}

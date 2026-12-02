@@ -73,4 +73,34 @@ describe('docker/entrypoint.sh', () => {
       expect(line.trim(), 'filex must be exec-ed, so tini’s signals reach it').toMatch(/^exec\s/);
     }
   });
+
+  // ⚠ `su-exec uid:gid` sets that one group and drops every other: with
+  // `-e PUID=1000 --group-add <render gid>` filex started without the render
+  // group and could not open the GPU (0.62.1, Intel UHD 770: groups=1000).
+  // docker/test-entrypoint.sh runs the cases in containers; this holds the
+  // shape it relies on.
+  it('keeps a render node’s group and the container’s groups when it drops to PUID/PGID', () => {
+    expect(script).toContain('for node in /dev/dri/renderD* "${FILEX_MEDIA_RENDER_DEVICE:-}"; do');
+    // By name, so su-exec's initgroups keeps them.
+    expect(script).toMatch(/^\s*exec su-exec filex-puid "\$BIN" "\$@"/m);
+    // Nothing to keep: the drop is the one before, and /etc is not written.
+    expect(script).toMatch(/if \[ -z "\$groups" \]; then\n\s*exec su-exec "\$\{uid\}:\$\{gid\}" "\$BIN" "\$@"/);
+    // root's own groups in the image (disk among them) are never handed on.
+    expect(script).toContain('if (m[i] == "root")');
+  });
+
+  // ⚠ A FILEX_MEDIA_RENDER_DEVICE outside /dev/dri (/dev/kmem, a tty, a
+  // disk, /dev/dri/../sda, a link out of /dev/dri) must not hand filex its
+  // group; a by-path link resolves to its node (stat -L). PUID=00 is root and
+  // writes nothing to /etc. docker/test-entrypoint.sh runs these cases.
+  it('keeps the group of a device under /dev/dri only, and reads PUID=00 as root', () => {
+    expect(script).toContain('real=$(readlink -f "$node" 2>/dev/null || true)');
+    expect(script).toMatch(/\/dev\/dri\/\*\) if \[ -c "\$real" \]; then stat -L -c %g "\$real"; fi ;;/);
+    expect(script).not.toMatch(/stat -c %g "\$node"/);
+    expect(script).toContain('while [ -n "${uid#0}" ] && [ "${uid#0}" != "$uid" ]; do uid=${uid#0}; done');
+    const strip = script.indexOf('do uid=${uid#0}; done');
+    const root = script.indexOf('if [ "$uid" = "0" ]; then');
+    expect(strip).toBeGreaterThan(-1);
+    expect(root).toBeGreaterThan(strip);
+  });
 });

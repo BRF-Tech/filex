@@ -15,11 +15,17 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/identity"
 	"github.com/brf-tech/filex/backend/internal/model"
 )
+
+// defaultAdminEmail is the first administrator's e-mail when FILEX_ADMIN_EMAIL
+// is not set.
+const defaultAdminEmail = "admin@local"
 
 // FirstRunCredentials is what FirstRun returns when bootstrapping. Empty
 // AdminEmail means no first-run was needed (a user already exists).
@@ -31,6 +37,23 @@ type FirstRunCredentials struct {
 	// FILEX_ADMIN_PASSWORD — the operator already knows the password, so it is
 	// neither written to disk nor echoed in the banner.
 	Preset bool
+	// SeedIgnored is true when no bootstrap was needed (the database already
+	// has users) but FILEX_ADMIN_EMAIL / FILEX_ADMIN_PASSWORD name something
+	// the database does not hold: no account with that e-mail, or that account
+	// with another password. Those values are a first-boot seed and were not
+	// applied. Start logs it with warnSeedIgnored (GitHub #147: a Helm install
+	// whose first start had no admin block came up as admin@local with a random
+	// password, the block filled in later was skipped without a word, and
+	// signing in with it said "Wrong credentials").
+	SeedIgnored bool
+	// DatabaseSetUpAt is when this database's first administrator was made
+	// (the `first_run_at` setting, RFC 3339), filled with SeedIgnored. It is
+	// how an operator who did set the values before installing tells that
+	// the database is not new: a date before the install means its volume was
+	// kept from an earlier one (GitHub #147: two crash-restarts in the first
+	// seconds while postgres started, then "no migrations to run" and no
+	// first-run banner - a schema and accounts already there).
+	DatabaseSetUpAt string
 }
 
 // FirstRun checks whether the users table is empty. If so it creates an admin
@@ -41,18 +64,30 @@ type FirstRunCredentials struct {
 // admin@local with a fresh random password written to a 0600 file at
 // {dataDir}/.first-run.txt.
 //
-// Returns zero-value FirstRunCredentials when no bootstrap was performed.
+// ⚠ adminEmail/adminPassword are a first-boot seed: with users present they
+// change nothing. The result then carries SeedIgnored when they do not match
+// the database, and no credentials (zero AdminEmail: no bootstrap was
+// performed).
 func FirstRun(ctx context.Context, store db.Store, dataDir, adminEmail, adminPassword string) (FirstRunCredentials, error) {
 	count, err := store.CountUsers(ctx)
 	if err != nil {
 		return FirstRunCredentials{}, fmt.Errorf("firstrun: count users: %w", err)
 	}
 	if count > 0 {
-		return FirstRunCredentials{}, nil
+		fr := FirstRunCredentials{SeedIgnored: !seedHolds(ctx, store, adminEmail, adminPassword)}
+		if fr.SeedIgnored {
+			fr.DatabaseSetUpAt, _ = store.GetSetting(ctx, "first_run_at")
+		}
+		return fr, nil
 	}
-	email := strings.TrimSpace(adminEmail)
+	// ⚠ Stored lower case, as every other door that creates an account does
+	// (POST /api/admin/users, `filex admin`): sign-in lowercases what is typed
+	// (identity.Normalize) and looks the e-mail up exactly, so an administrator
+	// seeded as "Admin@Example.com" was never found by its e-mail and every
+	// sign-in with it said "Wrong credentials".
+	email := identity.Normalize(adminEmail)
 	if email == "" {
-		email = "admin@local"
+		email = defaultAdminEmail
 	}
 	pw := adminPassword
 	preset := pw != ""
@@ -102,6 +137,57 @@ func FirstRun(ctx context.Context, store db.Store, dataDir, adminEmail, adminPas
 		AdminPassword: pw,
 		WroteFile:     path,
 	}, nil
+}
+
+// seedHolds reports whether a database that already has users holds what the
+// first-boot seed names, so a restart with unchanged FILEX_ADMIN_* values says
+// nothing (Umbrel passes both on every start; a Helm values file keeps them).
+// Nothing supplied holds. The account is the one first run would have created:
+// the supplied e-mail, else admin@local; a supplied password must open that
+// account's local password. A lookup error counts as "does not hold": the
+// warning it leads to is harmless, a silent skip is what #147 was.
+func seedHolds(ctx context.Context, store db.Store, adminEmail, adminPassword string) bool {
+	email := identity.Normalize(adminEmail)
+	if email == "" && adminPassword == "" {
+		return true
+	}
+	if email == "" {
+		email = defaultAdminEmail
+	}
+	user, err := store.GetUserByEmail(ctx, email)
+	if (err != nil || user == nil) && adminEmail != "" {
+		// An administrator seeded before FirstRun lowercased the e-mail
+		// keeps the spelling it was given: the same values still name it.
+		user, err = store.GetUserByEmail(ctx, strings.TrimSpace(adminEmail))
+	}
+	if err != nil || user == nil {
+		return false
+	}
+	if adminPassword == "" {
+		return true
+	}
+	return user.PasswordHash != "" &&
+		bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(adminPassword)) == nil
+}
+
+// warnSeedIgnored logs, on one line, that FILEX_ADMIN_EMAIL /
+// FILEX_ADMIN_PASSWORD were not applied and how to set the password instead.
+// Neither value is logged: the password is a secret, and the e-mail is left
+// for the operator to fill in (`filex admin random-password` sets the password
+// of an existing account, and creates the administrator when there is none
+// with that e-mail). The Docker and Kubernetes forms of the command are in
+// docs/INSTALLATION.md, First run. When the database recorded its first start,
+// the line carries it (database_set_up_at): a date before this install says
+// the database volume was kept from an earlier one.
+func warnSeedIgnored(log *slog.Logger, fr FirstRunCredentials) {
+	if !fr.SeedIgnored {
+		return
+	}
+	var attrs []any
+	if fr.DatabaseSetUpAt != "" {
+		attrs = append(attrs, slog.String("database_set_up_at", fr.DatabaseSetUpAt))
+	}
+	log.Warn("firstrun: FILEX_ADMIN_EMAIL / FILEX_ADMIN_PASSWORD ignored: they seed the first administrator only while the database has no users, and accounts already exist; set the password with `filex admin random-password --email <email>`", attrs...)
 }
 
 // generatePassword returns a cryptographically-strong random ASCII string.

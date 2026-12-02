@@ -281,6 +281,32 @@ first boot - see
 > you later disable OIDC, give those users a password first (admin → reset) or
 > they won't be able to log in.
 
+### First sign-in and storages with access control off
+
+With its defaults (`auto_create` on, no `allowed_groups`) a provider opens an
+account for **anybody** the identity provider lets in, with the `user` role. A
+storage whose per-item access control is off is open to every signed-in account
+with the access of its role ([RBAC.md](RBAC.md#model)), so together they hand
+that storage to everybody the identity provider knows, the first time they sign
+in: folder names, sizes, previews, and editor access for a `user`.
+
+- **New storages are closed to newcomers.** Since 0.63 a new storage is born
+  with per-item access control on: a newcomer sees nothing of it until it, or a
+  folder in it, is given to them ([RBAC.md → New storages start with it
+  on](RBAC.md#new-storages-start-with-it-on)). A storage made before keeps what
+  it was saved with.
+- **The panel warns about the rest.** While a provider opens accounts to
+  anybody, each storage with access control off is marked **Open to every new
+  account** on the storage list, on its page and on **Admin → Identity
+  providers**, naming the providers; one click opens the storage's **Access**
+  section.
+- **Closing it**, either way: turn on the storage's per-item access control
+  (after choosing who keeps access), or have the provider open accounts only for
+  members of some groups (`allowed_groups`) or not at all (`auto_create` off) -
+  [the first sign-in rule](LDAP.md#the-first-sign-in-rule-who-gets-an-account).
+  The same holds for LDAP and the reverse-proxy header; the operating-system
+  providers (Windows, PAM) open no account unless `auto_create` is turned on.
+
 ---
 
 ## Signing out
@@ -331,6 +357,104 @@ of filex only.
 
 ---
 
+## Coming back to another app after SSO
+
+Another web app can send a person through filex's SSO and get them back, with a
+filex session open on the way: a portal that signs people in to its webmail
+first passes through filex, so the filex the webmail shows in a frame opens
+signed in, without a click.
+
+```
+GET /api/auth/oidc/start?return_to=https://portal.example.com/continue?c=…&silent=1
+```
+
+- **Signed in already.** A browser that has a filex session goes straight on to
+  `return_to`; the identity provider is not asked.
+- **Not yet.** The browser goes through the identity provider as for any SSO
+  sign-in; once filex has opened its session, the browser goes on to
+  `return_to`. The address is kept on the server with the sign-in's `state`:
+  the callback's query cannot change it, and it is used once.
+- **`silent=1`** asks the identity provider for no form (`prompt=none`): a
+  session the provider has signs the person in at once, and none is answered at
+  once too. A chain that runs before the person sees anything wants it.
+- **No session came of it** - the provider refused, `silent=1` found nobody
+  signed in there, the account may not sign in (switched off, waiting for
+  approval, its tenant suspended) - the browser still goes back, to `return_to`
+  with `filex_sso=failed` added to its query. A chain that passes through filex
+  never stops in it.
+
+Whether the browser arrives with a `303` or through filex's one-second
+"Signing in…" page (the page that carries the session cookie past a CDN that
+strips cookies from redirects) is not part of the contract: the browser ends at
+`return_to` either way, with its bytes as they were sent.
+
+**Only addresses you trust.** `return_to` is honoured only when its origin is on
+the **trusted return addresses** (`FILEX_AUTH_RETURN_ORIGINS`, *Admin →
+Identity providers*):
+
+- exact origins, compared parsed - scheme, host and port - so
+  `https://portal.example.com.evil.net` is not `https://portal.example.com`;
+- https only (http only for `localhost` and `127.0.0.1`);
+- an address with a user name in it (`https://a@b`), a fragment, a backslash, a
+  `%` or `@` in the host part, a space or a control character is refused before
+  anything else.
+
+A refused `return_to` is ignored - the sign-in ends in filex's panel, as it did
+before - and leaves a warning in the log and an `auth.return_refused` row in the
+audit log, with the reason (`not_listed`, `no_list`, `scheme`, `authority`,
+`fragment`, …). With the list empty no `return_to` is honoured at all, which is
+also the default.
+
+The list is the installation's, also on a multi-tenant install; the sign-in
+itself goes to the tenant's own identity provider exactly as any other start
+does (by the address it runs on, or `instance` / `realm`). When the account's
+tenant has an address of its own, the session is opened there (the handoff,
+[TENANT-ADMIN.md](TENANT-ADMIN.md)) and the browser goes on to `return_to` from
+that address.
+
+The same list says where an app connected with **Allow** may send people back
+to ([INTEGRATION.md → Connecting an app with Allow](INTEGRATION.md#4h-connecting-an-app-with-allow)),
+and while it is empty no app connects at all (since 0.63).
+
+---
+
+## Signing in inside a frame
+
+filex shown in another app's frame - a webmail's sidebar app, a dashboard tile
+(`FILEX_FRAME_ANCESTORS`, [CONFIGURATION.md](CONFIGURATION.md#security-headers-and-framing))
+- cannot show the identity provider's page there: the host page's `frame-src`
+and the provider's own `frame-ancestors` refuse it, and the frame lands on the
+browser's error page. So a sign-in page that runs inside a frame signs in in a
+window of its own:
+
+1. the SSO button opens a window at the top level, on the same SSO start, with
+   filex's own "Signed in" page (`/api/auth/oidc/done`) as its end;
+2. the person signs in there (often without a form: the provider has a
+   session);
+3. the "Signed in" page tells the frame and closes itself; the frame goes on as
+   after a password sign-in.
+
+The window's message carries no credential, only that the sign-in is done, and
+the frame believes it only from filex's own origin; the session is the cookie.
+The frame also looks at its session every two seconds while it waits, because a
+host page's `Cross-Origin-Opener-Policy` can cut the window off from the frame.
+In a frame, `FILEX_OIDC_AUTO_REDIRECT` does not start the sign-in by itself: a
+window opened without a click is blocked. When the browser blocks the window
+anyway, the page offers **Sign in in a new tab** instead.
+
+The provider's `frame-ancestors` is not loosened, and the sign-in page is never
+shown in the provider's frame.
+
+⚠ **Across sites the frame may not see the session.** The frame's filex session
+is a cookie, and a browser keeps the cookies of a frame on another site
+(`files.example.net` inside `mail.example.com`) apart from the window's, or
+does not send them at all (third-party cookie rules). The window signs in, the
+frame still has no session, and the page says so and offers filex in a tab of
+its own. Same site (`files.example.com` inside `mail.example.com`) is not
+affected.
+
+---
+
 ## Configuration reference
 
 | Env var | Required | Description |
@@ -347,6 +471,7 @@ of filex only.
 | `FILEX_OIDC_EXTRA_SCOPES` | no | Scopes to ask for besides `openid profile email`, space- or comma-separated, e.g. `groups`. Each is asked for once. YAML: `auth.oidc.extra_scopes`. See [Groups behind an extra scope](#groups-behind-an-extra-scope). |
 | `FILEX_OIDC_AUTO_CREATE` | no | `false` opens no account at a person's first sign-in: only people who already have one get in. Default `true`. See [the first sign-in rule](LDAP.md#the-first-sign-in-rule-who-gets-an-account). |
 | `FILEX_OIDC_ALLOWED_GROUPS` | no | Comma list of groups (from the `FILEX_OIDC_ROLE_CLAIM` claim): only their members get an account on the first sign-in. Needs the role claim set. |
+| `FILEX_AUTH_RETURN_ORIGINS` | no | The trusted return addresses: origins outside filex a sign-in may send the browser back to (an SSO start's `return_to`; an app connected with **Allow**), separated by commas or spaces, e.g. `https://portal.example.com`. https only, http for `localhost`/`127.0.0.1`. Empty: no `return_to` is honoured and no app connects. A seed: it writes the list on *Admin → Identity providers* at the first start only, and an edit of the variable after that changes nothing. Change the list on that page (it applies at once), or run `filex settings reseed auth.return_origins` and restart. YAML: `auth.return_origins`. See [Coming back to another app after SSO](#coming-back-to-another-app-after-sso). |
 | `FILEX_OIDC_TRUST_EMAIL` | no | `true` takes every address the provider sends as verified, `email_verified` or not. Unset: the answer the upgrade to 0.50 took once (on when the database had accounts that came through SSO), off on a fresh install. See [Trust this provider's email addresses](#trust-this-providers-email-addresses). |
 
 The legacy `FILEX_AUTH_OIDC_*` prefix is also accepted for all OIDC keys.
@@ -616,6 +741,12 @@ What the page does:
   read-only view, with Test now and Save and apply, the tenants it serves and,
   for one made with Add a provider, Delete) and, for a directory, **Sync** (its
   schedule and last report).
+- **Trusted return addresses**, a card under the note about lockouts: the
+  origins a sign-in may send the browser back to (`FILEX_AUTH_RETURN_ORIGINS`
+  gives it its first value, at the first start only - after that the card, or
+  `filex settings reseed auth.return_origins` and a restart; [Coming back to another app after SSO](#coming-back-to-another-app-after-sso)).
+  An address that is not an origin is refused under the field; a save applies
+  at once, and an emptied list stays empty after a restart.
 - **OIDC, LDAP, the proxy header, Windows and Linux (PAM)** can be configured and switched on here.
   A save is applied at once - no restart - through exactly the code the
   environment's configuration goes through, and the login page offers a

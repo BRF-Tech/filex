@@ -84,7 +84,7 @@ Windows、Linux 和 macOS（Apple Silicon）：任何一边的修改大约一秒
 
 **🤖 应用与 AI 智能体**
 
-沙箱化的应用（e-Signature、Convert、draw.io），以及智能体可以驱动的内置 MCP 服务器。
+沙箱化的应用（e-Signature、Convert、视频播放器、draw.io），以及智能体可以驱动的内置 MCP 服务器。
 
 [应用 →](#应用) · [AI 智能体 / MCP →](#ai-智能体--mcp)
 
@@ -167,6 +167,7 @@ docker run -p 5212:5212 \
 
 - 导航面板里有 **Home · My files · Shared with me · My shares · Recent · Starred · Drafts · Trash**（主页、我的文件、与我共享、我的共享、最近、已加星标、草稿、回收站）；列表、网格和画廊视图；标签页、标签和 ⌘K 命令面板。
 - 在线头像和文件变更通过 WebSocket 实时送达。
+- 上传，或在两个存储之间的复制，会显示它有多快、还剩多久。浏览器无法播放的视频会说明这一点，并提供能播放它的应用。
 - 用你自己的颜色组合出一个主题，并把它设为默认主题：登录页和每个公开链接也会套用它；手机安装的 Web 应用也会带上你的实例的名称和徽标。
 - 英语和土耳其语是内置的，其他语言以语言包的形式安装；对于从右到左书写的语言，界面会转为从右到左。
 
@@ -372,7 +373,7 @@ docker run -p 5212:5212 \
 **用一个可以设限、可以撤销的链接共享。删错了、覆盖错了，都能找回来。**
 
 - 带 PIN、过期时间和下载次数上限的公开链接，用来接收文件的文件请求，以及 **Uploaders**（上传器）：给 ShareX、curl 或脚本用的一把密钥，把文件放进一个文件夹，并为每个文件返回一个链接。**My shares**（我的共享）列出你创建的每个链接，可以复制，也可以撤销。
-- 把一个文件夹与某个人或某个群组共享，它就出现在对方的 **Shared with me**（与我共享）下。存储需要开启 **Per-item access control (RBAC)**（按项目访问控制），这一项默认是关闭的。
+- 把一个文件夹与某个人或某个群组共享，它就出现在对方的 **Shared with me**（与我共享）下。存储需要开启 **Per-item access control (RBAC)**（按项目访问控制）：新建的存储一开始就开启了它，由早期版本创建的存储则保持原来的设置。
 - 删除后在保留期限内可以恢复，写入会保留快照，两者都存放在你已经挂载的存储里。
 - 端到端加密文件夹：在浏览器中加密，服务器从不接收密钥。你允许的应用可以在你的浏览器里编辑这样的文件：浏览器为应用解密文件，并把应用保存的内容重新加密。可选对每个写入的文件进行 ClamAV 扫描。
 
@@ -666,7 +667,7 @@ import { FileManager } from '@brftech/filex-react';
 
 **对文件做新的事情，权限正好是你批准的那些。**
 
-应用是在 filex 内部、在沙箱中运行的 WebAssembly 模块，或者是放在沙箱 iframe 里的自带界面，也可以两者兼有。你从商店链接或它的 GitHub 地址安装应用，读过它请求的每一项权限，而且没有什么会自动更新。你的 filex 上的用户可以在 **App store**（应用商店）界面上浏览一个受信任的商店，并向你申请一个应用或一个存储插件。有五个应用以公开仓库的形式发布：
+应用是在 filex 内部、在沙箱中运行的 WebAssembly 模块，或者是放在沙箱 iframe 里的自带界面，也可以两者兼有。你从商店链接或它的 GitHub 地址安装应用，读过它请求的每一项权限，而且没有什么会自动更新。你的 filex 上的用户可以在 **App store**（应用商店）界面上浏览一个受信任的商店，并向你申请一个应用或一个存储插件。有六个应用以公开仓库的形式发布：
 
 | 应用 | 添加的内容 |
 |---|---|
@@ -675,8 +676,11 @@ import { FileManager } from '@brftech/filex-react';
 | [Office editor](https://github.com/BRF-Tech/filex-office-editor) | 在浏览器中用 ONLYOFFICE 的编辑器处理 Word、Excel 和 PowerPoint 文档，不需要 Document Server；它为 filex 0.56 制作的 0.2.0 和 0.3.0 版本增加了加密文件夹和多人同时编辑 |；它为 filex 0.57 制作的 0.4.0 版本能打开 Document Server 能打开的所有类型（`.doc`、`.xls`、`.ppt`、`.csv`……），并带来一个办公引擎，filex 在服务器上用它生成办公文档缩略图并进行转换（[docs/OFFICE-EDITOR.md](docs/OFFICE-EDITOR.md)）
 | [filextext](https://github.com/BRF-Tech/filextext-app) | 装在单个 `.fxtxt` 文件里的端到端加密的文本工作区 |
 | [draw.io](https://github.com/BRF-Tech/filex-drawio) | draw.io 图表编辑器，用于 `.drawio` 和 `.dio` 文件 |
+| [视频播放器](https://github.com/BRF-Tech/filex-video) | 播放视频，包括浏览器无法播放的（相机的 4:2:2 10 位 HEVC、ProRes、MXF、AVCHD、AVI、WMV）：按原样播放，或在你观看时由服务器的 ffmpeg 转换，有显卡时用显卡（[GPU 安装](docs/INSTALLATION.md#gpu-installation-for-videos)） |
 
 你允许的应用可以和其他人**一起**编辑一个文件：filex 的中继在不读取内容的情况下把大家的修改排成同一个顺序，只能阅读的人可以实时旁观；应用也可以打开**加密文件夹**中的文件，由你的浏览器为它解密，并在保存前重新加密。
+
+应用可以**流式播放**它所打开的视频，按原样或在播放时由服务器的 ffmpeg 转换；在你允许的地方，它的查看器会直接在**共享链接的页面**上为持有链接的任何人打开共享的文件，链接的每一条规则仍然有效（[docs/APP-PLUGINS.md → A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063)，[面向应用作者](docs/APP-PLUGINS-API.md#streaming-media-mediastream-063)）。
 
 应用还可以要求在运行前先设置一次 - 它自己的问题、它响应的地址、谁可以使用它 - 在 filex 的数据库之外保存一个属于自己的小型数据存储，并响应属于自己的公开地址。拥有**短链接**角色的应用会把链接变短：共享对话框、文件请求、My shares 以及上传器的每次上传中都有 **Get short link**（[docs/APP-PLUGINS.md → Short links](docs/APP-PLUGINS.md#short-links)，[面向应用作者](docs/APP-PLUGINS-API.md#public-routes-060)）。
 
@@ -898,7 +902,7 @@ filex 是文件管理器，不是协作办公套件。对照你可能来自的�
 - **[`deploy/compose/`](deploy/compose/)**：Docker Compose：
   - **minimal**：filex + SQLite + 本地磁盘（一个服务，零依赖）。
   - **full**：filex + PostgreSQL + Redis + Caddy（自动 HTTPS），外加可开关的附加组件：**OnlyOffice**、**Drawio** 和一个 **S3 服务器**（Versity S3 Gateway）。用 `.env` 中的 Compose profile 逐个开启或关闭。转换由 [Convert 应用](#应用)负责，而不是边车容器。
-- **[`deploy/helm/filex/`](deploy/helm/filex/)**：用于 Kubernetes 的 Helm chart（Deployment + PVC + 可选的 Ingress），随每个版本发布：`helm repo add brf-tech https://helm.brf.sh`，然后 `helm install filex brf-tech/filex`（或 `oci://ghcr.io/brf-tech/charts/filex`）。上面的每个附加组件都对应 `values.yaml` 中的一个 `enabled` 开关：一并部署 PostgreSQL / Redis / S3 服务器，或者接入外部的 OnlyOffice / Drawio。
+- **[`deploy/helm/filex/`](deploy/helm/filex/)**：用于 Kubernetes 的 Helm chart（Deployment + PVC + 可选的 Ingress），随每个版本发布：`helm repo add brf-tech https://helm.brf.sh`，然后 `helm install filex brf-tech/filex`（或 `oci://ghcr.io/brf-tech/charts/filex`）。上面的每个附加组件都对应 `values.yaml` 中的一个 `enabled` 开关：一并部署 PostgreSQL / Redis / S3 服务器，或者接入外部的 OnlyOffice / Drawio。`gpu` 块把节点的显卡交给视频应用的转换使用（[docs/INSTALLATION.md → GPU with Kubernetes](docs/INSTALLATION.md#gpu-with-kubernetes-helm)）。
 
 每种部署方式的分步说明见 [docs/INSTALLATION.md](docs/INSTALLATION.md)。
 
@@ -918,18 +922,18 @@ filex 可以运行在独立的主机的根路径上，也可以运行在共用�
 
 | 领域 | 你得到什么 |
 |---|---|
-| **资源管理器** | 管理端、桌面应用和每个嵌入端都用同一套布局：导航面板，列表、网格和画廊视图，标签页，个人标签和团队标签，⌘K 命令面板，可重新映射的键盘快捷键，从 **+ New**（新建）菜单创建的新文档，以及运维人员组合出的主题（[集成](docs/INTEGRATION.md)、[主题](docs/INTEGRATION.md#themes)） |
+| **资源管理器** | 管理端、桌面应用和每个嵌入端都用同一套布局：导航面板，列表、网格和画廊视图，标签页，个人标签和团队标签，⌘K 命令面板，可重新映射的键盘快捷键，从 **+ New**（新建）菜单创建的新文档，会显示速度和剩余时间的上传，以及运维人员组合出的主题（[集成](docs/INTEGRATION.md)、[主题](docs/INTEGRATION.md#themes)、[上传](docs/UPLOADS.md)） |
 | **存储** | 本地磁盘、S3、FTP、SFTP、WebDAV 和 SMB/NAS 并排挂载，可以在它们之间复制和移动；其他任何存储都可以用插件接入，从管理面板或应用商店安装；在拥有 filex 通过网络访问的磁盘的那台机器上运行小代理 filex-watch，那里的改动会立即显示（[存储](docs/STORAGE.md)、[存储插件](docs/PLUGINS.md)、[filex-watch](docs/FILEX-WATCH.md)） |
 | **不用浏览器** | 同一棵文件树以 S3、SFTP、FTPS、NFSv3 和 WebDAV 的形式提供访问（在那里移动或删除，与存储扫描并行时和在 Web 界面里一样安全），另有基于 HTTPS 的 `filex mount`（[协议](docs/PROTOCOLS.md)） |
 | **登录** | OIDC、LDAP / Active Directory、Windows 和 Linux 账户、登录尝试次数限制，以及登录和公开表单上的机器人校验 - Turnstile 或 reCAPTCHA，服务商不可达时改用本地工作量证明（[SSO](docs/SSO.md)、[LDAP](docs/LDAP.md)、[操作系统账户](docs/OS-LOGIN.md)、[机器人防护](docs/BOT-PROTECTION.md)） |
 | **人员与访问** | 角色和按人设置的权限、群组、按文件夹的访问权限，以及原生多租户（[权限](docs/PERMISSIONS.md)、[群组](docs/GROUPS.md)、[多租户](docs/MULTI-TENANCY.md)） |
 | **共享** | 带 PIN、过期时间和下载次数上限的公开链接，文件请求，以及通过电子邮件发送的共享邀请（[共享](docs/SHARING.md)）；上传文件并拿回链接的截图工具和脚本（[Uploaders](docs/UPLOADERS.md)）；每封邮件和每个公开页面都是可编辑的模板（[模板](docs/TEMPLATES.md)） |
 | **防护** | 回收站和版本历史、可选的 ClamAV 扫描、端到端加密文件夹、复制到第二个存储（已有的文件会先做一次初始复制），以及审计日志（[回收站与版本管理](docs/TRASH-VERSIONING.md)、[防护](docs/PROTECTION.md)、[端到端加密](docs/E2E-ENCRYPTION.md)、[复制](docs/REPLICATION.md)、[审计日志](docs/BACKEND.md#admin-audit-log)） |
-| **查看器与编辑器** | 图片、视频、音频、PDF、Markdown、代码（Monaco）、在办公编辑器应用中或通过 ONLYOFFICE 处理的 Office 文档、draw.io 图表、可绘制也可作为文本编辑的 Mermaid 图表、3D 模型，以及 ZIP、7z 和 TAR 压缩包（[ONLYOFFICE](docs/ONLYOFFICE.md)、[压缩包](docs/ARCHIVES.md)） |
+| **查看器与编辑器** | 图片、视频、音频、PDF、Markdown、代码（Monaco）、在办公编辑器应用中或通过 ONLYOFFICE 处理的 Office 文档、draw.io 图表、可绘制也可作为文本编辑的 Mermaid 图表、3D 模型，以及 ZIP、7z 和 TAR 压缩包；浏览器无法播放的视频会说明这一点，并在视频播放器应用中打开，由它在服务器上转换（[ONLYOFFICE](docs/ONLYOFFICE.md)、[压缩包](docs/ARCHIVES.md)、[GPU 安装](docs/INSTALLATION.md#gpu-installation-for-videos)） |
 | **搜索与缩略图** | 遵循权限的内嵌全文搜索，以及图片、视频、PDF、文件夹和 Office 文档的缩略图；Office 文档的缩略图由服务器上的 Office 编辑器应用引擎或已连接的 ONLYOFFICE 绘制（[搜索](docs/SEARCH.md)、[缩略图](docs/thumbnails.md)） |
 | **实时** | 基于 WebSocket 的在线状态和实时文件更新，以及通过 filex 的中继在应用中多人一起编辑文件（[实时](docs/REALTIME.md)、[一起编辑](docs/APP-PLUGINS-API.md#editing-together-coedit-056)） |
 | **客户端** | 带文件夹同步的桌面应用、可以在手机上以你的实例名称和徽标安装的 Web 应用、CLI、Vue / React / Web 组件嵌入、REST API 和 MCP 服务器（[桌面应用](docs/DESKTOP.md)、[同步](docs/SYNC.md)、[CLI](docs/CLI.md)、[集成](docs/INTEGRATION.md)、[MCP](docs/MCP.md)） |
-| **应用与语言** | 沙箱化的应用（e-Signature、Convert、Office editor、filextext、draw.io），通过 filex 打印，通过它的中继多人一起编辑文件，只有在你允许时才会打开加密文件夹中的文件，并在你的浏览器中解密；语言包和从右到左布局（[应用](docs/APP-PLUGINS.md)、[在应用中编辑](docs/E2E-ENCRYPTION.md#editing-in-an-app)、[RTL](docs/RTL.md)） |
+| **应用与语言** | 沙箱化的应用（e-Signature、Convert、Office editor、filextext、draw.io、视频播放器），通过 filex 打印，通过它的中继多人一起编辑文件，只有在你允许时才会打开加密文件夹中的文件，并在你的浏览器中解密；流式播放由服务器在播放时转换的视频，并在你允许的地方于链接页面上打开共享的文件；语言包和从右到左布局（[应用](docs/APP-PLUGINS.md)、[共享链接上的查看器](docs/APP-PLUGINS.md#a-viewer-on-share-links-063)、[在应用中编辑](docs/E2E-ENCRYPTION.md#editing-in-an-app)、[RTL](docs/RTL.md)） |
 | **运行** | 一个二进制文件或一个容器；SQLite、PostgreSQL 或 MySQL；一个管理面板，用一个搜索框找到每个页面、设置和记录；webhook、界面内的铃铛，以及推送到手机和浏览器的 Web Push，可选摘要；用量与费用视图（目前支持 Backblaze B2）；更新检查，补丁版本在你允许后自行安装（[数据库](docs/DATABASES.md)、[管理面板](docs/ADMIN-PANEL.md)、[通知](docs/NOTIFICATIONS.md)、[用量](docs/USAGE.md)、[更新](docs/UPDATES.md)） |
 
 每项功能单独成条，说明它如何工作、有哪些限制，以及介绍它的页面：[docs/FEATURES.md](docs/FEATURES.md)。

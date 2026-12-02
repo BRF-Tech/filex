@@ -591,7 +591,7 @@ func normalizePerms(ids []string) []string {
 
 func derivedPermission(id string) bool {
 	switch id {
-	case "ui", "ui:eval", "ui:wasm-eval", "ui:package-fetch", "ui:download", "ui:frame-package", "ui:connect-blob", "ui:print":
+	case "ui", "ui:eval", "ui:wasm-eval", "ui:package-fetch", "ui:download", "ui:frame-package", "ui:connect-blob", "ui:print", "ui:media-stream":
 		return true
 	case "files:e2e-plaintext":
 		// 0.56: derived from the manifest's `encrypted_folders` block

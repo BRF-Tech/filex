@@ -794,6 +794,25 @@ needs a signed-in administrator (`403 session_required` for an API key), is
 refused on a demo, and is audited `app_plugin.thumbnail_limits` (before and
 after). `404` for an app that draws no thumbnails.
 
+### `GET/PUT …/{id}/share-links` (0.63)
+
+"Run on share links" ([On share links](#on-share-links-063)):
+`{"enabled": false, "viewers": ["player"]}` - whether the app's viewer opens
+shared files on a share link's page, and the views that would (a `viewer`
+with a `ui`, no `requires`). PUT takes `{"enabled": true}` and answers the
+same. Off until an administrator turns it on; the manifest has no say. An
+app with no such view is `409 {"error": "no_share_viewer"}`. PUT needs a
+signed-in administrator (`403 session_required` for an API key), is refused
+on a demo, and is audited `app_plugin.share_links` (before and after).
+Turning it off ends at once every stream session the app holds on links.
+Turning it on approves what the viewers open then (each viewer and the
+kinds in its `applies.ext` / `applies.mime`): a later version whose viewers
+open more - a new kind, a new viewer - is off on links (`enabled` false,
+its link sessions ended) until an administrator turns it on again; one
+that opens less stays on. Removing the app removes the setting first, and
+a removal that cannot clear it removes nothing (an app installed again
+under the name starts off).
+
 ### `GET …/{id}/extras`, `PUT` / `DELETE …/{id}/extras/<path>` (0.57)
 
 The files an administrator added to the app (see [Files an administrator adds
@@ -1287,7 +1306,7 @@ expires_at}}`; the panel keeps the link in the tab and opens the store
 review. `409 store_not_connected` when this filex is not connected to that
 store.
 
-**A person's store screen** is `/api/app-store` (a browser session, or the desktop app's own pairing - the key `POST /api/auth/desktop/complete` mints; any other API key is refused `403 session_required`, and `GET /api/app-store` answers it `{visible: false}`):
+**A person's store screen** is `/api/app-store` (a browser session, or the desktop app's own pairing - the key `POST /api/auth/desktop/exchange` mints when the app collects its code; any other API key is refused `403 session_required`, and `GET /api/app-store` answers it `{visible: false}`):
 
 | Route | Body → answer |
 |---|---|
@@ -1449,11 +1468,121 @@ the app's own download, below), `file_create/file_write`
 `engine_available/engine_run` (`engines:<name>`;
 jobs only), `data_get/data_put/data_delete/data_list/data_incr` (data, 0.60:
 [An app's own data](#an-apps-own-data-060)), `link_live` (link_shortener,
-0.60: [The link-shortener role](#the-link-shortener-role-060)). Every failure is in band: `{"error": {"code", "message"}}` with
+0.60: [The link-shortener role](#the-link-shortener-role-060)),
+`media_capabilities/media_probe/media_stream_open/media_stream_state/media_stream_close`
+(media:stream, 0.63: [Streaming media](#streaming-media-mediastream-063)),
+`file_read_at` (files:read, 0.63: one range of an input, without a handle).
+Every failure is in band: `{"error": {"code", "message"}}` with
 codes `permission_denied | not_found | too_large | timeout | unavailable |
-invalid | busy | internal`. Engine arguments are bare tokens: anything with a
-path separator, `..`, `@list` or a `file:`/`http:`-style scheme is refused
-before the engine is even looked up.
+invalid | busy | internal` (and `link_capped`, `media_stream_open` on a share
+link with a download limit). Engine arguments are bare tokens: anything with a
+path separator, `..`, `@list`, a drive (`D:secret.pdf`, or an option's value
+`-sOutputICCProfile=D:x.icc`: on Windows, drive D's current directory) or a
+`file:`/`http:`-style scheme is refused before the engine is even looked
+up, and no argument of any engine may make
+an output a program (a leading `|`, `-o|…`, `=|`, `#|`, `:|`, or `%pipe%` in
+any case). The test kit calls the same check (`pluginkit/enginecmd`).
+
+- **ffmpeg** (0.63, `mediacmd.CheckCommand`) is read option by option.
+  Its inputs (`-i`) and outputs are bare file names in the run directory
+  (letters, digits, `.`, `_`, `-`, `%`); `-f` names a format from a list of
+  containers, raw streams, images and subtitles (never `tee`, `segment`,
+  `hls`, `dash`, `rtp`, `rtsp`, `fifo` and the other formats that write or
+  read further files or addresses); a playlist name (`.m3u8`, `.mpd`, …) is
+  refused. **The options are a closed list** (`mediacmd/command_options.go`):
+  ffmpeg's own options that open nothing (`-c`, `-map`, `-ss`, `-t`, `-r`,
+  `-s`, `-pix_fmt`, `-b`, `-q`, `-metadata`, `-disposition`, `-bsf`,
+  `-hwaccel`, …), the few whose value is a file - `-attach`,
+  `-passlogfile`, libx265's `-x265-stats`, each held to a bare name like an
+  input - and the codec, format, scaler and resampler options of ffmpeg
+  8.1.3 whose value is a number, a flag set, a size, a rate, a format, a
+  channel layout or a duration (`-crf`, `-movflags`, `-row-mt`, `-loop`,
+  `-g`, `-threads`, …), plus the text ones that open nothing (`-preset`,
+  `-tune`, `-profile`, `-level`, `-x264-params`, `-x265-params`,
+  `-svtav1-params`, `-framerate`, …). Any other option is refused as
+  `invalid`, and these by name: the ones that open a file or an address of
+  their own or loosen what an input may read (`-progress`, `-sdp_file`,
+  `-vstats_file`, the `-stats_*` files, `-dump_attachment`,
+  `-filter_script` and the other graph files, `-safe`, `-enable_drefs`,
+  `-protocol_whitelist`, `-format_whitelist`, …) and the presets
+  (`-fpre`, `-vpre`, `-apre`, `-spre`, `-pre`, which apply a file of
+  options). No other value may start with a protocol (`async:`, `tls:`, …,
+  and `subfile,`, the one name ffmpeg reads as a protocol before a comma:
+  `subfile,…:<address>`; a flag list such as `-disposition default,forced`
+  is fine). An encoder's own lists (`-x264-params`, `-x265-params`,
+  `-x264opts`, `-force_key_frames expr:…`, `-init_hw_device qsv:hw`) may
+  start with a word and a colon, and may name a file the encoder writes in
+  the run directory (`stats=pass.log`), but no drive (`stats=D:x.log`).
+  Filter graphs (`-vf`, `-af`, `-filter`,
+  `-filter_complex`, `-lavfi`, and the input right after `-f lavfi`) are
+  decoded the way ffmpeg decodes them (quotes, `\` escapes, `@instance`,
+  pads, an `sws_flags=…;` prefix) and may not name a filter that opens a
+  socket, loads code or a model, reads or writes a file of its own, or
+  reads the screen (`zmq`, `ladspa`, `lv2`, `frei0r`, `movie`, `sendcmd`,
+  `program_opencl`, `dnn_processing`, `subtitles`, `drawtext`, `lut3d`,
+  `metadata`, `psnr`, `vidstabdetect`, `flite`, `nnedi`, and Windows'
+  `ddagrab` and `gfxcapture`, `amf_capture`, …). filex reads every input
+  through the file protocol and its own closed list of formats
+  (`mediacmd.CommandFormatWhitelist`: the containers a user's file is read
+  as everywhere else, the picture formats - `image2` for a numbered
+  sequence, `png_pipe`, `jpeg_pipe`, `webp_pipe`, `gif`, `apng`, … - the
+  subtitle and raw formats, `ffmetadata` and `lavfi`), written before each
+  `-i`: a file that names other files or addresses is not followed, and a
+  demuxer a newer ffmpeg adds is not used until it is on the list. filex
+  also puts `-threads <n>` before every input whose options do not say
+  `-threads`, and `-filter_threads <n>` and `-filter_complex_threads <n>`
+  first unless the app's line says them (0.63; `<n>` as for a stream: the
+  processors filex may use, 1 to 16, lowered with `GOMAXPROCS`; an input
+  whose options say `-hwaccel` with a method other than `none` or `auto`
+  gets at most 4).
+- **Ghostscript** runs with `-dSAFER` first. No argument may take it back
+  by any spelling (`-dNOSAFER`, `-dSAFER=false`, `-dSAFER#false`,
+  `-dDELAYSAFER`, in any case: Ghostscript reads `#` as `=`), widen what it
+  opens (`--permit-file-*`), or move where it looks for its own files:
+  `-P` (the run directory first; `-P-`, the default, is allowed), `-I…`,
+  and every directory and font-path parameter (`-sGenericResourceDir`,
+  `-sFontResourceDir`, `-sICCProfilesDir`, `-sFONTPATH`, `-sFONTMAP`,
+  `-sCIDFMAP`, any `-s…Dir` or `-s…Path`). No input, named in the arguments
+  or staged in `inputs`, may carry the name of one of Ghostscript's own
+  files (`gs_*.ps`, `pdf_*.ps`, `Resource`, `Fontmap`, `cidfmap`, …). Its
+  output (`-o`, `-o<name>`, `-sOutputFile=`, `-sOutputFile#`) is a bare
+  file name with an optional page number (`page-%03d.png`), not a device
+  (`%stdout%`, `%printer%`), `-` or another place.
+- **ImageMagick** (0.63): its output - the last argument, and `-write` and
+  `+write` - is a bare file name with an optional coder (`png8:out.png`,
+  `null:`) and a scene number (`page-%d.png`); a `%[…]` escape in it is
+  refused, because ImageMagick expands `%[filename:…]` to a property the
+  input file can set (its comment), which made a path; the coder has two
+  letters at least (`D:out.png` is a drive on Windows). `-script`
+  (arguments read from a file) is refused, and so are the coders that read
+  the screen or the clipboard (`screenshot:`, `clipboard:`, `x:`). The
+  first argument is an option, an image (a name with its extension or a
+  coder: `in.png`, `in.pdf[0]`, `rose:`) or one of `magick`, `convert`,
+  `identify`, `compare`, `composite`, `montage`; any other word is refused,
+  as `magick` makes its first argument a tool when it names one
+  (`conjure`, `import`, `mogrify`, …, and whatever a later version adds)
+  and a name ending in `script` is ImageMagick's script mode.
+
+**ImageMagick runs under filex's security policy (0.63).** The argument rule
+keeps paths out of the arguments; the policy keeps them out of the files.
+`engines:imagemagick` runs with filex's own `policy.xml`, which refuses the
+formats that name other files, programs or the network inside them (MVG,
+MSL, the internal SVG renderer, TEXT, `@file` text such as `label:@note.txt`,
+EPHEMERAL, INLINE, URLs, the screen and the clipboard), every delegate (an
+external program ImageMagick would start, `rsvg-convert` and the Ghostscript
+commands included), the reading of PostScript, EPS and PDF, and every file
+outside the run directory, whatever names it (a path inside a file, a link
+that leads outside), and a file with one of Windows' device names (`NUL`,
+`CON`, `AUX`, `COM1`, `CONIN$`, `nul.png` …) on every system, so name staged files and
+outputs otherwise; writing a PDF from pictures still works, and so do
+HEIC, AVIF, PNG, JPEG, GIF, WebP, TIFF, PSD, XCF, DDS and EXR. A refused
+format or file is a failed run (`exit` 1, ImageMagick's "not authorized by
+the security policy" in `stderr_tail`). Read PDF and PostScript with
+`engines:poppler` or `engines:ghostscript`, and SVG with `engines:rsvg`. An
+ImageMagick under which the policy does not hold (filex checks at start) is
+not offered at all: `engine_available` answers false. The full list and the
+resource limits: [CONFIGURATION.md → ImageMagick security
+policy](CONFIGURATION.md#imagemagick-security-policy).
 
 **The office engine (0.50).** `engines:office` - and `engines:libreoffice`,
 its name before 0.50, which is the same engine and the same grant - is not a
@@ -2822,6 +2951,7 @@ grant them, an upgrade that adds one answers `permissions_changed`.
 | `ui:frame-package` | Its interface opens pages of its own package in frames inside it - this version's pages only, each in the same sandbox and under the same rules as the interface (`ui.frame_package`) |
 | `ui:connect-blob` | Its interface reads `blob:` addresses it created itself in your browser - such an address reaches no server (`ui.connect_blob`) |
 | `ui:print` | Its interface can print documents it hands to filex (a PDF) - each time you allow it; the print dialog can also save the PDF (`ui.print`) |
+| `ui:media-stream` | Its interface plays the streams filex makes for it from files you open with it, and may play them full screen (`ui.media_stream`, filex 0.63, [Streaming media](#streaming-media-mediastream-063)) |
 | `files:e2e-plaintext` | Opens files in encrypted folders you have unlocked - your browser decrypts each one you open with it and hands this app its contents in the clear, and encrypts what the app saves; the app sees every such file opened with it, the server still holds only encrypted data. Derived from the manifest's `encrypted_folders` block, not from `ui` (filex 0.56, [A file of an encrypted folder](#a-file-of-an-encrypted-folder-in-the-clear-encrypted_folders-056)) |
 | `files:co-edit` | Lets several people edit a file it opens together: what each of them changes reaches the others through filex's relay, sealed, and a session's unsaved changes are kept until somebody saves them (up to 30 days). Derived from the manifest's `co_edit` block, not from `ui` (filex 0.56, [Editing together](#editing-together-coedit-056)) |
 | `ui-net:<as>:<url>` | Your browser loads `<as>` from `<url>` while you use it (a live address) |
@@ -2856,14 +2986,14 @@ opening. An error is `no-store`.
   ```
   Content-Security-Policy: default-src 'none'; script-src <P> 'sha256-<bootstrap>' [eval];
     style-src <P> 'unsafe-inline' [live style]; img-src <P> data: blob: [live img];
-    font-src <P> [live font]; media-src <P> blob: [live media];
+    font-src <P> [live font]; media-src <P> blob: [<M>] [live media];
     connect-src 'none' | [<P>] [blob:]; worker-src blob:;
     frame-src 'none' | <P>; child-src 'none' | <P>; object-src 'none';
     form-action 'none'; base-uri 'none'; sandbox allow-scripts
-  Connection-Allowlist: ("<P>*" [live addresses])
+  Connection-Allowlist: ("<P>*" ["<M>*"] [live addresses])
   X-DNS-Prefetch-Control: off
   Referrer-Policy: no-referrer
-  Permissions-Policy: every feature ()
+  Permissions-Policy: every feature () [fullscreen=(self) with ui:media-stream]
   ```
 
   - `<P>` is the explicit origin and version path
@@ -2881,6 +3011,15 @@ opening. An error is `no-store`.
     named in it too, or Chrome refuses them as well.
   - `connect-src` is `'none'`; `<P>` with `ui:package-fetch`, `blob:` with
     `ui:connect-blob`, both with both.
+  - `<M>` is this app's stream address
+    (`https://files.example.com/_appui/_media/drawio/`), in `media-src` and
+    in `Connection-Allowlist` with `ui:media-stream` and never otherwise
+    (0.63, [Streaming media](#streaming-media-mediastream-063)). The same
+    grant turns `fullscreen=()` into `fullscreen=(self)`, so a player may go
+    full screen; every other feature stays `()`. The page's `ETag` is taken
+    over the CSP, the `Connection-Allowlist`, the `Permissions-Policy` and
+    the bytes, so a grant that changes any of them is a new page at the next
+    opening.
   - `frame-src` and `child-src` are `'none'`, or `<P>` with
     `ui:frame-package`. `Connection-Allowlist` already names `<P>*`, and
     `blob:` is no network address, so neither grant changes it.
@@ -3060,7 +3199,9 @@ packages/core), the same in the web app, the desktop app and every embed:
   navigation, and the first document runs unsandboxed (measured: it read the
   session token);
 - `referrerpolicy="no-referrer"`, no `allow` attribute (no camera, no
-  microphone, no clipboard, no fullscreen);
+  microphone, no clipboard, no fullscreen). The one exception (0.63): an app
+  granted `ui:media-stream` gets `allow="fullscreen; autoplay"`, set before
+  `src` like the sandbox, so its player may go full screen on a click;
 - ONE bridge per element: when the frame loads a second time the port is
   closed and no new hello is taken. To reload an interface (a new version was
   approved), the explorer replaces the element.
@@ -3827,6 +3968,530 @@ the person asking exactly like a view's (confinement, ACL viewer, not in an
 encrypted folder and not a `.fxe`) and handed to the module as
 `context.inputs` (file refs,
 never paths). A module without `ui_call` answers `404 unsupported`.
+
+## Streaming media (`media:stream`, 0.63)
+
+An app that plays video or sound asks filex for a **stream session** on a
+file it was opened on and puts the address it gets in its interface's
+`<video>` or `<audio>`. filex either serves the file as it is, with byte
+ranges (**direct**), or runs ffmpeg on it and serves a fragmented MP4 while
+the person watches (**transcode**). filex itself plays nothing and decides
+nothing about formats: the app reads the file (`media_probe`), decides
+whether the browser can play it, and if not, which codecs and filters the
+transcode uses. filex runs the process, feeds it the file, holds it to the
+rules below, and stops it.
+
+A session writes nothing anywhere: no copy of the file, no output, no
+cache. ffmpeg reads the file from filex itself, over an address that only
+the machine filex runs on can reach, with the storage's own ranged read
+(nothing is copied first, and no size limit applies), and writes the MP4 to
+filex, which hands it to the browser.
+
+### Manifest
+
+```json
+{
+  "permissions": ["files:read", "media:stream"],
+  "ui": {
+    "bundle": { "url": "…", "sha256": "…" },
+    "media_stream": true
+  },
+  "views": [
+    { "id": "player", "placement": "viewer", "ui": "index.html",
+      "applies": { "mime": ["video/*", "audio/*"] }, "label": { "en": "Player" } }
+  ]
+}
+```
+
+- **`media:stream`** (a permission, named in `permissions`): the host
+  functions below. The review says *"Streams videos and sound it opens to
+  your browser, and can convert them on the server while you watch, using
+  the server's processor or graphics card"*. An app that adds it in an
+  update answers `permissions_changed`, like any other.
+- **`ui.media_stream: true`** (derived permission `ui:media-stream`): the
+  interface may play the sessions. filex adds the stream address of THIS
+  app, `<O>/_appui/_media/<app>/`, to the page's `media-src` and to
+  Chrome's `Connection-Allowlist`, and nothing else: `connect-src` does not
+  change, so the page plays a stream and cannot `fetch` one. The frame gets
+  `allow="fullscreen; autoplay"` and the page `fullscreen=(self)`, so the
+  player may go full screen when the person asks (a click); no other app's
+  frame gets either. The review says *"Its interface plays the streams filex
+  makes for it from files you open with it, and may play them full
+  screen"*. A manifest that sets it without `media:stream` is refused.
+  filex 0.63 and later; an older filex refuses the field.
+- `files:read` is needed too: a stream reads the file.
+
+### The host functions
+
+All five answer JSON and fail in band (`{"error": {"code", "message"}}`).
+
+| Function | Permission | Who may call it |
+|---|---|---|
+| `media_capabilities` | `media:stream` | every call but a thumbnail or a route visit |
+| `media_probe` | `media:stream` + `files:read` | a screen or a job that a person started, or a viewer on a share link (not an app's public page, not the wake-up) |
+| `media_stream_open` | `media:stream` + `files:read` | a screen: `view_event`, an interface's `call` (on a share link too: [On share links](#on-share-links-063)) |
+| `media_stream_state`, `media_stream_close` | `media:stream` | a call of the same person to the same app (on a link: the same link and page visit) |
+| `file_read_at` | `files:read` (none on an `asset:N` ref) | every call that may read its inputs, a thumbnail included |
+
+#### `media_capabilities`
+
+`{}` →
+
+```json
+{
+  "transcode": true,
+  "probe": true,
+  "hwaccel": {
+    "vaapi": { "available": true, "encoders": ["h264_vaapi", "hevc_vaapi", "av1_vaapi"] },
+    "qsv":   { "available": true, "encoders": ["h264_qsv", "hevc_qsv", "av1_qsv"] },
+    "nvenc": { "available": false, "reason": "this ffmpeg was built without NVENC" }
+  },
+  "preferred": "qsv",
+  "encoders": ["aac", "av1_qsv", "av1_vaapi", "h264_qsv", "h264_vaapi", "hevc_qsv", "hevc_vaapi", "libopus", "libsvtav1", "libx264", "libx265"],
+  "limits": { "max_transcodes": 2, "max_transcodes_per_user": 1, "max_sessions_per_user": 8, "idle_timeout_s": 300, "session_ttl_s": 14400 },
+  "active": { "transcodes": 1, "mine": 0 }
+}
+```
+
+- `transcode` is false when ffmpeg is not installed (the slim image) or
+  the administrator set the server's transcodes to 0; `reason` says which.
+  A direct session works either way.
+- `probe` is false when ffprobe was not found (beside ffmpeg, then on
+  `PATH`).
+- `hwaccel` is filex's own finding, made once per process with a short
+  trial encode on the render node: `available` means the trial worked, not
+  that the encoder is compiled in. `encoders` lists that kind's encoders
+  the ffmpeg was built with.
+- `preferred` is what `"auto"` means here: the first of `vaapi`, `qsv`,
+  `nvenc` whose trial worked, else `none`.
+- `encoders` are the encoders a stream is likely to name, among the ones
+  this ffmpeg was built with.
+- `active` counts the transcode sessions open now, on the server and the
+  asking person's.
+
+#### `media_probe`
+
+`{ref, timeout_s?}` (`timeout_s` default 15, at most 60) →
+
+```json
+{
+  "duration_s": 5423.4,
+  "container": "mov,mp4,m4a,3gp,3g2,mj2",
+  "bit_rate": 48210000,
+  "size": 32681544213,
+  "video": [
+    { "index": 0, "codec": "prores", "profile": "HQ", "pix_fmt": "yuv422p10le",
+      "chroma": "4:2:2", "bit_depth": 10, "width": 3840, "height": 2160,
+      "fps": 23.976, "field_order": "progressive", "color_transfer": "bt709", "color_primaries": "bt709",
+      "default": true }
+  ],
+  "audio": [
+    { "index": 1, "codec": "pcm_s24le", "channels": 2, "layout": "stereo", "sample_rate": 48000, "language": "eng", "default": true }
+  ],
+  "subtitles": []
+}
+```
+
+ffprobe reads the file the way a transcode does (below): through filex,
+from where it is, never a copy. `chroma` (`4:2:0`, `4:2:2`, `4:4:4`,
+`4:0:0`, the rare `4:1:1`, `4:4:0` and `4:1:0`, or empty for an RGB
+format) and `bit_depth` are read from the pixel format; `rotation` is the
+display rotation in degrees; `field_order` is ffprobe's (`progressive`, or
+`tt`, `bb`, `tb`, `bt` for interlaced pictures that want a deinterlace
+filter such as `yadif`, `bwdif`, `deinterlace_vaapi` or
+`deinterlace_qsv`; absent when ffprobe does not say); `color_transfer` is
+`smpte2084` for HDR10 and `arib-std-b67` for HLG. The
+lists are empty, never absent. A file ffprobe cannot read is `invalid`
+with ffprobe's own line; a clock that runs out is `timeout`; ffprobe not
+installed is `unavailable`.
+
+#### `media_stream_open`
+
+```json
+{ "ref": "in:0", "mode": "transcode", "hwaccel": "auto",
+  "args": ["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "h264_qsv", "-global_quality", "25",
+           "-vf", "scale_qsv=w=1920:h=-2:format=nv12", "-c:a", "aac", "-b:a", "160k"] }
+```
+
+```json
+{ "ref": "in:0", "mode": "direct", "content_type": "video/mp4" }
+```
+
+→
+
+```json
+{
+  "session": "ms_6Kq3Zt0h0bPq1yVd",
+  "url": "/_appui/_media/filex-video/AbCd…43 characters",
+  "mode": "transcode",
+  "hwaccel": "qsv",
+  "content_type": "video/mp4",
+  "expires_at": "2026-12-02T18:04:05Z",
+  "idle_timeout_s": 300
+}
+```
+
+- **`mode`** - `direct` serves the file unchanged, with byte ranges, as
+  `content_type` (`audio/*` or `video/*`; default the file's own type, which
+  must be one of those). `transcode` serves a fragmented MP4 (`video/mp4`).
+- **`hwaccel`** (transcode) - `auto`, `vaapi`, `qsv`, `nvenc` or `none`
+  (default). A kind named outright that does not work on this server is
+  `unavailable`, never a silent software run; `auto` is `preferred`. The
+  answer says what was used.
+- **`args`** (transcode) - ffmpeg OUTPUT options, held to
+  [What a transcode may say](#what-a-transcode-may-say).
+- **`url`** is the session's address, path-absolute: give it to the
+  element as it is (`video.src = url`) or resolve it against the page
+  (`new URL(url, location.href)`). It is the credential: whoever holds it
+  reads the stream until the session ends. Do not send it anywhere else.
+- **`session`** names it to `media_stream_state` and `media_stream_close`;
+  it opens nothing by itself.
+
+The session belongs to the person whose call opened it, to the app, and to
+that one file. It is bound to what the call was made with - the sign-in
+session or the API token, and the request's root - and to the file as it
+was then (its size, modification time and etag, its node in the
+catalogue): signed out, the token revoked, or the file rewritten or
+replaced, the session ends at its next check (`access`, `changed`).
+
+#### `media_stream_state`
+
+`{session}` →
+
+```json
+{
+  "session": "ms_6Kq3Zt0h0bPq1yVd", "mode": "transcode",
+  "open": true, "running": false, "runs": 3, "bytes_sent": 81920331,
+  "last_exit": -1, "exit_reason": "out_of_memory", "stderr_tail": "",
+  "last_activity": "2026-12-02T14:05:01Z", "expires_at": "2026-12-02T18:04:05Z"
+}
+```
+
+`open` false with `ended`: `closed` (the app), `replaced` (the same person
+opened another in this app over the per-person limit), `idle`, `expired`,
+`access` (the person may no longer read the file, their account is off,
+they signed out or the API token was revoked, the file is outside the
+request's or the token's root or in an encrypted folder now, or the app
+lost its grant or was stopped), `changed` (the file at that path is no
+longer the one the session opened: rewritten, replaced or gone; open a new
+session to play what is there now), `stopped` (filex shut down). An
+ended session is answered for a minute, then `not_found`. `runs` counts
+the transcodes started (each request of the address is one); `last_exit`
+is the last one's exit code, `-1` when filex stopped it (the browser left,
+a newer request replaced it, the session ended); `exit_reason` (0.63) is
+there only when the last one was ended by a signal filex did not send,
+with `last_exit` `-1`: `out_of_memory` when the memory cgroup filex runs in
+counted an out-of-memory kill meanwhile (cgroup v2 `memory.events`,
+`oom_kill`: the container's memory limit is too low for this transcode),
+else `killed` (an operator, a crash, a kill filex cannot attribute). A
+player opens the stream again after filex's own stop (no `exit_reason`)
+and does not after a kill, which would recur; `stderr_tail` is the end
+of its ffmpeg error output (4 KiB).
+
+#### `media_stream_close`
+
+`{session}` → `{"closed": true}`. The address stops answering and a running
+ffmpeg is stopped. Closing an ended session is not an error; a session that
+is not this person's in this app is `not_found`.
+
+#### `file_read_at`
+
+`{ref, offset, max}` (`max` at most 1 MiB) → the same frame as
+`file_read`: `0x00` + the bytes, `0x01` when `offset` is at or past the end,
+`0x02` + an error envelope. A short read is not an error. It reads one
+range of the file from the storage (a ranged read where the storage has
+one), without opening a handle: what a container parser needs to read an
+index at the end of a file. The kit: `pluginkit.ReadInputAt`.
+
+#### Errors
+
+| Code | When |
+|---|---|
+| `permission_denied` | the permission is not granted, or the call may not use the function (the table above) |
+| `not_found` | the ref is not one of the call's inputs (or lies outside its root); the session is not this person's in this app, or ended more than a minute ago |
+| `invalid` | an unknown `mode` or `hwaccel`, an option a transcode may not set, a `content_type` that is not audio or video, a direct session on a file that is not, a file ffprobe cannot read |
+| `unavailable` | ffmpeg or ffprobe is not installed, the server's transcodes are 0 (on a share link: fewer than two), the hardware named does not work here, the storage cannot be read |
+| `busy` | the server runs its most transcodes already, the person's own limit is held by sessions of other apps, or share links hold their own most (a link's, or every link's together) |
+| `link_capped` | `media_stream_open` on a share link with a download limit: such a link does not stream, the visitor downloads the file instead |
+| `timeout` | `media_probe`'s clock ran out |
+
+### The stream address: `GET <base>/_appui/_media/<app>/<token>[?start=<seconds>]`
+
+Served on the interface origin (the same host and path prefix as the
+interface's package, `FILEX_APP_UI_ORIGIN` when it is set) and nowhere
+else. Credential-free and cookieless: the token in the path is the
+credential, a cookie or an `Authorization` header is ignored, and filex's
+own access log writes the path with the token replaced.
+
+- **Direct**: `200` / `206` with `Accept-Ranges: bytes`, every range the
+  browser asks for read from the storage as it is asked (`416` for one
+  past the end). `start` is ignored: the browser seeks with ranges.
+- **Transcode**: `200`, `Content-Type: video/mp4`, `Accept-Ranges: none`,
+  the body as ffmpeg writes it. A `Range` header is ignored (a `200` is a
+  valid answer to one). Every `GET` starts an ffmpeg at `start` seconds
+  (default 0; at most a week, up to six decimals) and stops the one this
+  session was running: **seeking is a new address** (`?start=1830.5`), and
+  a session runs one ffmpeg at a time. ⚠ The stream's own clock starts at
+  0 at `start`: the player shows `start + video.currentTime`. `HEAD`
+  answers the headers and starts nothing.
+- Every answer: `Cache-Control: no-store`, `X-Content-Type-Options:
+  nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`,
+  `Referrer-Policy: no-referrer`, and no `Access-Control-Allow-Origin`: a
+  `<video>` or `<audio>` element plays the address as it is (`video.src =
+  url`); a page's `fetch()` of it, or an element with `crossorigin`, is
+  refused by the browser. (Up to the first 0.63 candidates it answered
+  `*`, and any page that learned an address could read the file.)
+- `404` for a token that is unknown, ended, or of another app's path (one
+  answer for all three); `400` for a `start` that is not seconds; `429`
+  with `Retry-After` when a transcode is started again too often (below);
+  `503` when the file or ffmpeg cannot be started.
+- ⚠ The token is in the path. filex's own access log replaces it, but a
+  proxy or CDN in front of filex that logs request paths writes it down:
+  [CONFIGURATION.md → Streaming media](CONFIGURATION.md#streaming-media).
+- When the browser closes the connection, filex stops the ffmpeg (its
+  whole process group) at once.
+- ⚠ Safari plays a direct session, not a transcode: it asks for byte
+  ranges of a file whose size it knows before it plays one, and a stream
+  being made has no size yet.
+
+### What a transcode may say
+
+The app writes ffmpeg **output** options; filex writes everything else.
+The command filex runs:
+
+```
+ffmpeg -filter_threads <n> -filter_complex_threads <n>
+  -nostdin -hide_banner -nostats -loglevel error
+  <hardware flags for the kind>
+  -protocol_whitelist http,tcp -format_whitelist <containers>
+  [-ss <start>] -threads <n> -i http://127.0.0.1:<port>/src/<source token>
+  <the app's args>
+  -f mp4 -movflags frag_keyframe+empty_moov+default_base_moof pipe:1
+```
+
+`<n>` (0.63) is the number of processors filex itself may use, 1 to 16:
+Go's `GOMAXPROCS`, which follows the container's CPU limit, so a
+container given 4 CPUs on a 20-core machine decodes with 4 threads where
+ffmpeg alone would open 20 (and a 4K HEVC decode outgrows a modest memory
+limit). A stream on the graphics card (a kind other than `none`) decodes
+its input with at most 4 threads, since each one is another surface in the
+card's frame pool (4K 4:2:2 HLG on VA-API: 448 MB with 1, 535 MB with 4,
+1166 MB with 16, at the same speed), and not 1, since a file the card cannot
+decode falls back to the processor (**Hardware** below). An operator who
+wants fewer sets the `GOMAXPROCS` environment variable, which filex's own
+scheduler follows too. The app's `-threads`
+and `-filter_threads` are the output's and the filter graph's: a
+`-filter_threads` of the app's takes the place of filex's, `-threads` is
+the encoder's and leaves the input's as it is.
+
+- **The option list.** Each argument is an option (`-name` or
+  `-name:<stream specifier>`) from this list, followed by its value when it
+  takes one: `c`, `codec`, `vcodec`, `acodec`, `b`, `maxrate`, `minrate`,
+  `bufsize`, `crf`, `qp`, `q`, `qscale`, `global_quality`, `preset`,
+  `tune`, `profile`, `level`, `rc`, `rc_mode`, `cq`, `qmin`, `qmax`,
+  `low_power`, `look_ahead`, `look_ahead_depth`, `async_depth`, `bf`,
+  `refs`, `g`, `keyint_min`, `sc_threshold`, `forced-idr`, `quality`,
+  `compression_level`, `deadline`, `cpu-used`, `row-mt`, `tag`, `bsf`,
+  `strict`, `vf`, `af`, `filter`, `pix_fmt`, `s`, `r`, `aspect`,
+  `fps_mode`, `vsync`, `ac`, `ar`, `sample_fmt`, `ch_layout`, `map`,
+  `map_metadata`, `map_chapters`, `t`, `to`, `threads`, `filter_threads`,
+  `max_muxing_queue_size`, `frag_duration`, `min_frag_duration`,
+  `avoid_negative_ts`, `muxdelay`, `muxpreload`, and without a value `an`,
+  `vn`, `sn`, `dn`, `shortest`. At most 128 arguments.
+- Anything else is `invalid`, by name: an input or global option, the
+  options filex writes (`-i`, `-f`, `-ss`, `-movflags`, `-y`, the hardware
+  flags), one that writes a file (`-report`, `-vstats`, `-passlogfile`,
+  `-progress`, `-x264-params` and the like), a bare word (which ffmpeg
+  would read as another output file).
+- **Values** keep engine_run's shape: no `/`, no `\`, no `..`, no NUL, no
+  leading `@`, at most 1024 characters.
+- **Filter graphs** (`-vf`, `-af`, `-filter`) are read the way ffmpeg
+  reads them (quotes, `\` escapes, `@instance`, pads, an `sws_flags=…;`
+  prefix) and may name only what a player needs: `null`, `anull`, `copy`,
+  `acopy`, `scale`, `scale_vaapi`, `scale_qsv`, `scale_cuda`, `scale_npp`,
+  `vpp_qsv`, `hwupload`, `hwupload_cuda`, `hwdownload`, `hwmap`, `format`,
+  `aformat`, `yadif`, `yadif_cuda`, `bwdif`, `bwdif_cuda`, `bwdif_vulkan`,
+  `deinterlace_vaapi`, `deinterlace_qsv`, `fps`, `setsar`, `setdar`,
+  `setparams`, `setpts`, `asetpts`, `zscale`, `tonemap`, `tonemap_vaapi`,
+  `transpose`, `transpose_vaapi`, `hflip`, `vflip`, `crop`, `pad`,
+  `aresample`, `pan`, `volume`. Any other filter is `invalid`, by name
+  (up to the first 0.63 candidates the rule was a list of refused
+  filters).
+- **The input** is read only as a container that holds its own media
+  (mov/mp4, matroska/webm, avi, mpeg-ts, mpeg-ps, flv, ogg, mxf, asf, the
+  raw audio and video streams, ...): never a playlist or a list (hls, dash,
+  concat), which would make the server fetch the addresses a file names,
+  and only over filex's own loopback address. `media_probe` and filex's
+  own video and audio thumbnails read a file under the same rule (0.63).
+
+**Hardware.** The app names the kind; filex adds the device (the render
+node it found, or `FILEX_MEDIA_RENDER_DEVICE`) and these flags, and nothing
+from the app reaches them:
+
+| Kind | Flags filex writes | Frames arrive as |
+|---|---|---|
+| `vaapi` | `-init_hw_device vaapi=va:<render node> -filter_hw_device va -hwaccel vaapi -hwaccel_device va -hwaccel_output_format vaapi` | VA surfaces: `scale_vaapi`, `h264_vaapi` / `hevc_vaapi` |
+| `qsv` | `-init_hw_device vaapi=va:<render node> -init_hw_device qsv=qs@va -filter_hw_device qs -hwaccel qsv -hwaccel_device qs -hwaccel_output_format qsv` | QSV surfaces: `scale_qsv` / `vpp_qsv`, `h264_qsv` / `hevc_qsv` |
+| `nvenc` | `-init_hw_device cuda=cu:0 -filter_hw_device cu -hwaccel cuda -hwaccel_device cu -hwaccel_output_format cuda` | CUDA frames: `scale_cuda`, `h264_nvenc` / `hevc_nvenc` |
+| `none` | nothing | system memory: any software filter and encoder |
+
+A file the hardware cannot decode (ProRes anywhere; 4:2:2 or 10-bit H.264
+on Intel; what a GPU decodes depends on its generation, `vainfo` lists it) is
+decoded by the processor and arrives in system memory; a graph that works
+both ways starts with `format=nv12|vaapi,hwupload` (VA-API) or
+`format=nv12|qsv,hwupload=extra_hw_frames=16` (QSV). The probe says which
+case a file is.
+
+### Limits and the life of a session
+
+Kept in memory: a restart of filex ends every session.
+
+| Setting (Admin → Settings → Plugins) | Variable | Default | Meaning |
+|---|---|---|---|
+| `media.max_transcodes` | `FILEX_MEDIA_MAX_TRANSCODES` | 2 | transcode sessions open at once on the server; 0 switches transcoding off |
+| `media.max_transcodes_per_user` | `FILEX_MEDIA_MAX_TRANSCODES_PER_USER` | 1 | of those, one person's |
+| `media.max_sessions_per_user` | `FILEX_MEDIA_MAX_SESSIONS_PER_USER` | 8 | sessions of either mode one person holds |
+| `media.idle_timeout_seconds` | `FILEX_MEDIA_IDLE_TIMEOUT` | 300 | a session that delivered nothing this long ends |
+| `media.session_ttl_minutes` | `FILEX_MEDIA_SESSION_TTL` | 240 | the longest a session lives |
+
+The defaults suit a small server (four Celeron cores, 8 GB): two
+transcodes in software is what such a processor keeps up with at 1080p,
+and many more with its graphics. A change applies at once, to sessions
+opened from then on.
+
+- A transcode session holds its place from `media_stream_open` until it
+  ends, whether or not its ffmpeg is running. Close it when the player
+  closes (`pagehide`), or it holds the place until it is idle.
+- Over the per-person limits, the person's **oldest session in the same
+  app** ends (`replaced`) and the new one opens: opening the next video
+  in a player that forgot to close the last one just works. Held by other
+  apps' sessions, the limit is `busy`. A refused open ends nothing.
+- **Idle**: no byte delivered for `idle_timeout_s`, whether no request is
+  open or the browser stopped reading (paused). The session ends and its
+  ffmpeg is stopped. A paused player that resumes gets an error from the
+  address: the interface asks `media_stream_state`, sees `idle`, opens a
+  new session and plays it from where it was.
+- **Access** is asked again every 30 seconds while the address is read:
+  the person's account is on, the sign-in session or API token the call
+  was made with still stands (not signed out, revoked or expired), the
+  file is inside the request's root and the token's `root:`, the person
+  may still read it, it is not in an encrypted folder, and the app is
+  installed, running and holds `media:stream`. Any of those gone, the
+  session ends (`access`). On a share link the link is asked instead
+  ([On share links](#on-share-links-063)). Then the file: rewritten,
+  replaced or gone, the session ends (`changed`).
+- **Restarts**: a transcode's address starts ffmpeg (a request, a seek)
+  8 times in a row and once every 4 seconds after that. Asked more often
+  it answers `429` with `Retry-After: 4`, and the ffmpeg it runs goes on.
+- What filex runs is ffmpeg in its own process group, with nothing of
+  filex's environment but `PATH`, a throwaway home and the hardware
+  drivers' variables (`LIBVA_DRIVER_NAME`, `LIBVA_DRIVERS_PATH`,
+  `LIBVA_MESSAGING_LEVEL`, `ONEVPL_SEARCH_PATH`, `CUDA_VISIBLE_DEVICES`,
+  `NVIDIA_VISIBLE_DEVICES`, `NVIDIA_DRIVER_CAPABILITIES`) when the
+  operator set them.
+
+Operators: [CONFIGURATION.md → Streaming media](CONFIGURATION.md#streaming-media)
+(the settings) and
+[INSTALLATION.md → GPU installation (for videos)](INSTALLATION.md#gpu-installation-for-videos)
+(a graphics card for the conversions).
+
+### On share links (0.63)
+
+Where the administrator turned the app's **Run on share links** on
+([`…/{id}/share-links`](#getput-idshare-links-063)), filex's share page
+(`/s/<token>`) opens a shared file in the app's viewer, for a visitor nobody
+signed in. The same interface, the same bundle; what changes is what it may
+do there.
+
+**Which views.** A `viewer` with a `ui` and no `requires`. The page picks
+it the way the explorer does (the administrator's Default apps order); a
+kind switched off for the view is not opened by it, and the server hands a
+view only a file of a kind it names (`applies.ext` / `applies.mime`).
+
+**What the interface sees.** `session.link` is `true`, `user.name` is `""`,
+every `files[].readOnly` is `true`. The bridge answers `session.get`,
+`file.read`, `engine.call` and `ui.title`; `ui.dirty` and `ui.close` are
+accepted and ignored; every other method answers `unavailable` (no save, no
+save-as, no toast, no question, no clipboard, no download, no print, no
+job, no state, no license, no editing together). An app that wants to work
+on a link checks `session.link` and leaves out what it cannot do.
+
+**What the module sees.** A `ui_call` on a link runs in the **share scope**:
+
+- `CallContext.link` is `true`; there is no `actor` and no storage name.
+- The input is the shared file, read-only, told by its place in the link
+  (`path_rel` is `clip.mp4` or `sub/clip.mp4`, never the server's path;
+  `path` is empty).
+- Only these host functions answer: `file_open`, `file_read`,
+  `file_read_at`, `file_close`, `settings_get`, `engine_available`,
+  `media_capabilities`, `media_probe`, `media_stream_open`,
+  `media_stream_state`, `media_stream_close`. Every other one is
+  `permission_denied` ("on a share link an app reads the shared file and
+  plays it, and nothing else") - writes, state, data, notifications, mail,
+  network, jobs, links, engines that run.
+- Two calls at once per link (`busy` past that), beside the app's own
+  screen-call slots.
+
+**Stream sessions on a link** belong to the **link and the page visit**,
+not to a person: the share page gives each visit a random id, and a
+visit's sessions are its own (another visit of the same link, or a person,
+gets `not_found` for them).
+
+- **One transcode per link** at a time, every visit together, and at most
+  4 sessions per link (or a person's limit, if that is lower). A visit's
+  new session replaces only that visit's oldest; another visit holding the
+  link's transcode makes the open `busy`, it is never ended to make room.
+- **Links have a pool of their own**: every link together runs at most half
+  the server's transcodes, rounded down (a server that runs one runs none
+  for links: a transcode open there is `unavailable`, play the file
+  direct), and holds at most 32 sessions. The people signed in keep the
+  rest; the server-wide limits hold over both.
+- **A link with a download limit does not stream.** `media_stream_open`
+  there answers `link_capped`, direct or transcode alike, before anything
+  is counted: a stream serves the file for hours, any number of times
+  over, and would turn one download into as many as a visitor likes.
+  Offer the download instead. (`file.read` spends one of the link's
+  downloads, as the page's own download does; `media_probe` spends
+  nothing.) On a link without a limit each open is counted in its
+  downloads, the way the page's own preview is.
+- **The link is asked again** every 30 seconds while the address is read:
+  not past its expiry, its PIN the same as when the session opened, no
+  download limit set on it since, its creator still able to hand the file
+  out, the file still the link's, the app still allowed on links. Any of those gone, the session ends
+  (`access`); a revoke ends it at once. The file rewritten or replaced
+  ends it too (`changed`).
+- The stream address carries its own token and reads no cookie (the
+  frame has none: WebKit's sandbox, #634); the page's PIN cookie is read
+  only by the page's own doors.
+
+The page's doors, for reference (filex's page calls them, never the frame):
+`GET /api/public/s/{token}/viewers` (`{views, open_rules}`, empty before
+the PIN or with no app allowed), `GET /api/public/s/{token}/app/{plugin}/{view}/read?path=`
+(the file; `401` before the PIN, `404` for anything the link does not
+serve, `410` past its expiry or its downloads) and
+`POST /api/public/s/{token}/app/{plugin}/{view}/call`
+(`{method, params, path, visit}` → `{result}`; a refusal says its kind,
+never the server's detail; the app's own error keeps its words).
+
+### Not covered
+
+- **An app's own public page** (a share an app made, `public_pages`) runs
+  no viewer and no stream: `media_stream_open` from a public page's call is
+  `permission_denied`.
+- **Subtitles** are not carried in a transcode (`-sn` is the safe
+  default); `media_probe` lists them so the app can say they are there.
+- **A file of an encrypted folder** is stored encrypted: a stream of it
+  would carry the encrypted bytes, and the browser plays nothing.
+
+### The kit
+
+`pluginkit.MediaCapabilitiesGet`, `MediaProbeFile`, `MediaStreamOpen`,
+`MediaStreamStateGet`, `MediaStreamClose`, `ReadInputAt`; the types and
+constants are `pluginkit.Media*`. `plugintest.Host` has the same methods
+and judges a request as the host does (the option list is the host's own,
+`pkg/pluginkit/mediacmd`): `MediaCaps` plays another server, `MediaProbeFn`
+answers a probe, `Streams` records what was opened, `EndStream` ends a
+session the way filex would.
 
 ## An app's office engine (`engines.office`, 0.57)
 

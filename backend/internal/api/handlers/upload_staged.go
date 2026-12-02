@@ -40,6 +40,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -666,7 +667,11 @@ func (h *StagedUpload) Abort(w http.ResponseWriter, r *http.Request) {
 // On success: transfer_state → "stored", staging deleted, row deleted.
 // On failure: the row goes to "failed" with the message, the staging directory
 // is KEPT (so a retry costs no bytes) and the node stays "staged".
-func (h *StagedUpload) CommitUpload(ctx context.Context, uploadID string) error {
+//
+// progress (may be nil) is told the bytes copied to the storage so far and the
+// file's size (issue #144): the ops worker hands them to whoever reads the op,
+// and the browser draws them under "Saving".
+func (h *StagedUpload) CommitUpload(ctx context.Context, uploadID string, progress func(done, total int64)) error {
 	row, err := h.Store.GetStagedUpload(ctx, uploadID)
 	if err != nil || row == nil {
 		// Already finished (or aborted) — nothing to do, and failing here would
@@ -674,7 +679,7 @@ func (h *StagedUpload) CommitUpload(ctx context.Context, uploadID string) error 
 		slog.Info("staged upload: commit for unknown id", slog.String("id", uploadID))
 		return nil
 	}
-	if err := h.transfer(ctx, row); err != nil {
+	if err := h.transfer(ctx, row, progress); err != nil {
 		metrics.StagedFailed.Inc()
 		_ = h.Store.UpdateStagedUploadState(ctx, row.ID, model.StagedUploadFailed, err.Error())
 		slog.Warn("staged upload: transfer failed",
@@ -719,7 +724,7 @@ func logStagedWriteFailure(row *model.StagedUpload, err error) {
 		slog.String("reason", err.Error()))
 }
 
-func (h *StagedUpload) transfer(ctx context.Context, row *model.StagedUpload) error {
+func (h *StagedUpload) transfer(ctx context.Context, row *model.StagedUpload, progress func(done, total int64)) error {
 	drv, err := h.Manager.StorageResolver(row.StorageID)
 	if err != nil {
 		return fmt.Errorf("storage: %w", err)
@@ -774,11 +779,24 @@ func (h *StagedUpload) transfer(ctx context.Context, row *model.StagedUpload) er
 	// consumers, so the cache and the dashboard can never disagree.
 	started := time.Now()
 
+	// The bytes this copy has read from staging, for the client's "Saving"
+	// phase (issue #144): the browser sent the file once already, and this is
+	// the whole of it again, which on a large file to a NAS is minutes. Counted
+	// by the counter a cross-storage transfer uses (ops.CountBytes): the staging
+	// reader stays seekable (streamMultipart cuts rewindable parts from it, and
+	// a SigV4 signer reads each part twice), and a rewind is not counted twice.
+	var body io.Reader = rd
+	if progress != nil {
+		progress(0, row.TotalSize)
+		var copied atomic.Int64
+		body = ops.CountBytes(rd, func(n int64) { progress(copied.Add(n), row.TotalSize) })
+	}
+
 	// An S3-style backend gets a real multipart upload — no 5 GB single-PUT
 	// ceiling, and the parts are re-chunked to the DRIVER's minimum rather than
 	// the client's chunk size.
 	if pu, isPart := drv.(storage.PartUploader); isPart && row.TotalSize > 0 {
-		if err := streamMultipart(ctx, pu, row.StorageKey, rd, row.TotalSize); err != nil {
+		if err := streamMultipart(ctx, pu, row.StorageKey, body, row.TotalSize); err != nil {
 			logStagedWriteFailure(row, err)
 			return err
 		}
@@ -787,7 +805,7 @@ func (h *StagedUpload) transfer(ctx context.Context, row *model.StagedUpload) er
 		if !isWriter {
 			return storage.ErrUnsupported
 		}
-		if err := wr.Write(ctx, row.StorageKey, rd, row.TotalSize); err != nil {
+		if err := wr.Write(ctx, row.StorageKey, body, row.TotalSize); err != nil {
 			logStagedWriteFailure(row, err)
 			return err
 		}

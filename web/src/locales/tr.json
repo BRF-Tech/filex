@@ -275,6 +275,15 @@
       "email_unverified": "Kimlik sağlayıcınız e-posta adresinizin doğrulandığını bildirmedi; hesabınız yalnız bu adresle açılmaz. Yöneticinize başvurun.",
       "account_pending": "Hesabınız açıldı ve yöneticinizin onayını bekliyor. Onaylandıktan sonra yeniden oturum açın.",
       "identity_mismatch": "Bu hesap başka bir SSO kimliğine bağlı. Yöneticinize başvurun."
+    },
+    "popup": {
+      "waiting": "Açılan pencerede oturum açmayı tamamlayın.",
+      "blocked": "Tarayıcınız oturum açma penceresini engelledi.",
+      "newTab": "Yeni sekmede oturum açın",
+      "apart": "Oturum açtınız, ancak bu tarayıcı başka bir sitenin içinde gösterilen sayfanın oturumunu ayrı tutuyor. filex'i kendi sekmesinde açın.",
+      "openTab": "Yeni sekmede aç",
+      "expired": "Oturum açma penceresi tamamlanmadı. Yeniden deneyin.",
+      "retry": "Yeniden dene"
     }
   },
   "dashboard": {
@@ -356,6 +365,7 @@
       "syncIntervalHint": "Periyodik tarama: filex, dışarıda yapılan değişiklikler için deponun tamamını ne sıklıkla dolaşsın; aralığını aşan bir tarama ikinci kez başlatılmaz. Canlı izleme: kimsenin açık tutmadığı bir klasör yeniden okunmadan önce ne kadar eskiyebilir. Sunucu varsayılanı (15 dakika) için boş bırakın.",
       "rbac": "Öğe bazlı erişim denetimi (RBAC)",
       "rbacHint": "Açıkken yönetici olmayanlar yalnızca kendilerine yetki verilen dosya ve klasörleri görür (Klasör erişimi sayfasında listelenir). Kapalıyken herkes depoyu rolüne göre açar.",
+      "rbacOffWarning": "Kapalıyken oturum açan her hesap bu depoyu rolünün yetkisiyle açar; buna bir kimlik sağlayıcının ilk oturum açmada oluşturduğu hesap da dahildir.",
       "path": "Dizin yolu",
       "followSymlinks": "Bu klasörün dışına çıkan sembolik bağları izle",
       "scanExclude": "Taramadan hariç tutulacak yollar",
@@ -363,6 +373,7 @@
       "lazyFill": "Kataloglama davranışı",
       "lazyMaxWatches": "İzlenen klasör (en çok)",
       "lazyWatchTTL": "İzlemeyi bırak (açılmadan geçen dakika)",
+      "catalogueRepair": "Katalog onarımı",
       "endpoint": "Endpoint",
       "region": "Bölge",
       "bucket": "Kova",
@@ -402,6 +413,7 @@
       "path": "Sunucudaki dizin. Yoksa oluşturulur; filex asla / dizinini mount etmez.",
       "followSymlinks": "Bu klasörün İÇİNİ gösteren sembolik bağlar her zaman izlenir. Bu ayar yalnızca dışarıyı gösterenler içindir: kapalıyken listede neden açılamadıklarını söyleyen bir rozetle görünürler ve üzerlerinden açma, yazma ve silme yapılamaz; açıkken filex bağın ucundaki dosyaları deponun parçası sayar - indeksleme, virüs taraması, kota ve silme dâhil.",
       "scanExclude": "Her satıra bir desen yazın; desenler deponun köküne göre okunur. * bir adın içinde, ** istenen sayıda klasör boyunca eşleşir; içinde / olmayan bir desen o adı her derinlikte bulur (.* tüm gizli dosya ve klasörleri atlar). Tarama eşleşen bir klasörün içine girmez; eşleşen dosyalar kataloğa alınmaz, indekslenmez, küçük resimleri üretilmez ve virüs taramasından geçmez. Bu iş yükünü azaltır, erişim denetimi değildir: dosyalar depoda kalır ve yoluyla, WebDAV/SFTP üzerinden ve yapay zekâ araçlarıyla erişilebilir. Desen eklenmeden önce kataloğa girmiş olanlar olduğu gibi kalır.",
+      "catalogueRepair": "Otomatik: kataloğun başka bir klasöre bağladığı bir dosyayı ya da klasörü tarama, yolunun bulunduğu klasöre geri koyar (eski bir sürüm böyle öğeler bıraktı ve dosya yöneticisi bunları kendi klasörlerinde göstermedi). Yalnız bağlı olduğu klasör değişir; adı, yolu, paylaşımları, sürümleri ve erişimi değişmez. Yalnız uyarı: tarama bu öğeleri olduğu gibi bırakır ve günlüğünde sayar; Yönetim panelindeki Çöp kutusu sayfası da içinde hâlâ öğe bulunan silinmiş klasörleri Geri bağla ve Çöpe at seçenekleriyle listeler.",
       "lazyFill": "Önce tıklanan, arkada tamamlanan: birinin açtığı klasör ilk kataloglanır, yavaş bir arka plan geçişi kalanını kataloglar; böylece arama, klasör boyutları ve kullanım sonunda deponun tamamını kapsar. Yalnız açıldıkça: arka planda hiçbir şey çalışmaz. Yalnız açılan klasörler kataloglanır; arama, klasör boyutları ve kullanım yalnız bu klasörleri kapsadığını söyler. Şimdi senkronize et her şeyi bir kez kataloglar.",
       "lazyMaxWatches": "Açılan klasörler, filex dışında yapılan değişiklikler için izlenir. Bu sayı aşılınca en uzun süredir açılmayan klasörün izlenmesi biter; biri onu yeniden açtığında klasör yeniden denetlenir.",
       "lazyWatchTTL": "Bu süre boyunca kimsenin açmadığı bir klasörün izlenmesi biter. Biri onu yeniden açtığında klasör yeniden denetlenir.",
@@ -433,6 +445,10 @@
     "lazyFill": {
       "background": "Önce tıklanan, arkada tamamlanan",
       "on_open": "Yalnız açıldıkça"
+    },
+    "catalogueRepair": {
+      "automatic": "Otomatik",
+      "warn": "Yalnız uyarı"
     },
     "catalog": {
       "title": "Katalog",
@@ -547,6 +563,14 @@
       "apply": "{interval} kullan",
       "memoryContainer": "Son tarama sırasında filex {peak} bellek kullandı; bu, konteynerinin kullanabileceği {limit} belleğin {'%'}{pct} kadarı. Bellek biterse sistem filex'i durdurur. Konteynere daha fazla bellek verin ya da büyük klasörleri taramanın dışında bırakın.",
       "memoryHost": "Son tarama sırasında filex {peak} bellek kullandı; bu, bu makinenin {limit} belleğinin {'%'}{pct} kadarı. Bellek biterse sistem filex'i durdurur. Bellek ekleyin ya da büyük klasörleri taramanın dışında bırakın."
+    },
+    "openFirstSignIn": {
+      "title": "Her yeni hesaba açık",
+      "body": "{count} depo, {providers} üzerinden ilk kez oturum açan her hesaba o hesabın rolünün yetkisiyle açık: öğe bazlı erişim denetimi kapalı.",
+      "bodyHere": "Bu depo, {providers} üzerinden ilk kez oturum açan her hesaba o hesabın rolünün yetkisiyle açık: depoda öğe bazlı erişim denetimi kapalı.",
+      "action": "{name} erişimi",
+      "actionHere": "Erişim bölümüne git",
+      "fix": "Kimin erişmeye devam edeceğini seçip deponun Erişim bölümünden öğe bazlı erişim denetimini açın ya da sağlayıcının yalnızca bazı grupların üyelerine hesap açmasını (ya da hiç açmamasını) sağlayın:"
     },
     "liveOffer": {
       "title": "Canlı izleme",
@@ -704,7 +728,9 @@
       "days": "gün",
       "MB": "MB",
       "GB": "GB",
-      "people": "kişi"
+      "people": "kişi",
+      "seconds": "saniye",
+      "streams": "akış"
     },
     "groups": {
       "general": {
@@ -717,7 +743,7 @@
       },
       "apps": {
         "title": "Uygulamalar ve birlikte düzenleme",
-        "desc": "Bir uygulamanın işleyebileceği en büyük dosya ve paketler, bir kurulum isteğinin ne kadar beklediği ve bir dosyayı kaç kişinin birlikte düzenleyebileceği."
+        "desc": "Bir uygulamanın işleyebileceği en büyük dosya ve paketler, bir kurulum isteğinin ne kadar beklediği, bir dosyayı kaç kişinin birlikte düzenleyebileceği ve video oynatan uygulamalar için sunucunun aynı anda kaç videoyu dönüştürdüğü."
       },
       "notifications": {
         "title": "Bu sunucudaki bildirimler",
@@ -730,6 +756,10 @@
       "connections": {
         "title": "Şifrelemesiz bağlantılar",
         "desc": "filex'in kendi sunduğu protokollerin TLS olmadan çalışıp çalışamayacağı. Anahtarı yalnızca FTPS'in vardır: web uygulaması, WebDAV ve S3 şifrelemeyi filex'in önünde duran katmandan alır, SFTP her zaman şifreler, NFS ise hiç şifrelemez."
+      },
+      "identity": {
+        "title": "Güvenilen dönüş adresleri",
+        "desc": "Biri oturum açtıktan sonra filex'in tarayıcıyı geri gönderebileceği adresler: tek oturum açmanın (SSO) ardından başka bir uygulamanın istediği adres ve bir uygulama bir hesaba İzin ver ile bağlandığında dönülen adres."
       }
     },
     "items": {
@@ -790,6 +820,26 @@
         "label": "Kaydedilmemiş ortak düzenlemeleri tutma süresi",
         "hint": "Birlikte yapılıp kimsenin kaydetmediği değişiklikler bu süre boyunca tutulur, sonra silinir."
       },
+      "media_max_transcodes": {
+        "label": "Aynı anda dönüştürülen video",
+        "hint": "Video oynatan uygulamalar için sunucunun aynı anda dönüştürdüğü video sayısı. Her biri bir işlemci çekirdeğini ya da ekran kartını meşgul eder. 0 dönüştürmeyi kapatır; tarayıcının olduğu gibi oynatabildiği dosyalar yine oynar."
+      },
+      "media_max_transcodes_per_user": {
+        "label": "Bir kişi için aynı anda dönüştürülen video",
+        "hint": "Aynı uygulamada bir tane daha başlatan kişinin en eski dönüştürmesi kapanır, yerine yenisi açılır."
+      },
+      "media_max_sessions_per_user": {
+        "label": "Bir kişinin açık video ve sesleri",
+        "hint": "Olduğu gibi oynatılan ya da dönüştürülen. Aynı uygulamada bir tane daha açan kişinin en eskisi kapanır."
+      },
+      "media_idle_timeout_seconds": {
+        "label": "İzlenmeyen akışı bitirme süresi",
+        "hint": "Bu süre boyunca hiçbir şey göndermeyen akış biter, dönüştürmesi durur."
+      },
+      "media_session_ttl_minutes": {
+        "label": "Bir akışın en uzun süresi",
+        "hint": "Bu süreden sonra uygulama, izlenirken bile akışı yeniden ister."
+      },
       "notify_enabled": {
         "label": "Bildirimler",
         "hint": "Zil, e-postalar, anlık bildirimler ve webhook'lar. Kapalıyken sunucu hiçbir bildirim kaydetmez ve göndermez."
@@ -803,7 +853,16 @@
         "label": "FTPS ucunda şifresiz FTP'ye izin ver",
         "hint": "TLS yapamayan bir belge tarayıcısı, yazıcı ya da başka bir cihaz için. Kapalıyken TLS istemeyen istemci, parola gönderemeden reddedilir. TLS isteyen istemci her iki durumda da iki kanalda TLS'te kalır.",
         "risk": "TLS kullanmayan istemci parolasını ve dosyalarını açık gönderir: onunla bu sunucu arasındaki ağda bulunan herkes bunları okuyup değiştirebilir ve o parolayla oturum açabilir. Böyle bir cihaza bir kişinin parolasını değil, kendine ait bir API anahtarı verin."
+      },
+      "auth_return_origins": {
+        "label": "Dönüş adresleri",
+        "hint": "Tek oturum açmanın ardından filex, başka bir uygulamanın istediği adrese (return_to) yalnızca kökeni burada listelenmişse döner; İzin ver ile bağlanan bir uygulama da kişileri yalnızca listedeki adreslere geri gönderebilir. Boşsa oturum açtıktan sonra dönülmez ve hiçbir uygulama İzin ver ile bağlanamaz. Yalnızca https; http yalnızca localhost ve 127.0.0.1 için. Her satır tek bir köken, örneğin https://portal.example.com."
       }
+    },
+    "origins": {
+      "placeholder": "https://portal.example.com",
+      "empty": "Listelenmiş adres yok.",
+      "remove": "{entry} adresini kaldır"
     }
   },
   "settings": {
@@ -873,6 +932,8 @@
     "subtitle": "Opsiyonel editör ve render servisleri - sadece erişilebilirse mount edilir",
     "fields": {
       "url": "Servis URL",
+      "internalUrl": "İç adres (filex → servis)",
+      "internalUrlHint": "filex servise yukarıdaki adresten ulaşıyorsa boş bırakın. Başka bir yerden ulaşıyorsa doldurun: TLS'i sonlandıran bir ters vekilin arkasında, http://my-service:8080 gibi konteynerin kendi adresi. Tarayıcı her zaman yukarıdaki adresi kullanır.",
       "jwtSecret": "JWT secret",
       "jwtSecretHint": "Boş bırakırsanız mevcut gizli anahtar korunur",
       "callbackUrl": "Geri dönüş adresi (doküman sunucusunun filex'e ulaştığı adres)",
@@ -908,7 +969,7 @@
     "threeAddresses": {
       "title": "Üç makine, üç adres",
       "browser": "Tarayıcınız editörün JavaScript dosyasını doğrudan aşağıdaki doküman sunucusu adresinden yükler; bu yüzden o adresin tarayıcıda çalışması gerekir - yalnızca container ağının içinde değil.",
-      "server": "filex süreci aynı adresten doküman sunucusunun sağlık ucunu çeker. Test düğmesinin denetlediği şey budur.",
+      "server": "filex süreci aynı adresten, iç adres girildiyse oradan, doküman sunucusunun sağlık ucunu çeker. Test düğmesinin denetlediği şey budur.",
       "callback": "Doküman sunucusu belgeyi filex'ten çeker ve kaydı filex'in genel adresine geri gönderir; bu yüzden o adresin doküman sunucusunun container'ı içinden çalışması gerekir:",
       "publicUrlUnknown": "(bildirilmedi)",
       "diagnose": "Bir şey çalışmadığında hangi yarının bozuk olduğunu şu iki komut söyler:",
@@ -937,7 +998,7 @@
       "wrongContent": "bir şey cevap verdi ama bu servis değil",
       "unreachable": "buradan erişilemiyor",
       "timeout": "zaman aşımı - ne cevap geldi ne de reddedildi",
-      "mixedContent": "engellendi: bu yönetim sayfası HTTPS, o adres ise HTTP"
+      "mixedContent": "engellendi: bu yönetim sayfası HTTPS, o adres ise HTTP. Tarayıcının https adresini URL'ye, filex'in kendi adresini iç adrese yazın"
     },
     "advisories": {
       "browser_bare_host": "“{host}” tek parçalı bir makine adı. filex ona container ağının içinden erişebilir, ama bu servisi doğrudan tarayıcınız yükler ve o adı çözemez. Tarayıcının açabileceği bir adres kullanın.",
@@ -1605,7 +1666,24 @@
     "emptying_note": "Bu sayfadan ayrılsanız da sürer.",
     "empty_busy": "Çöp kutusu zaten boşaltılıyor.",
     "empty_stop": "Durdur",
-    "total_count": "Toplam: {n}"
+    "total_count": "Toplam: {n}",
+    "held": {
+      "title": "Çöp kutusunun boşaltamadığı silinmiş klasörler",
+      "body": "{count} klasör silinmiş, ama altında silinmemiş öğeler duruyor. filex'in eski bir sürümü yalnız klasörü silmişti: dosyalar depoda duruyor, dosya yöneticisi ise klasörü boş gösteriyor. Günlük temizlik siz karar verene kadar bunlara dokunmaz.",
+      "row": "altında {count} öğe, silinme: {date}",
+      "replaced": "bu yolda yine bir klasör var",
+      "reattach": "Geri bağla",
+      "reattach_hint": "Öğeleri bu yoldaki klasöre geri bağla; hiçbir şey silinmez",
+      "discard": "Çöpe at",
+      "discard_hint": "Klasörü ve öğelerini çöpe at; saklama süresi bitene kadar geri getirilebilir",
+      "reattach_confirm": "{path} altındaki {count} öğe depodaki yerine geri bağlansın mı? Hiçbir şey silinmez.",
+      "discard_confirm": "{path} ve altındaki {count} öğe çöpe atılsın mı? Saklama süresi bitene kadar çöp kutusundan geri getirilebilirler.",
+      "discard_confirm_more": "{path} şu an içindeki her şeyle çöpe atılsın mı: silinmiş klasörün altındaki {count} öğe ve bu yoldaki klasörde duranlar ({more} öğe daha)? Saklama süresi bitene kadar çöp kutusundan geri getirilebilirler.",
+      "reattached": "{path} altına {count} öğe geri bağlandı.",
+      "revived": "{path} altındaki öğelerle birlikte geri geldi.",
+      "skipped": "{count} öğe yerinde kaldı: orada aynı adla bir şey var ya da klasörü henüz katalogda değil.",
+      "discard_queued": "{path} çöpe taşınıyor."
+    }
   },
   "tools": {
     "title": "Araçlar",
@@ -1765,7 +1843,7 @@
     "creds": "Demo hesabı: {email} · parola: {password}",
     "sandbox": "Ortak deneme alanı - her gece sıfırlanır; burada depolama, eklenti ve uygulamalar kapalıdır.",
     "adminHint": "Burada yönetim paneli her hesap için salt okunur - gösterdiklerini değiştirmek için kendi filex'inizi çalıştırın.",
-    "alsoIncluded": "Ayrıca: uygulamalar - izin incelemesinden geçerek kurulan WebAssembly eklentileri, e-İmza, Dönüştür, ofis düzenleyici, filextext ve draw.io ile birlikte · izin verdiğiniz bir uygulamayla bir dosyayı birlikte düzenleme ya da şifreli bir klasördeki dosyayı tarayıcınızda çözülmüş olarak açma · dil paketleri ve sağdan sola yerleşim · Görünüm ekranından kurum temaları · oluşturduğunuz bağlantılar, Paylaştıklarım'da · yükleyiciler - ShareX, curl ya da bir betik için, her yüklemeye bir bağlantıyla yanıt veren bir anahtar · düzenlenebilir bir şablon olarak her e-posta ve herkese açık sayfa · kişisel ve takım etiketleri · sembolik bağlantılı klasörler · klasör başına hatırlanan görünüm ve sıralama · roller, gruplar ve kişiye özel istisnalar, dosya ve klasör bazında erişim ve uygulamaların kendi izinleri · her kiracının kendi realm'iyle (oturum açma adıyla) çok kiracılık; kiracı kendi oturum açma sağlayıcılarını, alan adını ve sertifikasını kendisi yönetir · OIDC SSO, LDAP / Active Directory ve Windows ya da Linux hesabıyla oturum açma · IP izin listesiyle giriş denemesi sınırı · yerinde görüntüleyiciler ve düzenleyiciler, ofis düzenleyici uygulamasında ya da ONLYOFFICE ile Office belgeleri · ofis belgesi, SVG, HEIC, metin ve arşiv küçük resimleri, içine en son gelen dosyalarla çizilen klasörler · Varsayılan uygulamalar: bir dosya türünü hangi uygulamanın açacağı · + Yeni menüsünden belge oluşturma - Markdown, metin, CSV ve kod her yerde; Word, Excel, PowerPoint ve OpenDocument ise ONLYOFFICE bağlıyken ya da ofis düzenleyici uygulaması kuruluyken · tüm seçimi tek akışlı arşiv olarak indirme · çöp kutusu ve sürümleme · replikasyon · kotalar · denetim kaydı · webhook ve uygulama içi bildirimler · depolama eklentileri · canlı izlenen yerel depolar ve başka bir makinedeki disk için filex-watch · kalıcı işlem kuyruğu · depolama sağlayıcınızın kendi günlük raporundan üretilen kullanım ve maliyet görünümü.",
+    "alsoIncluded": "Ayrıca: uygulamalar - izin incelemesinden geçerek kurulan WebAssembly eklentileri, e-İmza, Dönüştür, ofis düzenleyici, filextext, draw.io ve video oynatıcı ile birlikte · izin verdiğiniz bir uygulamayla bir dosyayı birlikte düzenleme ya da şifreli bir klasördeki dosyayı tarayıcınızda çözülmüş olarak açma · dil paketleri ve sağdan sola yerleşim · Görünüm ekranından kurum temaları · oluşturduğunuz bağlantılar, Paylaştıklarım'da · yükleyiciler - ShareX, curl ya da bir betik için, her yüklemeye bir bağlantıyla yanıt veren bir anahtar · düzenlenebilir bir şablon olarak her e-posta ve herkese açık sayfa · kişisel ve takım etiketleri · sembolik bağlantılı klasörler · klasör başına hatırlanan görünüm ve sıralama · roller, gruplar ve kişiye özel istisnalar, dosya ve klasör bazında erişim ve uygulamaların kendi izinleri · her kiracının kendi realm'iyle (oturum açma adıyla) çok kiracılık; kiracı kendi oturum açma sağlayıcılarını, alan adını ve sertifikasını kendisi yönetir · OIDC SSO, LDAP / Active Directory ve Windows ya da Linux hesabıyla oturum açma · IP izin listesiyle giriş denemesi sınırı · yerinde görüntüleyiciler ve düzenleyiciler, ofis düzenleyici uygulamasında ya da ONLYOFFICE ile Office belgeleri · ofis belgesi, SVG, HEIC, metin ve arşiv küçük resimleri, içine en son gelen dosyalarla çizilen klasörler · Varsayılan uygulamalar: bir dosya türünü hangi uygulamanın açacağı · + Yeni menüsünden belge oluşturma - Markdown, metin, CSV ve kod her yerde; Word, Excel, PowerPoint ve OpenDocument ise ONLYOFFICE bağlıyken ya da ofis düzenleyici uygulaması kuruluyken · tüm seçimi tek akışlı arşiv olarak indirme · çöp kutusu ve sürümleme · replikasyon · kotalar · denetim kaydı · webhook ve uygulama içi bildirimler · depolama eklentileri · canlı izlenen yerel depolar ve başka bir makinedeki disk için filex-watch · kalıcı işlem kuyruğu · depolama sağlayıcınızın kendi günlük raporundan üretilen kullanım ve maliyet görünümü.",
     "features": {
       "storageTitle": "6 depolama sürücüsü, iki yönde",
       "storageBody": "Yerel diskleri, S3'ü, SFTP'yi, WebDAV'ı, FTP/FTPS'i ve SMB/NAS paylaşımlarını tek bir ağaçta yan yana bağlayın - sonra aynı ağaca S3, SFTP, FTPS, NFSv3 ya da WebDAV olarak geri erişin.",
@@ -2184,6 +2262,18 @@
     "progressItems": "{total} öğeden {done} · {'%'}{percent}",
     "progressBytes": "{done} / {total} · {'%'}{percent}",
     "progressBytesOpen": "{done} taşındı",
+    "rate": "{size}/sn",
+    "eta": "~{time} kaldı",
+    "estimating": "kalan süre hesaplanıyor…",
+    "stalled": "duraksadı",
+    "average": "Ortalama: {rate}",
+    "elapsed": "Geçen süre: {time}",
+    "duration": {
+      "seconds": "{n} sn",
+      "minutes": "{n} dk",
+      "hours": "{h} sa",
+      "hoursMinutes": "{h} sa {m} dk"
+    },
     "working": "Sürüyor…",
     "failed": "İşlem başarısız",
     "retry": "Yeniden dene",
@@ -2604,7 +2694,18 @@
     "handoffError": "Masaüstü uygulaması yetkilendirilemedi. Bu sekmeyi kapatıp uygulamadan tekrar oturum açmayı deneyin.",
     "codeHint": "Uygulama açılmadıysa bu kodu bekleme ekranına yapıştırın:",
     "copy": "Kopyala",
-    "copied": "Kopyalandı"
+    "copied": "Kopyalandı",
+    "connect": {
+      "checking": "Bağlanmak isteyen uygulama denetleniyor…",
+      "title": "{name} filex'e bağlansın mı?",
+      "bodyRead": "{name}, {email} filex hesabınızı kullanmak istiyor. Dosyalarınızı sizin adınıza görebilecek. İzin verdiğinizde {host} adresine döneceksiniz.",
+      "bodyWrite": "{name}, {email} filex hesabınızı kullanmak istiyor. Dosyalarınızı sizin adınıza görebilecek, yükleyebilecek ve paylaşabilecek. İzin verdiğinizde {host} adresine döneceksiniz.",
+      "bodyDelete": "{name}, {email} filex hesabınızı kullanmak istiyor. Dosyalarınızı sizin adınıza görebilecek, yükleyebilecek, paylaşabilecek ve silebilecek. İzin verdiğinizde {host} adresine döneceksiniz.",
+      "warning": "Bunu yalnızca az önce {name} içinden başlattıysanız onaylayın. İstediğiniz zaman API anahtarları bölümünden geri alabilirsiniz.",
+      "allow": "İzin ver",
+      "cancel": "Vazgeç",
+      "error": "Bu uygulama bağlanamadı. Uygulamadan yeniden başlatın."
+    }
   },
   "connections": {
     "subtitle": "Bu sunucuya kendi bilgisayarınızdan nasıl erişilir - bağlayın ya da bir S3 istemcisi, SFTP veya filex uygulamasıyla erişin.",
@@ -3118,6 +3219,14 @@
         "outOfRange": "{min} ile {max} arasında bir tam sayı (0 varsayılandır).",
         "saved": "Küçük resim sınırları kaydedildi.",
         "order": "Hangi türde önce bunun sorulacağı Eklentiler → Varsayılan uygulamalar'da belirlenir."
+      },
+      "shareLinks": {
+        "title": "Paylaşım bağlantıları",
+        "toggle": "Paylaşım bağlantılarında çalıştır",
+        "desc": "Açıkken, birinin bağlantıyla paylaştığı bir dosya bağlantının sayfasında doğrudan bu uygulamanın görüntüleyicisinde açılır ({viewers}); bağlantıya sahip olan herkes için, oturum açmadan. Bu görüntüleyici yalnız paylaşılan dosyayı okur ve oynatır: hiçbir şey kaydetmez, göndermez, saklamaz. Bağlantının bütün kuralları geçerli kalır: PIN'i, son kullanma tarihi, indirme sınırı; bağlantı iptal edilince açık olan her şey hemen kapanır.",
+        "none": "Bu uygulamanın paylaşım bağlantısında dosya açabilecek bir görüntüleyicisi yok (kendi arayüzü olan ve kullanıcı izni gerektirmeyen bir görüntüleyici), bu yüzden açılamaz.",
+        "on": "Bu uygulama artık paylaşım bağlantılarında çalışıyor.",
+        "off": "Bu uygulama artık paylaşım bağlantılarında çalışmıyor. Bağlantılarda açık olanlar kapandı."
       },
       "dictionaries": {
         "title": "Sözlükler",

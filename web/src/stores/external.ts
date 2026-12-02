@@ -140,6 +140,9 @@ export const useExternalServicesStore = defineStore('external-services', () => {
             last_error: server.error,
             last_checked_at: new Date().toISOString(),
             advisories: server.advisories,
+            // What the server's leg measured: the internal address when one
+            // is set (GitHub #143).
+            server_url: server.serverURL || s.server_url,
           }
         : s,
     );

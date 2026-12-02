@@ -49,6 +49,12 @@ services:
       FILEX_OIDC_CLIENT_ID: ${FILEX_OIDC_CLIENT_ID:-}
       FILEX_OIDC_CLIENT_SECRET: ${FILEX_OIDC_CLIENT_SECRET:-}
       FILEX_OIDC_REDIRECT_URL: ${FILEX_OIDC_REDIRECT_URL:-}
+      # Trusted return addresses: the origins outside filex a sign-in may send
+      # the browser back to (an SSO start's return_to, an app connected with
+      # "Allow"), e.g. https://portal.example.com. Read at the first start only:
+      # after that the Identity providers page keeps the list, and an edit here
+      # needs `filex settings reseed auth.return_origins` and a restart (docs/SSO.md).
+      FILEX_AUTH_RETURN_ORIGINS: ${FILEX_AUTH_RETURN_ORIGINS:-}
 
       # --- DB ---
       FILEX_DB_DRIVER: ${FILEX_DB_DRIVER:-sqlite}
@@ -66,6 +72,10 @@ services:
       FILEX_ONLYOFFICE_URL: ${FILEX_ONLYOFFICE_URL:-}
       FILEX_ONLYOFFICE_JWT: ${FILEX_ONLYOFFICE_JWT:-}
       FILEX_DRAWIO_URL: ${FILEX_DRAWIO_URL:-}
+      # Where filex itself reaches them, when the browser's address is not it
+      # (behind a proxy that ends TLS). Blank = the URL above.
+      FILEX_ONLYOFFICE_INTERNAL_URL: ${FILEX_ONLYOFFICE_INTERNAL_URL:-}
+      FILEX_DRAWIO_INTERNAL_URL: ${FILEX_DRAWIO_INTERNAL_URL:-}
 
       # --- Thumbs ---
       FILEX_THUMBS_ENABLED: ${FILEX_THUMBS_ENABLED:-false}

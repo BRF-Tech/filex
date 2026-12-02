@@ -7,8 +7,9 @@ import (
 	"github.com/brf-tech/filex/backend/internal/syspath"
 )
 
-// VanishedSQL implements Store.ListVanishedNodeIDs and Store.CountChildRows
-// (issue #74), written ONCE for every engine. Each driver embeds a
+// VanishedSQL implements Store.ListVanishedNodeIDs, Store.CountChildRows
+// (issue #74) and Store.ListHeldFolders (issue #383), written ONCE for every
+// engine. Each driver embeds a
 // *VanishedSQL in its Store, so the methods are promoted and there is no
 // per-driver copy to drift (the arrangement of NodeDeletedBySQL).
 //
@@ -76,4 +77,51 @@ func (o *VanishedSQL) CountChildRows(ctx context.Context, parentID int64) (int, 
 	var n int
 	err := Conn(ctx, o.Pool).QueryRowContext(ctx, o.q(`SELECT COUNT(*) FROM nodes WHERE parent_id=?`), parentID).Scan(&n)
 	return n, err
+}
+
+// HeldFolder is one deleted row that live rows still name as their parent
+// (ListHeldFolders), and how many do.
+type HeldFolder struct {
+	ID       int64
+	LiveRows int
+}
+
+// heldFoldersSQL is the statement of ListHeldFolders, with `?`. The join
+// enters nodes by parent_id (idx_nodes_parent_id), and the deleted side by the
+// partial index on deleted_at: what it reads follows the deleted rows, not the
+// storage.
+const heldFoldersSQL = `
+		SELECT p.id, COUNT(c.id) FROM nodes p
+		  JOIN nodes c ON c.parent_id = p.id AND c.deleted_at IS NULL
+		 WHERE p.storage_id=? AND p.deleted_at IS NOT NULL
+		 GROUP BY p.id
+		 ORDER BY p.id LIMIT ?`
+
+// ListHeldFolders returns, in id order, up to limit of storageID's deleted
+// rows that live rows still name as their parent, each with how many
+// (issue #383).
+//
+// The trash purge keeps every one of them: the parent_id cascade would take
+// the live rows with it (trash.ErrRowsStillUnder). Older versions left this
+// shape behind - a folder soft-deleted where it stood while its files stayed
+// live - and nothing in the trash listing shows it, so Admin → Trash asks
+// this question to show it.
+func (o *VanishedSQL) ListHeldFolders(ctx context.Context, storageID int64, limit int) ([]HeldFolder, error) {
+	if limit <= 0 || limit > 5000 {
+		limit = 500
+	}
+	rows, err := Conn(ctx, o.Pool).QueryContext(ctx, o.q(heldFoldersSQL), storageID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []HeldFolder
+	for rows.Next() {
+		var h HeldFolder
+		if err := rows.Scan(&h.ID, &h.LiveRows); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
 }

@@ -351,8 +351,9 @@ Output:
 - `dist/filex-core.js` (ESM) and the chunks beside it (`dist/<name>-<hash>.js`)
   that it imports: the explorer, and the parts it loads when it needs them -
   the viewers, the vault, and the dialogs a person opens (the viewer, sharing,
-  settings, search, the encryption dialogs; `lazySurfaces.ts`). They are
-  imported relative to `filex-core.js`, so `dist/` is served or bundled whole.
+  settings, search, the encryption dialogs, the connections and API-key
+  panels; `lazySurfaces.ts`). They are imported relative to `filex-core.js`,
+  so `dist/` is served or bundled whole.
 - `dist/filex-core.umd.cjs` (UMD, one file: every chunk inlined)
 - `dist/style.css`
 - `dist/index.d.ts` (rolled-up declarations)
