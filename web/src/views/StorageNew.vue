@@ -337,6 +337,7 @@ async function createDiscovered() {
       <StorageDriverFields
         v-model="config"
         :driver="driver"
+        data-testid="storage-driver-fields"
       />
     </div>
 

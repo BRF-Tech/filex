@@ -32,6 +32,8 @@ const fx = vi.hoisted(() => ({
   editRow: {} as Record<string, unknown>,
   listRows: [] as Array<Record<string, unknown>>,
   providersBody: {} as Record<string, unknown>,
+  // How long the driver list takes to answer (ms): 0 answers at once.
+  driversDelayMs: 0,
 }));
 
 vi.mock('@/api/client', () => ({
@@ -40,6 +42,7 @@ vi.mock('@/api/client', () => ({
     get: vi.fn(async (url: string) => {
       calls.push({ method: 'get', url });
       if (url === '/admin/storage-drivers') {
+        if (fx.driversDelayMs) await new Promise((r) => setTimeout(r, fx.driversDelayMs));
         const local: Record<string, unknown> = {
           driver: 'local',
           label: 'Local',
@@ -107,6 +110,7 @@ beforeEach(() => {
   setActivePinia(createPinia());
   calls.length = 0;
   fx.defaultRbac = true;
+  fx.driversDelayMs = 0;
   fx.listRows = [];
   fx.providersBody = { providers: [LOCAL_ROW] };
   fx.editRow = {
@@ -143,6 +147,29 @@ describe('a new storage starts with per-item access control on (#381)', () => {
     await flushPromises();
     const post = calls.find((c) => c.method === 'post' && c.url === '/admin/storages');
     expect(post?.body?.rbac_enabled).toBe(false);
+  });
+
+  // 0.63.0's gate (318-rbac-default, Firefox): the page's StorageDriverFields
+  // child starts the driver list in its own onMounted, which runs before the
+  // page's. The store answered the page's `await fetch()` at once while that
+  // load was under way, the page read its defaults from an empty list, and
+  // the panel made the storage open, polling, against the server's defaults.
+  // Break: return early from the store's fetch while a load is under way
+  // instead of handing back the load in flight - the switch starts off.
+  it('waits for the driver list a child started: the switch starts on, and a local storage starts live', async () => {
+    fx.driversDelayMs = 30;
+    const w = await mountPage(StorageNew, '/storages/new');
+    await new Promise((r) => setTimeout(r, 60));
+    await flushPromises();
+    expect(calls.filter((c) => c.url === '/admin/storage-drivers'), 'one load, shared').toHaveLength(1);
+    expect(rbacSwitch(w).attributes('aria-checked')).toBe('true');
+
+    await w.find('input[required]').setValue('nas');
+    await w.find('form').trigger('submit');
+    await flushPromises();
+    const post = calls.find((c) => c.method === 'post' && c.url === '/admin/storages');
+    expect(post?.body?.rbac_enabled).toBe(true);
+    expect(post?.body?.sync_mode, "the driver's default_sync_mode, not polling").toBe('lazy');
   });
 
   it('a server that does not say (before 0.63) made new storages open: the switch says so', async () => {

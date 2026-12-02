@@ -9,7 +9,8 @@ import type { StorageDriver, StorageDriverDescriptor, StorageField, SyncMode } f
  * needs: the "new storage" page, the storage editor and the replication
  * target dialog all render their form from these descriptors.
  *
- * Fetched once per session; `fetch()` is safe to call from every view.
+ * Fetched once per session; `fetch()` is safe to call from every view, and
+ * every caller that awaits it has the list when it resolves.
  */
 export const useStorageDriversStore = defineStore('storageDrivers', () => {
   const items = ref<StorageDriverDescriptor[]>([]);
@@ -19,22 +20,38 @@ export const useStorageDriversStore = defineStore('storageDrivers', () => {
 
   const names = computed(() => items.value.map((d) => d.driver));
 
-  async function fetch(force = false): Promise<void> {
-    if (loading.value) return;
-    if (loaded.value && !force) return;
+  /** The request under way, which a second caller waits on. */
+  let inflight: Promise<void> | null = null;
+
+  /**
+   * Loads the list once. A call while a load is under way waits for that
+   * load: until 0.63.0 it returned at once, and the new storage page, whose
+   * StorageDriverFields child had started the load in its own onMounted
+   * (a child's runs before its parent's), read its defaults from an empty
+   * list - the access control switch off, polling, no field defaults - and
+   * the panel made new storages open to every account (task #381's
+   * end-to-end spec, 318-rbac-default, on 0.63.0's gate).
+   */
+  function fetch(force = false): Promise<void> {
+    if (inflight) return inflight;
+    if (loaded.value && !force) return Promise.resolve();
     loading.value = true;
     error.value = null;
-    try {
-      items.value = await StorageDriversApi.list();
-      loaded.value = true;
-    } catch (e: unknown) {
-      // Best effort: a surface that cannot reach the catalogue shows an
-      // empty driver list and says so rather than falling back to a
-      // hardcoded one — a stale hardcoded list is what broke the form.
-      error.value = e instanceof Error ? e.message : String(e);
-    } finally {
-      loading.value = false;
-    }
+    inflight = (async () => {
+      try {
+        items.value = await StorageDriversApi.list();
+        loaded.value = true;
+      } catch (e: unknown) {
+        // Best effort: a surface that cannot reach the catalogue shows an
+        // empty driver list and says so rather than falling back to a
+        // hardcoded one — a stale hardcoded list is what broke the form.
+        error.value = e instanceof Error ? e.message : String(e);
+      } finally {
+        loading.value = false;
+        inflight = null;
+      }
+    })();
+    return inflight;
   }
 
   function descriptor(driver: StorageDriver | undefined): StorageDriverDescriptor | undefined {

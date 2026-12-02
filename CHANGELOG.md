@@ -449,6 +449,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   these names (the console's two, and ports written with superscript
   digits).
   [SYNC.md → Names your computer cannot hold](docs/SYNC.md#names-your-computer-cannot-hold).
+- **A local storage made in the panel starts with live watching again**
+  (task #351). Since 0.61 a new local storage is watched live by default,
+  but the new storage form could read its defaults before the list of
+  drivers had arrived, and then made the storage polling; the form now waits
+  for the list. A storage made that way keeps polling, and its page offers
+  the switch to live watching.
 
 ### Security
 

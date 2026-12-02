@@ -490,6 +490,7 @@ onMounted(load);
         v-model="config"
         :driver="item.driver"
         :secret-needed="secretNeeded"
+        data-testid="storage-driver-fields"
       />
       <template v-if="scanFields.length">
         <hr class="divider" />

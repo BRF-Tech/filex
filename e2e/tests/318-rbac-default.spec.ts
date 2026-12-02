@@ -23,6 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { dismissInstallBanner, loginAs } from '../helpers/auth';
 import { bootExtraInstance, type ExtraInstance } from '../helpers/extraInstance';
+import { expectChosen } from '../helpers/choiceSelect';
 import { startFakeIdp, type FakeIdp } from '../helpers/fakeIdp';
 
 const BIN = process.env.E2E_FILEX_BIN ?? '';
@@ -72,6 +73,10 @@ async function createInTheForm(page: Page, name: string, rbac: boolean): Promise
   const toggle = page.getByTestId('storage-new-rbac').getByRole('switch');
   await expect(toggle, 'a new storage starts with access control on').toHaveAttribute('aria-checked', 'true');
   await expect(page.getByTestId('storage-new-rbac-off')).toHaveCount(0);
+  // The same defaults, read from the same driver list: a local storage
+  // starts with live watching (#351). 0.63.0's gate: the form read them
+  // before the list had arrived, and both came out wrong.
+  await expectChosen(page.getByTestId('storage-sync-mode'), 'lazy');
   if (!rbac) {
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
@@ -86,6 +91,7 @@ async function createInTheForm(page: Page, name: string, rbac: boolean): Promise
   expect(id).toBeGreaterThan(0);
   const row = await (await page.request.get(`/api/admin/storages/${id}`)).json();
   expect(row.rbac_enabled, `${name}: saved as the switch showed`).toBe(rbac);
+  expect(row.sync_mode, `${name}: saved with the driver's default sync mode`).toBe('lazy');
   return id;
 }
 
@@ -138,7 +144,14 @@ test('the storage left open is warned about, and the warning goes with access co
   await admin.getByTestId(`open-first-sign-in-link-${openID}`).click();
   await admin.waitForURL(new RegExp(`/admin/storages/${openID}#storage-access$`));
   await expect(admin.locator('#storage-access')).toBeInViewport({ timeout: 10_000 });
-  await expect(admin.getByTestId('open-first-sign-in'), 'the storage page warns about this storage').toBeVisible();
+  // One warning, the storage page's own: the link was clicked right after a
+  // page load, and the Identity providers page's notice can stay in the page
+  // a moment longer than the route change (Chromium, 0.63.0's targeted run:
+  // a strict mode violation, two notices, the next look had one).
+  const here = admin.getByTestId('open-first-sign-in');
+  await expect(here, 'the Identity providers page has gone').toHaveCount(1);
+  await expect(here, 'the storage page warns about this storage').toBeVisible();
+  await expect(here).toContainText('This storage is open to every account');
 
   // Access control on: the warning goes from every page.
   const on = await admin.request.patch(`/api/admin/storages/${openID}`, { data: { rbac_enabled: true } });

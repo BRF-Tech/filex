@@ -49,7 +49,9 @@ async function silentServer(): Promise<{ port: number; close: () => Promise<void
 async function openForm(page: Page, driver: string, driverLabel: string, advanced: string) {
   await page.goto('/admin/storages/new');
   await pickOption(page.getByLabel(driverLabel, { exact: true }), driver);
-  await page.getByRole('button', { name: new RegExp(advanced) }).click();
+  // The driver's own "Advanced settings": the scan card under it has one
+  // too since 0.63.0 (the catalogue repair, task #383).
+  await page.getByTestId('storage-driver-fields').getByRole('button', { name: new RegExp(advanced) }).click();
 }
 
 async function expectSettings(page: Page, attempt: string) {
