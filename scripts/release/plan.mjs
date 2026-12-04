@@ -830,7 +830,12 @@ export default function plan({ repo, version, tag, platform = process.platform }
     // 0.44.0/0.44.1 died building, not testing).
     jobs: 3,
     pretag: [
-      { name: BUILD_UI, lane: 'build', always: true, sh: BUILD_UI_SH },
+      // ⚠ 0.64.0: core's vue-tsc outgrew Node's default heap (about 2 GB):
+      // a release run from a shell with no NODE_OPTIONS (docker exec, a
+      // systemd unit) went red here with "Reached heap limit", and the four
+      // gates after it were not run. The merge queue gives its builds the
+      // same 4 GiB (docs/CONTRIBUTING.md: the web build peaks near 3 GiB).
+      { name: BUILD_UI, lane: 'build', always: true, sh: BUILD_UI_SH, env: { NODE_OPTIONS: process.env.NODE_OPTIONS || '--max-old-space-size=4096' } },
       // ⚠ Lane `go` holds every gate that goes through the WSL mirror of the
       // Go module (scripts/lib/go-build.mjs): each one rsyncs it with
       // --delete, and two at once would rewrite files under a running build.
