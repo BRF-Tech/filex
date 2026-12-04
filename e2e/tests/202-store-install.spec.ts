@@ -44,7 +44,7 @@ import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:cryp
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { ADMIN_EMAIL, ADMIN_PASSWORD, apiLogin, dismissInstallBanner, loginAs } from '../helpers/auth';
+import { ADMIN_EMAIL, ADMIN_PASSWORD, apiLogin, dismissInstallBanner, openSignedIn } from '../helpers/auth';
 import { dropStorageByName, newAuthedRequest, seedLocalStorage, storageRoot } from '../helpers/seed';
 import { zip } from '../helpers/zip';
 import { APP_INSTALL_ALLOWANCE_MS, APP_REVIEW_ALLOWANCE_MS } from '../helpers/appPlugin';
@@ -309,9 +309,14 @@ test.describe.serial('Installing from a store, and a paid app’s license', () =
     await page.getByTestId('app-plugin-done').getByRole('button').click();
   }
 
+  // ⚠ Every test signs in through the page's cookie jar and opens the link
+  // as the tab's first page (openSignedIn), not with the form and a goto
+  // after it. ci.yml 47413409526 (webkit): the goto left the start page while
+  // it was still loading, WebKit failed the next page's first /api requests
+  // ("WebKit encountered an internal error"), /api/auth/me among them, and
+  // the link page fell to the sign-in form (the helper's note, task #182).
   test('an untrusted store: the token leaves the address bar, the fingerprints are shown, nothing is read', async ({ page }) => {
-    await loginAs(page);
-    await page.goto(link('tok-first-0001', '1.0.0', manifestBytes));
+    await openSignedIn(page, link('tok-first-0001', '1.0.0', manifestBytes));
     await expect(page.getByTestId('store-install-trust')).toBeVisible();
     expect(page.url()).not.toContain('tok-first-0001');
     expect(page.url()).not.toContain('#');
@@ -326,8 +331,7 @@ test.describe.serial('Installing from a store, and a paid app’s license', () =
 
   test('trusting it opens the review from the store; Install installs, the store is told, the license holds', async ({ page }) => {
     test.info().setTimeout(test.info().timeout + APP_REVIEW_ALLOWANCE_MS + APP_INSTALL_ALLOWANCE_MS);
-    await loginAs(page);
-    await page.goto(link('tok-install-0001', '1.0.0', manifestBytes));
+    await openSignedIn(page, link('tok-install-0001', '1.0.0', manifestBytes));
     await page.locator('input[name="store-trust-compared"]').check();
     await page.getByTestId('store-trust-approve').click();
     const wizard = page.getByTestId('app-plugin-wizard');
@@ -368,8 +372,7 @@ test.describe.serial('Installing from a store, and a paid app’s license', () =
     // click below hit the tour's backdrop for 10 s). Every other spec that
     // opens the explorer keeps it away the same way.
     await page.addInitScript(() => localStorage.setItem('filex.tourDone', '1'));
-    await loginAs(page);
-    await page.goto(`/admin/explore?storage=${encodeURIComponent(storage)}`);
+    await openSignedIn(page, `/admin/explore?storage=${encodeURIComponent(storage)}`);
     const row = page.locator(`[data-fe-path="${storage}://doc.${ext}"]`);
     await row.first().waitFor();
     await row.getByText(`doc.${ext}`, { exact: true }).dblclick();
@@ -389,8 +392,7 @@ test.describe.serial('Installing from a store, and a paid app’s license', () =
 
   test('a revoked license holds the app, says so on every admin page, and removes nothing', async ({ page }) => {
     licenseResult = 'revoked';
-    await loginAs(page);
-    await page.goto(`/admin/plugins/apps/${app}`);
+    await openSignedIn(page, `/admin/plugins/apps/${app}`);
     const section = page.getByTestId('app-plugin-license');
     await expect(section).toBeVisible();
     await expect(page.getByTestId('app-plugin-license-prefix')).toHaveText('FXL-E2…');
@@ -444,7 +446,8 @@ test.describe.serial('Installing from a store, and a paid app’s license', () =
     test.setTimeout(90_000);
     const res = await api.get('/admin/store-install');
     expect(res.headers()['content-security-policy'] ?? '', 'the page says who may frame it').toContain("frame-ancestors 'self'");
-    await loginAs(page);
+    await dismissInstallBanner(page);
+    await apiLogin(page.request);
     const before = { keys: keysHits, intents: intentHits };
     // Another origin frames the link: the browser refuses to draw it.
     const target = `${filexOrigin}${link('tok-framed-0001', '1.0.0', manifestBytes)}`;
@@ -483,8 +486,7 @@ test.describe.serial('Installing from a store, and a paid app’s license', () =
   });
 
   test('the same link again is refused', async ({ page }) => {
-    await loginAs(page);
-    await page.goto(`/admin/store-install#store=${encodeURIComponent(origin)}&intent=tok-install-0001`);
+    await openSignedIn(page, `/admin/store-install#store=${encodeURIComponent(origin)}&intent=tok-install-0001`);
     await expect(page.getByTestId('store-install-error')).toContainText(/already used/i);
   });
 
@@ -523,8 +525,7 @@ test.describe.serial('Installing from a store, and a paid app’s license', () =
     const v = '1.2.0';
     publishRepo(v);
     const target = link('tok-pins-0001', v, Buffer.from('{"other":"bytes"}'));
-    await loginAs(page);
-    await page.goto(target);
+    await openSignedIn(page, target);
     await expect(page.getByTestId('store-install-error')).toContainText('manifest_sha256');
     await expect(page.getByTestId('app-plugin-wizard')).toBeHidden();
   });
@@ -535,8 +536,7 @@ test.describe.serial('Installing from a store, and a paid app’s license', () =
   test('a new install: the review cannot be closed while Install is on its way; the store hears one ending, the page says installed', async ({ page }) => {
     const other = `${app}-n`;
     const bytes = publishRepo('1.0.0', {}, other);
-    await loginAs(page);
-    await page.goto(link('tok-close-new-0001', '1.0.0', bytes, true, other));
+    await openSignedIn(page, link('tok-close-new-0001', '1.0.0', bytes, true, other));
     await closeWhileInstalling(page);
     await expect(page.getByTestId('store-install-done')).toContainText(`${other} is installed.`);
     await expect(page.getByTestId('store-install-cancelled')).toHaveCount(0);
@@ -549,8 +549,7 @@ test.describe.serial('Installing from a store, and a paid app’s license', () =
   test('an upgrade: the review cannot be closed while it is on its way; the page says the version it went to', async ({ page }) => {
     const v0 = await appVersion();
     const bytes = publishRepo('1.3.0');
-    await loginAs(page);
-    await page.goto(link('tok-close-up-0001', '1.3.0', bytes));
+    await openSignedIn(page, link('tok-close-up-0001', '1.3.0', bytes));
     await expect(page.getByTestId('app-plugin-upgrade-diff')).toBeVisible();
     await closeWhileInstalling(page);
     await expect(page.getByTestId('store-install-done')).toContainText(`${app} is upgraded to 1.3.0.`);
@@ -564,8 +563,7 @@ test.describe.serial('Installing from a store, and a paid app’s license', () =
   // store fe review #2 (P2): the token stayed in the address bar and in a
   // new history entry, and the page said there was no link.
   test('a second link in a tab already on the store page: off the address bar and read', async ({ page }) => {
-    await loginAs(page);
-    await page.goto('/admin/store-install');
+    await openSignedIn(page, '/admin/store-install');
     await expect(page.getByTestId('store-install-none')).toBeVisible();
     const asked: string[] = [];
     page.on('request', (r) => {
@@ -596,8 +594,7 @@ test.describe.serial('Installing from a store, and a paid app’s license', () =
         /* storage blocked */
       }
     });
-    await loginAs(page);
-    await page.goto('/admin/store-install');
+    await openSignedIn(page, '/admin/store-install');
     await expect(page.getByTestId('store-install-none')).toBeVisible();
     // The session ends behind the page's back: no cookie, no bearer.
     await page.context().clearCookies();
@@ -647,9 +644,8 @@ test.describe.serial('Installing from a store, and a paid app’s license', () =
   // store fe review #6 (P4): the router matched /admin/Store-Install, the
   // capture did not, and the token stayed in the address bar.
   test('the path in another letter case: the token leaves the address bar and the link is read', async ({ page }) => {
-    await loginAs(page);
     const target = link('tok-case-0001', '1.7.0', publishRepo('1.7.0'), false).replace('/admin/store-install', '/admin/Store-Install');
-    await page.goto(target);
+    await openSignedIn(page, target);
     await expect(page.getByTestId('app-plugin-wizard')).toBeVisible({ timeout: 30_000 });
     expect(page.url()).not.toContain('tok-case-0001');
     expect(page.url()).not.toContain('#');
@@ -662,11 +658,10 @@ test.describe.serial('Installing from a store, and a paid app’s license', () =
   // one made for a colleague's server) opens nowhere else - store review #8
   // on the server, a sentence naming both addresses on the page.
   test('a link the store made for another filex is refused, and the page says for which', async ({ page }) => {
-    await loginAs(page);
     const target = link('tok-elsewhere-0001', '1.8.0', publishRepo('1.8.0'), false);
     intents.get('tok-elsewhere-0001')!.payload.filex_origin = 'https://another-filex.example';
     const before = completions.length;
-    await page.goto(target);
+    await openSignedIn(page, target);
     await expect(page.getByTestId('store-install-error')).toContainText(
       `This install link was made for another filex (https://another-filex.example); this one is ${filexOrigin}.`,
     );
