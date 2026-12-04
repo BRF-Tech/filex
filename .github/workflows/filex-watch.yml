@@ -50,9 +50,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # The newest Go 1.26.x, not go.mod's 1.26.0: what a release ships
+      # carries the Go patch releases' security fixes.
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: "1.25"
+          go-version: "1.26"
 
       # The version is written once, in the source; a tag that says another
       # one is refused before anything is built.
