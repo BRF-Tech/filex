@@ -45,6 +45,7 @@ are described on that area's page.
 - [Admin: quota](#admin-quota)
 - [Admin: external services](#admin-external-services)
 - [Admin: protection & antivirus](#admin-protection--antivirus)
+- [Admin: public address](#admin-public-address)
 - [Admin: sign-in security](#admin-sign-in-security)
 - [Admin: webhooks](#admin-webhooks)
 - [Admin: sync runs](#admin-sync-runs)
@@ -128,8 +129,11 @@ handoff (`POST /api/auth/handoff`) and at the end of an OIDC sign-in; no
 client writes a language after a sign-in.
 
 **Status codes:** `200` ok · `401` invalid creds · `403` the account is
-disabled (`"disabled": true`), or its tenant may not sign in now - suspended,
-or maintenance mode (`"maintenance": true`) · `403 cross_origin_refused`
+disabled (`"disabled": true`, with `reason`: `account_disabled`, or
+`account_pending` for an account waiting for an administrator's approval, or
+`email_unconfirmed` for a [sign-up](RBAC.md#open-registration) whose address is
+not confirmed yet; said only after the right password), or its tenant may not
+sign in now - suspended, or maintenance mode (`"maintenance": true`) · `403 cross_origin_refused`
 the form was posted from another origin (sign-in forgery; a script that sends
 no `Origin`, `Sec-Fetch-Site` or `Referer` is not affected) · `429` too
 many failed attempts (see below) · `503` busy (see below).
@@ -194,6 +198,24 @@ redeems it with
 account that just signed in, lives 60 seconds, is spent by its first use and is
 honoured on the tenant's host only.
 
+
+### `POST /api/auth/register` ![public](https://img.shields.io/badge/-public-lightgrey)
+Open registration: a person creates their own local account on the sign-in
+page. Closed unless an administrator opened it (**Admin → Settings → General → New
+accounts**); `GET /api/capabilities` says `registration: {open}`.
+`{email, password, display_name?, locale?}` plus the bot check's fields (form
+`register`) → **200** `{status, email}`, `status` one of `verify_email` (a link
+was mailed), `pending_approval` (an administrator approves it), `active`.
+**400**/**409** `{error, message, field}` for the address or the password (the
+Users page's rules), **403** `{reason: "registration_closed"}`, **429** with
+`Retry-After` (five sign-ups per network, then one every ten minutes). The whole
+story: [RBAC.md → Open registration](RBAC.md#open-registration).
+
+### `POST /api/auth/register/verify` ![public](https://img.shields.io/badge/-public-lightgrey)
+The link a sign-up mailed (`/drive/register#verify=<token>`; the page posts the
+fragment): `{token}` → **200** `{status}`, `pending_approval` or `active`.
+**400** `{reason: "verify_invalid"}` for a malformed, forged, expired (7 days)
+or spent link.
 ### `POST /api/auth/handoff` ![public](https://img.shields.io/badge/-public-lightgrey)
 The tenant's-address half of a sign-in typed on the platform's address
 (multi-tenant). **Body** `{"code": "…"}` - the code a `POST /api/auth/login`
@@ -1002,7 +1024,13 @@ server's order, with how many there are in all:
 
 Each Recent row carries `opened_at`, each Starred row `starred_at` (Unix
 milliseconds), so a client keeps the server's order rather than re-sorting by
-the file's own date. Before 0.54 these lists had no offset, no total and no
+the file's own date. A row the caller cannot open whole carries the size and
+date of what they can open in it ([RBAC.md](RBAC.md)); one with nothing of
+theirs below it (a file they can no longer open), or whose part could not be
+counted, has no `size`, `backend_mtime`, `db_mtime`, `created_at` or
+`updated_at` in its JSON at all, and `sort=size` / `sort=modified` order by
+those figures: Recent and Starred read the newest 10,000 rows and sort them in the
+server, since the database knows only the recorded ones (GitHub #149). Before 0.54 these lists had no offset, no total and no
 time: the explorer asked for the newest 50 or 200 and could not say there were
 more.
 
@@ -1729,7 +1757,7 @@ doors are these two, both `no-store` and limited per address.
 
 What a form draws: `{"provider": "turnstile", "site_key": "0x4AAA…", "script":
 "https://challenges.cloudflare.com/turnstile/v0/api.js", "fallback": "local",
-"forms": ["login", "demo_login", "share_password", "file_request"],
+"forms": ["login", "register", "demo_login", "share_password", "file_request"],
 "misconfigured": false, "fallback_active": false, "local_field":
 "captcha_local", "token_field": "captcha_token"}`. Off: `provider: "none"`,
 `site_key` and `script` null, `forms` empty. Never the secret.
@@ -3304,7 +3332,9 @@ List users. In multi-tenant mode the list is confined to the caller's tenant
 (`0` = unlimited) and `enabled`, so a usage table costs one call. Since 0.50 a
 row also carries `disabled_reason` when the server switched the account off
 (`pending_approval`: an SSO sign-in opened it and its identity provider did not
-confirm the address) and `sso_linked: true` when it is bound to an SSO identity
+confirm the address, or a [sign-up](RBAC.md#open-registration) waits for an
+administrator - `auth_source` tells which; `email_unconfirmed`: a sign-up whose
+address is not confirmed yet) and `sso_linked: true` when it is bound to an SSO identity
 (the identity itself is never sent) - [SSO.md](SSO.md#which-account-an-sso-sign-in-opens).
 
 ### `GET /api/admin/users/suggest?email=` ![admin](https://img.shields.io/badge/-admin-red)
@@ -3353,8 +3383,9 @@ Partial update - only the fields present in the body are touched:
 password_too_short`, and then no field of the body is written.
 
 `enabled: true` on an account waiting for approval (`disabled_reason:
-pending_approval`) approves it; switching an account on or off clears the
-server's reason.
+pending_approval`) approves it, and on a sign-up whose address is not confirmed
+(`email_unconfirmed`) lets it in without the confirmation; switching an account
+on or off clears the server's reason.
 
 `sso_unlink: true` removes the account's SSO bind (issuer and subject): its
 next SSO sign-in is matched by its email address again, as a first sign-in is
@@ -3426,6 +3457,33 @@ so only an admin revokes it, via `DELETE /api/admin/shares/{id}`.
 Their `usage_bytes` row goes with the account, so those bytes stop counting
 toward any per-user total while the files remain on storage. To keep the
 account's history and quota intact, prefer `enabled: false` over deletion.
+
+### `GET /api/admin/new-accounts` ![admin](https://img.shields.io/badge/-admin-red)
+**Admin → Settings → General → New accounts**: open registration's switches and what
+every account filex opens by itself starts with - a provider's first sign-in
+and a sign-up, not an account made here or by an invitation.
+`{registration: {enabled, approval, verify_email}, mail_ready, password_login,
+multi_tenant, role, groups, access, folder, summary}`: `role` is `""` (the
+built-in Standard user), `viewer` or `custom:<id>`, `groups` filex group ids,
+`access` rows `{storage_id, path, level}`, `folder` the own folder each new
+account gets (`{storage_id, parent}`, `null` when off;
+[RBAC.md → A folder of its own](RBAC.md#a-folder-of-its-own)). `summary` is
+what a new account starts with now, named (its `folder` with `storage_name`),
+with `rbac_storages` and `warn` (no group, no access and no own folder while a
+storage has access control on); `GET /api/admin/auth-providers` carries it as
+`new_accounts`. The platform's administrators only (`403 supertenant_only`).
+[RBAC.md → What a new account starts with](RBAC.md#what-a-new-account-starts-with).
+
+### `PUT /api/admin/new-accounts` ![admin](https://img.shields.io/badge/-admin-red)
+The same fields; a part left out keeps what is stored, and `"folder": null`
+switches the own folder off. **400** `{error, field, index?, code, message}` -
+`code` one of `unknown_role`, `unknown_group`,
+`admin_group` (a group that makes its members administrators),
+`directory_group` (a group a directory sync brought in, still synced or its
+directory group gone; its members are the directory's), `unknown_storage`,
+`rbac_off` (a storage with access control off needs no grant), `bad_level`,
+`bad_path`; `field` is `role`, `groups`, `access` or `folder`, and `index`
+the row for a group or an access; `message` is in the reader's language.
 
 ---
 
@@ -3574,19 +3632,35 @@ The caller's own snapshot is at `GET /api/files/quota/me`.
 
 ### `GET /api/files/quota/storages` ![user](https://img.shields.io/badge/-user-blue)
 
-"How full is this drive", for somebody who is not an administrator - the same
-per-storage total `/api/admin/storages` carries in `stats.total_size_bytes`,
-for the storages the caller is allowed to see.
+"How full is this drive", for somebody who is not an administrator: for each
+storage the caller is allowed to see, how much of it **the caller can open**.
 
 ```json
 { "storages": [ { "name": "team", "used_bytes": 85022, "file_count": 31 } ] }
 ```
 
+- Whoever can open the storage's **root** (RBAC off, an administrator, a grant
+  on the root) gets the drive's total: the same figure `/api/admin/storages`
+  carries in `stats.total_size_bytes`.
+- Everybody else gets the size and file count of the **folders and files they
+  were granted** (their own grants and their groups'), each counted once: a
+  folder inside a granted folder, or a folder granted twice, adds nothing. The
+  ancestor folders the explorer shows on the way to a grant add nothing either,
+  since nothing else inside them is shown. Before 0.64 everybody who could see
+  a drive got its total, which told a person holding a few folders about
+  folders they were never shown
+  ([GitHub #149](https://github.com/BRF-Tech/filex/issues/149)).
+
+Which parts count is decided by the same rules the listing shows them by (the
+caller's grant set: `acl.Set.ReadableRoots`, from `Effective` and the grants),
+never by a second reading of the grant table. The figure is what
+`StorageStats` counts for the whole drive, limited to those parts: live files,
+their own bytes, drafts left out.
+
 ⚠ It is **not** `/api/files/quota/me` under another name. That one is a
-per-USER sum across every storage (`SUM(nodes.size) WHERE owner_id = me`);
-printing it under one drive's name would be a number about the person wearing
-a label about the drive. This is a property of the drive, and every reader of
-the same drive gets the same figure.
+per-USER sum across every storage (`SUM(nodes.size) WHERE owner_id = me`), so
+it counts what the person uploaded wherever it is, and nothing a storage sync
+found. This one is about the drive, as far as the caller can open it.
 
 The filter is the one the explorer's own root listing applies: list the enabled
 storages, drop every one whose RBAC grant set is not `StorageVisible`. **A
@@ -3598,10 +3672,21 @@ folder rather than a drive, so it is answered with the storage only when the
 confinement is the storage root, and with an empty list otherwise.
 
 Cost: one `COUNT(*) + SUM(size)` aggregate per visible storage, memoised
-process-wide for 15 s and keyed by storage id, so a page that shows every drive
-costs one pass per drive per quarter-minute no matter how many people have it
-open. A storage whose count fails is omitted rather than reported as `0`; the
-caller's card falls back to naming the kind of thing. Its readers: Home's drive
+process-wide for 15 s. A drive's total is keyed by storage id, so a page that
+shows every drive costs one pass per drive per quarter-minute no matter how
+many people who can open its root have it open. A person's part is one
+aggregate per granted folder (a range of the path index, not a scan of the
+drive), counted by `acl.Resolver.OpenableUnder` and reused for 15 s by everybody
+who holds that folder; the person's grants are read on every request, so a grant
+given or taken away counts at the next load. The explorer asks the same
+question for a folder row the caller cannot open whole (the folders listed on
+the way to a grant): that row carries what they hold below it and the newest
+date among those parts (each read off the part's own row, in the same cached
+answer), never the folder's total or date, on every surface that shows the row
+(see [RBAC.md](RBAC.md)). A storage whose count fails is omitted rather than reported as `0`;
+the caller's card falls back to naming the kind of thing. `coverage` beside a
+person's part says "at least" only when that part is not catalogued in full
+(see [LAZY-CATALOGUE.md](LAZY-CATALOGUE.md)). Its readers: Home's drive
 cards, the explorer's storage line for a person without a quota (only for
 drives the host sent no size for), and the admin top bar's storage chip, which
 polls it every 60 s - all inside that one cache.
@@ -3797,6 +3882,49 @@ away: [the page warns under it](ADMIN-PANEL.md#settings-that-turn-a-protection-o
 refused is a `400` with `field` (its key) and `message` (in the reader's
 language), and **nothing** is written. Answers the `GET` of `?group`. A live
 setting (`notify.webhook_lang`) applies at once; the others at the next start.
+
+---
+
+## Admin: public address
+
+The address every link filex hands out is built on
+([CONFIGURATION.md → Public URL](CONFIGURATION.md#public-url)): the panel's
+value, under `FILEX_PUBLIC_URL` and `public_url`, which win over it. ⚠
+**Supertenant-only** on both verbs (`403 supertenant_only`). The generic
+settings routes refuse its row (`public_url`) with
+`400 public_address_setting` - `PUT /api/admin/settings/{key}`,
+`PATCH /api/admin/settings`, their `/api/ai/admin/settings` twins and the
+`admin_settings_set` / `admin_settings_update` MCP tools - because this route
+checks the value, applies it at once and audits it.
+
+### `GET /api/admin/public-address` ![admin](https://img.shields.io/badge/-admin-red)
+```json
+{
+  "url": "http://localhost:5212", "set": false, "source": "",
+  "pinned": false, "stored": "", "guess": "http://localhost:5212",
+  "base_path": "", "suggestion": "https://files.example.com",
+  "env_var": "FILEX_PUBLIC_URL", "config_key": "public_url"
+}
+```
+`url` is the address in force; `set` false means nobody named one and `url`
+is `guess`. `source` is `env`, `config`, `panel` or empty. `pinned`: the
+environment or the file names it, so `PUT` is refused; `stored` is the panel's
+value, kept (and shown) even while a pinned one wins. `suggestion` is the
+origin this request arrived at (the forwarded host and scheme only from a
+[trusted proxy](CONFIGURATION.md#trusted-proxies)), checked like a value
+being saved; empty when pinned, when it equals `url`, or when it would be
+refused. Nothing saves it by itself.
+
+### `PUT /api/admin/public-address` ![admin](https://img.shields.io/badge/-admin-red)
+`{"url": "https://files.example.com"}`; an empty `url` clears it. **200** with
+the `GET` answer, the value normalised (lower-case scheme and host, no default
+port, no trailing `/`, the base path added when left out). Applies at once and
+is audited as `public_address.update` (`before`, `after`, `in_force`).
+`400` without `url`. A refused value is a `400` with `error`, `code`
+(`not_url`, `scheme`, `userinfo`, `query`, `fragment`, `host`, `path`,
+`taken`), `field: "url"` and `message` (in the reader's language).
+`409 public_address_pinned` (with `source`) while the environment or the file
+names the address.
 
 ---
 

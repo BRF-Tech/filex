@@ -828,7 +828,7 @@ func mcpSearch(ctx context.Context, ops *aiOps, idx *search.Index, p, query stri
 	}
 	// The narrowing rides with the tag filter: the index asks it about every
 	// candidate, the name search about every row (visibleEntries).
-	tagFilter.index = newNarrowing(ctx, ops.store, crit).into(tagFilter.index)
+	tagFilter.index = newNarrowing(ctx, ops.store, ops.acl, crit).into(tagFilter.index)
 	nameEntries, err := aiNameSearch(ctx, ops, p, parsed, tagFilter)
 	if err != nil {
 		return nil, err
@@ -867,11 +867,15 @@ func mcpSearch(ctx context.Context, ops *aiOps, idx *search.Index, p, query stri
 		if set != nil && !set.CanSee(n.Path) {
 			continue
 		}
+		// A folder hit kept only on the way to a grant says the size and date
+		// of what the caller can open below it (openable_sizes.go, GitHub
+		// #149), as the name hits above do.
+		scopeNodes(ctx, ops.acl, oneSet(set), []*model.Node{n})
 		e := aiEntry{
 			Path: joinAdapterPath(s.Name, n.Path),
 			Name: n.Name,
 			Type: aiTypeOfNode(n.Type),
-			Size: n.Size,
+			Size: nodeBytes(n),
 			Mime: n.Mime,
 		}
 		if n.BackendMtime != nil {

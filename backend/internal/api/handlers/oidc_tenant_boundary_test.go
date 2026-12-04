@@ -328,8 +328,13 @@ func TestOIDCTenantBoundary_AnUnverifiedAddressOpensAnAccountSwitchedOff(t *test
 			assert.True(t, found, "the audit says an account waits for approval")
 
 			// Its next sign-ins say the same, until an administrator approves it.
+			// The identity provider said yes each time, but nobody got in:
+			// "Last sign-in" stays empty.
 			got = ssoRun(t, person(), base, betaStart, false)
 			assert.Equal(t, "account_pending", got.reason(t), got.location)
+			held, err := store.GetUser(ctx, ada.ID)
+			require.NoError(t, err)
+			assert.Nil(t, held.LastLoginAt, "a refused sign-in is not a sign-in")
 			status, raw = doReq(t, client, http.MethodPatch, base+"/api/admin/users/"+itoa(ada.ID), map[string]any{"enabled": true})
 			require.Equal(t, http.StatusOK, status, string(raw))
 			status, raw = doReq(t, client, http.MethodGet, base+"/api/admin/users/"+itoa(ada.ID), nil)
@@ -339,6 +344,9 @@ func TestOIDCTenantBoundary_AnUnverifiedAddressOpensAnAccountSwitchedOff(t *test
 			got = ssoRun(t, c, base, betaStart, false)
 			assert.Equal(t, http.StatusOK, got.status, got.location)
 			assert.Equal(t, "ada@idp.example", signedInAs(t, c, base))
+			approved, err := store.GetUser(ctx, ada.ID)
+			require.NoError(t, err)
+			assert.NotNil(t, approved.LastLoginAt, "the sign-in that gets in is stamped")
 		})
 	}
 }

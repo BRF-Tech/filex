@@ -357,7 +357,7 @@ func TestPublic_SaysNoSecret(t *testing.T) {
 	if strings.Contains(string(b), "1x0000000000000000000000000000000AA") {
 		t.Fatal("the secret is in the public answer")
 	}
-	if p.Provider != ProviderTurnstile || p.SiteKey == nil || *p.SiteKey != "1x00000000000000000000AA" || len(p.Forms) != 4 || p.Script == nil {
+	if p.Provider != ProviderTurnstile || p.SiteKey == nil || *p.SiteKey != "1x00000000000000000000AA" || len(p.Forms) != len(Forms) || p.Script == nil {
 		t.Fatalf("%s", b)
 	}
 	h.v.Settings.Env = func(string) string { return "" }
@@ -449,7 +449,7 @@ func TestSettings_Refusals(t *testing.T) {
 	for name, p := range map[string]Patch{
 		"provider": {Provider: ptr("hcaptcha")},
 		"fallback": {Fallback: ptr("open")},
-		"forms":    {Forms: &[]string{"register"}},
+		"forms":    {Forms: &[]string{"newsletter"}},
 		"timeout":  {VerifyTimeoutMS: intPtr(50)},
 		"site key": {SiteKey: ptr("two words")},
 	} {

@@ -8,7 +8,10 @@
 //   - a short address the link already has is the link the row shows;
 //   - pressing the button asks the server by the link's TOKEN, and the short
 //     address becomes the link shown and copied, the full one a line below;
-//   - shown decoded (an emoji reads as one), copied as the server spelled it.
+//   - shown decoded (an emoji reads as one), copied as the server spelled it;
+//   - a code of one's own (0.64.0, filex-shortlink#1): a field under the link
+//     only where the app said this person may choose it (`own_code`), and
+//     what is typed there is what "Get short link" hands the app.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 
@@ -19,10 +22,11 @@ import { requestFailure } from '@brftech/filex-core/src/lib/errorWords';
 const SHORT_EMOJI = 'https://l.example.com/%F0%9F%98%80%F0%9F%9A%80%F0%9F%A6%95%F0%9F%8D%95%F0%9F%8E%B8';
 const SHORT_EMOJI_SHOWN = 'https://l.example.com/\u{1F600}\u{1F680}\u{1F995}\u{1F355}\u{1F3B8}';
 
-function fakeApi(opts: { existing?: Record<string, string>; listed?: string[]; refuse?: string } = {}) {
+function fakeApi(opts: { existing?: Record<string, string>; listed?: string[]; refuse?: string; ownCode?: boolean } = {}) {
   let seq = 0;
   const asked: string[] = [];
   const shortened: string[] = [];
+  const codes: (string | undefined)[] = [];
   const api = {
     listPermissions: vi.fn(async () => ({ direct: [], inherited: [], storage_rbac: true })),
     listShares: vi.fn(async () => ({
@@ -38,15 +42,24 @@ function fakeApi(opts: { existing?: Record<string, string>; listed?: string[]; r
       asked.push(token);
       return opts.existing?.[token] ?? '';
     }),
-    shortenLink: vi.fn(async (token: string) => {
+    shortenLink: vi.fn(async (token: string, code?: string) => {
       shortened.push(token);
+      codes.push(code);
       if (opts.refuse) throw requestFailure(422, JSON.stringify({ error: 'shorten_refused', message: opts.refuse }), 'en');
-      return SHORT_EMOJI;
+      return code ? `https://l.example.com/${encodeURIComponent(code)}` : SHORT_EMOJI;
     }),
     resolveEmail: vi.fn(async () => ({ found: false })),
     searchUsers: vi.fn(async () => ({ users: [] })),
   };
-  return { api: api as unknown as FileApi, raw: api, asked, shortened };
+  // An api built before 0.64.0 has no shortLinkState: ownCode undefined
+  // plays one, and the dialog must still work.
+  if (opts.ownCode !== undefined) {
+    (api as Record<string, unknown>).shortLinkState = vi.fn(async (token: string) => {
+      asked.push(token);
+      return { url: opts.existing?.[token] ?? '', ownCode: opts.ownCode === true };
+    });
+  }
+  return { api: api as unknown as FileApi, raw: api, asked, shortened, codes };
 }
 
 function dialog(api: FileApi, props: Record<string, unknown> = {}) {
@@ -161,6 +174,95 @@ describe('the file request gets the same button', () => {
     expect(w.get('[data-testid="drop-full-link"]').text()).toContain('https://files.example/d/tok1');
     await w.get('[data-testid="drop-copy"]').trigger('click');
     expect(copied).toEqual([SHORT_EMOJI]);
+    w.unmount();
+  });
+});
+
+describe("a code of one's own (0.64.0): only where the app says so", () => {
+  it('no field when the app does not say so, nor from an api that cannot ask', async () => {
+    for (const ownCode of [false, undefined]) {
+      const { api, codes } = fakeApi({ listed: ['abc'], ownCode });
+      const w = dialog(api, { shortLinks: true });
+      await flushPromises();
+      expect(w.find('[data-testid="share-short-code"]').exists(), `ownCode ${ownCode}`).toBe(false);
+      await w.get('[data-testid="share-short-get"]').trigger('click');
+      await flushPromises();
+      expect(codes, 'no code is sent').toEqual([undefined]);
+      w.unmount();
+    }
+  });
+
+  it('the field sits under the link; what is typed is what Get short link hands the app', async () => {
+    const { api, shortened, codes } = fakeApi({ listed: ['abc'], ownCode: true });
+    const w = dialog(api, { shortLinks: true });
+    await flushPromises();
+    const field = w.get('[data-testid="share-short-code"]');
+    expect(field.text()).toContain('Your own code (optional)');
+    expect(field.text()).toContain('Leave it empty and the app makes a code by its rule.');
+    await w.get('[data-testid="share-short-code-input"]').setValue('  offer ');
+    await w.get('[data-testid="share-short-get"]').trigger('click');
+    await flushPromises();
+    expect(shortened).toEqual(['abc']);
+    expect(codes, 'trimmed').toEqual(['offer']);
+    expect(w.get('[data-testid="share-link"]').text()).toBe('https://l.example.com/offer');
+    expect(w.find('[data-testid="share-short-code"]').exists(), 'it has one now: no field').toBe(false);
+    w.unmount();
+  });
+
+  it('left empty, the app makes the code; Enter in the field is the button', async () => {
+    const { api, codes } = fakeApi({ listed: ['abc'], ownCode: true });
+    const w = dialog(api, { shortLinks: true });
+    await flushPromises();
+    await w.get('[data-testid="share-short-code-input"]').trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(codes).toEqual([undefined]);
+    expect(w.get('[data-testid="share-link"]').text()).toBe(SHORT_EMOJI_SHOWN);
+    w.unmount();
+  });
+
+  it("a link that already has a short address offers no field", async () => {
+    const { api } = fakeApi({ listed: ['abc'], existing: { abc: SHORT_EMOJI }, ownCode: true });
+    const w = dialog(api, { shortLinks: true });
+    await flushPromises();
+    expect(w.find('[data-testid="share-short-code"]').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it("a code the app refuses is said in its words, and what was typed stays", async () => {
+    const { api } = fakeApi({ listed: ['abc'], ownCode: true, refuse: 'That code is taken.' });
+    const w = dialog(api, { shortLinks: true });
+    await flushPromises();
+    await w.get('[data-testid="share-short-code-input"]').setValue('offer');
+    await w.get('[data-testid="share-short-get"]').trigger('click');
+    await flushPromises();
+    expect(w.get('[data-testid="share-short-error"]').text()).toContain('That code is taken.');
+    expect((w.get('[data-testid="share-short-code-input"]').element as HTMLInputElement).value).toBe('offer');
+    w.unmount();
+  });
+
+  it('a file request made here offers the field too, asked by its token', async () => {
+    const { api, asked, codes } = fakeApi({ ownCode: true });
+    const w = dialog(api, { path: 'depo://Projeler', isDir: true, shortLinks: true });
+    await flushPromises();
+    await w.get('[data-testid="share-drop-toggle"]').trigger('click');
+    await w.get('[data-testid="drop-create"]').trigger('click');
+    await flushPromises();
+    expect(asked).toContain('tok1');
+    await w.get('[data-testid="drop-short-code-input"]').setValue('upload-here');
+    await w.get('[data-testid="drop-short-get"]').trigger('click');
+    await flushPromises();
+    expect(codes).toEqual(['upload-here']);
+    expect(w.get('[data-testid="drop-link"]').text()).toBe('https://l.example.com/upload-here');
+    w.unmount();
+  });
+
+  it('Turkish: the field speaks the reader\'s language', async () => {
+    const { api } = fakeApi({ listed: ['abc'], ownCode: true });
+    const w = dialog(api, { shortLinks: true, locale: 'tr' });
+    await flushPromises();
+    const field = w.get('[data-testid="share-short-code"]');
+    expect(field.text()).toContain('Kendi kodunuz (isteğe bağlı)');
+    expect(field.text()).toContain('Boş bırakırsanız uygulama kodu kendi kuralıyla üretir.');
     w.unmount();
   });
 });

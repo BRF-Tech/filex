@@ -54,6 +54,10 @@ type Config struct {
 	Staging *staging.Area
 	// PublicURL is echoed in a completed upload's Location.
 	PublicURL string
+	// PublicURLFunc, when set, answers PublicURL at the moment of asking (the
+	// install's public address, internal/publicaddr - a value saved on the
+	// admin panel included) and replaces it.
+	PublicURLFunc func() string
 	// Quota is the per-user ceiling, checked before bytes land. Nil disables
 	// the check, which is what a single-user install wants.
 	Quota *quota.Service

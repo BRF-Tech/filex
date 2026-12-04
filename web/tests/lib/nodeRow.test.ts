@@ -11,6 +11,7 @@
 // context menu eksik kalıyor. CONTEXT MENÜ HER YERDE AYNI OLMALI").
 import { describe, expect, it } from 'vitest';
 import { nodeRowToFileNode } from '../../../packages/core/src/lib/nodeRow';
+import { useLocale } from '../../../packages/core/src/composables/useLocale';
 
 const single = { storages: [{ name: 'drive' }], multiStorageRoot: false };
 const multi = {
@@ -131,5 +132,23 @@ describe('nodeRowToFileNode', () => {
     expect((on as unknown as Record<string, unknown>)?.starred).toBe(true);
     const off = nodeRowToFileNode({ id: 91, path: 'plain.txt', storage: 'drive' }, multi);
     expect('starred' in (off ?? {})).toBe(false);
+  });
+});
+
+// GitHub #149: a Starred or Recent row the person can no longer open (or a
+// folder whose part of theirs could not be counted) comes with no `size` and
+// no date. "0 B" would be a size that is not the size.
+describe('nodeRowToFileNode - a row the server does not size', () => {
+  const en = useLocale(() => 'en');
+  it('keeps the size undefined, drawn as "-"', () => {
+    const n = nodeRowToFileNode({ id: 5, path: 'projeler/rapor.pdf', name: 'rapor.pdf', type: 'file', storage: 'drive' }, single);
+    expect(n?.size).toBeUndefined();
+    expect(n?.last_modified).toBeUndefined();
+    expect(en.formatNodeSize(n)).toBe('-');
+  });
+  it('an empty file keeps its 0, drawn as "0 B"', () => {
+    const n = nodeRowToFileNode({ id: 6, path: 'arşiv/boş.txt', name: 'boş.txt', type: 'file', size: 0, storage: 'drive' }, single);
+    expect(n?.size).toBe(0);
+    expect(en.formatNodeSize(n)).toBe('0 B');
   });
 });

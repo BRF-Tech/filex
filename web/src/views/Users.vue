@@ -46,6 +46,8 @@ const q = ref('');
 const role = ref<string>('');
 /** "" is every group; otherwise a group's id. */
 const groupFilter = ref<string>('');
+/** "" is every account; `waiting` the ones waiting for approval or confirmation (task #400). */
+const stateFilter = ref<string>('');
 const page = ref(1);
 const pageSize = 25;
 
@@ -321,7 +323,7 @@ watch(q, () => {
     void users.fetch({ q: q.value.trim() || undefined, role: undefined, page: 1, page_size: pageSize });
   }, 250);
 });
-watch([role, groupFilter], () => {
+watch([role, groupFilter, stateFilter], () => {
   page.value = 1;
 });
 
@@ -343,11 +345,25 @@ const createRoleOptions = computed(() => [
   ...customRoleList.value.map((r) => ({ value: `custom:${r.id}`, label: r.name })),
 ]);
 
+/* Task #400: the accounts waiting for an administrator's approval or for
+ * their owner to confirm the address (a sign-up, or an SSO sign-in the
+ * provider did not vouch for). The filter is offered while there are any;
+ * `stateFilter` itself is declared beside the other filters. */
+const isWaiting = (u: User) =>
+  u.enabled === false && (u.disabled_reason === 'pending_approval' || u.disabled_reason === 'email_unconfirmed');
+const waitingCount = computed(() => users.page.items.filter(isWaiting).length);
+const stateOptions = computed(() => [
+  { value: '', label: t('users.filter.anyState') },
+  { value: 'waiting', label: t('users.filter.waiting', { count: waitingCount.value }) },
+]);
+
 const visibleRows = computed(() => {
   const f = role.value;
   const gf = groupFilter.value === '' ? null : Number(groupFilter.value);
-  if (!f && gf === null) return users.page.items;
+  const waiting = stateFilter.value === 'waiting';
+  if (!f && gf === null && !waiting) return users.page.items;
   return users.page.items.filter((u) => {
+    if (waiting && !isWaiting(u)) return false;
     if (gf !== null && !(groupsOf.value.get(u.id) ?? []).some((g) => g.id === gf)) return false;
     if (!f) return true;
     const held = u.role !== 'admin' ? roleIdOf.value.get(u.id) : undefined;
@@ -620,6 +636,13 @@ function onRowAction(key: string, row: User) {
           size="sm"
           data-testid="users-group-filter"
         />
+        <Select
+          v-if="waitingCount > 0 || stateFilter"
+          v-model="stateFilter"
+          :options="stateOptions"
+          size="sm"
+          data-testid="users-state-filter"
+        />
       </template>
 
       <template #cell-role="{ row }">
@@ -651,10 +674,19 @@ function onRowAction(key: string, row: User) {
           v-if="(row as User).enabled === false && (row as User).disabled_reason === 'pending_approval'"
           tone="amber"
           size="xs"
-          :title="t('users.status.pendingTitle')"
+          :title="(row as User).auth_source === 'local' ? t('users.status.pendingSignUpTitle') : t('users.status.pendingTitle')"
           :data-testid="`user-pending-${(row as User).id}`"
         >
           {{ t('users.status.pending') }}
+        </Badge>
+        <Badge
+          v-else-if="(row as User).enabled === false && (row as User).disabled_reason === 'email_unconfirmed'"
+          tone="amber"
+          size="xs"
+          :title="t('users.status.unconfirmedTitle')"
+          :data-testid="`user-unconfirmed-${(row as User).id}`"
+        >
+          {{ t('users.status.unconfirmed') }}
         </Badge>
         <Badge
           v-else-if="(row as User).enabled === false && (row as User).disabled_reason === 'directory'"

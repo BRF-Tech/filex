@@ -52,6 +52,11 @@ Leaving the group ends the reach at once (the next request); deleting the
 group deletes its grants. Protocol sessions (WebDAV, SFTP, …) see the change
 when they reconnect, as for a person's grant.
 
+A folder in the trash takes the group's grant with it. The group's page lists
+it at the path it came from, marked **In the trash**, with a link to its trash
+entry. A restore brings it back; until then it can only be revoked
+([RBAC.md → Grants follow a rename, a move and a delete](RBAC.md#grants-follow-a-rename-a-move-and-a-delete)).
+
 ## The role
 
 ![A person's page: the role they hold through a group, and the groups they are in](https://filex.sh/shots/groups/user-groups-1440.025a87c15115.png)
@@ -172,11 +177,11 @@ Compared exactly, one per line on the group's page. At **every** sign-in that
 reads groups the account joins each group of its tenant that names one of
 them and leaves each group it was in **only** through such a link that no
 longer does - the identity provider is the authority. It is one rule for
-every provider (`auth.RecordSignInGroups`): the groups are recorded, a new
-account gets its starting role, the linked groups follow, and the level their
-role sets is checked. A person added by hand stays whatever the provider
-says; adding by hand someone who is in through a link makes the membership
-manual.
+every provider (`auth.RecordSignInGroups`): the groups are recorded, the
+linked groups follow, and the level their role sets is checked. A new account
+got its starting role when it was opened (`auth.StartNewAccount`). A person
+added by hand stays whatever the provider says; adding by hand someone who is
+in through a link makes the membership manual.
 
 Adding, changing or removing a group's SSO links takes effect **at once**,
 from the groups each person's last sign-in carried (filex keeps them) - not
@@ -423,3 +428,13 @@ Deleting a role groups hold adds `groups` (how many) to its
   ([PERMISSIONS.md](PERMISSIONS.md#starting-role-for-sso-groups)) sets a new
   account's role once, at its first sign-in. A group linked to the SSO group
   and holding the role follows the provider at every sign-in - use that.
+- **Groups every new account joins.** **Admin → Settings → General → New accounts** can
+  name groups that every account filex opens by itself joins - at a
+  provider's first sign-in and at a sign-up on the sign-in page, not an account
+  made on the Users page or by an invitation. The membership is a hand one, so
+  no sync takes it away. A group that makes its members administrators cannot
+  be chosen, nor a group a directory sync brought in (its members are the
+  directory's; once its directory group is gone, [keep it as a filex
+  group](#groups-from-directory-sync) first), and on a multi-tenant install a
+  tenant's account joins only its tenant's groups ([RBAC.md → What a new account starts
+  with](RBAC.md#what-a-new-account-starts-with)).

@@ -19,7 +19,7 @@ about to do.
 ## Development setup
 
 Requirements:
-- Go 1.25+ (`backend/go.mod` declares 1.25.0; the images build on golang:1.25)
+- Go 1.26+ (`backend/go.mod` declares 1.26.0; the images build on golang:1.26)
 - Node.js 20+
 - pnpm 9+
 - (optional) Docker, ffmpeg, ghostscript for thumbnail dev; an ONLYOFFICE
@@ -302,12 +302,14 @@ node scripts/test-shards.mjs e2e-check --shards 4 --browsers chromium,firefox,we
   is tested without an edit of the list.
 - Every other package belongs to a package unit, and the package `rest` takes
   every package `go list ./...` knows that no unit names. The package units
-  are cut by subject and weighed: `db`, `io` (storage, sync and the WebDAV
-  and S3 servers), `auth` (the auth packages, and the SFTP, FTP and NFS
-  servers with the sign-in they share) and the rest.
-- A profile groups the units into jobs: `go` (plain `go test`, two handlers
-  units a job, `io` + `auth` + rest in one) and `race` (`go test -race`, one
-  unit a job, `db` + `io` in one). A profile runs every unit exactly once.
+  are cut by subject and weighed: `db`, `io` (storage and the WebDAV and S3
+  servers), `auth` (the auth packages, and the SFTP, FTP and NFS servers with
+  the sign-in they share) and the rest (`internal/sync` among it since #401,
+  below).
+- A profile groups the units into jobs: `go` (plain `go test`, three of the
+  nine handlers units a job, `io` + `auth` + rest in one) and `race`
+  (`go test -race`, one unit a job, `db` + `io` in one). A profile runs every
+  unit exactly once.
 
 ```bash
 node scripts/test-shards.mjs go --profile race                  # the shards, as JSON
@@ -315,7 +317,7 @@ node scripts/test-shards.mjs go --profile race --format chain    # scripts/chain
 node scripts/test-shards.mjs go --profile go --format matrix     # {"include":[{"shard":…}]} for a CI matrix
 mapfile -t A < <(node scripts/test-shards.mjs go --profile race --shard handlers-3 --format args)
 (cd backend && go test -race "${A[@]}")                          # one shard
-node scripts/test-shards.mjs go --profile go --node 3/8 --format args   # copy 3 of a CI job run 8 times
+node scripts/test-shards.mjs go --profile go --node 3/7 --format args   # copy 3 of a CI job run 7 times
 node scripts/test-shards.mjs check                               # the list against the tree
 ```
 
@@ -353,14 +355,29 @@ long ci.yml's full run takes, and that run is the release's land → green gate
 re-cut: by 0.55 the handlers' rest unit had taken every new test file (244 →
 437 tests) and ran 57 minutes, the run 71-75. `scripts/test-times.json` holds
 what GitHub's `-race` jobs measured - per test file of a cut package and per
-other package, the median seconds over the runs its `source` names - and
-how those seconds become a job's minutes on that runner (`model`):
+other package, the median seconds over the runs its `source` names, and what
+each job of those runs took (`jobs`) - and how those seconds become a job's
+minutes on that runner (`model`). A cut shard's tests run one after another:
+its minutes are `setup_min` plus their sum. A package shard's packages run
+`package_slots` at a time (`go test -p`, the runner's 4 CPUs) in the order
+the shard passes them, each to the slot that frees first, so the job ends
+with the slot that drew the last long package, not at its sum over a fixed
+parallelism (#401: db-io's packages added up to 101 minutes, a fixed 3.2 put
+the job at 34.0, and it ran 35.8-36.9 in every run).
 
 ```bash
 node scripts/test-shards.mjs estimate             # the minutes each -race shard will take; red past 35
 node scripts/test-shards.mjs rebalance            # the cut packages' file lists, from the times
 node scripts/test-shards.mjs rebalance --write    # saved, with every unit's weight_s
 ```
+
+`estimate` also holds the model to the jobs it was measured on: each run
+of each job, from that run's own times (one runner was 50% slower than the
+next), must come within `MODEL_TOLERANCE_MIN` (1 minute) of the minutes
+GitHub gave the job, and a job that was over the budget must be estimated
+over it too. A model that is off is red there and in
+`web/tests/deploy/testShards.test.ts`: set `model` from the runs before
+trusting a green estimate.
 
 A test file added since the measurement weighs its package's mean per test,
 and runs in its package's rest unit until the next `rebalance`.
@@ -371,20 +388,42 @@ to 30% longer than the median one the estimate is for). Red on a cut package: ru
 `rebalance --write`. Red on a package shard: move a package between the
 package units by hand and run `estimate` again (a package moves whole, so
 `rebalance` leaves those units alone), then `rebalance --write` for their
-`weight_s`. Keep the number of `-race` jobs: one more is a runner fewer for
-the rest of the run.
+`weight_s`. Pick the package by the schedule, not by its size: db-io was red
+by 0.8 minutes in #401, and moving out `internal/protocolsync` (6 minutes)
+left it at 35.5, `internal/s3api` (14) at 33.5, while `internal/sync` (13),
+which sorts last and so started after the three 18-19 minute packages, took
+it to 28.3. Keep the packages that write the most in the jobs the chain runs
+as disk-heavy (`scripts/chain/plan.mjs` `IO_HEAVY_JOBS`): sync went to the
+rest, not to auth.
+
+Keep the number of Go jobs GitHub runs, the `go` and `race` profiles' shards
+together (22): a job more is a runner fewer for the rest of the run, so a
+`-race` shard more is paid for with a plain one fewer. When `rebalance`
+cannot fit a cut package any more because every unit of it is full, add a
+unit: to the package's units (the new last one takes `rest`, the lightest
+part, which new test files land in), to the `race` profile, and to a `go`
+job, and take a `go` job away to keep the count. The handlers went from eight
+units to nine that way when the eight were all estimated at 35 minutes with
+0.64's tests still to land (#401): three units a plain job instead of two,
+so CircleCI runs one copy of the `go` job fewer as well.
+`web/tests/deploy/testShards.test.ts` holds the count.
 
 Re-measure when a release's `-race` shard ends far from its estimate. Each
-`-race` job keeps its `-v` log as the artifact `race-<shard>` for 7 days:
+`-race` job keeps its `-v` log as the artifact `race-<shard>` for 7 days,
+and the run's job list says how long each job took; `times` reads the list
+saved as `jobs.json` beside the run's logs, and refuses `--write` without it:
 
 ```bash
-for r in <run id> <run id>; do gh run download "$r" -R BRF-Tech/filex -p 'race-*' -D "race-logs/$r"; done
+for r in <run id> <run id>; do
+  gh run download "$r" -R BRF-Tech/filex -p 'race-*' -D "race-logs/$r"
+  gh api "repos/BRF-Tech/filex/actions/runs/$r/jobs?per_page=100" > "race-logs/$r/jobs.json"
+done
 node scripts/test-shards.mjs times --from race-logs --source "GitHub Actions ubuntu-latest: the -race jobs of runs <ids> (<versions>)" --write
 node scripts/test-shards.mjs rebalance --write
 ```
 
-`times` keeps the file's `model`: set it by hand from a run's job minutes
-when the runner changes (`$comment` says how it was measured). One log of a
+`times` keeps the file's `model` and prints it against the new jobs: set it
+by hand when it is off (`$comment` says how it was measured). One log of a
 cut package (`go test -json` or `-v`) can still re-cut that package alone:
 `rebalance --package ./internal/api/handlers --from race-handlers.out
 [--write]`. The chain's cut shards run a prebuilt binary and print no package
@@ -445,7 +484,7 @@ by side:
 The Go and `-race` jobs are the shards of `scripts/test-shards.json` (Shards,
 above): the chain asks `node scripts/test-shards.mjs go --profile go|race
 --format chain` for them, so it splits the Go suite exactly the way every
-other runner does. Each job is named after its shard (`go-handlers-1-2`,
+other runner does. Each job is named after its shard (`go-handlers-1-3`,
 `race-handlers-3`, `race-rest`), and its expected minutes come from the
 list's weights - GitHub's seconds, scaled to the host (`SHARD_TIMING` in
 `scripts/chain/plan.mjs`: 0.8 for a cut shard, 0.67 for a package one). A
@@ -460,7 +499,9 @@ gone to GitHub (The nightly run, below: a person's run since #361);
 its fast gates, then only what is asked for (`CHAIN_GO_PKGS`,
 `CHAIN_RACE_PKGS`, `CHAIN_MIGRATE=1`, `CHAIN_CY_SPECS`, `CHAIN_E2E_GREP` on
 `CHAIN_E2E_BROWSERS`, and `CHAIN_EXTRAS` - extras by name: `shots` for a
-release's pictures, which `CHAIN_SHOTS_ONLY` narrows to some shot scripts). `CHAIN_E2E_GREP` reaches Playwright's `--grep`
+release's pictures, which `CHAIN_SHOTS_ONLY` narrows to some shot scripts;
+`CHAIN_TARGETED_GATES=0` leaves the fast gates out, so the pictures of a
+commit those gates passed on take the build and the shots job alone). `CHAIN_E2E_GREP` reaches Playwright's `--grep`
 as one argument, spaces and all (a test title, or `01-smoke 02-`): a browser
 line's arguments travel to its job one a line (split into words, as they
 were before #244, every word after the first became a file filter).
@@ -1012,14 +1053,13 @@ answer now.
 - Public symbols documented (`// FuncName does X`).
 - Error wrapping with `fmt.Errorf("...: %w", err)`.
 - No global state outside of `cmd/filex`.
-- **One patched dependency.** `backend/third_party/extism-go-sdk` is extism
-  go-sdk v1.7.1 with one change (an app instance keeps the functions it calls
-  instead of building them again on every call); `go.mod` replaces the module
-  with it, and the Docker builds copy it before `go mod download`. Its
-  [FILEX.md](../backend/third_party/extism-go-sdk/FILEX.md) says what the
-  patch does, why, and how to upgrade extism. Upgrading means re-applying its
-  `filex.patch`: `internal/wasmplugin/pool_reuse_test.go` goes red if it is
-  lost.
+- **extism go-sdk from upstream `main`.** `go.mod` requires a pseudo-version
+  of extism go-sdk's `main` (extism/go-sdk#106, merged 2026-12-01), not a
+  release: v1.7.1, the latest tag, still builds a new wazero function on every
+  call. #106 keeps them per instance, which filex carried as an in-tree patch
+  until then. Move to the first tag that contains #106 when one is out.
+  `internal/wasmplugin/pool_reuse_test.go` goes red if an upgrade loses the
+  reuse.
 
 ### TypeScript / Vue
 
@@ -3867,6 +3907,15 @@ ones not yet published apply on top of one another in this order:
     run. The build host's `ds-go` left the chain with it.
     `ciFullMatrix.test.ts` runs the step under `bash -e` with a stand-in
     `go`.
+24. `go-1.26.patch` (#328, 0.64), on top of 23: `backend/go.mod` asks for
+    go 1.26.0 (extism go-sdk's upstream `main` does), and Go 1.25 is out of
+    support. `release.yml`'s `binaries` (GoReleaser) and `desktop` and
+    `filex-watch.yml` set up Go `"1.26"`, the newest 1.26.x with its security
+    fixes, not go.mod's 1.26.0 (`desktop` read `go-version-file` until then);
+    `shots.yml` moves from `"1.25"` to `"1.26"`. The jobs that only test keep
+    `go-version-file`, the Go the release's gates pin. `goToolchainPins.test.ts`
+    wants no workflow below go.mod's Go, and every Dockerfile on its golang
+    image.
 
 Apply them in the public checkout **after** the first preflight of
 `pnpm release X.Y.Z` passed (it wants that checkout in step with GitHub) and
@@ -4340,7 +4389,12 @@ holds both checkouts, the release train's settings
 (`~/.config/filex-train.env`, the keys in `scripts/train/train.env.example`;
 `FILEX_WINGET_TOKEN_CMD` among them, the vault reader the preflight asks
 GitHub about the winget token with),
-the narrow GitHub token wrapper and the signing command. The build host
+the narrow GitHub token wrapper and the signing command. The build host is
+shared, so its settings hold the release to a part of it:
+`FILEX_RELEASE_CPUS=4` gives every command the release starts `GOMAXPROCS=4`,
+`GOFLAGS=-p=2` and `UV_THREADPOOL_SIZE=4`, and `FILEX_RELEASE_NICE=10` runs it
+at that niceness (0.63.0's pretag without them took all 20 cores and the load
+went past 80; lesson #2074). The build host
 starts it: `scripts/train/install-auto.sh` installs
 `filex-release-auto.timer` (a round every half hour) and
 `filex-release-auto-report.timer` (07:00), which run

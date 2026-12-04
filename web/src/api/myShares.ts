@@ -109,11 +109,22 @@ export const MySharesApi = {
   /**
    * A short address for one of the caller's links (filex 0.60), asked of the
    * app holding the link-shortener role: the same route the share dialog
-   * uses (`POST /api/files/short-links`), by the link's TOKEN. The answer is
-   * the URL as the server spelled it (percent-encoded): copy that.
+   * uses (`POST /api/files/short-links`), by the link's TOKEN, with the
+   * person's own code when they typed one (0.64.0). The answer is the URL as
+   * the server spelled it (percent-encoded): copy that.
    */
-  async shorten(token: string): Promise<string> {
-    const { data } = await api.post<{ url?: string }>('/files/short-links', { share: token });
+  async shorten(token: string, code?: string): Promise<string> {
+    const { data } = await api.post<{ url?: string }>('/files/short-links', code ? { share: token, code } : { share: token });
     return data.url ?? '';
+  },
+
+  /**
+   * The short address a link already has ("" for none), and the app's word
+   * on whether this person may give a new one a code of their own
+   * (`own_code`, 0.64.0): the question the share dialog asks first, too.
+   */
+  async shortState(token: string): Promise<{ url: string; ownCode: boolean }> {
+    const { data } = await api.get<{ url?: string; own_code?: boolean }>('/files/short-links', { params: { share: token } });
+    return { url: data?.url ?? '', ownCode: data?.own_code === true };
   },
 };

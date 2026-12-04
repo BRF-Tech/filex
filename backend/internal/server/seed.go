@@ -1,8 +1,11 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -45,7 +48,15 @@ func seedFromEnv(ctx context.Context, store db.Store, cfg config.Config) {
 	// environment's seed below (both only fill an empty Display name).
 	upgradeSiteName(ctx, store)
 	seedLegacySettings(ctx, store, cfg, nil, false)
-	seedDefaultStorage(ctx, store, cfg)
+	warnStorageSeedIgnored(slog.Default(), seedDefaultStorage(ctx, store, cfg))
+}
+
+// warnStorageSeedIgnored logs, on one line, that FILEX_DEFAULT_STORAGE_* were
+// not applied and where the storage is changed instead, with
+// database_set_up_at (seedCheck.warn). No value is logged: one is a secret
+// key, and an endpoint or a path says more about a network than a log needs.
+func warnStorageSeedIgnored(log *slog.Logger, c seedCheck) {
+	c.warn(log, "seed storage: FILEX_DEFAULT_STORAGE_* ignored: they seed the first storage only while the database has no storages, and storages already exist, none of them the one these values name; change the storage under Admin → Storages")
 }
 
 // legacySeed is one setting seedFromEnv gives a first value.
@@ -173,65 +184,41 @@ func upgradeSiteName(ctx context.Context, store db.Store) {
 // yet, so a fresh install already has somewhere to put files. Supports the
 // `local` and `s3` drivers (the two a packaged deployment bundles); other
 // drivers are added via the admin UI.
-func seedDefaultStorage(ctx context.Context, store db.Store, cfg config.Config) {
+//
+// ⚠ A first-boot seed: on a database that has storages it creates nothing and
+// answers whether one of them is the storage the values name
+// (storageSeedHolds). When none is, the values were not applied and
+// seedFromEnv says so (GitHub #147: a Helm install whose database was kept
+// from an earlier one ran on that one's S3 storage, without the endpoint and
+// the keys the chart passed, and nothing said why).
+func seedDefaultStorage(ctx context.Context, store db.Store, cfg config.Config) seedCheck {
 	s := cfg.Seed.Storage
 	if s.Driver == "" {
-		return
+		return seedCheck{}
 	}
 	existing, err := store.ListStorages(ctx)
 	if err != nil {
 		slog.Warn("seed storage: list", slog.String("err", err.Error()))
-		return
+		return seedCheck{}
 	}
+	cfgMap, cfgErr := seedStorageConfig(s)
 	if len(existing) > 0 {
-		return // operator already configured storage
+		// The operator's storages stand; values that cannot be built name none.
+		return checkSeed(ctx, store, cfgErr == nil && storageSeedHolds(s, cfgMap, existing))
 	}
-
-	var cfgMap map[string]any
-	if s.Config != "" {
-		// Raw JSON config for ANY driver (sftp/webdav/ftp, or advanced s3) —
-		// this is how an existing external storage is connected from env.
-		if err := json.Unmarshal([]byte(s.Config), &cfgMap); err != nil {
-			slog.Warn("seed storage: FILEX_DEFAULT_STORAGE_CONFIG is not valid JSON", slog.String("err", err.Error()))
-			return
-		}
-	} else {
-		switch s.Driver {
-		case "local":
-			if s.Path == "" {
-				slog.Warn("seed storage: local driver needs FILEX_DEFAULT_STORAGE_PATH")
-				return
-			}
-			cfgMap = map[string]any{"path": s.Path}
-		case "s3":
-			if s.Bucket == "" || s.Prefix == "" {
-				slog.Warn("seed storage: s3 driver needs FILEX_DEFAULT_STORAGE_S3_BUCKET and _PREFIX")
-				return
-			}
-			cfgMap = map[string]any{
-				"bucket":     s.Bucket,
-				"prefix":     s.Prefix,
-				"endpoint":   s.Endpoint,
-				"region":     s.Region,
-				"access_key": s.AccessKey,
-				"secret_key": s.SecretKey,
-				"path_style": s.PathStyle,
-			}
-		default:
-			slog.Warn("seed storage: set FILEX_DEFAULT_STORAGE_CONFIG (raw JSON) for this driver",
-				slog.String("driver", s.Driver))
-			return
-		}
+	if cfgErr != nil {
+		slog.Warn("seed storage: " + cfgErr.Error())
+		return seedCheck{}
 	}
 
 	if err := storage.ValidateNonRootPath(s.Driver, cfgMap); err != nil {
 		slog.Warn("seed storage: invalid path", slog.String("err", err.Error()))
-		return
+		return seedCheck{}
 	}
 	cfgJSON, err := json.Marshal(cfgMap)
 	if err != nil {
 		slog.Warn("seed storage: marshal config", slog.String("err", err.Error()))
-		return
+		return seedCheck{}
 	}
 	// The start that read FILEX_STORAGE_TLS_SKIP_VERIFY (seedStorageTLS).
 	if cfg.StorageTLS.SkipVerify {
@@ -266,8 +253,99 @@ func seedDefaultStorage(ctx context.Context, store db.Store, cfg config.Config) 
 	}
 	if _, err := store.CreateStorage(ctx, st); err != nil {
 		slog.Warn("seed storage: create", slog.String("err", err.Error()))
-		return
+		return seedCheck{}
 	}
 	slog.Info("seeded default storage from env",
 		slog.String("driver", s.Driver), slog.String("name", name))
+	return seedCheck{}
+}
+
+// seedStorageConfig is the driver configuration FILEX_DEFAULT_STORAGE_* name,
+// or why they name none.
+func seedStorageConfig(s config.SeedStorage) (map[string]any, error) {
+	if s.Config != "" {
+		// Raw JSON config for ANY driver (sftp/webdav/ftp, or advanced s3) —
+		// this is how an existing external storage is connected from env.
+		var cfgMap map[string]any
+		if err := json.Unmarshal([]byte(s.Config), &cfgMap); err != nil {
+			return nil, fmt.Errorf("FILEX_DEFAULT_STORAGE_CONFIG is not valid JSON: %w", err)
+		}
+		return cfgMap, nil
+	}
+	switch s.Driver {
+	case "local":
+		if s.Path == "" {
+			return nil, errors.New("local driver needs FILEX_DEFAULT_STORAGE_PATH")
+		}
+		return map[string]any{"path": s.Path}, nil
+	case "s3":
+		if s.Bucket == "" || s.Prefix == "" {
+			return nil, errors.New("s3 driver needs FILEX_DEFAULT_STORAGE_S3_BUCKET and _PREFIX")
+		}
+		return map[string]any{
+			"bucket":     s.Bucket,
+			"prefix":     s.Prefix,
+			"endpoint":   s.Endpoint,
+			"region":     s.Region,
+			"access_key": s.AccessKey,
+			"secret_key": s.SecretKey,
+			"path_style": s.PathStyle,
+		}, nil
+	}
+	return nil, fmt.Errorf("set FILEX_DEFAULT_STORAGE_CONFIG (raw JSON) for the %s driver", s.Driver)
+}
+
+// storageSeedFields are, per driver, the configuration fields that say which
+// storage it is: where its files are and the keys that open them. A driver
+// not listed is compared on every field its seed gives.
+var storageSeedFields = map[string][]string{
+	"local": {"path"},
+	"s3":    {"endpoint", "bucket", "prefix", "access_key", "secret_key"},
+}
+
+// storageSeedHolds reports whether one of the storages is the one
+// FILEX_DEFAULT_STORAGE_* name, so a restart with unchanged values says
+// nothing (the Helm chart and every store package pass them on every start).
+// It is when it has the seed's driver and every value the seed gives of its
+// name and its storageSeedFields. A value the seed leaves empty is not
+// compared: the store packages give no name, and a storage renamed on its
+// page is still theirs. ⚠ The keys are compared here and never logged.
+func storageSeedHolds(s config.SeedStorage, seed map[string]any, storages []*model.Storage) bool {
+	fields := storageSeedFields[s.Driver]
+	if fields == nil {
+		for k := range seed {
+			fields = append(fields, k)
+		}
+	}
+	for _, st := range storages {
+		if st.Driver != s.Driver || (s.Name != "" && st.Name != s.Name) {
+			continue
+		}
+		var have map[string]any
+		if err := json.Unmarshal(st.ConfigJSON, &have); err != nil {
+			continue
+		}
+		if seedFieldsHeld(fields, seed, have) {
+			return true
+		}
+	}
+	return false
+}
+
+// seedFieldsHeld reports whether have carries every value seed gives of
+// fields, compared as JSON: a port or a switch from a raw configuration is a
+// number or a boolean on both sides.
+func seedFieldsHeld(fields []string, seed, have map[string]any) bool {
+	for _, k := range fields {
+		want, ok := seed[k]
+		if !ok || want == nil || want == "" {
+			continue
+		}
+		a, errA := json.Marshal(want)
+		b, errB := json.Marshal(have[k])
+		if errA != nil || errB != nil || !bytes.Equal(a, b) {
+			return false
+		}
+	}
+	return true
 }

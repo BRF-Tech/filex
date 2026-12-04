@@ -40,6 +40,7 @@ There are two layers, and most installs only need the first:
 | `mail.digest` | A notification digest. | `notice.title`, `notice.lines`, `digest.minutes`, `link.url` |
 | `mail.smtp_test` | The SMTP **Test** button's mail. | - |
 | `mail.cloud_verify` | The [cloud](CONFIGURATION.md) sign-up code. | `tenant.slug`, `verify.token`, `verify.ttl` |
+| `mail.account_verify` | The link that confirms a [sign-up](RBAC.md#open-registration)'s address. | `account.email`, `link.url`, `verify.days`, `verify.approval` |
 | `mail.app` | A mail an [app](APP-PLUGINS.md) sends: what the app wrote, framed like every other mail. | `app.name`, `message.subject`, `message.body` |
 | `page.layout` | The frame of every page below: the document, the base stylesheet, the logo and the footer. | `content` |
 | `page.pin` | A link's PIN gate (shares and file requests). | `form.action`, `form.error`, `link.kind` |
@@ -95,7 +96,7 @@ link gets the address's.
 
 ## The editor
 
-![Admin, Settings, Templates: the mails and pages, the share mail's source in the code editor with a sign-off added, and the preview the server rendered (dark theme)](https://filex.sh/shots/templates/templates-editor-dark-1440.3d00cf3a7359.png)
+![Admin, Settings, Templates: the mails and pages, the share mail's source in the code editor with a sign-off added, and the preview the server rendered (dark theme)](https://filex.sh/shots/templates/templates-editor-dark-1440.7979b7fe8dbb.png)
 
 - **The source** is filex's code editor - the one the file preview edits
   code in (Monaco): Liquid and HTML in colour, line numbers, the usual

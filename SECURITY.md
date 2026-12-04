@@ -127,3 +127,20 @@ that host. In scope: filex answering anything else there, the page running on
 filex's own origin, the frame reaching the signed-in person's session, or the
 signed editor configuration reaching any frame but the one filex's page drew
 ([ONLYOFFICE.md](docs/ONLYOFFICE.md#the-editor-in-a-frame-of-its-own)).
+
+### The Host header never builds an emailed link
+
+A link filex hands to somebody other than the person who asked for it -
+every link inside an email (sharing by email, an invitation, a
+notification, a file-request upload notice), and every link an
+anonymous request makes - is built on the public address
+([CONFIGURATION.md → Public URL](docs/CONFIGURATION.md#public-url)), never on
+the address the request arrived at. A request's `Host` header is its sender's
+word, and so are `X-Forwarded-Host`, `X-Forwarded-Proto` and `Forwarded`,
+which filex believes only from a trusted proxy (`FILEX_TRUSTED_PROXIES`).
+While no public address is set, a link returned **to the signed-in person who
+asked for it, in the same answer** (the share dialog's link, an upload ticket,
+the realtime connection's address) uses the address that person reached
+filex at: they see it and nobody else receives it. In scope: a forged `Host`
+or forwarded header that reaches an email, a short link, a link an anonymous
+request or a background job makes, or the answer to anyone but its sender.

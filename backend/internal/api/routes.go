@@ -59,6 +59,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/printframe"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
+	"github.com/brf-tech/filex/backend/internal/publicaddr"
 	"github.com/brf-tech/filex/backend/internal/queue"
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/realtime"
@@ -178,6 +179,11 @@ type Deps struct {
 	// SSO start's return_to and an app connection's redirect_uri read it.
 	// Nil on a harness: the configuration's list, as the router was built.
 	ReturnOrigins *returnto.Origins
+	// PublicAddress is the install's public address (internal/publicaddr):
+	// FILEX_PUBLIC_URL, `public_url`, the admin panel's value, the guess.
+	// Every absolute link reads it through the tenanturl.Resolver built
+	// below. Nil on a harness: built from Cfg and the store's row here.
+	PublicAddress *publicaddr.Address
 	// Domains proves tenants' own domains (docs/TENANT-ADMIN.md); nil on a
 	// harness that has none, where the domain routes answer 503.
 	Domains *tenantdomain.Service
@@ -296,6 +302,27 @@ type Deps struct {
 func BuildRouter(d *Deps) http.Handler {
 	r := chi.NewRouter()
 
+	// The install's public address, ONE value read by every link builder
+	// (task #408). A harness hands none: the config's address and the
+	// panel's row, as internal/server builds it.
+	if d.PublicAddress == nil {
+		d.PublicAddress = publicaddr.New(d.Cfg, d.Store)
+		if err := d.PublicAddress.Load(context.Background()); err != nil {
+			slog.Warn("public address: the panel's value could not be read", slog.String("err", err.Error()))
+		}
+	}
+	// ⚠ Every absolute URL filex hands out (share + file-request links, the
+	// wss:// endpoint, upload-ticket URLs, every link inside an e-mail) is
+	// built from THIS resolver, so a multi-tenant install names the tenant's
+	// host and not the operator's, and an address saved on the panel applies
+	// at once. See internal/tenanturl — new absolute-URL builders belong on
+	// it too. Signed is what lets ForCaller (and only it) take the request's
+	// own address while nobody named one.
+	tenants := tenanturl.New(d.Store, d.Cfg.PublicURL, d.Cfg.MultiTenant)
+	tenants.Address = d.PublicAddress
+	tenants.Signed = func(r *http.Request) bool { return auth.UserFrom(r.Context()) != nil }
+	tenants.RequestOrigin = publicaddr.RequestOrigin
+
 	// The tenant step of every authenticated route group, ONE value so the
 	// groups cannot disagree: multi-tenant mode on scopes the request to the
 	// caller's tenant (auth.TenantResolver); off on an install that has
@@ -314,6 +341,7 @@ func BuildRouter(d *Deps) http.Handler {
 		d.ACL = acl.New(d.Store)
 	}
 	mcpOAuth := handlers.NewMCPOAuth(d.Store, d.ACL, d.Cfg.PublicURL, d.Cfg.MultiTenant)
+	mcpOAuth.AttachTenants(tenants)
 	// The bot check (internal/captcha): before the security headers, whose
 	// frame-src names the provider's widget while it is on.
 	if d.Captcha == nil {
@@ -408,20 +436,21 @@ func BuildRouter(d *Deps) http.Handler {
 	// ⚠ chi requires middleware before any route is registered, which is why
 	// this sits at the top rather than next to the other mounts.
 	s3h := s3api.NewHandler(s3api.Config{
-		Enabled:     d.Cfg.S3.Enabled,
-		Store:       d.Store,
-		Auth:        d.ProtocolAuth,
-		ACL:         d.ACL,
-		E2EPolicy:   d.E2EPolicy,
-		Resolver:    d.StorageResolver,
-		Body:        d.Body,
-		Quota:       d.Quota,
-		Index:       d.Index,
-		Thumbs:      d.Thumbs,
-		Staging:     d.Staging,
-		PublicURL:   d.Cfg.PublicURL,
-		MultiTenant: d.Cfg.MultiTenant,
-		Domain:      d.Cfg.S3.Domain,
+		Enabled:       d.Cfg.S3.Enabled,
+		Store:         d.Store,
+		Auth:          d.ProtocolAuth,
+		ACL:           d.ACL,
+		E2EPolicy:     d.E2EPolicy,
+		Resolver:      d.StorageResolver,
+		Body:          d.Body,
+		Quota:         d.Quota,
+		Index:         d.Index,
+		Thumbs:        d.Thumbs,
+		Staging:       d.Staging,
+		PublicURL:     d.Cfg.PublicURL,
+		PublicURLFunc: d.PublicAddress.URL,
+		MultiTenant:   d.Cfg.MultiTenant,
+		Domain:        d.Cfg.S3.Domain,
 	})
 	if d.Cfg.S3.Enabled && d.Cfg.S3.Domain != "" {
 		r.Use(func(next http.Handler) http.Handler {
@@ -556,6 +585,9 @@ func BuildRouter(d *Deps) http.Handler {
 	mh.Quota = d.Quota
 	mh.Space = d.Space
 	mh.AppDocs = d.AppPlugins
+	// The New accounts setting's own folder (auth.MakeHomeFolder) is made by
+	// this file manager, on this server's store.
+	auth.RegisterHomeFolderMaker(d.Store, mh.EnsureFolder)
 	// The lazy catalogue (sync_mode lazy, docs/LAZY-CATALOGUE.md): a listing
 	// asks whether the catalogue vouches for the folder, and on a lazy storage
 	// tells it the folder was opened.
@@ -657,12 +689,6 @@ func BuildRouter(d *Deps) http.Handler {
 	// the same store and the same /z/ redeem, streamed through the manager's
 	// own download path as the link's owner.
 	ah.AttachFileLinks(mh, d.Cfg.MultiTenant)
-	// ⚠ Every absolute URL filex hands out (share + file-request links, the
-	// wss:// endpoint, upload-ticket URLs, every link inside an e-mail) is
-	// built from THIS resolver, so a multi-tenant install names the tenant's
-	// host and not the operator's. See internal/tenanturl — new absolute-URL
-	// builders belong on it too.
-	tenants := tenanturl.New(d.Store, d.Cfg.PublicURL, d.Cfg.MultiTenant)
 	if d.AppPlugins != nil {
 		routeDoor = handlers.NewRouteDoor(d.AppPlugins, d.Store, tenants, d.Cfg.MultiTenant)
 		routeDoor.Misses.Alarm = routeMissAlarm(d)
@@ -970,6 +996,10 @@ func BuildRouter(d *Deps) http.Handler {
 		returnOrigins = returnto.NewOrigins(d.Cfg.Auth.ReturnOrigins)
 	}
 	authh := handlers.NewAuth(d.Store, d.LocalAuth, d.OIDCAuth, d.Cfg.PublicURL, d.Cfg.MultiTenant, d.Cfg.CookieDomain)
+	// The sign-in's redirects and the tenant hand-off are built on the
+	// install's public address as it is now (a value saved on the panel
+	// included) - never on the request's: nobody is signed in yet.
+	authh.Tenants = tenants
 	authh.OIDCLocalLogout = d.Cfg.Auth.OIDC.LocalLogout()
 	authh.Guard = d.LoginGuard
 	// The bot check on the password sign-in; a demo's one-click account is
@@ -990,6 +1020,15 @@ func BuildRouter(d *Deps) http.Handler {
 	// Where an SSO round may end outside filex (handlers/sso_return.go).
 	authh.ReturnOrigins = returnOrigins
 	ch.SSO = authh.SSOFor
+	// Open registration (task #400): the sign-up on the sign-in page.
+	regH := handlers.NewRegistration(d.Store)
+	regH.Live, regH.LocalAuth, regH.MultiTenant = d.AuthLive, d.LocalAuth, d.Cfg.MultiTenant
+	regH.Captcha = captchaH
+	regH.Mailer, regH.Templates, regH.Tenants = d.Mailer, d.Templates, tenants
+	if d.AuthLive != nil {
+		regH.DirectoryFor = d.AuthLive.DirectoryFor
+	}
+	ch.Registration = regH.Open
 	// The realm's derived addresses end in the installation's e-mail token;
 	// server.New has already refused a bad one, so an error here is "unset".
 	authh.EmailToken, _ = identity.EmailToken(d.Cfg.Auth.LoginEmailToken)
@@ -1036,6 +1075,7 @@ func BuildRouter(d *Deps) http.Handler {
 
 	externalH := handlers.NewExternalAdmin(d.Store, d.Caps, d.External, envManagedExternal(d.Cfg))
 	externalH.AttachPublicURL(d.Cfg.PublicURL, d.Cfg.PublicURLSet)
+	externalH.AttachAddress(d.PublicAddress)
 	externalH.AttachAppUIOrigin(d.Cfg.AppUIOrigin)
 	externalH.AttachOfficeFrameOrigin(d.Cfg.ExternalServices.OnlyOffice.FrameOrigin)
 	// The third leg. Without this the Test button can only say it did not
@@ -1361,7 +1401,7 @@ func BuildRouter(d *Deps) http.Handler {
 		if d.AuthLive != nil {
 			tlsBox = d.AuthLive.Options().Box
 		}
-		tlsH := &handlers.TLSHooks{Store: d.Store, Box: tlsBox, PublicURL: d.Cfg.PublicURL, ShortLinks: routes}
+		tlsH := &handlers.TLSHooks{Store: d.Store, Box: tlsBox, PublicURL: d.Cfg.PublicURL, Address: d.PublicAddress, ShortLinks: routes}
 		r.Get("/api/tls/ask", tlsH.Ask)
 		r.Get("/api/tls/certificate", tlsH.Certificate)
 	}
@@ -1369,6 +1409,10 @@ func BuildRouter(d *Deps) http.Handler {
 	// ────── auth (always public) ──────
 	r.Route("/api/auth", func(r chi.Router) {
 		r.Post("/login", authh.Login)
+		// Open registration (handlers/registration.go): closed unless an
+		// administrator opened it; the link the sign-up mails.
+		r.Post("/register", regH.Register)
+		r.Post("/register/verify", regH.Verify)
 		// The tenant's-address half of a sign-in typed on the platform's
 		// address (multi-tenant): a one-use ticket becomes the session here.
 		r.Post("/handoff", authh.Handoff)
@@ -1615,10 +1659,13 @@ func BuildRouter(d *Deps) http.Handler {
 	if d.AppPlugins != nil {
 		d.AppPlugins.SetUpgradeListener(hub.AppUpdated)
 	}
-	wsh.AttachPublicURLConfigured(d.Cfg.PublicURLSet)
+	wsh.PublicURLSet = d.Cfg.PublicURLSet
 	// Editing together (handlers/coedit.go): the relay's routes under the
 	// app interfaces' own, and its socket beside the realtime one.
 	coH := handlers.NewCoEdit(apH, d.CoEdit, wsh)
+	// The shared resolver: its address says whether anybody named one (a value
+	// saved on the panel included), and while nobody did, the socket address
+	// is the one the browser reached filex at (tenanturl.Resolver.ForCaller).
 	wsh.AttachTenants(tenants)
 	// A ticketed upgrade authenticates after every middleware has run, so the
 	// handler has to attach the tenant scope itself — and only when
@@ -1723,6 +1770,7 @@ func BuildRouter(d *Deps) http.Handler {
 			// by protocolauth.Issue (a key can only narrow its owner), not by who
 			// is asking.
 			s3keys := handlers.NewS3Keys(d.Store, d.ProtocolAuth, d.Cfg.S3, d.Cfg.PublicURL)
+			s3keys.Origin = platformOrigin(tenants)
 			r.Get("/api/auth/s3-keys", s3keys.List)
 			r.With(handlers.RequirePermission(d.ACL, perm.AccessS3)).Post("/api/auth/s3-keys", s3keys.Create)
 			r.With(handlers.RequirePermission(d.ACL, perm.AccessS3)).Post("/api/auth/s3-keys/{id}/state", s3keys.SetState)
@@ -1737,6 +1785,7 @@ func BuildRouter(d *Deps) http.Handler {
 			sshkeys := handlers.NewSSHKeys(d.Store, d.ProtocolAuth, d.Cfg.SFTP.Enabled,
 				sftpHost(d.Cfg.PublicURL), sftpPort(d.Cfg.SFTP.Addr),
 				ftpsFacts(d.Cfg, d.FTPSAddr))
+			sshkeys.Origin = platformOrigin(tenants)
 			r.Get("/api/auth/ssh-keys", sshkeys.List)
 			r.With(handlers.RequirePermission(d.ACL, perm.AccessSFTP)).Post("/api/auth/ssh-keys", sshkeys.Create)
 			r.With(handlers.RequirePermission(d.ACL, perm.AccessSFTP)).Post("/api/auth/ssh-keys/{id}/state", sshkeys.SetState)
@@ -1748,6 +1797,7 @@ func BuildRouter(d *Deps) http.Handler {
 			// model.NFSExport). It is shown once and stored hashed.
 			nfsexports := handlers.NewNFSExports(d.Store, d.ProtocolAuth, d.Cfg.NFS.Enabled,
 				sftpHost(d.Cfg.PublicURL), portOf(d.Cfg.NFS.Addr, 2049))
+			nfsexports.Origin = platformOrigin(tenants)
 			r.Get("/api/auth/nfs-exports", nfsexports.List)
 			r.With(handlers.RequirePermission(d.ACL, perm.AccessNFS)).Post("/api/auth/nfs-exports", nfsexports.Create)
 			r.With(handlers.RequirePermission(d.ACL, perm.AccessNFS)).Post("/api/auth/nfs-exports/{id}/state", nfsexports.SetState)
@@ -2462,10 +2512,9 @@ func BuildRouter(d *Deps) http.Handler {
 				// (handlers/app_store_intent.go, internal/appstore).
 				apStore := handlers.NewAppStore(d.AppStore, apAdm, d.Cfg.Demo.Mode)
 				// A link's filex_origin is held to this filex's configured
-				// address, or (none) to the origin the request arrived at.
-				if d.Cfg.PublicURLSet {
-					apStore.PublicURL = d.Cfg.PublicURL
-				}
+				// address (the panel's included, read at the moment of
+				// asking), or (none) to the origin the request arrived at.
+				apStore.Address = d.PublicAddress
 				if d.AppStore != nil {
 					apAdm.OnRemoved = d.AppStore.Forget
 				}
@@ -2644,6 +2693,13 @@ func BuildRouter(d *Deps) http.Handler {
 				r.Get("/instance-settings", instSetH.Get)
 				r.Patch("/instance-settings", instSetH.Patch)
 
+				// The install's public address (task #408): the panel's
+				// value under FILEX_PUBLIC_URL / public_url, applied at once.
+				// Supertenant only, asked inside.
+				pubAddrH := handlers.NewPublicAddress(d.PublicAddress)
+				r.Get("/public-address", pubAddrH.Get)
+				r.Put("/public-address", pubAddrH.Put)
+
 				// Sign-in security: the attempt limits, the IP allow-list, the
 				// trusted proxies, the locks in force and the sign-in trail
 				// (handlers/login_security.go; internal/loginguard). Supertenant
@@ -2810,6 +2866,12 @@ func BuildRouter(d *Deps) http.Handler {
 					r.Post("/{name}/test", externalH.Test)
 				})
 
+				// What a new account starts with, and open registration
+				// (task #400, handlers/new_accounts.go).
+				newAccH := handlers.NewNewAccounts(d.Store, regH)
+				r.Get("/new-accounts", newAccH.Get)
+				r.Put("/new-accounts", newAccH.Put)
+
 				r.Route("/auth-providers", func(r chi.Router) {
 					r.Get("/", authProvH.List)
 					// Another instance of a driver; which tenants sign in
@@ -2950,6 +3012,7 @@ func BuildRouter(d *Deps) http.Handler {
 		DemoMode:           d.Cfg.Demo.Mode,
 		PublicURL:          d.Cfg.PublicURL,
 		PublicURLSet:       d.Cfg.PublicURLSet,
+		Address:            d.PublicAddress,
 		AppUIOrigin:        d.Cfg.AppUIOrigin,
 		OfficeFrameOrigin:  d.Cfg.ExternalServices.OnlyOffice.FrameOrigin,
 		ReversePath:        reversePath,
@@ -2986,6 +3049,9 @@ func BuildRouter(d *Deps) http.Handler {
 	assistantH.MCP = aiMCP
 	r.Route("/api/ai", func(r chi.Router) {
 		r.Use(auth.APITokenMiddleware(d.Store, mcpOAuth))
+		// The links the tools answer with go back to the token's holder
+		// (tenanturl.Resolver.WithCaller), after the token says who that is.
+		r.Use(callerAddress(tenants))
 		// Agents are tenant-scoped too — resolve the token user's provider
 		// (no-op unless multi-tenant mode is on). See docs/MULTI-TENANCY.md.
 		r.Use(tenantScope)
@@ -3095,6 +3161,7 @@ func BuildRouter(d *Deps) http.Handler {
 	sxUploadH.AttachBody(d.Body)
 	r.Route("/api/sharex", func(r chi.Router) {
 		r.Use(auth.APITokenMiddleware(d.Store))
+		r.Use(callerAddress(tenants))
 		r.Use(tenantScope)
 		r.Use(auth.AuditMiddleware(d.Store))
 		r.With(auth.RequireScope("write")).Post("/upload", sxUploadH.Upload)
@@ -3661,13 +3728,15 @@ func officeFrameHost(origin, basePath string, frame func() http.Handler) func(ht
 // Host on, that is the one the browser used.
 func pageOwnFrames(d *Deps) func(*http.Request) []string {
 	base := strings.TrimRight(d.Cfg.BasePath, "/")
-	public := ""
-	if d.Cfg.PublicURLSet {
-		if u, err := url.Parse(d.Cfg.PublicURL); err == nil && plainHostPort(strings.ToLower(u.Host)) {
-			public = strings.ToLower(u.Host)
-		}
-	}
 	return func(r *http.Request) []string {
+		// The public address as somebody named it, read at the moment of
+		// asking (the admin panel's included).
+		public := ""
+		if pu := namedAddress(d); pu != "" {
+			if u, err := url.Parse(pu); err == nil && plainHostPort(strings.ToLower(u.Host)) {
+				public = strings.ToLower(u.Host)
+			}
+		}
 		var out []string
 		for _, host := range []string{strings.ToLower(r.Host), public} {
 			if host == "" || !plainHostPort(host) {
@@ -3758,5 +3827,32 @@ func e2eApprovalSpent(record func(ctx context.Context, r *model.E2ERequest, u *m
 		if u != nil {
 			handlers.EmitAccessChanged(u.ID)
 		}
+	}
+}
+
+// callerAddress marks a token-authenticated request's context with the
+// address its sender reached filex at, for the links the answer hands back
+// (tenanturl.Resolver.WithCaller → ForStorageCaller): only while nobody named
+// the install's address, and only once the token said who is asking.
+func callerAddress(tenants tenanturl.Resolver) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, tenants.WithCaller(r))
+		})
+	}
+}
+
+// platformOrigin is the address the connection guides name for a protocol
+// filex serves itself (SFTP, FTPS, NFS, the S3 endpoint): the install's public
+// address as somebody named it, read at the moment of asking; while nobody
+// did, the address the signed-in caller reached filex at - the guide goes back
+// to them (tenanturl.Resolver.ForCaller), and it is the one address on which
+// filex is known to answer them.
+func platformOrigin(tenants tenanturl.Resolver) func(*http.Request) string {
+	return func(r *http.Request) string {
+		if tenants.Configured() {
+			return tenants.Fallback()
+		}
+		return tenants.ForCaller(r)
 	}
 }

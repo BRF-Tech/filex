@@ -9,15 +9,18 @@ Quota is **per user**. `users.quota_bytes` is the ceiling (`0` = unlimited) and
 printed under the same label. That second question has its own endpoint,
 `GET /api/files/quota/storages`: per-**storage** usage, filtered to the storages
 the caller may open, so a non-administrator's storage card shows a real figure
-instead of a per-user sum wearing a drive's name. It is a property of the drive -
-item-level grants do not narrow it, and a drive you cannot open is not
-reported at all. Also in [Backend → Admin: quota](BACKEND.md#admin-quota).
+instead of a per-user sum wearing a drive's name. It is what the caller can
+open of the drive: the drive's total for whoever can open its root, the folders
+and files they were granted for everybody else
+([GitHub #149](https://github.com/BRF-Tech/filex/issues/149)), and a drive you
+cannot open is not reported at all. Also in
+[Backend → Admin: quota](BACKEND.md#admin-quota).
 
 The storage line under the explorer's navigation (web and desktop app) and the
 storage chip in the admin top bar print one or the other by a single rule
 (`packages/core/src/lib/storageLine.ts`): a person **with** a quota sees their
 own usage against it, because that ceiling is what refuses their next upload;
-a person **without** one sees the size of the drives they can open, from
+a person **without** one sees how much of the drives they can open, from
 `/api/files/quota/storages` (or the sizes the host already passed in
 `config.storages`, which the Home cards print), and "at least" while part of
 it could not be counted. Without a quota the per-user total is only what that

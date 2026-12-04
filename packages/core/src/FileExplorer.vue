@@ -345,6 +345,7 @@ import NotificationBell from './components/NotificationBell.vue';
 import NotificationsPanel from './components/NotificationsPanel.vue';
 import AccountMenu from './components/AccountMenu.vue';
 import { accountZoneControl } from './lib/timezone';
+import { EXPLORER_HOME_FOLDER, homeFolderLabel, homeFoldersOf } from './lib/homeFolder';
 import {
   userSettingsApi,
   type SettingsCapabilities,
@@ -10224,12 +10225,24 @@ const fxePreviewing = computed(() => !!previewTarget.value?.fxe_name);
 /* wiring:e2 names — the one place stored (ciphertext) names become the names
  * people see, shared with every pane, picker and tray this explorer hosts
  * (provide/inject), so they all decrypt the same way. See useE2eNames. */
+/* Task #400 — people's own folders (lib/homeFolder, capabilities
+ * `home_folder` + `home_folders`): every row, Location line, path segment and
+ * search hit that is one reads "My folder" (the caller's) or its owner's name,
+ * in every view of this explorer (useLocale for what the children draw, the
+ * name view for path segments). */
+const homeFolders = computed(() => homeFoldersOf(capabilitiesData.value));
+provide(EXPLORER_HOME_FOLDER, homeFolders);
+/** The name a person's own folder is read by here, or null (lib/homeFolder). */
+function homeFolderName(wire: string | null | undefined): string | null {
+  return homeFolderLabel(wire, homeFolders.value, () => t('node.home_folder'));
+}
 const e2eNames = createE2eNameView({
   api,
   ring: e2eRing,
   lockedLabel: () => t('e2e.names.locked_item'),
   unreadableLabel: () => t('e2e.names.unreadable_item'),
   fileName: (path) => e2eFiles.realName(path) /* wiring:e2 fxe */,
+  homeName: homeFolderName,
 });
 provide(E2E_NAME_VIEW, e2eNames);
 /* wiring:e2 names — the notification bell and panel live outside this
@@ -12705,6 +12718,7 @@ function closeRecoveryKey() {
                reset on navigation by the one watcher that already does that and
                there is no second piece of filter state to keep in step. */"
         :thumb-src="thumbs.src"
+        :ordinary-account="!!capabilitiesData && !callerAdmin /* task #400: the empty block says the account was given none */"
         @open-storage="openNavStorage"
         @open-node="openNode"
         @context-node="onContextTarget"

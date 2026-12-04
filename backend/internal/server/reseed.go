@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/brf-tech/filex/backend/internal/antivirus"
+	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/config"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/dbsetting"
@@ -38,6 +39,9 @@ func dbSeeders() []dbsetting.Seeder {
 		// encrypted folder (wasmplugin/e2eplain.go, filex 0.56).
 		wasmplugin.E2EPlaintextSetting,
 	)
+	// Open registration and the role new accounts start with (task #400,
+	// Admin → Settings → New accounts).
+	out = append(out, auth.NewAccountSettings()...)
 	return out
 }
 

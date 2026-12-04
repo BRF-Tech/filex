@@ -51,6 +51,12 @@ type S3Keys struct {
 	// PathStyle is true when clients must be told to force path-style
 	// addressing (no dedicated domain, so `bucket.host` does not resolve).
 	PathStyle bool
+	// Origin, when wired, answers the install's address for this request at
+	// the moment of asking (the address saved on the admin panel included,
+	// or - nobody named one - the address the caller reached filex at), and
+	// the endpoint is built on it with Domain instead of Endpoint.
+	Origin func(r *http.Request) string
+	Domain string
 }
 
 // NewS3Keys constructs the handler.
@@ -61,15 +67,20 @@ func NewS3Keys(store db.Store, res *protocolauth.Resolver, cfg config.S3Config, 
 		Endpoint:  s3api.EndpointURL(publicURL, cfg.Domain),
 		Enabled:   cfg.Enabled,
 		PathStyle: s3api.PathStyleRequired(cfg.Domain),
+		Domain:    cfg.Domain,
 	}
 }
 
 // connection is the deployment half of every answer: where to point a client
 // and how to address it. It travels with the keys because a key without an
 // endpoint is not a usable credential.
-func (h *S3Keys) connection() map[string]any {
+func (h *S3Keys) connection(r *http.Request) map[string]any {
+	endpoint := h.Endpoint
+	if h.Origin != nil {
+		endpoint = s3api.EndpointURL(h.Origin(r), h.Domain)
+	}
 	return map[string]any{
-		"endpoint":   h.Endpoint,
+		"endpoint":   endpoint,
 		"enabled":    h.Enabled,
 		"path_style": h.PathStyle,
 	}
@@ -100,7 +111,7 @@ func (h *S3Keys) List(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	out := h.connection()
+	out := h.connection(r)
 	out["keys"] = keys
 	writeJSON(w, http.StatusOK, out)
 }
@@ -176,7 +187,7 @@ func (h *S3Keys) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := h.connection()
+	out := h.connection(r)
 	out["key"] = issued.Key
 	// The one and only time this leaves the server.
 	out["secret"] = issued.Secret

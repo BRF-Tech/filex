@@ -276,6 +276,14 @@ first boot - see
   account may do by its role and exceptions ([PERMISSIONS.md](PERMISSIONS.md));
   SSO decides the admin role and the linked filex groups at every sign-in
   ([GROUPS.md](GROUPS.md#members-and-sso-links)), and a custom starting role once.
+- What a **new** account starts with besides - groups, a storage or a folder,
+  a folder of its own, and the role when no SSO group names one - is **Admin →
+  Settings → General → New accounts**, one setting for every provider
+  ([RBAC.md → What a new account starts with](RBAC.md#what-a-new-account-starts-with)).
+  The own folder is named after the account's uid, never after the
+  identity provider's username or address, so a rename at the identity
+  provider leaves it where it is
+  ([RBAC.md → A folder of its own](RBAC.md#a-folder-of-its-own)).
 
 > SSO accounts have **no local password** (they authenticate via the IdP). If
 > you later disable OIDC, give those users a password first (admin → reset) or
@@ -306,6 +314,13 @@ in: folder names, sizes, previews, and editor access for a `user`.
   [the first sign-in rule](LDAP.md#the-first-sign-in-rule-who-gets-an-account).
   The same holds for LDAP and the reverse-proxy header; the operating-system
   providers (Windows, PAM) open no account unless `auto_create` is turned on.
+- **Giving newcomers somewhere to start.** A newcomer with no grant sees an
+  empty page that says the account has no storage yet. **Admin → Settings → General →
+  New accounts** gives every account a provider opens a role, groups to join,
+  a storage or a folder at a level, and a folder of its own; a role the
+  person's SSO groups name still wins over its role. **Admin → Identity providers** says what a new
+  account starts with, and warns when that is no storage at all
+  ([RBAC.md → What a new account starts with](RBAC.md#what-a-new-account-starts-with)).
 
 ---
 

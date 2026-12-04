@@ -10,6 +10,7 @@ import type {
   AuthProvidersOverview,
   OpenStorage,
 } from './types';
+import type { NewAccountsSummary } from './newAccounts';
 
 export interface AuthProviderUpdate {
   enabled?: boolean;
@@ -69,6 +70,7 @@ interface ListResponse {
   review_pending?: boolean;
   tenants?: AuthProviderTenant[];
   open_storages?: OpenStorage[];
+  new_accounts?: NewAccountsSummary;
 }
 
 /**
@@ -179,6 +181,7 @@ export const AuthProvidersApi = {
       reviewPending: data.review_pending === true,
       tenants: data.tenants ?? [],
       openStorages: data.open_storages ?? [],
+      newAccounts: data.new_accounts ?? null,
     };
   },
 

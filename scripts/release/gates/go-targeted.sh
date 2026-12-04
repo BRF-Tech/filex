@@ -94,7 +94,7 @@ printf '  %s\n' $targets
 go vet $targets
 
 # Without -race, one run. Under -race a package CI splits by -run
-# (scripts/test-shards.json, the race profile: the handlers package in eight
+# (scripts/test-shards.json, the race profile: the handlers package in nine
 # shards) runs as CI runs it, its shards side by side; one process for it
 # took over an hour on v0.57.1's second round, its tests one after another
 # on an idle machine. The other targets run together as before.

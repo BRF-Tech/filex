@@ -405,7 +405,17 @@ known, with a hover that says why. One helper (`useLocale.formatNodeSize`)
 formats sizes for the list and the inspector's selection total, so they cannot
 disagree. Home's drive card says **at least … used** when its figure is partial
 (`/api/files/quota/storages` and `/api/admin/storages` both carry `coverage`
-beside the figure).
+beside the figure). For a person who holds only some folders of the drive,
+`/api/files/quota/storages` counts those folders, and carries `coverage` only
+when one of them is not catalogued in full (the rule a folder's `size_partial`
+follows; a file granted alone, the folder it is in), not because the rest of
+the drive is still filling. A folder row such a person cannot open whole (one
+on the way to a grant) carries the size (and the newest date) of what they hold
+below it, or no size at all when that cannot be counted (never "at least 0"),
+and its
+`size_partial` still follows the folder's own subtree, so it may say "at
+least" where their part is complete: a lower bound where the figure is exact,
+never the other way round.
 
 An administrator sees **Catalog everything** on the strip in behaviour B. It
 starts the ordinary full sync (`POST /api/admin/storages/{id}/sync`; the id is

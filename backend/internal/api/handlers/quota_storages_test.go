@@ -69,9 +69,10 @@ func mkUsageStorage(t *testing.T, url string, admin *http.Client, name string, r
 }
 
 // TestStorageUsage_RBACHidesTheDrivesYouCannotOpen is the whole point of the
-// endpoint: a regular account holding one grant on one storage is told how big
-// THAT storage is, and is not told that the other storage exists — not its
-// name, not its size, not a zero.
+// endpoint: a regular account holding one grant on one storage is told how much
+// of THAT storage they can open (the folder they were granted, not the drive:
+// GitHub #149), and is not told that the other storage exists — not its name,
+// not its size, not a zero.
 //
 // ⚠ A "0 bytes" row would fail this test on purpose. Reporting a storage with
 // no figure still answers "there is a drive here called theirs", which is the
@@ -98,6 +99,7 @@ func TestStorageUsage_RBACHidesTheDrivesYouCannotOpen(t *testing.T) {
 	}
 	mkNode(mineID, "/alfa/doc.txt", 1200)
 	mkNode(mineID, "/alfa/note.txt", 800)
+	mkNode(mineID, "/beta/outside.bin", 64000)
 	mkNode(theirsID, "/gizli/plan.txt", 999000)
 
 	uid := createUser(t, srv.URL, adminClient, "usage-u@test.local", "UserPass1!", model.RoleUser)
@@ -114,7 +116,7 @@ func TestStorageUsage_RBACHidesTheDrivesYouCannotOpen(t *testing.T) {
 
 	bytes, files, ok := body.byName("mine")
 	require.True(t, ok, "the drive the user holds a grant on must be reported: %s", raw)
-	assert.Equal(t, int64(2000), bytes, "sum of the live file rows of that storage")
+	assert.Equal(t, int64(2000), bytes, "sum of the live file rows of the granted folder, not of the storage")
 	assert.Equal(t, int64(2), files)
 
 	_, _, leaked := body.byName("theirs")
@@ -126,9 +128,10 @@ func TestStorageUsage_RBACHidesTheDrivesYouCannotOpen(t *testing.T) {
 	st, raw = doReq(t, adminClient, http.MethodGet, srv.URL+"/api/files/quota/storages", nil)
 	require.Equal(t, http.StatusOK, st)
 	adminBody := readUsage(t, raw)
-	_, _, adminSeesMine := adminBody.byName("mine")
+	mineBytes, _, adminSeesMine := adminBody.byName("mine")
 	otherBytes, _, adminSeesTheirs := adminBody.byName("theirs")
 	assert.True(t, adminSeesMine)
+	assert.Equal(t, int64(66000), mineBytes, "the administrator opens the whole storage")
 	require.True(t, adminSeesTheirs, "admin must see both drives, else the test above proves nothing")
 	assert.Equal(t, int64(999000), otherBytes)
 }

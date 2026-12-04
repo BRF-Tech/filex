@@ -1,14 +1,16 @@
 // Which drives a visitor may see — and, on the Home page, what the card under
 // each name is allowed to SAY.
 //
-// ⚠ The usage figure is the trap, and the rule pinned here is that it is the
-// SAME quantity for everybody or it is absent. `/api/files/quota/me` is a
-// per-USER sum across every storage; a card printing that under a drive's name
-// would be a number about the person wearing a label about the drive — wrong
-// in a way no test of the fetch could see, because the request succeeds. The
-// non-admin figure therefore comes from `/api/files/quota/storages`, which
-// answers the admin row's own per-storage total, RBAC-filtered server-side;
-// the shape helpers below still report nothing on their own.
+// ⚠ The usage figure is the trap, and the rule pinned here is that it is a
+// figure about the drive as the reader can open it, or it is absent.
+// `/api/files/quota/me` is a per-USER sum across every storage; a card printing
+// that under a drive's name would be a number about the person wearing a label
+// about the drive — wrong in a way no test of the fetch could see, because the
+// request succeeds. The non-admin figure therefore comes from
+// `/api/files/quota/storages`, RBAC-filtered server-side: the drive's total for
+// whoever can open its root, the folders they were granted otherwise (GitHub
+// #149, held by handlers/quota_storages_granted_test.go); the shape helpers
+// below still report nothing on their own.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {

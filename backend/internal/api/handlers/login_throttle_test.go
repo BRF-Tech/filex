@@ -86,6 +86,17 @@ func (e *throttleEnv) login(t *testing.T, ip, lang, identifier, password string,
 	return loginResult{resp.StatusCode, resp.Header, out}
 }
 
+// lastSignIn is the account's "Last sign-in" (users.last_login_at). A right
+// password the handler then refuses (an account switched off or waiting, a
+// missing or wrong second factor) is not a sign-in and leaves it alone; it
+// used to be stamped by the driver before those gates ran.
+func lastSignIn(t *testing.T, store db.Store, id int64) *time.Time {
+	t.Helper()
+	u, err := store.GetUser(context.Background(), id)
+	require.NoError(t, err)
+	return u.LastLoginAt
+}
+
 func TestLoginCountsDownThenLocksWith429(t *testing.T) {
 	e := newThrottleEnv(t)
 	seedUser(t, e.store, "ada@example.com", "RightPass!1")
@@ -284,9 +295,12 @@ func TestLoginWrongSecondFactorCountsButMissingOneDoesNot(t *testing.T) {
 	r = e.login(t, "203.0.113.1", "en", "ada@example.com", "RightPass!1", map[string]string{"totp": code})
 	require.Equal(t, http.StatusTooManyRequests, r.status)
 
+	require.Nil(t, lastSignIn(t, e.store, u.ID), "the password alone is not a sign-in")
+
 	e.clock = e.clock.Add(2 * time.Minute)
 	r = e.login(t, "203.0.113.1", "en", "ada@example.com", "RightPass!1", map[string]string{"totp": code})
 	require.Equal(t, http.StatusOK, r.status)
+	require.NotNil(t, lastSignIn(t, e.store, u.ID), "the sign-in that gets in is stamped")
 }
 
 func TestLoginDisabledAccountOrMaintenanceIsNotAWrongPassword(t *testing.T) {
@@ -297,6 +311,7 @@ func TestLoginDisabledAccountOrMaintenanceIsNotAWrongPassword(t *testing.T) {
 		r := e.login(t, "203.0.113.1", "en", "ada@example.com", "RightPass!1", nil)
 		require.Equal(t, http.StatusForbidden, r.status, "the password was right; the account is off")
 	}
+	require.Nil(t, lastSignIn(t, e.store, u.ID), "a refused sign-in is not a sign-in")
 }
 
 func TestLoginTheSwitchTurnsTheLimitOff(t *testing.T) {

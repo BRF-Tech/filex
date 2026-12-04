@@ -171,7 +171,9 @@ func (d *Driver) Login(ctx context.Context, email, password string) (*model.User
 			slog.String("err", err.Error()))
 		return nil, "", err
 	}
-	_ = d.store.TouchLastLogin(ctx, user.ID)
+	// The last sign-in is not stamped here: the handler still has gates to
+	// run (realm, a switched-off account, the tenant, the second factor), and
+	// a refused attempt is not a sign-in (auth.RecordSignIn).
 	return user, tok, nil
 }
 
@@ -199,8 +201,9 @@ func IssueSession(ctx context.Context, store db.Store, userID int64) (string, er
 
 // LoginWith is the Login of every driver that judges a password elsewhere (a
 // directory, the operating system): it runs the driver's verify, and for the
-// account that came back mints the browser session and stamps the sign-in.
-// One copy, so a session is never minted differently by one driver.
+// account that came back mints the browser session. One copy, so a session is
+// never minted differently by one driver. The last sign-in is stamped by the
+// handler once every gate has passed (auth.RecordSignIn), not here.
 func LoginWith(ctx context.Context, store db.Store, verify func(ctx context.Context, identifier, password string) (*model.User, error), identifier, password string) (*model.User, string, error) {
 	user, err := verify(ctx, identifier, password)
 	if err != nil {
@@ -210,7 +213,6 @@ func LoginWith(ctx context.Context, store db.Store, verify func(ctx context.Cont
 	if err != nil {
 		return nil, "", err
 	}
-	_ = store.TouchLastLogin(ctx, user.ID)
 	return user, tok, nil
 }
 

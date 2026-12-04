@@ -71,6 +71,10 @@ type Service struct {
 	// fields", which is what the unit tests and any no-DB caller want.
 	Live      func(ctx context.Context) (url, secret string)
 	PublicURL string // filex public base URL — used to build callbacks
+	// LivePublicURL, when non-nil, answers PublicURL at the moment of asking:
+	// the install's public address (internal/publicaddr), a value saved on
+	// the admin panel included.
+	LivePublicURL func() string
 	// LiveCallbackURL, when non-nil, returns the address the DOCUMENT SERVER
 	// should use to reach filex. Empty result means "the public URL".
 	//
@@ -313,6 +317,14 @@ func (s *Service) callbackBase(ctx context.Context) string {
 		if u := strings.TrimRight(s.LiveCallbackURL(ctx), "/"); u != "" {
 			return u
 		}
+	}
+	return s.publicURL()
+}
+
+// publicURL is filex's public address as it is now.
+func (s *Service) publicURL() string {
+	if s.LivePublicURL != nil {
+		return strings.TrimRight(s.LivePublicURL(), "/")
 	}
 	return s.PublicURL
 }

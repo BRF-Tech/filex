@@ -38,6 +38,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/group"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/trash"
 )
 
 // GroupsAdmin serves /api/admin/groups* and /api/admin/users/{id}/groups.
@@ -95,6 +96,10 @@ type groupGrantWire struct {
 	Path        string `json:"path"`
 	IsDir       bool   `json:"is_dir"`
 	Level       string `json:"level"`
+	// InTrash: on something in the trash, shown at the path it came from
+	// (trash.GrantPlaces); TrashEntryID is the entry to open.
+	InTrash      bool  `json:"in_trash,omitempty"`
+	TrashEntryID int64 `json:"trash_entry_id,omitempty"`
 }
 
 type groupReq struct {
@@ -274,6 +279,7 @@ func (h *GroupsAdmin) writeGroup(w http.ResponseWriter, r *http.Request, status 
 	}
 	grants := make([]groupGrantWire, 0, len(gs))
 	names := map[int64]string{}
+	places := trash.NewGrantPlaces(h.Store)
 	for _, gr := range gs {
 		// A group's grants are on its tenant's storages; the check is here
 		// anyway so a stray row never names a foreign storage.
@@ -285,10 +291,11 @@ func (h *GroupsAdmin) writeGroup(w http.ResponseWriter, r *http.Request, status 
 				names[gr.StorageID] = st.Name
 			}
 		}
+		places.Show(ctx, gr)
 		grants = append(grants, groupGrantWire{
 			ID: gr.ID, StorageID: gr.StorageID, StorageName: names[gr.StorageID],
 			PathPrefix: gr.PathPrefix, Path: names[gr.StorageID] + "://" + gr.PathPrefix,
-			IsDir: gr.IsDir, Level: gr.Level,
+			IsDir: gr.IsDir, Level: gr.Level, InTrash: gr.InTrash, TrashEntryID: gr.TrashEntryID,
 		})
 	}
 	writeJSON(w, status, map[string]any{"group": g, "members": members, "grants": grants})

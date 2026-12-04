@@ -118,7 +118,8 @@ func (h *SharesMine) List(w http.ResponseWriter, r *http.Request) {
 	if rows == nil {
 		rows = []*db.ShareWithMeta{}
 	}
-	base := h.Tenants.FromRequest(r)
+	// ForCaller: the list goes back to the person who asked.
+	base := h.Tenants.ForCaller(r)
 	fillShareStates(rows, time.Now())
 	for _, row := range rows {
 		if row == nil || row.Share == nil {

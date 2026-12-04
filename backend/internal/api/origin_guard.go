@@ -61,14 +61,14 @@ var originGuardExempt = []string{
 // It is Untrusted outright, with the ONLYOFFICE frame origin (task #92), so a
 // CORS wildcard that happens to cover either changes nothing.
 func originGuard(d *Deps) func(http.Handler) http.Handler {
-	self := ""
-	if d.Cfg.PublicURLSet {
-		self = d.Cfg.PublicURL
-	}
+	// filex's own address as somebody named it - FILEX_PUBLIC_URL, the
+	// file, or the admin panel, read at the moment of asking (task #408).
+	// The guess of an install nobody configured is not trusted.
+	self := func() string { return namedAddress(d) }
 	return originguard.New(originguard.Config{
 		Trusted:       d.Cfg.CORS.AllowedOrigins,
 		Untrusted:     untrustedOrigins(d),
-		Self:          self,
+		SelfFunc:      self,
 		Exempt:        originGuardExempt,
 		SessionCookie: authlocal.SessionCookieName,
 		Store:         d.Store,
@@ -161,3 +161,17 @@ func (w *noCORSWriter) FlushError() error {
 }
 
 func (w *noCORSWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// namedAddress is the install's public address when somebody named it -
+// FILEX_PUBLIC_URL or public_url (Cfg.PublicURLSet), or the admin panel, read
+// at the moment of asking - and "" otherwise. For the lists that trust filex's
+// own address (the origin guard's own origin, the pages' frame sources):
+// the built-in guess is never trusted, and neither is an address a Config put
+// together by hand carries without saying it was set.
+func namedAddress(d *Deps) string {
+	if !d.PublicAddress.Declared() {
+		return ""
+	}
+	u, _ := d.PublicAddress.Configured()
+	return u
+}

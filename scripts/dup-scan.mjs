@@ -98,7 +98,7 @@ export const SCOPE_EXCLUSIONS = [
   },
   {
     match: (rel) => /(^|\/)third_party\//.test(rel),
-    why: "an upstream module's own code, copied to carry a patch (backend/third_party/*/FILEX.md)",
+    why: "an upstream module's own code, copied into the tree to carry a patch (none today; extism go-sdk's left 2026-12-04)",
   },
 ];
 

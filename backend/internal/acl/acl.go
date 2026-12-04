@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path"
+	"sort"
 	"strings"
 	"time"
 
@@ -121,6 +122,9 @@ type Resolver struct {
 	// AttachVaults); nil when vaults are off, and every Set it builds then
 	// answers "in no vault".
 	vaults VaultFinder
+	// The figures of the parts of a storage people hold (OpenableUnder,
+	// openable.go), shared by every surface this resolver serves.
+	openableState
 }
 
 // VaultFinder answers which vault folder (docs/E2E-VAULT-FORMAT.md) holds a
@@ -486,6 +490,69 @@ func (s *Set) StorageVisible() bool {
 	return len(s.grants) > 0
 }
 
+// Root is one part of a storage the caller can open: a folder and everything
+// below it, or a single file (IsDir false). Rel is clean (CleanRel).
+type Root struct {
+	Rel   string
+	IsDir bool
+}
+
+// ReadableRoots is the part of this storage the caller can open, as the
+// fewest subtrees that cover it: what a figure ABOUT that part counts (the
+// drive usage of GET /api/files/quota/storages, issue #149).
+//
+// whole is true when that part is the storage itself: Effective reaches
+// viewer at the root (an administrator, an RBAC-off storage, a grant on the
+// root). Otherwise roots are the paths of the grants that reach the caller
+// (Grants: their own and their groups') at which Effective lets them read, a
+// root inside another one dropped, in path order: two grants on one folder,
+// or one on a folder and one inside it, are that folder once.
+//
+// ⚠ Effective decides, never the grant's level as written: the account-role
+// ceiling and the drafts rule apply here without a second copy of them. A
+// root is a place whose CONTENTS the listing shows (Effective ≥ viewer on
+// it, and so on everything below it, since a deeper path is covered by every
+// grant that covers its folder). The ancestor folders CanSee also lists, on
+// the way to a grant, are not roots: they are shown so a person can walk to
+// what they hold, and nothing else inside them is.
+func (s *Set) ReadableRoots() (roots []Root, whole bool) {
+	if s == nil || s.user == nil {
+		return nil, false
+	}
+	if s.Effective("") >= LevelViewer {
+		return nil, true
+	}
+	held := make([]Root, 0, len(s.grants))
+	for _, g := range s.grants {
+		rel := CleanRel(g.PathPrefix)
+		if s.Effective(rel) >= LevelViewer {
+			held = append(held, Root{Rel: rel, IsDir: g.IsDir})
+		}
+	}
+	// Shorter first, so a folder is kept before anything inside it is asked
+	// about.
+	sort.Slice(held, func(i, j int) bool {
+		if len(held[i].Rel) != len(held[j].Rel) {
+			return len(held[i].Rel) < len(held[j].Rel)
+		}
+		return held[i].Rel < held[j].Rel
+	})
+	for _, h := range held {
+		inside := false
+		for _, r := range roots {
+			if prefixContains(r.Rel, h.Rel) {
+				inside = true
+				break
+			}
+		}
+		if !inside {
+			roots = append(roots, h)
+		}
+	}
+	sort.Slice(roots, func(i, j int) bool { return roots[i].Rel < roots[j].Rel })
+	return roots, false
+}
+
 // Ceiling is the account-role ceiling for this set's user.
 func (s *Set) Ceiling() Level {
 	if s == nil {
@@ -501,6 +568,54 @@ func (s *Set) Grants() []*model.FileGrant {
 		return nil
 	}
 	return s.grants
+}
+
+// ForTrashed is the set an item in the trash is judged by (task #403): who
+// may see it in the trash, and who may restore it. orig is the path it came
+// from (trash.OriginalPath), at its path in the trash (`.filex-trash/<key>…`).
+//
+// A delete into the trash carries the item's grants to its trash key, so at
+// the path it came from they are gone. Here they count there again, at the
+// path they were given on: a person granted the folder sees the folder, and
+// everything that was in it, in the trash. A grant at that path or below that
+// is NOT the entry's was given there since, on something else, or on nothing:
+// it does not reach the entry. A folder above the path is the entry's as much
+// as anybody's, and its grants count as they always did.
+//
+// at outside the trash (a row deleted where it stood) answers the set itself:
+// its grants never moved.
+func (s *Set) ForTrashed(orig, at string) *Set {
+	if s == nil {
+		return nil
+	}
+	at, orig = CleanRel(at), CleanRel(orig)
+	rest, ok := strings.CutPrefix(at, syspath.Trash+"/")
+	if !ok || rest == "" || orig == "" || syspath.InTrash(orig) {
+		return s
+	}
+	key, below, _ := strings.Cut(rest, "/")
+	entry := syspath.Trash + "/" + key
+	// The path the entry's root came from: orig without what lies below the
+	// root (a row deep in a trashed folder carries the folder's suffix).
+	root := orig
+	if below != "" && strings.HasSuffix(orig, "/"+below) {
+		root = strings.TrimSuffix(orig, "/"+below)
+	}
+	c := *s
+	c.grants = make([]*model.FileGrant, 0, len(s.grants))
+	for _, g := range s.grants {
+		gp := CleanRel(g.PathPrefix)
+		switch {
+		case prefixContains(entry, gp):
+			moved := *g
+			moved.PathPrefix = root + strings.TrimPrefix(gp, entry)
+			c.grants = append(c.grants, &moved)
+		case prefixContains(root, gp), syspath.InTrash(gp):
+		default:
+			c.grants = append(c.grants, g)
+		}
+	}
+	return &c
 }
 
 // roleBase is the capability a role has on an RBAC-off storage before ceiling.

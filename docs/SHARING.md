@@ -569,6 +569,14 @@ The link itself stays a line below with its own Copy.
 - **A short address ends with its link.** Revoked, expired or out of
   downloads, the link's short address answers the same "not available" page
   as an address that never existed.
+- **A code of your own (0.64).** When the app lets you choose the code, a
+  field *Your own code (optional)* sits under the link, beside **Get short
+  link**, in the share dialog (for a link and a file request) and in the
+  dialog **My shares** opens. Type `offer` to get `l.example.com/offer`;
+  leave it empty and the app makes the code by its rule. Whether the field is
+  offered, to whom, and which codes it takes are the app's decision; a code
+  it refuses (taken, too short) is said in its words under the field, and
+  what you typed stays.
 - What the app keeps, how codes are made and where the addresses live are the
   app's setup: [APP-PLUGINS.md → Short links](APP-PLUGINS.md#short-links).
 

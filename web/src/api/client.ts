@@ -104,7 +104,8 @@ export function installAxiosInterceptors(opts: InterceptorOpts): void {
     (err: AxiosError<{ error?: string; message?: string }>) => {
       const status = err.response?.status;
       const current = opts.router.currentRoute.value;
-      const onLogin = current.name === 'login';
+      // The sign-up (task #400) is the sign-in page's card too: no session to lose there.
+      const onLogin = current.name === 'login' || current.name === 'register';
       // During the cold-load initial navigation currentRoute is still the
       // START_LOCATION (nothing matched yet). A 401 here (e.g. the router
       // guard's fetchMe) must NOT push to /login: the guard already routes

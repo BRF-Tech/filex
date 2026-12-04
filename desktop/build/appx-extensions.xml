@@ -53,10 +53,14 @@
           <uap3:FileTypeAssociation Name="filex.apps" Parameters="&quot;%1&quot;">
             <uap:DisplayName>filex</uap:DisplayName>
             <uap:SupportedFileTypes>
+              <uap:FileType>.3g2</uap:FileType>
+              <uap:FileType>.3gp</uap:FileType>
               <uap:FileType>.af</uap:FileType>
               <uap:FileType>.afdesign</uap:FileType>
               <uap:FileType>.afphoto</uap:FileType>
               <uap:FileType>.afpub</uap:FileType>
+              <uap:FileType>.asf</uap:FileType>
+              <uap:FileType>.avi</uap:FileType>
               <uap:FileType>.dio</uap:FileType>
               <uap:FileType>.docm</uap:FileType>
               <uap:FileType>.dot</uap:FileType>
@@ -65,16 +69,31 @@
               <uap:FileType>.dps</uap:FileType>
               <uap:FileType>.dpt</uap:FileType>
               <uap:FileType>.drawio</uap:FileType>
+              <uap:FileType>.dv</uap:FileType>
               <uap:FileType>.et</uap:FileType>
               <uap:FileType>.ett</uap:FileType>
+              <uap:FileType>.f4v</uap:FileType>
+              <uap:FileType>.flv</uap:FileType>
               <uap:FileType>.fodp</uap:FileType>
               <uap:FileType>.fods</uap:FileType>
               <uap:FileType>.fodt</uap:FileType>
               <uap:FileType>.fxdoom</uap:FileType>
               <uap:FileType>.fxtxt</uap:FileType>
               <uap:FileType>.jsdos</uap:FileType>
+              <uap:FileType>.m2t</uap:FileType>
+              <uap:FileType>.m2ts</uap:FileType>
+              <uap:FileType>.m2v</uap:FileType>
+              <uap:FileType>.m4v</uap:FileType>
               <uap:FileType>.mht</uap:FileType>
               <uap:FileType>.mhtml</uap:FileType>
+              <uap:FileType>.mkv</uap:FileType>
+              <uap:FileType>.mov</uap:FileType>
+              <uap:FileType>.mp4</uap:FileType>
+              <uap:FileType>.mpeg</uap:FileType>
+              <uap:FileType>.mpg</uap:FileType>
+              <uap:FileType>.mts</uap:FileType>
+              <uap:FileType>.mxf</uap:FileType>
+              <uap:FileType>.ogv</uap:FileType>
               <uap:FileType>.otf</uap:FileType>
               <uap:FileType>.otp</uap:FileType>
               <uap:FileType>.ots</uap:FileType>
@@ -89,11 +108,15 @@
               <uap:FileType>.psb</uap:FileType>
               <uap:FileType>.psd</uap:FileType>
               <uap:FileType>.pxd</uap:FileType>
+              <uap:FileType>.qt</uap:FileType>
               <uap:FileType>.stw</uap:FileType>
               <uap:FileType>.sxc</uap:FileType>
               <uap:FileType>.sxi</uap:FileType>
               <uap:FileType>.sxw</uap:FileType>
+              <uap:FileType>.vob</uap:FileType>
               <uap:FileType>.wad</uap:FileType>
+              <uap:FileType>.webm</uap:FileType>
+              <uap:FileType>.wmv</uap:FileType>
               <uap:FileType>.woff</uap:FileType>
               <uap:FileType>.woff2</uap:FileType>
               <uap:FileType>.wps</uap:FileType>

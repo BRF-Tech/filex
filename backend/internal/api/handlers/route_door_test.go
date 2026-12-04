@@ -270,6 +270,47 @@ func TestShortLinks_GetShortLinkAndTheMail(t *testing.T) {
 	status, raw = doReq(t, f.admin, http.MethodGet, f.srv.URL+"/api/files/short-links?share="+token, nil)
 	require.Equal(t, http.StatusOK, status, string(raw))
 	assert.Contains(t, string(raw), `"url":""`, "nothing is made by asking")
+	assert.Contains(t, string(raw), `"own_code":true`, "the app's word on a code of one's own reaches the dialog")
+
+	// A code of the person's own (0.64.0, filex-shortlink#1): handed to the
+	// app as typed, trimmed; the app answers on it or refuses in its words.
+	t.Run("a code of the person's own", func(t *testing.T) {
+		f.writeFile(t, "offer.txt", "hello")
+		mk := func(name string) string {
+			status, raw := doReq(t, f.admin, http.MethodPost, f.srv.URL+"/api/files/share", map[string]any{"path": "main://" + name})
+			require.Equal(t, http.StatusOK, status, string(raw))
+			var c struct {
+				Share struct {
+					Token string `json:"token"`
+					UUID  string `json:"uuid"`
+				} `json:"share"`
+			}
+			require.NoError(t, json.Unmarshal(raw, &c))
+			if c.Share.Token != "" {
+				return c.Share.Token
+			}
+			return c.Share.UUID
+		}
+		own := mk("offer.txt")
+		status, raw := doReq(t, f.admin, http.MethodPost, f.srv.URL+"/api/files/short-links", map[string]any{"share": own, "code": "  offer  "})
+		require.Equal(t, http.StatusOK, status, string(raw))
+		assert.Contains(t, string(raw), `"url":"http://test.local/l/s-offer"`, "the code as typed, trimmed")
+		r := visit(t, f, http.MethodGet, "", "/l/s-offer")
+		require.Equal(t, http.StatusFound, r.StatusCode, r.Body)
+		assert.Contains(t, r.Header.Get("Location"), "/s/"+own)
+
+		f.writeFile(t, "offer2.txt", "hello")
+		other := mk("offer2.txt")
+		status, raw = doReq(t, f.admin, http.MethodPost, f.srv.URL+"/api/files/short-links", map[string]any{"share": other, "code": "offer"})
+		require.Equal(t, http.StatusUnprocessableEntity, status, string(raw))
+		assert.Contains(t, string(raw), "shorten_refused")
+		assert.Contains(t, string(raw), "That code is taken.", "the app's own sentence")
+
+		status, raw = doReq(t, f.admin, http.MethodPost, f.srv.URL+"/api/files/short-links", map[string]any{"share": other, "code": strings.Repeat("x", 129)})
+		require.Equal(t, http.StatusBadRequest, status, string(raw))
+		assert.Contains(t, string(raw), "short_code_too_long")
+		assert.Contains(t, string(raw), `"field":"code"`)
+	})
 
 	status, raw = doReq(t, f.admin, http.MethodPost, f.srv.URL+"/api/files/short-links", map[string]any{"share": token})
 	require.Equal(t, http.StatusOK, status, string(raw))

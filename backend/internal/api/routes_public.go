@@ -69,6 +69,11 @@ func wireRouteHosts(d *Deps, mux chi.Routes, tenants tenanturl.Resolver, routes 
 			if own[host] {
 				return true
 			}
+			// The install's address as it is now: one saved on the admin
+			// panel after the start is filex's own too.
+			if u, err := url.Parse(d.PublicAddress.URL()); err == nil && u.Hostname() != "" && strings.EqualFold(u.Hostname(), host) {
+				return true
+			}
 			if d.Cfg.S3.Enabled && d.Cfg.S3.Domain != "" && s3api.HostMatches(d.Cfg.S3.Domain, host) {
 				return true
 			}

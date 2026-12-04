@@ -21,6 +21,7 @@ import {
   hitToNode,
 } from '@brftech/filex-core/src/lib/searchHit';
 import type { GlobalSearchHit } from '@brftech/filex-core/src/composables/useFileApi';
+import { useLocale } from '@brftech/filex-core/src/composables/useLocale';
 
 const where = { configured: ['docs', 'media'], current: 'docs' };
 
@@ -100,5 +101,21 @@ describe('groupHitsByAccount — one group per signed-in account', () => {
     const groups = groupHitsByAccount([...many, hit('b1', b)], 8);
     expect(groups[0].hits).toHaveLength(8);
     expect(groups[1].hits.map((h) => h.name)).toEqual(['b1']);
+  });
+});
+
+// GitHub #149: a hit the server does not size for this person (a folder on the
+// way to a grant whose part could not be counted) comes with no `size`.
+describe('hitToNode - a hit with no size', () => {
+  const en = useLocale(() => 'en');
+  it('keeps the size undefined, drawn as "-" rather than "0 B"', () => {
+    const n = hitToNode({ storage: 'docs', path: 'projeler', name: 'projeler', type: 'dir' }, 'docs');
+    expect(n.size).toBeUndefined();
+    expect(en.formatNodeSize(n)).toBe('-');
+  });
+  it('an empty file keeps its 0', () => {
+    const n = hitToNode({ storage: 'docs', path: 'boş.txt', name: 'boş.txt', type: 'file', size: 0 }, 'docs');
+    expect(n.size).toBe(0);
+    expect(en.formatNodeSize(n)).toBe('0 B');
   });
 });

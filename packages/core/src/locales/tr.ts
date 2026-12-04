@@ -168,6 +168,7 @@ export const tr: Record<string, string> = {
   'ops.error': 'hata',
 
   'node.trash': 'Çöp kutusu',
+  'node.home_folder': 'Klasörüm',
   'node.folder': 'Klasör',
 
   // --- Zengin önizleyici chrome ---
@@ -1921,6 +1922,12 @@ export const tr: Record<string, string> = {
   'home.title': 'Ana sayfa',
   'home.storages.empty': 'Henüz depo yok',
   'home.storages.hint': 'Depo, filex’in okuyup yazdığı yerdir - depoları yönetici ekler.',
+  /* Görev #400 (GitHub tartışması #148): yönetici olmayan bir hesabın aynı
+   * boş bloğu. Sunucuda depo olabilir; bu hesaba henüz verilmemiştir ve
+   * vermek yöneticinin işidir. Yönetim paketinin boş sayfası da bunu söyler
+   * (web views/Explore.vue). */
+  'home.storages.no_access': 'Hesabınızın henüz bir deposu yok',
+  'home.storages.no_access_hint': 'Hesabınıza bir depoyu ya da bir depodaki klasörü yönetici verir. Verdiği anda burada görünür.',
   'drive.section.folders': 'Klasörler',
   'drive.section.files': 'Dosyalar',
   'filter.aria': 'Filtreler',
@@ -2335,6 +2342,9 @@ export const tr: Record<string, string> = {
   'access.ui.other_links': 'Diğer bağlantılar',
   'access.ui.short_link_get': 'Kısa bağlantı al',
   'access.ui.short_link_busy': 'Kısaltılıyor…',
+  'access.ui.short_code_label': 'Kendi kodunuz (isteğe bağlı)',
+  'access.ui.short_code_placeholder': 'ör. teklif',
+  'access.ui.short_code_help': 'Boş bırakırsanız uygulama kodu kendi kuralıyla üretir.',
   'access.ui.full_link': 'Tam bağlantı',
   'access.ui.revoke': 'İptal',
   'access.ui.loading': 'Yükleniyor…',

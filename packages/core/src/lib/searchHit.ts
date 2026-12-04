@@ -70,7 +70,9 @@ export function hitToNode(h: GlobalSearchHit, storageName: string): FileNode {
     relativePath: rel,
     type: h.type === 'dir' ? 'dir' : 'file',
     extension: dot > 0 ? name.slice(dot + 1).toLowerCase() : '',
-    size: typeof h.size === 'number' ? h.size : 0,
+    // Undefined when the server sends none (GitHub #149: a size this person
+    // may not be told): "-", never "0 B".
+    size: typeof h.size === 'number' ? h.size : undefined,
     // ⚠ Left UNSET when the row carries no parseable timestamp rather than
     // defaulted to 0 or to now: `matchesModified` treats a missing timestamp
     // as "unknown" and drops the row from a date filter, which is the honest

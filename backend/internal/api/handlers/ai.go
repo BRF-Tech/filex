@@ -306,7 +306,7 @@ func (h *AI) Search(w http.ResponseWriter, r *http.Request) {
 		writeBadFilter(w, cerr)
 		return
 	}
-	tags.index = newNarrowing(r.Context(), h.ops.store, crit).into(tags.index)
+	tags.index = newNarrowing(r.Context(), h.ops.store, h.ops.acl, crit).into(tags.index)
 	entries, err := aiNameSearch(r.Context(), h.ops, p, parsed, tags)
 	if err != nil {
 		writeAIError(w, err)

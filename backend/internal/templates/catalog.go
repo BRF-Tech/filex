@@ -110,6 +110,18 @@ var Defs = []Def{
 				"link":    map[string]any{"url": "https://files.example.com/admin/"},
 			}
 		}},
+	// The link a sign-up on the sign-in page mails (open registration,
+	// handlers/registration.go): it confirms the address and opens the
+	// account, or hands it to an administrator when new accounts are approved.
+	{Key: "mail.account_verify", Kind: KindMail, Layout: "mail.layout", Subject: true, Text: true,
+		Vars: []string{"account.email", "link.url", "verify.days", "verify.approval"},
+		sample: func() map[string]any {
+			return map[string]any{
+				"account": map[string]any{"email": "alice@example.com"},
+				"link":    map[string]any{"url": "https://files.example.com/drive/register#verify=12.1767225600.q8w2e4"},
+				"verify":  map[string]any{"days": 7, "approval": true},
+			}
+		}},
 	{Key: "mail.notification", Kind: KindMail, Layout: "mail.layout", Subject: true, Text: true,
 		Vars: []string{"notice.event", "notice.title", "notice.lines", "link.url"},
 		sample: func() map[string]any {

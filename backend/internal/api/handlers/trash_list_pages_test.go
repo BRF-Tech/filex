@@ -38,7 +38,7 @@ func TestTrashList_AMembersPagesReachEveryEntryTheyMaySee(t *testing.T) {
 			rels = append(rels, rel)
 		}
 	}
-	q.trashed(t, rels...)
+	trashedIDs := q.trashed(t, rels...)
 	member := seedSharedUser(t, q.store, "uye@filex.test", "TestUserPass!1")
 	grant(t, q.store, q.st, member, "Ekip", model.GrantEditor, true)
 
@@ -73,4 +73,26 @@ func TestTrashList_AMembersPagesReachEveryEntryTheyMaySee(t *testing.T) {
 	for id, n := range seen {
 		assert.Equal(t, 1, n, "entry %v came twice", id)
 	}
+
+	// ?id= is one entry, judged as the list judges it (task #403: the link
+	// beside a grant on something in the trash). Up to 0.63 it was not read,
+	// and the whole first page came back.
+	one := func(id int64) []map[string]any {
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/files/manager/trash?id=%d", id), nil)
+		rec := httptest.NewRecorder()
+		q.th.List(rec, req.WithContext(auth.WithUser(context.Background(), member)))
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var body struct {
+			Entries []map[string]any `json:"entries"`
+			Total   int              `json:"total"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		assert.Equal(t, len(body.Entries), body.Total)
+		return body.Entries
+	}
+	got := one(int64(first[3]))
+	require.Len(t, got, 1, "the entry asked for")
+	assert.Equal(t, first[3], got[0]["id"])
+	require.Equal(t, "Gizli/07.txt", rels[15])
+	assert.Empty(t, one(trashedIDs[15]), "an entry the member may not see is not shown for being asked for")
 }

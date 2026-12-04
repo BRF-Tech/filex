@@ -29,6 +29,7 @@ import (
 	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/capability"
 	"github.com/brf-tech/filex/backend/internal/config"
+	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/share"
 	"github.com/brf-tech/filex/backend/internal/storage"
@@ -40,6 +41,14 @@ import (
 // aiTwoStorageFixture is aiFixture with a second storage ("cold"), so the two
 // ends of a move can live apart.
 func aiTwoStorageFixture(t *testing.T, coldReadOnly bool) (*httptest.Server, *http.Client, string, string, string) {
+	t.Helper()
+	srv, client, tok, hotDir, coldDir, _ := aiTwoStorageFixtureStore(t, coldReadOnly)
+	return srv, client, tok, hotDir, coldDir
+}
+
+// aiTwoStorageFixtureStore is aiTwoStorageFixture with its store, for a test
+// that looks at the rows behind the answer (the grants, the audit log).
+func aiTwoStorageFixtureStore(t *testing.T, coldReadOnly bool) (*httptest.Server, *http.Client, string, string, string, db.Store) {
 	t.Helper()
 	ctx := context.Background()
 	_, store := testutil.NewTestDB(t)
@@ -91,11 +100,20 @@ func aiTwoStorageFixture(t *testing.T, coldReadOnly bool) (*httptest.Server, *ht
 
 	uid, _ := testutil.SeedAdminUser(t, store)
 	tok := issueToken(t, store, uid, fullScopes, nil)
-	return srv, &http.Client{}, tok, hotDir, coldDir
+	return srv, &http.Client{}, tok, hotDir, coldDir, store
 }
 
 func TestAI_Move_AcrossStorages_CarriesTheBytesAndRemovesTheSource(t *testing.T) {
-	srv, client, tok, hotDir, coldDir := aiTwoStorageFixture(t, false)
+	srv, client, tok, hotDir, coldDir, store := aiTwoStorageFixtureStore(t, false)
+	// A grant on the source goes with it and is audited; none is given on the
+	// destination (task #403, the queue's cross-storage move does the same).
+	ctx := context.Background()
+	hot, err := store.GetStorageByName(ctx, "hot")
+	require.NoError(t, err)
+	ada, err := store.CreateUser(ctx, "ada@example.test", "x", model.RoleUser, "en", "UTC")
+	require.NoError(t, err)
+	_, err = store.CreateFileGrant(ctx, &model.FileGrant{StorageID: hot.ID, PathPrefix: "rapor.txt", UserID: ada.ID, Level: model.GrantViewer})
+	require.NoError(t, err)
 
 	resp := aiReq(t, client, "POST", srv.URL+"/api/ai/upload", tok, map[string]any{
 		"path": "hot://rapor.txt", "content": "veri",
@@ -126,6 +144,19 @@ func TestAI_Move_AcrossStorages_CarriesTheBytesAndRemovesTheSource(t *testing.T)
 	resp = aiReq(t, client, "GET", srv.URL+"/api/ai/info?path=cold://arsiv/rapor.txt", tok, nil)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	resp.Body.Close()
+
+	left, err := store.ListFileGrantsByStorage(ctx, hot.ID)
+	require.NoError(t, err)
+	assert.Empty(t, left, "the grant stayed on the moved-away source: a new rapor.txt there would get it")
+	entries, err := store.ListAuditRecent(ctx, 50)
+	require.NoError(t, err)
+	var audited bool
+	for _, e := range entries {
+		if e.Action == "grants.delete" && e.Metadata["reason"] == "moved_to_another_storage" {
+			audited = true
+		}
+	}
+	assert.True(t, audited, "the grant the move removed is in the audit log")
 }
 
 func TestAI_Move_AcrossStorages_RefusesAReadOnlyTarget(t *testing.T) {

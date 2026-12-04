@@ -82,8 +82,14 @@ const (
 	// SSOReasonAccountPending: the sign-in opened a new account switched off,
 	// because the identity provider did not say the address is verified; an
 	// administrator switches it on (model.DisabledPendingApproval). Also the
-	// answer for that account's later sign-ins until then.
+	// answer for that account's later sign-ins until then, and for a sign-up
+	// waiting for an administrator's approval.
 	SSOReasonAccountPending = "account_pending"
+	// SSOReasonEmailUnconfirmed: an account made by sign-up whose e-mail
+	// address is not confirmed yet (model.DisabledEmailUnconfirmed): the
+	// person opens the link the sign-up mailed. The password sign-in's answer
+	// for it.
+	SSOReasonEmailUnconfirmed = "email_unconfirmed"
 	// SSOReasonIdentityMismatch: the account with this address (in the
 	// tenant the sign-in is for) is bound to ANOTHER SSO identity (issuer,
 	// sub): the same address, someone else, or the same person after the

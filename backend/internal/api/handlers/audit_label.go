@@ -165,7 +165,9 @@ type auditResourceOption struct {
 // spelled out). web/tests/lib/auditLabel.test.ts reads this map.
 var auditWireResource = map[string][]string{
 	// The fixed action is `login_security.update`, the admin route's own segment `login-security`.
-	"login_security":      {"login_security", "login-security"},
+	"login_security": {"login_security", "login-security"},
+	// The same for `public_address.update` and the route's `public-address`.
+	"public_address":      {"public_address", "public-address"},
 	"ai_file":             {"ai.file"},
 	"ai_share":            {"ai.share"},
 	"ai_tokens":           {"ai-tokens"},
@@ -177,6 +179,7 @@ var auditWireResource = map[string][]string{
 	"smtp_test":           {"smtp-test"},
 	"file_types":          {"file-types"},
 	"instance_settings":   {"instance-settings"},
+	"new_accounts":        {"new-accounts"},
 }
 
 // auditResourceOptions is every resource the catalogue names, labelled in

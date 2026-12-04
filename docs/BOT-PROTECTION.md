@@ -63,7 +63,7 @@ again: the page says only that one is stored. An installation without
 | `captcha.provider` | Provider | `CAPTCHA_PROVIDER` | `none` (off) | `none`, `turnstile`, `recaptcha` |
 | `captcha.site_key` | Site key | `CAPTCHA_SITE_KEY` | - | the provider's public key; it goes to the browser |
 | `captcha.secret` | Secret key | `CAPTCHA_SECRET` | - | the provider's secret; sealed in the database, never answered |
-| `captcha.forms` | Forms | `CAPTCHA_FORMS` | every form | `login`, `demo_login`, `share_password`, `file_request` (comma-separated in the environment) |
+| `captcha.forms` | Forms | `CAPTCHA_FORMS` | every form | `login`, `register`, `demo_login`, `share_password`, `file_request` (comma-separated in the environment) |
 | `captcha.fallback` | When the provider cannot be reached: Local check / Refuse | `CAPTCHA_FALLBACK` | `local` | `local`; `off` (Refuse) answers 503 instead of the proof of work (for tests only) |
 | `captcha.verify_timeout_ms` | Provider timeout (ms) | `CAPTCHA_VERIFY_TIMEOUT_MS` | `4000` | 1000-15000; each call to the provider, tried twice at most |
 
@@ -90,13 +90,18 @@ until the keys are fixed. The protection never switches itself off.
 | Form | What it protects |
 |---|---|
 | `login` | The password sign-in on the sign-in page, including the recovery sign-in an SSO installation offers ([SSO.md](SSO.md)), on the platform's address and on every tenant's |
+| `register` | The sign-up on the sign-in page, while an administrator has opened registration ([RBAC.md → Open registration](RBAC.md#open-registration)) |
 | `demo_login` | A demo's one-click sign-in with its documented account ([DEMO.md](DEMO.md)); any other account on a demo is `login` |
 | `share_password` | The PIN a protected link asks for: a download share, an app's page and a file request ([SHARING.md](SHARING.md)) |
 | `file_request` | The upload into a file request ([SHARING.md → File requests](SHARING.md#file-requests-upload--file-drop)) |
 
-filex has no self-registration and no "forgot password" form (accounts come
-from an administrator, a directory or SSO, and only an administrator resets a
-password), so it has no `register` or `password_reset` form.
+filex has no "forgot password" form (only an administrator resets a
+password), so it has no `password_reset` form.
+
+> ⚠ **A forms list saved before `register` existed does not hold it.** With
+> nothing saved, every form is protected, the sign-up included. A list chosen
+> on the page or in `CAPTCHA_FORMS` keeps exactly the forms it names: tick
+> **Sign-up** (or add `register`) before opening registration.
 
 ## What a visitor sees
 
@@ -242,7 +247,8 @@ e-mail, push and webhook channels set up in
 | `POST /api/admin/captcha/test` | platform operator | `{provider?, site_key?, secret?}` (the page's values, saved or not) → `{ok, reachable, secret_ok, codes, misconfigured, cause, message}`. |
 
 The protected requests carry the fields in their JSON body:
-`POST /api/auth/login` (`login` / `demo_login`),
+`POST /api/auth/login` (`login` / `demo_login`), `POST /api/auth/register`
+(`register`),
 `POST /api/public/s/{token}/pin` and `POST /api/public/d/{token}/pin`
 (`share_password`). The refusals are filex's error envelope
 ([API-ERRORS.md](API-ERRORS.md)) with the bot check's own field:

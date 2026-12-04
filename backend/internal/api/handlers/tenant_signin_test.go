@@ -124,6 +124,9 @@ func TestTenantOIDC_HostlessStartHandsOffToTheTenantsAddress(t *testing.T) {
 	require.NoError(t, err)
 	_ = me.Body.Close()
 	assert.Equal(t, http.StatusUnauthorized, me.StatusCode, "the session belongs on the tenant's address, not here")
+	u, err = store.GetUser(ctx, u.ID)
+	require.NoError(t, err)
+	assert.Nil(t, u.LastLoginAt, "a ticket is not a session: the sign-in is stamped where it is redeemed")
 
 	// Redeemed on acme's address: the session is opened there.
 	code := strings.TrimPrefix(target[strings.Index(target, "#"):], "#handoff=")
@@ -135,6 +138,9 @@ func TestTenantOIDC_HostlessStartHandsOffToTheTenantsAddress(t *testing.T) {
 	body := string(readAll(t, hr))
 	require.Equal(t, http.StatusOK, hr.StatusCode, body)
 	assert.Contains(t, body, "ayse@acme.example")
+	u, err = store.GetUser(ctx, u.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, u.LastLoginAt, "the session opened on acme's address is the sign-in")
 
 	// A start for an SSO the realm does not have goes back to the sign-in page.
 	resp, err = browser(base).Get(base + "/api/auth/oidc/start?instance=nope&realm=acme")

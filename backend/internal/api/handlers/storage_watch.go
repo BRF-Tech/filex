@@ -366,7 +366,9 @@ func (h *StorageWatch) Status(w http.ResponseWriter, r *http.Request) {
 	for _, t := range keys {
 		views = append(views, h.view(r, t))
 	}
-	server := h.tenants.FromRequest(r)
+	// ForCaller: the address the administrator set the agent up with, for
+	// that administrator (tenanturl.Resolver).
+	server := h.tenants.ForCaller(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"storage_id": st.ID,
 		"storage":    st.Name,
@@ -448,7 +450,7 @@ func (h *StorageWatch) CreateKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth.SetAuditTarget(r.Context(), strconv.FormatInt(st.ID, 10), st.Name)
-	server := h.tenants.FromRequest(r)
+	server := h.tenants.ForCaller(r)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"key":   key,
 		"row":   h.view(r, created),

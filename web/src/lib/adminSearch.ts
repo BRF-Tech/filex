@@ -123,12 +123,16 @@ export const INSTANCE_SEARCH_SETTINGS: readonly AdminSearchSetting[] = Object.en
  */
 export const ADMIN_SEARCH_SETTINGS: readonly AdminSearchSetting[] = [
   // Settings → General (task #258: the thumbnail settings' one home).
+  { id: 'public-address', route: 'settings', label: 'settings.publicAddress.title', alias: 'adminSearch.alias.publicAddress', hash: '#public-address' },
   { id: 'smtp', route: 'settings', label: 'settings.smtp.title', alias: 'adminSearch.alias.smtp' },
   { id: 'thumbnails', route: 'settings', label: 'tools.thumbs.limits.title', alias: 'adminSearch.alias.thumbnails', hash: '#thumb-limits' },
   { id: 'folder-previews', route: 'settings', label: 'tools.thumbs.limits.folder_previews', hash: '#thumb-limits' },
   { id: 'search-settings', route: 'settings', label: 'search.settings.title', hash: '#search-settings' },
   { id: 'search-content', route: 'settings', label: 'search.settings.content.label', hash: '#search-settings' },
   { id: 'search-memory', route: 'settings', label: 'search.settings.memory.title', hash: '#search-settings' },
+  // Task #400: what a new account starts with, and sign-up on the sign-in page.
+  { id: 'new-accounts', route: 'settings', label: 'newAccounts.title', alias: 'adminSearch.alias.newAccounts', hash: '#new-accounts' },
+  { id: 'sign-up', route: 'settings', label: 'newAccounts.signup.title', hash: '#new-accounts' },
   // The settings that lived in the environment until 0.57, each on its page.
   ...INSTANCE_SEARCH_SETTINGS,
   // Settings → Branding and Appearance.

@@ -52,7 +52,6 @@ import {
 import { matchedInContent, snippetSegments } from '../lib/snippet'; /* bul:s3 */
 import { drawsAsPage, previewKindFor, thumbTypeBadge } from '../lib/filePreview'; /* tablo:t1 */
 import { applyDragGhost } from '../lib/dragGhost'; /* wiring:c4 */
-import { displayParentDirOf } from '../lib/listing'; /* Location column — one split rule for every view */
 import { trashTimeLeft } from '../lib/trashTimeLeft'; /* one "time left" sentence, shared with the admin Trash page */
 import {
   groupByDate,
@@ -195,6 +194,8 @@ const {
   zonedYearMonth,
   toDate,
   nodeDisplayName,
+  // The Location column: one rule for every view (useLocale).
+  parentDirName,
   dir,
 } = useLocale(() => props.locale);
 
@@ -455,7 +456,7 @@ function locationLabel(n: FileNode): string {
   if (((n as Record<string, unknown>).extra_metadata as { draft?: boolean } | undefined)?.draft) {
     return t('node.drafts');
   }
-  const dir = displayParentDirOf(n);
+  const dir = parentDirName(n);
   const store = String((n as Record<string, unknown>).storage ?? '').trim();
   return [store, dir].filter(Boolean).join('/');
 }

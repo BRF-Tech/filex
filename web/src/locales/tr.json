@@ -274,7 +274,8 @@
       "forbidden_account": "Bu bir sistem ya da yerleşik yönetici hesabı; bu hesaplarla burada oturum açılamaz. Kendi hesabınızla oturum açın.",
       "email_unverified": "Kimlik sağlayıcınız e-posta adresinizin doğrulandığını bildirmedi; hesabınız yalnız bu adresle açılmaz. Yöneticinize başvurun.",
       "account_pending": "Hesabınız açıldı ve yöneticinizin onayını bekliyor. Onaylandıktan sonra yeniden oturum açın.",
-      "identity_mismatch": "Bu hesap başka bir SSO kimliğine bağlı. Yöneticinize başvurun."
+      "identity_mismatch": "Bu hesap başka bir SSO kimliğine bağlı. Yöneticinize başvurun.",
+      "email_unconfirmed": "E-posta adresiniz henüz doğrulanmadı. Kaydolduğunuzda gönderilen doğrulama e-postasındaki bağlantıyı açın, sonra yeniden oturum açın."
     },
     "popup": {
       "waiting": "Açılan pencerede oturum açmayı tamamlayın.",
@@ -284,6 +285,93 @@
       "openTab": "Yeni sekmede aç",
       "expired": "Oturum açma penceresi tamamlanmadı. Yeniden deneyin.",
       "retry": "Yeniden dene"
+    },
+    "register": {
+      "offer": "Henüz hesabınız yok mu?",
+      "link": "Hesap oluştur",
+      "title": "Hesap oluştur",
+      "subtitle": "Oturum açarken kullanacağınız e-posta adresini ve parolayı seçin.",
+      "email": "E-posta adresi",
+      "name": "Adınız",
+      "nameHint": "İsteğe bağlı. Başkalarının gördüğü ad.",
+      "submit": "Hesabı oluştur",
+      "haveAccount": "Zaten hesabınız var mı?",
+      "signIn": "Oturum aç",
+      "closed": "Bu sunucuda kayıt kapalı. Hesap için sunucuyu yöneten kişiye başvurun.",
+      "errGeneric": "Hesap oluşturulamadı. Yeniden deneyin.",
+      "verifying": "E-posta adresiniz doğrulanıyor…",
+      "again": "Yeniden kaydol",
+      "done": {
+        "verify_email": {
+          "title": "Gelen kutunuza bakın",
+          "body": "Doğrulama bağlantısı {email} adresine gönderildi. Hesabınızı oluşturmayı tamamlamak için bağlantıyı açın."
+        },
+        "pending_approval": {
+          "title": "Hesabınız oluşturuldu",
+          "body": "Bu sunucuda yeni hesapları bir yönetici onaylar. Onayladığında oturum açabilirsiniz."
+        },
+        "active": {
+          "title": "Hesabınız hazır",
+          "body": "Seçtiğiniz e-posta adresi ve parolayla oturum açın."
+        }
+      },
+      "verified": {
+        "title": "E-posta adresiniz doğrulandı",
+        "invalidTitle": "Bu bağlantı çalışmıyor",
+        "invalidBody": "Doğrulama bağlantısı hatalı, daha önce kullanılmış ya da süresi geçmiş. Yeni bir bağlantı için yeniden kaydolun."
+      }
+    }
+  },
+  "newAccounts": {
+    "title": "Yeni hesaplar",
+    "lead": "filex'in kendiliğinden açtığı bir hesabın neyle başladığı: oturum açma sayfasından kaydolan ve SSO, LDAP, bir Windows ya da Linux hesabı veya ters vekil başlığı üzerinden ilk kez oturum açan hesaplar. Bir yöneticinin oluşturduğu ya da davet ettiği hesapları değiştirmez.",
+    "saved": "Yeni hesaplar ayarı kaydedildi",
+    "signup": {
+      "title": "Oturum açma sayfasından kayıt",
+      "enabled": "Herkes hesap oluşturabilir",
+      "enabledHint": "Oturum açma sayfası \"Hesap oluştur\" bağlantısını gösterir. Kapalıyken bağlantı görünmez ve sunucu her kaydı reddeder.",
+      "approval": "Her kaydı bir yönetici onaylar",
+      "approvalHint": "Yeni hesap, bir yönetici açana kadar Kullanıcılar sayfasında \"Onay bekliyor\" işaretiyle bekler.",
+      "approvalRisk": "Oturum açma sayfasına ulaşan herkes, yeni bir hesabın başladığı her şeyle birlikte hemen bir hesap alır.",
+      "verify": "E-posta adresini doğrula",
+      "verifyHint": "Adrese bir bağlantı gönderilir; hesap, bağlantı açılınca açılır. Kapalıyken kimsenin doğrulamadığı bir adresle de kaydolunabilir.",
+      "mailOff": "E-posta ayarlanmamış ya da testi geçmemiş; doğrulama e-postası gönderilemez. E-posta çalışana kadar kayıtlar doğrulamasız açılır.",
+      "mailFix": "E-postayı ayarla",
+      "passwordOff": "Bu sunucuda parolayla oturum açma kapalı; burada oluşturulan hesap oturum açamaz. Parolayla oturum açma açılana kadar oturum açma sayfası kayıt sunmaz.",
+      "multiTenant": "Birden çok kiracılı bir kurulumda kayıt sunulmaz; bu anahtarların burada etkisi yok. Yeni hesabın neyle başladığı yine her kimlik sağlayıcısı için geçerlidir."
+    },
+    "start": {
+      "title": "Yeni hesap neyle başlar",
+      "lead": "Bunlardan herhangi biri, hepsi ya da hiçbiri. Hem kaydolan hesaplara hem de bir kimlik sağlayıcısının ilk oturum açışta açtığı hesaplara aynı şekilde uygulanır.",
+      "role": "Rol",
+      "roleHint": "\"SSO grupları için başlangıç rolü\" kişinin SSO gruplarından birini adlandıran bir rol bunun önüne geçer; bir sağlayıcının yönetici yaptığı hesap da yönetici kalır.",
+      "groups": "Katılacağı gruplar",
+      "groupsHint": "Üyelerini yönetici yapan gruplar ve bir dizin senkronunun yönettiği gruplar listelenmez.",
+      "noGroups": "Henüz sunulacak bir grup yok.",
+      "access": "Erişim",
+      "accessHint": "Bir depo ya da bir depodaki klasör ve yeni hesabın orada aldığı düzey. Yalnız öğe bazlı erişim denetimi açık olan depolar listelenir: diğer her depo zaten her hesaba açık.",
+      "noRbac": "Hiçbir depoda öğe bazlı erişim denetimi açık değil; her hesap her depoyu zaten rolünün yetkisiyle açar.",
+      "storage": "Depo",
+      "folder": "Klasör",
+      "level": "Düzey",
+      "remove": "Bu erişimi kaldır",
+      "addAccess": "Erişim ekle",
+      "ownFolder": "Kendine ait bir klasör",
+      "ownFolderHint": "Her yeni hesap, aşağıda seçilen klasörün içinde kendine ait bir klasör alır ve orada Sahip olur (Görüntüleyen hesapta Görüntüleyen). Klasörün adı kullanıcı adından ya da e-posta adresinden değil, hiç değişmeyen bir kimlikten gelir; kişi onu \"Klasörüm\" olarak görür. Hesap silinince klasör yerinde kalır.",
+      "ownFolderParent": "Açılacağı yer",
+      "ownFolderRoot": "Deponun kökü",
+      "ownFolderPreview": "Her yeni hesap {path}/‹kimlik› klasörünü alır."
+    },
+    "summary": {
+      "role": "Yeni bir hesap {role} olarak başlar.",
+      "groups": "Şu gruplara katılır: {groups}.",
+      "access": "Şu erişimi alır: {places}.",
+      "folder": "{place} içinde kendine ait bir klasör alır.",
+      "nothingElse": "Hiçbir gruba katılmaz ve kendine ait bir erişim almaz.",
+      "change": "Değiştir",
+      "warnTitle": "Yeni hesaba hiçbir erişim verilmiyor",
+      "warnBody": "{count} depoda öğe bazlı erişim denetimi açık ve yeni bir hesap hiçbir grup ve erişim olmadan başlıyor; bir yönetici erişim verene kadar bu depoyu göremez. | {count} depoda öğe bazlı erişim denetimi açık ve yeni bir hesap hiçbir grup ve erişim olmadan başlıyor; bir yönetici erişim verene kadar bu depoların hiçbirini göremez.",
+      "fix": "Yeni hesabın neyle başlayacağını seçin"
     }
   },
   "dashboard": {
@@ -622,11 +710,16 @@
       "disabled": "Devre dışı",
       "pending": "Onay bekliyor",
       "pendingTitle": "Kimlik sağlayıcısı e-posta adresini doğrulanmış olarak bildirmeyen bir SSO oturum açışıyla devre dışı açıldı. Onaylamak için hesabı açın.",
+      "pendingSignUpTitle": "Oturum açma sayfasında kaydoldu ve bir yöneticiyi bekliyor. Onaylamak için hesabı açın.",
+      "unconfirmed": "E-posta doğrulanmadı",
+      "unconfirmedTitle": "Oturum açma sayfasında kaydoldu ve adresine gönderilen doğrulama bağlantısını henüz açmadı. Hesabı açmak, doğrulama olmadan onaylar.",
       "directory": "LDAP tarafından devre dışı",
       "directoryTitle": "LDAP dizininde devre dışı veya artık listelenmiyor. Dizin hesabı yeniden etkinleştirdiğinde dizin senkronu da etkinleştirir."
     },
     "account": {
       "pendingAbout": "Bu hesap bir SSO oturum açışıyla devre dışı olarak açıldı: kimlik sağlayıcısı e-posta adresinin doğrulandığını bildirmedi. Hesabı açmak onu onaylar.",
+      "pendingSignUpAbout": "Bu hesap oturum açma sayfasında oluşturuldu ve bir yöneticinin onayını bekliyor (Ayarlar → Yeni hesaplar). Hesabı açmak onu onaylar.",
+      "unconfirmedAbout": "Bu hesap oturum açma sayfasında oluşturuldu ve adresine gönderilen doğrulama bağlantısı henüz açılmadı. Hesabı açmak, doğrulama olmadan onaylar.",
       "disabledAbout": "Bu hesap devre dışı: oturum açamaz.",
       "approve": "Onayla ve aç",
       "enable": "Hesabı aç",
@@ -654,6 +747,10 @@
     "groupRoleConfirm": "{name}, “{group}” grubu üzerinden “{role}” rolüne sahip. Burada seçilen yerleşik rol bunun yerine geçmez: kişiye özel bir rol verin ya da onu gruptan çıkarın. Yine de kaydedilsin mi?",
     "groupRoleStill": "Kaydedildi, ancak “{group}” grubundan gelen “{role}” rolü geçerli olmaya devam ediyor.",
     "allGroups": "Tüm gruplar",
+    "filter": {
+      "anyState": "Tüm hesaplar",
+      "waiting": "Bekleyenler ({count})"
+    },
     "add": {
       "intro": "Burada oluşturulan hesap: kendi parolasıyla, bir davetle ya da parolasız - ilk oturumundan önce açılan bir SSO hesabı için. LDAP dizinindeki kişiler burada eklenmez: oturum açtıklarında ya da dizinleri senkronize edildiğinde görünürler.",
       "username": "Kullanıcı adı",
@@ -868,8 +965,27 @@
   "settings": {
     "title": "Genel",
     "subtitle": "Sunucu geneli yapılandırma",
-    "envOnlyNote": "Genel URL ve log seviyesi bu sayfadan değil ortam değişkenlerinden ayarlanır (FILEX_PUBLIC_URL, FILEX_LOG_LEVEL) - bkz. docs/CONFIGURATION.md.",
+    "envOnlyNote": "Log seviyesi bu sayfadan değil bir ortam değişkeninden ayarlanır (FILEX_LOG_LEVEL) - bkz. docs/CONFIGURATION.md.",
     "savedOk": "Ayarlar kaydedildi",
+    "publicAddress": {
+      "title": "Genel adres",
+      "help": "İnsanların bu filex'i açtığı adres. Her paylaşım bağlantısı, dosya isteme bağlantısı, kısa bağlantı ve e-postadaki her bağlantı bu adres üzerine kurulur.",
+      "label": "Genel adres",
+      "hint": "Örneğin https://files.example.com - http yalnızca yerel ağda.",
+      "hintBase": "filex {path} altında sunuluyor, bu yüzden adres bununla biter (yazmazsanız eklenir).",
+      "stateSet": "Ayarlı",
+      "stateUnset": "Ayarlı değil",
+      "unset": "Henüz ayarlı değil. Size gösterilen bağlantılar bu sayfayı açtığınız adresi kullanır, ama e-postadaki bağlantılar siz bir adres kaydedene kadar {guess} üzerine kurulur.",
+      "suggestion": "Bu sayfayı şu adresten açtınız:",
+      "useSuggestion": "Bu adresi kullan",
+      "clear": "Temizle",
+      "saved": "Genel adres kaydedildi",
+      "cleared": "Genel adres temizlendi",
+      "pinned": "{source} ile ayarlı ve orada değiştirilir. Bu sayfadan değiştirilemez.",
+      "sourceEnv": "{name} ortam değişkeni",
+      "sourceConfig": "yapılandırma dosyasındaki {name}",
+      "storedOverridden": "Bu sayfada daha önce kaydedilen adres ({url}) o ayar dururken uygulanmaz."
+    },
     "folderView": {
       "title": "Varsayılan klasör görünümü",
       "help": "Bir klasörü hiç değiştirmemiş ve kendi varsayılanını seçmemiş biri için klasörün nasıl açılacağı (kendi hesabının Ayarlar → Tercihler bölümü). Kişilerin değiştirdiği klasörler kendi görünümünü korur; kişinin kendi varsayılanı da bunun önüne geçer.",
@@ -1244,7 +1360,11 @@
     "empty": "Henüz yetki yok.",
     "group": "Grup",
     "wholeStorage": "Tüm depo",
-    "wholeStorageOf": "{storage} (tüm depo)"
+    "wholeStorageOf": "{storage} (tüm depo)",
+    "inTrash": "Çöp kutusunda",
+    "inTrashHint": "Öğe çöp kutusunda. Geri yüklenirse erişimi de geri gelir; o zamana kadar yalnız geri alınabilir.",
+    "openInTrash": "Çöp kutusunda aç",
+    "revokeTrashConfirm": "{email} kullanıcısının çöp kutusundaki {path} erişimi geri alınsın mı? Öğe geri yüklense de bu erişim geri gelmez."
   },
   "apiMcp": {
     "watchKey": "filex-watch, {id} numaralı depo",
@@ -1573,6 +1693,8 @@
       "updates": "yükseltme, yeni sürüm",
       "about": "sürüm, derleme, lisans",
       "smtp": "e-posta sunucusu, giden posta",
+      "newAccounts": "kayıt, kaydolma, üye olma, varsayılan rol, varsayılan grup, ilk oturum açma",
+      "publicAddress": "web adresi, genel URL, temel URL, alan adı, bağlantılar, FILEX_PUBLIC_URL",
       "thumbnails": "SVG, önizlemeler, klasör önizlemeleri, Office küçük resimleri",
       "twoFactor": "2FA, TOTP, iki adımlı doğrulama",
       "allowlist": "IP adresleri",
@@ -1667,6 +1789,9 @@
     "empty_busy": "Çöp kutusu zaten boşaltılıyor.",
     "empty_stop": "Durdur",
     "total_count": "Toplam: {n}",
+    "one_entry": "Çöp kutusundan tek bir öğe gösteriliyor.",
+    "one_entry_gone": "Bu öğe artık çöp kutusunda değil.",
+    "show_all": "Tümünü göster",
     "held": {
       "title": "Çöp kutusunun boşaltamadığı silinmiş klasörler",
       "body": "{count} klasör silinmiş, ama altında silinmemiş öğeler duruyor. filex'in eski bir sürümü yalnız klasörü silmişti: dosyalar depoda duruyor, dosya yöneticisi ise klasörü boş gösteriyor. Günlük temizlik siz karar verene kadar bunlara dokunmaz.",
@@ -1810,7 +1935,6 @@
     "tagline": "dosya yöneticisi",
     "loading": "Yükleniyor…",
     "noStorage": "Henüz depo eklenmedi.",
-    "noAccess": "Sizinle henüz hiçbir şey paylaşılmadı. Erişim için sunucuyu yönetene başvurun.",
     "addStorage": "Depo ekle",
     "gotoAdmin": "Admin paneli",
     "account": "Hesap",
@@ -1828,8 +1952,9 @@
     "logout": "Oturumu kapat"
   },
   "instance": {
-    "publicUrlUnset": "FILEX_PUBLIC_URL ayarlı değil. Paylaşım bağlantıları, dosya isteme bağlantıları ve e-postadaki her bağlantı, bu örneğin açıldığı adresi girene kadar http://localhost:5212 üzerine kurulur.",
-    "publicUrlDocs": "Nasıl ayarlanır"
+    "publicUrlUnset": "Genel adres ayarlı değil. E-postayla gönderilen her bağlantı ve her kısa bağlantı, bu örneğin açıldığı adres ayarlanana kadar http://localhost:5212 üzerine kurulur.",
+    "publicUrlSetIt": "Şimdi ayarla",
+    "publicUrlDocs": "Bu ayar hakkında"
   },
   "demo": {
     "badge": "Canlı demo",
@@ -4729,6 +4854,8 @@
       "loginHint": "Parolayla oturum açma; SSO kurulumundaki yönetici kurtarma oturumu da dahil. Betikler bir API anahtarı kullanmalı.",
       "demo_login": "Demo oturumu",
       "demo_loginHint": "Bir demonun tek tıkla oturum açan düğmesi (yalnız demoda).",
+      "register": "Kayıt",
+      "registerHint": "Oturum açma sayfasında hesap oluşturan form (yalnız kayıt açıkken, Ayarlar → Yeni hesaplar).",
       "share_password": "Bağlantı PIN'i",
       "share_passwordHint": "Korumalı bir paylaşımın, uygulama sayfasının ya da dosya isteğinin sorduğu PIN.",
       "file_request": "Dosya isteği yüklemesi",
@@ -4821,6 +4948,7 @@
       "mail_digest": "Bildirim özeti",
       "mail_smtp_test": "SMTP testi",
       "mail_cloud_verify": "Bulut kayıt kodu",
+      "mail_account_verify": "Kayıt doğrulaması",
       "mail_app": "Bir uygulamanın gönderdiği e-posta",
       "page_layout": "Sayfa düzeni (aşağıdaki tüm sayfalar)",
       "page_pin": "PIN kapısı",

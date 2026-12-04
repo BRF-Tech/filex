@@ -30,6 +30,20 @@
 // which is the rule handlers.Auth.redirectBase has always used. So a request
 // carrying `Host: evil.example` mints the operator's configured URL; evil.example
 // never appears in a link or an e-mail.
+//
+// # The install's own address
+//
+// "PublicURL" is the install's public address (internal/publicaddr):
+// FILEX_PUBLIC_URL, else `public_url` in config.yaml, else the address saved
+// on the admin panel, else the built-in guess. Every method here reads it at
+// the moment of asking, so a value saved on the panel applies at once.
+//
+// While NOBODY named it, one door takes the request's own address instead:
+// ForCaller (and ForStorageCaller), for a link handed back in the same
+// response to the signed-in person who asked - a share link they just made,
+// the list of their links, the address their upload tool is set up with.
+// FromRequest, ForProvider and ForStorage never do: they build the links that
+// go in e-mails and on pages anybody may ask for.
 package tenanturl
 
 import (
@@ -70,6 +84,31 @@ type Resolver struct {
 	MultiTenant bool
 	// Store reads provider rows. nil disables tenant resolution (fallback only).
 	Store Store
+	// Address is the install's public address, read at the moment of asking
+	// (a *publicaddr.Address). When set it replaces PublicURL; nil keeps the
+	// fixed PublicURL, as a resolver built for one handler (tests) has it.
+	Address PublicAddress
+	// Signed reports whether r was made by a signed-in person: ForCaller's
+	// second condition. nil = nobody is, so a resolver nobody wired for it
+	// never takes a request's address.
+	Signed func(r *http.Request) bool
+	// RequestOrigin is the address r was sent to (publicaddr.RequestOrigin:
+	// the forwarded headers believed only from a trusted proxy). nil = none,
+	// so ForCaller never echoes.
+	RequestOrigin func(r *http.Request) string
+}
+
+// PublicAddress is what the resolver reads of the install's public address
+// (internal/publicaddr.Address): the address in force, whether one is in
+// force rather than guessed (Set), and whether somebody said it (Declared).
+//
+// ⚠ An interface, not the type: the filex CLI reaches this package, and
+// publicaddr pulls in the server's configuration (web/tests/deploy/
+// releaseSurfaces.test.ts holds the CLI's package closure).
+type PublicAddress interface {
+	URL() string
+	Set() bool
+	Declared() bool
 }
 
 // New builds a resolver. publicURL is normalised once here so no caller has to
@@ -86,7 +125,74 @@ func New(store Store, publicURL string, multiTenant bool) Resolver {
 // already knows it wants the install's own URL (an operator-facing screen)
 // should say so rather than reading PublicURL raw.
 func (rv Resolver) Fallback() string {
+	if rv.Address != nil {
+		return rv.Address.URL()
+	}
 	return strings.TrimRight(strings.TrimSpace(rv.PublicURL), "/")
+}
+
+// Configured reports whether somebody named the install's address (the
+// environment, the file or the panel), rather than filex guessing it. A
+// resolver without an Address counts its PublicURL as named.
+func (rv Resolver) Configured() bool {
+	return rv.Address == nil || rv.Address.Set()
+}
+
+// ForCaller returns the origin for a link handed back, in the very response
+// to r, to the signed-in person who sent r: a share or file-request link they
+// just made, the list of their links, the address an upload tool or a sync
+// agent of theirs is set up with, the realtime socket.
+//
+// It is FromRequest, except while nobody named the install's address: then
+// it is the address r was sent to (RequestOrigin - publicaddr.RequestOrigin,
+// the forwarded headers believed only from a trusted proxy), so a filex at
+// http://192.168.1.50:5212 hands out links that open, not the built-in guess
+// http://localhost:5212.
+//
+// ⚠⚠ Only for that answer. A Host header is the sender's word: a link built
+// on it may mislead the sender about their own link and nobody else. A link
+// mailed, notified, stored for other people or built for a request nobody
+// signed in to goes through FromRequest / ForProvider / ForStorage, which
+// never read the request's address.
+func (rv Resolver) ForCaller(r *http.Request) string {
+	base := rv.FromRequest(r)
+	if o := rv.callerOrigin(r); o != "" && base == rv.Fallback() {
+		return o
+	}
+	return base
+}
+
+// callerOrigin is the request's own address when ForCaller may use it, ""
+// otherwise.
+func (rv Resolver) callerOrigin(r *http.Request) string {
+	if r == nil || rv.Configured() || rv.Signed == nil || rv.RequestOrigin == nil || !rv.Signed(r) {
+		return ""
+	}
+	return rv.RequestOrigin(r)
+}
+
+type callerKey struct{}
+
+// WithCaller returns r carrying ForCaller's request address in its context,
+// for code that builds the answer's links without r: the AI and MCP tools,
+// an upload door's reply. Read back by ForStorageCaller only; the other
+// methods never look.
+func (rv Resolver) WithCaller(r *http.Request) *http.Request {
+	if o := rv.callerOrigin(r); o != "" {
+		return r.WithContext(context.WithValue(r.Context(), callerKey{}, o))
+	}
+	return r
+}
+
+// ForStorageCaller is ForStorage for a link handed back to the caller that
+// WithCaller marked: while nobody named the install's address, the address
+// that caller reached filex at. The same rule as ForCaller.
+func (rv Resolver) ForStorageCaller(ctx context.Context, storageID int64) string {
+	base := rv.ForStorage(ctx, storageID)
+	if o, _ := ctx.Value(callerKey{}).(string); o != "" && !rv.Configured() && base == rv.Fallback() {
+		return o
+	}
+	return base
 }
 
 // FromRequest returns the origin for a URL minted while r is being served.
@@ -260,7 +366,7 @@ func (rv Resolver) scheme(r *http.Request) string {
 	if r != nil && clientip.PeerTrusted(r) && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "http") {
 		return "http"
 	}
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(rv.PublicURL)), "http://") {
+	if strings.HasPrefix(strings.ToLower(rv.Fallback()), "http://") {
 		return "http"
 	}
 	return "https"

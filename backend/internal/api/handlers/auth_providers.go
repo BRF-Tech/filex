@@ -162,6 +162,9 @@ func (h *AuthProviders) List(w http.ResponseWriter, r *http.Request) {
 	// these providers (task #381; open_first_sign_in.go): the page warns,
 	// and links to each storage's Access section.
 	body["open_storages"] = openStoragesOf(r.Context(), h.Store, h.Live)
+	// What an account a provider opens starts with (task #400,
+	// new_accounts.go): the page says it, and warns when that is no storage.
+	body["new_accounts"] = newAccountsSummaryFor(r.Context(), h.Store)
 	if h.Live != nil {
 		set := h.Live.Current()
 		body["password_sign_in"] = set.PasswordLogin()

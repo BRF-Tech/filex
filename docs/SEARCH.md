@@ -832,7 +832,7 @@ The same parameters are read by `POST|GET /api/files/search`,
 |---|---|---|
 | `type` | `file`, `dir` (or `folder`), or a kind: `document`, `spreadsheet`, `presentation`, `pdf`, `image`, `video`, `audio`, `archive`, `code`, `text`, `other` | rows of that kind. A kind is decided by the extension, else by the sniffed mime type; `document` takes plain text too. Every row carries its `kind`. |
 | `mime` | a prefix, `image/` or `application/pdf` | files whose mime type starts with it |
-| `modified_after`, `modified_before` | RFC 3339, `YYYY-MM-DD` (UTC) or epoch milliseconds | rows modified in that window, inclusive. A row with no date satisfies no window. |
+| `modified_after`, `modified_before` | RFC 3339, `YYYY-MM-DD` (UTC) or epoch milliseconds | rows modified in that window, inclusive. A row with no date satisfies no window. The date is the one the row shows: a folder on the way to a grant is judged by the newest of what the caller holds in it, not by its own ([RBAC.md](RBAC.md)). |
 | `min_size`, `max_size` | bytes | files in that range, inclusive. A folder never satisfies a size bound. |
 | `under`, `not_under` | a folder, `adapter://dir` or storage-relative | rows inside (the folder itself counts) / outside it. An adapter prefix also names the storage. |
 | `owner` | `me`, `system` or an account id | rows that account put there; `system` is a row nobody put there through filex |

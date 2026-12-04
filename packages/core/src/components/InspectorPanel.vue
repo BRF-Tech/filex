@@ -206,19 +206,17 @@ const emit = defineEmits<{
   (e: 'plugin-open', payload: { plugin: string; req: { path: string; action?: string; view?: string } }): void;
 }>();
 
-const { t, formatSize, formatNodeSize, nodeSizeHint, formatDate: formatDateOf, nodeDisplayName, nodeName } = useLocale(
+const { t, formatSize, formatNodeSize, nodeSizeHint, formatDate: formatDateOf, nodeDisplayName, nodeName, nodePathName } = useLocale(
   () => props.locale,
 );
 
 // ── selection shape ──────────────────────────────────────────────────
 /* wiring:e2 names — the path as the person reads it: plaintext inside an
- * encrypted-names folder. The copy button still copies the wire path, the
- * one every tool and API call understands. */
+ * encrypted-names folder, and people's own folders by their names
+ * (lib/homeFolder, useLocale nodePathName). The copy button still copies the
+ * wire path, the one every tool and API call understands. */
 function shownPath(n: FileNode): string {
-  if (typeof n.e2e_display_dir !== 'string' || typeof n.e2e_stored !== 'string') return n.path;
-  const i = n.path.indexOf('://');
-  const prefix = i === -1 ? '' : n.path.slice(0, i + 3);
-  return `${prefix}${n.e2e_display_dir ? `${n.e2e_display_dir}/` : ''}${n.basename}`;
+  return nodePathName(n);
 }
 const single = computed<FileNode | null>(() =>
   props.nodes.length === 1 ? props.nodes[0] : null,

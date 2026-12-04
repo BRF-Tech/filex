@@ -57,4 +57,11 @@ type FileGrant struct {
 	UserName  string `json:"user_name,omitempty"`
 	GroupName string `json:"group_name,omitempty"`
 	Inherited bool   `json:"inherited,omitempty"`
+	// InTrash: the grant is on something in the trash (task #403). Its
+	// PathPrefix is then the path the item came from, never its place in
+	// the trash, and TrashEntryID the trash entry it is on (0 when the trash
+	// no longer lists one). Set only by trash.GrantPlaces.Show, for a screen
+	// or a log line: such a grant can only be removed.
+	InTrash      bool  `json:"in_trash,omitempty"`
+	TrashEntryID int64 `json:"trash_entry_id,omitempty"`
 }

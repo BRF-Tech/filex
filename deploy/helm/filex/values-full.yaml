@@ -27,6 +27,10 @@ versitygw:
 # Seed the bundled S3 server as the default storage on first boot - endpoint,
 # region and credentials are auto-filled from the versitygw block above, so
 # files have a home with zero admin-UI clicks.
+# ⚠ First-boot seed: used only when the database has no storages yet; later
+# changes are ignored (the pod logs a warning saying so while no storage has
+# these values). A database kept from an earlier install keeps that install's
+# storage: change it under Admin → Storages.
 storage:
   type: s3
   s3:

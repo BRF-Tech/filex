@@ -16,9 +16,10 @@ export const quotaApi = {
     return res.data;
   },
 
-  // How full each drive the caller can open is — RBAC-filtered server-side
-  // (handlers/quota_storages.go). The top bar's chip prints their total for a
-  // person without a quota (core `storageLine`).
+  // How much of each drive the caller can open — RBAC-filtered server-side
+  // (handlers/quota_storages.go): the folders they were granted, or the whole
+  // drive when they can open its root. The top bar's chip prints their total
+  // for a person without a quota (core `storageLine`).
   async storages(): Promise<MeasuredDrive[]> {
     const res = await api.get<{ storages?: MeasuredDrive[] }>('/files/quota/storages');
     return Array.isArray(res.data?.storages) ? res.data.storages : [];

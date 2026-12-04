@@ -38,6 +38,11 @@ func wsTicketURL(t *testing.T, h *http.Handler, host string, tls bool) string {
 	req = req.WithContext(auth.WithUser(req.Context(), &model.User{ID: 1, Email: "a@short.test"}))
 	req.Host = host
 	if tls {
+		// The TLS-terminating proxy in front of filex: loopback, which the
+		// default trusted-proxy set (`auto`) believes. Since 0.64 (task #408)
+		// X-Forwarded-Proto from any other peer is the client's own word
+		// and is not believed (publicaddr.RequestOrigin).
+		req.RemoteAddr = "127.0.0.1:41234"
 		req.Header.Set("X-Forwarded-Proto", "https")
 	}
 	rec := httptest.NewRecorder()

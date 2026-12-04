@@ -20,8 +20,10 @@ import (
 // link: the app holding the role does, in its own data. These doors hand it
 // one of filex's links and say what it answered.
 //
-//	GET  /api/files/short-links?share=<token>   the address the link has, "" for none
-//	POST /api/files/short-links {"share": "<token>"}   one, made when there is none
+//	GET  /api/files/short-links?share=<token>   the address the link has, "" for none,
+//	                                            and whether this person may choose its code (own_code)
+//	POST /api/files/short-links {"share": "<token>", "code": "offer"}   one, made when there is none;
+//	                                            code is optional (0.64.0), the app decides
 //
 // The link must be one the caller may mail (mailableShare: its creator or an
 // administrator, still working, and what making it took on its item today),
@@ -105,22 +107,31 @@ func (h *ShortLinks) target(r *http.Request, m *mailableShare) wire.ShortenTarge
 
 // Get answers GET /api/files/short-links?share=<token>.
 func (h *ShortLinks) Get(w http.ResponseWriter, r *http.Request) {
-	h.serve(w, r, strings.TrimSpace(r.URL.Query().Get("share")), true)
+	h.serve(w, r, strings.TrimSpace(r.URL.Query().Get("share")), "", true)
 }
 
-// Post answers POST /api/files/short-links {"share"}.
+// Post answers POST /api/files/short-links {"share", "code"}. The code is
+// the person's own for a new short address (0.64.0): handed to the app as
+// it was typed, trimmed; the app decides whether this person may choose one
+// and whether it is free.
 func (h *ShortLinks) Post(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Share string `json:"share"`
+		Code  string `json:"code"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&req); err != nil {
 		writeError(w, r, http.StatusBadRequest, "bad_json", nil)
 		return
 	}
-	h.serve(w, r, strings.TrimSpace(req.Share), false)
+	code := strings.TrimSpace(req.Code)
+	if len(code) > wire.ShortenMaxCode {
+		writeError(w, r, http.StatusBadRequest, "short_code_too_long", nil, "field", "code")
+		return
+	}
+	h.serve(w, r, strings.TrimSpace(req.Share), code, false)
 }
 
-func (h *ShortLinks) serve(w http.ResponseWriter, r *http.Request, token string, existing bool) {
+func (h *ShortLinks) serve(w http.ResponseWriter, r *http.Request, token, code string, existing bool) {
 	if h.Registry == nil {
 		writeError(w, r, http.StatusConflict, "no_shortener", nil)
 		return
@@ -147,7 +158,7 @@ func (h *ShortLinks) serve(w http.ResponseWriter, r *http.Request, token string,
 		return
 	}
 	out, err := h.Registry.Shorten(r.Context(), auth.UserFrom(r.Context()), langOf(r),
-		wire.ShortenInput{Target: h.target(r, m), Existing: existing})
+		wire.ShortenInput{Target: h.target(r, m), Existing: existing, Code: code})
 	if err != nil {
 		if errors.Is(err, wasmplugin.ErrNoRoute) {
 			writeError(w, r, http.StatusConflict, "no_shortener", nil)
@@ -160,7 +171,9 @@ func (h *ShortLinks) serve(w http.ResponseWriter, r *http.Request, token string,
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "shorten_refused", "message": out.Error.Get(langOf(r))})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"url": out.URL})
+	// own_code: the app says this person may give a new short address of
+	// this link a code of their own, so the dialog offers a field for it.
+	writeJSON(w, http.StatusOK, map[string]any{"url": out.URL, "own_code": out.OwnCode})
 }
 
 // MailAddress is the address a link is mailed (and handed to the OS share

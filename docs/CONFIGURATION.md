@@ -74,8 +74,8 @@ Most installs set a handful of variables and leave the rest at their defaults:
 
 | Env var | Set it to | Why |
 |---|---|---|
-| `FILEX_PUBLIC_URL` | the address people open, e.g. `https://files.example.com` | Every share link, e-mail link and the OIDC redirect is built on it. Unset, they all point at `http://localhost:5212` ([Public URL](#public-url)). |
-| `FILEX_DEFAULT_STORAGE_DRIVER` + `FILEX_DEFAULT_STORAGE_PATH` | `local` and the folder to serve | Seeds the first storage on a fresh install, so the first screen has files; a `local` one with live watching, so files written into the folder without filex show up when it is opened ([Zero-touch seeding](#zero-touch-seeding)). |
+| `FILEX_PUBLIC_URL` | the address people open, e.g. `https://files.example.com` | Every share link, e-mail link and the OIDC redirect is built on it. It can also be set on the admin panel (Admin → Settings → General → Public address); set nowhere, every email points at `http://localhost:5212` ([Public URL](#public-url)). |
+| `FILEX_DEFAULT_STORAGE_DRIVER` + `FILEX_DEFAULT_STORAGE_PATH` | `local` and the folder to serve | Seeds the first storage on a fresh install, so the first screen has files; a `local` one with live watching, so files written into the folder without filex show up when it is opened ([Zero-touch seeding](#zero-touch-seeding)). ⚠ First-boot seed: used only when the database has no storages yet; later changes are ignored, with a warning in the log (change the storage under Admin → Storages). |
 | `FILEX_DATA_DIR` | a directory that survives a rebuild (the images use `/data`: mount a named volume there) | filex's own data: the SQLite database, the search index, the thumbnail cache ([Server & networking](#server--networking)). |
 | `FILEX_SECRET_KEY` | a long random value, backed up like the database | Seals the secrets filex has to read back. Without it S3 access keys, Web Push and several other features are refused or off ([The secret key](#the-secret-key)). |
 | `FILEX_ADMIN_EMAIL` + `FILEX_ADMIN_PASSWORD` | optional | The first administrator. Omitted, filex creates `admin@local` with a random password printed once ([Zero-touch seeding](#zero-touch-seeding)). ⚠ First-boot seed: used only when the database has no users yet; later changes are ignored, with a warning in the log (reset with `filex admin random-password`). |
@@ -145,7 +145,10 @@ panel: `FILEX_DEFAULT_LOCALE`, `FILEX_SYNC_INTERVAL`,
 (**Plugins → Apps**), `FILEX_NOTIFY_ENABLED`
 (**Notifications**), `FILEX_WEBHOOK_LANG` (**Webhooks**),
 `FILEX_AUTH_RETURN_ORIGINS` (**Identity providers → Trusted return
-addresses**) and `FILEX_TRUSTED_PROXIES` (**Sign-in security**, [Trusted
+addresses**), `FILEX_REGISTRATION`, `FILEX_REGISTRATION_APPROVAL`,
+`FILEX_REGISTRATION_VERIFY_EMAIL` and `FILEX_NEW_ACCOUNT_ROLE` (**Settings → General →
+New accounts**, [below](#new-accounts-and-open-registration)) and
+`FILEX_TRUSTED_PROXIES` (**Sign-in security**, [Trusted
 proxies](#trusted-proxies)). The server defaults and the trusted proxies were
 read at every start up to 0.56; an install upgraded with the variable set and
 nothing stored gets the variable's value written at its first 0.57 start, so
@@ -259,7 +262,7 @@ value, or removing it, still stops the server with the flag set.
 | Env var | Default | Description |
 |---|---|---|
 | `FILEX_LISTEN` | `0.0.0.0:5212` | Bind address. |
-| `FILEX_PUBLIC_URL` | `http://localhost:5212` | **The external URL users open** - your real `https://…` domain behind a proxy. Every link filex hands out is built on it ([Public URL](#public-url)). ⚠ Unless `FILEX_ONLYOFFICE_CALLBACK_URL` is set, it must also be reachable from inside the OnlyOffice container, which fetches and saves documents through it ([three addresses](ONLYOFFICE.md#three-machines-three-addresses)). |
+| `FILEX_PUBLIC_URL` | `http://localhost:5212` | **The external URL users open** - your real `https://…` domain behind a proxy. Every link filex hands out is built on it. Set, it wins over the address saved on the admin panel, which then shows it read-only ([Public URL](#public-url)). ⚠ Unless `FILEX_ONLYOFFICE_CALLBACK_URL` is set, it must also be reachable from inside the OnlyOffice container, which fetches and saves documents through it ([three addresses](ONLYOFFICE.md#three-machines-three-addresses)). |
 | `FILEX_BASE_PATH` | - (the path of `FILEX_PUBLIC_URL`, usually none) | **Serve filex under a sub-path** behind a reverse proxy, e.g. `/filex` for `https://example.com/filex/`; `FILEX_PUBLIC_URL=https://example.com/filex` alone does the same. Unset with a root public URL: served at the root. The proxy must pass the **full** path. See [Base path](#base-path). |
 | `FILEX_DATA_DIR` | `~/.filex` (`/data` in Docker) | Holds the SQLite DB, search index, thumbnail cache, first-run secret. |
 | `FILEX_DEFAULT_LOCALE` | - | [**Seed**](#variables-that-seed-a-stored-setting) of the setting `instance.default_locale` (**Admin → Settings → General → Default language**): the interface language for someone who has not chosen one, over browser detection, and the language of the server's emails to an address with no account. A person's own choice still wins. Applies at the next start. Up to 0.56 the variable was read at every start; now it is read at the first start only and the stored value wins: change it on the page, or apply a changed variable with `filex settings reseed instance.default_locale`. |
@@ -370,18 +373,56 @@ by hand (or write the list without `auto`):
 
 ### Public URL
 
-`FILEX_PUBLIC_URL` is the one address filex hands to other people: every share
-link and file-request link, the links inside every email, the OIDC redirect
-and the address OnlyOffice fetches documents from. Set it to what a browser
-types to reach this instance - `https://files.example.com`, no trailing slash,
-the proxy's hostname rather than the container's.
+The public address is the one address filex hands to other people: every
+share link and file-request link, short links, the links inside every email,
+the OIDC redirect and the address OnlyOffice fetches documents from. Set it to
+what a browser types to reach this instance - `https://files.example.com`, the
+proxy's hostname rather than the container's.
 
-**When it is not set**, filex assumes `http://localhost:5212` and builds every
-one of those links on it. The link looks fine on the machine that runs filex
-and is dead everywhere else - and the first person to find out is whoever
-receives it. So an administrator signed in to the panel sees a banner saying
-the variable is unset until it is; `GET /api/files/capabilities` says the same
-thing as `public_url_configured: false`.
+**Three places can name it, in this order** (the first one set wins):
+
+| Where | Example | On the panel |
+|---|---|---|
+| `FILEX_PUBLIC_URL` | `FILEX_PUBLIC_URL=https://files.example.com` | shown read-only, "set by the FILEX_PUBLIC_URL environment variable" |
+| `public_url` in `config.yaml` | `public_url: "https://files.example.com"` | shown read-only, "set by public_url in the configuration file" |
+| **Admin → Settings → General → Public address** | typed in, or the suggested address accepted with one click | editable; applies at once, no restart |
+
+The panel's value is for an install whose deployment you do not write - a
+store package that leaves the address at its default (the CasaOS / ZimaOS
+one), a NAS template with the field left empty - or one you would rather set
+from the browser. It is checked before it is saved: `http://`
+or `https://` only, no user name or password, no `?query`, no `#fragment`, and
+a path only when it is the [base path](#base-path) filex is served under (left
+out, the base path is added). The host is written in lower case, a default
+port and a trailing `/` are dropped. Every change is in the audit log
+(`public_address.update`, the address before and after). While the
+environment or the file names an address, the panel's value is kept but does
+not apply; remove the variable or the key and it does.
+
+The card suggests the address you opened the page at. It is never saved by
+itself: one click saves it, and you can type another one instead.
+
+**When nothing names it**, filex falls back to `http://localhost:5212` (under
+the base path) and a banner on every admin page links to the card until one is
+set; `GET /api/files/capabilities` says the same thing as
+`public_url_configured: false`. Meanwhile:
+
+- a link handed back **to the signed-in person who asked for it, in the same
+  answer** - the share dialog's link, a file-request link, an upload ticket,
+  the address of the realtime connection, the connection guides - uses the
+  address that person reached filex at;
+- every **other** link - every link inside an email (share by email,
+  invitations, account and notification emails), anything an anonymous request
+  produces, short links, links made by background jobs - stays on
+  `http://localhost:5212`, exactly as before 0.64. The address of a request is
+  its sender's word (the `Host` header, and `X-Forwarded-Host` /
+  `X-Forwarded-Proto` / `Forwarded`, believed only from a
+  [trusted proxy](#trusted-proxies)); a link built on it and mailed to somebody
+  else would point wherever the sender chose
+  ([SECURITY.md → Host header](../SECURITY.md#the-host-header-never-builds-an-emailed-link)).
+
+So set the address: until it is set, the share dialog looks right on your own
+screen while the emails still say `localhost`.
 
 ⚠ The variable is `FILEX_PUBLIC_URL`, exactly. filex reads no
 `FILEX_APPLICATION_URL`, `APP_URL`, `BASE_URL` or `SITE_URL`, and a typo in a
@@ -389,7 +430,7 @@ compose file is not an error at startup - it is a share link to `localhost`
 some time later. The panel banner is there for precisely that case.
 
 In [multi-tenant](./MULTI-TENANCY.md) mode a tenant's links are built on the
-tenant's own host; `FILEX_PUBLIC_URL` is the operator's fallback.
+tenant's own host; the public address is the operator's fallback.
 
 ### Base path
 
@@ -514,6 +555,7 @@ you would the database.
 |---|---|---|
 | `FILEX_DB_DRIVER` | `sqlite` | `sqlite` · `postgres` · `mysql` |
 | `FILEX_DB_DSN` | - | Connection string. Empty + sqlite → `<data_dir>/instance.sqlite`. |
+| `FILEX_DB_WAIT` | `2m` | How long `filex serve` waits at start for a PostgreSQL or MySQL server that does not accept connections yet (a Go duration: `90s`, `5m`; `0` = do not wait). See [Waiting for the database](#waiting-for-the-database). |
 
 DSN examples:
 - postgres: `postgres://user:pass@host:5432/dbname?sslmode=require`
@@ -527,6 +569,24 @@ teams/HA**. MySQL needs **8.0.17+** (MariaDB **11.4+**) and filex fills in
 All three engines run the migrations, a schema comparison and the writes of a
 first install in CI on every change - see **[DATABASES.md](DATABASES.md)**,
 which also explains why the queue driver follows the database.
+
+### Waiting for the database
+
+A database server started next to filex (a Compose service, the Helm chart's
+PostgreSQL) can still be starting when filex starts. `filex serve` waits for
+it, up to `FILEX_DB_WAIT` (`db.wait`, default `2m`), instead of exiting into a
+restart loop. It waits only while the server is not there yet: the connection
+is refused or reset, the host name is not in DNS yet, nothing answers in time,
+PostgreSQL says *the database system is starting up* (`57P03`) or MySQL
+*Server shutdown in progress* (`1053`). An answer that will not change is not
+waited for, and filex exits at once as before: a wrong password (`28P01`,
+MySQL `1045`), a database that does not exist (`3D000`, `1049`), a rejected
+TLS handshake. The log says `database: waiting for it to accept connections`
+with the reason once, `still waiting` every 30 seconds, then
+`database: ready, starting` with the time it took, or a warning and the last
+error when the time runs out. SQLite does not wait, and neither does a CLI
+command (`filex migrate`, `filex admin`, `filex settings reseed`): they answer
+at once.
 
 ---
 
@@ -624,6 +684,31 @@ Local auth uses the `filex_session` cookie (12 h), bcrypt passwords, optional
 TOTP 2FA. First boot creates `admin@local` (or seed a known admin - see
 [Zero-touch seeding](#zero-touch-seeding) and [INSTALLATION.md](INSTALLATION.md#first-run)).
 
+### New accounts and open registration
+
+**Admin → Settings → General → New accounts** holds whether people may create their own
+local account on the sign-in page, and what every account filex opens by itself
+starts with - at a provider's first sign-in and at a sign-up
+([RBAC.md → What a new account starts with](RBAC.md#what-a-new-account-starts-with)).
+The variables below are [**seeds**](#variables-that-seed-a-stored-setting):
+read on the first start only, the page's value wins afterwards, and `filex
+settings reseed <key>` writes the variable again. The groups, the storage
+access and the own folder a new account starts with name rows the panel makes
+(a group, a storage), so they have no variable and no YAML key: they are set on
+the page or with `PUT /api/admin/new-accounts` only. The own folder is off
+until it is switched on there
+([RBAC.md → A folder of its own](RBAC.md#a-folder-of-its-own)).
+
+| Env var | YAML | Default | Description |
+|---|---|---|---|
+| `FILEX_REGISTRATION` | `auth.registration.enabled` | `false` | Seeds `accounts.registration`: a *Create an account* link on the sign-in page. Never on a multi-tenant install, and only while the `local` driver runs. |
+| `FILEX_REGISTRATION_APPROVAL` | `auth.registration.approval` | `true` | Seeds `accounts.registration_approval`: an account made by sign-up waits, switched off, until an administrator switches it on (*Waiting for approval* on **Admin → Users**). |
+| `FILEX_REGISTRATION_VERIFY_EMAIL` | `auth.registration.verify_email` | `true` | Seeds `accounts.registration_verify_email`: the sign-up mails a link that confirms the address before the account opens. Skipped while SMTP is not verified. |
+| `FILEX_NEW_ACCOUNT_ROLE` | `auth.new_account_role` | `user` | Seeds `accounts.new_role`: the role every new account starts with - `user` (the built-in Standard user), `viewer`, or `custom:<role id>`. A role the person's SSO groups name wins over it; an account a provider makes an administrator stays one. |
+
+The confirmation link is signed with a key filex makes on first use and keeps
+in the `accounts.registration.secret` setting (masked by the settings API).
+
 ---
 
 ## Sign-in attempt limits
@@ -643,9 +728,9 @@ next). Nothing to switch on: it is on by default.
 | **What counts** | A wrong password, and a wrong second-factor code. Not: the form asking for the code, a right password on a disabled account, an API token (not a password). |
 | **What resets** | A success resets the *account's* counter - never the address's, so one valid login between guesses cannot launder a spray. A protocol's cached credential and an API token do not reset it either (a busy client would wipe the counter with every request). |
 
-![The sign-in form after a wrong password: how many tries are left](https://filex.sh/shots/loginsecurity/login-remaining-1440.fb452a62a7a3.png)
+![The sign-in form after a wrong password: how many tries are left](https://filex.sh/shots/loginsecurity/login-remaining-1440.4b802ea2c81b.png)
 
-![The sign-in form on a locked account: the lock counted down on its button](https://filex.sh/shots/loginsecurity/login-locked-1440.b5a54a352378.png)
+![The sign-in form on a locked account: the lock counted down on its button](https://filex.sh/shots/loginsecurity/login-locked-1440.6a03039f4fa6.png)
 
 **The IP allow-list** (`login.ip_allowlist`) is the way back in. An address on it is
 exempt from the per-address limit, and may sign in to **any** locked account (the
@@ -709,7 +794,7 @@ instance within a minute. A database read that fails keeps the last value known
 (the default when there is none). A `login.*` key written through the generic
 settings API reaches the running limit the same way.
 
-![Admin → Sign-in security: the limit, allowed addresses, trusted proxies, the locks and the sign-in trail](https://filex.sh/shots/loginsecurity/login-security-page-1440.c9e0fb232fbd.png)
+![Admin → Sign-in security: the limit, allowed addresses, trusted proxies, the locks and the sign-in trail](https://filex.sh/shots/loginsecurity/login-security-page-1440.77fd2d3159e3.png)
 
 | Key | Default | Range |
 |---|---|---|
@@ -742,7 +827,7 @@ Set it on **Admin → Bot protection**; the whole story is in
 | `CAPTCHA_PROVIDER` | `none` | `turnstile`, `recaptcha`, `none` |
 | `CAPTCHA_SITE_KEY` | - | the provider's public key |
 | `CAPTCHA_SECRET` | - | the provider's secret (on the page it is stored sealed with [`FILEX_SECRET_KEY`](#the-secret-key)) |
-| `CAPTCHA_FORMS` | every form | comma-separated: `login`, `demo_login`, `share_password`, `file_request` |
+| `CAPTCHA_FORMS` | every form | comma-separated: `login`, `register`, `demo_login`, `share_password`, `file_request` |
 | `CAPTCHA_FALLBACK` | `local` | `off` answers 503 instead of the proof of work (tests only) |
 | `CAPTCHA_VERIFY_TIMEOUT_MS` | `4000` | 1000 - 15000 |
 
@@ -806,6 +891,24 @@ Kubernetes forms).
 a fresh install already has a working place for files. Leave
 `FILEX_DEFAULT_STORAGE_DRIVER` empty to seed nothing. (See [STORAGE.md](STORAGE.md)
 for the storage model.)
+
+⚠ **First-boot seed:** these variables are used only when the database has no
+storages yet; later changes are ignored, and they never edit or replace a
+storage. At every start where no storage is the one they name, filex logs one
+warning saying they were ignored
+(`seed storage: FILEX_DEFAULT_STORAGE_* ignored`), without their values;
+change the storage under **Admin → Storages**. A storage is the one they name when it has their driver and every
+value they give of its name, where its files are and the keys that open them:
+for `s3` the endpoint, bucket, prefix, access key and secret key, for `local`
+the path, for any other driver every field of `FILEX_DEFAULT_STORAGE_CONFIG`.
+The region, the mount point and the switches set on the storage's page do not
+count, and a value left empty is not compared, so a store package that gives no
+name stays quiet when the storage is renamed. A restart with the values the
+storage holds says nothing. Like the first administrator's, the warning carries
+`database_set_up_at`: a date older than the install means the database was kept
+from an earlier one (a PostgreSQL volume reused under the same claim name, say),
+and the storage is that install's
+([INSTALLATION.md → First run](INSTALLATION.md#first-run)).
 
 The seeded storage gets its driver's default sync mode and a 15-minute scan
 interval: since 0.61 a `local` storage is seeded with **Live watching**
@@ -1020,9 +1123,9 @@ trusted by an administrator who compares its key fingerprints on its first
 link.
 
 A store link also names the filex it was made for (`filex_origin`): filex holds
-it to the origin of [`FILEX_PUBLIC_URL`](#public-url), or - unset - to the
-origin the request arrived at, so set `FILEX_PUBLIC_URL` when a proxy in front
-of filex rewrites the host. A paid app's grace (the store unreachable) loses an
+it to the origin of the [public address](#public-url), or - unset - to the
+origin the administrator's request arrived at, so set the public address when a
+proxy in front of filex rewrites the host. A paid app's grace (the store unreachable) loses an
 hour at every start after an unclean stop - a crash, a kill, a power cut - and
 nothing at a clean one ([APP-PLUGINS.md → Paid apps](APP-PLUGINS.md#paid-apps)).
 
@@ -2042,12 +2145,18 @@ data_dir: "/data"
 trusted_proxies: ""                # FILEX_TRUSTED_PROXIES - empty = auto (see "Trusted proxies")
 
 log:   { level: info, format: text }
-db:    { driver: sqlite, dsn: "" }
+db:    { driver: sqlite, dsn: "", wait: 2m }  # wait: FILEX_DB_WAIT - a duration with its unit (0s = do not wait)
 
 auth:
   drivers: [local, oidc]           # local | oidc | ldap | proxy_header (windows / pam: Admin → Identity providers only)
   login_email_token: ""            # FILEX_OS_LOGIN_EMAIL_TOKEN - set once, never change (empty = local)
   return_origins: []               # FILEX_AUTH_RETURN_ORIGINS - trusted return addresses (first value; the Identity providers page keeps it)
+  registration:                    # sign-up on the sign-in page (first values; Admin → Settings → General → New accounts keeps them)
+    enabled: false                 # FILEX_REGISTRATION
+    approval: true                 # FILEX_REGISTRATION_APPROVAL - an administrator approves each new account
+    verify_email: true             # FILEX_REGISTRATION_VERIFY_EMAIL - confirm the address (needs verified SMTP)
+  new_account_role: user           # FILEX_NEW_ACCOUNT_ROLE - user | viewer | custom:<role id>, for every account filex opens by itself
+                                   # (groups, access and the own folder name panel rows: New accounts page / API only, no key here)
   oidc:
     issuer: https://id.example.com/realms/main
     client_id: filex
@@ -2143,7 +2252,8 @@ here.
   ([Variables that seed a stored setting](#variables-that-seed-a-stored-setting)).
 - `FILEX_DEFAULT_STORAGE_*` only takes effect on a **fresh** install (it seeds a
   default storage when none exists yet); it never edits or replaces an existing
-  storage. See [Zero-touch seeding](#zero-touch-seeding).
+  storage, and a start where no storage is the one it names logs a warning
+  saying so. See [Zero-touch seeding](#zero-touch-seeding).
 - Booleans accept only `"1"` / `"true"`; anything else is false - except the
   switches listed in the note at the top of this page (the three
   `*_AUTO_CREATE`, which are false only for `0` / `false` / `no` / `off`, among

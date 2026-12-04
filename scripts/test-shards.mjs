@@ -42,8 +42,11 @@
 //       Measures: the seconds each test file of a cut package and each other
 //       package took, the median over the -race logs given (a directory: every
 //       .out/.log/.json file under it; GitHub keeps each -race job's log as the
-//       artifact race-<shard>, `gh run download <id> -p 'race-*'`). --write
-//       saves scripts/test-times.json, keeping its model; --source says in it
+//       artifact race-<shard>, `gh run download <id> -p 'race-*'`), and the
+//       minutes each -race job took, from the run's job list saved as
+//       jobs.json beside its race-<shard> directories. --write saves
+//       scripts/test-times.json, keeping its model, and is refused without
+//       job minutes (they hold the model to the runs); --source says in it
 //       where the logs came from (runs, versions - never a machine path).
 //       --package: the cut package of logs that print no package line (the
 //       chain's cut shards run their binary directly).
@@ -63,7 +66,10 @@
 //   node scripts/test-shards.mjs estimate [--budget <min>]
 //       Minutes each shard of the race profile is expected to take on the
 //       runner scripts/test-times.json was measured on, with the tree as it
-//       is; red (exit 1) when one is over the budget (RACE_BUDGET_MIN).
+//       is, and the model against the jobs it was measured on; red (exit 1)
+//       when one is over the budget (RACE_BUDGET_MIN), or when the model is
+//       off on a measured job (MODEL_TOLERANCE_MIN, or under the budget
+//       where the job was over it).
 //
 // Go runs natively where there is a Go on PATH, else through WSL from WSL's
 // own disk (scripts/lib/go-build.mjs wslMirrorCd: never on /mnt/<drive>).
@@ -81,7 +87,11 @@ import {
   fileWeigher,
   formatTimes,
   goTestArgs,
+  measureJobs,
   measureTimes,
+  MODEL_TOLERANCE_MIN,
+  modelAgainstJobs,
+  modelMisfits,
   modulePath,
   packageTests,
   packageUnitSeconds,
@@ -397,23 +407,61 @@ const loadTimes = () => {
   return JSON.parse(fs.readFileSync(TIMES, 'utf8'));
 };
 
-/** The files `--from` names: a file as it is, a directory as every log under it. */
+/** A run's GitHub job list, saved beside its race-<shard> directories. */
+const JOB_LIST = 'jobs.json';
+
+/**
+ * The files `--from` names: a file as it is, a directory as every log under
+ * it; the job lists (JOB_LIST) apart from the logs.
+ */
 function logFiles(from) {
-  const out = [];
+  const logs = [];
+  const listings = [];
+  const put = (p) => (path.basename(p) === JOB_LIST ? listings : logs).push(p);
   const walk = (p) => {
     const st = fs.statSync(p);
     if (st.isFile()) {
-      out.push(p);
+      put(p);
       return;
     }
     for (const e of fs.readdirSync(p, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const sub = path.join(p, e.name);
       if (e.isDirectory()) walk(sub);
-      else if (e.isFile() && /\.(out|log|json|txt)$/.test(e.name)) out.push(sub);
+      else if (e.isFile() && /\.(out|log|json|txt)$/.test(e.name)) put(sub);
     }
   };
   for (const f of from) walk(f);
+  return { logs, listings };
+}
+
+/**
+ * The minutes each -race job of a run took, by shard, from its job list
+ * (`gh api "repos/BRF-Tech/filex/actions/runs/<id>/jobs?per_page=100"`): a
+ * job named "… -race (<shard>)" that succeeded, started_at to completed_at -
+ * the whole job, as model.setup_min counts it.
+ */
+function raceJobMinutes(file) {
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const jobs = (Array.isArray(doc) ? doc : [doc]).flatMap((d) => d.jobs ?? (d.name ? [d] : []));
+  const out = new Map();
+  for (const j of jobs) {
+    const shard = /-race \((.+)\)$/.exec(j.name ?? '')?.[1];
+    if (!shard || j.conclusion !== 'success' || !j.started_at || !j.completed_at) continue;
+    out.set(shard, (Date.parse(j.completed_at) - Date.parse(j.started_at)) / 60000);
+  }
   return out;
+}
+
+/** The model against the jobs it was measured on (times.jobs): the misfits, printed and returned. */
+function printModelAgainstJobs(times, budget) {
+  const rows = modelAgainstJobs(times);
+  const bad = new Set(modelMisfits(rows, budget));
+  console.log(`\nthe model against the jobs it was measured on (estimated - measured, within ${MODEL_TOLERANCE_MIN} min; over ${budget} stays over):`);
+  for (const r of rows) {
+    const d = r.estimated - r.measured;
+    console.log(`  ${r.job.padEnd(22)} ${r.measured.toFixed(1).padStart(6)} measured ${r.estimated.toFixed(1).padStart(6)} estimated ${(d >= 0 ? '+' : '') + d.toFixed(1)}${bad.has(r) ? '  ✗' : ''}`);
+  }
+  return [...bad];
 }
 
 function printEstimate(rows, budget) {
@@ -427,10 +475,20 @@ function cmdTimes() {
   if (!opts.from?.length) throw new Error('times needs --from <a -race log, or a directory of them>');
   const cfg = loadConfig();
   const backendDir = backendOf(cfg);
-  const files = logFiles(opts.from);
+  const { logs: files, listings } = logFiles(opts.from);
   if (files.length === 0) throw new Error(`no log under ${opts.from.join(', ')} (.out, .log, .json or .txt)`);
-  const logs = files.map((f) => ({ name: path.basename(path.dirname(f)) + path.sep + path.basename(f), text: fs.readFileSync(f, 'utf8') }));
+  const runs = listings.map((f) => ({ dir: path.dirname(f), minutes: raceJobMinutes(f) }));
+  const runOf = (f) =>
+    runs.find((r) => {
+      const rel = path.relative(r.dir, f);
+      return rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+    });
+  const logs = files.map((f) => {
+    const shard = /^race-(.+)$/.exec(path.basename(path.dirname(f)))?.[1] ?? '';
+    return { name: path.basename(path.dirname(f)) + path.sep + path.basename(f), text: fs.readFileSync(f, 'utf8'), shard, minutes: runOf(f)?.minutes.get(shard) };
+  });
   const got = measureTimes(cfg, { backendDir, logs, pkg: opts.package ?? '' });
+  const jobs = measureJobs(cfg, { backendDir, logs });
   console.log(`${got.logs} logs`);
   for (const [pkg, perFile] of Object.entries(got.files)) {
     const rows = Object.values(perFile);
@@ -442,18 +500,27 @@ function cmdTimes() {
   const pkgSecs = Object.values(got.packages).reduce((s, x) => s + x, 0);
   console.log(`  ${Object.keys(got.packages).length} other packages, ${(pkgSecs / 60).toFixed(1)} min`);
   for (const s of got.skipped) console.log(`  skipped ${s}: no package line, and no --package for it`);
-  if (!opts.write) {
-    console.log(`\n(not written: add --write to save it to ${path.relative(REPO, TIMES)})`);
-    return 0;
-  }
+  console.log(`  ${Object.keys(jobs).length} -race jobs with their minutes, from ${listings.length} job list(s) (${JOB_LIST})`);
   const prev = fs.existsSync(TIMES) ? JSON.parse(fs.readFileSync(TIMES, 'utf8')) : {};
   const next = {
     $comment: prev.$comment ?? [],
     source: opts.source ?? prev.source ?? '',
-    model: prev.model ?? { setup_min: 2, package_parallel: 3 },
+    model: prev.model ?? { setup_min: 2.1, package_slots: 4, package_build_s: 2 },
+    jobs,
     files: got.files,
     packages: got.packages,
   };
+  if (Object.keys(jobs).length) printModelAgainstJobs(next, RACE_BUDGET_MIN);
+  if (!opts.write) {
+    console.log(`\n(not written: add --write to save it to ${path.relative(REPO, TIMES)})`);
+    return 0;
+  }
+  // ⚠ Without the jobs' own minutes nothing holds the model to the runs, and
+  // a model that is off hides a shard over the budget (task #401: db-io's
+  // jobs ran 35.8-36.9 minutes while the estimate said 34.0).
+  if (!Object.keys(jobs).length) {
+    throw new Error(`no job minutes: save each run's job list as ${JOB_LIST} beside its race-<shard> directories (docs/CONTRIBUTING.md, Testing -> Shards), so the model is held to the runs`);
+  }
   fs.writeFileSync(TIMES, formatTimes(next));
   console.log(`\nwritten: ${path.relative(REPO, TIMES)}`);
   return 0;
@@ -524,9 +591,10 @@ function cmdEstimate() {
   console.log(`the race profile on the runner of ${path.relative(REPO, TIMES)} (${times.source || 'no source given'}):`);
   console.log('(packages walked from the tree: an approximation of go list ./...)');
   const over = printEstimate(estimateRace(cfg, times, { backendDir, goPackages: walkGoPackages(backendDir) }), budget);
-  if (over.length === 0) return 0;
-  console.error(`\n${over.length} shard(s) over ${budget} min: node scripts/test-shards.mjs rebalance --write (a cut package), or move a package between package units (docs/CONTRIBUTING.md, Testing → Shards)`);
-  return 1;
+  const misfits = printModelAgainstJobs(times, budget);
+  if (over.length) console.error(`\n${over.length} shard(s) over ${budget} min: node scripts/test-shards.mjs rebalance --write (a cut package), or move a package between package units (docs/CONTRIBUTING.md, Testing → Shards)`);
+  if (misfits.length) console.error(`\nthe model is off on ${misfits.length} job(s) it was measured on: set ${path.relative(REPO, TIMES)}'s model from them before trusting the estimate`);
+  return over.length || misfits.length ? 1 : 0;
 }
 
 // ── main ────────────────────────────────────────────────────────────────────

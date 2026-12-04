@@ -2,31 +2,53 @@
   "about": "The kinds of file the app store's apps open, for the packages that declare them at build time (macOS, the Microsoft Store, the snap). Written by `pnpm --dir desktop app-kinds:refresh` (scripts/app-kinds.mjs); edit nothing here by hand.",
   "store": "https://apps.filex.sh",
   "index_key": "df18ded0d71e46e2d53cd479526744ebb9c3ddadb854a32879448fa64453636c",
-  "serial": 36,
+  "serial": 90,
   "linux_types_from": "shared-mime-info 2.4 (Ubuntu 26.04)",
   "apps": [
     {
       "name": "drawio",
-      "version": "31.5.3"
+      "version": "32.8.0"
     },
     {
       "name": "filextext",
-      "version": "0.1.1"
+      "version": "0.1.3"
     },
     {
       "name": "media-thumbs",
-      "version": "0.1.0"
+      "version": "0.1.2"
     },
     {
       "name": "office-editor",
-      "version": "0.4.0"
+      "version": "0.5.4"
     },
     {
       "name": "retro",
+      "version": "0.2.1"
+    },
+    {
+      "name": "video",
       "version": "0.1.0"
     }
   ],
   "kinds": [
+    {
+      "ext": "3g2",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/3gpp2"
+      ]
+    },
+    {
+      "ext": "3gp",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/3gpp"
+      ]
+    },
     {
       "ext": "af",
       "apps": [
@@ -54,6 +76,24 @@
         "media-thumbs"
       ],
       "linux": []
+    },
+    {
+      "ext": "asf",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "application/vnd.ms-asf"
+      ]
+    },
+    {
+      "ext": "avi",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/vnd.avi"
+      ]
     },
     {
       "ext": "csv",
@@ -144,6 +184,15 @@
       "linux": []
     },
     {
+      "ext": "dv",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/dv"
+      ]
+    },
+    {
       "ext": "et",
       "apps": [
         "office-editor"
@@ -156,6 +205,24 @@
         "office-editor"
       ],
       "linux": []
+    },
+    {
+      "ext": "f4v",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/mp4"
+      ]
+    },
+    {
+      "ext": "flv",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/x-flv"
+      ]
     },
     {
       "ext": "fodp",
@@ -206,6 +273,40 @@
       "linux": []
     },
     {
+      "ext": "m2t",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/mp2t"
+      ]
+    },
+    {
+      "ext": "m2ts",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/mp2t"
+      ]
+    },
+    {
+      "ext": "m2v",
+      "apps": [
+        "video"
+      ],
+      "linux": []
+    },
+    {
+      "ext": "m4v",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/mp4"
+      ]
+    },
+    {
       "ext": "mht",
       "apps": [
         "office-editor"
@@ -221,6 +322,69 @@
       ],
       "linux": [
         "application/x-mimearchive"
+      ]
+    },
+    {
+      "ext": "mkv",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/x-matroska"
+      ]
+    },
+    {
+      "ext": "mov",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/quicktime"
+      ]
+    },
+    {
+      "ext": "mp4",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/mp4"
+      ]
+    },
+    {
+      "ext": "mpeg",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/mpeg"
+      ]
+    },
+    {
+      "ext": "mpg",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/mpeg"
+      ]
+    },
+    {
+      "ext": "mts",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/mp2t"
+      ]
+    },
+    {
+      "ext": "mxf",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "application/mxf"
       ]
     },
     {
@@ -248,6 +412,15 @@
       ],
       "linux": [
         "application/vnd.oasis.opendocument.text"
+      ]
+    },
+    {
+      "ext": "ogv",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/ogg"
       ]
     },
     {
@@ -387,6 +560,15 @@
       "linux": []
     },
     {
+      "ext": "qt",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/quicktime"
+      ]
+    },
+    {
       "ext": "rtf",
       "apps": [
         "office-editor"
@@ -441,12 +623,39 @@
       ]
     },
     {
+      "ext": "vob",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/mpeg"
+      ]
+    },
+    {
       "ext": "wad",
       "apps": [
         "retro"
       ],
       "linux": [
         "application/x-doom-wad"
+      ]
+    },
+    {
+      "ext": "webm",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/webm"
+      ]
+    },
+    {
+      "ext": "wmv",
+      "apps": [
+        "video"
+      ],
+      "linux": [
+        "video/x-ms-wmv"
       ]
     },
     {

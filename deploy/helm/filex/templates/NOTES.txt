@@ -13,6 +13,11 @@ filex is installing.
    database has no users yet; later changes are ignored (the log warns). To set
    the password afterwards:
    kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "filex.fullname" . }} -- filex admin random-password --email <email>
+{{- if ne .Values.storage.type "none" }}
+   The storage block is a first-boot seed too, used only when the database has
+   no storages yet (the log warns when no storage has its values); after that,
+   change the storage under Admin -> Storages.
+{{- end }}
 
 {{- if .Values.ingress.enabled }}
 

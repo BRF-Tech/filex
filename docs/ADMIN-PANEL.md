@@ -26,12 +26,12 @@ People, Settings, Maintenance & records:
 | | Apps | One row per installed app that has a screen of its own - see [Apps](APP-PLUGINS.md). The section is not shown when no app has one. |
 | | Storage | Storages, Connections, Sync runs, Replica, Usage & cost - see [Storage](STORAGE.md), [Protocols](PROTOCOLS.md), [Replication](REPLICATION.md), [Usage & cost](USAGE.md) |
 | **People** | People & access | Users, Groups, Roles, Folder access, Tenants - see [Roles & permissions](PERMISSIONS.md), [Groups](GROUPS.md), [RBAC & folder access](RBAC.md), [Multi-tenancy](MULTI-TENANCY.md) |
-| **Settings** | General | General (the server's defaults - default language, sync interval, unfinished uploads, file cache, thumbnail cache upkeep - the thumbnail settings, the search settings and the mail server), Branding, Templates (every mail and public page), Appearance (themes, the default folder view, the stylesheet), Multi-tenant mode, My tenant - see [Configuration](CONFIGURATION.md), [Templates](TEMPLATES.md), [Thumbnails](thumbnails.md), [Multi-tenancy](MULTI-TENANCY.md), [Tenant self-service](TENANT-ADMIN.md) |
+| **Settings** | General | General (the [public address](#the-public-address), the server's defaults - default language, sync interval, unfinished uploads, file cache, thumbnail cache upkeep - the thumbnail settings, the search settings, New accounts (sign-up on the sign-in page and what every new account starts with: a role, groups, access and a folder of its own, [RBAC.md](RBAC.md#what-a-new-account-starts-with)) and the mail server), Branding, Templates (every mail and public page), Appearance (themes, the default folder view, the stylesheet), Multi-tenant mode, My tenant - see [Configuration](CONFIGURATION.md), [Templates](TEMPLATES.md), [Thumbnails](thumbnails.md), [Multi-tenancy](MULTI-TENANCY.md), [Tenant self-service](TENANT-ADMIN.md) |
 | | Security & data | Identity providers, Sign-in security, Bot protection, Encryption, Protection - see [SSO](SSO.md), [LDAP](LDAP.md), [Bot protection](BOT-PROTECTION.md), [End-to-end encryption](E2E-ENCRYPTION.md), [Protection](PROTECTION.md) |
 | | File processing & integrations | Archives, Plugins (with Install requests, the trusted stores and who sees [the store screen](APP-PLUGINS.md#the-store-screen)), External services, Webhooks, Notifications (the history and the [notification digest](NOTIFICATIONS.md#the-digest)'s defaults), API / MCP, AI assistant - see [Archives](ARCHIVES.md), [Storage plugins](PLUGINS.md), [Apps](APP-PLUGINS.md), [OnlyOffice](ONLYOFFICE.md), [Notifications & webhooks](NOTIFICATIONS.md), [MCP](MCP.md), [AI assistant](AI-ASSISTANT.md) |
 | **Maintenance & records** | Maintenance & records | Queue, Tools, Audit log, Updates, About - see [Updates](UPDATES.md) |
 
-![The Settings panel open over Admin → Settings → General: three columns, a line under every page](https://filex.sh/shots/megamenu/settings-panel-1440.e51582dc1f4f.png)
+![The Settings panel open over Admin → Settings → General: three columns, a line under every page](https://filex.sh/shots/megamenu/settings-panel-1440.c7c20eb23133.png)
 
 ![The Settings panel in Turkish, in the dark theme](https://filex.sh/shots/megamenu/settings-dark-tr-1440.abcb5a9551a1.png)
 
@@ -115,6 +115,34 @@ no section left: a delegated administrator holding only `admin.users` sees no
 Dashboard link, *Files & storage* with Files alone, *People* with Users and
 Groups, and neither *Settings* nor *Maintenance & records*.
 
+## The public address
+
+The address every link filex hands out is built on - share and file-request
+links, short links, every link in an email, the sign-in callback - is the
+first card of *Admin → Settings → General* (`/admin/settings#public-address`;
+the panel's search finds it as *Public address*, and by *domain*, *base URL*
+or `FILEX_PUBLIC_URL`).
+
+- **While it is not set**, every page of the panel shows a banner saying so,
+  to administrators; its *Set it now* link opens the
+  card. The card offers the address you opened the page at: *Use this
+  address* saves it, nothing saves it by itself, and you can type another
+  one instead. Until then, links shown to you in the same answer use the
+  address you are signed in at, but every emailed link still says
+  `http://localhost:5212`.
+- **Saved**, it applies at once - the next share link, email and banner use
+  it, no restart - and the change is in the audit log
+  (`public_address.update`, with the address before and after). *Clear*
+  takes it away again.
+- **Set by the deployment** (`FILEX_PUBLIC_URL`, or `public_url` in
+  `config.yaml`), the card shows it read-only and names which of the two
+  sets it; change it there.
+
+It is the instance's setting: on a multi-tenant install a tenant's own links
+are built on the tenant's host, and a tenant's administrator is not offered
+the card. Which value wins, and what is checked before one is saved:
+[CONFIGURATION.md → Public URL](CONFIGURATION.md#public-url).
+
 ## Settings that turn a protection off
 
 Every setting that takes a protection away says so under its control, in the same
@@ -132,6 +160,7 @@ are the protection itself, and warn while it is off.
 | Allow plain FTP on the FTPS endpoint | Login security → Connections without encryption |
 | Limit wrong sign-in attempts, *while off* | Login security |
 | SMTP encryption *None (plain text)*, *while chosen* | Settings → General |
+| An administrator approves each sign-up, *while off* (and sign-up on) | Settings → General → New accounts |
 | Trust this provider's email addresses | Identity providers (OIDC), and a tenant's page |
 | Say why a sign-in with the right password is refused | Identity providers (LDAP, PAM, Windows) |
 | Allow insecure and internal-network providers | A tenant's sign-in settings |

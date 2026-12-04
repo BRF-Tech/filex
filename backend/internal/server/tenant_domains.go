@@ -22,6 +22,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/notify"
+	"github.com/brf-tech/filex/backend/internal/publicaddr"
 	"github.com/brf-tech/filex/backend/internal/shortlink"
 	"github.com/brf-tech/filex/backend/internal/tenantdomain"
 )
@@ -49,8 +50,17 @@ func platformHosts(cfg config.Config) []string {
 // newDomainService builds the own-domain service. A domain that stops (or
 // starts again) routing is told to every enabled administrator of its tenant,
 // in their bell, when notifications are on.
-func newDomainService(cfg config.Config, store db.Store, n notify.Service) *tenantdomain.Service {
+func newDomainService(cfg config.Config, store db.Store, n notify.Service, addr *publicaddr.Address) *tenantdomain.Service {
 	svc := &tenantdomain.Service{Store: store, PlatformHosts: platformHosts(cfg)}
+	if addr != nil {
+		// The address as it is now: one saved on the admin panel after the
+		// start is the platform's too.
+		svc.LivePlatformHosts = func() []string {
+			c := cfg
+			c.PublicURL = addr.URL()
+			return platformHosts(c)
+		}
+	}
 	if n == nil {
 		return svc
 	}

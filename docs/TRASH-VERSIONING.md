@@ -97,6 +97,24 @@ that finds it gone removes it from the catalogue instead (see
 > an item that is already gone does: each file's bytes leave its owner's quota,
 > and its [version history](#versioning) goes with it.
 
+### Access and the trash
+
+A deleted item takes its grants into the trash with it (since 0.64): the
+grants on it and on everything in it move to its trash key, so from the delete
+on nobody reaches anything at the old path through them, and a new item made
+under the same name starts with none. In the trash they still say who may see
+the entry in their trash and restore it. A restore brings them back to where
+the item lands; an item restored on its own out of a deleted folder comes back
+with the folder's access given on itself. Purging (one entry, **Empty trash**,
+the retention run) removes them, each in the audit log. Entries an older
+version made get their grants carried into the trash once, at the first start
+of 0.64. An item deleted **outside** filex keeps its grants on its old path.
+**Admin → Folder access** lists a grant in the trash at the path the item came
+from, marked **In the trash**, with a link to its entry (`?entry=` on the
+admin's Trash page, which then shows that one entry); it can only be revoked.
+See
+[RBAC.md → Grants follow a rename, a move and a delete](RBAC.md#grants-follow-a-rename-a-move-and-a-delete).
+
 ### Every delete surface uses the same trash
 
 Deletion is not a web-UI-only concept. The web explorer, **WebDAV**, **SFTP**,
@@ -321,7 +339,7 @@ log names a put back `trash.repair` and a move to the trash `file.delete`.
 | Method & path | Body / query | Notes |
 |---|---|---|
 | `POST /api/files/manager/trash/same` | body `{"items":[{"id":<entry id>,"sha256":"<64 lower-case hex>"}]}`, 1-50 items | Whether each trash entry holds exactly the bytes whose sha256 is given: `{"items":[{"id","same","checked"}]}`. For the sync's *Delete from this computer*, which deletes a held file only when the server still has a copy ([SYNC.md](SYNC.md#a-first-run-that-would-re-upload-a-stale-copy-asks-first)); a trashed file has no download, so the server compares. It answers about the entries **the caller's own trash listing shows** (the same rule as `GET`): any other id - another account's deletion, a live file, an id that does not exist - answers `same: false`, exactly like an entry with other bytes, and nothing of an entry comes back, not even its hash. One request reads at most 2 GiB of the trash; an entry past that answers `checked: false` (not known). Refused with `400 trash_same_items` for no items, more than 50, or a value that is not a sha256. |
-| `GET /api/files/manager/trash` | `?storage_id=…` or `?storage=<adapter name>`, `&limit=…&offset=…&lang=…` | Lists soft-deleted items. `limit` defaults to 50 (max 500). Each entry shows the **original** `name`/`path` (not the internal trash key), `deleted_at`, `size`, `storage_name`, **`ttl_days`** (days remaining before purge, floored at 0), and who deleted it: **`deleted_by_id`**, **`deleted_by_name`**, and **`deleted_by_self`** (`true` when it was the caller). The three are absent when nobody is recorded (see *Who deleted it* below). Beside the page the answer counts **every** entry the caller may see: **`total`**, **`total_bytes`**, **`newest_deleted_at`**, the same three per storage in **`storages`** (`[{storage_id, storage_name, count, bytes, newest_deleted_at}]` - what a storage's virtual `.trash` row shows) and **`summary`**, the server's sentence for it in the reader's language (`?lang=`, else the account's, else `Accept-Language`). `storage=<name>` narrows it to one storage by its adapter name; a name no storage has lists nothing (up to 0.53 the parameter was not read, so a storage's `.trash` row summed the newest 50 deletions of every storage). **`draft: true`** marks one of the caller's own [discarded drafts](#discarded-drafts), whose `path` is then just its name; nobody else is shown it. `total` counts the entries **the caller may see**, and `offset`/`limit` page through those - up to v0.46.0 a member whose trash was interleaved with entries they may not see was told `total` = the length of the filtered first page, and could not reach the rest. `limit` above 500 is read as 50. |
+| `GET /api/files/manager/trash` | `?storage_id=…` or `?storage=<adapter name>`, `&id=…`, `&limit=…&offset=…&lang=…` | Lists soft-deleted items. `id=<entry id>` (since 0.64) lists that one entry, if the caller may see it, and nothing otherwise: the link from a grant in the trash on **Admin → Folder access**. `limit` defaults to 50 (max 500). Each entry shows the **original** `name`/`path` (not the internal trash key), `deleted_at`, `size`, `storage_name`, **`ttl_days`** (days remaining before purge, floored at 0), and who deleted it: **`deleted_by_id`**, **`deleted_by_name`**, and **`deleted_by_self`** (`true` when it was the caller). The three are absent when nobody is recorded (see *Who deleted it* below). Beside the page the answer counts **every** entry the caller may see: **`total`**, **`total_bytes`**, **`newest_deleted_at`**, the same three per storage in **`storages`** (`[{storage_id, storage_name, count, bytes, newest_deleted_at}]` - what a storage's virtual `.trash` row shows) and **`summary`**, the server's sentence for it in the reader's language (`?lang=`, else the account's, else `Accept-Language`). `storage=<name>` narrows it to one storage by its adapter name; a name no storage has lists nothing (up to 0.53 the parameter was not read, so a storage's `.trash` row summed the newest 50 deletions of every storage). **`draft: true`** marks one of the caller's own [discarded drafts](#discarded-drafts), whose `path` is then just its name; nobody else is shown it. `total` counts the entries **the caller may see**, and `offset`/`limit` page through those - up to v0.46.0 a member whose trash was interleaved with entries they may not see was told `total` = the length of the filtered first page, and could not reach the rest. `limit` above 500 is read as 50. |
 | `POST /api/files/manager/restore` | `{ "node_id": 123 }` | Moves the file back to its original path and re-attaches the row. Returns **409** `{ "error": "name_taken", "message", "params": { "name" }, "code": "EXISTS", "name", "path" }` when something already holds that path ([API-ERRORS.md](API-ERRORS.md): `message` is the server's sentence in the reader's language); nothing moves and the entry stays in the trash. |
 | `POST /api/files/manager/restore` | `{ "node_ids": [123, 124] }` | Since 0.54: a selection in **one** request, inside it (no queue). Every entry is judged and restored on its own; **200** whatever the mix, `{ "done", "failed", "reason_code", "taken", "summary" }` - `reason_code` is why the first entry that did not come back did not (`exists`, `not_found`, `forbidden`, `failed`), `taken` names the entries whose place is taken, and `summary` is the server's sentence for all of it in the reader's language (*"2 items restored - 1 item was not restored: something already has the name “b.txt”"*). The explorer's Restore on a server without a queue, and its **Undo** of a delete, send this. At most **1000** entries. |
 | `POST /api/files/manager/restore?queued=1` | `{ "node_ids": [123, 124] }` | The same checks for every entry, and one refusal refuses the batch. What they allow is queued, one job per storage: **202** `{ "ops": [{ "kind": "restore", … }], "done", "summary" }` (*"Restoring 3 items…"*), followed with `GET /api/files/ops`, where each job's row carries its own `summary` once it ends. An entry whose place is taken fails on its own, and the job's `error` says so; the others come back. Offered when `capabilities.queued` lists `restore`; the explorer's Restore uses it then. At most **1000** entries per request: more answer **400** `{ "code": "TOO_MANY", "max": 1000 }`. |
@@ -358,6 +376,10 @@ A row old enough to record no original path - its path is still inside
 `.filex-trash/` - has nothing to judge, so it is neither listed nor restorable,
 for anybody; an admin can still purge it. Judging it on the bin would hand the
 answer to whoever holds a grant on `.filex-trash/`.
+
+Since 0.64 the grants the entry took into the trash count at that path, and a
+grant given at that path after the delete does not: it is about what was made
+there since ([Access and the trash](#access-and-the-trash)).
 
 **Admin only:**
 

@@ -24,7 +24,12 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   [streaming media](CONFIGURATION.md#streaming-media) (0.63: how many
   conversions the apps' players may run, and the share links' own pool) and
   [the ImageMagick security policy](CONFIGURATION.md#imagemagick-security-policy)
-  (0.63: what filex's own policy refuses, and the check at start)
+  (0.63: what filex's own policy refuses, and the check at start),
+  [waiting for the database](CONFIGURATION.md#waiting-for-the-database) (0.64:
+  `FILEX_DB_WAIT`, how long a start waits for a database that is still
+  starting), [new accounts and open registration](CONFIGURATION.md#new-accounts-and-open-registration)
+  (0.64) and the [public URL](CONFIGURATION.md#public-url), which since 0.64 can be
+  set on the admin panel
 - [Features](FEATURES.md) - every feature as its own entry: how it behaves, its
   limits and the guide that documents it
 - [Admin panel](ADMIN-PANEL.md) - the administrator's menu: where every page
@@ -32,7 +37,8 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   page, the keyboard, screen readers and the phone's drawer; and the panel's
   [search](ADMIN-PANEL.md#search) (pages, settings, people, API keys, apps, storages, shares, files,
   the `file:` / `user:` … prefixes, recent searches), and the warning under
-  [every setting that turns a protection off](ADMIN-PANEL.md#settings-that-turn-a-protection-off) (0.59)
+  [every setting that turns a protection off](ADMIN-PANEL.md#settings-that-turn-a-protection-off) (0.59),
+  and [the public address](ADMIN-PANEL.md#the-public-address) card (0.64)
 - [Databases](DATABASES.md) - SQLite, PostgreSQL, MySQL/MariaDB: which to pick,
   what each needs, and what "supported" is checked to mean
 - [Releases](RELEASES.md) - every release with a plain-English summary
@@ -124,7 +130,7 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   (0.60: its wizard, the addresses it answers on, Reconfigure,
   [an app's own data](APP-PLUGINS.md#an-apps-own-data)),
   [short links](APP-PLUGINS.md#short-links) through an app holding the
-  link-shortener role,
+  link-shortener role (0.64: a code of your own, when the app lets you choose),
   [a viewer on share links](APP-PLUGINS.md#a-viewer-on-share-links-063) (0.63:
   **Run on share links**, and what to weigh before turning it on), what guards
   an app's public links, limits, troubleshooting
@@ -226,7 +232,13 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   [comments, a permission with a level](RBAC.md#permissions-with-a-level-comments)
   (`comments:rw` to add and delete one, since 0.53), the acts that need an
   administrator signed in, and why
-  [new storages start with it on](RBAC.md#new-storages-start-with-it-on) (0.63)
+  [new storages start with it on](RBAC.md#new-storages-start-with-it-on) (0.63);
+  [what a new account starts with](RBAC.md#what-a-new-account-starts-with) (0.64:
+  a role, groups and a storage or folder for every account a provider opens,
+  [a folder of its own](RBAC.md#a-folder-of-its-own) and
+  [open registration](RBAC.md#open-registration)), and how
+  [grants follow a rename, a move and a delete](RBAC.md#grants-follow-a-rename-a-move-and-a-delete)
+  (0.64)
 - [Roles & per-user permissions](PERMISSIONS.md) - what an account may do: 30
   permissions, built-in and custom roles, per-person exceptions, delegated
   admins, the permissions installed apps declare, public links that follow
@@ -357,10 +369,13 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   [the trash endpoints](TRASH-VERSIONING.md#trash-endpoints): a paged trash, and
   the server's own count of what *Empty trash* deletes (0.54), and
   [deleted folders the trash cannot empty](TRASH-VERSIONING.md#deleted-folders-the-trash-cannot-empty)
-  (0.63: **Put back** or **Move to trash**)
+  (0.63: **Put back** or **Move to trash**), and
+  [access and the trash](TRASH-VERSIONING.md#access-and-the-trash) (0.64: a
+  deleted folder's grants go into the trash with it)
 - [Replication](REPLICATION.md) - primary→replica mirroring, the initial copy of a linked storage & reconcile
 - [Quotas](QUOTAS.md) - per-user ceilings: what counts, when it is
-  released, and how a public drop link is billed
+  released, and how a public drop link is billed; a drive's size, which since
+  0.64 is what you can open of it
 - [Protection & antivirus](PROTECTION.md) - ClamAV scanning, through a local
   binary or a clamd daemon over TCP or a unix socket, plus the trash and version
   retention windows, the share-link life ceiling and how many drafts a person

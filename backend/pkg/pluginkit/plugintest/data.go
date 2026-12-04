@@ -2,6 +2,7 @@ package plugintest
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"sort"
 	"strconv"
@@ -333,6 +334,20 @@ func (h *Harness) Shorten(in *wire.ShortenInput) (*wire.ShortenOutput, error) {
 	}
 	if h.Plugin.Shorten == nil {
 		return nil, errors.New("plugintest: no Shorten registered, but the manifest has a link_shortener block")
+	}
+	// A code of the person's own (0.64.0) arrives only as filex sends it:
+	// never with Existing, at most wire.ShortenMaxCode bytes (the door
+	// refuses a longer one), trimmed. A test relying on anything else tests
+	// a call that never comes.
+	if in.Code != "" {
+		switch {
+		case in.Existing:
+			return nil, errors.New("plugintest: filex never sends a code with Existing (the question is only which short address the link has)")
+		case len(in.Code) > wire.ShortenMaxCode:
+			return nil, fmt.Errorf("plugintest: filex refuses a code over %d bytes at the door; shorten never sees one", wire.ShortenMaxCode)
+		case strings.TrimSpace(in.Code) != in.Code:
+			return nil, errors.New("plugintest: filex trims the code before it hands it over")
+		}
 	}
 	if in.Actor == nil {
 		a := h.Actor

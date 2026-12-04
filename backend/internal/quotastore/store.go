@@ -258,6 +258,9 @@ type Store struct {
 	purging [64]sync.Mutex
 }
 
+// Unwrap is the store this one wraps (db.Innermost).
+func (s *Store) Unwrap() db.Store { return s.Store }
+
 // Ensure the decorator still satisfies the full interface.
 var _ db.Store = (*Store)(nil)
 

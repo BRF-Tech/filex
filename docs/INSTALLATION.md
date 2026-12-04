@@ -70,9 +70,11 @@ shows up in the explorer with no setup at all. More drivers - S3, SFTP,
 WebDAV, FTP, SMB - are added from the admin UI (see [STORAGE.md](STORAGE.md)).
 
 > Set `FILEX_PUBLIC_URL` to the URL people actually open. Behind a reverse proxy
-> that's your `https://…` domain - it's baked into share links, the OIDC
-> redirect, and the callbacks of an ONLYOFFICE Document Server, if you connect
-> one.
+> that's your `https://…` domain - it's baked into share links, the links in
+> emails, the OIDC redirect, and the callbacks of an ONLYOFFICE Document
+> Server, if you connect one. Left out, set it after the first sign-in under
+> *Admin → Settings → General → Public address*
+> ([Public URL](CONFIGURATION.md#public-url)).
 
 **Office documents.** To edit Word, Excel and PowerPoint files, install the
 **Office editor app** once you are signed in (*Admin → Plugins → Apps*, or
@@ -196,6 +198,12 @@ helm install filex brf-tech/filex -f filex/values-full.yaml \
   --set ingress.host=files.example.com
 ```
 
+filex can start before the bundled PostgreSQL accepts connections, on the
+first install above all: it waits for it up to two minutes instead of exiting
+and restarting, and says so in its log (a slower cluster sets
+`--set extraEnv.FILEX_DB_WAIT=5m`;
+[CONFIGURATION.md → Waiting for the database](CONFIGURATION.md#waiting-for-the-database)).
+
 An ONLYOFFICE Document Server you run (pin `onlyoffice/documentserver:9.4.0.1`,
 JWT on) is wired with `--set onlyoffice.enabled=true`,
 `--set onlyoffice.url=https://office.example.com` and
@@ -260,7 +268,10 @@ helm install filex brf-tech/filex \
 > ⚠ The first admin (`admin.email` / `admin.password`) is a first-boot seed:
 > used only when the database has no users yet; later changes are ignored, so
 > fill it in before the first `helm install`, or reset the password with
-> `filex admin random-password` ([First run](#first-run)).
+> `filex admin random-password` ([First run](#first-run)). The `storage` block
+> is one too: used only when the database has no storages yet; after that,
+> change the storage under Admin → Storages. The pod logs a warning for each
+> at every start where the database does not hold the values.
 
 ---
 
@@ -270,6 +281,19 @@ Ready-made packages for the common home-server platforms live under
 [`deploy/`](../deploy/) - each directory has a README with install steps.
 All of them run the same single container (SQLite + local storage) and end at
 the same [first run](#first-run).
+
+**Set the public address on the panel.** Where the package leaves the
+address people open filex at to its default (the CasaOS / ZimaOS package ships
+`http://localhost:5212`), a banner says it is not set after the first
+sign-in: follow its *Set it now* link (*Admin → Settings → General → Public
+address*) and accept the suggested address - the one you opened the page at -
+or type the one your proxy or tunnel serves. Until it is set, links in the
+share dialog use the address you are signed in at, but every link filex sends
+**by email** still says `http://localhost:5212`
+([Public URL](CONFIGURATION.md#public-url)). Umbrel and Runtipi set
+`FILEX_PUBLIC_URL` from the device's own address, and a template that sets it
+(Unraid's *Public URL* field, Portainer's) wins over the panel, which then
+shows it read-only.
 
 - **Umbrel** - [`deploy/umbrel/filex/`](../deploy/umbrel/filex/): the Umbrel
   App Store package, proposed in
@@ -285,7 +309,8 @@ the same [first run](#first-run).
   ([listing](https://ca.unraid.net/apps/filex-1eb5cp21gj0b3m),
   [BRF-Tech/unraid-templates](https://github.com/BRF-Tech/unraid-templates)).
   The template is [`deploy/unraid/filex.xml`](../deploy/unraid/); map a share
-  to `/srv/files` and set the Public URL.
+  to `/srv/files` and set the Public URL (or leave it empty and set it on the
+  panel).
 - **Portainer** - [`deploy/portainer/`](../deploy/portainer/): App Templates
   v3 JSON; add the raw URL under *Settings → App Templates*.
 - **TrueNAS** - filex is in the community train of TrueNAS Apps
@@ -381,7 +406,7 @@ them for filex.
 
 ### Build from source
 
-Requires Go 1.25+, Node 20+, pnpm 9+.
+Requires Go 1.26+, Node 20+, pnpm 9+.
 
 ```bash
 git clone https://github.com/BRF-Tech/filex.git
@@ -869,6 +894,21 @@ the install, the database is not new - its volume was kept from an earlier
 install (a PostgreSQL volume reused under the same namespace and claim name,
 say), and the first start of this one found its accounts already there.
 
+The default storage (`FILEX_DEFAULT_STORAGE_*`, the chart's `storage` block)
+is a first-boot seed the same way: created only when the database has no
+storages yet. On a database kept from an earlier install the storage is that
+install's (an S3 storage with another endpoint and keys, say), and filex logs
+`seed storage: FILEX_DEFAULT_STORAGE_* ignored`, with the same
+`database_set_up_at`, at every start where no storage has the values; change
+the storage under **Admin → Storages**
+([CONFIGURATION.md → Zero-touch seeding](CONFIGURATION.md#zero-touch-seeding)
+says which values count).
+
+**Set the public address** if you did not give `FILEX_PUBLIC_URL`: the banner
+on every admin page links to *Admin → Settings → General → Public address*,
+which suggests the address you are signed in at; one click saves it
+([Public URL](CONFIGURATION.md#public-url)).
+
 Enable TOTP 2FA per user under **user settings → Security**. Add SSO/LDAP via
 [SSO.md](SSO.md) / [CONFIGURATION.md](CONFIGURATION.md). On a binary install,
 people can also sign in with the Windows or Linux account of the machine filex
@@ -876,6 +916,15 @@ runs on ([OS-LOGIN.md](OS-LOGIN.md); the Linux one is not for Docker). Wrong
 passwords are limited from the first start - put your own address on the
 allow-list before you need it
 ([sign-in attempt limits](CONFIGURATION.md#sign-in-attempt-limits)).
+
+**More people.** Add accounts on **Admin → Users**, let an identity provider
+open them at a first sign-in, or let people sign up on the sign-in page
+(off by default; with an administrator's approval and an email confirmation by
+default). A new storage is closed to everybody but the administrators, so
+choose on **Admin → Settings → General → New accounts** what an account filex
+opens by itself starts with - a group, a storage or a folder - or a newcomer
+sees an empty page ([RBAC.md → What a new account starts
+with](RBAC.md#what-a-new-account-starts-with)).
 
 ---
 
@@ -886,7 +935,8 @@ public share (`/s/…`) and file-drop (`/d/…`) pages, `/embed.js`, the realtim
 WebSocket at `/api/ws`, `/healthz`.
 Forward `/` to `filex:5212` and:
 
-- set `FILEX_PUBLIC_URL` to the external `https://…` URL,
+- set `FILEX_PUBLIC_URL` to the external `https://…` URL (or set it on the
+  panel: *Admin → Settings → General → Public address*),
 - pass the real client IP (`X-Real-IP` / `X-Forwarded-For`) - used for audit,
   file-drop rate limiting and the sign-in attempt limit, and believed only from
   a trusted proxy (`FILEX_TRUSTED_PROXIES`; by default `auto`: this machine

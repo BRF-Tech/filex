@@ -315,6 +315,11 @@ filex link's token (`/s/<token>`, `/d/<token>`) out of its address and
 `shortDisplayLink(address)` shows an address the way a person reads it - its
 percent escapes decoded, so an emoji in a short address reads as itself
 ([docs/APP-PLUGINS.md → Short links](https://github.com/BRF-Tech/filex/blob/main/docs/APP-PLUGINS.md#short-links)).
+`useShortLinks` holds what **Get short link** shows for a link or a file
+request, and `ShortLinkCode` draws the field *Your own code (optional)* under
+it when the app lets a person choose the code (0.64; at most
+`SHORT_CODE_MAX_BYTES` bytes, the app's refusal shown under the field): the
+share dialog and **My shares** use both.
 
 ### Live updates
 

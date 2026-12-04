@@ -40,6 +40,8 @@ export const SSO_REFUSAL_REASONS = [
   'email_unverified',
   'account_pending',
   'identity_mismatch',
+  // Task #400: a sign-up whose owner has not opened the confirmation link yet.
+  'email_unconfirmed',
 ] as const;
 
 export type SsoRefusalReason = (typeof SSO_REFUSAL_REASONS)[number];

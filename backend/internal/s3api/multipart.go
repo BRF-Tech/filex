@@ -347,7 +347,7 @@ func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request
 	}
 
 	WriteXML(w, r, http.StatusOK, CompleteMultipartUploadResult{
-		Location: strings.TrimSuffix(h.cfg.PublicURL, "/") + "/" + escapeKeyPath(st.Name) + "/" + escapeKeyPath(key),
+		Location: strings.TrimSuffix(h.publicURL(), "/") + "/" + escapeKeyPath(st.Name) + "/" + escapeKeyPath(key),
 		Bucket:   st.Name, Key: key, ETag: quoteETag(etag),
 	})
 }
@@ -434,4 +434,12 @@ func (u *uploadRegistry) drop(id string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	delete(u.m, id)
+}
+
+// publicURL is the address a completed upload's Location is built on.
+func (h *Handler) publicURL() string {
+	if h.cfg.PublicURLFunc != nil {
+		return h.cfg.PublicURLFunc()
+	}
+	return h.cfg.PublicURL
 }

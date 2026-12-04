@@ -16,10 +16,10 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/auth"
-	"github.com/brf-tech/filex/backend/internal/basepath"
 	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/publicaddr"
 	"github.com/brf-tech/filex/backend/internal/realtime"
 	"github.com/brf-tech/filex/backend/internal/tenant"
 	"github.com/brf-tech/filex/backend/internal/tenanturl"
@@ -71,7 +71,15 @@ func (h *WS) AttachLazy(l LazyCatalogue) { h.Lazy = l }
 // defaulted. ⚠ Kept out of NewWS deliberately: every test constructs a WS with
 // an explicit URL, and a constructor that guessed at this would have them all
 // disagree with the running server about the one thing being fixed.
-func (h *WS) AttachPublicURLConfigured(set bool) { h.PublicURLSet = set }
+//
+// It describes the handler's own resolver (a WS built on its own, in a test):
+// the router wires the shared one instead (AttachTenants), whose address
+// (internal/publicaddr) knows whether anybody named it, a value saved on the
+// panel included.
+func (h *WS) AttachPublicURLConfigured(set bool) {
+	h.PublicURLSet = set
+	h.Tenants.Address = publicaddr.Static(h.Tenants.Fallback(), set)
+}
 
 // AttachTenants wires the shared per-request origin resolver (internal/tenanturl).
 func (h *WS) AttachTenants(rv tenanturl.Resolver) { h.Tenants = rv }
@@ -85,9 +93,14 @@ func (h *WS) AttachMultiTenant(on bool) { h.MultiTenant = on }
 // NewWS constructs the WebSocket handler. A nil hub makes Handle reply 503 so
 // the route can be registered unconditionally.
 func NewWS(store db.Store, resolver *acl.Resolver, hub *realtime.Hub, tickets *realtime.TicketStore, publicURL string) *WS {
+	set := publicURL != "" && publicURL != "http://localhost:5212"
+	rv := tenanturl.New(store, publicURL, false)
+	rv.Address = publicaddr.Static(publicURL, set)
+	rv.Signed = signedIn
+	rv.RequestOrigin = publicaddr.RequestOrigin
 	return &WS{
 		Store: store, ACL: resolver, Hub: hub, Tickets: tickets, PublicURL: publicURL,
-		Tenants: tenanturl.New(store, publicURL, false),
+		Tenants: rv,
 		// A caller that names an origin has chosen one. Only the built-in
 		// guess counts as unconfigured — the string is repeated here rather
 		// than imported from internal/config, which would make the handler
@@ -98,9 +111,13 @@ func NewWS(store db.Store, resolver *acl.Resolver, hub *realtime.Hub, tickets *r
 		// so four of them started taking the origin from the request instead.
 		// The server still calls AttachPublicURLConfigured with the real
 		// answer, which stays authoritative.
-		PublicURLSet: publicURL != "" && publicURL != "http://localhost:5212",
+		PublicURLSet: set,
 	}
 }
+
+// signedIn is tenanturl.Resolver.Signed for a resolver a handler builds on
+// its own: a person is on the request's context.
+func signedIn(r *http.Request) bool { return r != nil && auth.UserFrom(r.Context()) != nil }
 
 // wsTicketTTL is how long a minted ticket stays valid — long enough for the
 // browser to open the socket, short enough to be near-useless if leaked.
@@ -153,39 +170,30 @@ func (h *WS) Ticket(w http.ResponseWriter, r *http.Request) {
 }
 
 // wsURL derives the public wss:// URL for /api/ws from the origin this request
-// belongs to (the tenant's host in multi-tenant mode, PublicURL otherwise).
-// wsURL is the address the browser is told to open the socket on.
+// belongs to (the tenant's host in multi-tenant mode, the install's public
+// address otherwise). wsURL is the address the browser is told to open the
+// socket on.
 //
-// ⚠⚠ When no public URL was configured, it comes from THIS REQUEST rather than
-// from the default guess. filex assumes `http://localhost:5212`, so an
-// instance on any other port handed every browser `ws://localhost:5212/api/ws`
-// — refused, and RealtimeClient falls back to 12-second polling silently. The
-// symptom is "live updates do not arrive" while the server is perfectly fine.
+// ⚠⚠ When nobody named the public address, it comes from THIS REQUEST rather
+// than from the default guess (tenanturl.Resolver.ForCaller). filex assumes
+// `http://localhost:5212`, so an instance on any other port handed every
+// browser `ws://localhost:5212/api/ws` — refused, and RealtimeClient falls
+// back to 12-second polling silently. The symptom is "live updates do not
+// arrive" while the server is perfectly fine.
 //
-// ⚠ Safe to take from the request here, and only here: this response goes back
-// to the very client that sent it, so a forged Host header can only mislead
-// the sender about its own socket. A share link is different — it is mailed to
-// a third party — which is why those still go through the configured origin
-// and are NOT changed by this.
+// ⚠ Safe to take from the request here: this response goes back to the very
+// client that sent it, so a forged Host header can only mislead the sender
+// about its own socket. X-Forwarded-Proto and X-Forwarded-Host are believed
+// only from a trusted proxy (internal/publicaddr.RequestOrigin). A link mailed
+// to somebody else goes through the configured origin and is NOT changed by
+// this.
 func (h *WS) wsURL(r *http.Request) string { return h.socketURL(r, "/api/ws") }
 
 // socketURL is the address of a socket under this server at path - the
 // realtime one, or the co-editing relay's (/api/coedit/ws) - worked out the
 // way wsURL says.
 func (h *WS) socketURL(r *http.Request, socketPath string) string {
-	base := h.Tenants.FromRequest(r)
-	if !h.PublicURLSet && r != nil {
-		if host := r.Host; host != "" {
-			scheme := "http"
-			if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-				scheme = "https"
-			}
-			// …under the base the request arrived on: without it a filex at
-			// https://example.com/filex/ sent the socket to /api/ws on the
-			// host's root, which is somebody else's server.
-			base = scheme + "://" + host + basepath.From(r.Context())
-		}
-	}
+	base := h.Tenants.ForCaller(r)
 	switch {
 	case strings.HasPrefix(base, "https://"):
 		return "wss://" + strings.TrimPrefix(base, "https://") + socketPath

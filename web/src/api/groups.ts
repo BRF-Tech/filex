@@ -66,6 +66,9 @@ export interface GroupGrant {
   path: string;
   is_dir: boolean;
   level: 'viewer' | 'editor' | 'owner';
+  /** On something in the trash: see AdminGrant.in_trash. */
+  in_trash?: boolean;
+  trash_entry_id?: number;
 }
 
 export interface GroupDetail {

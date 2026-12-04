@@ -168,6 +168,9 @@ export const en: Record<string, string> = {
   'ops.error': 'error',
 
   'node.trash': 'Trash',
+  /* The person's own folder (lib/homeFolder): on the storage it is named
+   * after an id, this is the name people see. */
+  'node.home_folder': 'My folder',
   /* gorunum:v1 - the singular kind, printed under a folder's name on a card
    * and beside it in the list. The plural section heading is a different
    * string on purpose. */
@@ -1956,6 +1959,12 @@ export const en: Record<string, string> = {
   'home.title': 'Home',
   'home.storages.empty': 'No storages yet',
   'home.storages.hint': 'A storage is a place filex reads and writes - an administrator adds them.',
+  /* Task #400 (GitHub discussion #148): the same empty block for an account
+   * that is not an administrator. The server may well have storages; this
+   * account has been given none yet, and only an administrator can give it
+   * one. Also the admin bundle's empty page (web views/Explore.vue). */
+  'home.storages.no_access': 'Your account has no storage yet',
+  'home.storages.no_access_hint': 'An administrator gives your account a storage, or a folder in one. It appears here as soon as they do.',
   'drive.section.folders': 'Folders',
   'drive.section.files': 'Files',
   'filter.aria': 'Filters',
@@ -2376,6 +2385,9 @@ export const en: Record<string, string> = {
   'access.ui.other_links': 'Other links',
   'access.ui.short_link_get': 'Get short link',
   'access.ui.short_link_busy': 'Shortening…',
+  'access.ui.short_code_label': 'Your own code (optional)',
+  'access.ui.short_code_placeholder': 'e.g. offer',
+  'access.ui.short_code_help': 'Leave it empty and the app makes a code by its rule.',
   'access.ui.full_link': 'Full link',
   'access.ui.revoke': 'Revoke',
   'access.ui.loading': 'Loading…',

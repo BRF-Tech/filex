@@ -240,7 +240,11 @@ with: OIDC's `role_claim` (ID token or access token; dotted paths like
 [the first sign-in rule](LDAP.md#the-first-sign-in-rule-who-gets-an-account)).
 **Only at creation**: after that the role is the person's, changed on their
 page like anyone else's, and a later sign-in never hands it back or takes it
-away. An account the admin mapping makes an administrator gets no role. filex
+away. An account the admin mapping makes an administrator gets no role. It
+wins over the role **Admin → Settings → General → New accounts** gives a new account;
+that one is for a new account whose groups name no role, and for a sign-up on
+the sign-in page ([RBAC.md → What a new account starts
+with](RBAC.md#what-a-new-account-starts-with)). filex
 still stores each sign-in's groups (replaced every time), but they no longer
 change what an existing account may do - except through a filex **group**
 linked to one of them, whose role and folders follow the sign-in, for every

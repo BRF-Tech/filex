@@ -125,7 +125,9 @@ type Store interface {
 	// SoftDeleteAndRetag flips deleted_at + rewrites path/path_hash to a
 	// trash key in one shot, while saving the original path in
 	// storage_key. Used by vfDelete after the on-disk rename so the
-	// original-path slot is freed (UNIQUE(storage_id, path_hash)).
+	// original-path slot is freed (UNIQUE(storage_id, path_hash)). The
+	// grants at the original path and below go to the trash key with the
+	// rows (GrantsIntoTrash, task #403).
 	SoftDeleteAndRetag(ctx context.Context, id int64, trashPath, trashHash, origPath string) error
 	HardDeleteNode(ctx context.Context, id int64) error
 	MoveNode(ctx context.Context, id int64, parentID *int64, name, path, pathHash string) error
@@ -174,6 +176,15 @@ type Store interface {
 	// caller that does not need the number, answered by the first row found.
 	// The storage root is never a subtree: false.
 	HasLiveNodesUnder(ctx context.Context, storageID int64, dir string) (bool, error)
+	// StatsUnder is StorageStats for one folder and everything below it, or
+	// for one file: the live file rows at and below dir (drafts left out, as
+	// StorageStats leaves them out), matched exactly as ListNodesUnder
+	// matches. So the figures of folders that do not hold one another add
+	// up, and for folders that between them hold every row they add up to
+	// StorageStats. The drive usage a person with folder grants is shown
+	// (GET /api/files/quota/storages, issue #149). The storage root is never
+	// a subtree: 0, 0 (its figure is StorageStats).
+	StatsUnder(ctx context.Context, storageID int64, dir string) (fileCount int64, totalBytes int64, err error)
 	CountNodesByStorage(ctx context.Context, storageID int64) (int64, error)
 
 	// Replication targets — separate entity. Storages.replica_target_id
@@ -272,6 +283,18 @@ type Store interface {
 	ClearUserOIDCIdentity(ctx context.Context, userID int64) (bool, error)
 	SetProviderOIDCTrustEmail(ctx context.Context, providerID int64, trust bool) error
 	SetUserDisabledReason(ctx context.Context, userID int64, reason string) error
+	// EnsureUserUID is the account's identifier that never changes
+	// (migration 00141), assigned the first time it is asked for; the name of
+	// the folder the New accounts setting gives (auth.MakeHomeFolder).
+	EnsureUserUID(ctx context.Context, userID int64) (string, error)
+	// SetUserHomeFolderDue and UserHomeFolderDue: whether the account is
+	// still owed that folder (a sign-in tries again while it is).
+	SetUserHomeFolderDue(ctx context.Context, userID int64, due bool) error
+	UserHomeFolderDue(ctx context.Context, userID int64) (bool, error)
+	// ListUserNodeLinks is every live node any account flagged with key
+	// (user_node_meta), with its storage and path: the own folders the
+	// explorer names after their owners (task #400). AccountUIDSQL.
+	ListUserNodeLinks(ctx context.Context, key string) ([]UserNodeLink, error)
 	// SetUserAuthSource records where an account comes from (migration 00084):
 	// model.AuthSourceLocal, SSO, LDAP or Proxy.
 	SetUserAuthSource(ctx context.Context, userID int64, source string) error
@@ -546,6 +569,21 @@ type Store interface {
 	CreateFileGrant(ctx context.Context, g *model.FileGrant) (*model.FileGrant, error)
 	UpdateFileGrantLevel(ctx context.Context, id int64, level string) error
 	DeleteFileGrant(ctx context.Context, id int64) error
+	// MoveFileGrants rewrites every grant at src or below, a person's and a
+	// group's, to the same place under dst, in one transaction: what a rename
+	// or a move inside one storage does (task #403). A grant its holder
+	// already had where a moved one lands is replaced and returned.
+	// DeleteFileGrantsUnder removes every grant at rel or below and returns
+	// them: what a purge does (from the trash, rel is the entry's trash key),
+	// and a move to another storage to the source. A delete into the trash
+	// carries the grants to the trash key inside SoftDeleteAndRetag;
+	// RestoreFileGrants brings them back to where a restore lands;
+	// CarryTrashedGrants gives the entries an older version left theirs
+	// (once, trash.CarryLegacyGrants). GroupSQL (grant_move_sql.go).
+	MoveFileGrants(ctx context.Context, storageID int64, src, dst string) (GrantsMoved, error)
+	DeleteFileGrantsUnder(ctx context.Context, storageID int64, rel string) ([]*model.FileGrant, error)
+	RestoreFileGrants(ctx context.Context, storageID int64, at, dest string, isDir bool) (GrantsRestored, error)
+	CarryTrashedGrants(ctx context.Context) (TrashedGrantsCarried, error)
 
 	// Per-user permissions (migration 00069, see internal/perm). Overrides
 	// are keyed by permission name; values are model.PermAllow/PermDeny. The
@@ -908,6 +946,8 @@ type Store interface {
 	DeleteUserNodeMeta(ctx context.Context, userID, nodeID int64, key string) error
 	GetUserNodeMeta(ctx context.Context, userID, nodeID int64, key string) (string, error)
 	ListUserNodeMetaForNode(ctx context.Context, userID, nodeID int64, prefix string) (map[string]string, error)
+	// ListNodesByUserMeta is the live nodes the person flagged with key,
+	// the newest flagged first, at most limit (capped at UserMetaNodesMax).
 	ListNodesByUserMeta(ctx context.Context, userID int64, key string, limit int) ([]*model.Node, error)
 	// UserNodeMetaPage is one page of the live nodes the person flagged with
 	// key, in the given order, with each one's time and the total (filex

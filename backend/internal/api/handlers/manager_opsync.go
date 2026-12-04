@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
@@ -156,6 +157,22 @@ func (h *Manager) SyncHardDelete(ctx context.Context, storageID int64, src strin
 		writehook.OnFileDeleted(ctx, storageID, origClean, name, writehook.OriginOps)
 	}
 }
+
+// SyncMovedAway implements ops.MovedAwaySync: the source of a move to another
+// storage is gone, and so are the grants written about it
+// (protocolsync.GrantsLeave, the AI/MCP move's own end too).
+func (h *Manager) SyncMovedAway(ctx context.Context, srcStorageID int64, src string, dstStorageID int64, dst string) {
+	st, err := h.Store.GetStorage(ctx, srcStorageID)
+	if err != nil || st == nil {
+		slog.Warn("manager: moved away: storage lookup",
+			slog.Int64("storage", srcStorageID), slog.String("path", src))
+		return
+	}
+	protocolsync.New(h.Store, h.Index, nil, writehook.OriginOps).
+		GrantsLeave(ctx, st, src, dstStorageID, dst)
+}
+
+var _ ops.MovedAwaySync = (*Manager)(nil)
 
 // dropGoneRows removes from the catalogue, for good, the row at rel and every
 // row below it, once their bytes are gone from the storage

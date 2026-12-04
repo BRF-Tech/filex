@@ -44,6 +44,12 @@ type Config struct {
 	// raised anywhere. Not serialised -- it describes how the config was
 	// loaded, not the deployment.
 	PublicURLSet bool `yaml:"-"`
+	// PublicURLFrom names who set PublicURL: PublicURLFromEnv
+	// (FILEX_PUBLIC_URL), PublicURLFromConfig (`public_url` in config.yaml),
+	// or "" when nobody did (PublicURLSet false). The address set this way
+	// wins over the one stored on the admin panel (internal/publicaddr), and
+	// the panel says which of the two pinned it. Not serialised.
+	PublicURLFrom string `yaml:"-"`
 	// BasePath is the path prefix filex is served under behind a reverse
 	// proxy — "/filex" for https://example.com/filex/ — and "" at the root of
 	// its own host, which is the default and behaves exactly as before the
@@ -699,7 +705,20 @@ type LogConfig struct {
 type DBConfig struct {
 	Driver string `yaml:"driver"`
 	DSN    string `yaml:"dsn"`
+	// Wait is how long `filex serve` waits at start for a Postgres or MySQL
+	// server that does not accept connections yet - still starting, not
+	// listening yet, its name not in DNS yet (FILEX_DB_WAIT, default
+	// DefaultDBWait; 0 = do not wait). A wrong password or a database that
+	// does not exist is never waited for (db.WaitReady). SQLite does not wait.
+	// In YAML a Go duration with its unit (`45s`): a bare 0 is refused.
+	Wait time.Duration `yaml:"wait"`
 }
+
+// DefaultDBWait is DBConfig.Wait when nothing sets it: long enough for a
+// Postgres or MySQL container's first start (it creates the database, then
+// restarts) on a slow disk, short enough that a database that is really not
+// coming is reported within a couple of minutes.
+const DefaultDBWait = 2 * time.Minute
 
 // AuthConfig — enabled drivers and per-driver options.
 type AuthConfig struct {
@@ -730,10 +749,26 @@ type AuthConfig struct {
 	// anywhere but filex, and an app may connect back to any https address.
 	// Only the first value: the stored setting (Admin > Identity providers)
 	// wins from then on (internal/instancesettings).
-	ReturnOrigins []string          `yaml:"return_origins"`
-	OIDC          OIDCConfig        `yaml:"oidc"`
-	LDAP          LDAPConfig        `yaml:"ldap"`
-	Header        HeaderProxyConfig `yaml:"header_proxy"`
+	ReturnOrigins []string `yaml:"return_origins"`
+	// Registration and NewAccountRole are the first values of Admin →
+	// Settings → New accounts (task #400): open registration on the sign-in
+	// page, and the role every account filex opens by itself starts with.
+	// Seeds, like the variables FILEX_REGISTRATION* and
+	// FILEX_NEW_ACCOUNT_ROLE: the stored rows win from then on
+	// (auth.SeedNewAccountSettings).
+	Registration   RegistrationConfig `yaml:"registration"`
+	NewAccountRole string             `yaml:"new_account_role"`
+	OIDC           OIDCConfig         `yaml:"oidc"`
+	LDAP           LDAPConfig         `yaml:"ldap"`
+	Header         HeaderProxyConfig  `yaml:"header_proxy"`
+}
+
+// RegistrationConfig is `auth.registration` in config.yaml: open
+// registration's first values. nil = not said (the default applies).
+type RegistrationConfig struct {
+	Enabled     *bool `yaml:"enabled"`
+	Approval    *bool `yaml:"approval"`
+	VerifyEmail *bool `yaml:"verify_email"`
 }
 
 // OIDCConfig — Keycloak/Auth0/etc.
@@ -1073,6 +1108,7 @@ func Default() Config {
 		DB: DBConfig{
 			Driver: "sqlite",
 			DSN:    "", // resolved at boot if empty
+			Wait:   DefaultDBWait,
 		},
 		Auth: AuthConfig{
 			Drivers:       []string{"local"},
@@ -1195,6 +1231,14 @@ func ParseDurationDays(v string) (time.Duration, error) {
 // is one -- see Config.PublicURLSet.
 const DefaultPublicURL = "http://localhost:5212"
 
+// Where a PublicURL came from (Config.PublicURLFrom).
+const (
+	// PublicURLFromEnv: the FILEX_PUBLIC_URL variable.
+	PublicURLFromEnv = "env"
+	// PublicURLFromConfig: `public_url` in config.yaml.
+	PublicURLFromConfig = "config"
+)
+
 // Load reads a YAML file and applies environment overrides. Pass empty
 // path for defaults + env only.
 func Load(path string) (Config, error) {
@@ -1247,6 +1291,13 @@ func Load(path string) (Config, error) {
 	// who spells out the default gets the default, which is what they asked
 	// for.
 	cfg.PublicURLSet = cfg.PublicURL != DefaultPublicURL
+	cfg.PublicURLFrom = ""
+	if cfg.PublicURLSet {
+		cfg.PublicURLFrom = PublicURLFromConfig
+		if os.Getenv("FILEX_PUBLIC_URL") != "" {
+			cfg.PublicURLFrom = PublicURLFromEnv
+		}
+	}
 	// ⚠ After PublicURLSet (putting the base on the DEFAULT address does not
 	// make it one the operator chose) and before the OIDC default below (the
 	// callback lives under the base too).
@@ -1306,6 +1357,11 @@ func Load(path string) (Config, error) {
 	}
 	if cfg.Upload.ChunkSize <= 0 {
 		cfg.Upload.ChunkSize = 8 << 20
+	}
+	// ⚠ Only a NEGATIVE wait falls back to the default: zero is the operator
+	// saying "do not wait for the database".
+	if cfg.DB.Wait < 0 {
+		cfg.DB.Wait = DefaultDBWait
 	}
 	if cfg.Upload.StagingTTL <= 0 {
 		cfg.Upload.StagingTTL = 24 * time.Hour
@@ -1673,6 +1729,15 @@ func applyEnv(c *Config) {
 	}
 	if v := os.Getenv("FILEX_DB_DSN"); v != "" {
 		c.DB.DSN = v
+	}
+	if v := strings.TrimSpace(os.Getenv("FILEX_DB_WAIT")); v != "" {
+		// 0 is legal: do not wait.
+		if d, err := time.ParseDuration(v); err == nil && d >= 0 {
+			c.DB.Wait = d
+		} else {
+			slog.Warn("config: FILEX_DB_WAIT is not a Go duration of 0 or more (like 2m or 90s); keeping the default",
+				slog.String("value", v), slog.Duration("default", DefaultDBWait))
+		}
 	}
 	// OIDC env mapping accepts both prefixes:
 	//   FILEX_OIDC_*       (deploy/.env.example + docs)

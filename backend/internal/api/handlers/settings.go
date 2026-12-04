@@ -201,8 +201,9 @@ func (h *Settings) Set(w http.ResponseWriter, r *http.Request) {
 	if !allowSettingWrite(w, r, key) {
 		return
 	}
-	// Multi-tenant mode has its own door (tenancy_admin.go).
-	if refuseTenancySetting(w, key) {
+	// Multi-tenant mode has its own door (tenancy_admin.go), and so has the
+	// public address (public_address.go).
+	if refuseTenancySetting(w, key) || refusePublicAddressSetting(w, key) {
 		return
 	}
 	// One key at a time: a new host with a saved password is refused; send
@@ -334,7 +335,7 @@ func (h *Settings) Update(w http.ResponseWriter, r *http.Request) {
 		}
 		// Multi-tenant mode has its own door (tenancy_admin.go): refused
 		// before anything in the batch is written.
-		if refuseTenancySetting(w, k) {
+		if refuseTenancySetting(w, k) || refusePublicAddressSetting(w, k) {
 			return
 		}
 		/* tema:v1 — the operator stylesheet is guarded HERE, in the

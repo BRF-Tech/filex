@@ -33,7 +33,7 @@ import {
   drawsAsVideo,
   type FilePreview,
 } from '../lib/filePreview'; /* gorunum:v1-preview */
-import { byFoldersFirst, displayParentDirOf } from '../lib/listing'; /* gorunum:v1 */
+import { byFoldersFirst } from '../lib/listing'; /* gorunum:v1 */
 import {
   groupByDate,
   groupingActive,
@@ -173,7 +173,7 @@ function onCardEnter(n: FileNode, ev: PointerEvent) {
  * Display order only. Selection is keyed by path and the explorer's shift-range
  * still walks its own list, so nothing here moves an index the parent holds.
  */
-const { t, formatSize, nodeDisplayName, formatDate, formatMonthYear, zonedYearMonth, toDate } =
+const { t, formatSize, nodeDisplayName, parentDirName, formatDate, formatMonthYear, zonedYearMonth, toDate } =
   useLocale(() => props.locale);
 
 /* App plugins — an app's hold on a row (docs/APP-PLUGINS-API.md → "File
@@ -700,10 +700,10 @@ function snippetTitle(snippet: string): string {
                Location cell (tablo:t1). The dash read as a stray character under
                the filename in search results. -->
           <div
-            v-if="showParentPath && displayParentDirOf(n)"
+            v-if="showParentPath && parentDirName(n)"
             class="fe-grid__parent"
-            :title="displayParentDirOf(n)"
-          ><bdi>{{ displayParentDirOf(n) }}</bdi></div>
+            :title="parentDirName(n)"
+          ><bdi>{{ parentDirName(n) }}</bdi></div>
           <!-- bul:s3 — content snippet («» → <mark> via TEXT segments, no innerHTML) -->
           <div v-if="cardSnippet(n)" class="fe-grid__snippet" :title="snippetTitle(cardSnippet(n))">
             <template v-for="(seg, si) in snippetSegments(cardSnippet(n))" :key="si">

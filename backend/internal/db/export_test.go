@@ -35,6 +35,8 @@ func (o *NodesUnderSQL) SubtreeStatements(storageID int64, dir string, before ti
 	add("ListNodesUnder, deleted too", st, ok)
 	st, ok = o.staleStatement(storageID, dir, before)
 	add("ListStaleNodesUnder", st, ok)
+	st, ok = o.statsStatement(storageID, dir)
+	add("StatsUnder", st, ok)
 	return out
 }
 

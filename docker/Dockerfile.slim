@@ -110,9 +110,9 @@ RUN mkdir -p /tmp/embed/admin /tmp/embed/web && \
 # ---------------------------------------------------------------------------
 # Stage 3: Build the Go binary with embedded assets
 # ---------------------------------------------------------------------------
-# Bumped to 1.25 for golang.org/x/image v0.39+ (BMP/TIFF/WebP decoders we
-# import in internal/thumb/image.go register Go 1.25 toolchain features).
-FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS backend-build
+# backend/go.mod's Go: 1.26 since extism go-sdk moved to upstream main (its go.mod
+# asks for 1.26; the official image sets GOTOOLCHAIN=local, so it must match).
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS backend-build
 RUN apk --no-cache add git ca-certificates
 WORKDIR /src
 
@@ -120,9 +120,6 @@ WORKDIR /src
 # `go mod tidy` has been run locally) — `go mod download` will create one.
 COPY backend/go.mod ./
 COPY backend/go.sum* ./
-# A module go.mod replaces with a copy in the tree (third_party/extism-go-sdk,
-# FILEX.md there): `go mod download` needs it before the sources come.
-COPY backend/third_party/ ./third_party/
 RUN go mod download || go mod tidy
 
 # Copy backend sources + drop in embed assets from the frontend stage.

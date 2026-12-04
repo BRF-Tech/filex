@@ -216,6 +216,13 @@ func (h *Uploads) Upload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// The reply's links go back to the tool that sent the key: while nobody
+	// named the install's address, on the address it reached filex at
+	// (tenanturl.Resolver.WithCaller). The short address's target below is
+	// stored by the shortener and opened by others, so it stays on the
+	// install's own (linkCtx).
+	linkCtx := ctx
+	ctx = h.core.ops.tenants.WithCaller(r.WithContext(ctx)).Context()
 
 	r.Body = http.MaxBytesReader(w, r.Body, uploadMaxBytes+(1<<20))
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
@@ -264,6 +271,7 @@ func (h *Uploads) Upload(w http.ResponseWriter, r *http.Request) {
 	})
 
 	reply := uploadReply{}
+	target := ""
 	if public {
 		res, err := h.core.ops.CreateShare(ctx, stored.qualified, false, up.LinkDays, 0)
 		if err != nil {
@@ -274,19 +282,21 @@ func (h *Uploads) Upload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		reply.URL = inlineURL(res.URL)
+		target = inlineURL(h.core.ops.tenants.ForStorage(linkCtx, st.ID) + "/s/" + res.Token)
 		reply.shareToken = res.Token
 		if strings.HasPrefix(stored.mime, "image/") {
 			reply.ThumbnailURL = reply.URL
 		}
 	} else {
-		reply.URL = privateFileURL(h.core.ops.tenants.ForStorage(ctx, st.ID), st.Name, stored.rel)
+		reply.URL = privateFileURL(h.core.ops.tenants.ForStorageCaller(ctx, st.ID), st.Name, stored.rel)
+		target = privateFileURL(h.core.ops.tenants.ForStorage(linkCtx, st.ID), st.Name, stored.rel)
 	}
 
 	// The short address, when the uploader asks for one and an app holding
 	// the link-shortener role gives it; otherwise the link as it is.
 	if up.ShortLink && h.Shorten != nil {
 		if owner, err := store.GetUser(ctx, up.UserID); err == nil && owner != nil {
-			if short := h.Shorten(ctx, owner, wire.ShortenTarget{Kind: wire.ShortenUpload, URL: reply.URL, Link: reply.shareToken, Name: path.Base(stored.rel)}); short != "" {
+			if short := h.Shorten(ctx, owner, wire.ShortenTarget{Kind: wire.ShortenUpload, URL: target, Link: reply.shareToken, Name: path.Base(stored.rel)}); short != "" {
 				reply.URL = short
 			}
 		}
@@ -546,7 +556,7 @@ func (c uploadCore) mintDeletion(ctx context.Context, up *model.Uploader, st *mo
 	}); err != nil {
 		return "", err
 	}
-	return strings.TrimRight(c.ops.tenants.ForStorage(ctx, st.ID), "/") + "/x/" + tok, nil
+	return strings.TrimRight(c.ops.tenants.ForStorageCaller(ctx, st.ID), "/") + "/x/" + tok, nil
 }
 
 // uploadFilename derives a safe, unique storage name from the multipart

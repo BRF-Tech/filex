@@ -62,7 +62,10 @@ export function nodeRowToFileNode(
      explanation — the same fix reaching the folder listing and stopping at
      the view beside it, which is the split lesson #174 was written about. */
   const isSymlink = row.type === 'symlink';
-  const size = typeof row.size === 'number' ? row.size : 0;
+  /* A row with no `size` is one the server will not size for this person
+     (GitHub #149: nothing in it is theirs any more, or their part could not be
+     counted). It stays undefined, so formatNodeSize draws "-", not "0 B". */
+  const size = typeof row.size === 'number' ? row.size : undefined;
   const id = typeof row.id === 'number' ? row.id : undefined;
   /* ⚠⚠ THE CONTEXT MENU MUST BE THE SAME EVERYWHERE (owner, 2026-09-19). The
      menu gates Rename / Delete / Move to / Share on the row's own `perm` and

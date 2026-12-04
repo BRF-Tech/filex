@@ -1,0 +1,9 @@
+<p>{{ 'mail.greeting' | t }}</p>
+<p>{{ 'mail.account_verify.intro' | t: email: account.email }}</p>
+<p>{{ 'mail.account_verify.how' | t }}<br>
+<a class="btn" href="{{ link.url }}" data-text="href">{{ 'mail.account_verify.button' | t }}</a></p>
+<p class="link" data-text="skip">{{ link.url | link_to: link.url }}</p>
+{%- if verify.approval %}
+<p>{{ 'mail.account_verify.approval' | t }}</p>
+{%- endif %}
+<p class="note">{{ 'mail.valid_days' | t: count: verify.days }} {{ 'mail.account_verify.ignore' | t }}</p>

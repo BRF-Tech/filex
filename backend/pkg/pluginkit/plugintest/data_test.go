@@ -1,6 +1,7 @@
 package plugintest
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/brf-tech/filex/backend/pkg/pluginkit"
@@ -139,5 +140,21 @@ func TestShorten_TheAnswerLiesOnABase(t *testing.T) {
 	answer = "https://elsewhere.example.com/abc"
 	if _, err := h.Shorten(in); err == nil {
 		t.Fatal("an address on no base accepted")
+	}
+
+	// A code of one's own (0.64.0) only as filex sends it.
+	answer = "https://l.example.com/offer"
+	bases := in.Bases
+	if _, err := h.Shorten(&wire.ShortenInput{Code: "offer", Bases: bases}); err != nil {
+		t.Fatalf("a code filex sends: %v", err)
+	}
+	for _, bad := range []*wire.ShortenInput{
+		{Code: "offer", Existing: true, Bases: bases},
+		{Code: strings.Repeat("a", wire.ShortenMaxCode+1), Bases: bases},
+		{Code: " offer ", Bases: bases},
+	} {
+		if _, err := h.Shorten(bad); err == nil {
+			t.Fatalf("a call filex never makes went through: %+v", bad)
+		}
 	}
 }

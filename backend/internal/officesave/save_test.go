@@ -236,6 +236,59 @@ func TestSaveCSV_TheAppsSaveKeepsTheFilesDecimalComma(t *testing.T) {
 	assert.Equal(t, 2, res.Restored, "`007` and `042` in the rows edited")
 }
 
+// The Office editor app's save of a csv of dates since filex-office-editor
+// 0.5.4 (its GitHub #14): the app has x2t read the file in the editor's
+// region and write the save in its language, as a Document Server does
+// (until then it wrote every date mm-dd-yy, `11-01-26`, in every language,
+// and the file's dates were lost to it). The saves are the app's, measured
+// in Chromium (its e2e csvDatesRun, dates.csv with more forms of a date,
+// 2026-12-04): the editor's Save after a cell typed at E7. In English and
+// Turkish every date is written in one of R3's forms (csvDateWritten) and
+// keeps the file's text. Portuguese, French and German write their own
+// forms (dd/MM/yyyy, dd.MM.yyyy): no rule, as French's is none for Docs 9.4
+// (officesavetest Docs94FixtureSaved), so a date the save wrote another way
+// is written as saved; the ones it wrote as they were stay, and so does
+// `13/02/2026` in German (the Turkish form). The reported file, every date
+// dd/MM/yyyy, comes back as it was in Portuguese.
+func TestSaveCSV_TheAppsSaveOfDatesInTheEditorsLanguage(t *testing.T) {
+	const typed = "Merhaba dünya: ğüşıöç İĞÜŞÖÇ"
+	original := crlf("data;valor;nota", "01/11/2026;1000,50;a", "13/02/2026;2;b", "1.2.2026;3;c",
+		"2026-11-01;4;d", "15.03.2026;5;e", "01-02-2026;6;f")
+	saved := func(d1, d2, d3, d4, d5, d6 string) string {
+		return string(utf8BOM) + lf("data;valor;nota", d1+";1000,50;a", d2+";2;b", d3+";3;c", d4+";4;d", d5+";5;e", d6+";6;f;;"+typed)
+	}
+	want := func(d1, d2, d3, d4, d5, d6 string) string {
+		return crlf("data;valor;nota", d1+";1000,50;a", d2+";2;b", d3+";3;c", d4+";4;d", d5+";5;e", d6+";6;f;;"+typed)
+	}
+	asItWas := want("01/11/2026", "13/02/2026", "1.2.2026", "2026-11-01", "15.03.2026", "01-02-2026")
+	for _, c := range []struct{ locale, saved, want string }{
+		{"en-US", saved("1/11/2026", "13/02/2026", "1/2/2026", "11/1/2026", "15.03.2026", "1/2/2026"), asItWas},
+		{"tr", saved("1.11.2026", "13.02.2026", "1.02.2026", "1.11.2026", "15.03.2026", "1.02.2026"), asItWas},
+		{"pt-BR", saved("01/11/2026", "13/02/2026", "01/02/2026", "01/11/2026", "15/03/2026", "01/02/2026"),
+			want("01/11/2026", "13/02/2026", "01/02/2026", "01/11/2026", "15/03/2026", "01/02/2026")},
+		{"fr", saved("01/11/2026", "13/02/2026", "01/02/2026", "01/11/2026", "15/03/2026", "01/02/2026"),
+			want("01/11/2026", "13/02/2026", "01/02/2026", "01/11/2026", "15/03/2026", "01/02/2026")},
+		{"de", saved("01.11.2026", "13.02.2026", "01.02.2026", "01.11.2026", "15.03.2026", "01.02.2026"),
+			want("01.11.2026", "13/02/2026", "01.02.2026", "01.11.2026", "15.03.2026", "01.02.2026")},
+	} {
+		t.Run(c.locale, func(t *testing.T) {
+			out, res, err := SaveCSV(whole(t, original), []byte(c.saved), &Declared{Delimiter: ';'})
+			require.NoError(t, err)
+			assert.True(t, res.Applied, "kept: %+v", res.CSVKept)
+			assert.Empty(t, res.Panic)
+			assert.Equal(t, c.want, string(out))
+		})
+	}
+
+	// The reported file (GitHub #14 of filex-office-editor), saved in
+	// Portuguese with nothing changed: byte for byte.
+	reported := crlf("Data;Valor", "01/11/2026;1000,50", "13/02/2026;2")
+	out, res, err := SaveCSV(whole(t, reported), []byte(string(utf8BOM)+lf("Data;Valor", "01/11/2026;1000,50", "13/02/2026;2")), &Declared{Delimiter: ';'})
+	require.NoError(t, err)
+	assert.Equal(t, reported, string(out))
+	assert.Equal(t, 3, res.Unchanged)
+}
+
 // Bytes that are not UTF-8, with no mark and nothing said, over a UTF-8 file:
 // nothing to read them in, and nothing is guessed.
 func TestSaveCSV_UnreadableBytesAreRefused(t *testing.T) {

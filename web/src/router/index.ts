@@ -185,6 +185,16 @@ const routes: RouteRecordRaw[] = [
     meta: { public: true, layout: 'blank' },
   },
   {
+    // Task #400 (GitHub discussion #148): the sign-up, on the sign-in page's
+    // own card (views/Login.vue reads the route's name). The confirmation
+    // mail links here with `#verify=<token>`. Open or closed is the server's
+    // (`registration.open`); closed, the page says so.
+    path: '/register',
+    name: 'register',
+    component: () => import('@/views/Login.vue'),
+    meta: { public: true, layout: 'blank' },
+  },
+  {
     // The landing page, for both front doors and every role.
     //
     // ⚠⚠ It renders `Explore.vue` — the SAME component `/explore` renders, not
@@ -743,8 +753,24 @@ const routes: RouteRecordRaw[] = [
 // Firefox and WebKit, e2e 202).
 captureStoreLink();
 
-/** How far under the window's top a card a hash names is put. */
+/** How far under the window's top - under its sticky top bar, if it has
+ *  one - a card a hash names is put. */
 const ANCHOR_TOP = 16;
+/**
+ * ANCHOR_TOP below the page's sticky top bar. ⚠ The admin panel's bar
+ * (56 px) stays over the page: a card put 16 px under the window's top had
+ * its title under the bar (task #408: the banner's "Set it now" opened
+ * Settings with the Public address card's heading hidden, measured in
+ * Chromium).
+ */
+function anchorTop(): number {
+  const bar = document.querySelector('header');
+  if (!bar) return ANCHOR_TOP;
+  const pos = getComputedStyle(bar).position;
+  if (pos !== 'sticky' && pos !== 'fixed') return ANCHOR_TOP;
+  const r = bar.getBoundingClientRect();
+  return r.top <= 0 && r.bottom > 0 ? Math.round(r.bottom) + ANCHOR_TOP : ANCHOR_TOP;
+}
 /** Ends the hold of the last hash's card (lib/anchorHold). */
 let releaseAnchor: (() => void) | undefined;
 
@@ -770,8 +796,9 @@ const router = createRouter({
     if (to.hash && /^#[A-Za-z][\w-]*$/.test(to.hash)) {
       for (let i = 0; i < 30; i++) {
         if (document.querySelector(to.hash)) {
-          releaseAnchor = holdInView(to.hash, ANCHOR_TOP);
-          return { el: to.hash, top: ANCHOR_TOP };
+          const top = anchorTop();
+          releaseAnchor = holdInView(to.hash, top);
+          return { el: to.hash, top };
         }
         await new Promise((r) => setTimeout(r, 100));
       }
@@ -828,6 +855,11 @@ router.beforeEach(async (to) => {
       // door: a browser with a live session that hits /login never passes
       // through `/`, so naming `dashboard` here would have made the start-page
       // preference apply to some launches and not others.
+      return { name: startRouteName({ isAdmin: auth.isAdmin, userBase: onUserBase() }) };
+    }
+    // …nor the sign-up (task #400), unless it is the confirmation mail's
+    // link: the address is confirmed whoever is signed in at this browser.
+    if (to.name === 'register' && auth.isAuthenticated && !to.hash.startsWith('#verify=')) {
       return { name: startRouteName({ isAdmin: auth.isAdmin, userBase: onUserBase() }) };
     }
     return true;

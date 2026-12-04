@@ -15,6 +15,7 @@ package handlers
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/auth"
@@ -133,6 +134,14 @@ func (h *Shared) SharedWithMe(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": gerr.Error()})
 			return
 		}
+		// A grant naming a path inside filex's own directories is not an
+		// item anybody can have been shared: a trash entry's, since a delete
+		// takes the grants into the trash with the item (task #403). It
+		// neither makes a row nor names the storage. ⚠ It has to be dropped
+		// HERE, not left to the projector: project() builds a synthetic row
+		// from the grant when the node does not project, so a filtered node
+		// would come back as a bare `.filex-open` row anyway.
+		grants = slices.DeleteFunc(grants, func(g *model.FileGrant) bool { return syspath.Hidden(acl.CleanRel(g.PathPrefix)) })
 		if len(grants) == 0 {
 			continue
 		}
@@ -179,14 +188,6 @@ func (h *Shared) SharedWithMe(w http.ResponseWriter, r *http.Request) {
 				g = &capped
 			}
 			if confined && !root.Within(st.Name, rel) {
-				continue
-			}
-			// A grant naming a path inside filex's own directories is not an
-			// item anybody can have been shared. ⚠ It has to be dropped HERE,
-			// not left to the projector: project() builds a synthetic row from
-			// the grant when the node does not project, so a filtered node
-			// would come back as a bare `.filex-open` row anyway.
-			if syspath.Hidden(rel) {
 				continue
 			}
 			entry := h.project(r.Context(), st, g, rel)

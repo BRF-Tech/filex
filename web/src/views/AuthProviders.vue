@@ -35,6 +35,8 @@ import Modal from '@/components/ui/Modal.vue';
 import Select from '@/components/ui/Select.vue';
 import Spinner from '@/components/ui/Spinner.vue';
 import OpenFirstSignInNotice from '@/components/OpenFirstSignInNotice.vue';
+import NewAccountsSummary from '@/components/settings/NewAccountsSummary.vue';
+import type { NewAccountsSummary as NewAccountsSummaryData } from '@/api/newAccounts';
 
 const { t, locale } = useI18n();
 const toast = useToastStore();
@@ -52,6 +54,9 @@ const reviewPending = ref(false);
 /** Task #381: the storages a first sign-in through these providers opens to
  *  anybody (the server's `open_storages`). */
 const openStorages = ref<OpenStorage[]>([]);
+/** Task #400: what an account these providers open starts with (Admin →
+ *  Settings → New accounts; the server's `new_accounts`). */
+const newAccounts = ref<NewAccountsSummaryData | null>(null);
 /** Each LDAP provider's sync, for its card. */
 const syncs = reactive<Record<string, DirectorySyncStatus | undefined>>({});
 
@@ -125,6 +130,7 @@ async function load() {
     secretKey.value = o.secretKey;
     reviewPending.value = o.reviewPending === true;
     openStorages.value = o.openStorages ?? [];
+    newAccounts.value = o.newAccounts ?? null;
   } catch (e) {
     toast.error(extractError(e, t('errors.generic')));
   } finally {
@@ -228,6 +234,11 @@ onMounted(load);
          with access control off is open to every account: said here too,
          where the provider is changed. -->
     <OpenFirstSignInNotice :storages="openStorages" class="max-w-3xl" />
+
+    <!-- Task #400: what an account a provider opens starts with - the one
+         setting every provider shares, one click away. A warning when a new
+         account would see no storage at all. -->
+    <NewAccountsSummary v-if="newAccounts" :summary="newAccounts" link class="max-w-3xl" />
 
     <!-- The upgrade bound every provider to every tenant (nothing changed for
          anyone): said until the operator has looked. -->

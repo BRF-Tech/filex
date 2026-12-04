@@ -76,6 +76,23 @@ export interface LoginRequest {
   captcha_local?: string;
 }
 
+/** A sign-up on the sign-in page (task #400, POST /api/auth/register). */
+export interface RegisterRequest {
+  email: string;
+  password: string;
+  display_name?: string;
+  /** The language the form was filled in: the confirmation mail is written in it. */
+  locale?: string;
+  captcha_token?: string;
+  captcha_local?: string;
+}
+
+/**
+ * Where a sign-up stands: a mail to confirm the address went out, the account
+ * waits for an administrator, or it may sign in now.
+ */
+export type RegisterStatus = 'verify_email' | 'pending_approval' | 'active';
+
 /** A sign-in typed on the platform's address for a tenant that has an address
  *  of its own ends there: the browser carries `code` (one use, a minute) to
  *  that address's sign-in page, which redeems it (`AuthApi.handoff`). */
@@ -179,6 +196,7 @@ export interface StorageDriverDescriptor {
  */
 export type { CatalogCoverage } from '@brftech/filex-core';
 import type { CatalogCoverage, NotificationE2E } from '@brftech/filex-core';
+import type { NewAccountsSummary } from './newAccounts';
 
 export interface StorageRef {
   id: number;
@@ -430,6 +448,10 @@ export interface Capabilities {
   oidc_auto_redirect?: boolean;
   /** Password sign-in is off, but the bootstrap administrator may still use it (recovery). */
   auth_recovery_login?: boolean;
+  /** Sign-up on the sign-in page (task #400, Admin → Settings → New
+   *  accounts). Absent on an older server, and closed is the same as absent:
+   *  the page offers no "Create an account" link. */
+  registration?: { open: boolean };
   /** Multi-tenant mode IN FORCE on this server (0.53, Admin → Multi-tenant
    *  mode). The one answer every screen reads (composables/useTenancy):
    *  false, and nothing about tenants or realms is drawn. Absent on an older
@@ -688,6 +710,9 @@ export interface AuthProvidersOverview {
    *  sign-in through one of these providers opens to anybody. Optional: a
    *  server before 0.63 does not say. */
   openStorages?: OpenStorage[];
+  /** Task #400: what an account a provider opens by itself starts with
+   *  (Admin → Settings → New accounts). Null from a server that does not say. */
+  newAccounts?: NewAccountsSummary | null;
   /** FILEX_MULTI_TENANT: providers are bound to tenants. */
   multiTenant: boolean;
   /** The upgrade bound every provider to every tenant; the operator has not reviewed it yet. */

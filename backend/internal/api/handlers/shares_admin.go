@@ -136,7 +136,8 @@ func (h *SharesAdmin) list(w http.ResponseWriter, r *http.Request, appsOnly bool
 		}
 	}
 	names := personNames(r.Context(), h.Store, creators)
-	base := h.Tenants.FromRequest(r)
+	// ForCaller: the list goes back to the administrator who asked.
+	base := h.Tenants.ForCaller(r)
 	fillShareStates(rows, time.Now())
 	for _, row := range rows {
 		if row != nil && row.Share != nil && row.Share.CreatedBy != nil {

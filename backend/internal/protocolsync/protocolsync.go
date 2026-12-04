@@ -416,11 +416,21 @@ func (s *Syncer) Delete(ctx context.Context, st *model.Storage, rel string) {
 //
 // It is filex's one answer to "these bytes are gone for good, drop the rows":
 // the protocol servers' deletes, the explorer's delete of an item already gone
-// or on a storage that keeps no trash (vfDelete) and the operations queue's
-// (Manager.SyncHardDelete) all end here, so none of them can release less than
-// the others. Every row goes on its own, deepest first, through the accounting
-// store (each file's bytes leave its owner's quota) - never a folder row alone,
-// whose parent_id cascade would take its contents and release nothing.
+// or on a storage that keeps no trash (vfDelete), the AI/MCP tools' and the
+// operations queue's (Manager.SyncHardDelete) all end here, so none of them
+// can release less than the others. Every row goes on its own, deepest first,
+// through the accounting store (each file's bytes leave its owner's quota) -
+// never a folder row alone, whose parent_id cascade would take its contents
+// and release nothing.
+//
+// ⚠⚠ The grants at rel and below go too (GrantsPurged, task #403), whether or
+// not the catalogue had a row: a grant names a path, and one left there is a
+// grant on the next item made under that name. A delete that found the item
+// already gone ends here as well: the person asked for it gone, and its rows,
+// shares and comments go the same way. A move to another storage drops its
+// source's rows with DeleteRowsKeepGrants or after GrantsLeave, so the audit
+// log says where the grants went. Only filex's own deletes come here; a scan
+// that finds an item gone does not (internal/sync), and its grants stay.
 //
 // Also dropped, with the folder (issue #104):
 //
@@ -431,6 +441,20 @@ func (s *Syncer) Delete(ctx context.Context, st *model.Storage, rel string) {
 //     Resolver: their rows cascade with the file's, and nothing would ever
 //     reach the bytes again.
 func (s *Syncer) DeleteRows(ctx context.Context, st *model.Storage, rel string) (string, bool) {
+	name, ok := s.dropRows(ctx, st, rel)
+	s.GrantsPurged(ctx, st, rel)
+	return name, ok
+}
+
+// DeleteRowsKeepGrants is DeleteRows that leaves the grants: for the source of
+// a move to another storage (aiOps.moveAcross), whose rows go before its bytes
+// and whose grants GrantsLeave removes once the bytes are gone.
+func (s *Syncer) DeleteRowsKeepGrants(ctx context.Context, st *model.Storage, rel string) (string, bool) {
+	return s.dropRows(ctx, st, rel)
+}
+
+// dropRows is DeleteRows' rows.
+func (s *Syncer) dropRows(ctx context.Context, st *model.Storage, rel string) (string, bool) {
 	clean := NormalizePath(rel)
 	node, _ := s.Store.GetNodeByPath(ctx, st.ID, pathkey.Hash(st.ID, clean))
 	if node == nil {
@@ -505,9 +529,15 @@ func (s *Syncer) Move(ctx context.Context, st *model.Storage, srcRel, dstRel str
 // pointing at a path with nothing behind it, and nothing later notices,
 // because the paths still look plausible. The AI/MCP surface did exactly that
 // until it was pointed here.
+//
+// ⚠⚠ The grants move FIRST, and whatever the rows do (task #403): a grant
+// names a path, the bytes are already at dstRel, and a folder nobody has
+// browsed has no row to move. A grant left on srcRel is a grant on whatever
+// takes the old name next (grants.go).
 func (s *Syncer) MoveRows(ctx context.Context, st *model.Storage, srcRel, dstRel string) bool {
 	srcClean := NormalizePath(srcRel)
 	dstClean := NormalizePath(dstRel)
+	s.moveGrants(ctx, st, srcClean, dstClean)
 	node, _ := s.Store.GetNodeByPath(ctx, st.ID, pathkey.Hash(st.ID, srcClean))
 	if node == nil {
 		return false

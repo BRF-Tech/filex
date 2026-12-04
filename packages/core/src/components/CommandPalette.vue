@@ -48,6 +48,7 @@ import { fileIconTile } from '../lib/fileIcons';
 import { foldText } from '../lib/fileFilters';
 import { visibleName } from '../lib/nameRule';
 import { useLocale } from '../composables/useLocale';
+import { labelHomeSegments } from '../lib/homeFolder';
 import { sayFailure } from '../lib/errorWords';
 
 const props = defineProps<{
@@ -109,7 +110,7 @@ const emit = defineEmits<{
   (e: 'split-toggle'): void;
 }>();
 
-const { t, nodeDisplayName } = useLocale(() => props.locale);
+const { t, nodeDisplayName, homeFolderName } = useLocale(() => props.locale);
 
 const query = ref('');
 const active = ref(0);
@@ -291,17 +292,36 @@ function scheduleEverywhere(q: string) {
   }, EVERYWHERE_DEBOUNCE_MS);
 }
 
+/** The hit's wire path (`<storage>://<rel>`), or null when it names no storage. */
+function hitWire(h: GlobalSearchHit): string | null {
+  const storage =
+    (typeof h.storage === 'string' && h.storage) ||
+    (typeof h.storage_name === 'string' && h.storage_name) ||
+    '';
+  if (!storage) return null;
+  return `${storage}://${String(h.path ?? '').replace(/^\/+|\/+$/g, '')}`;
+}
+
+/** The hit's name as shown: a person's own folder by its name (lib/homeFolder). */
+function hitName(h: GlobalSearchHit): string {
+  return homeFolderName(hitWire(h)) ?? String(h.name ?? h.path ?? '');
+}
+
 /** Parent-path crumb for a hit row (storage label when the hit carries one). */
 function hitCrumb(h: GlobalSearchHit): string {
+  const wire = hitWire(h);
+  /* Task #400 — people's own folders on the way read by their names
+     (lib/homeFolder), as in every view's Location line. */
+  const named = (dir: string) => (wire ? labelHomeSegments(wire, dir, homeFolderName) : dir);
   /* wiring:e2 names — a hit inside an encrypted folder carries its plaintext
      parent (the explorer's name view); the stored path would print ciphertext. */
   if (typeof h.e2e_display_dir === 'string') {
     const drive = (typeof h.storage === 'string' && h.storage) || '';
-    return [drive, h.e2e_display_dir].filter(Boolean).join('/') || '/';
+    return [drive, named(h.e2e_display_dir)].filter(Boolean).join('/') || '/';
   }
   const rel = String(h.path ?? '').replace(/^\/+|\/+$/g, '');
   const slash = rel.lastIndexOf('/');
-  const parent = slash === -1 ? '' : rel.slice(0, slash);
+  const parent = named(slash === -1 ? '' : rel.slice(0, slash));
   const storage =
     (typeof h.storage === 'string' && h.storage) ||
     (typeof h.storage_name === 'string' && h.storage_name) ||
@@ -325,7 +345,7 @@ const hitItems = computed<HitItem[]>(() => {
         id: `hit:${h.account?.id ?? ''}:${h.storage_id ?? ''}:${h.path ?? ''}:${h.id ?? ''}`,
         // Shown through `visibleName` (lib/nameRule, task #238): a bidi
         // control in a found name cannot hide its extension here either.
-        label: visibleName(String(h.name ?? h.path ?? '')),
+        label: visibleName(hitName(h)),
         icon: '', // hit rows draw their real tile — see iconHtml()
         hit: h,
         crumb: visibleName(hitCrumb(h)),

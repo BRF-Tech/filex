@@ -52,7 +52,7 @@ executors:
   # backend/go.mod's (the guard holds the tag to it).
   go-node:
     docker:
-      - image: cimg/go:1.25-node
+      - image: cimg/go:1.26-node
     resource_class: large
   # The browsers Playwright needs, at the version pnpm-lock.yaml pins (the
   # guard holds the tag to it), so nothing is downloaded per run.
@@ -154,7 +154,7 @@ jobs:
   # the list, this job holds only how many copies there are.
   go:
     docker:
-      - image: cimg/go:1.25-node
+      - image: cimg/go:1.26-node
       - image: postgres:17
         environment:
           POSTGRES_USER: filex
@@ -174,7 +174,7 @@ jobs:
           USER: "filex;filexpass"
           SHARE: "data;/tmp;;no;no;filex;;;"
     resource_class: large
-    parallelism: 8
+    parallelism: 7
     environment:
       FILEX_TEST_PG_DSN: "postgres://filex:filex@127.0.0.1:5432/postgres?sslmode=disable"
       FILEX_TEST_MYSQL_DSN: "root:filex@tcp(127.0.0.1:3306)/mysql?parseTime=true&loc=UTC&charset=utf8mb4"

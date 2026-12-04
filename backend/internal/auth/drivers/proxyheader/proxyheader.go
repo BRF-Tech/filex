@@ -251,7 +251,10 @@ func (d *Driver) Authenticate(r *http.Request) (*model.User, error) {
 	// An account from before migration 00084 with no password here is the
 	// proxy's (a no-op once labelled, so cheap on every request).
 	auth.ClaimSource(ctx, d.store, user, model.AuthSourceProxy)
-	_ = d.store.TouchLastLogin(ctx, user.ID)
+	// Every request is a sign-in here, so this is where it is stamped; an
+	// account switched off, or of a suspended tenant, is refused by the
+	// middleware right after and is not stamped (auth.RecordSignIn).
+	auth.RecordSignIn(ctx, d.store, user)
 	return user, nil
 }
 

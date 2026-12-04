@@ -15,6 +15,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -48,6 +49,11 @@ type SSHKeys struct {
 	Port int
 	// FTPS is the other non-HTTP endpoint's shape.
 	FTPS FTPSFacts
+	// Origin, when wired, answers the install's address for this request at
+	// the moment of asking (the address saved on the admin panel included,
+	// or - nobody named one - the address the caller reached filex at); Host
+	// and FTPS.Host are then its host name.
+	Origin func(r *http.Request) string
 }
 
 // FTPSFacts is what an FTP client needs to be told, computed on the server.
@@ -74,13 +80,27 @@ func NewSSHKeys(store db.Store, res *protocolauth.Resolver, enabled bool, host s
 	return &SSHKeys{Store: store, Auth: res, Enabled: enabled, Host: host, Port: port, FTPS: ftps}
 }
 
-func (h *SSHKeys) connection() map[string]any {
+func (h *SSHKeys) connection(r *http.Request) map[string]any {
+	host, ftps := h.Host, h.FTPS
+	if h.Origin != nil {
+		host = hostnameOf(h.Origin(r))
+		ftps.Host = host
+	}
 	return map[string]any{
 		"enabled": h.Enabled,
-		"host":    h.Host,
+		"host":    host,
 		"port":    h.Port,
-		"ftps":    h.FTPS,
+		"ftps":    ftps,
 	}
+}
+
+// hostnameOf is the host name of an absolute address, "" for none.
+func hostnameOf(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return u.Hostname()
 }
 
 // List returns the caller's own keys.
@@ -95,7 +115,7 @@ func (h *SSHKeys) List(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	out := h.connection()
+	out := h.connection(r)
 	out["keys"] = keys
 	// The login name a client must use. It is the username when the account has
 	// one, because an `@` in an SSH login has to be quoted in every client's

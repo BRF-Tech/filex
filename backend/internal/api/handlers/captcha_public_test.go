@@ -308,7 +308,7 @@ func TestCaptchaEndpoints_ConfigAndTheLocalChallenge(t *testing.T) {
 	out := captchaBody(t, rec)
 	assert.Equal(t, "turnstile", out["provider"])
 	assert.Equal(t, "1x00000000000000000000AA", out["site_key"])
-	assert.Len(t, out["forms"], 4)
+	assert.Len(t, out["forms"], len(captcha.Forms))
 
 	// The provider answers the server: an unloaded script is not an outage.
 	e.provider.body = `{"success":false,"error-codes":["invalid-input-response"]}`

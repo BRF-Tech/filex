@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/archivecli"
@@ -79,6 +80,10 @@ type Capabilities struct {
 	// Nil = the field is absent and the page keeps its one button from
 	// `auth_drivers` (docs/TENANT-ADMIN.md).
 	SSO func(r *http.Request) []ssoMethod
+	// Registration answers whether the sign-in page offers a sign-up on the
+	// address asked on (handlers.Registration.Open): `registration` {open}.
+	// Nil: closed.
+	Registration func(r *http.Request) bool
 	// Queued names the changes this server runs as jobs of its operations queue
 	// when asked with `queued=1`: "rename" on POST /api/files/manager?action=rename,
 	// "restore" on POST /api/files/manager/restore, "purge" on
@@ -224,6 +229,10 @@ func (h *Capabilities) Get(w http.ResponseWriter, r *http.Request) {
 	if h.SSO != nil {
 		merged["auth_sso"] = h.SSO(r)
 	}
+	// Open registration (task #400): the sign-in page shows "Create an
+	// account" only when this says so, and the sign-up endpoint refuses on
+	// the same answer.
+	merged["registration"] = map[string]any{"open": h.Registration != nil && h.Registration(r)}
 	/* kimlik:e3 cloud */
 	if h.CloudEnabled {
 		merged["cloud"] = map[string]any{"enabled": true, "signup_url": "/api/cloud/signup"}
@@ -296,6 +305,21 @@ func (h *Capabilities) Get(w http.ResponseWriter, r *http.Request) {
 	// draws the button from this and from nothing else.
 	if h.Assistant != nil && auth.UserFrom(r.Context()) != nil {
 		merged["assistant"] = h.Assistant.Capability(r.Context())
+	}
+	// The person's own folder (the New accounts setting, task #400), as a
+	// wire path: the explorer shows it by a name people read ("My folder")
+	// while the storage keeps the uid it is named after. Absent: none.
+	if home := homeFolderWire(r.Context(), h.Store); home != "" {
+		merged["home_folder"] = home
+	}
+	// Other people's own folders the caller can see, wire path -> the
+	// owner's name: the explorer shows the name, not the uid. Only folders
+	// that appear to the caller (auth.HomeFoldersSeenBy); a signed-in
+	// caller's only.
+	if u := auth.UserFrom(r.Context()); u != nil && h.Store != nil && h.ACL != nil {
+		if others := auth.HomeFoldersSeenBy(r.Context(), h.Store, h.ACL, u); len(others) > 0 {
+			merged["home_folders"] = others
+		}
 	}
 	if len(h.Queued) > 0 {
 		merged["queued"] = h.Queued
@@ -386,7 +410,8 @@ func (h *Capabilities) Get(w http.ResponseWriter, r *http.Request) {
 	// the client falls back to the address it loaded from, as before.
 	// It is not a secret (every share link carries it), so an anonymous caller
 	// gets it too.
-	if origin := h.Tenants.FromRequest(r); origin != "" && (h.PublicURLSet || origin != h.Tenants.Fallback()) {
+	configured := h.publicURLSet()
+	if origin := h.Tenants.FromRequest(r); origin != "" && (configured || origin != h.Tenants.Fallback()) {
 		merged["public_url"] = origin
 	}
 	// Said separately from the address itself, so the admin panel can put up a
@@ -394,7 +419,11 @@ func (h *Capabilities) Get(w http.ResponseWriter, r *http.Request) {
 	// link is then built on the built-in guess, and the person who finds out is
 	// whoever receives the link (issue #32 — a compose file setting a variable
 	// filex has never read, and links to localhost:5212 on a public host).
-	merged["public_url_configured"] = h.PublicURLSet
+	//
+	// "Configured" counts the address saved on the admin panel (task #408),
+	// as much as FILEX_PUBLIC_URL or `public_url`: the sign comes down the
+	// moment it is saved there.
+	merged["public_url_configured"] = configured
 
 	// The rules the clients used to keep copies of (capabilities_rules.go).
 	h.publishRules(r, c, merged)
@@ -510,4 +539,33 @@ func redactExternalHosts(merged map[string]any) {
 		delete(entry, "url")
 		ext[name] = entry
 	}
+}
+
+// homeFolderWire is the signed-in person's own folder as `<storage>://<rel>`,
+// or "" (no person, no folder, a storage gone).
+func homeFolderWire(ctx context.Context, store db.Store) string {
+	u := auth.UserFrom(ctx)
+	if u == nil || store == nil {
+		return ""
+	}
+	n := auth.HomeFolderOf(ctx, store, u.ID)
+	if n == nil {
+		return ""
+	}
+	st, err := store.GetStorage(ctx, n.StorageID)
+	if err != nil || st == nil {
+		return ""
+	}
+	return st.Name + "://" + strings.Trim(n.Path, "/")
+}
+
+// publicURLSet reports whether somebody named the install's address: the
+// shared resolver's address when the router wired one (the environment, the
+// file or the panel), else the PublicURLSet a handler built on its own was
+// given.
+func (h *Capabilities) publicURLSet() bool {
+	if h.Tenants.Address != nil {
+		return h.Tenants.Address.Declared()
+	}
+	return h.PublicURLSet
 }

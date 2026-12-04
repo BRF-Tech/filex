@@ -8,8 +8,10 @@
  *   - `GET /api/files/quota/me` — the person's upload counter,
  *     `SUM(nodes.size) WHERE owner_id = me`. Only the upload path sets an
  *     owner, so every file a storage sync discovered counts for nobody;
- *   - `GET /api/files/quota/storages` — how full each drive the person can
- *     open is (RBAC-filtered, the figure Home's drive cards print).
+ *   - `GET /api/files/quota/storages` — how much of each drive the person
+ *     can open (RBAC-filtered: the whole drive for whoever can open its root,
+ *     the folders they were granted otherwise, GitHub #149; the figure Home's
+ *     drive cards print).
  *
  * The line used to print the first for everybody, under "Storage", in the
  * very sentence Home's card uses for the second. Measured on a production

@@ -192,4 +192,79 @@ func TestRBAC_Grants_And_SelfTokens(t *testing.T) {
 	require.Equal(t, http.StatusOK, st, "folder grant: %s", raw)
 	require.NoError(t, json.Unmarshal(raw, &fg))
 	assert.True(t, fg.IsDir, "a folder's grant is a folder grant whatever the request says")
+
+	// Task #403: a delete into the trash takes the grants with the item, to
+	// its trash key. Every place that lists them shows them where the item
+	// came from, marked in the trash, never at that key, and they can only
+	// be removed: no new grant, no level change, no panel on a path in the
+	// trash. Up to 0.63 the key was listed as the grant's path.
+	t.Run("a grant on something in the trash is shown where the item came from", func(t *testing.T) {
+		gamma, err := store.CreateNode(ctx, &model.Node{
+			StorageID: s1.ID, Name: "gamma", Path: "/gamma", PathHash: mutTestPathHash(s1.ID, "/gamma"),
+			Type: model.NodeTypeDirectory,
+		})
+		require.NoError(t, err)
+		wid := createUser(t, srv.URL, adminClient, "w@test.local", "WhoPass1!", model.RoleUser)
+		st, raw := doReq(t, adminClient, http.MethodPost, srv.URL+"/api/files/permissions",
+			map[string]any{"path": "s1://gamma", "user_id": wid, "level": "editor"})
+		require.Equal(t, http.StatusOK, st, "grant: %s", raw)
+		var given struct {
+			ID int64 `json:"id"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &given))
+		crew, err := store.CreateGroup(ctx, &model.Group{Name: "crew"})
+		require.NoError(t, err)
+		crewGrant, err := store.CreateGroupFileGrant(ctx, &model.FileGrant{StorageID: s1.ID, PathPrefix: "gamma", IsDir: true, GroupID: crew.ID, Level: "viewer"})
+		require.NoError(t, err)
+		const key = ".filex-trash/1700000000-ab12cd__gamma"
+		require.NoError(t, store.SoftDeleteAndRetag(ctx, gamma.ID, "/"+key, mutTestPathHash(s1.ID, "/"+key), "/gamma"))
+
+		st, raw = doReq(t, adminClient, http.MethodGet, srv.URL+"/api/admin/grants", nil)
+		require.Equal(t, http.StatusOK, st)
+		assert.NotContains(t, string(raw), ".filex-trash", "Folder access names no trash key")
+		require.NoError(t, json.Unmarshal(raw, &gl))
+		seen := 0
+		for _, g := range gl.Grants {
+			if g["path_prefix"] != "gamma" {
+				continue
+			}
+			seen++
+			assert.Equal(t, "s1://gamma", g["path"])
+			assert.Equal(t, true, g["in_trash"], "%v", g)
+			assert.EqualValues(t, gamma.ID, g["trash_entry_id"], "the trash entry to open")
+		}
+		assert.Equal(t, 2, seen, "the person's and the group's")
+
+		st, raw = doReq(t, adminClient, http.MethodGet, srv.URL+"/api/admin/groups/"+itoa64(crew.ID), nil)
+		require.Equal(t, http.StatusOK, st, "%s", raw)
+		assert.NotContains(t, string(raw), ".filex-trash", "a group's folders name no trash key")
+		assert.Contains(t, string(raw), `"in_trash":true`)
+
+		st, raw = doReq(t, adminClient, http.MethodPost, srv.URL+"/api/files/permissions",
+			map[string]any{"path": "s1://" + key, "user_id": uid, "level": "viewer"})
+		assert.Equal(t, http.StatusConflict, st, "no new grant in the trash: %s", raw)
+		st, _ = doReq(t, adminClient, http.MethodPatch, srv.URL+"/api/files/permissions/"+itoa64(given.ID), map[string]any{"level": "viewer"})
+		assert.Equal(t, http.StatusConflict, st, "no level change on a grant in the trash")
+		st, _ = doReq(t, adminClient, http.MethodPatch, srv.URL+"/api/files/permissions/groups/"+itoa64(crewGrant.ID), map[string]any{"level": "editor"})
+		assert.Equal(t, http.StatusConflict, st, "nor on a group's")
+		st, _ = doReq(t, adminClient, http.MethodGet, srv.URL+"/api/files/permissions?path=s1://"+key, nil)
+		assert.Equal(t, http.StatusConflict, st, "no panel on a path in the trash")
+
+		whoClient := freshClient(t)
+		testutil.LoginAs(t, srv, whoClient, "w@test.local", "WhoPass1!")
+		st, raw = doReq(t, whoClient, http.MethodGet, srv.URL+"/api/files/manager/shared-with-me", nil)
+		require.Equal(t, http.StatusOK, st, "%s", raw)
+		var shared struct {
+			Files    []map[string]any `json:"files"`
+			Storages []string         `json:"storages"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &shared))
+		assert.Empty(t, shared.Files, "nothing live is shared with her")
+		assert.Empty(t, shared.Storages, "nor is the storage")
+
+		st, raw = doReq(t, adminClient, http.MethodDelete, srv.URL+"/api/admin/grants/"+itoa64(given.ID), nil)
+		assert.Equal(t, http.StatusOK, st, "it can be removed: %s", raw)
+		st, raw = doReq(t, adminClient, http.MethodDelete, srv.URL+"/api/admin/grants/groups/"+itoa64(crewGrant.ID), nil)
+		assert.Equal(t, http.StatusOK, st, "a group's too: %s", raw)
+	})
 }

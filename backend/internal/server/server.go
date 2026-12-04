@@ -59,6 +59,8 @@ import (
 	"github.com/brf-tech/filex/backend/internal/plugin"
 	"github.com/brf-tech/filex/backend/internal/pluginreq"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
+	"github.com/brf-tech/filex/backend/internal/protocolsync"
+	"github.com/brf-tech/filex/backend/internal/publicaddr"
 	"github.com/brf-tech/filex/backend/internal/queue"
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
@@ -106,6 +108,7 @@ import (
 // Server is the high-level wrapper around HTTP + workers.
 type Server struct {
 	cfg             config.Config
+	addr            *publicaddr.Address
 	store           db.Store
 	sqlDB           *sql.DB
 	worker          *syncpkg.Worker
@@ -200,6 +203,16 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	sqlDB, err := dbDrv.Open(ctx, cfg.DB.DSN)
 	if err != nil {
 		return nil, err
+	}
+	// A database server started beside filex - a Compose service, the Helm
+	// chart's Postgres - can still be starting: wait for it (FILEX_DB_WAIT)
+	// instead of exiting into a restart loop (GitHub #147). A wrong password
+	// or a missing database still fails here at once, with the message the
+	// migration gave before. Only `serve` waits; the CLI commands answer at
+	// once (they are run by hand, against a server that is already up).
+	if err := db.WaitReady(ctx, dbDrv, sqlDB, cfg.DB.Wait, slog.Default()); err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("server: migrate: %w", err)
 	}
 	if err := db.Migrate(ctx, dbDrv, sqlDB); err != nil {
 		return nil, fmt.Errorf("server: migrate: %w", err)
@@ -307,6 +320,20 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 			slog.Int("exceptions", rep.ExceptionsChanged))
 	}
 
+	// The trash entries an older version made get their grants, once (task
+	// #403): up to 0.63 a delete into the trash left them on the path the item
+	// came from, where a new item made under that name reached them. Before
+	// anything is served, so no request meets them half carried.
+	// ⚠ A failure does not stop the start: what it moved stays moved, and the
+	// next start does the rest.
+	if res, ran, err := trash.CarryLegacyGrants(ctx, store); err != nil {
+		slog.Error("trash: the grants of entries deleted before this version were not all carried into the trash; the next start tries again",
+			slog.Any("err", err))
+	} else if ran && res.Moved > 0 {
+		slog.Info("trash: entries deleted before this version took their grants into the trash",
+			slog.Int("entries", res.Entries), slog.Int("grants", res.Moved))
+	}
+
 	/* wiring:e2 — install-time settings, pinned for the life of the install.
 	 *
 	 * E2E key escrow is decided once, here, and never again: an encrypted
@@ -376,6 +403,30 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	if err := loginGuard.Load(ctx); err != nil {
 		slog.Warn("loginguard: started without the table's settings or counters", slog.Any("err", err))
 	}
+	// The install's public address (task #408, internal/publicaddr):
+	// FILEX_PUBLIC_URL, else `public_url`, else the address saved on the
+	// admin panel, else the built-in guess. ONE value, handed to everything
+	// that builds a link; a value saved on the panel applies at once.
+	pubAddr := publicaddr.New(cfg, store)
+	if err := pubAddr.Load(ctx); err != nil {
+		slog.Warn("public address: the panel's value could not be read; links use the configured address this start", slog.Any("err", err))
+	}
+	// The OIDC callback config.Load put on the guess follows an address saved
+	// on the panel - read at start, so a change there applies to a provider
+	// set in the environment at the next start (a provider set on the
+	// Identity providers page is rebuilt at once, below).
+	if pubAddr.Set() && !pubAddr.Pinned() {
+		guessed := strings.TrimRight(cfg.PublicURL, "/") + "/api/auth/oidc/callback"
+		if cfg.Auth.OIDC.RedirectURL == guessed {
+			cfg.Auth.OIDC.RedirectURL = pubAddr.URL() + "/api/auth/oidc/callback"
+			slog.Info("auth: the OIDC callback follows the public address saved on the admin panel",
+				slog.String("redirect_url", cfg.Auth.OIDC.RedirectURL))
+		}
+	}
+	// What is built from the address at start (the push contact, the own-
+	// domain service's platform host, the banner) reads it as it is now.
+	startCfg := cfg
+	startCfg.PublicURL, startCfg.PublicURLSet = pubAddr.URL(), pubAddr.Set()
 	// Which address a request came from. Forwarded headers are believed only
 	// from a trusted proxy: `login.trusted_proxies` (the admin page, held in
 	// the limiter's memory; seeded above) wins over the configuration's list,
@@ -455,6 +506,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		MultiTenant:     cfg.MultiTenant,
 		RecoveryLogin:   cfg.Auth.RecoveryLogin,
 		PublicURL:       cfg.PublicURL,
+		PublicURLFunc:   pubAddr.URL,
 		LoginEmailToken: loginEmailToken,
 		RetryBackoff:    []time.Duration{5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second},
 	}, envAuth)
@@ -462,6 +514,13 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		return nil, fmt.Errorf("auth: %w", err)
 	}
 	authLive.Start(ctx)
+	// A page provider's OIDC callback defaults to the public address: one
+	// saved on the panel rebuilds them, so the next sign-in names it.
+	pubAddr.OnChange(func(string) {
+		if err := authLive.Reload(context.WithoutCancel(ctx)); err != nil {
+			slog.Warn("auth: the sign-in providers were not rebuilt for the new public address", slog.Any("err", err))
+		}
+	})
 	// Directory sync on each provider's interval (sync_interval; off unless
 	// set) — docs/LDAP.md → Directory sync.
 	go authLive.RunDirectorySync(ctx)
@@ -506,6 +565,10 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	// boot where no row exists yet, and the rows win from then on
 	// (internal/search settings.go). Seeded before anything below reads them.
 	search.SeedSettings(ctx, store, cfg.Search)
+	// Open registration and what a new account starts with (task #400):
+	// the variables and config.yaml seed them once (auth newaccount.go).
+	auth.SeedNewAccountSettings(ctx, store, cfg.Auth.Registration.Enabled, cfg.Auth.Registration.Approval,
+		cfg.Auth.Registration.VerifyEmail, cfg.Auth.NewAccountRole)
 	var idx *search.Index
 	if cfg.Search.Enabled {
 		idx, err = search.Open(cfg.Search.IndexPath)
@@ -791,6 +854,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 
 	srvObj := &Server{
 		cfg:          cfg,
+		addr:         pubAddr,
 		box:          authBox,
 		plugins:      pluginMgr,
 		appPlugins:   appPlugins,
@@ -826,6 +890,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		0,
 	)
 	officeSessions.Store(ooSvc)
+	ooSvc.LivePublicURL = pubAddr.URL
 	ooSvc.Live = func(ctx context.Context) (string, string) {
 		st := extResolver.Get(ctx, external.OnlyOffice)
 		if !st.Enabled {
@@ -1121,7 +1186,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 			// Web Push (internal/notify push.go): what the bell tells a person
 			// reaches their phone and browsers while filex is closed. Nil when
 			// FILEX_PUSH_ENABLED=false.
-			Push: pushConfig(cfg),
+			Push: pushConfig(startCfg),
 			// The emails an event asks for (a file request's owner) and the
 			// digest's. The mailer is made further down; it is read when a mail
 			// goes, not now.
@@ -1322,6 +1387,9 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		pipeline.Forget(ctx, nodeID)
 		srvObj.releaseStagingFor(ctx, nodeID)
 	}
+	// A grant the trash's purge or restore removes is written to the audit log
+	// (task #403), the way protocolsync.DeleteRows writes the ones it removes.
+	trashSvc.GrantsGone = protocolsync.TrashGrantsGone(store)
 	// The sync drops the row of an object gone from the storage for good
 	// (issue #74): the same per-node caches go, the same way.
 	worker.AttachReclaim(trashSvc.Reclaim)
@@ -1377,7 +1445,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	if appPlugins != nil {
 		appPlugins.SetNotify(srvObj.notify)
 		appPlugins.SetMailer(appMailer{templates: srvObj.templates, mailer: srvObj.mailer})
-		appPlugins.SetPublicURL(cfg.PublicURL)
+		appPlugins.SetPublicURL(pubAddr.URL())
 		appPlugins.StartSweeper(ctx)
 		// Last, because a due item needs the queue, the notifier and the
 		// mailer already wired. Demo mode turns it off from the inside;
@@ -1533,7 +1601,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	})
 	pluginRequests.StartSweeper(ctx)
 
-	srvObj.domains = newDomainService(cfg, store, srvObj.notify)
+	srvObj.domains = newDomainService(startCfg, store, srvObj.notify, pubAddr)
 	if cfg.TLS.ACME() {
 		// What filex's own ACME last did per address, for the tenant screen.
 		srvObj.domains.ACME = &tenantdomain.ACMEStatus{}
@@ -1544,6 +1612,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		Routes:                   shortlink.Live(),
 		Domains:                  srvObj.domains,
 		Cfg:                      cfg,
+		PublicAddress:            pubAddr,
 		Store:                    scopedStore,
 		PluginRequests:           pluginRequests,
 		Updater:                  updater,
@@ -1638,7 +1707,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		slog.Info("http: serving under a base path",
 			slog.String("base_path", cfg.BasePath),
 			slog.String("from", cfg.BasePathFrom),
-			slog.String("public_url", cfg.PublicURL))
+			slog.String("public_url", pubAddr.URL()))
 	} else {
 		slog.Info("http: serving at the root of the host (no base path)")
 	}
@@ -2182,7 +2251,13 @@ func (s *Server) Start(ctx context.Context) error {
 	if caps != nil {
 		capExt = caps.External
 	}
-	PrintBanner(os.Stdout, s.cfg, fr, capExt, storages)
+	// The banner names the address as it is now: one saved on the panel
+	// counts as set.
+	bannerCfg := s.cfg
+	if s.addr != nil {
+		bannerCfg.PublicURL, bannerCfg.PublicURLSet = s.addr.URL(), s.addr.Set()
+	}
+	PrintBanner(os.Stdout, bannerCfg, fr, capExt, storages)
 
 	if err := s.worker.Start(ctx); err != nil {
 		slog.Warn("sync worker failed to start", slog.String("err", err.Error()))

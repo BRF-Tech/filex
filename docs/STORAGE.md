@@ -56,11 +56,14 @@ that cache in step with the real backend (see [Sync](#sync)).
 each storage **the caller can open** - filtered by the same grant check the
 explorer's own root listing applies, so the set of drives somebody can measure
 is exactly the set they can browse. It is what Home's storage cards print for a
-non-admin. The figure is the *drive's* total, not that person's share of it
-(`/api/files/quota/me` is the per-user sum, and printing that under a drive's
-name would be a number about the person wearing a label about the drive), and a
-count is reused for 15 seconds so a page of cards costs one table scan rather
-than one per card.
+non-admin. The figure is what that person can **open** of the drive: the
+drive's total when they can open its root (RBAC off, a grant on the root), the
+folders and files they were granted otherwise, each counted once
+([GitHub #149](https://github.com/BRF-Tech/filex/issues/149)). It is not their
+uploads (`/api/files/quota/me` is the per-user sum, and printing that under a
+drive's name would be a number about the person wearing a label about the
+drive), and a count is reused for 15 seconds so a page of cards costs one
+aggregate per drive rather than one per card.
 
 ---
 
@@ -1880,6 +1883,13 @@ trashed copy would keep both the bytes and the quota until the trash is emptied.
 move deletes only what it carried, and a folder more than 64 levels deep is real
 data nobody linked. The copy on the far side is complete without the named
 entries; delete the source yourself once you have looked at the list.
+
+⚠ **Access does not cross with it.** The grants on the source (a person's and a
+group's, on the item and below it) are deleted with the source and written to
+the audit log, and the copy on the far side has only what that storage gives:
+grant it again there. The source's public links, comments, stars and versions
+are removed with it as well. A move inside one storage keeps all of them
+([RBAC.md → Grants follow a rename, a move and a delete](RBAC.md#grants-follow-a-rename-a-move-and-a-delete)).
 
 Refusals happen at submit time, with a reason: an unknown target storage is a
 `400`, a **read-only** target a `403` naming the storage, and a target folder you

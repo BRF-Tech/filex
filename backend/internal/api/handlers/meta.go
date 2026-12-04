@@ -76,6 +76,9 @@ func (h *Meta) AttachThumbSigner(s *thumb.Signer) { h.ThumbSigner = s }
 // it, because in these views there is no folder to ask.
 type metaRow struct {
 	*model.Node
+	// ShownSize is the row's `size`, left out when the caller may not be
+	// told it (shownSize, openable_sizes.go).
+	ShownSize shownSize `json:"size,omitzero"`
 	// Perm is the caller's effective level on this node (`set.Effective`),
 	// omitted when the ACL resolver is unwired — the same contract as the
 	// folder listing's per-entry `perm`.
@@ -168,7 +171,7 @@ func (h *Meta) rows(ctx context.Context, nodes []*model.Node) []metaRow {
 		if syspath.Hidden(n.Path) {
 			continue
 		}
-		row := metaRow{Node: n, Kind: nodefilter.KindOf(n.Name, n.Mime, n.Type == model.NodeTypeDirectory)}
+		row := metaRow{Node: n, ShownSize: shownSize{n}, Kind: nodefilter.KindOf(n.Name, n.Mime, n.Type == model.NodeTypeDirectory)}
 		if n.Type == model.NodeTypeFile && thumbServable(n.Thumb) {
 			row.ThumbURL = thumbURL(h.ThumbSigner, n.ID, n.StorageID, n.Thumb)
 		} else if n.Type == model.NodeTypeFile {
@@ -196,6 +199,14 @@ func (h *Meta) rows(ctx context.Context, nodes []*model.Node) []metaRow {
 		}
 		out = append(out, row)
 	}
+	// A row the caller cannot open whole (starred while it was theirs, or on
+	// the way to a grant) says the size and date of what they can open below
+	// it, not its own (openable_sizes.go, GitHub #149).
+	shown := make([]*model.Node, len(out))
+	for i := range out {
+		shown[i] = out[i].Node
+	}
+	scopeNodes(ctx, h.ACL, func(id int64) *acl.Set { return sets[id] }, shown)
 	// App badges, one storage at a time.
 	byStorage := map[int64][]int{}
 	for i, row := range out {
@@ -246,6 +257,10 @@ func (h *Meta) userMetaList(w http.ResponseWriter, r *http.Request, userID int64
 	if !ok {
 		return
 	}
+	if h.ACL != nil && (order.Key == listorder.KeySize || order.Key == listorder.KeyModified) {
+		h.userMetaListScoped(w, r, userID, key, order, limit, offset, stamp)
+		return
+	}
 	entries, total, err := h.Store.UserNodeMetaPage(r.Context(), userID, key, order, limit, offset)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -282,6 +297,80 @@ func (h *Meta) userMetaList(w http.ResponseWriter, r *http.Request, userID int64
 		"truncated": offset+len(entries) < total,
 		"sort":      order.String(),
 	})
+}
+
+// userMetaListScoped is userMetaList sorted by size or date where a row may
+// not show its recorded figures (GitHub #149). The database orders by the
+// recorded ones, so a folder on the way to a grant, or a file starred while
+// it was the person's, took the place its hidden size or date gave it even
+// though the row printed the person's own part: the order told what the
+// figure no longer did. Here the list is read whole (up to
+// db.UserMetaNodesMax, the newest flagged first), given the figures its rows
+// show, sorted by those and then cut into the page. `total` is the rows the
+// person is shown, after the tenant, root and storage narrowing.
+func (h *Meta) userMetaListScoped(w http.ResponseWriter, r *http.Request, userID int64, key string, order listorder.Order, limit, offset int, stamp func(*metaRow, time.Time)) {
+	ctx := r.Context()
+	nodes, err := h.Store.ListNodesByUserMeta(ctx, userID, key, db.UserMetaNodesMax)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	nodes = confineNodesToTenant(ctx, nodes)
+	nodes = confineNodesToRoot(ctx, h.Store, nodes)
+	if v := r.URL.Query().Get("storage_id"); v != "" {
+		if storageID, perr := strconv.ParseInt(v, 10, 64); perr == nil && storageID > 0 {
+			nodes = filterByStorage(nodes, storageID)
+		}
+	}
+	h.scopeForOrder(ctx, nodes)
+	listorder.SortNodes(nodes, order)
+	total := len(nodes)
+	start := min(offset, total)
+	page := nodes[start:min(start+limit, total)]
+	ids := make([]int64, len(page))
+	for i, n := range page {
+		ids[i] = n.ID
+	}
+	at, err := h.Store.UserNodeMetaAt(ctx, userID, key, ids)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	rows := h.rows(ctx, page)
+	for i := range rows {
+		if t, ok := at[rows[i].ID]; ok && !t.IsZero() {
+			stamp(&rows[i], t)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"nodes":     rows,
+		"limit":     limit,
+		"offset":    offset,
+		"total":     total,
+		"truncated": start+len(page) < total,
+		"sort":      order.String(),
+	})
+}
+
+// scopeForOrder gives rows the size and date their reader is owed
+// (openable_sizes.go) before a list is sorted by them; rows does it again for
+// the page it serializes, from the same cached figures.
+func (h *Meta) scopeForOrder(ctx context.Context, nodes []*model.Node) {
+	if h.ACL == nil {
+		return
+	}
+	user := auth.UserFrom(ctx)
+	sets := map[int64]*acl.Set{}
+	scopeNodes(ctx, h.ACL, func(id int64) *acl.Set {
+		set, ok := sets[id]
+		if !ok {
+			if st, err := h.Store.GetStorage(ctx, id); err == nil && st != nil {
+				set, _ = h.ACL.LoadSet(ctx, user, st)
+			}
+			sets[id] = set
+		}
+		return set
+	}, nodes)
 }
 
 // Tags live in tags.go (personal + team, v0.43.0).

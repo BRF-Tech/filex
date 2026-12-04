@@ -274,7 +274,8 @@
       "forbidden_account": "This is a system or built-in administrator account, and those may not sign in here. Sign in with your own account.",
       "email_unverified": "Your identity provider did not confirm that your email address is verified, so your account is not opened by the address alone. Contact your administrator.",
       "account_pending": "Your account was opened and is waiting for your administrator's approval. Sign in again once it is approved.",
-      "identity_mismatch": "This account is bound to another SSO identity. Contact your administrator."
+      "identity_mismatch": "This account is bound to another SSO identity. Contact your administrator.",
+      "email_unconfirmed": "Your email address is not confirmed yet. Open the link in the confirmation mail sent when you signed up, then sign in again."
     },
     "popup": {
       "waiting": "Finish signing in in the window that opened.",
@@ -284,6 +285,93 @@
       "openTab": "Open in a new tab",
       "expired": "The sign-in window did not finish. Try again.",
       "retry": "Try again"
+    },
+    "register": {
+      "offer": "No account yet?",
+      "link": "Create an account",
+      "title": "Create an account",
+      "subtitle": "Choose the email address and the password you will sign in with.",
+      "email": "Email address",
+      "name": "Your name",
+      "nameHint": "Optional. The name other people see.",
+      "submit": "Create account",
+      "haveAccount": "Already have an account?",
+      "signIn": "Sign in",
+      "closed": "Sign-up is closed on this server. Ask whoever runs it for an account.",
+      "errGeneric": "The account could not be created. Try again.",
+      "verifying": "Confirming your email address…",
+      "again": "Sign up again",
+      "done": {
+        "verify_email": {
+          "title": "Check your inbox",
+          "body": "A confirmation link is on its way to {email}. Open it to finish creating your account."
+        },
+        "pending_approval": {
+          "title": "Your account is created",
+          "body": "An administrator approves new accounts on this server. You can sign in once they have."
+        },
+        "active": {
+          "title": "Your account is ready",
+          "body": "Sign in with the email address and the password you chose."
+        }
+      },
+      "verified": {
+        "title": "Your email address is confirmed",
+        "invalidTitle": "This link does not work",
+        "invalidBody": "The confirmation link is wrong, already used or too old. Sign up again to get a new one."
+      }
+    }
+  },
+  "newAccounts": {
+    "title": "New accounts",
+    "lead": "What an account filex opens by itself starts with: a sign-up on the sign-in page, and a first sign-in through SSO, LDAP, a Windows or Linux account, or a reverse-proxy header. Accounts an administrator creates or invites are not changed by it.",
+    "saved": "New accounts setting saved",
+    "signup": {
+      "title": "Sign-up on the sign-in page",
+      "enabled": "People may create an account",
+      "enabledHint": "The sign-in page offers \"Create an account\". Off: the link is not shown and the server refuses every sign-up.",
+      "approval": "An administrator approves each sign-up",
+      "approvalHint": "A new account waits under Users, marked \"Waiting for approval\", until an administrator switches it on.",
+      "approvalRisk": "Anybody who reaches the sign-in page gets an account at once, with everything a new account starts with.",
+      "verify": "Confirm the email address",
+      "verifyHint": "A link is mailed to the address, and the account opens once it is followed. Off: an address nobody confirmed can sign up.",
+      "mailOff": "Mail is not set up, or its test has not gone through, so no confirmation can be mailed: sign-ups open without one until it works.",
+      "mailFix": "Set up mail",
+      "passwordOff": "Password sign-in is off on this server, so an account made here could not sign in: the sign-in page does not offer sign-up until password sign-in is on.",
+      "multiTenant": "Sign-up is not offered on an install with several tenants, so these switches have no effect here. What a new account starts with still applies to every identity provider."
+    },
+    "start": {
+      "title": "What a new account starts with",
+      "lead": "Any of these, all of them, or none. They apply to sign-ups and to accounts an identity provider opens at a first sign-in alike.",
+      "role": "Role",
+      "roleHint": "A role whose \"Starting role for SSO groups\" names one of the person's SSO groups wins over this one, and an account a provider makes an administrator stays one.",
+      "groups": "Groups to join",
+      "groupsHint": "Groups that make their members administrators, and the groups a directory sync keeps, are not offered.",
+      "noGroups": "There are no groups to offer yet.",
+      "access": "Access",
+      "accessHint": "A storage, or a folder in one, and the level the new account gets there. Only storages with per-item access control on are listed: every other storage is open to every account already.",
+      "noRbac": "No storage has per-item access control on, so every account already opens every storage with the access of its role.",
+      "storage": "Storage",
+      "folder": "Folder",
+      "level": "Level",
+      "remove": "Remove this access",
+      "addAccess": "Add access",
+      "ownFolder": "A folder of its own",
+      "ownFolderHint": "Each new account gets a folder of its own in the folder chosen below, as Owner (Viewer on a Viewer account). It is named after an id that never changes, not after the username or the address, and the person sees it as \"My folder\". Deleting the account leaves the folder in place.",
+      "ownFolderParent": "Made in",
+      "ownFolderRoot": "The storage's root",
+      "ownFolderPreview": "Each new account gets {path}/‹id›."
+    },
+    "summary": {
+      "role": "A new account starts as {role}.",
+      "groups": "It joins {groups}.",
+      "access": "It gets {places}.",
+      "folder": "It gets a folder of its own in {place}.",
+      "nothingElse": "It joins no group and gets no access of its own.",
+      "change": "Change",
+      "warnTitle": "A new account is given no access",
+      "warnBody": "{count} storage has per-item access control on, and a new account starts with no group and no access, so it does not see that storage until an administrator gives it access. | {count} storages have per-item access control on, and a new account starts with no group and no access, so it sees none of them until an administrator gives it access.",
+      "fix": "Choose what a new account starts with"
     }
   },
   "dashboard": {
@@ -622,11 +710,16 @@
       "disabled": "Disabled",
       "pending": "Waiting for approval",
       "pendingTitle": "Opened switched off by an SSO sign-in whose identity provider did not confirm the email address. Switch the account on to approve it.",
+      "pendingSignUpTitle": "Signed up on the sign-in page and waits for an administrator. Switch the account on to approve it.",
+      "unconfirmed": "Email not confirmed",
+      "unconfirmedTitle": "Signed up on the sign-in page and has not opened the confirmation link mailed to the address yet. Switching the account on approves it without the confirmation.",
       "directory": "Disabled by LDAP",
       "directoryTitle": "Disabled or no longer listed in the LDAP directory. Directory sync enables the account again when the directory does."
     },
     "account": {
       "pendingAbout": "This account was opened switched off by an SSO sign-in: the identity provider did not confirm that the email address is verified. Switching it on approves it.",
+      "pendingSignUpAbout": "This account was created on the sign-in page and waits for an administrator's approval (Settings → New accounts). Switching it on approves it.",
+      "unconfirmedAbout": "This account was created on the sign-in page, and the confirmation link mailed to its address has not been opened yet. Switching it on approves it without the confirmation.",
       "disabledAbout": "This account is switched off: it cannot sign in.",
       "approve": "Approve and switch on",
       "enable": "Switch on",
@@ -654,6 +747,10 @@
     "groupRoleConfirm": "{name} has the role “{role}” through the group “{group}”. A built-in role picked here does not replace it: give them a custom role, or take them out of the group. Save anyway?",
     "groupRoleStill": "Saved, but the role “{role}” from the group “{group}” still applies.",
     "allGroups": "All groups",
+    "filter": {
+      "anyState": "Every account",
+      "waiting": "Waiting ({count})"
+    },
     "add": {
       "intro": "An account made here: with its own password, an invitation, or none - for an SSO account made ahead of its first sign-in. People of an LDAP directory are not added here: they appear when they sign in, or when their directory syncs.",
       "username": "Username",
@@ -868,8 +965,27 @@
   "settings": {
     "title": "General",
     "subtitle": "Instance-wide configuration",
-    "envOnlyNote": "The public URL and the log level are set by environment variables (FILEX_PUBLIC_URL, FILEX_LOG_LEVEL), not from this page - see docs/CONFIGURATION.md.",
+    "envOnlyNote": "The log level is set by an environment variable (FILEX_LOG_LEVEL), not from this page - see docs/CONFIGURATION.md.",
     "savedOk": "Settings saved",
+    "publicAddress": {
+      "title": "Public address",
+      "help": "The address people open this filex at. Every share link, file-request link, short link and link in an email is built on it.",
+      "label": "Public address",
+      "hint": "For example https://files.example.com - with http only on a local network.",
+      "hintBase": "filex is served under {path}, so the address ends with it (it is added when you leave it out).",
+      "stateSet": "Set",
+      "stateUnset": "Not set",
+      "unset": "Not set yet. Links shown to you use the address you opened this page at, but links in emails are built on {guess} until you save one.",
+      "suggestion": "You opened this page at",
+      "useSuggestion": "Use this address",
+      "clear": "Clear",
+      "saved": "Public address saved",
+      "cleared": "Public address cleared",
+      "pinned": "Set by {source}, and changed there. It cannot be changed on this page.",
+      "sourceEnv": "the {name} environment variable",
+      "sourceConfig": "{name} in the configuration file",
+      "storedOverridden": "The address saved on this page earlier ({url}) does not apply while that one is set."
+    },
     "folderView": {
       "title": "Default folder view",
       "help": "How a folder opens for someone who has never changed it and has not chosen a default of their own (their account's Settings → Preferences). Folders people have changed keep their own view, and a person's own default wins over this one.",
@@ -1244,7 +1360,11 @@
     "empty": "No grants yet.",
     "group": "Group",
     "wholeStorage": "Whole storage",
-    "wholeStorageOf": "{storage} (whole storage)"
+    "wholeStorageOf": "{storage} (whole storage)",
+    "inTrash": "In the trash",
+    "inTrashHint": "The item is in the trash. Its access comes back if it is restored; until then it can only be revoked.",
+    "openInTrash": "Open in the trash",
+    "revokeTrashConfirm": "Revoke {email}'s access to {path}, which is in the trash? Restoring it will not bring this access back."
   },
   "apiMcp": {
     "watchKey": "filex-watch, storage {id}",
@@ -1573,6 +1693,8 @@
       "updates": "upgrade, new version, release",
       "about": "version, build, license",
       "smtp": "email server, outgoing mail",
+      "newAccounts": "sign-up, registration, self-registration, default role, default group, first sign-in",
+      "publicAddress": "web address, public URL, base URL, domain, links, FILEX_PUBLIC_URL",
       "thumbnails": "SVG, previews, folder previews, Office thumbnails",
       "twoFactor": "2FA, TOTP, two-factor",
       "allowlist": "IP addresses",
@@ -1667,6 +1789,9 @@
     "empty_busy": "The trash is already being emptied.",
     "empty_stop": "Stop",
     "total_count": "Total: {n}",
+    "one_entry": "Showing one item of the trash.",
+    "one_entry_gone": "That item is no longer in the trash.",
+    "show_all": "Show all",
     "held": {
       "title": "Deleted folders the trash cannot empty",
       "body": "{count} folder was deleted, but items that are not deleted are still under it. An older version of filex deleted the folder alone: the files are still in the storage, and the file manager shows the folder empty. The daily cleanup leaves it alone until you choose. | {count} folders were deleted, but items that are not deleted are still under them. An older version of filex deleted the folders alone: the files are still in the storage, and the file manager shows the folders empty. The daily cleanup leaves them alone until you choose.",
@@ -1810,7 +1935,6 @@
     "tagline": "file manager",
     "loading": "Loading…",
     "noStorage": "No storages configured yet.",
-    "noAccess": "Nothing has been shared with you yet. Ask whoever runs this server for access.",
     "addStorage": "Add storage",
     "gotoAdmin": "Admin panel",
     "account": "Account",
@@ -1828,8 +1952,9 @@
     "logout": "Sign out"
   },
   "instance": {
-    "publicUrlUnset": "FILEX_PUBLIC_URL is not set. Share links, file-request links and every link in an email are built on http://localhost:5212 until you set it to the address people open this instance at.",
-    "publicUrlDocs": "How to set it"
+    "publicUrlUnset": "The public address is not set. Every link filex sends by email, and every short link, is built on http://localhost:5212 until you set the address people open this instance at.",
+    "publicUrlSetIt": "Set it now",
+    "publicUrlDocs": "About this setting"
   },
   "demo": {
     "badge": "Live demo",
@@ -4729,6 +4854,8 @@
       "loginHint": "The password sign-in, the administrator recovery sign-in of an SSO setup included. Scripts should use an API key.",
       "demo_login": "Demo sign-in",
       "demo_loginHint": "The one-click button of a demo (only on a demo).",
+      "register": "Sign-up",
+      "registerHint": "The form that creates an account on the sign-in page (only while sign-up is on, Settings → New accounts).",
       "share_password": "Link PIN",
       "share_passwordHint": "The PIN a protected share, app page or file request asks for.",
       "file_request": "File request upload",
@@ -4821,6 +4948,7 @@
       "mail_digest": "A notification digest",
       "mail_smtp_test": "SMTP test",
       "mail_cloud_verify": "Cloud sign-up code",
+      "mail_account_verify": "Sign-up confirmation",
       "mail_app": "A mail an app sends",
       "page_layout": "Page layout (every page below)",
       "page_pin": "PIN gate",

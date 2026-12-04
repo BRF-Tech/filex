@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -33,7 +34,9 @@ func LoginAllowed(ctx context.Context, store db.Store, multiTenant bool, u *mode
 
 // LoginBlockReason is LoginAllowed with the gate that said no: "" (allowed),
 // SSOReasonAccountDisabled (SSOReasonAccountPending for an account an SSO
-// sign-in opened switched off, still waiting for an administrator),
+// sign-in or a sign-up opened switched off, still waiting for an
+// administrator; SSOReasonEmailUnconfirmed for a sign-up whose address is not
+// confirmed yet),
 // SSOReasonTenantSuspended or SSOReasonMaintenance. The SSO callback sends it
 // to the sign-in page (handlers.OIDCCallback), which used to land the person
 // on a page that said nothing at all.
@@ -42,8 +45,11 @@ func LoginBlockReason(ctx context.Context, store db.Store, multiTenant bool, u *
 		return ""
 	}
 	if !u.Enabled {
-		if u.DisabledReason == model.DisabledPendingApproval {
+		switch u.DisabledReason {
+		case model.DisabledPendingApproval:
 			return SSOReasonAccountPending
+		case model.DisabledEmailUnconfirmed:
+			return SSOReasonEmailUnconfirmed
 		}
 		return SSOReasonAccountDisabled
 	}
@@ -87,6 +93,33 @@ func AccountBlock(ctx context.Context, store db.Store, u *model.User) string {
 		return SSOReasonTenantSuspended
 	}
 	return ""
+}
+
+// RecordSignIn stamps the account's last sign-in (users.last_login_at, the
+// "Last sign-in" of Admin -> Users). ⭐ The one writer of that stamp, called
+// where a sign-in has passed every gate and a session is really handed over:
+// handlers.Auth.openSession (a password sign-in after its realm, account,
+// tenant and second-factor checks; the SSO callback; the realm handoff that
+// finishes either on the tenant's address) and the header proxy, whose every
+// request is a sign-in.
+//
+// ⚠ The drivers used to stamp it themselves, as soon as the password or the
+// identity provider said yes and before the handler's gates ran: an account
+// switched off, or waiting for an administrator, showed a fresh "Last sign-in"
+// for every attempt it was refused, which reads as "this person got in". An
+// account AccountBlock holds is still never stamped here, so a caller that
+// runs ahead of its own gates cannot bring that back.
+func RecordSignIn(ctx context.Context, store db.Store, u *model.User) {
+	if store == nil || u == nil || AccountBlock(ctx, store, u) != "" {
+		return
+	}
+	if err := store.TouchLastLogin(ctx, u.ID); err != nil {
+		slog.Warn("sign-in: the last sign-in could not be recorded",
+			slog.Int64("user_id", u.ID), slog.String("err", err.Error()))
+	}
+	// The account's own folder (homefolder.go): made now when an earlier
+	// attempt could not, and its grant kept where the folder is.
+	HomeFolderUpkeep(ctx, store, u)
 }
 
 // tenantOf is the tenant u belongs to when it is one a gate may hold: a

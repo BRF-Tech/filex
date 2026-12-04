@@ -16,16 +16,19 @@
  * you" is how one of them starts showing a drive the other hides. So it lives
  * here and both call it.
  *
- * ⚠ `usedBytes` is the trap, and the rule is: it is the SAME quantity for
- * everybody or it is absent. `/api/files/quota/me` is a per-USER sum across
- * every storage (`SUM(nodes.size) WHERE owner_id = me`), so printing it under
- * a drive's name would be a number about the person wearing a label about the
- * drive — it is never used here. What a non-admin gets instead is
- * `GET /api/files/quota/storages`, which answers the admin row's own
- * per-storage total for the storages RBAC lets them see, and nothing about the
- * ones it does not. When that call fails the field stays undefined and the
- * card falls back to naming the kind of thing: a card with no size line says
- * less; a card with the wrong size line says something false.
+ * ⚠ `usedBytes` is the trap, and the rule is: it is a figure about the drive
+ * as the reader can open it, or it is absent. `/api/files/quota/me` is a
+ * per-USER sum across every storage (`SUM(nodes.size) WHERE owner_id = me`),
+ * so printing it under a drive's name would be a number about the person
+ * wearing a label about the drive — it is never used here. What a non-admin
+ * gets instead is `GET /api/files/quota/storages`: for the storages RBAC lets
+ * them see (and nothing about the ones it does not), the drive's total when
+ * they can open its root, the sum of the folders they were granted otherwise
+ * (GitHub #149: the drive's total told a person holding a few folders about
+ * folders they were never shown). When that call fails the field stays
+ * undefined and the card falls back to naming the kind of thing: a card with
+ * no size line says less; a card with the wrong size line says something
+ * false.
  */
 
 import type { StorageRef } from '@/api/types';
@@ -38,9 +41,9 @@ export interface VisibleStorage {
   label: string;
   driver?: string;
   readOnly?: boolean;
-  /** Bytes held by this storage, when the server reported one (admin only). */
+  /** Bytes of this storage the caller can open, when the server reported them. */
   usedBytes?: number;
-  /** Files held by this storage, when the server reported one (admin only). */
+  /** Files of this storage the caller can open, when the server reported them. */
   fileCount?: number;
   /**
    * `usedBytes` counts only part of the storage: the server sent `coverage`
@@ -185,8 +188,9 @@ async function fetchStorageUsage(): Promise<unknown> {
  * root is used as the fallback.
  *
  * ⚠ The admin path does NOT ask for usage a second time: `/api/admin/storages`
- * already enriched every row with the same aggregate, and a second request per
- * page load buys a figure the caller is already holding.
+ * already enriched every row with the drive's total, which is what an
+ * administrator (who opens every root) would be answered, and a second request
+ * per page load buys a figure the caller is already holding.
  */
 export async function fetchVisibleStorages(
   adminItems: readonly StorageRef[] = [],

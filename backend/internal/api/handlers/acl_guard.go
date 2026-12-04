@@ -40,6 +40,23 @@ func (a *aclByName) allow(storageName, rel string, need acl.Level) bool {
 	if a.resolver == nil {
 		return true
 	}
+	set := a.set(storageName)
+	return set != nil && set.Effective(rel) >= need
+}
+
+// allowTrashed is allow for an item in the trash that came from orig and is
+// at `at` (acl.Set.ForTrashed: the grants it took into the trash count at
+// orig, the ones given at orig since do not).
+func (a *aclByName) allowTrashed(storageName, orig, at string, need acl.Level) bool {
+	if a.resolver == nil {
+		return true
+	}
+	set := a.set(storageName).ForTrashed(orig, at)
+	return set != nil && set.Effective(orig) >= need
+}
+
+// set is the caller's set on a storage, loaded once; nil when it cannot be.
+func (a *aclByName) set(storageName string) *acl.Set {
 	set, known := a.sets[storageName]
 	if !known {
 		if st, err := a.store.GetStorageByName(a.ctx, storageName); err == nil && st != nil {
@@ -49,7 +66,7 @@ func (a *aclByName) allow(storageName, rel string, need acl.Level) bool {
 		}
 		a.sets[storageName] = set
 	}
-	return set != nil && set.Effective(rel) >= need
+	return set
 }
 
 // aclAllowID is aclAllowName keyed by storage id.

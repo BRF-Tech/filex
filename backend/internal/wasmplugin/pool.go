@@ -61,8 +61,8 @@ type warm struct {
 	inst  *extism.Plugin
 	calls int
 	// busy is set while a call runs on the instance: an extism Plugin - and
-	// the functions it keeps (third_party/extism-go-sdk/FILEX.md) - is for
-	// one caller at a time.
+	// the wazero functions it keeps between calls (extism/go-sdk#106) - is
+	// for one caller at a time.
 	busy atomic.Bool
 }
 

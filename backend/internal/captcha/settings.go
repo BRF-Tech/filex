@@ -47,11 +47,13 @@ const (
 	FormSharePassword = "share_password"
 	// FormFileRequest is the upload into a file request.
 	FormFileRequest = "file_request"
+	// FormRegister is the sign-up on the sign-in page (open registration).
+	FormRegister = "register"
 )
 
 // Forms is every form, in the order the settings page lists them. It is also
 // what is protected when nothing says otherwise.
-var Forms = []string{FormLogin, FormDemoLogin, FormSharePassword, FormFileRequest}
+var Forms = []string{FormLogin, FormRegister, FormDemoLogin, FormSharePassword, FormFileRequest}
 
 // The settings rows: the shared contract's names.
 const (

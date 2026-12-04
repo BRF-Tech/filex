@@ -477,7 +477,9 @@ func (d *Driver) HandleCallback(w http.ResponseWriter, r *http.Request) (*model.
 	// sets is checked at every sign-in — the admin mapping above may just
 	// have demoted an administrator.
 	user = auth.RecordSignInGroups(ctx, d.store, "oidc", user, groups, created)
-	_ = d.store.TouchLastLogin(ctx, user.ID)
+	// The last sign-in is stamped by the callback once its gates have passed
+	// (handlers.Auth.openSession, auth.RecordSignIn): an account switched off
+	// or waiting for approval gets this far and is refused there.
 
 	// Mint a local session.
 	sessionToken, err := randString(32)

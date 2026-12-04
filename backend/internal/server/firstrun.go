@@ -37,14 +37,26 @@ type FirstRunCredentials struct {
 	// FILEX_ADMIN_PASSWORD — the operator already knows the password, so it is
 	// neither written to disk nor echoed in the banner.
 	Preset bool
-	// SeedIgnored is true when no bootstrap was needed (the database already
-	// has users) but FILEX_ADMIN_EMAIL / FILEX_ADMIN_PASSWORD name something
-	// the database does not hold: no account with that e-mail, or that account
-	// with another password. Those values are a first-boot seed and were not
-	// applied. Start logs it with warnSeedIgnored (GitHub #147: a Helm install
-	// whose first start had no admin block came up as admin@local with a random
-	// password, the block filled in later was skipped without a word, and
-	// signing in with it said "Wrong credentials").
+	// seedCheck is filled when no bootstrap was needed (the database already
+	// has users): SeedIgnored when FILEX_ADMIN_EMAIL / FILEX_ADMIN_PASSWORD
+	// name something the database does not hold - no account with that
+	// e-mail, or that account with another password. Start logs it with
+	// warnSeedIgnored (GitHub #147: a Helm install whose first start had no
+	// admin block came up as admin@local with a random password, the block
+	// filled in later was skipped without a word, and signing in with it said
+	// "Wrong credentials").
+	seedCheck
+}
+
+// seedCheck is what a first-boot seed finds on a database that is already
+// set up. The first administrator (FILEX_ADMIN_*, FirstRun) and the default
+// storage (FILEX_DEFAULT_STORAGE_*, seedDefaultStorage) are applied only to a
+// database that has none; on one that has, values the database already holds
+// say nothing (a Helm values file passes them on every start), and values it
+// does not hold were not applied, which warn says on one line (GitHub #147).
+type seedCheck struct {
+	// SeedIgnored is true when the values name something the database does
+	// not hold: they are a first-boot seed and were not applied.
 	SeedIgnored bool
 	// DatabaseSetUpAt is when this database's first administrator was made
 	// (the `first_run_at` setting, RFC 3339), filled with SeedIgnored. It is
@@ -54,6 +66,32 @@ type FirstRunCredentials struct {
 	// seconds while postgres started, then "no migrations to run" and no
 	// first-run banner - a schema and accounts already there).
 	DatabaseSetUpAt string
+}
+
+// checkSeed is the seedCheck of a seed the database holds, or does not.
+func checkSeed(ctx context.Context, store db.Store, holds bool) seedCheck {
+	if holds {
+		return seedCheck{}
+	}
+	setUp, _ := store.GetSetting(ctx, "first_run_at")
+	return seedCheck{SeedIgnored: true, DatabaseSetUpAt: setUp}
+}
+
+// warn logs msg on one WARN line when the seed was ignored, with
+// database_set_up_at when the database recorded its first start: a date
+// before this install says the database volume was kept from an earlier one.
+// Nothing otherwise. msg names the variables, why they were not applied and
+// where to change things instead, never their values: among them are a
+// password and a secret key.
+func (c seedCheck) warn(log *slog.Logger, msg string) {
+	if !c.SeedIgnored {
+		return
+	}
+	var attrs []any
+	if c.DatabaseSetUpAt != "" {
+		attrs = append(attrs, slog.String("database_set_up_at", c.DatabaseSetUpAt))
+	}
+	log.Warn(msg, attrs...)
 }
 
 // FirstRun checks whether the users table is empty. If so it creates an admin
@@ -74,11 +112,7 @@ func FirstRun(ctx context.Context, store db.Store, dataDir, adminEmail, adminPas
 		return FirstRunCredentials{}, fmt.Errorf("firstrun: count users: %w", err)
 	}
 	if count > 0 {
-		fr := FirstRunCredentials{SeedIgnored: !seedHolds(ctx, store, adminEmail, adminPassword)}
-		if fr.SeedIgnored {
-			fr.DatabaseSetUpAt, _ = store.GetSetting(ctx, "first_run_at")
-		}
-		return fr, nil
+		return FirstRunCredentials{seedCheck: checkSeed(ctx, store, seedHolds(ctx, store, adminEmail, adminPassword))}, nil
 	}
 	// ⚠ Stored lower case, as every other door that creates an account does
 	// (POST /api/admin/users, `filex admin`): sign-in lowercases what is typed
@@ -176,18 +210,10 @@ func seedHolds(ctx context.Context, store db.Store, adminEmail, adminPassword st
 // for the operator to fill in (`filex admin random-password` sets the password
 // of an existing account, and creates the administrator when there is none
 // with that e-mail). The Docker and Kubernetes forms of the command are in
-// docs/INSTALLATION.md, First run. When the database recorded its first start,
-// the line carries it (database_set_up_at): a date before this install says
-// the database volume was kept from an earlier one.
+// docs/INSTALLATION.md, First run. The line carries database_set_up_at
+// (seedCheck.warn).
 func warnSeedIgnored(log *slog.Logger, fr FirstRunCredentials) {
-	if !fr.SeedIgnored {
-		return
-	}
-	var attrs []any
-	if fr.DatabaseSetUpAt != "" {
-		attrs = append(attrs, slog.String("database_set_up_at", fr.DatabaseSetUpAt))
-	}
-	log.Warn("firstrun: FILEX_ADMIN_EMAIL / FILEX_ADMIN_PASSWORD ignored: they seed the first administrator only while the database has no users, and accounts already exist; set the password with `filex admin random-password --email <email>`", attrs...)
+	fr.warn(log, "firstrun: FILEX_ADMIN_EMAIL / FILEX_ADMIN_PASSWORD ignored: they seed the first administrator only while the database has no users, and accounts already exist; set the password with `filex admin random-password --email <email>`")
 }
 
 // generatePassword returns a cryptographically-strong random ASCII string.

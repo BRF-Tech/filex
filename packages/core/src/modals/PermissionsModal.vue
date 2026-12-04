@@ -50,6 +50,8 @@ import { gateOnService } from '../lib/serviceGate';
 import { ALL_SHARING, type SharingHeld } from '../lib/sharingHeld';
 import { isStorageRootPath, sharingAtTarget } from '../lib/storageRoot';
 import { displayLink, linkTokenOf } from '../lib/shortLink';
+import { useShortLinks } from '../composables/useShortLinks';
+import ShortLinkCode from '../components/ShortLinkCode.vue';
 import ChoiceSelect, { type SelectOption } from '../components/ChoiceSelect.vue';
 import { availableLocales } from '../lib/uiLocales';
 import ChoiceButtons, { type ChoiceOption } from '../components/ChoiceButtons.vue';
@@ -868,15 +870,29 @@ function validUntil(r: { expiresAt?: string | null } | null): string {
 const primaryLink = computed(() => shareResult.value?.url ?? downloadShares.value[0]?.url ?? '');
 const linkOn = computed(() => !!primaryLink.value);
 
-// ── short addresses (filex 0.60) ──
-// ⚠ One answer per link, kept by its TOKEN: the link the header shows can be
-// the one just minted or one that was already there (the listing names it by
-// its id; its token is its address's last segment, lib/shortLink).
+// ── short addresses (filex 0.60), a code of one's own (0.64.0) ──
+// The state and both questions are composables/useShortLinks, the same one
+// My shares uses: one answer per link, kept by its TOKEN (the link the
+// header shows can be the one just minted or one that was already there).
 const shortOffered = computed(() => props.shortLinks === true && mayShare.value.links);
-const shortUrls = ref<Record<string, string>>({});
-const shortAsked = new Set<string>();
-const shortBusy = ref('');
-const shortErr = ref('');
+const {
+  urls: shortUrls,
+  codes: shortCodes,
+  busy: shortBusy,
+  err: shortErr,
+  read: readShortState,
+  get: getShortLink,
+  offersCode: shortOffersCode,
+} = useShortLinks(
+  () => ({
+    // ⚠ An api object built before 0.64.0 (an embed's own) has no
+    // shortLinkState: it is asked for the address alone, and offers no code.
+    state: async (token) =>
+      typeof props.api.shortLinkState === 'function' ? props.api.shortLinkState(token) : { url: await props.api.shortLinkOf(token), ownCode: false },
+    make: (token, code) => props.api.shortenLink(token, code),
+  }),
+  () => localeCode.value,
+);
 const primaryToken = computed(() => shareResult.value?.token ?? linkTokenOf(downloadShares.value[0]?.url));
 /** The short address of the header's link, "" while it has none. */
 const primaryShort = computed(() => shortUrls.value[primaryToken.value] ?? '');
@@ -884,34 +900,20 @@ const primaryShort = computed(() => shortUrls.value[primaryToken.value] ?? '');
 const primaryShown = computed(() => primaryShort.value || primaryLink.value);
 const dropShort = computed(() => (dropResult.value ? shortUrls.value[dropResult.value.token] ?? '' : ''));
 
-/** Read the short address a link already has, once per link. A failure here
- *  is not the person's problem: the button is still offered. */
-async function readShort(token: string) {
-  if (!shortOffered.value || !token || shortAsked.has(token)) return;
-  shortAsked.add(token);
-  try {
-    const url = await props.api.shortLinkOf(token);
-    if (url) shortUrls.value = { ...shortUrls.value, [token]: url };
-  } catch {
-    /* the button asks again, and says why when it fails */
-  }
+/** Read the short address a link already has, and whether its code may be
+ *  chosen, once per link. */
+function readShort(token: string) {
+  if (!shortOffered.value) return;
+  void readShortState(token);
 }
 
 /** "Get short link": the app's answer becomes the link the row shows. */
-async function getShort(token: string) {
-  if (!token || shortBusy.value) return;
-  shortBusy.value = token;
-  shortErr.value = '';
-  try {
-    const url = await props.api.shortenLink(token);
-    if (url) shortUrls.value = { ...shortUrls.value, [token]: url };
-  } catch (e) {
-    shortErr.value = serverWords(e, localeCode.value);
-  } finally {
-    shortBusy.value = '';
-  }
+function getShort(token: string) {
+  void getShortLink(token);
 }
-watch(primaryToken, (tok) => void readShort(tok), { immediate: true });
+watch(primaryToken, (tok) => readShort(tok), { immediate: true });
+// A file request made here is asked too: its code may be chosen as well.
+watch(() => dropResult.value?.token ?? '', (tok) => readShort(tok));
 
 /**
  * The links the header does NOT already show. ⚠ The header's link used to be
@@ -1047,6 +1049,17 @@ async function nativeShare(body: SheetWords | null) {
                 <span>{{ shortBusy === primaryToken ? t('access.ui.short_link_busy') : t('access.ui.short_link_get') }}</span>
               </button>
             </div>
+            <!-- A code of one's own, when the app said this person may choose
+                 it (0.64.0): what "Get short link" hands the app. -->
+            <ShortLinkCode
+              v-if="shortOffered && shortOffersCode(primaryToken)"
+              :model-value="shortCodes[primaryToken] ?? ''"
+              :disabled="shortBusy === primaryToken"
+              :locale="localeCode"
+              testid="share-short-code"
+              @update:model-value="(v) => (shortCodes[primaryToken] = v)"
+              @submit="getShort(primaryToken)"
+            />
             <!-- The full link stays one copy away once the short one leads. -->
             <div v-if="primaryShort" class="fe-share__pinrow" data-testid="share-full-link">
               <span class="fe-share__pinlabel">{{ t('access.ui.full_link') }}</span>
@@ -1460,6 +1473,15 @@ async function nativeShare(body: SheetWords | null) {
                     <span>{{ shortBusy === dropResult.token ? t('access.ui.short_link_busy') : t('access.ui.short_link_get') }}</span>
                   </button>
                 </div>
+                <ShortLinkCode
+                  v-if="shortOffered && shortOffersCode(dropResult.token)"
+                  :model-value="shortCodes[dropResult.token] ?? ''"
+                  :disabled="shortBusy === dropResult.token"
+                  :locale="localeCode"
+                  testid="drop-short-code"
+                  @update:model-value="(v) => dropResult && (shortCodes[dropResult.token] = v)"
+                  @submit="dropResult && getShort(dropResult.token)"
+                />
                 <div v-if="dropShort" class="fe-share__pinrow" data-testid="drop-full-link">
                   <span class="fe-share__pinlabel">{{ t('access.ui.full_link') }}</span>
                   <span class="fe-share__url" :title="dropResult.url">{{ dropResult.url }}</span>

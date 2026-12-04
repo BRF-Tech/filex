@@ -68,6 +68,10 @@ export interface E2eNameViewOptions {
   /** wiring:e2 fxe — the original name of a single encrypted file opened in
    *  this tab (useE2eFiles), keyed by its path; undefined when not known. */
   fileName?: (path: string) => string | undefined;
+  /** People's own folders (lib/homeFolder, useLocale `homeFolderName`): the
+   *  name a path segment that IS one reads ("My folder", or the owner's name),
+   *  null for any other path. */
+  homeName?: (wire: string) => string | null;
 }
 
 /** Wire-path helpers — `<adapter>://<rel>`. */
@@ -370,12 +374,17 @@ export function createE2eNameView(opts: E2eNameViewOptions) {
 
   /**
    * Synchronous label for one breadcrumb / tab segment: the plaintext when
-   * it is known, a locked placeholder when the folder is locked, and null
-   * when `wire` is not below an encrypted-names root (use the raw segment).
+   * it is known, a locked placeholder when the folder is locked, a person's
+   * own folder by its name ("My folder", or the owner's: lib/homeFolder), and
+   * null when `wire` is not below an encrypted-names root (use the raw
+   * segment).
    * An unknown segment is resolved in the background and `version` bumps.
    */
   function segmentLabel(wire: string): string | null {
     void version.value;
+    /* A person's own folder: stored under a uid, read by its name. */
+    const home = opts.homeName?.(wire) ?? null;
+    if (home !== null) return home;
     const root = rootOf(wire);
     if (!root) return null;
     const m = markerCached(root);
@@ -406,8 +415,8 @@ export function createE2eNameView(opts: E2eNameViewOptions) {
   function displayPath(wire: string): string {
     void version.value;
     const root = rootOf(wire);
-    if (!root || !namesOn(root)) return stripAdapter(trimWire(wire));
-    const rootRel = stripAdapter(trimWire(root));
+    if (!root || !namesOn(root)) return homeNamed(trimWire(wire));
+    const rootRel = homeNamed(trimWire(root));
     const segs = segmentsBelow(wire, root);
     const out: string[] = [];
     let acc = trimWire(root);
@@ -416,6 +425,16 @@ export function createE2eNameView(opts: E2eNameViewOptions) {
       out.push(segmentLabel(acc) ?? s);
     }
     return [rootRel, ...out].filter(Boolean).join('/');
+  }
+
+  /** `wire` adapter-stripped, people's own folders read by their names. */
+  function homeNamed(wire: string): string {
+    const rel = stripAdapter(wire);
+    const i = wire.indexOf('://');
+    if (!opts.homeName || i === -1 || !rel) return rel;
+    const storage = wire.slice(0, i + 3);
+    const segs = rel.split('/');
+    return segs.map((s, k) => opts.homeName?.(storage + segs.slice(0, k + 1).join('/')) ?? s).join('/');
   }
 
   // ── writing names ────────────────────────────────────────────────────

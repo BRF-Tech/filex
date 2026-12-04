@@ -259,6 +259,10 @@ trashRetentionDays: ""
 #   type: none | local | s3
 #   local — a directory on a mounted volume (choose it under storage.local.volume)
 #   s3    - an S3 bucket; blank endpoint + versitygw.enabled uses the bundled server
+# ⚠ First-boot seed: used only when the database has no storages yet; later
+# changes here are ignored (the pod logs a warning saying so while no storage
+# has these values). Set it before the first install, or change the storage
+# under Admin → Storages.
 storage:
   type: none
   name: Files

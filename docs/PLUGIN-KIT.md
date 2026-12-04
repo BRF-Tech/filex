@@ -22,8 +22,8 @@ GOOS=wasip1 GOARCH=wasm go build -trimpath -ldflags="-s -w" -buildmode=c-shared 
 sha256sum plugin.wasm     # goes into filex-app.json → wasm.sha256 for URL installs
 ```
 
-Stock Go 1.25+ is enough - no TinyGo (the SDK lives in filex's own module,
-which declares `go 1.25.0`, so an older toolchain refuses to build against
+Stock Go 1.26+ is enough - no TinyGo (the SDK lives in filex's own module,
+which declares `go 1.26.0`, so an older toolchain refuses to build against
 it). `-buildmode=c-shared` turns the
 `//go:wasmexport` functions into module exports and makes the module a
 *reactor*: filex calls the exports directly and **`main()` never runs**, which
@@ -1210,6 +1210,7 @@ Everything under `server.` is written by the server, not drawn by a screen:
 | `server.mail.drop_received.*`, `server.drop.note_from` | files arrived through a file-request link: the notification's stored title (its fallback) and the first line of `NOT.txt` beside the files - the owner's email says the notification's own words (`server.notify.drop.received.*`) | the folder **owner's** account language |
 | `server.mail.smtp_test.*` | the mail settings' *Send test* | that administrator's |
 | `server.mail.cloud_verify.*` | filex cloud sign-up verification | the visitor's browser language |
+| `server.mail.account_verify.*` | the link that confirms the address of a sign-up on the sign-in page | the language the sign-in page was in (the form sends it), else the instance's; the new account starts in it too |
 | `server.mail.app_footer` | the line under every mail an installed app sends | the language the app wrote the mail in (`MailSendIn`) when the server speaks it, else the language its call runs in |
 | `server.notify.*` | every notification - the bell, the browser pop-up, the desktop app's toast, a push to a phone, its email; the server says them all ([NOTIFICATIONS.md](NOTIFICATIONS.md#what-a-notification-says)) | the **reader's**: the language their screen names, else their account's (each reader's own: two people read one notification); a webhook's, the instance's |
 | `server.public.*` | the pages a share or file-request link opens without JavaScript, the PIN gate, the error pages, the sign-in hop | the visitor's browser language (`?lang=` wins) |
@@ -1641,7 +1642,15 @@ from one call to the next, and the call before was somebody else's.
 `Shorten` is handed one of filex's links (`in.Target`, with `Link` naming
 it across calls) and the route's bases; answer an address on one of them,
 the same one again for the same link, and with `in.Existing` only an
-address it already has. `pkg/pluginkit/shortcode` is the kit for the codes:
+address it already has. **A code of the person's own (0.64):** answer
+`OwnCode: true` on the `Existing` ask for a person your setting and
+permission allow, and the share dialog offers a field beside **Get short
+link**; what is typed arrives as `in.Code` (trimmed, at most
+`wire.ShortenMaxCode` bytes, never with `Existing`), and `""` means make
+your own. Refuse a code you do not take with `Error` (taken, against your
+rule, not this person's to choose). `plugintest.Harness.Shorten` refuses a
+call filex never makes (a code with `Existing`, an untrimmed or overlong
+one). `pkg/pluginkit/shortcode` is the kit for the codes:
 the alphabets a setup offers (digits, letters and digits, URL-safe, emoji, a
 custom set), case folding (`İ`, `I`, `ı` and `i` are one letter when case
 does not matter), the one canonical form a code is stored and looked up by

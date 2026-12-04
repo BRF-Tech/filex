@@ -758,6 +758,12 @@ apply:
 
 The folder's key file, `.filex-e2e.json`, is never listed or found by search.
 
+On an RBAC storage a folder found on the way to a grant carries the size and
+newest date of what the caller holds in it, not its own, and a search's
+`modified_after` / `modified_before` judge it by that date. When that part
+cannot be counted the entry has no `size` at all, never a `0` that is not the
+size ([RBAC.md](RBAC.md), GitHub #149).
+
 ⚠ The explorer's own file rows (and an app's `FileInfo`) carry a field of the
 same name with another type: `encrypted: "folder"`, `"vault"` or `"file"` on a
 FILE row only ([APP-PLUGINS-API.md → Which rows say
@@ -870,7 +876,11 @@ and the operator's addresses as the panel does.
   (`untrusted_forwarders`); `_update` takes
   `{"trusted_proxies": ["auto", "<address>"]}` to add one
   ([BACKEND.md](BACKEND.md#admin-sign-in-security)).
-- **Grants:** `admin_grants_list` (each row `kind: user|group`),
+- **Grants:** `admin_grants_list` (each row `kind: user|group`; a grant on
+  something in the trash has `in_trash: true` and `trash_entry_id`, at the
+  path the item came from, and can only be revoked: `admin_grant_set` on a
+  path in the trash answers `409 in_trash` -
+  [RBAC.md](RBAC.md#grants-follow-a-rename-a-move-and-a-delete)),
   `admin_grant_set` (`user_id` or `group_id`), `admin_grant_revoke` (a
   person's grant) and `admin_group_grant_revoke` (a group's - the two are
   numbered apart).

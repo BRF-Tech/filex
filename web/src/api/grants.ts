@@ -17,6 +17,10 @@ export interface AdminGrant {
   group_name?: string;
   level: 'viewer' | 'editor' | 'owner';
   created_at: string;
+  /** On something in the trash (task #403): `path_prefix` is where the item
+   *  came from, `trash_entry_id` the trash entry. It can only be revoked. */
+  in_trash?: boolean;
+  trash_entry_id?: number;
 }
 
 export const AdminGrantsApi = {

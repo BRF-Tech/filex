@@ -22,9 +22,11 @@ import (
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/share"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
+	"github.com/brf-tech/filex/backend/internal/syspath"
 	"github.com/brf-tech/filex/backend/internal/templates"
 	"github.com/brf-tech/filex/backend/internal/tenant"
 	"github.com/brf-tech/filex/backend/internal/tenanturl"
+	"github.com/brf-tech/filex/backend/internal/trash"
 	"github.com/brf-tech/filex/backend/internal/writegate"
 )
 
@@ -142,6 +144,13 @@ func (h *Grants) resolvePath(w http.ResponseWriter, r *http.Request, raw string)
 		return nil, "", false
 	}
 	rel = acl.CleanRel(rel)
+	// Something in the trash is given no new access and listed by no panel
+	// (task #403): its grants went into the trash with it, come back with
+	// its restore, and until then can only be removed.
+	if syspath.InTrash(rel) {
+		refuseInTrash(w)
+		return nil, "", false
+	}
 	// The token's `root:`. Every path this file takes - a grant's, an
 	// invitation's (which can mint a public link), a share mail's - is
 	// resolved here, and up to 0.52 confine.Middleware rewrote a body's
@@ -458,6 +467,10 @@ func (h *Grants) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = st
+	if syspath.InTrash(g.PathPrefix) {
+		refuseInTrash(w)
+		return
+	}
 	if target, uerr := h.Store.GetUser(r.Context(), g.UserID); uerr == nil && target != nil {
 		if target.IsViewer() && req.Level != model.GrantViewer {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a viewer account can only be granted viewer access"})
@@ -530,6 +543,10 @@ func (h *Grants) UpdateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, ok := h.authorizeGrant(w, r, g); !ok {
+		return
+	}
+	if syspath.InTrash(g.PathPrefix) {
+		refuseInTrash(w)
 		return
 	}
 	if err := h.Store.UpdateGroupFileGrantLevel(r.Context(), g.ID, req.Level); err != nil {
@@ -619,6 +636,16 @@ func (h *Grants) authorizeGrant(w http.ResponseWriter, r *http.Request, g *model
 	return st, true
 }
 
+// refuseInTrash answers a new grant, a level change or a panel asked for on
+// something in the trash (task #403): 409 `in_trash`. Its grants are the
+// trash entry's (trash.GrantPlaces); restore it to change them.
+func refuseInTrash(w http.ResponseWriter) {
+	writeJSON(w, http.StatusConflict, map[string]string{
+		"code":  "in_trash",
+		"error": "the item is in the trash: its access can only be removed; restore it to change it",
+	})
+}
+
 // AdminList returns every grant across all storages, enriched with storage
 // name + user email, for the admin panel's global "İzinler" overview (who has
 // what, where). Admin-only via the /api/admin route group.
@@ -636,11 +663,15 @@ func (h *Grants) AdminList(w http.ResponseWriter, r *http.Request) {
 	storageName := map[int64]string{}
 	userEmail := map[int64]string{}
 	userName := map[int64]string{}
+	// A grant on something in the trash is listed at the path the item came
+	// from, marked in the trash, never at its trash key (task #403).
+	places := trash.NewGrantPlaces(h.Store)
 	out := make([]map[string]any, 0, len(all))
 	for _, g := range all {
 		if scoped && !scope.IsSupertenant && !scope.CanAccessStorage(g.StorageID) {
 			continue
 		}
+		places.Show(r.Context(), g)
 		if _, ok := storageName[g.StorageID]; !ok {
 			if st, e := h.Store.GetStorage(r.Context(), g.StorageID); e == nil && st != nil {
 				storageName[g.StorageID] = st.Name
@@ -652,7 +683,7 @@ func (h *Grants) AdminList(w http.ResponseWriter, r *http.Request) {
 				userName[g.UserID] = u.Label()
 			}
 		}
-		out = append(out, map[string]any{
+		row := map[string]any{
 			"id":           g.ID,
 			"storage_id":   g.StorageID,
 			"storage_name": storageName[g.StorageID],
@@ -665,7 +696,9 @@ func (h *Grants) AdminList(w http.ResponseWriter, r *http.Request) {
 			"level":        g.Level,
 			"created_at":   g.CreatedAt,
 			"kind":         "user",
-		})
+		}
+		inTrashRow(row, g)
+		out = append(out, row)
 	}
 	// Groups' grants, in the same shape, with the group in place of the person.
 	groupGrants, err := h.Store.ListAllGroupFileGrants(r.Context())
@@ -678,6 +711,7 @@ func (h *Grants) AdminList(w http.ResponseWriter, r *http.Request) {
 		if scoped && !scope.IsSupertenant && !scope.CanAccessStorage(g.StorageID) {
 			continue
 		}
+		places.Show(r.Context(), g)
 		if _, ok := storageName[g.StorageID]; !ok {
 			if st, e := h.Store.GetStorage(r.Context(), g.StorageID); e == nil && st != nil {
 				storageName[g.StorageID] = st.Name
@@ -688,7 +722,7 @@ func (h *Grants) AdminList(w http.ResponseWriter, r *http.Request) {
 				groupName[g.GroupID] = gr.Name
 			}
 		}
-		out = append(out, map[string]any{
+		row := map[string]any{
 			"id":           g.ID,
 			"storage_id":   g.StorageID,
 			"storage_name": storageName[g.StorageID],
@@ -700,9 +734,23 @@ func (h *Grants) AdminList(w http.ResponseWriter, r *http.Request) {
 			"level":        g.Level,
 			"created_at":   g.CreatedAt,
 			"kind":         "group",
-		})
+		}
+		inTrashRow(row, g)
+		out = append(out, row)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"grants": out})
+}
+
+// inTrashRow marks a listed grant shown in the trash (trash.GrantPlaces):
+// `in_trash`, and the trash entry to open when there is one.
+func inTrashRow(row map[string]any, g *model.FileGrant) {
+	if !g.InTrash {
+		return
+	}
+	row["in_trash"] = true
+	if g.TrashEntryID != 0 {
+		row["trash_entry_id"] = g.TrashEntryID
+	}
 }
 
 // AdminDeleteGroup revokes any group's grant (admin override).

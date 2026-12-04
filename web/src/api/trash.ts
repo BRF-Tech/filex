@@ -133,7 +133,9 @@ export const trashApi = {
   },
 
   /** List soft-deleted nodes across storages. */
-  async list(params: { storage_id?: number; limit?: number; offset?: number } = {}) {
+  /** `id`: that one entry, the way the list would show it (the link from a
+   *  grant on something in the trash). */
+  async list(params: { storage_id?: number; limit?: number; offset?: number; id?: number } = {}) {
     const res = await api.get<TrashList>('/files/manager/trash', { params });
     return res.data;
   },

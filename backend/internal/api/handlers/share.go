@@ -720,8 +720,9 @@ func (h *Share) HandleList(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFrom(r.Context())
 	now := time.Now()
 	// Resolved once: the origin is a property of the request, not of the row,
-	// and asking per row would be one provider lookup per link.
-	base := h.Tenants.FromRequest(r)
+	// and asking per row would be one provider lookup per link. ForCaller:
+	// the list goes back to the person who asked (tenanturl.Resolver).
+	base := h.Tenants.ForCaller(r)
 	out := make([]map[string]any, 0, len(rows))
 	for _, sh := range rows {
 		if sh.ExpiresAt != nil && !sh.ExpiresAt.After(now) {
@@ -1555,16 +1556,21 @@ func (h *Share) extractPIN(r *http.Request) string {
 	return ""
 }
 
-// shareURL returns the canonical /s/{token} URL for the origin r arrived on.
-// An unconfigured PublicURL still yields the relative "/s/{token}".
+// shareURL returns the canonical /s/{token} URL for the origin r arrived on,
+// for the answer to the person who made the link (tenanturl.Resolver.ForCaller:
+// while nobody named the install's address, the address they reached filex
+// at). An empty origin still yields the relative "/s/{token}".
+//
+// ⚠ Only for that answer: a link mailed or notified is built by
+// publicLinkOf on FromRequest (share_mail.go), never on the request's address.
 func (h *Share) shareURL(r *http.Request, token string) string {
-	return h.Tenants.FromRequest(r) + "/s/" + token
+	return h.Tenants.ForCaller(r) + "/s/" + token
 }
 
-// dropURL returns the canonical /d/{token} public upload (file-drop) URL for
-// the origin r arrived on.
+// dropURL returns the canonical /d/{token} public upload (file-drop) URL, the
+// way shareURL does.
 func (h *Share) dropURL(r *http.Request, token string) string {
-	return h.Tenants.FromRequest(r) + "/d/" + token
+	return h.Tenants.ForCaller(r) + "/d/" + token
 }
 
 // shareURLPath returns the path of a share's no-JS page as the browser has to

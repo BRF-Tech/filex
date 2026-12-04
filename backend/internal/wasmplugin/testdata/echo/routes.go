@@ -81,7 +81,8 @@ func route(in *wire.RouteInput) (*wire.RouteOutput, error) {
 }
 
 // shorten answers one code per link, kept as c/<code> = "<link> <target>"
-// and s/<link> = <code>.
+// and s/<link> = <code>. Everybody may choose a code (OwnCode, 0.64.0): a
+// code handed in is the address's (s-<code>), refused when it is taken.
 func shorten(in *wire.ShortenInput) (*wire.ShortenOutput, error) {
 	if len(in.Bases) == 0 {
 		return nil, errors.New("no bases")
@@ -95,17 +96,22 @@ func shorten(in *wire.ShortenInput) (*wire.ShortenOutput, error) {
 	if code, _, found, err := pluginkit.DataGet(wire.DataTenant, "s/"+in.Target.Link); err != nil {
 		return nil, err
 	} else if found {
-		return &wire.ShortenOutput{URL: base.URL + "/s-" + code}, nil
+		return &wire.ShortenOutput{URL: base.URL + "/s-" + code, OwnCode: true}, nil
 	}
 	if in.Existing {
-		return &wire.ShortenOutput{}, nil
+		return &wire.ShortenOutput{OwnCode: true}, nil
 	}
-	n, err := pluginkit.DataIncr(wire.DataApp, "seq", 1)
-	if err != nil {
-		return nil, err
+	code := in.Code
+	if code == "" {
+		n, err := pluginkit.DataIncr(wire.DataApp, "seq", 1)
+		if err != nil {
+			return nil, err
+		}
+		code = "c" + strconv.FormatInt(n, 10)
 	}
-	code := "c" + strconv.FormatInt(n, 10)
-	if _, err := pluginkit.DataPut(wire.DataTenant, "c/"+code, in.Target.Link+" "+in.Target.URL, pluginkit.DataPutOptions{IfAbsent: true}); err != nil {
+	if _, err := pluginkit.DataPut(wire.DataTenant, "c/"+code, in.Target.Link+" "+in.Target.URL, pluginkit.DataPutOptions{IfAbsent: true}); pluginkit.IsBusy(err) {
+		return &wire.ShortenOutput{Error: wire.Text{"en": "That code is taken.", "tr": "Bu kod alınmış."}}, nil
+	} else if err != nil {
 		return nil, err
 	}
 	if _, err := pluginkit.DataPut(wire.DataTenant, "s/"+in.Target.Link, code, pluginkit.DataPutOptions{}); err != nil {

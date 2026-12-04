@@ -468,8 +468,8 @@ func DriverConfig(s *Stored, box *secretbox.Box, opts Options) (map[string]any, 
 	directory := false
 	switch s.Name {
 	case "oidc":
-		if cfg["redirect_url"] == nil && opts.PublicURL != "" {
-			cfg["redirect_url"] = strings.TrimRight(opts.PublicURL, "/") + "/api/auth/oidc/callback"
+		if pu := opts.publicURL(); cfg["redirect_url"] == nil && pu != "" {
+			cfg["redirect_url"] = strings.TrimRight(pu, "/") + "/api/auth/oidc/callback"
 		}
 		// The driver always asks for openid, profile and email; the page's
 		// scopes box is a space- or comma-separated list of EXTRA ones, read

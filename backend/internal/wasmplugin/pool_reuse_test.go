@@ -17,11 +17,11 @@ import (
 // - the export, and each of the kernel functions a call goes through (input,
 // output, alloc, length, error) - and wazero gave each one a fresh 10 KiB
 // call stack that the Go guest then grew. Measured 2026-11-11 (#313 H2): a
-// fifth of a short link's visit went there. backend/third_party/extism-go-sdk
-// keeps those functions per instance (third_party/extism-go-sdk/FILEX.md).
-// This test is what notices the patch gone - an extism upgrade that drops the
-// `replace`, or a copy without the change: the bytes a warm visit allocates
-// jump from a few KiB to tens of KiB.
+// fifth of a short link's visit went there. extism/go-sdk#106 (upstream main,
+// merged 2026-12-01; filex carried the same change as an in-tree patch
+// before) keeps those functions per instance. This test is what notices the
+// reuse gone - an extism upgrade or downgrade to a version without it: the
+// bytes a warm visit allocates jump from a few KiB to tens of KiB.
 func TestPool_AWarmVisitDoesNotRebuildTheCall(t *testing.T) {
 	h := newRoutesHarness(t, nil)
 	h.setUp(t)
@@ -41,12 +41,13 @@ func TestPool_AWarmVisitDoesNotRebuildTheCall(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	perVisit := float64(after.TotalAlloc-before.TotalAlloc) / n
 	t.Logf("bytes allocated per warm visit: %.0f", perVisit)
-	assert.Less(t, perVisit, float64(warmVisitBytesCeiling), "a warm visit rebuilds its calls: is backend/third_party/extism-go-sdk still the module in use?")
+	assert.Less(t, perVisit, float64(warmVisitBytesCeiling), "a warm visit rebuilds its calls: does the extism go-sdk in go.mod still keep its functions (extism/go-sdk#106)?")
 }
 
-// warmVisitBytesCeiling is above what a warm visit allocates with the
-// patched extism and far below what it allocates without it. Measured
-// 2026-11-11 on the echo fixture: 5,697 bytes patched, 262,268 without.
+// warmVisitBytesCeiling is above what a warm visit allocates with function
+// reuse and far below what it allocates without it. Measured on the echo
+// fixture: 5,697 bytes with filex's patch, 262,268 with v1.7.1 (2026-11-11);
+// 5,588-5,928 with upstream main 4e78694 (2026-12-04, #328).
 const warmVisitBytesCeiling = 32 << 10
 
 // One instance is never called by two visits at once, and many visits at

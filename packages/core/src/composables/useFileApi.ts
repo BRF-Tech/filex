@@ -684,22 +684,31 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
    * address got earlier is the one shown again.
    */
   async function shortLinkOf(share: string): Promise<string> {
-    if (!endpoints.shortLinks) return '';
-    const r = await jsonFetch<{ url?: string } | undefined>(endpoints.shortLinks + '?' + new URLSearchParams({ share }).toString());
-    return r?.url ?? '';
+    return (await shortLinkState(share)).url;
+  }
+  /**
+   * shortLinkOf, and the app's word on whether this person may give a new
+   * short address of the link a code of their own (`own_code`, 0.64.0;
+   * false from an older server or an app that does not take codes).
+   */
+  async function shortLinkState(share: string): Promise<{ url: string; ownCode: boolean }> {
+    if (!endpoints.shortLinks) return { url: '', ownCode: false };
+    const r = await jsonFetch<{ url?: string; own_code?: boolean } | undefined>(endpoints.shortLinks + '?' + new URLSearchParams({ share }).toString());
+    return { url: r?.url ?? '', ownCode: r?.own_code === true };
   }
   /**
    * Ask the link-shortener app for a short address of one of this person's
-   * links. ⚠ The answer is the URL as the server built it (percent-encoded):
-   * that is what is copied and mailed; a screen shows it decoded
+   * links; `code` is the person's own for it (0.64.0), sent only when given.
+   * ⚠ The answer is the URL as the server built it (percent-encoded): that
+   * is what is copied and mailed; a screen shows it decoded
    * (lib/shortLink displayLink).
    */
-  async function shortenLink(share: string): Promise<string> {
+  async function shortenLink(share: string, code?: string): Promise<string> {
     if (!endpoints.shortLinks) throw new Error('shortLinks endpoint not configured');
     const r = await jsonFetch<{ url?: string }>(endpoints.shortLinks, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ share }),
+      body: JSON.stringify(code ? { share, code } : { share }),
     });
     return r?.url ?? '';
   }
@@ -833,8 +842,9 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
 
   /**
    * `GET /api/files/quota/storages` → `{storages: [{name, used_bytes,
-   * file_count, coverage?}]}` — how full each drive the caller can open is
-   * (handlers/quota_storages.go, RBAC-filtered server-side). The storage line
+   * file_count, coverage?}]}` — how much of each drive the caller can open
+   * (handlers/quota_storages.go, RBAC-filtered server-side: the folders they
+   * were granted, or the whole drive when they can open its root). The storage line
    * asks for it when the host handed over no size for some drive — the
    * desktop app hands over names only (lib/storageLine).
    *
@@ -2209,6 +2219,7 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
     shareMail,
     shareMessage,
     shortLinkOf,
+    shortLinkState,
     shortenLink,
     // Internals (exposed for useUploadChunked + PreviewModal)
     endpoints,

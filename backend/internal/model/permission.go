@@ -160,6 +160,12 @@ const SettingPermissionAppDefaults = "permissions.app_defaults"
 // recorded.
 const SettingPermissionCatalogue = "permissions.catalogue"
 
+// SettingTrashGrantsCarried records when the trash entries an older version
+// made were given their grants (trash.CarryLegacyGrants, task #403): up to
+// 0.63 a delete into the trash left them on the path the item came from.
+// Present: done, never again.
+const SettingTrashGrantsCarried = "rbac.trash_grants_carried"
+
 // SettingPermissionGapsDismissed holds the permission gaps (perm/gaps.go) an
 // administrator said were on purpose: a JSON array of gap ids
 // ("builtin:user:files.encrypt", "role:12:files.encrypt"). A gap that closes

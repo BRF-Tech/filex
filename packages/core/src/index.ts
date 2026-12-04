@@ -352,6 +352,10 @@ export { usePluginSurface, SURFACE_CHANGE_DEBOUNCE_MS } from './composables/useP
 // Short links beside filex's own links (filex 0.60): a link's token from its
 // address, and an address as a person reads it (emoji decoded).
 export { displayLink as shortDisplayLink, linkTokenOf as shortLinkTokenOf } from './lib/shortLink';
+// "Get short link" and a code of one's own for it (0.64.0): the state and the
+// field every surface that offers it uses (the share dialog, My shares).
+export { useShortLinks, SHORT_CODE_MAX_BYTES, type ShortLinkSource, type ShortLinkState } from './composables/useShortLinks';
+export { default as ShortLinkCode } from './components/ShortLinkCode.vue';
 export type { PluginSurfaceStore, PluginSurfaceHost, PluginSurfaceEvents } from './composables/usePluginSurface';
 export { initialValues as surfaceInitialValues, storageFieldOf, looksLikeEmail } from './lib/surfaceValues';
 /* v3 §2 — the two rules the RENDERER keeps so no plugin can break them:

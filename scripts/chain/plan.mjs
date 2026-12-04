@@ -50,7 +50,8 @@ export const SHARD_LISTS = {
  * measured (result.json `load.mem_gb`, the job's cgroup sampled every 5 s:
  * the nights of 2026-10-10, -12 and -13, 0.56; min-max of the per-run peaks):
  *   build 4.75-4.84 · web 2.94-3.05 · docs 1.12-1.39 · shards-check
- *   0.98-1.07 · e2etsc 0.03-0.41 · go 0.28-0.91, go-handlers-1-2 0.43-1.04,
+ *   0.98-1.07 · e2etsc 0.03-0.41 · go 0.28-0.91, go-handlers-1-2 0.43-1.04
+ *   (two handlers units a job until #401, three since: below),
  *   go-io-rest 0.96-1.22 · race-build 0.25-1.11 · race-db-io 1.55-1.67,
  *   race-rest 1.05-1.35, race-auth 0.64-0.74 · race shard 0.14-0.95 ·
  *   Cypress 1.40-1.70 · Playwright chromium 6.62-6.85 (7.15 on its own,
@@ -112,9 +113,19 @@ export const WEIGHTS = {
 export const JOB_WEIGHTS = {
   // internal/io and the rest of the packages: 0.96-1.22 GiB against 0.28-0.91 for most Go shards.
   'go-io-rest': 1.25,
-  'go-handlers-1-2': 1.25,
-  // sync, ops, dav, s3api and the database packages under -race: 1.55-1.67.
+  // The handlers' plain test binary: 0.43-1.04 for two units a job. #401 runs
+  // three units a job (nine units, the ninth for 0.64's tests): each of the
+  // three holds up to the heaviest pair's budget until a night measures it.
+  'go-handlers-1-3': 1.25,
+  'go-handlers-4-6': 1.25,
+  'go-handlers-7-9': 1.25,
+  // ops, dav, s3api and the database packages under -race: 1.55-1.67, with
+  // internal/sync among them until #401 moved it to the rest.
   'race-db-io': 1.75,
+  // The rest under -race: 1.05-1.35 without internal/sync. #401 moved sync in
+  // from race-db-io (it sorted last there and held the job past the budget),
+  // so the rest holds race-db-io's budget until a night measures it.
+  'race-rest': 1.75,
   // The engines: the suite's worker, the browser and the line's tmpfs together.
   // Chromium recording only a failed test's second attempt (4.15 measured).
   'e2e-chromium': 4.5,
@@ -159,9 +170,9 @@ export function weightOf(name, kind) {
  * packages, and the SFTP, FTP and NFS servers with protocolauth) is light
  * until a night measures it: the auth packages' tests hold their state in
  * memory (6 t.TempDir() in the tests of 10 packages), the three servers
- * write little (11), and the packages whose tests write the most stay where
- * they were (sync, ops, dav and s3api in race-db-io, thumb and server in
- * race-rest: 92 between them). Marked heavy, it would run after race-db-io and
+ * write little (11), and the packages whose tests write the most stay in the
+ * heavy jobs (ops, dav and s3api in race-db-io, thumb, server and - since
+ * #401 - sync in race-rest: 92 between them). Marked heavy, it would run after race-db-io and
  * before race-rest instead of beside them: 8 minutes more on a full run, 16
  * on 0.51's slower minutes (web/tests/deploy/chainSchedule.test.ts's replay).
  * Its first night's `load.written_gb` decides: past ~1 GiB it goes here.
@@ -424,6 +435,24 @@ function trackMinutes(t, table) {
 }
 
 /**
+ * Whether a run plans the build's three fast gates (web, docs, e2etsc).
+ * Every profile does, unless a targeted run says CHAIN_TARGETED_GATES=0: a
+ * release's pictures (CHAIN_EXTRAS=shots) on a commit those gates already
+ * passed on (the merge queue, the release's gate on GitHub) need the build
+ * alone. On the build host that is the difference between a run that fits a
+ * window beside other work and one that does not: without the gates the
+ * build runs by itself, then the shots job and its Document Server, and
+ * nothing of the browser round runs beside a 3.25 GiB web job (0.63.0's
+ * pictures, 2026-12-02). Anything but unset, 1 or 0 is refused.
+ */
+export function fastGates(profile, env = {}) {
+  const v = String(env.CHAIN_TARGETED_GATES ?? '').trim();
+  if (!['', '0', '1'].includes(v)) throw new Error(`CHAIN_TARGETED_GATES=${v}: 1 (the default) or 0`);
+  if (v === '0' && profile !== 'targeted') throw new Error(`CHAIN_TARGETED_GATES=0 is for a targeted run, not ${profile}`);
+  return v !== '0';
+}
+
+/**
  * The plan of a profile.
  *
  *   full      the build; the web, docs and e2e-typecheck gates; the shard
@@ -437,7 +466,8 @@ function trackMinutes(t, table) {
  *             person's run since #361 (task #175 had a timer start it every
  *             night); shots, realenv and s3-live left it in #365 and ds-go in
  *             #367, so it runs what full runs.
- *   targeted  the build and its three fast gates, then only what is asked
+ *   targeted  the build and its three fast gates (CHAIN_TARGETED_GATES=0:
+ *             the build alone, fastGates), then only what is asked
  *             for: CHAIN_GO_PKGS, CHAIN_RACE_PKGS, CHAIN_MIGRATE=1,
  *             CHAIN_CY_SPECS, CHAIN_E2E_GREP (on CHAIN_E2E_BROWSERS, with
  *             the Document Server unless CHAIN_E2E_DS=0), and the extras
@@ -460,9 +490,11 @@ export function buildPlan({ profile, lists, env = {}, src = path.resolve(CHAIN_D
     pool.push({ ...j, expect: expectedMinutes(j, table) });
   };
   add({ name: 'build', kind: 'build', needs: [], prio: 0, weight: WEIGHTS.build });
-  add({ name: 'web', kind: 'web', prio: 10, weight: WEIGHTS.web });
-  add({ name: 'docs', kind: 'docs', prio: 11, weight: WEIGHTS.docs });
-  add({ name: 'e2etsc', kind: 'e2etsc', prio: 12, weight: WEIGHTS.e2etsc });
+  if (fastGates(profile, env)) {
+    add({ name: 'web', kind: 'web', prio: 10, weight: WEIGHTS.web });
+    add({ name: 'docs', kind: 'docs', prio: 11, weight: WEIGHTS.docs });
+    add({ name: 'e2etsc', kind: 'e2etsc', prio: 12, weight: WEIGHTS.e2etsc });
+  }
 
   let goList = lists.go;
   let raceList = lists.race;

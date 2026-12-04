@@ -21,13 +21,10 @@
 # whoever owns it (it only reads folder listings). `--user` works for a tree
 # that user can read.
 
-FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
 RUN apk --no-cache add ca-certificates
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
-# go.mod replaces a module with a copy in the tree (third_party/): the module
-# graph needs it, even for a program that does not import it.
-COPY backend/third_party/ ./third_party/
 RUN go mod download
 COPY backend/ ./
 ARG VERSION=dev

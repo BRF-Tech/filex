@@ -17,6 +17,8 @@ import Spinner from '@/components/ui/Spinner.vue';
 import ThumbLimitsCard from '@/components/tools/ThumbLimitsCard.vue';
 import SearchSettingsCard from '@/components/SearchSettingsCard.vue';
 import InstanceSettingsCard from '@/components/settings/InstanceSettingsCard.vue';
+import NewAccountsCard from '@/components/settings/NewAccountsCard.vue';
+import PublicAddressCard from '@/components/settings/PublicAddressCard.vue';
 
 const { t } = useI18n();
 const settings = useSettingsStore();
@@ -31,7 +33,10 @@ const auth = useAuthStore();
 // ⚠ Only keys this page can actually change. `public_url`,
 // `sync_interval_seconds`, `log_level`, `default_locale` and
 // `default_timezone` used to live here as free-form keys: they saved, the row
-// was written - and no code read any of them.
+// was written - and no code read any of them. The public address came back in
+// 0.64 (task #408) as a card of its own (PublicAddressCard) with its own
+// endpoint, which checks it, applies it at once and records the change; the
+// generic settings API refuses the key.
 
 // ── SMTP (email) — invite/share notifications are sent from here ──
 const smtp = reactive({ host: '', port: '587', tls: 'starttls', from: '', username: '', password: '' });
@@ -159,6 +164,10 @@ onMounted(() => settings.fetch());
     </p>
 
 
+    <!-- The address every link is built on (task #408); the "public
+         address not set" banner links here. -->
+    <PublicAddressCard v-if="!settings.loading" />
+
     <!-- The server's defaults: what lived in the environment alone until
          0.57 (the default language, the sync interval, unfinished uploads,
          the file cache, the thumbnail cache's upkeep - task #258). -->
@@ -172,8 +181,13 @@ onMounted(() => settings.fetch());
          Files & storage → Search index links to this card. -->
     <SearchSettingsCard v-if="!settings.loading" id="search-settings" />
 
-    <!-- SMTP / e-posta -->
-    <form v-if="!settings.loading" class="card card-body space-y-3" @submit.prevent="saveSmtp">
+    <!-- Task #400: what an account filex opens by itself starts with, and
+         sign-up on the sign-in page. Admin → Identity providers links here. -->
+    <NewAccountsCard v-if="!settings.loading" />
+
+    <!-- SMTP / e-posta. `#smtp`: the New accounts card links here when a
+         confirmation mail could not be sent. -->
+    <form v-if="!settings.loading" id="smtp" class="card card-body space-y-3" @submit.prevent="saveSmtp">
       <div class="flex items-center justify-between gap-2">
         <h2 class="text-base font-semibold flex items-center gap-2">
           <Mail class="h-4 w-4" /> {{ t('settings.smtp.title') }}

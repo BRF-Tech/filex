@@ -191,7 +191,7 @@ full, with its limits and the guide that documents it, is in [docs/FEATURES.md](
 
 Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURES.md#the-explorer).
 
-<p align="center"><img src="https://filex.sh/shots/driveshell/driveshell-hero-1440.6410104e072c.png" alt="The filex shell" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/driveshell/driveshell-hero-1440.a4619bd462b3.png" alt="The filex shell" width="860"></p>
 
 <details>
 <summary><b>Screenshots of the explorer</b> - the shell, search, navigation, tags, the trash, the bell, themes, symlinks, CSV in ONLYOFFICE</summary>
@@ -200,7 +200,7 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 <tr>
 <td width="50%" valign="top">
 
-![The filex shell](https://filex.sh/shots/driveshell/driveshell-hero-1440.6410104e072c.png)
+![The filex shell](https://filex.sh/shots/driveshell/driveshell-hero-1440.a4619bd462b3.png)
 
 <sub>The shell - what everybody lands on</sub>
 
@@ -280,7 +280,7 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 <tr>
 <td width="50%" valign="top">
 
-![The sign-in page wearing the operator's theme](https://filex.sh/shots/appearance/themed-signin-1440.67f3a41ed9ac.png)
+![The sign-in page wearing the operator's theme](https://filex.sh/shots/appearance/themed-signin-1440.8eef6dbdd8ac.png)
 
 <sub>…and the sign-in page, before anybody has signed in</sub>
 
@@ -351,7 +351,7 @@ Every storage and protocol feature in full: [docs/FEATURES.md → Storage and pr
 </td>
 <td width="50%" valign="top">
 
-![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.ad824dcc97a1.png)
+![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.52ac94ac3308.png)
 
 <sub>API keys - mint your own, in the explorer or in an embed (a person's session or token; an embed proxied with one shared *app* token does not get this entry)</sub>
 
@@ -403,8 +403,9 @@ Every storage and protocol feature in full: [docs/FEATURES.md → Storage and pr
   in, and **uploaders**: a key for ShareX, curl or a script that drops files into one folder
   and answers each with a link. **My shares** lists every link you created, to copy or revoke.
 - Share a folder with a person or a group and it appears under their **Shared with me**, or
-  give them a whole storage from its **Access** section, on every protocol at once. This
-  needs **Per-item access control (RBAC)** on that storage: a new storage starts with it on,
+  give them a whole storage from its **Access** section, on every protocol at once; the
+  access follows the folder when it is renamed, moved or deleted. This needs **Per-item
+  access control (RBAC)** on that storage: a new storage starts with it on,
   and one made by an earlier version keeps what it had.
 - Deletes are reversible within a retention window and writes keep snapshots, both inside the
   storage you already mounted.
@@ -423,7 +424,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 <tr>
 <td width="50%" valign="top">
 
-![Share modal](https://filex.sh/shots/share-modal.27fb56814e5c.png)
+![Share modal](https://filex.sh/shots/share-modal.f1ca1391241e.png)
 
 <sub>Sharing - PIN, expiry, download limit, one-line `curl`</sub>
 
@@ -455,7 +456,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Shares, a row's Actions menu open](https://filex.sh/shots/signing/admin-table-actions-1440.e280c4567086.png)
+![Admin → Shares, a row's Actions menu open](https://filex.sh/shots/signing/admin-table-actions-1440.3811653824f9.png)
 
 <sub>Every admin table - one pinned **Actions** menu per row, the same menu the explorer's ⋮ opens</sub>
 
@@ -478,7 +479,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 </td>
 <td width="50%" valign="top">
 
-![An uploader's key, shown once, with Download ShareX settings and the curl line](https://filex.sh/shots/uploaders/uploaders-key-dark-1440.e7a79bb6cd34.png)
+![An uploader's key, shown once, with Download ShareX settings and the curl line](https://filex.sh/shots/uploaders/uploaders-key-dark-1440.dcba7ae8d3d6.png)
 
 <sub>Uploaders - a key for ShareX, curl or a script, shown once: ShareX's settings file is made for you, and every upload answers with a public or a private link and a deletion link ([docs/UPLOADERS.md](docs/UPLOADERS.md))</sub>
 
@@ -487,7 +488,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 <tr>
 <td width="50%" valign="top">
 
-![Admin, Settings, Templates: the share mail's source in the code editor and the preview the server rendered](https://filex.sh/shots/templates/templates-editor-dark-1440.3d00cf3a7359.png)
+![Admin, Settings, Templates: the share mail's source in the code editor and the preview the server rendered](https://filex.sh/shots/templates/templates-editor-dark-1440.7979b7fe8dbb.png)
 
 <sub>Templates - every mail filex sends and every page a link opens is HTML and CSS you can rewrite, with a live preview and a test mail; a tenant's administrator rewrites their own tenant's, and an edited template runs in a sandbox and carries no script ([docs/TEMPLATES.md](docs/TEMPLATES.md))</sub>
 
@@ -504,7 +505,9 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 **The accounts people already have, and one role each.**
 
 - Sign in with a local password, OIDC, LDAP / Active Directory, an authenticating proxy, or
-  the Windows or Linux account of the machine filex runs on.
+  the Windows or Linux account of the machine filex runs on. A new account starts with the
+  role, groups and storage you choose, or a folder of its own; sign-up on the sign-in page
+  stays off until you open it, and then waits for your approval and an email confirmation.
 - Everyone has one role - Administrator, User, Viewer or one of your own - built from named
   permissions. Groups carry folder access - up to a whole storage - and a role, can follow
   your directory's groups, and per-person exceptions beat the role.
@@ -557,14 +560,14 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 <tr>
 <td width="50%" valign="top">
 
-![The sign-in form on a locked account](https://filex.sh/shots/loginsecurity/login-locked-1440.b5a54a352378.png)
+![The sign-in form on a locked account](https://filex.sh/shots/loginsecurity/login-locked-1440.6a03039f4fa6.png)
 
 <sub>…and what a locked account's sign-in form says, counting the lock down on its button</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin dashboard](https://filex.sh/shots/admin-dashboard.233358b87c3e.png)
+![Admin dashboard](https://filex.sh/shots/admin-dashboard.3becd8ffe998.png)
 
 <sub>Admin panel</sub>
 
@@ -573,14 +576,14 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Bot protection, in the dark theme](https://filex.sh/shots/botprotection/bot-protection-dark-1440.0aaf54749fc8.png)
+![Admin → Bot protection, in the dark theme](https://filex.sh/shots/botprotection/bot-protection-dark-1440.74d7e67f1a88.png)
 
 <sub>Bot protection - Cloudflare Turnstile or Google reCAPTCHA, its keys and the forms it guards; when the provider cannot be reached, the browser does a short proof of work instead ([docs/BOT-PROTECTION.md](docs/BOT-PROTECTION.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![The sign-in form with the bot check above its button](https://filex.sh/shots/botprotection/login-captcha-dark-1440.350574fc7066.png)
+![The sign-in form with the bot check above its button](https://filex.sh/shots/botprotection/login-captcha-dark-1440.4adaeecae178.png)
 
 <sub>…and the sign-in form, the bot check above its button</sub>
 
@@ -589,14 +592,14 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 <tr>
 <td width="50%" valign="top">
 
-![Demo landing](https://filex.sh/shots/demo-landing.009174679cab.png)
+![Demo landing](https://filex.sh/shots/demo-landing.ccb53d2946e0.png)
 
 <sub>Demo landing</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![The Settings panel of the admin menu, open over Admin → Settings → General](https://filex.sh/shots/megamenu/settings-panel-1440.e51582dc1f4f.png)
+![The Settings panel of the admin menu, open over Admin → Settings → General](https://filex.sh/shots/megamenu/settings-panel-1440.c7c20eb23133.png)
 
 <sub>The admin menu - every page in four panels, **Files & storage**, **People**, **Settings** (General, Security & data, File processing & integrations) and **Maintenance & records**, with a short line under each; a phone gets the same pages in a drawer ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md))</sub>
 
@@ -788,7 +791,8 @@ An app can also ask to be set up once before it runs - its own questions, the ad
 answers on, who may use it - keep a small store of data of its own beside filex's database,
 and answer public addresses of its own. An app holding the **link-shortener** role makes
 links short: **Get short link** in the share dialog, on file requests, in My shares and on
-every upload of an uploader ([docs/APP-PLUGINS.md → Short links](docs/APP-PLUGINS.md#short-links),
+every upload of an uploader, with a code of your own when the app allows one
+([docs/APP-PLUGINS.md → Short links](docs/APP-PLUGINS.md#short-links),
 [for app authors](docs/APP-PLUGINS-API.md#public-routes-060)).
 
 A language pack is an app too: Spanish, German and French ship as examples.
@@ -840,14 +844,14 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![The document locked, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.ba1f755e5221.png)
+![The document locked, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.ddc2bad32726.png)
 
 <sub>While it is out - the document frozen for everybody, who has signed in its details</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![The install wizard's permission review](https://filex.sh/shots/apps/apps-install-review-1440.cdb1a4ebf8f6.png)
+![The install wizard's permission review](https://filex.sh/shots/apps/apps-install-review-1440.613dc297c7aa.png)
 
 <sub>Installing an app - every permission it asks for, in plain words, before anything runs</sub>
 
@@ -904,7 +908,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![The Apps list, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.a5ebaa58f7d2.png)
+![The Apps list, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.8280f9e2f7ef.png)
 
 <sub>Every app on the instance, and a **language pack** among them - a manifest with nothing that runs, which says how much of this filex it translates and leaves with it</sub>
 
@@ -959,7 +963,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 </td>
 <td width="50%" valign="top">
 
-![The share dialog after Get short link: the short address leads, the full link one copy away](https://filex.sh/shots/shortlinks/share-short-dark-1440.9f4d0d218233.png)
+![The share dialog after Get short link: the short address leads, the full link one copy away](https://filex.sh/shots/shortlinks/share-short-dark-1440.dc5d178a117d.png)
 
 <sub>Short links - an app holding the link-shortener role puts **Get short link** in the share dialog, file requests, My shares and uploaders ([Short links](docs/APP-PLUGINS.md#short-links))</sub>
 
@@ -1108,7 +1112,7 @@ and [ONLYOFFICE](docs/ONLYOFFICE.md); a graphics card for the video apps' conver
 | **Storage** | Local disks, S3, FTP, SFTP, WebDAV and SMB/NAS mounted side by side, copy and move across them, and a plugin for anything else, from the admin panel or an app store; a small agent, filex-watch, on the machine that owns a disk filex reaches over the network, so changes made there show at once ([Storage](docs/STORAGE.md), [Storage plugins](docs/PLUGINS.md), [filex-watch](docs/FILEX-WATCH.md)) |
 | **Without a browser** | The same tree served as S3, SFTP, FTPS, NFSv3 and WebDAV - a move or delete there is as safe beside a storage scan as one in the web UI - plus `filex mount` over HTTPS ([Protocols](docs/PROTOCOLS.md)) |
 | **Sign-in** | OIDC, LDAP / Active Directory, Windows and Linux accounts, sign-in attempt limits, and a bot check on the sign-in and the public forms - Turnstile or reCAPTCHA, with a local proof of work when the provider is down ([SSO](docs/SSO.md), [LDAP](docs/LDAP.md), [OS accounts](docs/OS-LOGIN.md), [Bot protection](docs/BOT-PROTECTION.md)) |
-| **People and access** | Roles and per-person permissions, groups, per-folder access and native multi-tenancy ([Permissions](docs/PERMISSIONS.md), [Groups](docs/GROUPS.md), [Multi-tenancy](docs/MULTI-TENANCY.md)) |
+| **People and access** | Roles and per-person permissions, groups, per-folder access, what a new account starts with, open sign-up and native multi-tenancy ([Permissions](docs/PERMISSIONS.md), [Groups](docs/GROUPS.md), [New accounts](docs/RBAC.md#what-a-new-account-starts-with), [Multi-tenancy](docs/MULTI-TENANCY.md)) |
 | **Sharing** | Public links with a PIN, an expiry and a download limit, file requests and share invites by email ([Sharing](docs/SHARING.md)); screenshot tools and scripts that upload and get a link back ([Uploaders](docs/UPLOADERS.md)); short links through an app ([Short links](docs/APP-PLUGINS.md#short-links)); every mail and public page an editable template ([Templates](docs/TEMPLATES.md)) |
 | **Protection** | Trash and version history, optional ClamAV scanning, end-to-end encrypted folders, replication to a second storage (with an initial copy of what is already there) and an audit log ([Trash & versioning](docs/TRASH-VERSIONING.md), [Protection](docs/PROTECTION.md), [E2E encryption](docs/E2E-ENCRYPTION.md), [Replication](docs/REPLICATION.md), [Audit log](docs/BACKEND.md#admin-audit-log)) |
 | **Viewers and editors** | Images, video, audio, PDF, Markdown, code (Monaco), Office documents in the office editor app or through ONLYOFFICE, draw.io diagrams, Mermaid diagrams drawn and edited as text, 3D models, and archives in ZIP, 7z and TAR; a video the browser cannot play says so and opens in the video player app, which converts it on the server ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archives](docs/ARCHIVES.md), [GPU installation](docs/INSTALLATION.md#gpu-installation-for-videos)) |
@@ -1218,6 +1222,9 @@ with the next day's ([Release process](docs/CONTRIBUTING.md#release-process)).
 
 <details>
 <summary><b>Development</b> - build from source, and what lives where</summary>
+
+Needs Go 1.26 or newer, Node.js 20+ and pnpm 9+
+([Build from source](docs/INSTALLATION.md#build-from-source)).
 
 ```bash
 git clone https://github.com/BRF-Tech/filex.git

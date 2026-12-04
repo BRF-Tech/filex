@@ -32,6 +32,7 @@ import {
   argsShown,
   buildPlan,
   expectedMinutes,
+  fastGates,
   ioOf,
   loadLists,
   nightlyExtras,
@@ -224,6 +225,26 @@ describe('the profiles', () => {
     for (const t of buildPlan({ profile: 'nightly', lists, src: REPO, env }).track) expect(t.env ?? {}, t.name).not.toHaveProperty('SHOTS_ONLY');
     expect(shots('nightly')).toBeUndefined();
     expect(() => buildPlan({ profile: 'full', lists, src: REPO, env: { CHAIN_SHOTS_ONLY: 'apps;rm' } })).not.toThrow();
+  });
+
+  it('a targeted run leaves the fast gates out on CHAIN_TARGETED_GATES=0: the build, then the shots job alone (0.63.0)', () => {
+    // 0.63.0's pictures on the build host: the commit had passed web, docs and
+    // e2etsc in the merge queue and on GitHub, and a 3.25 GiB web job beside
+    // the shots job and its Document Server did not fit the window.
+    const plan = (env: Record<string, string> = {}, profile = 'targeted') =>
+      buildPlan({ profile, lists, src: REPO, env: { CHAIN_EXTRAS: 'shots', ...env } });
+    expect(names(plan().pool)).toEqual(['build', 'web', 'docs', 'e2etsc']);
+    expect(plan({ CHAIN_TARGETED_GATES: '1' })).toEqual(plan());
+    const lean = plan({ CHAIN_TARGETED_GATES: '0' });
+    expect(names(lean.pool)).toEqual(['build']);
+    expect(names(lean.track)).toEqual(['shots']);
+    expect(lean.track[0]).toMatchObject({ ds: true, needs: ['build'] });
+    expect(fastGates('targeted', { CHAIN_TARGETED_GATES: ' 0 ' })).toBe(false);
+    expect(fastGates('full')).toBe(true);
+    expect(() => fastGates('targeted', { CHAIN_TARGETED_GATES: 'no' })).toThrow(/CHAIN_TARGETED_GATES=no: 1 \(the default\) or 0/);
+    // The full and nightly profiles keep every gate: 0 there is refused, not ignored.
+    expect(() => plan({ CHAIN_TARGETED_GATES: '0' }, 'full')).toThrow(/for a targeted run, not full/);
+    expect(() => plan({ CHAIN_TARGETED_GATES: '0' }, 'nightly')).toThrow(/for a targeted run, not nightly/);
   });
 
   it('a language pack behind the tree turns the shots job red, wherever it runs (#187, #365)', () => {
@@ -498,14 +519,23 @@ describe('the weights (#194)', () => {
   // without (plan.mjs WEIGHTS says more).
   const MEASURED: Record<string, number> = {
     build: 4.84, web: 3.05, docs: 1.39, e2etsc: 0.41, 'shards-check': 1.07, migrate: 0.02,
-    'go-db': 0.63, 'go-handlers-1-2': 1.04, 'go-handlers-3-4': 0.91, 'go-handlers-5-6': 0.49, 'go-handlers-7-8': 0.42,
-    'go-io-rest': 1.22, 'go-wasmplugin-1-2': 0.38, 'go-wasmplugin-3': 0.43,
-    'race-build-handlers': 1.11, 'race-build-wasmplugin': 0.33, 'race-db-io': 1.67, 'race-rest': 1.35, 'race-auth': 0.74,
+    'go-db': 0.63, 'go-io-rest': 1.22, 'go-wasmplugin-1-2': 0.38, 'go-wasmplugin-3': 0.43,
+    'race-build-handlers': 1.11, 'race-build-wasmplugin': 0.33, 'race-db-io': 1.67, 'race-auth': 0.74,
     'race-handlers-1': 0.7, 'race-handlers-2': 0.15, 'race-handlers-3': 0.58, 'race-handlers-4': 0.52, 'race-handlers-5': 0.94,
     'race-handlers-6': 0.65, 'race-handlers-7': 0.63, 'race-handlers-8': 0.67,
     'race-wasmplugin-1': 0.59, 'race-wasmplugin-2': 0.53, 'race-wasmplugin-3': 0.95,
     'e2e-cypress': 1.7, 'e2e-chromium': 4.15, 'e2e-firefox': 5.64, 'e2e-webkit': 5.31, 'e2e-nods': 1.6, 'e2e-nopub': 1.74, 'e2e-s3': 0.71,
     shots: 2.52,
+  };
+  // Jobs cut since those nights, each held to the most its siblings were
+  // measured to hold until a night measures it (it then moves up into
+  // MEASURED): #401 cut the handlers into nine units, run three a plain Go
+  // job (the four jobs of two held 0.42-1.04: go-handlers-1-2 1.04, -3-4
+  // 0.91, -5-6 0.49, -7-8 0.42) and one a -race job (0.15-0.94); and moved
+  // internal/sync from race-db-io (1.67 with it) to race-rest (1.35 without).
+  const NOT_YET_MEASURED: Record<string, number> = {
+    'go-handlers-1-3': 1.04, 'go-handlers-4-6': 1.04, 'go-handlers-7-9': 1.04,
+    'race-handlers-9': 0.94, 'race-rest': 1.67,
   };
   const SIDECARS: Record<string, number> = { ds: 0.72, db: 0.95 };
   const nightly = buildPlan({ profile: 'nightly', lists, src: REPO });
@@ -514,15 +544,17 @@ describe('the weights (#194)', () => {
 
   it("budget every job of a full, a nightly and a release's shots run for at least what it was measured to hold", () => {
     const jobs = [...nightly.pool, ...nightly.track, ...release.track];
-    for (const [name, gb] of Object.entries(MEASURED)) {
+    expect(Object.keys(NOT_YET_MEASURED).filter((n) => n in MEASURED), 'measured now: drop it from NOT_YET_MEASURED').toEqual([]);
+    for (const [name, gb] of Object.entries({ ...MEASURED, ...NOT_YET_MEASURED })) {
       const j = jobs.find((x: Job) => x.name === name);
       expect(j, `${name} is no job of these plans: rename it in MEASURED`).toBeTruthy();
       expect(j.weight, name).toBeGreaterThanOrEqual(gb);
       expect(j.weight, name).toBe(weightOf(name, j.weightKind ?? (j.kind === 'local' || j.kind === 'nopub' || j.kind === 's3' ? 'e2e' : j.kind)));
     }
     for (const [kind, gb] of Object.entries(SIDECARS)) expect(WEIGHTS[kind as keyof typeof WEIGHTS], kind).toBeGreaterThanOrEqual(gb);
-    // Every job of these plans has been measured (realenv, never measured, left the chain in #365).
-    expect(jobs.map((j: Job) => j.name).filter((n: string) => !(n in MEASURED))).toEqual([]);
+    // Every job of these plans has been measured, or stands in for jobs that
+    // were (realenv, never measured, left the chain in #365).
+    expect(jobs.map((j: Job) => j.name).filter((n: string) => !(n in MEASURED) && !(n in NOT_YET_MEASURED))).toEqual([]);
   });
 
   it('budget a Playwright line the plan does not name for the heaviest engine', () => {

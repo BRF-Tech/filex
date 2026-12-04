@@ -122,6 +122,8 @@ var permRouteTable = map[string]permRoute{
 	// ── own account and credentials ──
 	"POST /api/auth/login":                  exemptBecause(whySecurity),
 	"POST /api/auth/handoff":                exemptBecause("the tenant's-address half of a sign-in typed on the platform's address: a one-use ticket bound to one account and this host becomes the session (multi-tenant realms)"),
+	"POST /api/auth/register":               exemptBecause("open registration (task #400): there is no account yet to hold a permission; the administrator's switch, the network limit and the bot check decide"),
+	"POST /api/auth/register/verify":        exemptBecause("the link a sign-up mails (task #400): a signed one-use token, before the account may sign in"),
 	"POST /api/auth/logout":                 exemptBecause(whySecurity),
 	"POST /api/auth/totp/enroll":            exemptBecause(whySecurity),
 	"POST /api/auth/totp/verify":            exemptBecause(whySecurity),

@@ -35,6 +35,8 @@ import { en as EN } from '../locales/en';
 import { foreignText, isolateLtrRuns, isolateValue, localeDir } from '../lib/direction';
 import { containBidi, visibleName } from '../lib/nameRule';
 import { EXPLORER_CLOCK, activeTimeZoneFor, deviceTimeZone } from '../lib/timezone';
+import { EXPLORER_HOME_FOLDER, homeFolderLabel, labelHomeSegments } from '../lib/homeFolder';
+import { displayParentDirOf } from '../lib/listing';
 
 /* ── the tag ──────────────────────────────────────────────────────────── */
 
@@ -550,6 +552,9 @@ export function useLocale(
   // (lib/timezone, timeZoneSourcesFor). Outside a component, or outside any
   // explorer, the page-wide answer.
   const clock = getCurrentInstance() ? inject(EXPLORER_CLOCK, undefined) : undefined;
+  // People's own folders in this explorer (lib/homeFolder): the caller's
+  // reads "My folder", another person's that person's name.
+  const homeFolders = getCurrentInstance() ? inject(EXPLORER_HOME_FOLDER, undefined) : undefined;
 
   /** ⚠ RTL — which way this surface's language is written (lib/direction). */
   const dir = computed(() => localeDir(code()));
@@ -611,6 +616,9 @@ export function useLocale(
    *     only (task #238): a file somebody named
    *     `20261015-120000-x__invoice.pdf` is called that, and was shown as
    *     `invoice.pdf` in every folder.
+   *   - a person's own folder (lib/homeFolder), stored under a uid →
+   *     "My folder" / "Klasörüm" for the caller's, the owner's name for
+   *     another person's the caller can see
    *   - ⚠ Shown through `visibleName` (lib/nameRule): a bidi control in the
    *     name is drawn as U+FFFD, so `invoice<RLO>fdp.exe` keeps its true
    *     extension in view instead of reading `invoiceexe.pdf`. Display only —
@@ -629,6 +637,8 @@ export function useLocale(
    */
   function nodeName(node: NamedNode): string {
     if (node.basename === '.trash') return t('node.trash');
+    const home = homeFolderName(node.path);
+    if (home !== null) return home;
     /* wiring:e2 fxe — a single encrypted file opened in this tab. */
     if (typeof node.fxe_name === 'string' && node.fxe_name) return node.fxe_name;
     if (inTrash(node)) {
@@ -636,6 +646,45 @@ export function useLocale(
       if (m) return m[1];
     }
     return node.basename;
+  }
+
+  /**
+   * The name a person's own folder is read by (lib/homeFolder), or null when
+   * `wire` is not one: "My folder" for the caller's, the owner's name for
+   * another person's.
+   */
+  function homeFolderName(wire: string | null | undefined): string | null {
+    return homeFolderLabel(wire, homeFolders?.value, () => t('node.home_folder'));
+  }
+
+  /**
+   * The folder a row sits in, as every view's Location line draws it:
+   * `displayParentDirOf` (lib/listing: an encrypted folder's plaintext, the
+   * stored path otherwise) with people's own folders read by their names.
+   * Read at draw time, so it follows the explorer's answer when that lands
+   * after the rows.
+   */
+  function parentDirName(n: { path: string; e2e_display_dir?: string }): string {
+    const shown = displayParentDirOf(n as Parameters<typeof displayParentDirOf>[0]);
+    return labelHomeSegments(n.path, shown, homeFolderName);
+  }
+
+  /**
+   * The whole path as people read it, storage first (`team://People/My
+   * folder/a.txt`): parentDirName and nodeName. The wire path when nothing in
+   * it reads differently.
+   */
+  function nodePathName(n: NamedNode & { path: string; e2e_display_dir?: string; e2e_stored?: string }): string {
+    const i = n.path.indexOf('://');
+    if (i === -1) return n.path;
+    const encrypted = typeof n.e2e_display_dir === 'string' && typeof n.e2e_stored === 'string';
+    const home = homeFolderName(n.path);
+    const dir = parentDirName(n);
+    if (!encrypted && home === null && dir === displayParentDirOf(n as Parameters<typeof displayParentDirOf>[0])) {
+      return n.path;
+    }
+    const name = home ?? (encrypted ? n.basename : nodeName(n));
+    return `${n.path.slice(0, i + 3)}${dir ? `${dir}/` : ''}${name}`;
   }
 
   /**
@@ -734,6 +783,9 @@ export function useLocale(
     toDate,
     nodeDisplayName,
     nodeName,
+    homeFolderName,
+    parentDirName,
+    nodePathName,
     /**
      * ⚠ RTL — which way this surface's language is written (`lib/direction`,
      * the server's one list). Bind it as `dir` on anything Teleported out of

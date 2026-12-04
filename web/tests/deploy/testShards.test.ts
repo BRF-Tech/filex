@@ -49,8 +49,13 @@ import {
   goTestNames,
   isTestName,
   MAX_RUN_CHARS,
+  measureJobs,
   measureTimes,
   median,
+  MODEL_TOLERANCE_MIN,
+  modelAgainstJobs,
+  modelMisfits,
+  packageShardSeconds,
   packageTests,
   packageUnitSeconds,
   parseGoPackageTimes,
@@ -604,7 +609,7 @@ describe('times: what a run measured, per test file and per package', () => {
 
   it('weighs a test the times do not know at its package mean, and a package they do not know at the median one', () => {
     const dir = tree();
-    const times = { model: { setup_min: 2, package_parallel: 2 }, files: { './internal/big': { 'a_test.go': [20, 2], 'b_test.go': [4, 1], 'c_test.go': [6, 1] } }, packages: { './internal/db': 60, './internal/none': 0 } };
+    const times = { model: { setup_min: 2, package_slots: 4, package_build_s: 0 }, files: { './internal/big': { 'a_test.go': [20, 2], 'b_test.go': [4, 1], 'c_test.go': [6, 1] } }, packages: { './internal/db': 60, './internal/none': 0 } };
     const w = fileWeigher(times, './internal/big', packageTests(dir, './internal/big'));
     // 30 s over 4 tests: TestCNew, which no run measured, weighs 7.5.
     expect([w('a_test.go'), w('b_test.go'), w('c_test.go'), w('gone_test.go')]).toEqual([20, 4, 13.5, 0]);
@@ -615,9 +620,67 @@ describe('times: what a run measured, per test file and per package', () => {
     expect(est.map((e: { name: string; minutes: number }) => [e.name, e.minutes])).toEqual([
       ['big-1', 2.3],
       ['big-2', 2.3],
-      ['db', 2.5],
-      ['rest', 2.5],
+      ['db', 3],
+      ['rest', 3],
     ]);
+    // The model a package shard was estimated by before #401 is refused, not half read.
+    expect(() => estimateRace(cfg, { ...times, model: { setup_min: 2, package_parallel: 3.2 } }, { backendDir: dir, goPackages: walkGoPackages(dir) })).toThrow(/package_slots/);
+  });
+
+  it("schedules a package shard's packages as go test does: -p at a time, in the order given, so the last long one decides (#401)", () => {
+    // ⚠ db-io's packages add up to 101 minutes; a fixed parallelism of 3.2
+    // put the job at 34.0 while it ran 35.8-36.9 in every run of the source.
+    // cmd/go starts the packages by their place on the command line: db-io's
+    // internal/sync sorts last, started once its three 18-minute packages had
+    // the other slots, and ended alone (task #401).
+    const secs: Record<string, number> = { './a': 10, './b': 10, './c': 100, './none': 0 };
+    const weigh = (p: string) => secs[p];
+    const slots = (n: number, build = 0) => ({ setup_min: 0, package_slots: n, package_build_s: build });
+    expect(packageShardSeconds(['./a', './b', './c', './none'], weigh, slots(2))).toBe(110);
+    expect(packageShardSeconds(['./c', './a', './b'], weigh, slots(2))).toBe(100);
+    expect(packageShardSeconds(['./a', './b', './c'], weigh, slots(1))).toBe(120);
+    // A package with tests holds its slot for its test binary too; one with none holds nothing.
+    expect(packageShardSeconds(['./a', './b', './c', './none'], weigh, slots(2, 5))).toBe(120);
+  });
+
+  it('keeps what each -race job took beside what it ran, each run its own (#401)', () => {
+    const dir = tree();
+    const logs = [
+      { name: 'race-big-1/a.out', shard: 'big-1', minutes: 3.04, text: [pass('TestA1', 30), pass('TestA2', 6), ok('internal/big', 36)].join('\n') },
+      { name: 'race-big-1/b.out', shard: 'big-1', minutes: 4, text: [pass('TestA1', 60), pass('TestA2', 6), ok('internal/big', 66)].join('\n') },
+      { name: 'race-rest/a.out', shard: 'rest', minutes: 5, text: [ok('internal/io', 120), ok('internal/db', 60), `?   ${TAB}example.com/m/internal/none${TAB}[no test files]`].join('\n') },
+      { name: 'race-rest/b.out', shard: 'rest', minutes: 6, text: ok('internal/io', 150) },
+      // No job list beside it: no minutes, left out.
+      { name: 'race-db/a.out', shard: 'db', text: ok('internal/db', 60) },
+    ];
+    expect(measureJobs(cfg, { backendDir: dir, logs })).toEqual({
+      'big-1': { runs: [[3, 0.6], [4, 1.1]] },
+      rest: { packages: ['./internal/db', './internal/io'], runs: [[5, [60, 120]], [6, [0, 150]]] },
+    });
+  });
+
+  it('holds the model to each measured run, and a job over the budget estimated under it is off however close (#401)', () => {
+    const times = {
+      model: { setup_min: 2, package_slots: 2, package_build_s: 0 },
+      jobs: {
+        'big-1': { runs: [[32.1, 30], [40, 36]] },
+        rest: { packages: ['./a', './b', './c'], runs: [[3.9, [6, 6, 60]]] },
+        'big-2': { runs: [[35.4, 32.6]] },
+        'big-3': { runs: [[36, 33.5]] },
+      },
+      files: {},
+      packages: {},
+    };
+    const rows = modelAgainstJobs(times);
+    expect(rows).toEqual([
+      { job: 'big-1 (run 1)', measured: 32.1, estimated: 32 },
+      { job: 'big-1 (run 2)', measured: 40, estimated: 38 },
+      { job: 'rest (run 1)', measured: 3.9, estimated: 3.1 },
+      { job: 'big-2 (run 1)', measured: 35.4, estimated: 34.6 },
+      { job: 'big-3 (run 1)', measured: 36, estimated: 35.5 },
+    ]);
+    expect(MODEL_TOLERANCE_MIN).toBe(1);
+    expect(modelMisfits(rows, 35).map((r: { job: string }) => r.job)).toEqual(['big-1 (run 2)', 'big-2 (run 1)']);
   });
 
   it('rebalance cuts the units from the times: every file placed, the rest the lightest', () => {
@@ -630,10 +693,18 @@ describe('times: what a run measured, per test file and per package', () => {
     expect(totals).toEqual([20, 17.5]);
   });
 
-  it('writes the times one line a file, and reads back what it wrote', () => {
-    const times = { $comment: ['x'], source: 'runs 1, 2', model: { setup_min: 2, package_parallel: 3.2 }, files: { './internal/big': { 'a_test.go': [20.5, 2] } }, packages: { './internal/db': 40 } };
+  it('writes the times one line a job and a file, and reads back what it wrote', () => {
+    const times = {
+      $comment: ['x'],
+      source: 'runs 1, 2',
+      model: { setup_min: 2.1, package_slots: 4, package_build_s: 2 },
+      jobs: { 'big-1': { runs: [[3, 0.6]] }, rest: { packages: ['./internal/db'], runs: [[5, [60]]] } },
+      files: { './internal/big': { 'a_test.go': [20.5, 2] } },
+      packages: { './internal/db': 40 },
+    };
     const text = formatTimes(times);
     expect(JSON.parse(text)).toEqual(times);
+    expect(text).toContain('\n    "big-1": {"runs":[[3,0.6]]},\n    "rest": {"packages":["./internal/db"],"runs":[[5,[60]]]}\n  },');
     expect(text).toContain('\n      "a_test.go": [20.5,2]');
     expect(text).toContain('\n    "./internal/db": 40\n');
     expect(median([3, 1, 2])).toBe(2);
@@ -656,9 +727,34 @@ describe('scripts/test-times.json and the -race shards cut from it (#174)', () =
     }
     expect(Object.keys(TIMES.packages).length).toBeGreaterThan(100);
     expect(TIMES.model.setup_min).toBeGreaterThan(0);
-    expect(TIMES.model.package_parallel).toBeGreaterThan(1);
+    expect(Number.isInteger(TIMES.model.package_slots) && TIMES.model.package_slots > 1).toBe(true);
+    expect(TIMES.model.package_build_s).toBeGreaterThanOrEqual(0);
     expect(TIMES.source).toMatch(/GitHub/);
     expect(read('scripts/test-times.json')).toBe(formatTimes(TIMES));
+  });
+
+  it(`holds the model to the jobs it was measured on: within MODEL_TOLERANCE_MIN of each run, and over ${RACE_BUDGET_MIN} wherever a job was (#401)`, () => {
+    // ⚠ The budget below is only as good as the model: with a fixed
+    // parallelism of 3.2 every package shard was "measured", and db-io was
+    // estimated at 34.0 while each of its jobs ran 35.8-36.9 minutes - over the
+    // budget, and green here. Now each run of the source is estimated from its
+    // own times (one runner was 50% slower than the next) against the minutes
+    // GitHub gave the job: a model that is off, or that puts a job that was
+    // over the budget under it, is red until test-times.json's model is set
+    // from the runs again (docs/CONTRIBUTING.md, Testing -> Shards).
+    const jobs = Object.values(TIMES.jobs as Record<string, { packages?: string[]; runs: Array<[number, number | number[]]> }>);
+    expect(jobs.filter((j) => j.packages).length, 'package shards measured').toBeGreaterThan(0);
+    expect(jobs.filter((j) => !j.packages).length, 'cut shards measured').toBeGreaterThan(0);
+    for (const j of jobs) {
+      expect(j.runs.length).toBeGreaterThan(0);
+      for (const [minutes, own] of j.runs) {
+        expect(minutes).toBeGreaterThan(0);
+        if (j.packages) expect((own as number[]).length).toBe(j.packages.length);
+      }
+    }
+    const rows = modelAgainstJobs(TIMES);
+    const off = modelMisfits(rows, RACE_BUDGET_MIN).map((r: { job: string; measured: number; estimated: number }) => `${r.job}: ran ${r.measured}, estimated ${r.estimated}`);
+    expect(off, 'node scripts/test-shards.mjs estimate prints the model against every measured job').toEqual([]);
   });
 
   it(`estimates no -race shard above ${RACE_BUDGET_MIN} minutes (RACE_BUDGET_MIN) with the tree as it is`, () => {
@@ -680,7 +776,19 @@ describe('scripts/test-times.json and the -race shards cut from it (#174)', () =
     }
   });
 
-  it('keeps the race profile at the jobs it had: a shard more is a GitHub runner fewer for the rest of the run', () => {
-    expect(CONFIG.profiles.race).toHaveLength(14);
+  it("keeps GitHub's Go jobs at the number they had: a -race shard more is paid for with a plain Go job fewer (#401)", () => {
+    // ⚠ A job more is a runner fewer for the rest of the run: the
+    // organisation runs 20 jobs at once, shared with every BRF-Tech
+    // repository, and a full run has more than twice that many. #401 cut the
+    // handlers into a ninth unit (the eight were full at 35 minutes with
+    // 0.64's tests still to land) and paid for its -race job with a plain
+    // one: the go profile runs three handlers units a job instead of two,
+    // 14 + 8 jobs before, 15 + 7 after. CircleCI runs the go profile on one
+    // copy per shard, so it has a copy fewer too.
+    expect(CONFIG.profiles.race.length + CONFIG.profiles.go.length).toBe(22);
+    const handlers = (profile: string) =>
+      CONFIG.profiles[profile].filter((s: { units: string[] }) => s.units.every((u: string) => /^handlers-\d+$/.test(u)));
+    expect(handlers('race').map((s: { units: string[] }) => s.units.length)).toEqual(Array(CONFIG.units['./internal/api/handlers'].length).fill(1));
+    expect(handlers('go').map((s: { units: string[] }) => s.units.length)).toEqual([3, 3, 3]);
   });
 });

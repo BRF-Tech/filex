@@ -138,11 +138,11 @@ export function goToolchain() {
  */
 /**
  * The Go version the module in `dir` asks for, as a GOTOOLCHAIN value
- * ("go1.25.0"), or null when no go.mod can be read. `dir` may be the module
+ * ("go1.26.0"), or null when no go.mod can be read. `dir` may be the module
  * directory or one below it.
  *
  * WHY every Go gate is pinned to it: the machine's own Go is not the Go the
- * release ships. The images build with golang:1.25 and CI reads
+ * release ships. The images build with go.mod's golang:<major.minor> and CI reads
  * `go-version-file: backend/go.mod`, while a workstation or a release
  * workspace may have anything newer. Go 1.26 changed http.Client (a jar's
  * cookies are now chosen by req.Host), which turned two passing tests red on

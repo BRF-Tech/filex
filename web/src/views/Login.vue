@@ -23,6 +23,8 @@ import {
   Check,
   Box,
   Building2,
+  UserPlus,
+  UserRound,
 } from 'lucide-vue-next';
 
 import { useAuthStore } from '@/stores/auth';
@@ -30,6 +32,7 @@ import { useCapabilitiesStore } from '@/stores/capabilities';
 import { AuthApi } from '@/api/auth';
 import type { LoginMethods, LoginSSO } from '@/api/types';
 import { useLoginRefusal } from '@/composables/useLoginRefusal';
+import { readVerifyFragment, useRegistration } from '@/composables/useRegistration';
 import { useTenancy } from '@/composables/useTenancy';
 import { ssoRefusalKey, ssoRefusalKeyOf } from '@/lib/ssoRefusal';
 import { BrandingApi, type BrandingConfig } from '@/api/branding'; /* wiring:e1 */
@@ -227,6 +230,29 @@ const captchaOpts = {
 };
 const loginCaptcha = useCaptcha({ ...captchaOpts, form: 'login' });
 const demoCaptcha = useCaptcha({ ...captchaOpts, form: 'demo_login' });
+const registerCaptcha = useCaptcha({ ...captchaOpts, form: 'register' });
+
+/*
+ * Task #400 (GitHub discussion #148): the sign-up, on this same card at
+ * `/register` (composables/useRegistration). The server says whether it is
+ * open (`registration.open`, Admin → Settings → New accounts); closed, the
+ * sign-in form offers no link and `/register` says it is closed. It is a
+ * password account, so it is offered only where the password form is.
+ */
+const registerMode = computed(() => route.name === 'register');
+const reg = useRegistration({ captcha: registerCaptcha });
+const registrationOpen = computed(() => caps.data.registration?.open === true);
+const registerClosed = computed(() => caps.loaded && !registrationOpen.value);
+const offerRegister = computed(
+  () => registrationOpen.value && localEnabled.value && showLocalForm.value && !recoveryLogin.value,
+);
+/** Back to the sign-in form, keeping where a sign-in was going. */
+const signInTo = computed(() => ({ name: 'login', query: route.query.redirect ? { redirect: route.query.redirect } : {} }));
+const registerTo = computed(() => ({ name: 'register', query: route.query.redirect ? { redirect: route.query.redirect } : {} }));
+// The address a sign-up used is the one its first sign-in types.
+watch(registerMode, (on) => {
+  if (!on && reg.sentTo.value && !email.value) email.value = reg.sentTo.value;
+});
 /** A sign-in is on its way - its check included (a fallback's proof of work runs between two sends). */
 const signingIn = ref(false);
 const busy = computed(() => auth.loading || signingIn.value);
@@ -247,6 +273,18 @@ onMounted(async () => {
   // string, so reading these later would only ever work for password logins —
   // i.e. exactly the case the desktop flow does not need.
   stashHandoffFromQuery(route.query);
+  // The sign-up page (task #400): no hand-off and no SSO started by itself.
+  // The confirmation mail's link carries its token in the fragment, which
+  // leaves the address bar before it is sent.
+  if (registerMode.value) {
+    const token = typeof window !== 'undefined' ? readVerifyFragment(window.location.hash) : null;
+    if (token) {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      void reg.verify(token);
+    }
+    if (!caps.loaded) await caps.fetch();
+    return;
+  }
   // A sign-in handed over from the platform's address (lib/realmHandoff): the
   // ticket leaves the address bar first, then becomes the session here.
   const ticket = typeof window !== 'undefined' ? readHandoffFragment(window.location.hash) : null;
@@ -608,10 +646,142 @@ function startOidc(c?: LoginSSO) {
             <span class="lg-brand__word">{{ wordmark }}</span>
           </div>
 
-          <h1 class="lg-title">{{ t('login.title') }}</h1>
-          <p class="lg-subtitle">{{ t('login.subtitle') }}</p>
+          <h1 class="lg-title">{{ registerMode ? t('login.register.title') : t('login.title') }}</h1>
+          <p v-if="!registerMode" class="lg-subtitle">{{ t('login.subtitle') }}</p>
+          <p v-else-if="reg.phase.value === 'form' && !registerClosed" class="lg-subtitle">{{ t('login.register.subtitle') }}</p>
 
-          <p v-if="redirecting" class="lg-redirecting">
+          <!-- Task #400: the sign-up (composables/useRegistration). -->
+          <div v-if="registerMode" data-testid="register">
+            <p v-if="reg.phase.value === 'verifying'" class="lg-redirecting" data-testid="register-verifying">
+              <span class="lg-spinner" aria-hidden="true" />
+              {{ t('login.register.verifying') }}
+            </p>
+            <div
+              v-else-if="reg.result.value"
+              class="lg-note lg-result"
+              role="status"
+              :data-testid="`register-result-${reg.result.value.id}`"
+            >
+              <p class="lg-result__title">{{ reg.result.value.title }}</p>
+              <p>{{ reg.result.value.body }}</p>
+            </div>
+            <p v-else-if="reg.phase.value === 'closed' || registerClosed" role="alert" class="lg-alert" data-testid="register-closed">
+              {{ t('login.register.closed') }}
+            </p>
+            <form v-else id="register-form" class="lg-form" novalidate @submit.prevent="reg.submit()">
+              <label class="lg-label" for="reg-email">{{ t('login.register.email') }}</label>
+              <label class="lg-field lg-field--text" for="reg-email">
+                <Mail class="lg-field__icon" aria-hidden="true" />
+                <input
+                  id="reg-email"
+                  v-model="reg.email.value"
+                  name="email"
+                  type="email"
+                  autocomplete="email"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  required
+                  class="lg-field__input"
+                  :aria-invalid="reg.fieldError.email ? true : undefined"
+                  :aria-describedby="reg.fieldError.email ? 'reg-email-error' : undefined"
+                  data-testid="register-email"
+                />
+              </label>
+              <p v-if="reg.fieldError.email" id="reg-email-error" class="lg-hint lg-hint--error" data-testid="register-email-error">
+                {{ reg.fieldError.email }}
+              </p>
+
+              <label class="lg-label lg-label--next" for="reg-name">{{ t('login.register.name') }}</label>
+              <label class="lg-field lg-field--text" for="reg-name">
+                <UserRound class="lg-field__icon" aria-hidden="true" />
+                <input
+                  id="reg-name"
+                  v-model="reg.name.value"
+                  name="name"
+                  type="text"
+                  autocomplete="name"
+                  class="lg-field__input"
+                  aria-describedby="reg-name-hint"
+                  data-testid="register-name"
+                />
+              </label>
+              <p id="reg-name-hint" class="lg-hint">{{ t('login.register.nameHint') }}</p>
+
+              <label class="lg-label lg-label--next" for="reg-password">{{ t('common.password') }}</label>
+              <div class="lg-field">
+                <label class="lg-field__grow" for="reg-password">
+                  <Lock class="lg-field__icon" aria-hidden="true" />
+                  <input
+                    id="reg-password"
+                    v-model="reg.password.value"
+                    name="password"
+                    :type="showPassword ? 'text' : 'password'"
+                    autocomplete="new-password"
+                    required
+                    class="lg-field__input lg-field__input--pw"
+                    :aria-invalid="reg.fieldError.password ? true : undefined"
+                    :aria-describedby="reg.fieldError.password ? 'reg-password-error' : undefined"
+                    data-testid="register-password"
+                  />
+                </label>
+                <button
+                  type="button"
+                  class="lg-eye"
+                  :aria-label="showPassword ? t('login.hideChars') : t('login.showChars')"
+                  :aria-pressed="showPassword"
+                  @click="showPassword = !showPassword"
+                >
+                  <EyeOff v-if="showPassword" class="lg-i20" aria-hidden="true" />
+                  <Eye v-else class="lg-i20" aria-hidden="true" />
+                </button>
+              </div>
+              <p v-if="reg.fieldError.password" id="reg-password-error" class="lg-hint lg-hint--error" data-testid="register-password-error">
+                {{ reg.fieldError.password }}
+              </p>
+
+              <CaptchaWidget
+                v-if="registerCaptcha.active.value"
+                class="lg-captcha"
+                :captcha="registerCaptcha"
+                :locale="String(locale)"
+              />
+
+              <p v-if="reg.error.value" role="alert" class="lg-alert lg-alert--form" data-testid="register-error">
+                {{ reg.error.value }}
+              </p>
+
+              <button
+                type="submit"
+                class="lg-btn lg-btn--primary"
+                :style="accentStyle"
+                :disabled="reg.busy.value"
+                :aria-busy="reg.busy.value || undefined"
+                data-testid="register-submit"
+              >
+                <span v-if="reg.busy.value" class="lg-spinner" aria-hidden="true" />
+                <UserPlus v-else class="lg-i18" aria-hidden="true" />
+                {{ t('login.register.submit') }}
+              </button>
+            </form>
+
+            <div v-if="reg.result.value?.signIn" class="lg-result__go">
+              <router-link :to="signInTo" class="lg-btn lg-btn--primary" :style="accentStyle" data-testid="register-sign-in">
+                <ArrowRight class="lg-i18" aria-hidden="true" />
+                {{ t('login.register.signIn') }}
+              </router-link>
+            </div>
+            <div v-else-if="reg.result.value?.again" class="lg-localhint">
+              <button type="button" class="lg-link" data-testid="register-again" @click="reg.reset()">
+                {{ t('login.register.again') }}
+              </button>
+            </div>
+            <p v-if="reg.phase.value !== 'verifying' && !reg.result.value?.signIn" class="lg-localhint lg-localhint--text">
+              {{ t('login.register.haveAccount') }}
+              <router-link :to="signInTo" class="lg-link" data-testid="register-to-sign-in">{{ t('login.register.signIn') }}</router-link>
+            </p>
+          </div>
+
+          <p v-else-if="redirecting" class="lg-redirecting">
             <span class="lg-spinner" aria-hidden="true" />
             {{ t('login.redirecting') }}
           </p>
@@ -844,6 +1014,12 @@ function startOidc(c?: LoginSSO) {
                   {{ signInLocked ? t('login.retryIn', { time: lockTime }) : t('login.submit') }}
                 </button>
               </form>
+
+              <!-- Task #400: sign-up, only while the server has it open. -->
+              <p v-if="offerRegister" class="lg-localhint lg-localhint--text" data-testid="login-register-offer">
+                {{ t('login.register.offer') }}
+                <router-link :to="registerTo" class="lg-link" data-testid="login-register-link">{{ t('login.register.link') }}</router-link>
+              </p>
 
               <div v-if="showPasswordLink" class="lg-localhint">
                 <router-link
@@ -1302,6 +1478,32 @@ function startOidc(c?: LoginSSO) {
 .lg-localhint__link:hover {
   color: var(--fe-text);
   text-decoration: underline;
+}
+/* Task #400: "No account yet? Create an account" and its way back - a
+   sentence with its link, in the card's quiet voice. */
+.lg-localhint--text {
+  font-size: var(--fe-text-md);
+  color: var(--fe-text-muted);
+}
+
+/* ── sign-up (task #400) ────────────────────────────────────────────── */
+/* What happened, in place of the form: the note's box, a title in the
+   card's own text colour. */
+.lg-result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  line-height: 1.5;
+}
+.lg-result__title {
+  font-weight: 600;
+  color: var(--fe-text);
+}
+.lg-result__go .lg-btn {
+  text-decoration: none;
+}
+.lg-hint--error {
+  color: var(--fe-danger);
 }
 
 /* ── version line ───────────────────────────────────────────────────── */

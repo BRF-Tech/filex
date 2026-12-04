@@ -200,7 +200,7 @@ ihren Grenzen und der Anleitung, die sie beschreibt, steht in [docs/FEATURES.md]
 
 Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](docs/FEATURES.md#the-explorer).
 
-<p align="center"><img src="https://filex.sh/shots/driveshell/driveshell-hero-1440.6410104e072c.png" alt="Die filex-Shell" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/driveshell/driveshell-hero-1440.a4619bd462b3.png" alt="Die filex-Shell" width="860"></p>
 
 <details>
 <summary><b>Screenshots des Explorers</b> - die Shell, die Suche, die Navigation, Tags, der Papierkorb, die Glocke, Designs, Symlinks, CSV in ONLYOFFICE</summary>
@@ -209,7 +209,7 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
 <tr>
 <td width="50%" valign="top">
 
-![Die filex-Shell](https://filex.sh/shots/driveshell/driveshell-hero-1440.6410104e072c.png)
+![Die filex-Shell](https://filex.sh/shots/driveshell/driveshell-hero-1440.a4619bd462b3.png)
 
 <sub>Die Shell - wo alle landen</sub>
 
@@ -289,7 +289,7 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
 <tr>
 <td width="50%" valign="top">
 
-![Die Anmeldeseite trägt das Design des Betreibers](https://filex.sh/shots/appearance/themed-signin-1440.67f3a41ed9ac.png)
+![Die Anmeldeseite trägt das Design des Betreibers](https://filex.sh/shots/appearance/themed-signin-1440.8eef6dbdd8ac.png)
 
 <sub>…und die Anmeldeseite, bevor sich irgendjemand angemeldet hat</sub>
 
@@ -362,7 +362,7 @@ Alle Funktionen zu Speicher und Protokollen im Detail: [docs/FEATURES.md → Sto
 </td>
 <td width="50%" valign="top">
 
-![API-Schlüssel](https://filex.sh/shots/sidenav/apikeys-minted-1440.ad824dcc97a1.png)
+![API-Schlüssel](https://filex.sh/shots/sidenav/apikeys-minted-1440.52ac94ac3308.png)
 
 <sub>API-Schlüssel - erstellen Sie Ihre eigenen, im Explorer oder in einer Einbettung (Sitzung oder Schlüssel einer Person; eine Einbettung, die über einen Proxy mit einem gemeinsamen *App*-Schlüssel läuft, bekommt diesen Eintrag nicht)</sub>
 
@@ -415,7 +415,8 @@ Alle Funktionen zu Speicher und Protokollen im Detail: [docs/FEATURES.md → Sto
   Dateien in einen Ordner legt und jede mit einem Link beantwortet. **Meine Freigaben** listet
   jeden Link auf, den Sie erstellt haben, zum Kopieren oder Widerrufen.
 - Teilen Sie einen Ordner mit einer Person oder einer Gruppe, und er erscheint bei ihnen unter
-  **Mit mir geteilt**. Dafür muss beim Speicher die **Zugriffskontrolle pro Element (RBAC)**
+  **Mit mir geteilt**; wird der Ordner umbenannt, verschoben oder gelöscht, geht der
+  Zugriff mit ihm. Dafür muss beim Speicher die **Zugriffskontrolle pro Element (RBAC)**
   eingeschaltet sein: Ein neuer Speicher beginnt damit, einer aus einer früheren Version
   behält, was er hatte.
 - Löschungen sind innerhalb einer Aufbewahrungsdauer umkehrbar, und Schreibvorgänge
@@ -436,7 +437,7 @@ Alle Funktionen zu Freigaben und Schutz im Detail: [docs/FEATURES.md → Sharing
 <tr>
 <td width="50%" valign="top">
 
-![Der Dialog „Teilen“](https://filex.sh/shots/share-modal.27fb56814e5c.png)
+![Der Dialog „Teilen“](https://filex.sh/shots/share-modal.f1ca1391241e.png)
 
 <sub>Freigaben - PIN, Ablaufdatum, Download-Limit, `curl`-Einzeiler</sub>
 
@@ -468,7 +469,7 @@ Alle Funktionen zu Freigaben und Schutz im Detail: [docs/FEATURES.md → Sharing
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Freigaben, das Menü „Aktionen“ einer Zeile geöffnet](https://filex.sh/shots/signing/admin-table-actions-1440.e280c4567086.png)
+![Admin → Freigaben, das Menü „Aktionen“ einer Zeile geöffnet](https://filex.sh/shots/signing/admin-table-actions-1440.3811653824f9.png)
 
 <sub>Jede Tabelle im Adminbereich - ein angeheftetes Menü **Aktionen** pro Zeile, dasselbe Menü, das sich über das ⋮ des Explorers öffnet</sub>
 
@@ -502,7 +503,9 @@ Alle Funktionen zu Freigaben und Schutz im Detail: [docs/FEATURES.md → Sharing
 
 - Anmeldung mit einem lokalen Passwort, OIDC, LDAP / Active Directory, einem
   authentifizierenden Proxy oder dem Windows- oder Linux-Konto des Rechners, auf dem filex
-  läuft.
+  läuft. Ein neues Konto beginnt mit der Rolle, den Gruppen und dem Speicher, die Sie wählen,
+  oder mit einem eigenen Ordner; die Registrierung auf der Anmeldeseite bleibt aus, bis Sie
+  sie öffnen, und verlangt dann Ihre Genehmigung und eine Bestätigung per E-Mail.
 - Jeder hat genau eine Rolle - Administrator, Benutzer, Betrachter oder eine eigene -,
   aufgebaut aus benannten Berechtigungen. Gruppen bringen Ordnerzugriff und eine Rolle mit,
   können den Gruppen Ihres Verzeichnisses folgen, und Ausnahmen pro Person gehen der Rolle vor.
@@ -557,14 +560,14 @@ Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People 
 <tr>
 <td width="50%" valign="top">
 
-![Das Anmeldeformular bei einem gesperrten Konto](https://filex.sh/shots/loginsecurity/login-locked-1440.b5a54a352378.png)
+![Das Anmeldeformular bei einem gesperrten Konto](https://filex.sh/shots/loginsecurity/login-locked-1440.6a03039f4fa6.png)
 
 <sub>…und was das Anmeldeformular eines gesperrten Kontos sagt, während es die Sperre auf seiner Schaltfläche herunterzählt</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Übersicht im Adminbereich](https://filex.sh/shots/admin-dashboard.233358b87c3e.png)
+![Übersicht im Adminbereich](https://filex.sh/shots/admin-dashboard.3becd8ffe998.png)
 
 <sub>Adminbereich</sub>
 
@@ -573,14 +576,14 @@ Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People 
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Bot-Schutz, im dunklen Design](https://filex.sh/shots/botprotection/bot-protection-dark-1440.0aaf54749fc8.png)
+![Admin → Bot-Schutz, im dunklen Design](https://filex.sh/shots/botprotection/bot-protection-dark-1440.74d7e67f1a88.png)
 
 <sub>Bot-Schutz - Cloudflare Turnstile oder Google reCAPTCHA, die Schlüssel und die Formulare, die er schützt; ist der Anbieter nicht erreichbar, rechnet der Browser stattdessen kurz einen Proof of Work ([docs/BOT-PROTECTION.md](docs/BOT-PROTECTION.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Das Anmeldeformular mit der Bot-Prüfung über der Schaltfläche](https://filex.sh/shots/botprotection/login-captcha-dark-1440.350574fc7066.png)
+![Das Anmeldeformular mit der Bot-Prüfung über der Schaltfläche](https://filex.sh/shots/botprotection/login-captcha-dark-1440.4adaeecae178.png)
 
 <sub>…und das Anmeldeformular mit der Bot-Prüfung über der Schaltfläche</sub>
 
@@ -589,14 +592,14 @@ Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People 
 <tr>
 <td width="50%" valign="top">
 
-![Startseite der Demo](https://filex.sh/shots/demo-landing.009174679cab.png)
+![Startseite der Demo](https://filex.sh/shots/demo-landing.ccb53d2946e0.png)
 
 <sub>Startseite der Demo</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Der Bereich „Einstellungen“ des Adminmenüs, geöffnet über der Seite Admin → Einstellungen → Allgemein](https://filex.sh/shots/megamenu/settings-panel-1440.e51582dc1f4f.png)
+![Der Bereich „Einstellungen“ des Adminmenüs, geöffnet über der Seite Admin → Einstellungen → Allgemein](https://filex.sh/shots/megamenu/settings-panel-1440.c7c20eb23133.png)
 
 <sub>Das Adminmenü - alle Seiten in vier Bereichen, **Dateien & Speicher**, **Personen**, **Einstellungen** (Allgemein, Sicherheit & Daten, Dateiverarbeitung & Integrationen) und **Wartung & Protokolle**, mit einer kurzen Zeile unter jeder Seite; ein Smartphone bekommt dieselben Seiten in einer ausfahrbaren Leiste ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md))</sub>
 
@@ -784,7 +787,8 @@ Eine App kann außerdem verlangen, vor dem ersten Lauf einmal eingerichtet zu we
 eigenen Fragen, die Adressen, unter denen sie antwortet, wer sie benutzen darf -, einen kleinen
 eigenen Datenspeicher neben der Datenbank von filex führen und eigene öffentliche Adressen
 beantworten. Eine App mit der Rolle **Link-Kürzer** macht Links kurz: **Kurzlink holen** im
-Freigabedialog, bei Dateianforderungen, in Meine Freigaben und bei jedem Upload eines Uploaders
+Freigabedialog, bei Dateianforderungen, in Meine Freigaben und bei jedem Upload eines Uploaders,
+mit einem eigenen Code, wenn die App ihn zulässt
 ([docs/APP-PLUGINS.md → Short links](docs/APP-PLUGINS.md#short-links),
 [für App-Autoren](docs/APP-PLUGINS-API.md#public-routes-060)).
 
@@ -838,14 +842,14 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Das gesperrte Dokument mit geöffnetem Bereich „Unterschriften“](https://filex.sh/shots/signing/sign-status-1440.ba1f755e5221.png)
+![Das gesperrte Dokument mit geöffnetem Bereich „Unterschriften“](https://filex.sh/shots/signing/sign-status-1440.ddc2bad32726.png)
 
 <sub>Solange es im Umlauf ist - das Dokument ist für alle eingefroren, in seinen Details steht, wer unterschrieben hat</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Die Berechtigungsprüfung des Installationsassistenten](https://filex.sh/shots/apps/apps-install-review-1440.cdb1a4ebf8f6.png)
+![Die Berechtigungsprüfung des Installationsassistenten](https://filex.sh/shots/apps/apps-install-review-1440.613dc297c7aa.png)
 
 <sub>Eine App installieren - jede Berechtigung, die sie verlangt, in klaren Worten, bevor irgendetwas läuft</sub>
 
@@ -902,7 +906,7 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Die Liste „Apps“, ein Sprachpaket unter den Apps](https://filex.sh/shots/langpack/apps-list-1440.a5ebaa58f7d2.png)
+![Die Liste „Apps“, ein Sprachpaket unter den Apps](https://filex.sh/shots/langpack/apps-list-1440.8280f9e2f7ef.png)
 
 <sub>Jede App auf der Instanz, darunter ein **Sprachpaket** - ein Manifest, in dem nichts läuft: Es sagt, wie viel von diesem filex es übersetzt, und mit ihm geht seine Sprache wieder</sub>
 
@@ -1082,7 +1086,7 @@ gibt jeder Funktion einen Eintrag mit ihren Grenzen und ihrer Anleitung.
 | **Speicher** | Lokale Datenträger, S3, FTP, SFTP, WebDAV und SMB/NAS nebeneinander eingebunden, Kopieren und Verschieben zwischen ihnen und ein Plug-in für alles andere, aus dem Adminbereich oder aus einem App-Store; ein kleiner Agent, filex-watch, auf dem Rechner, dem eine über das Netz erreichte Festplatte gehört, damit Änderungen dort sofort erscheinen ([Speicher](docs/STORAGE.md), [Speicher-Plug-ins](docs/PLUGINS.md), [filex-watch](docs/FILEX-WATCH.md)) |
 | **Ohne Browser** | Derselbe Baum, bereitgestellt als S3, SFTP, FTPS, NFSv3 und WebDAV - ein Verschieben oder Löschen dort ist neben einem Speicher-Scan so sicher wie eines in der Weboberfläche -, dazu `filex mount` über HTTPS ([Protokolle](docs/PROTOCOLS.md)) |
 | **Anmeldung** | OIDC, LDAP / Active Directory, Windows- und Linux-Konten, die Begrenzung der Anmeldeversuche und eine Bot-Prüfung bei der Anmeldung und den öffentlichen Formularen - Turnstile oder reCAPTCHA, mit einem lokalen Proof of Work, wenn der Anbieter nicht erreichbar ist ([SSO](docs/SSO.md), [LDAP](docs/LDAP.md), [Betriebssystemkonten](docs/OS-LOGIN.md), [Bot-Schutz](docs/BOT-PROTECTION.md)) |
-| **Personen und Zugriff** | Rollen und Berechtigungen pro Person, Gruppen, Zugriff pro Ordner und native Mandantenfähigkeit ([Berechtigungen](docs/PERMISSIONS.md), [Gruppen](docs/GROUPS.md), [Mandantenfähigkeit](docs/MULTI-TENANCY.md)) |
+| **Personen und Zugriff** | Rollen und Berechtigungen pro Person, Gruppen, Zugriff pro Ordner, womit ein neues Konto beginnt, offene Registrierung und native Mandantenfähigkeit ([Berechtigungen](docs/PERMISSIONS.md), [Gruppen](docs/GROUPS.md), [Neue Konten](docs/RBAC.md#what-a-new-account-starts-with), [Mandantenfähigkeit](docs/MULTI-TENANCY.md)) |
 | **Freigaben** | Öffentliche Links mit PIN, Ablaufdatum und Download-Limit, Dateianforderungen und Einladungen zur Freigabe per E-Mail ([Freigaben](docs/SHARING.md)); Screenshot-Werkzeuge und Skripte, die hochladen und einen Link zurückbekommen ([Uploader](docs/UPLOADERS.md)); jede E-Mail und jede öffentliche Seite als bearbeitbare Vorlage ([Vorlagen](docs/TEMPLATES.md)) |
 | **Schutz** | Papierkorb und Versionsverlauf, optionaler ClamAV-Scan, Ende-zu-Ende-verschlüsselte Ordner, Replikation auf einen zweiten Speicher (mit einer ersten Kopie dessen, was schon da ist) und ein Audit-Protokoll ([Papierkorb & Versionierung](docs/TRASH-VERSIONING.md), [Schutz](docs/PROTECTION.md), [E2E-Verschlüsselung](docs/E2E-ENCRYPTION.md), [Replikation](docs/REPLICATION.md), [Audit-Protokoll](docs/BACKEND.md#admin-audit-log)) |
 | **Vorschauen und Editoren** | Bilder, Video, Audio, PDF, Markdown, Code (Monaco), Office-Dokumente in der Office-Editor-App oder über ONLYOFFICE, draw.io-Diagramme, Mermaid-Diagramme, gezeichnet und als Text bearbeitet, 3D-Modelle und Archive in ZIP, 7z und TAR; ein Video, das der Browser nicht abspielen kann, sagt das und öffnet sich in der Videoplayer-App, die es auf dem Server umwandelt ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archive](docs/ARCHIVES.md), [GPU-Installation](docs/INSTALLATION.md#gpu-installation-for-videos)) |
@@ -1194,6 +1198,9 @@ dem Release des nächsten Tages ([Release-Prozess](docs/CONTRIBUTING.md#release-
 
 <details>
 <summary><b>Entwicklung</b> - aus dem Quellcode bauen, und was wo liegt</summary>
+
+Benötigt Go 1.26 oder neuer, Node.js 20+ und pnpm 9+
+([Aus dem Quellcode bauen](docs/INSTALLATION.md#build-from-source)).
 
 ```bash
 git clone https://github.com/BRF-Tech/filex.git

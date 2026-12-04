@@ -1684,6 +1684,32 @@ func (h *Manager) IngestFile(ctx context.Context, st *model.Storage, destRel, fi
 // the folder (and its parent link) immediately without waiting for a sync.
 // Idempotent: returns the existing node id when the dir is already known.
 func (h *Manager) EnsureDir(ctx context.Context, st *model.Storage, rel string) (*int64, error) {
+	return h.ensureDir(ctx, st, rel, false)
+}
+
+// EnsureFolder is EnsureDir for a folder that has to be there: the storage is
+// asked first, and a storage that cannot make it (unreachable, read-only, a
+// file at the path) is an error rather than a catalogue row with nothing
+// behind it. It is the maker of an account's own folder
+// (auth.RegisterHomeFolderMaker, the New accounts setting): the account's
+// sign-in tries again later instead.
+func (h *Manager) EnsureFolder(ctx context.Context, storageID int64, rel string) (int64, error) {
+	st, err := h.Store.GetStorage(ctx, storageID)
+	if err != nil || st == nil {
+		return 0, fmt.Errorf("storage %d: %w", storageID, err)
+	}
+	if st.ReadOnly {
+		return 0, fmt.Errorf("storage %d is read-only", storageID)
+	}
+	id, err := h.ensureDir(ctx, st, rel, true)
+	if err != nil {
+		return 0, err
+	}
+	emitFolderChange(st.ID, strings.TrimPrefix(path.Dir(normalizeDBPath(rel)), "/"), realtime.ChangeEvent{Action: "create", Name: path.Base(rel)})
+	return *id, nil
+}
+
+func (h *Manager) ensureDir(ctx context.Context, st *model.Storage, rel string, strict bool) (*int64, error) {
 	clean := normalizeDBPath(rel)
 	if clean == "" || clean == "/" {
 		return nil, fmt.Errorf("EnsureDir: empty path")
@@ -1692,10 +1718,22 @@ func (h *Manager) EnsureDir(ctx context.Context, st *model.Storage, rel string) 
 	if err != nil {
 		return nil, err
 	}
-	if mk, ok := drv.(storage.Mkdirer); ok {
+	mk, ok := drv.(storage.Mkdirer)
+	switch {
+	case ok && strict:
+		key := strings.TrimPrefix(clean, "/")
+		if err := storage.EnsureDirTarget(ctx, drv, key); err != nil {
+			return nil, err
+		}
+		if err := mk.Mkdir(ctx, key); err != nil {
+			return nil, err
+		}
+	case ok:
 		// Best-effort — object stores have no real dirs; a placeholder or a
 		// no-op is fine, the files written under the prefix stand on their own.
 		_ = mk.Mkdir(ctx, strings.TrimPrefix(clean, "/"))
+	case strict:
+		return nil, fmt.Errorf("the %s driver cannot make folders", st.Driver)
 	}
 	hash := pathkey.Hash(st.ID, clean)
 	if existing, _ := h.Store.GetNodeByPath(ctx, st.ID, hash); existing != nil {

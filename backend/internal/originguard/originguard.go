@@ -119,6 +119,10 @@ type Config struct {
 	// multi-tenant install, and how a proxy that rewrites Host still matches.
 	// Empty when the operator never set it.
 	Self string
+	// SelfFunc, when set, answers Self at the moment of asking - the
+	// install's public address as the admin panel last saved it
+	// (internal/publicaddr) - and replaces Self. "" for none.
+	SelfFunc func() string
 	// Exempt are path prefixes (with the base path already removed) whose
 	// credential is part of the request: a share or drop link, an upload
 	// ticket, a signature. Matched by whole segments: "/s" covers "/s/abc",
@@ -268,7 +272,7 @@ func (g *Guard) trusted(src string) bool {
 	if g.exact[src] {
 		return true
 	}
-	if ok && (c == g.self || g.exact[c]) {
+	if ok && (c == g.selfNow() || g.exact[c]) {
 		return true
 	}
 	for _, w := range g.wild {
@@ -277,6 +281,18 @@ func (g *Guard) trusted(src string) bool {
 		}
 	}
 	return false
+}
+
+// selfNow is filex's own origin: SelfFunc's answer when one is wired, else
+// Self as the guard was built.
+func (g *Guard) selfNow() string {
+	if g.cfg.SelfFunc == nil {
+		return g.self
+	}
+	if o, ok := canonicalOrigin(g.cfg.SelfFunc()); ok {
+		return o
+	}
+	return ""
 }
 
 func (g *Guard) isExempt(path string) bool {

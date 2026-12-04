@@ -12,8 +12,8 @@ import (
 )
 
 // NodesUnderSQL implements what a Store answers about the rows at and below a
-// folder - ListNodesUnder, ListStaleNodesUnder, CountLiveNodesUnder and
-// HasLiveNodesUnder - written ONCE for every engine. Each driver embeds a
+// folder - ListNodesUnder, ListStaleNodesUnder, CountLiveNodesUnder,
+// HasLiveNodesUnder and StatsUnder - written ONCE for every engine. Each driver embeds a
 // *NodesUnderSQL in its Store, so the methods are promoted and there is no
 // per-driver copy to drift (the arrangement of VanishedSQL).
 //
@@ -194,6 +194,24 @@ func (o *NodesUnderSQL) hasLiveStatement(storageID int64, dir string) (subtreeSt
 	return o.statement(`SELECT `+live+a+`) OR `+live+b+`)`, aArgs, bArgs), true
 }
 
+// statsStatement is "how many live files, and how many bytes, at and below
+// the folder": the rows StorageStats counts for the whole storage, for one
+// folder (or one file, whose own row is the `at` arm). One count per arm,
+// UNION ALL'd like the listing so every arm is entered by the path index on
+// its own; StatsUnder adds the three rows up.
+func (o *NodesUnderSQL) statsStatement(storageID int64, dir string) (subtreeStatement, bool) {
+	slashed, bare, ok := treeSpellings(dir)
+	if !ok {
+		return subtreeStatement{}, false
+	}
+	self, selfArgs := o.at(storageID, slashed, bare)
+	a, aArgs := o.below(storageID, slashed)
+	b, bArgs := o.below(storageID, bare)
+	files := `SELECT COUNT(*), COALESCE(SUM(size), 0) FROM nodes WHERE type='file' AND deleted_at IS NULL AND ` +
+		NotInDraftsSQL("path") + ` AND `
+	return o.statement(files+self+` UNION ALL `+files+a+` UNION ALL `+files+b, selfArgs, aArgs, bArgs), true
+}
+
 func (o *NodesUnderSQL) nodes(ctx context.Context, st subtreeStatement) ([]*model.Node, error) {
 	rows, err := Conn(ctx, o.Pool).QueryContext(ctx, st.query, st.args...)
 	if err != nil {
@@ -243,6 +261,36 @@ func (o *NodesUnderSQL) CountLiveNodesUnder(ctx context.Context, storageID int64
 	var n int64
 	err := Conn(ctx, o.Pool).QueryRowContext(ctx, st.query, st.args...).Scan(&n)
 	return n, err
+}
+
+// StatsUnder implements Store.StatsUnder.
+func (o *NodesUnderSQL) StatsUnder(ctx context.Context, storageID int64, dir string) (int64, int64, error) {
+	st, ok := o.statsStatement(storageID, dir)
+	if !ok {
+		return 0, 0, nil
+	}
+	rows, err := Conn(ctx, o.Pool).QueryContext(ctx, st.query, st.args...)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer rows.Close()
+	// The three arms are three ranges with no row in two of them (the
+	// folder's own spellings, and below it in each spelling), so their
+	// figures add up.
+	var files, size int64
+	for rows.Next() {
+		var n int64
+		var b sql.NullInt64
+		if err := rows.Scan(&n, &b); err != nil {
+			return 0, 0, err
+		}
+		files += n
+		size += b.Int64
+	}
+	if err := rows.Err(); err != nil {
+		return 0, 0, err
+	}
+	return files, size, nil
 }
 
 // HasLiveNodesUnder implements Store.HasLiveNodesUnder.

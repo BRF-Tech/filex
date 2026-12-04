@@ -30,7 +30,6 @@ import StarButton from './StarButton.vue';
 import ThumbTile from './ThumbTile.vue';
 import FolderMosaic from './FolderMosaic.vue';
 import { applyDragGhost } from '../lib/dragGhost';
-import { displayParentDirOf } from '../lib/listing'; /* the folder a row sits in — one split rule for every view */
 import {
   groupByDate,
   groupingActive,
@@ -102,7 +101,8 @@ const emit = defineEmits<{
   (e: 'star-change', node: FileNode, value: boolean): void;
 }>();
 
-const { t, formatSize, nodeDisplayName, formatDate, formatMonthYear, zonedYearMonth, toDate } =
+// parentDirName: the folder a row sits in, one rule for every view (useLocale).
+const { t, formatSize, nodeDisplayName, parentDirName, formatDate, formatMonthYear, zonedYearMonth, toDate } =
   useLocale(() => props.locale);
 
 /* App plugins — an app's hold on a row (docs/APP-PLUGINS-API.md → "File
@@ -445,10 +445,10 @@ function metaFor(n: FileNode): string {
         <div class="fe-gal__meta" aria-hidden="true">
           <span v-if="metaFor(n)" class="fe-gal__meta-line">{{ metaFor(n) }}</span>
           <span
-            v-if="showParentPath && displayParentDirOf(n)"
+            v-if="showParentPath && parentDirName(n)"
             class="fe-gal__meta-line fe-gal__meta-line--path"
-            :title="displayParentDirOf(n)"
-          ><bdi>{{ displayParentDirOf(n) }}</bdi></span>
+            :title="parentDirName(n)"
+          ><bdi>{{ parentDirName(n) }}</bdi></span>
         </div>
       </div>
       <div class="fe-gal__label" :title="nodeDisplayName(n)">

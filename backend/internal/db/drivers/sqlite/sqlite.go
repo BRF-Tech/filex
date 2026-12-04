@@ -137,6 +137,8 @@ func newStore(sqlDB *sql.DB, mysql bool) *Store {
 	s.FileAssocSQL = &db.FileAssocSQL{Pool: sqlDB, Time: db.CatalogueTime}
 	// The SSO identity an account is bound to (00079), the same way.
 	s.OIDCIdentitySQL = &db.OIDCIdentitySQL{Pool: sqlDB, GetUser: s.GetUser}
+	// An account's uid and its own folder still owed (00141), the same way.
+	s.AccountUIDSQL = &db.AccountUIDSQL{Pool: sqlDB}
 	// Encryption requests (00080), the same way and with the same timestamp
 	// spelling.
 	s.E2ERequestSQL = &db.E2ERequestSQL{Pool: sqlDB, Time: db.CatalogueTime}
@@ -196,7 +198,8 @@ type Store struct {
 	// UserNodeMetaPage, UserNodeMetaAt (internal/db user_meta_page_sql.go).
 	*db.UserMetaPageSQL
 	// ListNodesUnder, ListStaleNodesUnder, CountLiveNodesUnder,
-	// HasLiveNodesUnder (internal/db nodes_under_sql.go, migration 00083).
+	// HasLiveNodesUnder, StatsUnder (internal/db nodes_under_sql.go,
+	// migration 00083).
 	*db.NodesUnderSQL
 	// The plugin install requests (internal/db plugin_requests_sql.go).
 	*db.PluginRequestSQL
@@ -243,6 +246,9 @@ type Store struct {
 	// The SSO identity an account is bound to (internal/db
 	// oidc_identity_sql.go, migration 00079).
 	*db.OIDCIdentitySQL
+	// An account's uid and its own folder still owed (internal/db
+	// account_uid_sql.go, migration 00141).
+	*db.AccountUIDSQL
 	// The encryption requests (internal/db e2e_requests_sql.go).
 	*db.E2ERequestSQL
 	// The notification digest (internal/db digest_sql.go, migration 00087).
@@ -965,6 +971,9 @@ func (s *Store) SoftDeleteAndRetag(ctx context.Context, id int64, trashPath, tra
 	if nodeType == string(model.NodeTypeDirectory) {
 		s.retagTrashedSubtree(ctx, storageID, []string{origPath, curPath}, trashPath)
 	}
+	// The access goes with the item (task #403): a grant left on the path
+	// would reach the next item made there while this one is in the trash.
+	s.GrantsIntoTrash(ctx, storageID, origPath, trashPath)
 	return nil
 }
 
@@ -3989,9 +3998,10 @@ func (s *Store) ListUserNodeMetaForNode(ctx context.Context, userID, nodeID int6
 // ListNodesByUserMeta returns the nodes flagged with (key) for the given user,
 // joined with the live node row, ordered by user_node_meta.updated_at DESC.
 func (s *Store) ListNodesByUserMeta(ctx context.Context, userID int64, key string, limit int) ([]*model.Node, error) {
-	if limit <= 0 || limit > 1000 {
+	if limit <= 0 {
 		limit = 50
 	}
+	limit = min(limit, db.UserMetaNodesMax)
 	rows, err := s.conn(ctx).QueryContext(ctx,
 		`SELECT `+nodeColumnsN+`
 		 FROM user_node_meta m

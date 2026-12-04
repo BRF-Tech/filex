@@ -315,6 +315,14 @@ export interface Capabilities {
    *  with where to fix it" and "not offered" (lib/serviceGate). Absent on an
    *  older server, which reads as "no". */
   caller_admin?: boolean;
+  /** The caller's own folder (task #400, the New accounts setting), as
+   *  `<storage>://<rel>`: the explorer shows it as "My folder" (lib/homeFolder).
+   *  Absent: none, or an older server. */
+  home_folder?: string;
+  /** Other people's own folders the caller can see (task #400): wire path ->
+   *  the owner's name, which the explorer shows instead of the stored uid
+   *  (lib/homeFolder). Absent: none, or an older server. */
+  home_folders?: Record<string, string>;
   /** App plugins (docs/APP-PLUGINS-API.md). Absent or `enabled: false` → the
    *  explorer makes no plugin request at all. */
   app_plugins?: { enabled: boolean };

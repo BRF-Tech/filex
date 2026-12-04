@@ -131,10 +131,20 @@ func TestOpsWorker_Restore_BringsAFolderBack(t *testing.T) {
 	f.seedDir(t, "Leon")
 	f.seedFile(t, "Leon/a.txt", "a")
 	f.seedFile(t, "Leon/b.txt", "b")
+	// The trash keeps the grants where the folder was, and the restore finds
+	// them there (task #403).
+	ada, err := f.store.CreateUser(context.Background(), "ada@example.test", "x", model.RoleUser, "en", "UTC")
+	require.NoError(t, err)
+	_, err = f.store.CreateFileGrant(context.Background(), &model.FileGrant{StorageID: f.st.ID, PathPrefix: "Leon", IsDir: true, UserID: ada.ID, Level: model.GrantEditor})
+	require.NoError(t, err)
 	ids := f.trashAll(t, "Leon")
 
 	op := f.runOp(t, ops.OpRestore, ids, "")
 	require.Equal(t, ops.StatusOK, op.Status, "restore op error: %s", op.Error)
+	grants, err := f.store.ListFileGrantsByStorage(context.Background(), f.st.ID)
+	require.NoError(t, err)
+	require.Len(t, grants, 1)
+	assert.Equal(t, "Leon", grants[0].PathPrefix, "the restored folder has its grant back")
 
 	assert.Equal(t, "a", readAll(t, f, "Leon/a.txt"))
 	assert.Equal(t, "b", readAll(t, f, "Leon/b.txt"))

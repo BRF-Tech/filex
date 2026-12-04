@@ -43,7 +43,9 @@ type Quota struct {
 	// nil means no RBAC enforcement, as everywhere else.
 	ACL *acl.Resolver
 
-	// usage memoises per-storage (files, bytes) for storageUsageTTL.
+	// usage memoises a drive's total (files, bytes) for storageUsageTTL, per
+	// storage. The part of a drive a person can open is cached by the ACL
+	// resolver (acl.Resolver.OpenableUnder), which the explorer asks too.
 	usage *memcache.Cache[int64, storageUsage]
 	// Lazy says when a storage's catalogue — and so its usage figure — covers
 	// only part of it (docs/LAZY-CATALOGUE.md). nil: a figure is a figure.

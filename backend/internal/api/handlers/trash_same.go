@@ -118,6 +118,7 @@ func (h *Trash) sameCandidate(ctx context.Context, id int64, keep func(trash.Tra
 	}
 	e := trash.TrashEntry{ID: n.ID, StorageID: n.StorageID, StorageName: h.storageName(ctx, n.StorageID), Name: n.Name, Size: n.Size}
 	e.Path, _ = trash.OriginalPath(n)
+	e.At = n.Path
 	e.Vanished = trash.Vanished(n)
 	if !keep(e) {
 		return nil

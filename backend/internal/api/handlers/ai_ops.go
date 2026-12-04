@@ -224,12 +224,32 @@ func newAIOps(store db.Store, resolver func(int64) (storage.Driver, error), shar
 	}
 }
 
+// bytesOf is a size an entry carries.
+func bytesOf(n int64) *int64 { return &n }
+
+// nodeBytes is a catalogue row's size as an entry carries it: none when the
+// caller may not be told it (model.Node.SizeWithheld).
+func nodeBytes(n *model.Node) *int64 {
+	if n.SizeWithheld {
+		return nil
+	}
+	return bytesOf(n.Size)
+}
+
+// valueOr0 is a size to sort by: an absent one sorts as 0.
+func valueOr0(n *int64) int64 {
+	if n == nil {
+		return 0
+	}
+	return *n
+}
+
 // aiEntry is the JSON-shaped directory/file row returned to AI callers.
 type aiEntry struct {
-	Path         string `json:"path"` // adapter://rel
-	Name         string `json:"name"` // basename
-	Type         string `json:"type"` // "file" | "dir"
-	Size         int64  `json:"size"`
+	Path         string `json:"path"`           // adapter://rel
+	Name         string `json:"name"`           // basename
+	Type         string `json:"type"`           // "file" | "dir"
+	Size         *int64 `json:"size,omitempty"` // absent when the caller may not be told it (nodeBytes)
 	Mime         string `json:"mime,omitempty"`
 	LastModified int64  `json:"last_modified,omitempty"` // unix millis
 	// LeftBehind and SourceKept are set by a cross-storage move of a folder
@@ -485,7 +505,7 @@ func (a *aiOps) ListSorted(ctx context.Context, p string, order listorder.Order)
 // sortAIEntries orders entries by the server's one rule (listorder).
 func sortAIEntries(entries []aiEntry, order listorder.Order) {
 	fields := func(e aiEntry) listorder.Fields {
-		return listorder.Fields{Name: e.Name, Path: e.Path, Dir: e.Type == "dir", Size: e.Size, Modified: e.LastModified}
+		return listorder.Fields{Name: e.Name, Path: e.Path, Dir: e.Type == "dir", Size: valueOr0(e.Size), Modified: e.LastModified}
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
 		return listorder.Less(fields(entries[i]), fields(entries[j]), order)
@@ -528,7 +548,7 @@ func (a *aiOps) listUnsorted(ctx context.Context, p string) ([]aiEntry, error) {
 			Path: joinAdapterPath(s.Name, objRel),
 			Name: o.Name,
 			Type: aiTypeOf(o.Kind),
-			Size: o.Size,
+			Size: bytesOf(o.Size),
 			Mime: o.Mime,
 		}
 		if !o.Mtime.IsZero() {
@@ -574,7 +594,7 @@ func (a *aiOps) withUnavailable(ctx context.Context, s *model.Storage, rel strin
 			Path:              joinAdapterPath(s.Name, strings.Trim(n.Path, "/")),
 			Name:              n.Name,
 			Type:              aiTypeOfNode(n.Type),
-			Size:              n.Size,
+			Size:              nodeBytes(n),
 			Mime:              n.Mime,
 			Unavailable:       true,
 			UnavailableReason: n.UnavailableReason,
@@ -604,7 +624,7 @@ func (a *aiOps) Info(ctx context.Context, p string) (*aiEntry, error) {
 		Path: joinAdapterPath(s.Name, rel),
 		Name: path.Base(rel),
 		Type: aiTypeOf(o.Kind),
-		Size: o.Size,
+		Size: bytesOf(o.Size),
 		Mime: o.Mime,
 	}
 	if !o.Mtime.IsZero() {
@@ -786,7 +806,7 @@ func (a *aiOps) WriteStreamOn(ctx context.Context, storageID int64, p string, sr
 				Path:         joinAdapterPath(s.Name, rel),
 				Name:         name,
 				Type:         "file",
-				Size:         size,
+				Size:         bytesOf(size),
 				Mime:         node.Mime,
 				LastModified: time.Now().UnixMilli(),
 			}
@@ -840,7 +860,7 @@ func (a *aiOps) WriteStreamOn(ctx context.Context, storageID int64, p string, sr
 		Path:         joinAdapterPath(s.Name, rel),
 		Name:         name,
 		Type:         "file",
-		Size:         size,
+		Size:         bytesOf(size),
 		Mime:         mime,
 		LastModified: time.Now().UnixMilli(),
 	}
@@ -1336,17 +1356,24 @@ func (a *aiOps) moveAcross(wait, ctx context.Context, sSrc *model.Storage, relSr
 			return gerr
 		}
 		defer release()
+		// The rows only: the grants go once the bytes are gone (GrantsLeave
+		// below), and stay if the delete fails and the source with it.
+		sy := a.sync()
 		if files, lerr := a.listAllFiles(ctx, srcDrv, relSrc); lerr == nil {
 			for _, f := range files {
-				a.dropCacheRow(ctx, sSrc, f)
+				sy.DeleteRowsKeepGrants(ctx, sSrc, f)
 			}
 		}
-		a.dropCacheRow(ctx, sSrc, relSrc)
+		sy.DeleteRowsKeepGrants(ctx, sSrc, relSrc)
 		return del.Delete(ctx, relSrc)
 	}()
 	if derr != nil {
 		return nil, fmt.Errorf("copied to %s, but deleting the source failed: %w", sDst.Name, derr)
 	}
+	// The grants on the source go with it, as the queue's move does
+	// (ops.MovedAwaySync, task #403): left on the path, they reach whatever
+	// takes the old name next.
+	a.sync().GrantsLeave(ctx, sSrc, relSrc, sDst.ID, relDst)
 	/* bag:b3 event — written on the far side, gone on this one */
 	writehook.OnFileDeleted(ctx, sSrc.ID, normalizeDBPath(relSrc), path.Base(relSrc), a.origin)
 	return &aiEntry{
@@ -1371,7 +1398,7 @@ func (a *aiOps) statInto(ctx context.Context, s *model.Storage, rel string, e *a
 	if err != nil {
 		return
 	}
-	e.Size = o.Size
+	e.Size = bytesOf(o.Size)
 	if o.Mime != "" {
 		e.Mime = o.Mime
 	}
@@ -1475,6 +1502,10 @@ func (a *aiOps) visibleEntries(ctx context.Context, s *model.Storage, rows []*mo
 	if a.acl != nil {
 		set, _ = a.acl.LoadSet(ctx, auth.UserFrom(ctx), s)
 	}
+	// A folder kept below only on the way to a grant says the size and date
+	// of what the caller can open below it, not its own (openable_sizes.go,
+	// GitHub #149).
+	scopeNodes(ctx, a.acl, oneSet(set), rows)
 	out := make([]aiEntry, 0, len(rows))
 	roots := newE2eRoots(a.store)
 	for _, n := range rows {
@@ -1500,7 +1531,7 @@ func (a *aiOps) visibleEntries(ctx context.Context, s *model.Storage, rows []*mo
 			Path:              joinAdapterPath(s.Name, n.Path),
 			Name:              n.Name,
 			Type:              aiTypeOfNode(n.Type),
-			Size:              n.Size,
+			Size:              nodeBytes(n),
 			Mime:              n.Mime,
 			Unavailable:       n.Unavailable,
 			UnavailableReason: n.UnavailableReason,
@@ -1600,7 +1631,11 @@ func (a *aiOps) CreateShare(ctx context.Context, p string, pin bool, expiresInDa
 	if err != nil {
 		return nil, err
 	}
-	url := a.tenants.ForStorage(ctx, s.ID) + "/s/" + sh.Token
+	// ForStorageCaller: the link goes back to the caller in the answer (the
+	// AI and MCP tools, ShareX, an uploader's reply), so while nobody named
+	// the install's address it is the address that caller reached filex at
+	// - when the door marked it (tenanturl.Resolver.WithCaller).
+	url := a.tenants.ForStorageCaller(ctx, s.ID) + "/s/" + sh.Token
 	encrypted, _ := newE2eRoots(a.store).mark(ctx, s.ID, s.Name, node.Path, node.Type == model.NodeTypeDirectory)
 	return &aiShareResult{
 		URL:          url,
@@ -1784,7 +1819,7 @@ func (a *aiOps) Zip(ctx context.Context, sources []string, dest string) (*aiEntr
 		Path:         joinAdapterPath(sDest.Name, relDest),
 		Name:         path.Base(relDest),
 		Type:         "file",
-		Size:         size,
+		Size:         bytesOf(size),
 		Mime:         mime,
 		LastModified: time.Now().UnixMilli(),
 	}

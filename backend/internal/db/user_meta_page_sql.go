@@ -32,6 +32,13 @@ type UserMetaPageSQL struct {
 
 func (o *UserMetaPageSQL) q(query string) string { return rebind(o.Placeholders, query) }
 
+// UserMetaNodesMax is the most rows ListNodesByUserMeta returns in one call:
+// a Starred or Recent list sorted by size or date reads the whole list (up to
+// this many, the newest flagged first) to order it by the figures its rows
+// show (handlers Meta.userMetaList, GitHub #149), as a tag view reads up to
+// its own cap.
+const UserMetaNodesMax = 10000
+
 // UserMetaEntry is one (node, time) of a person's per-node flag: when they
 // opened it (last_opened) or starred it (starred).
 type UserMetaEntry struct {

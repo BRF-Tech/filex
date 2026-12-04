@@ -144,12 +144,17 @@ func TestOpsWorker_Move_UpdatesDriverAndDB(t *testing.T) {
 	f := newOpsFixture(t)
 	f.seedDir(t, "dest")
 	f.seedFile(t, "src.txt", "hello")
+	// A grant names a path: it follows the move too (task #403).
+	ada, err := f.store.CreateUser(ctx, "ada@example.test", "x", model.RoleUser, "en", "UTC")
+	require.NoError(t, err)
+	_, err = f.store.CreateFileGrant(ctx, &model.FileGrant{StorageID: f.st.ID, PathPrefix: "src.txt", UserID: ada.ID, Level: model.GrantViewer})
+	require.NoError(t, err)
 
 	op := f.runOp(t, ops.OpMove, []string{"src.txt"}, "dest/")
 	require.Equal(t, ops.StatusOK, op.Status, "move op error: %s", op.Error)
 
 	// driver: bytes moved into the folder
-	_, err := f.drv.Stat(ctx, "dest/src.txt")
+	_, err = f.drv.Stat(ctx, "dest/src.txt")
 	require.NoError(t, err, "file should be in dest/ on disk")
 	_, err = f.drv.Stat(ctx, "src.txt")
 	require.ErrorIs(t, err, storage.ErrNotFound, "file should be gone from old path on disk")
@@ -162,6 +167,12 @@ func TestOpsWorker_Move_UpdatesDriverAndDB(t *testing.T) {
 
 	old, _ := f.store.GetNodeByPath(ctx, f.st.ID, opsPathHash(f.st.ID, "src.txt"))
 	require.Nil(t, old, "DB node must NOT still list the file at the old path")
+
+	grants, err := f.store.ListFileGrantsByStorage(ctx, f.st.ID)
+	require.NoError(t, err)
+	require.Len(t, grants, 1)
+	require.Equal(t, "dest/src.txt", grants[0].PathPrefix,
+		"the grant stayed on the old path: the file's people lost it, and a new src.txt would get it")
 }
 
 func TestOpsWorker_Delete_SoftDeletesToTrashAndDB(t *testing.T) {

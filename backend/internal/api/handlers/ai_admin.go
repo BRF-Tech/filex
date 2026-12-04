@@ -32,6 +32,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/plugin"
 	"github.com/brf-tech/filex/backend/internal/pluginreq"
+	"github.com/brf-tech/filex/backend/internal/publicaddr"
 	"github.com/brf-tech/filex/backend/internal/queue"
 	"github.com/brf-tech/filex/backend/internal/replica"
 	"github.com/brf-tech/filex/backend/internal/search"
@@ -149,6 +150,10 @@ type AIAdminDeps struct {
 	// giving (issue #17).
 	PublicURL    string
 	PublicURLSet bool
+	// Address is the install's public address (internal/publicaddr); when
+	// wired it replaces PublicURL / PublicURLSet, so an address saved on the
+	// panel reaches the advisories at once.
+	Address *publicaddr.Address
 	// AppUIOrigin is FILEX_APP_UI_ORIGIN, for the same advisories: whether the
 	// editor's api.js runs in a frame of its own (task #92).
 	AppUIOrigin string
@@ -1279,7 +1284,7 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 		})
 
 	// ── RBAC grants (per-file/folder permissions) ──
-	regAdminTool(r, "admin_grants_list", "List every per-file/folder RBAC grant (who has what level, on which path, in which storage). Each row has kind \"user\" (a person's, user_id) or \"group\" (a group's, group_id): the two kinds are numbered apart, so revoke a user row with admin_grant_revoke and a group row with admin_group_grant_revoke.",
+	regAdminTool(r, "admin_grants_list", "List every per-file/folder RBAC grant (who has what level, on which path, in which storage). Each row has kind \"user\" (a person's, user_id) or \"group\" (a group's, group_id): the two kinds are numbered apart, so revoke a user row with admin_grant_revoke and a group row with admin_group_grant_revoke. A row with in_trash true is on something in the trash: its path is where the item came from, trash_entry_id the trash entry; it can only be revoked (restore the item to change it).",
 		func(_ adminVoidIn) reqSpec {
 			return reqSpec{handler: a.grants.AdminList, method: http.MethodGet, path: "/api/ai/admin/grants"}
 		})
@@ -1575,6 +1580,7 @@ func filtersToQuery(m map[string]any) url.Values {
 func newExternalAdminWithPublicURL(d AIAdminDeps) *ExternalAdmin {
 	h := NewExternalAdmin(d.Store, d.Caps, d.External, d.EnvManagedExternal)
 	h.AttachPublicURL(d.PublicURL, d.PublicURLSet)
+	h.AttachAddress(d.Address)
 	h.AttachAppUIOrigin(d.AppUIOrigin)
 	h.AttachOfficeFrameOrigin(d.OfficeFrameOrigin)
 	h.ReversePath = d.ReversePath

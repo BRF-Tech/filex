@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Admin Permissions — global overview of every per-file/folder RBAC grant: who has
 // what level, on which path, in which storage — a person, or a group (every
-// member of it). Admin can revoke any grant.
+// member of it). Admin can revoke any grant. A grant on something in the trash
+// is listed where the item came from, marked and linked (GrantPlace, #403).
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Trash2, ShieldCheck } from 'lucide-vue-next';
@@ -11,6 +12,7 @@ import { grantPlace, isWholeStorage } from '@/lib/grantPlace';
 import { useToastStore } from '@/stores/toast';
 import { extractError } from '@/api/client';
 import Badge from '@/components/ui/Badge.vue';
+import GrantPlace from '@/components/GrantPlace.vue';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import { DataTable, personName, type ContextAction, type DataColumn } from '@brftech/filex-core';
@@ -48,6 +50,7 @@ const filtered = computed(() => {
           (g.group_name ?? '').toLowerCase().includes(term) ||
           g.path.toLowerCase().includes(term) ||
           (isWholeStorage(g) && t('grants.wholeStorage').toLowerCase().includes(term)) ||
+          (g.in_trash === true && t('grants.inTrash').toLowerCase().includes(term)) ||
           g.storage_name.toLowerCase().includes(term) ||
           g.level.includes(term),
       );
@@ -95,7 +98,8 @@ function levelTone(l: string): 'rose' | 'amber' | 'zinc' {
 }
 
 async function revoke(g: AdminGrant) {
-  if (!confirm(t('grants.revokeConfirm', { email: userOf(g), path: grantPlace(g, t) }))) return;
+  const ask = g.in_trash ? 'grants.revokeTrashConfirm' : 'grants.revokeConfirm';
+  if (!confirm(t(ask, { email: userOf(g), path: grantPlace(g, t) }))) return;
   try {
     await AdminGrantsApi.remove(g.id, g.kind);
     grants.value = grants.value.filter((x) => !(x.id === g.id && x.kind === g.kind));
@@ -150,15 +154,10 @@ function onRowAction(key: string, row: AdminGrant) {
       </template>
 
       <!-- #117 — a grant on the storage root is the whole storage: said in
-           words, never as "/" -->
+           words, never as "/"; #403 — one on something in the trash, where
+           it came from, marked and linked (components/GrantPlace.vue) -->
       <template #cell-path="{ row }">
-        <div v-if="isWholeStorage(row as AdminGrant)">
-          <Badge tone="brand" size="xs" data-testid="grant-whole-storage">{{ t('grants.wholeStorage') }}</Badge>
-        </div>
-        <span v-else class="tbl-mono">
-          {{ (row as AdminGrant).path_prefix
-          }}<span v-if="(row as AdminGrant).is_dir">/…</span>
-        </span>
+        <GrantPlace :grant="row as AdminGrant" dir-mark />
       </template>
 
       <template #cell-level="{ row }">

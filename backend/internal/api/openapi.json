@@ -8001,7 +8001,7 @@
     "/api/files/quota/storages": {
       "get": {
         "operationId": "quotaStorages",
-        "summary": "How full each storage the caller can see is",
+        "summary": "How much of each visible storage the caller can open",
         "tags": [
           "Quota"
         ],
@@ -8542,7 +8542,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`{url}`: the address the link-shortener app keeps for the link, `\"\"` when it has none.",
+            "description": "`{url, own_code}`: the address the link-shortener app keeps for the link, `\"\"` when it has none; `own_code` is the app's word that this person may give a new short address of the link a code of their own (0.64.0).",
             "content": {
               "application/json": {
                 "schema": {
@@ -8550,6 +8550,10 @@
                   "properties": {
                     "url": {
                       "type": "string"
+                    },
+                    "own_code": {
+                      "type": "boolean",
+                      "description": "The person may choose the code of a new short address (POST `code`). Absent before 0.64.0."
                     }
                   }
                 }
@@ -8587,6 +8591,11 @@
                   "share": {
                     "type": "string",
                     "description": "The public link's token."
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "A code of the person's own for a new short address (0.64.0), trimmed; the app decides whether this person may choose one and whether it is free (`422 shorten_refused`). Longer than 128 bytes: `400 short_code_too_long`."
                   }
                 }
               }
@@ -8595,7 +8604,7 @@
         },
         "responses": {
           "200": {
-            "description": "`{url}`: the short address, the same one again for the same link.",
+            "description": "`{url, own_code}`: the short address, the same one again for the same link.",
             "content": {
               "application/json": {
                 "schema": {

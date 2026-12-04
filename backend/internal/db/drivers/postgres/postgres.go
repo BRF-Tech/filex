@@ -41,6 +41,9 @@ func init() {
 // Driver implements db.Driver for Postgres.
 type Driver struct{}
 
+// A database server can still be starting when filex starts (db.WaitReady).
+var _ db.ServerDriver = Driver{}
+
 // Name implements db.Driver.
 func (Driver) Name() string { return "postgres" }
 
@@ -64,6 +67,23 @@ func (Driver) Open(_ context.Context, dsn string) (*sql.DB, error) {
 	conn.SetMaxIdleConns(4)
 	conn.SetConnMaxIdleTime(5 * time.Minute)
 	return conn, nil
+}
+
+// ClassifyConnectError implements db.ServerDriver. A server that answers with
+// a SQLSTATE has answered: only 57P03, cannot_connect_now ("the database
+// system is starting up", "... is in recovery mode", "... is shutting down"),
+// is worth waiting for. Every other code - 28P01 wrong password, 28000 no
+// pg_hba.conf entry, 3D000 no such database, 42501, 53300 - is final.
+func (Driver) ClassifyConnectError(err error) db.ConnectErrorClass {
+	// pgconn.PgError, matched by the method the queue driver matches too.
+	pgErr, ok := err.(interface{ SQLState() string })
+	if !ok {
+		return db.ConnectErrorUnknown
+	}
+	if pgErr.SQLState() == "57P03" {
+		return db.ConnectErrorTransient
+	}
+	return db.ConnectErrorPermanent
 }
 
 // NewStore returns a Store backed by the given *sql.DB.
@@ -125,6 +145,9 @@ func (Driver) NewStore(sqlDB *sql.DB) db.Store {
 	// The SSO identity an account is bound to (00079), written once in
 	// internal/db.
 	s.OIDCIdentitySQL = &db.OIDCIdentitySQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders, GetUser: s.GetUser}
+	// An account's uid and its own folder still owed (00141), written once in
+	// internal/db.
+	s.AccountUIDSQL = &db.AccountUIDSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// Encryption requests (00080), written once in internal/db.
 	s.E2ERequestSQL = &db.E2ERequestSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders, Time: db.PlainTime}
 	// The app store's state (00081), written once in internal/db.
@@ -183,7 +206,8 @@ type Store struct {
 	// UserNodeMetaPage, UserNodeMetaAt (internal/db user_meta_page_sql.go).
 	*db.UserMetaPageSQL
 	// ListNodesUnder, ListStaleNodesUnder, CountLiveNodesUnder,
-	// HasLiveNodesUnder (internal/db nodes_under_sql.go, migration 00083).
+	// HasLiveNodesUnder, StatsUnder (internal/db nodes_under_sql.go,
+	// migration 00083).
 	*db.NodesUnderSQL
 	// The plugin install requests (internal/db plugin_requests_sql.go).
 	*db.PluginRequestSQL
@@ -227,6 +251,9 @@ type Store struct {
 	// The SSO identity an account is bound to (internal/db
 	// oidc_identity_sql.go, migration 00079).
 	*db.OIDCIdentitySQL
+	// An account's uid and its own folder still owed (internal/db
+	// account_uid_sql.go, migration 00141).
+	*db.AccountUIDSQL
 	// The encryption requests (internal/db e2e_requests_sql.go).
 	*db.E2ERequestSQL
 	// The notification digest (internal/db digest_sql.go, migration 00087).
@@ -847,6 +874,9 @@ func (s *Store) SoftDeleteAndRetag(ctx context.Context, id int64, trashPath, tra
 	if nodeType == string(model.NodeTypeDirectory) {
 		s.retagTrashedSubtree(ctx, storageID, []string{origPath, curPath}, trashPath)
 	}
+	// The access goes with the item (task #403): a grant left on the path
+	// would reach the next item made there while this one is in the trash.
+	s.GrantsIntoTrash(ctx, storageID, origPath, trashPath)
 	return nil
 }
 
@@ -3642,9 +3672,10 @@ func (s *Store) ListUserNodeMetaForNode(ctx context.Context, userID, nodeID int6
 
 // ListNodesByUserMeta returns the nodes flagged with (key) for the given user.
 func (s *Store) ListNodesByUserMeta(ctx context.Context, userID int64, key string, limit int) ([]*model.Node, error) {
-	if limit <= 0 || limit > 1000 {
+	if limit <= 0 {
 		limit = 50
 	}
+	limit = min(limit, db.UserMetaNodesMax)
 	rows, err := s.conn(ctx).QueryContext(ctx,
 		`SELECT `+nodeColumnsN+`
 		 FROM user_node_meta m

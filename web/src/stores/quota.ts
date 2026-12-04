@@ -1,7 +1,7 @@
 /**
  * quota — the storage line of the top bar: the current user's usage + limit
  * (Snapshot from `GET /api/files/quota/me`) and, for a person without a
- * limit, how full the drives they can open are (`GET /api/files/quota/storages`).
+ * limit, how much of the drives they can open (`GET /api/files/quota/storages`).
  *
  * WHICH of the two the chip prints is core `storageLine`'s decision — the
  * rule the explorer panel's line follows. Without a quota the person's own

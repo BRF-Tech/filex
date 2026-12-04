@@ -36,6 +36,9 @@ type NFSExports struct {
 	// Host and Port are what a mount line needs.
 	Host string
 	Port int
+	// Origin, when wired, answers the install's address for this request
+	// (as S3Keys.Origin); Host is then its host name.
+	Origin func(r *http.Request) string
 }
 
 // NewNFSExports constructs the handler.
@@ -43,10 +46,14 @@ func NewNFSExports(store db.Store, res *protocolauth.Resolver, enabled bool, hos
 	return &NFSExports{Store: store, Auth: res, Enabled: enabled, Host: host, Port: port}
 }
 
-func (h *NFSExports) connection() map[string]any {
+func (h *NFSExports) connection(r *http.Request) map[string]any {
+	host := h.Host
+	if h.Origin != nil {
+		host = hostnameOf(h.Origin(r))
+	}
 	return map[string]any{
 		"enabled": h.Enabled,
-		"host":    h.Host,
+		"host":    host,
 		"port":    h.Port,
 	}
 }
@@ -64,7 +71,7 @@ func (h *NFSExports) List(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	out := h.connection()
+	out := h.connection(r)
 	out["exports"] = list
 	writeJSON(w, http.StatusOK, out)
 }
@@ -128,7 +135,7 @@ func (h *NFSExports) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := h.connection()
+	out := h.connection(r)
 	out["export"] = issued.Export
 	// The one and only time this leaves the server.
 	out["path"] = issued.Path

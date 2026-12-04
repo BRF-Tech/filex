@@ -175,6 +175,9 @@ type searchRequest struct {
 // compatible — old clients simply ignore snippet/matched.
 type searchResult struct {
 	*model.Node
+	// ShownSize is the row's `size`, left out when the caller may not be
+	// told it (shownSize, openable_sizes.go).
+	ShownSize shownSize `json:"size,omitzero"`
 	// Snippet is a short plain-text fragment around a content match with
 	// the matched terms wrapped in « » ("" for name-only hits, never HTML).
 	Snippet string `json:"snippet"`
@@ -340,7 +343,7 @@ func (h *Search) Search(w http.ResponseWriter, r *http.Request) {
 		writeBadFilter(w, cerr)
 		return
 	}
-	narrow := newNarrowing(r.Context(), h.Store, crit)
+	narrow := newNarrowing(r.Context(), h.Store, h.ACL, crit)
 	sc := search.ParseScope(req.Scope)
 	// Root confinement. A token confined to one folder (a `root:` scope, put
 	// on the context by confine.Middleware — this route is under /api/files)
@@ -426,7 +429,7 @@ func (h *Search) Search(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			matched++
-			results = append(results, searchResult{Node: n, Matched: search.MatchedName})
+			results = append(results, searchResult{Node: n, ShownSize: shownSize{n}, Matched: search.MatchedName})
 			if len(results) >= req.Limit {
 				// Cut when a tagged node is left over - inside the root
 				// (rootRows): one outside it is not this caller's to hint at.
@@ -473,7 +476,7 @@ func (h *Search) Search(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				matched++
-				results = append(results, searchResult{Node: n, Snippet: hit.Snippet, Matched: hit.Matched, Score: hit.Score})
+				results = append(results, searchResult{Node: n, ShownSize: shownSize{n}, Snippet: hit.Snippet, Matched: hit.Matched, Score: hit.Score})
 			}
 		}
 	}
@@ -520,7 +523,7 @@ func (h *Search) Search(w http.ResponseWriter, r *http.Request) {
 				if !narrow.accepts(n) {
 					continue
 				}
-				results = append(results, searchResult{Node: n, Matched: search.MatchedName, Score: float64(plan.Score(n.Name, n.Path))})
+				results = append(results, searchResult{Node: n, ShownSize: shownSize{n}, Matched: search.MatchedName, Score: float64(plan.Score(n.Name, n.Path))})
 			}
 			sortByRank(results, plan)
 			matched = len(results)
@@ -565,6 +568,14 @@ func (h *Search) Search(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		results = kept
+		// A folder hit kept only on the way to a grant says the size and date
+		// of what the caller can open below it, not its own (openable_sizes.go,
+		// GitHub #149).
+		hits := make([]*model.Node, len(results))
+		for i := range results {
+			hits[i] = results[i].Node
+		}
+		scopeNodes(r.Context(), h.ACL, func(id int64) *acl.Set { return cache[id] }, hits)
 	}
 	// Last, so nothing is looked up for a row the tenant or ACL gate is about
 	// to drop — and so a dropped row can never leak the name of whoever owns

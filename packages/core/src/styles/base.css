@@ -9058,6 +9058,16 @@ filex-explorer {
   color: var(--fe-text-muted);
 }
 
+/* A code of the person's own for a new short address (ShortLinkCode, 0.64.0):
+   under the link row it shortens, as wide as the row. */
+.fe-shortcode {
+  margin-top: var(--fe-gap-sm);
+}
+.fe-shortcode__help {
+  font-size: var(--fe-text-xs);
+  color: var(--fe-text-muted);
+}
+
 .fe-share__linkrow {
   display: flex;
   align-items: center;

@@ -247,18 +247,52 @@ func TestCross_Copy_DoesNotOverwriteAnExistingName(t *testing.T) {
 func TestCross_Move_RemovesTheSourceOnlyAfterItArrived(t *testing.T) {
 	f := newCrossFixture(t, nil)
 	writeA(t, f, "tasi/beni.txt", "yuk")
+	// The grants on the source go with it, audited, and none is given on the
+	// destination (task #403): left on the path, they reached whatever took
+	// the old name next.
+	ctx := context.Background()
+	ada, err := f.store.CreateUser(ctx, "ada@example.test", "x", model.RoleUser, "en", "UTC")
+	require.NoError(t, err)
+	crew, err := f.store.CreateGroup(ctx, &model.Group{Name: "crew"})
+	require.NoError(t, err)
+	_, err = f.store.CreateFileGrant(ctx, &model.FileGrant{StorageID: f.stA.ID, PathPrefix: "tasi", IsDir: true, UserID: ada.ID, Level: model.GrantEditor})
+	require.NoError(t, err)
+	_, err = f.store.CreateGroupFileGrant(ctx, &model.FileGrant{StorageID: f.stA.ID, PathPrefix: "tasi/beni.txt", GroupID: crew.ID, Level: model.GrantViewer})
+	require.NoError(t, err)
+	_, err = f.store.CreateFileGrant(ctx, &model.FileGrant{StorageID: f.stA.ID, PathPrefix: "tasima", IsDir: true, UserID: ada.ID, Level: model.GrantViewer})
+	require.NoError(t, err)
 
 	op := f.run(t, ops.OpMove, []string{"tasi"}, "/")
 	require.Equal(t, ops.StatusOK, op.Status, "move failed: %s", op.Error)
 
 	require.Equal(t, "yuk", readB(t, f, "tasi/beni.txt"))
-	_, err := os.Stat(filepath.Join(f.rootA, "tasi"))
+	_, err = os.Stat(filepath.Join(f.rootA, "tasi"))
 	require.True(t, os.IsNotExist(err), "a cross-storage move deletes the source (the maintainer, 2026-08-29)")
 
 	// The listing must stop showing it on the source side too.
-	ctx := context.Background()
 	gone, _ := f.store.GetNodeByPath(ctx, f.stA.ID, crossHash(f.stA.ID, "tasi"))
 	require.Nil(t, gone, "the moved-away source must leave the source listing")
+
+	left, err := f.store.ListFileGrantsByStorage(ctx, f.stA.ID)
+	require.NoError(t, err)
+	require.Len(t, left, 1, "a grant on the moved-away source is still there: a new tasi would get it")
+	require.Equal(t, "tasima", left[0].PathPrefix, "a sibling whose name only starts the same stays")
+	leftGroup, err := f.store.ListGroupFileGrantsByStorage(ctx, f.stA.ID)
+	require.NoError(t, err)
+	require.Empty(t, leftGroup, "the group's grant inside the source is still there")
+	onB, err := f.store.ListFileGrantsByStorage(ctx, f.stB.ID)
+	require.NoError(t, err)
+	require.Empty(t, onB, "no grant is given on the destination")
+	audited := map[string]int{}
+	entries, err := f.store.ListAuditRecent(ctx, 20)
+	require.NoError(t, err)
+	for _, e := range entries {
+		if e.Metadata["reason"] == "moved_to_another_storage" {
+			audited[e.Action]++
+		}
+	}
+	require.Equal(t, map[string]int{"grants.delete": 1, "group_grant.delete": 1}, audited,
+		"each grant the move removed is in the audit log")
 }
 
 // shortWriter accepts a write and stores fewer bytes than it was given —

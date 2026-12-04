@@ -206,7 +206,17 @@ func ProvisionFirstLogin(ctx context.Context, store ProvisionStore, f FirstLogin
 	if reason := f.Policy.Decide(f.Groups); reason != "" {
 		return nil, RefuseFirstLogin(ctx, store, f.Driver, f.Identifier, reason)
 	}
-	return provision(ctx, store, f.Homing, f.ProviderID, f.OIDCSubject, f.Driver, f.Email, f.Role)
+	u, err := provision(ctx, store, f.Homing, f.ProviderID, f.OIDCSubject, f.Driver, f.Email, f.Role)
+	if err != nil {
+		return nil, err
+	}
+	// What the account starts with: the New accounts setting, the SSO
+	// groups' starting role first (newaccount.go). A store without the
+	// methods it needs (a narrow test double) opens the bare account.
+	if s, ok := store.(startingStore); ok {
+		u = StartNewAccount(ctx, s, f.Driver, u, f.Groups)
+	}
+	return u, nil
 }
 
 // RefuseFirstLogin records why a first sign-in was refused (log + audit row)
@@ -265,6 +275,14 @@ func ApplyStartingRole(ctx context.Context, store startingRoleStore, driver stri
 	if role == nil {
 		return
 	}
+	giveRole(ctx, store, driver, user, role)
+}
+
+// giveRole gives a new account a custom role and the built-in role that role
+// implies (perm.RoleHolder) - what giving a person a role on their own page
+// does. Shared by the SSO groups' starting role (ApplyStartingRole) and the
+// New accounts role (StartNewAccount).
+func giveRole(ctx context.Context, store startingRoleStore, driver string, user *model.User, role *model.PermissionRule) {
 	want := perm.RoleHolder(role)
 	if user.Role != want {
 		if err := store.UpdateUserRole(ctx, user.ID, want); err != nil {

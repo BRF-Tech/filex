@@ -95,7 +95,7 @@ func TestSubtreeQuestionsAreAnsweredFromThePathIndexOnEveryEngine(t *testing.T) 
 			// cut-off few rows are older than, a cost-based planner is right to
 			// enter by (storage_id, seen_at) instead.
 			statements := asked.SubtreeStatements(st.ID, "Müşteri-3", time.Now().Add(time.Hour))
-			require.Len(t, statements, 5)
+			require.Len(t, statements, 6)
 
 			for _, s := range statements {
 				plan := explainSubtree(t, e.name, sqlDB, s)

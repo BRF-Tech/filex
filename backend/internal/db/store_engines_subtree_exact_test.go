@@ -159,7 +159,9 @@ func subtreeOracle(dir string) (self, below func(p string) bool) {
 // These answers decide what a rescan moves to the trash (ListStaleNodesUnder,
 // CountLiveNodesUnder), which rows the sync drops (ListNodesUnder) and whether
 // a folder is new to the encryption rule (HasLiveNodesUnder), so "nearly the
-// same rows" on one engine is a data-loss bug on that engine.
+// same rows" on one engine is a data-loss bug on that engine. And how much of
+// a drive a person with folder grants is told they can open (StatsUnder), so
+// there it is a figure about folders they were never shown.
 func TestSubtreeQuestionsMatchTheFolderExactlyOnEveryEngine(t *testing.T) {
 	for _, e := range subtreeEngines() {
 		t.Run(e.name, func(t *testing.T) {
@@ -168,7 +170,7 @@ func TestSubtreeQuestionsMatchTheFolderExactlyOnEveryEngine(t *testing.T) {
 			ctx := context.Background()
 			st := createEngineStorage(t, store)
 
-			var live, all []string // what was seeded, in id order
+			var live, liveFiles, all []string // what was seeded, in id order
 			for _, row := range subtreeSeed {
 				n := seedTreeRow(t, store, st.ID, row.path, row.typ)
 				all = append(all, row.path)
@@ -177,6 +179,9 @@ func TestSubtreeQuestionsMatchTheFolderExactlyOnEveryEngine(t *testing.T) {
 					continue
 				}
 				live = append(live, row.path)
+				if row.typ == model.NodeTypeFile {
+					liveFiles = append(liveFiles, row.path)
+				}
 			}
 			// Another storage holding the same paths answers nothing here.
 			other, err := store.CreateStorage(ctx, &model.Storage{
@@ -224,6 +229,8 @@ func TestSubtreeQuestionsMatchTheFolderExactlyOnEveryEngine(t *testing.T) {
 			require.Error(t, err, "ListNodesUnder on a store that cannot answer")
 			_, err = store.ListStaleNodesUnder(gone, st.ID, "Rapor", future)
 			require.Error(t, err, "ListStaleNodesUnder on a store that cannot answer")
+			_, _, err = store.StatsUnder(gone, st.ID, "Rapor")
+			require.Error(t, err, "StatsUnder on a store that cannot answer")
 
 			for _, dir := range subtreeAsked {
 				name := subtreeLabel(dir)
@@ -258,6 +265,13 @@ func TestSubtreeQuestionsMatchTheFolderExactlyOnEveryEngine(t *testing.T) {
 				stale, err = store.ListStaleNodesUnder(ctx, st.ID, dir, past)
 				require.NoError(t, err, "ListStaleNodesUnder(%s, past)", name)
 				require.Empty(t, stale, "ListStaleNodesUnder(%s): rows seen after the cut-off are not stale", name)
+
+				// Every seeded row is one byte, so the bytes are the files.
+				wantFiles := pick(liveFiles, func(p string) bool { return self(p) || below(p) })
+				files, size, err := store.StatsUnder(ctx, st.ID, dir)
+				require.NoError(t, err, "StatsUnder(%s)", name)
+				require.EqualValues(t, len(wantFiles), files, "StatsUnder(%s): the live files at and below it: %v", name, wantFiles)
+				require.EqualValues(t, len(wantFiles), size, "StatsUnder(%s): their bytes", name)
 			}
 		})
 	}

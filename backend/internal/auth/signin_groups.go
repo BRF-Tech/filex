@@ -18,7 +18,10 @@ import (
 //  1. the groups are stored, replacing the last sign-in's (user_sso_groups):
 //     what a role's SSO-group target and a changed group link read;
 //  2. a NEW account that is not an administrator starts with the custom role
-//     they name (ApplyStartingRole) — once, at creation;
+//     they name (ApplyStartingRole), once, at creation, where the account is
+//     opened (ProvisionFirstLogin → StartNewAccount, which also gives it what
+//     the New accounts setting says); `created` is kept for the callers' sake
+//     and no longer moves the role here;
 //  3. the account joins every filex group of its tenant linked to one of them
 //     and leaves every group it was in only through such a link
 //     (group.SyncLinked): the directory is the authority, a member added by
@@ -39,9 +42,6 @@ func RecordSignInGroups(ctx context.Context, store db.Store, driver string, user
 		// will not until the next successful write.
 		slog.Warn(driver+": could not record the sign-in's groups",
 			slog.Int64("user_id", user.ID), slog.String("err", err.Error()))
-	}
-	if created && !user.IsAdmin() && len(groups) > 0 {
-		ApplyStartingRole(ctx, store, driver, user, groups)
 	}
 	if _, err := group.SyncLinked(ctx, store, user, model.GroupLinkSSO, groups); err != nil {
 		slog.Warn(driver+": could not update the account's linked groups",

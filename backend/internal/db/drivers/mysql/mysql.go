@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql"
+	mysqldrv "github.com/go-sql-driver/mysql"
 
 	"github.com/brf-tech/filex/backend/internal/db"
 	sqlitedrv "github.com/brf-tech/filex/backend/internal/db/drivers/sqlite"
@@ -28,6 +28,9 @@ func init() {
 
 // Driver implements db.Driver for MySQL/MariaDB.
 type Driver struct{}
+
+// A database server can still be starting when filex starts (db.WaitReady).
+var _ db.ServerDriver = Driver{}
 
 // Name implements db.Driver.
 func (Driver) Name() string { return "mysql" }
@@ -53,6 +56,26 @@ func (Driver) Open(_ context.Context, dsn string) (*sql.DB, error) {
 	conn.SetMaxIdleConns(4)
 	conn.SetConnMaxIdleTime(5 * time.Minute)
 	return conn, nil
+}
+
+// ClassifyConnectError implements db.ServerDriver. A server that sends an
+// error packet has answered, and only 1053 (ER_SERVER_SHUTDOWN, "Server
+// shutdown in progress": the image's first-start server on its way down) is
+// worth waiting for; 1045 access denied, 1049 unknown database, 1129/1130 a
+// host refused and every other number are final. "invalid connection" is the
+// driver's word for a server that closed the connection mid-handshake.
+func (Driver) ClassifyConnectError(err error) db.ConnectErrorClass {
+	if err == mysqldrv.ErrInvalidConn {
+		return db.ConnectErrorTransient
+	}
+	me, ok := err.(*mysqldrv.MySQLError)
+	if !ok {
+		return db.ConnectErrorUnknown
+	}
+	if me.Number == 1053 {
+		return db.ConnectErrorTransient
+	}
+	return db.ConnectErrorPermanent
 }
 
 // NewStore reuses the SQLite Store in MySQL mode: the placeholder syntax (?),

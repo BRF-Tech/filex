@@ -25,6 +25,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/external"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/onlyoffice"
+	"github.com/brf-tech/filex/backend/internal/publicaddr"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 )
 
@@ -72,6 +73,10 @@ type ExternalAdmin struct {
 	// http://localhost:5212. Worth saying out loud: an operator who never set
 	// it does not know a default is in play.
 	PublicURLSet bool
+	// Address, when wired, is the install's public address read at the moment
+	// of asking (internal/publicaddr) - a value saved on the panel included -
+	// and replaces PublicURL / PublicURLSet.
+	Address *publicaddr.Address
 	// AppUIOrigin is FILEX_APP_UI_ORIGIN and OfficeFrameOrigin
 	// FILEX_ONLYOFFICE_FRAME_ORIGIN. With either the editor's api.js runs in a
 	// frame on another origin; with neither, in filex's own page - which the
@@ -95,6 +100,24 @@ func (h *ExternalAdmin) AttachPublicURL(publicURL string, set bool) {
 	h.PublicURLSet = set
 }
 
+// AttachAddress wires the install's public address (internal/publicaddr), so
+// a value saved on the panel reaches the advisories at once.
+func (h *ExternalAdmin) AttachAddress(a *publicaddr.Address) { h.Address = a }
+
+// publicURL is the address in force and whether somebody named it.
+func (h *ExternalAdmin) publicURL() (string, bool) {
+	if h.Address != nil {
+		return h.Address.URL(), h.Address.Declared()
+	}
+	return h.PublicURL, h.PublicURLSet
+}
+
+// publicURLText is the address in force, for the answers that show it.
+func (h *ExternalAdmin) publicURLText() string {
+	u, _ := h.publicURL()
+	return u
+}
+
 // AttachAppUIOrigin wires FILEX_APP_UI_ORIGIN into the advisories, beside the
 // public URL and for the same two call sites.
 func (h *ExternalAdmin) AttachAppUIOrigin(origin string) {
@@ -111,9 +134,10 @@ func (h *ExternalAdmin) AttachOfficeFrameOrigin(origin string) {
 // lookup when an operator is waiting (Test); List passes nil so opening the
 // admin page never blocks on a resolver.
 func (h *ExternalAdmin) advisories(ctx context.Context, name, url, callbackURL string, lookup external.LookupFunc) []external.Advisory {
+	publicURL, set := h.publicURL()
 	return external.Advise(external.AdvisoryInput{
 		Service: name, ServiceURL: url,
-		PublicURL: h.PublicURL, PublicURLSet: h.PublicURLSet,
+		PublicURL: publicURL, PublicURLSet: set,
 		CallbackURL: callbackURL, Lookup: lookup,
 		AppUIOrigin: h.AppUIOrigin, OfficeFrameOrigin: h.OfficeFrameOrigin,
 	})
@@ -174,7 +198,7 @@ func (h *ExternalAdmin) List(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"entries":    out,
-		"public_url": h.PublicURL,
+		"public_url": h.publicURLText(),
 	})
 }
 
@@ -419,7 +443,7 @@ func (h *ExternalAdmin) Test(w http.ResponseWriter, r *http.Request) {
 				"error":        err.Error(),
 				"name":         name,
 				"checked_from": checkedFromServer,
-				"public_url":   h.PublicURL,
+				"public_url":   h.publicURLText(),
 			})
 			return
 		}
@@ -483,7 +507,7 @@ func (h *ExternalAdmin) Test(w http.ResponseWriter, r *http.Request) {
 		// false means the question could not be put, which is not the same as
 		// a broken route and must not be rendered as one.
 		"service_to_filex": reverse,
-		"public_url":       h.PublicURL,
+		"public_url":       h.publicURLText(),
 		// The address the document server was sent to, so the admin page can
 		// show what it measured rather than what it assumed.
 		"callback_url": callbackURL,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { RouterView, useRoute } from 'vue-router';
+import { RouterLink, RouterView, useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useCapabilitiesStore } from '@/stores/capabilities';
 import { useAuthStore } from '@/stores/auth';
@@ -89,6 +89,13 @@ function toggleDrawer() {
             data-testid="public-url-unset"
           >
             {{ t('instance.publicUrlUnset') }}
+            <!-- The setting itself (task #408), then what it is about. -->
+            <RouterLink
+              :to="{ name: 'settings', hash: '#public-address' }"
+              class="font-medium underline"
+              data-testid="public-url-unset-set"
+            >{{ t('instance.publicUrlSetIt') }}</RouterLink>
+            ·
             <a
               href="https://docs.filex.sh/CONFIGURATION#public-url"
               target="_blank"

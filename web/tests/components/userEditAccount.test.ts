@@ -12,6 +12,7 @@ import { createI18n } from 'vue-i18n';
 
 import en from '@/locales/en.json';
 import tr from '@/locales/tr.json';
+import { optionLabels, pickOption } from '../helpers/choiceSelect';
 
 const { usersApi, account } = vi.hoisted(() => {
   const account = {
@@ -103,6 +104,26 @@ describe('a user’s page', () => {
     expect(off.text()).not.toContain(tr.users.account.pendingAbout);
   });
 
+  // Task #400: a sign-up waits too - for an administrator, or for its owner
+  // to open the confirmation link. Red before: a sign-up was told it came
+  // from SSO, and an unconfirmed one read as merely switched off, with
+  // "Switch on" where switching it on approves it.
+  it('says a sign-up waits for approval in its own words', async () => {
+    const w = await open({ auth_source: 'local', sso_linked: false });
+    const off = w.get('[data-testid="user-account-off-about"]');
+    expect(off.text()).toBe(en.users.account.pendingSignUpAbout);
+    expect(w.get('[data-testid="user-account-enable"]').text()).toContain(en.users.account.approve);
+  });
+
+  it('says a sign-up has not confirmed its address, and switching it on approves it', async () => {
+    const w = await open({ auth_source: 'local', sso_linked: false, disabled_reason: 'email_unconfirmed' }, 'tr');
+    expect(w.get('[data-testid="user-account-off-about"]').text()).toBe(tr.users.account.unconfirmedAbout);
+    expect(w.get('[data-testid="user-account-enable"]').text()).toContain(tr.users.account.approve);
+    await w.get('[data-testid="user-account-enable"]').trigger('click');
+    await flushPromises();
+    expect(usersApi.update).toHaveBeenCalledWith(7, { enabled: true });
+  });
+
   it('an account that is on says nothing about it', async () => {
     const w = await open({ enabled: true, disabled_reason: undefined });
     expect(w.find('[data-testid="user-account-off"]').exists()).toBe(false);
@@ -150,5 +171,42 @@ describe('the users list', () => {
     expect(w.find('[data-testid="user-pending-8"]').exists()).toBe(false);
     expect(w.find('[data-testid="user-pending-9"]').exists()).toBe(false);
     expect(w.find('[data-testid="user-disabled-9"]').exists()).toBe(false);
+  });
+
+  // Task #400: sign-ups in the list - waiting for approval (said as a
+  // sign-up, not as SSO), or for the address to be confirmed - and the filter
+  // that lists only the accounts waiting.
+  it('marks sign-ups and filters the accounts waiting', async () => {
+    const rows = [
+      { ...structuredClone(account), id: 7, auth_source: 'local', sso_linked: false },
+      { ...structuredClone(account), id: 8, email: 'new@corp.example', auth_source: 'local', disabled_reason: 'email_unconfirmed' },
+      { ...structuredClone(account), id: 9, email: 'on@corp.example', enabled: true, disabled_reason: undefined },
+    ];
+    usersApi.list.mockImplementation(async () => ({ items: rows, total: rows.length, page: 1, page_size: 25 }));
+    const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en, tr } });
+    const w = mount(Users, { global: { plugins: [i18n], stubs: { Modal: ModalStub, ResetPasswordModal: true } } });
+    await flushPromises();
+    expect(w.get('[data-testid="user-pending-7"]').attributes('title')).toBe(en.users.status.pendingSignUpTitle);
+    const unconfirmed = w.get('[data-testid="user-unconfirmed-8"]');
+    expect(unconfirmed.text()).toBe(en.users.status.unconfirmed);
+    expect(unconfirmed.attributes('title')).toBe(en.users.status.unconfirmedTitle);
+    expect(w.find('[data-testid="user-disabled-8"]').exists(), 'one mark, not two').toBe(false);
+
+    const filter = w.get('[data-testid="users-state-filter"]');
+    expect(await optionLabels(filter)).toEqual([en.users.filter.anyState, en.users.filter.waiting.replace('{count}', '2')]);
+    await pickOption(filter, 'waiting');
+    await flushPromises();
+    expect(w.find('[data-testid="user-pending-7"]').exists()).toBe(true);
+    expect(w.find('[data-testid="user-unconfirmed-8"]').exists()).toBe(true);
+    expect(w.text()).not.toContain('on@corp.example');
+  });
+
+  it('offers no waiting filter when nobody waits', async () => {
+    const rows = [{ ...structuredClone(account), id: 9, email: 'on@corp.example', enabled: true, disabled_reason: undefined }];
+    usersApi.list.mockImplementation(async () => ({ items: rows, total: rows.length, page: 1, page_size: 25 }));
+    const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en, tr } });
+    const w = mount(Users, { global: { plugins: [i18n], stubs: { Modal: ModalStub, ResetPasswordModal: true } } });
+    await flushPromises();
+    expect(w.find('[data-testid="users-state-filter"]').exists()).toBe(false);
   });
 });

@@ -904,11 +904,15 @@ export interface ExplorerConfig {
      * storage line under the navigation sums these (lib/storageLine), and a
      * storage left without one is measured by the explorer itself.
      *
-     * ⚠ It must be the SAME quantity for every caller who gets it (in our own
-     * app: `/api/admin/storages` for an operator, the RBAC-filtered
-     * `/api/files/quota/storages` for everybody else). The per-USER quota is a
-     * sum across every storage, so passing that here would print a number
-     * about the person under a label about the drive.
+     * ⚠ It must be a figure about the drive as THIS caller can open it (in our
+     * own app: `/api/admin/storages` for an operator, the RBAC-filtered
+     * `/api/files/quota/storages` for everybody else, which counts the whole
+     * drive for whoever can open its root and only the folders granted to
+     * anybody else, GitHub #149). The per-USER quota is a sum across every
+     * storage, so passing that here would print a number about the person
+     * under a label about the drive; the drive's total, to somebody who holds
+     * a few folders of it, would be a number about folders they were never
+     * shown.
      */
     usedBytes?: number;
     /**

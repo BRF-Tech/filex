@@ -82,11 +82,7 @@ type MCPOAuth struct {
 	acl         *acl.Resolver
 	tenants     tenanturl.Resolver
 	multiTenant bool
-	// public is the public URL's site; its Issuer is "" when that URL cannot
-	// be an issuer (unset, not HTTPS, a query).
-	public     oauthSite
-	publicHost string
-	limiter    oauthLimiter
+	limiter     oauthLimiter
 }
 
 // oauthSite is one address's authorization server and protected resource.
@@ -152,15 +148,26 @@ type mcpOAuthRequest struct {
 
 // NewMCPOAuth builds the authorization server for an install.
 func NewMCPOAuth(store db.Store, resolver *acl.Resolver, publicURL string, multiTenant bool) *MCPOAuth {
-	issuer := strings.TrimRight(strings.TrimSpace(publicURL), "/")
-	h := &MCPOAuth{store: store, scopes: NewSelfTokens(store, resolver, nil), acl: resolver,
+	return &MCPOAuth{store: store, scopes: NewSelfTokens(store, resolver, nil), acl: resolver,
 		tenants: tenanturl.New(store, publicURL, multiTenant), multiTenant: multiTenant}
-	if oauthIssuerValid(issuer) {
-		h.public = oauthSite{Issuer: issuer, Resource: issuer + auth.MCPResourcePath}
-		u, _ := url.Parse(issuer)
-		h.publicHost = strings.ToLower(u.Hostname())
+}
+
+// AttachTenants wires the shared origin resolver, whose address (the
+// install's public address, internal/publicaddr) is the platform's issuer.
+func (h *MCPOAuth) AttachTenants(rv tenanturl.Resolver) { h.tenants = rv }
+
+// public is the platform's own authorization server: the install's public
+// address, read at the moment of asking so an address saved on the panel
+// applies at once, and its host; nothing while that address cannot be an
+// issuer (an http address off this machine, the guess of an install nobody
+// configured that is not loopback).
+func (h *MCPOAuth) public() (oauthSite, string) {
+	issuer := h.tenants.Fallback()
+	if !oauthIssuerValid(issuer) {
+		return oauthSite{}, ""
 	}
-	return h
+	u, _ := url.Parse(issuer)
+	return oauthSite{Issuer: issuer, Resource: issuer + auth.MCPResourcePath}, strings.ToLower(u.Hostname())
 }
 
 // oauthIssuerValid: an issuer is an https URL with no query, fragment or
@@ -197,12 +204,13 @@ func oauthLoopbackHost(host string) bool {
 // the public URL's or one a tenant owns - an address nobody provisioned gets
 // no issuer, so a forged Host header never becomes one.
 func (h *MCPOAuth) site(r *http.Request) (oauthSite, bool) {
+	public, publicHost := h.public()
 	if !h.multiTenant {
-		return h.public, h.public.Issuer != ""
+		return public, public.Issuer != ""
 	}
 	host := tenanturl.RequestHost(r)
-	if host != "" && host == h.publicHost {
-		return h.public, h.public.Issuer != ""
+	if host != "" && host == publicHost {
+		return public, public.Issuer != ""
 	}
 	origin, p := h.tenants.Arrived(r)
 	if p == nil || !oauthIssuerValid(origin) {
@@ -268,8 +276,8 @@ func (h *MCPOAuth) ready(w http.ResponseWriter, r *http.Request) (oauthSite, boo
 }
 
 func (h *MCPOAuth) unavailableReason() string {
-	if h.public.Issuer == "" {
-		return "Configure an HTTPS FILEX_PUBLIC_URL first"
+	if p, _ := h.public(); p.Issuer == "" {
+		return "Configure an HTTPS public address first (Admin → Settings → General, or FILEX_PUBLIC_URL)"
 	}
 	return "MCP OAuth is not offered on this address"
 }

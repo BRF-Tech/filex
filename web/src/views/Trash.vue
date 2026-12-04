@@ -4,8 +4,9 @@
  * Actions: restore (clears deleted_at), purge (hard-delete one), empty
  * (purge all in a storage, optionally limited by age).
  */
-import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue';
+import { ref, onMounted, onBeforeUnmount, computed, watch, inject } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { routeLocationKey, routerKey } from 'vue-router';
 import { useToastStore } from '@/stores/toast';
 import { useStoragesStore } from '@/stores/storages';
 import { useCapabilitiesStore } from '@/stores/capabilities';
@@ -35,12 +36,27 @@ const storages = useStoragesStore();
 const caps = useCapabilitiesStore();
 const pendingOps = usePendingOpsStore();
 
+// inject with a default, not useRoute(): the page is also mounted without a
+// router (its component tests), and then simply shows the whole trash.
+const route = inject(routeLocationKey, null);
+const router = inject(routerKey, null);
+
+/** One entry asked for by the link beside a grant on something in the trash
+ *  (Folder access, a group's folders; #403): `?entry=<id>&storage_id=<id>`.
+ *  The page shows that entry alone, with its Restore and Purge, until
+ *  "Show all". */
+function queryId(v: unknown): number | undefined {
+  const n = Number(Array.isArray(v) ? v[0] : v);
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+}
+const focusEntry = computed(() => queryId(route?.query.entry));
+
 const entries = ref<TrashEntry[]>([]);
 const total = ref(0);
 /** The server's sentence for the whole trash (count and size). */
 const summary = ref('');
 const loading = ref(false);
-const selectedStorage = ref<number | undefined>(undefined);
+const selectedStorage = ref<number | undefined>(queryId(route?.query.storage_id));
 const limit = ref(50);
 const offset = ref(0);
 
@@ -64,6 +80,7 @@ async function load() {
       storage_id: selectedStorage.value,
       limit: limit.value,
       offset: offset.value,
+      id: focusEntry.value,
     });
     entries.value = res.entries;
     total.value = res.total;
@@ -475,10 +492,25 @@ function goPage(page: number) {
   void load();
 }
 
+/** Back from the one entry to the whole trash (of the storage picked). */
+function showAll() {
+  void router?.replace({ query: selectedStorage.value ? { storage_id: String(selectedStorage.value) } : {} });
+}
+watch(focusEntry, () => {
+  offset.value = 0;
+  void load();
+});
+
 function pickStorage(v: string | number | null) {
   const id = v == null || v === '' ? undefined : Number(v);
   selectedStorage.value = id;
   offset.value = 0;
+  // Another storage is not where the one entry is: back to the list (the
+  // watch on focusEntry loads it).
+  if (focusEntry.value) {
+    showAll();
+    return;
+  }
   load();
 }
 
@@ -535,6 +567,16 @@ function onRowAction(key: string, row: TrashEntry) {
          are still under them (issue #383): not trash entries, so the list
          below never shows them. Each has its two ways out here. -->
     <HeldFoldersNotice ref="heldNotice" @changed="load" />
+
+    <div
+      v-if="focusEntry"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800"
+      data-testid="trash-one-entry"
+      role="status"
+    >
+      <span>{{ !loading && entries.length === 0 ? t('trash.one_entry_gone') : t('trash.one_entry') }}</span>
+      <Button size="sm" variant="ghost" data-testid="trash-show-all" @click="showAll">{{ t('trash.show_all') }}</Button>
+    </div>
 
     <!-- The run's own strip, in the panel's palette (--fe-* tokens): it is the
          ops row the tray also shows, so it can be stopped from here too. -->

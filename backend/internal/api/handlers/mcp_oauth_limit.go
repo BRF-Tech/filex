@@ -25,6 +25,22 @@ import (
 type oauthLimiter struct {
 	mu      sync.Mutex
 	buckets map[string]oauthBucket
+	// burst and refill replace oauthBurst and oauthRefill when set: the
+	// sign-up's bucket is smaller and fills slower (registration.go).
+	burst  float64
+	refill time.Duration
+}
+
+// size is the bucket's burst and refill in force.
+func (l *oauthLimiter) size() (float64, time.Duration) {
+	burst, refill := float64(oauthBurst), oauthRefill
+	if l.burst > 0 {
+		burst = l.burst
+	}
+	if l.refill > 0 {
+		refill = l.refill
+	}
+	return burst, refill
 }
 
 type oauthBucket struct {
@@ -53,6 +69,8 @@ func oauthNetwork(r *http.Request) string {
 func (l *oauthLimiter) allow(r *http.Request) bool {
 	now := time.Now()
 	key := oauthNetwork(r)
+	burst, refill := l.size()
+	filled := func(b oauthBucket) float64 { return b.tokens + float64(now.Sub(b.at))/float64(refill) }
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.buckets == nil {
@@ -64,7 +82,7 @@ func (l *oauthLimiter) allow(r *http.Request) bool {
 			// Forget the networks whose bucket has filled again: they are
 			// where an absent one would start.
 			for k, v := range l.buckets {
-				if v.tokens+now.Sub(v.at).Minutes()*float64(time.Minute/oauthRefill) >= oauthBurst {
+				if filled(v) >= burst {
 					delete(l.buckets, k)
 				}
 			}
@@ -72,11 +90,11 @@ func (l *oauthLimiter) allow(r *http.Request) bool {
 				return false
 			}
 		}
-		b = oauthBucket{tokens: oauthBurst, at: now}
+		b = oauthBucket{tokens: burst, at: now}
 	}
-	b.tokens += now.Sub(b.at).Minutes() * float64(time.Minute/oauthRefill)
-	if b.tokens > oauthBurst {
-		b.tokens = oauthBurst
+	b.tokens = filled(b)
+	if b.tokens > burst {
+		b.tokens = burst
 	}
 	b.at = now
 	if b.tokens < 1 {

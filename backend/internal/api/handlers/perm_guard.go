@@ -183,6 +183,24 @@ func aclCanID(ctx context.Context, resolver *acl.Resolver, store db.Store, stora
 	return aclCanStorage(ctx, resolver, st, rel, p)
 }
 
+// aclCanTrashed is aclCanID for an item in the trash that came from orig and
+// is at `at`: judged at orig on the set acl.Set.ForTrashed gives (the grants
+// it took into the trash count there, the ones given there since do not).
+func aclCanTrashed(ctx context.Context, resolver *acl.Resolver, store db.Store, storageID int64, orig, at string, p perm.Perm) permVerdict {
+	if resolver == nil {
+		return permVerdict{ok: true, p: p}
+	}
+	st, err := store.GetStorage(ctx, storageID)
+	if err != nil || st == nil {
+		return permVerdict{p: p}
+	}
+	set, err := resolver.LoadSet(ctx, auth.UserFrom(ctx), st)
+	if err != nil || set == nil {
+		return permVerdict{p: p}
+	}
+	return verdictOf(set.ForTrashed(orig, at), orig, p)
+}
+
 // aclCanName is aclCanID keyed by storage (adapter) name.
 func aclCanName(ctx context.Context, resolver *acl.Resolver, store db.Store, storageName, rel string, p perm.Perm) permVerdict {
 	if resolver == nil {

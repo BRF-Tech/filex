@@ -1,0 +1,61 @@
+diff --git a/.github/workflows/filex-watch.yml b/.github/workflows/filex-watch.yml
+index cb146d57e4a4f2410b20c3411bb05b155327d0d6..4405d0099ec014f9c0194c47d7c34874e626d3ff 100644
+--- a/.github/workflows/filex-watch.yml
++++ b/.github/workflows/filex-watch.yml
+@@ -50,9 +50,11 @@ jobs:
+     steps:
+       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+ 
++      # The newest Go 1.26.x, not go.mod's 1.26.0: what a release ships
++      # carries the Go patch releases' security fixes.
+       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+         with:
+-          go-version: "1.25"
++          go-version: "1.26"
+ 
+       # The version is written once, in the source; a tag that says another
+       # one is refused before anything is built.
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+index 65d76f57be00ed18f25e1584fdbc58e4506b8193..c028aff592a34f29d868f9c3d1351e5f2c30e827 100644
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -810,9 +810,11 @@ jobs:
+           cp -r web/dist/. backend/embed/admin/
+           cp -r packages/webcomponent/dist/. backend/embed/web/
+ 
++      # The newest Go 1.26.x, not go.mod's 1.26.0: what a release ships
++      # carries the Go patch releases' security fixes.
+       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+         with:
+-          go-version: "1.25"
++          go-version: "1.26"
+ 
+       # ⚠⚠ The release BODY. GoReleaser builds it from `git log`, and the
+       # filters in .goreleaser.yml drop `docs:`, `test:`, `chore:` and `ci:` —
+@@ -1544,10 +1546,12 @@ jobs:
+         with:
+           node-version: "22"
+           cache: pnpm
++      # The newest Go 1.26.x, not go.mod's 1.26.0: what a release ships
++      # carries the Go patch releases' security fixes.
+       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+         if: env.PROMOTE != 'true'
+         with:
+-          go-version-file: backend/go.mod
++          go-version: "1.26"
+       - name: Install the dependencies
+         if: env.PROMOTE != 'true'
+         run: pnpm install --frozen-lockfile
+diff --git a/.github/workflows/shots.yml b/.github/workflows/shots.yml
+index 61a33c096391b889f527f9b00572a79ad2a3c45f..2524d1ba97e698e1c5028dd5941cfc85a0f9edd6 100644
+--- a/.github/workflows/shots.yml
++++ b/.github/workflows/shots.yml
+@@ -69,7 +69,7 @@ jobs:
+           cache: pnpm
+       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+         with:
+-          go-version: "1.25"
++          go-version: "1.26"
+           cache-dependency-path: backend/go.sum
+       - run: pnpm install --frozen-lockfile
+ 

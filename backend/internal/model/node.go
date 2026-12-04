@@ -25,6 +25,10 @@ const (
 )
 
 // Node is the canonical representation of a file or directory in DB cache.
+//
+// Its times are left out of the JSON when zero, which a catalogue row's never
+// are: a row that may not tell its dates (handlers/openable_sizes.go) says
+// none rather than year 1.
 type Node struct {
 	ID           int64      `json:"id"`
 	StorageID    int64      `json:"storage_id"`
@@ -38,7 +42,7 @@ type Node struct {
 	Mime         string     `json:"mime,omitempty"`
 	Etag         string     `json:"etag,omitempty"`
 	BackendMtime *time.Time `json:"backend_mtime,omitempty"`
-	DBMtime      time.Time  `json:"db_mtime"`
+	DBMtime      time.Time  `json:"db_mtime,omitzero"`
 	SyncState    SyncState  `json:"sync_state"`
 	// TransferState is "stored" (the bytes are on the driver) or "staged" (the
 	// row exists and is listed, but the bytes are still in filex's staging area
@@ -47,8 +51,8 @@ type Node struct {
 	TransferState string     `json:"transfer_state,omitempty"`
 	SeenAt        time.Time  `json:"seen_at"`
 	DeletedAt     *time.Time `json:"deleted_at,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	CreatedAt     time.Time  `json:"created_at,omitzero"`
+	UpdatedAt     time.Time  `json:"updated_at,omitzero"`
 
 	// ─── Ownership (migration 00004 + 00038) ───
 	//
@@ -124,6 +128,12 @@ type Node struct {
 	// multi-storage mode cannot build the `name://path` it needs to open one —
 	// so the recently-opened tray listed files that did nothing when clicked.
 	Storage string `json:"storage,omitempty"`
+	// SizeWithheld says the person this row is served to may not be told its
+	// size (handlers/openable_sizes.go: nothing in it is theirs, or their part
+	// could not be counted). Size is then 0 for sorting, and the row's JSON
+	// carries no `size` at all (handlers shownSize), never a 0 that is not
+	// the size.
+	SizeWithheld bool `json:"-"`
 }
 
 // Thumbnail references a generated thumbnail asset.

@@ -198,7 +198,7 @@ func (h *Uploaders) List(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"uploaders": out,
-		"endpoint":  uploadsEndpoint(h.ops.tenants.FromRequest(r)),
+		"endpoint":  uploadsEndpoint(h.ops.tenants.ForCaller(r)),
 		// The longest a public link may live for this person (the install's
 		// share.max_ttl_days or their rules', whichever is shorter), 0 for no
 		// ceiling: what the form offers, so it never offers what the server
@@ -380,7 +380,7 @@ func (h *Uploaders) Create(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"uploader":          h.view(r, created),
 		"key":               key,
-		"setup":             buildUploaderSetup(uploadsEndpoint(h.ops.tenants.FromRequest(r)), created.Name, key),
+		"setup":             buildUploaderSetup(uploadsEndpoint(h.ops.tenants.ForCaller(r)), created.Name, key),
 		"link_days_clamped": clamped,
 	})
 }
@@ -480,7 +480,7 @@ func (h *Uploaders) RotateKey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"uploader": h.view(r, saved),
 		"key":      key,
-		"setup":    buildUploaderSetup(uploadsEndpoint(h.ops.tenants.FromRequest(r)), saved.Name, key),
+		"setup":    buildUploaderSetup(uploadsEndpoint(h.ops.tenants.ForCaller(r)), saved.Name, key),
 	})
 }
 

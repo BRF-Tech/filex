@@ -237,7 +237,9 @@ func (h *Trash) mayRestore(w http.ResponseWriter, r *http.Request, id int64) (no
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "insufficient permission"})
 			return nil, false
 		}
-		if v := aclCanID(r.Context(), h.ACL, h.Store, node.StorageID, orig, perm.FilesCreate); !v.ok {
+		// ⚠ The item's own grants went into the trash with it (task #403):
+		// they count at orig, and a grant given at orig since does not.
+		if v := aclCanTrashed(r.Context(), h.ACL, h.Store, node.StorageID, orig, node.Path, perm.FilesCreate); !v.ok {
 			if !v.WritePerm(w, r) {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "insufficient permission"})
 			}
@@ -922,7 +924,9 @@ func emptyRequest(r *http.Request) (olderThanDays int, storageID int64, err erro
 
 // List returns soft-deleted nodes for the admin trash view.
 //
-// Query: ?storage_id=…&limit=…&offset=…
+// Query: ?storage_id=…&limit=…&offset=…, and ?id=… for one entry (the link
+// from a grant on something in the trash, task #403): the same entry the
+// caller would find in the list, or none.
 //
 // ⚠⚠ The rows a caller may see are judged one by one after the store has read
 // them (trashListKeep), so the store's pagination and its count describe rows
@@ -969,6 +973,11 @@ func (h *Trash) List(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	keep := h.trashListKeep(r)
+	if v := q.Get("id"); v != "" {
+		id, _ := strconv.ParseInt(v, 10, 64)
+		allowed := keep
+		keep = func(e trash.TrashEntry) bool { return e.ID == id && allowed(e) }
+	}
 	entries := make([]trash.TrashEntry, 0, limit)
 	total := 0
 	var totalBytes int64
@@ -1152,8 +1161,10 @@ func (h *Trash) trashListKeep(r *http.Request) func(trash.TrashEntry) bool {
 		if rooted && (trash.IsTrashPath(e.Path) || !root.Within(e.StorageName, e.Path)) {
 			return false
 		}
-		// RBAC: only trashed nodes the caller may see.
-		if perms != nil && (trash.IsTrashPath(e.Path) || !perms.allow(e.StorageName, e.Path, acl.LevelViewer)) {
+		// RBAC: only trashed nodes the caller may see - judged with the
+		// grants the item took into the trash (task #403), at the path they
+		// were given on.
+		if perms != nil && (trash.IsTrashPath(e.Path) || !perms.allowTrashed(e.StorageName, e.Path, e.At, acl.LevelViewer)) {
 			return false
 		}
 		return true

@@ -7,6 +7,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/clientip"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/publicaddr"
 	"github.com/brf-tech/filex/backend/internal/secretbox"
 	"github.com/brf-tech/filex/backend/internal/shortlink"
 	"github.com/brf-tech/filex/backend/internal/tenantdomain"
@@ -35,6 +36,10 @@ type TLSHooks struct {
 	// PublicURL is the platform's own address (FILEX_PUBLIC_URL), always
 	// certified.
 	PublicURL string
+	// Address, when wired, is the install's public address read at the moment
+	// of asking (internal/publicaddr, the panel's value included); it
+	// replaces PublicURL.
+	Address *publicaddr.Address
 	// ShortLinks are the short-link addresses; nil = shortlink.Live().
 	ShortLinks *shortlink.Snapshot
 }
@@ -48,7 +53,11 @@ func (h *TLSHooks) shortHost(name string) bool {
 }
 
 func (h *TLSHooks) platformHost(name string) bool {
-	u, err := url.Parse(h.PublicURL)
+	public := h.PublicURL
+	if h.Address != nil {
+		public = h.Address.URL()
+	}
+	u, err := url.Parse(public)
 	return err == nil && u.Hostname() != "" && strings.EqualFold(u.Hostname(), name)
 }
 

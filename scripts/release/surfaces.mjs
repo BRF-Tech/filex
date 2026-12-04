@@ -64,12 +64,14 @@ export const SERVER_COMMANDS = ['main.go', 'settings.go', 'office_engine.go'];
  * slip past it.
  */
 export const CLI_PACKAGES = [
+  'acl',
   'auth',
   'cliclient',
   'clientip',
   'compat',
   'dailycheck',
   'db',
+  'dbsetting',
   'e2e',
   'e2edecrypt',
   'filesync',
@@ -79,6 +81,7 @@ export const CLI_PACKAGES = [
   'leafname',
   'listorder',
   'localname',
+  'memcache',
   'metrics',
   'model',
   'mountfs',

@@ -46,24 +46,28 @@ const VERSION = '0.2.0';
 const TAG = `v${VERSION}`;
 const TIMEOUT = 300_000;
 
-/** The real files the release runs — copied, never reimplemented. */
-const COPY = [
-  'scripts/release.mjs',
-  'scripts/release/engine.mjs',
-  'scripts/release/checks.mjs',
-  'scripts/release/stages.mjs',
-  'scripts/release/verify.mjs',
-  'scripts/release/circleci.mjs',
-  'scripts/release/winget-token.mjs',
-  'scripts/release/surfaces.mjs',
-  'scripts/release/candidate.mjs',
-  'scripts/lib/notify.mjs',
-  'scripts/lib/settings.mjs',
-  'scripts/chain/env.mjs',
-  'scripts/release-notes.mjs',
-  'scripts/sync-deploy-versions.mjs',
-  'docs-site/.vitepress/github-slug.mjs',
-  'docs-site/scripts/markdown-headings.mjs',
+// ── The real files the release runs: copied, never reimplemented ──────────
+//
+// ⚠⚠ The modules are found from the imports, not listed by hand. A hand list
+// went stale once already: d52a9bc11 made scripts/release.mjs import
+// ./release/cpu-limits.mjs, the list did not name it, and every test of this
+// file failed to start the release (ERR_MODULE_NOT_FOUND, 34 red) until #328.
+
+/** What the release starts: its command, and the scripts it runs as processes (stages.mjs). */
+const ENTRY = ['scripts/release.mjs', 'scripts/sync-deploy-versions.mjs', 'scripts/release-notes.mjs'];
+
+/**
+ * The fixture's own modules and where they go: plan.mjs stands in for the
+ * real gates (release.mjs imports it by a computed path), fake-export.mjs for
+ * the export. What they import is copied like the rest.
+ */
+const OWN: Record<string, string> = {
+  'scripts/release/plan.mjs': path.join(FIXTURE_FILES, 'plan.mjs'),
+  'scripts/fake-export.mjs': path.join(FIXTURE_FILES, 'fake-export.mjs'),
+};
+
+/** Files the release reads that are not modules: sync-deploy-versions' targets. */
+const DATA = [
   'deploy/helm/filex/Chart.yaml',
   'deploy/casaos/docker-compose.yml',
   'deploy/umbrel/filex/docker-compose.yml',
@@ -71,6 +75,99 @@ const COPY = [
   'deploy/runtipi/filex/docker-compose.json',
   'deploy/runtipi/filex/config.json',
 ];
+
+/**
+ * The import() calls whose path is computed, so no reading of the source can
+ * follow them; each is answered by hand. A new one is a problem until it is
+ * named here.
+ */
+const COMPUTED_IMPORTS: Record<string, string> = {
+  'scripts/release.mjs': 'the plan, scripts/release/plan.mjs: the fixture gives its own (OWN)',
+};
+
+/** The module specifiers a source imports: static, export ... from, and import() with a literal. */
+function importsOf(text: string): { specs: string[]; computed: number } {
+  const specs: string[] = [];
+  const statics = /^\s*(?:import|export)\b[^'"`;]*?\bfrom\s*(['"])([^'"]+)\1|^\s*import\s*(['"])([^'"]+)\3/gm;
+  for (const m of text.matchAll(statics)) specs.push(m[2] ?? m[4]);
+  for (const m of text.matchAll(/\bimport\(\s*(['"])([^'"]+)\1\s*\)/g)) specs.push(m[2]);
+  const computed = [...text.matchAll(/\bimport\(\s*(?!['"])/g)].length;
+  return { specs, computed };
+}
+
+/**
+ * Every module the release reaches from ENTRY and the fixture's own modules,
+ * repository paths, with what cannot be copied: a package (the fixture has no
+ * node_modules), a missing file, an import() nobody answered.
+ */
+function releaseModules(): { files: string[]; problems: string[] } {
+  const seen = new Set<string>();
+  const problems: string[] = [];
+  const todo: [string, string][] = [
+    ...ENTRY.map((f): [string, string] => [f, path.join(REPO, f)]),
+    ...Object.entries(OWN).map(([at, from]): [string, string] => [at, from]),
+  ];
+  while (todo.length) {
+    const [at, from] = todo.pop()!;
+    if (seen.has(at)) continue;
+    seen.add(at);
+    if (!fs.existsSync(from)) {
+      problems.push(`${at}: no such file`);
+      continue;
+    }
+    const { specs, computed } = importsOf(fs.readFileSync(from, 'utf8'));
+    if (computed && !COMPUTED_IMPORTS[at]) problems.push(`${at}: import() with a computed path - copy its target by hand and name it in COMPUTED_IMPORTS`);
+    for (const spec of specs) {
+      if (spec.startsWith('node:')) continue;
+      if (!spec.startsWith('./') && !spec.startsWith('../')) {
+        problems.push(`${at}: imports the package ${spec}, and the fixture has no node_modules`);
+        continue;
+      }
+      const dep = path.posix.normalize(path.posix.join(path.posix.dirname(at), spec));
+      todo.push([dep, OWN[dep] ?? path.join(REPO, dep)]);
+    }
+  }
+  return { files: [...seen].filter((f) => !(f in OWN)).sort(), problems };
+}
+
+const MODULES = releaseModules();
+const COPY = [...MODULES.files, ...DATA];
+
+describe('the fixture copies what the release runs', () => {
+  it('reaches every module the release imports, and nothing it cannot copy', () => {
+    expect(MODULES.problems).toEqual([]);
+    // What the hand list named, and what it missed (cpu-limits.mjs, #328).
+    for (const f of [
+      'scripts/release/engine.mjs',
+      'scripts/release/checks.mjs',
+      'scripts/release/stages.mjs',
+      'scripts/release/cpu-limits.mjs',
+      'scripts/release/verify.mjs',
+      'scripts/release/circleci.mjs',
+      'scripts/release/winget-token.mjs',
+      'scripts/chain/env.mjs',
+      'docs-site/.vitepress/github-slug.mjs',
+      'docs-site/scripts/markdown-headings.mjs',
+    ]) {
+      expect(MODULES.files).toContain(f);
+    }
+    expect(MODULES.files, 'the fixture gives its own plan').not.toContain('scripts/release/plan.mjs');
+  });
+
+  it('reads every import form the scripts use', () => {
+    const src = [
+      "import fs from 'node:fs';",
+      "import { a,",
+      "  b } from './a.mjs';",
+      "import './side.mjs';",
+      "export { c } from '../c.mjs';",
+      "  const { d } = await import('./d.mjs');",
+      "const e = await import(pathToFileURL(x).href);",
+      "// import { no } from './comment.mjs';",
+    ].join('\n');
+    expect(importsOf(src)).toEqual({ specs: ['node:fs', './a.mjs', './side.mjs', '../c.mjs', './d.mjs'], computed: 1 });
+  });
+});
 
 const roots: string[] = [];
 afterAll(() => {

@@ -103,7 +103,9 @@ type User struct {
 	Enabled bool `json:"enabled"`
 	// DisabledReason says why the SERVER switched the account off (migration
 	// 00079): DisabledPendingApproval for an account an SSO sign-in opened
-	// whose address the identity provider did not confirm, DisabledByDirectory
+	// whose address the identity provider did not confirm, or a sign-up an
+	// administrator has not approved yet; DisabledEmailUnconfirmed for a
+	// sign-up whose address is not confirmed yet; DisabledByDirectory
 	// for one LDAP directory sync switched off. "" for an account that is on,
 	// or that an administrator switched off; switching it on or off clears it.
 	// The users page shows it beside the disabled state.
@@ -133,6 +135,13 @@ type User struct {
 // off, by an SSO sign-in whose identity provider did not say the e-mail
 // address was verified: an administrator switches it on to approve it.
 const DisabledPendingApproval = "pending_approval"
+
+// DisabledEmailUnconfirmed is the DisabledReason of an account made by
+// sign-up on the sign-in page (open registration) whose e-mail address is not
+// confirmed yet: the link the sign-up mailed switches it on, or on to
+// DisabledPendingApproval when an administrator approves new accounts. An
+// administrator who switches it on lets it in without the confirmation.
+const DisabledEmailUnconfirmed = "email_unconfirmed"
 
 // DisabledByDirectory is the DisabledReason of an account LDAP directory sync
 // switched off — its person switched off in the directory, or no longer

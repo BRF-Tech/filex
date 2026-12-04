@@ -93,7 +93,11 @@ type Service struct {
 	// PlatformHosts are the platform's own addresses (FILEX_PUBLIC_URL's
 	// host): never a tenant's domain.
 	PlatformHosts []string
-	Notify        Notifier
+	// LivePlatformHosts, when set, answers more of them at the moment of
+	// asking: the install's public address as the admin panel last saved it
+	// (internal/publicaddr).
+	LivePlatformHosts func() []string
+	Notify            Notifier
 	// Now is the clock; nil = time.Now.
 	Now func() time.Time
 	// ACME is what filex's own ACME last did for each address
@@ -161,7 +165,11 @@ func (s *Service) reserved(ctx context.Context, d string) error {
 	if td != "" && (d == td || strings.HasSuffix(d, "."+td)) {
 		return ErrReserved
 	}
-	for _, h := range s.PlatformHosts {
+	own := s.PlatformHosts
+	if s.LivePlatformHosts != nil {
+		own = append(append([]string(nil), own...), s.LivePlatformHosts()...)
+	}
+	for _, h := range own {
 		if h = strings.ToLower(strings.TrimSpace(h)); h != "" && d == h {
 			return ErrReserved
 		}

@@ -49,6 +49,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/plugin"
 	"github.com/brf-tech/filex/backend/internal/pluginreq"
+	"github.com/brf-tech/filex/backend/internal/publicaddr"
 	"github.com/brf-tech/filex/backend/internal/update"
 	"github.com/brf-tech/filex/backend/internal/wasmplugin"
 )
@@ -63,6 +64,10 @@ type AppStore struct {
 	// set): a link's filex_origin must be its origin. Empty: the origin the
 	// request arrived at.
 	PublicURL string
+	// Address is the install's public address (internal/publicaddr); when
+	// wired, the address somebody named there (the environment, the file or
+	// the panel) replaces PublicURL, read at the moment of asking.
+	Address *publicaddr.Address
 	// Requests is the Install requests service: a link an approval asked for
 	// (the embedded store, #162) closes its request when it is installed.
 	// Groups answers a person's groups for the store screen
@@ -183,28 +188,30 @@ func actorUserID(r *http.Request) int64 {
 }
 
 // instance is this filex's own origin, what a link's filex_origin is held
-// to: the configured public URL's, or - none configured - the origin this
-// request arrived at (scheme by TLS or X-Forwarded-Proto, the Host header).
+// to: the configured public address's, or - none configured - the origin this
+// request arrived at (publicaddr.RequestOrigin: the Host header and TLS, the
+// forwarded headers only from a trusted proxy). The request is an
+// administrator's, and the answer is held against a link they followed.
 //
 // ⚠ A configured public URL that is not an origin is an error, never a fall
 // back to the request: an operator who set FILEX_PUBLIC_URL meant the links
 // to be held to it (store review, second round, Y4).
 func (h *AppStore) instance(r *http.Request) (string, error) {
-	if h.PublicURL != "" {
-		o, err := appstore.InstanceOrigin(h.PublicURL)
+	configured := h.PublicURL
+	if h.Address != nil {
+		configured, _ = h.Address.Configured()
+	}
+	if configured != "" {
+		o, err := appstore.InstanceOrigin(configured)
 		if err != nil {
-			slog.Warn("app-store: FILEX_PUBLIC_URL is not an origin; every store link is refused", slog.String("public_url", h.PublicURL))
+			slog.Warn("app-store: the public address is not an origin; every store link is refused", slog.String("public_url", configured))
 			return "", &appstore.Error{Code: appstore.CodeWrongInstance,
-				Message: "this filex's FILEX_PUBLIC_URL (" + h.PublicURL + ") is not an address a link can be held to; the operator fixes it, until then no store link is taken",
+				Message: "this filex's public address (" + configured + ") is not an address a link can be held to; the operator fixes it, until then no store link is taken",
 				Detail:  map[string]any{"public_url_invalid": true}}
 		}
 		return o, nil
 	}
-	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "https"
-	}
-	o, err := appstore.InstanceOrigin(scheme + "://" + r.Host)
+	o, err := appstore.InstanceOrigin(publicaddr.RequestOrigin(r))
 	if err != nil {
 		return "", nil
 	}

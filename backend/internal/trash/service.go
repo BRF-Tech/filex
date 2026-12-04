@@ -9,6 +9,7 @@ package trash
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -64,6 +65,20 @@ type StorageResolver func(int64) (storage.Driver, error)
 // Best-effort: an implementation must not fail the purge.
 type OnPurge func(ctx context.Context, nodeID int64)
 
+// OnGrantGone writes one grant the trash removed to the audit log (task #403):
+// a purged entry's (reason `purged`), or one a restored item's grant replaced
+// where it landed (reason `replaced_by_restored_grant`). A purged one comes
+// as shown (GrantPlaces.Show: the path it was given on, InTrash). meta is
+// the reason (and where a restore landed); the implementation adds who and
+// what, and names the person the work is done for. protocolsync.TrashGrantsGone is the one
+// implementation, the same that writes the grants of an item deleted without
+// the trash; it lives above this package, which it imports.
+//
+// The grants move and go whether or not it is wired: only the log line is
+// missing without it. Best-effort: an implementation must not fail the purge
+// or the restore.
+type OnGrantGone func(ctx context.Context, g *model.FileGrant, meta map[string]any)
+
 // Service is the retention engine entry point.
 type Service struct {
 	Store    db.Store
@@ -73,6 +88,9 @@ type Service struct {
 	// JPEG, any staging directory still holding this node's bytes). See
 	// OnPurge. Nil is a no-op, which is what the unit tests use.
 	Reclaim OnPurge
+	// GrantsGone, when wired (internal/server), writes the grants a purge or
+	// a restore removed to the audit log (OnGrantGone). Nil logs them only.
+	GrantsGone OnGrantGone
 
 	// sweep admits one purge sweep at a time (see sweepLock): the nightly
 	// retention run, EmptyOlderThan and every RunEmpty take it.
@@ -300,7 +318,48 @@ func (s *Service) Restore(ctx context.Context, nodeID int64) error {
 		// orphaned in trash forever.
 		parent = nil
 	}
-	return s.Store.RestoreNodeAt(ctx, nodeID, parent, origPath)
+	if err := s.Store.RestoreNodeAt(ctx, nodeID, parent, origPath); err != nil {
+		return err
+	}
+	s.grantsBack(ctx, n, origPath)
+	return nil
+}
+
+// grantsBack brings the access the item took into the trash back to dest,
+// the path it came back to (task #403; db.Store.RestoreFileGrants): its own
+// grants, and on an item restored out of a folder still in the trash, the
+// folder's access given on the item itself. A grant a restored one replaced
+// where it landed is written to the audit log. n is the row as it was in the
+// trash. Best effort: the item is back, and a failure leaves its grants on
+// its trash key, where an administrator finds them.
+func (s *Service) grantsBack(ctx context.Context, n *model.Node, dest string) {
+	if !IsTrashPath(n.Path) {
+		return
+	}
+	res, err := s.Store.RestoreFileGrants(ctx, n.StorageID, n.Path, dest, n.Type == model.NodeTypeDirectory)
+	if err != nil {
+		slog.Warn("trash restore: the grants did not come back with the item",
+			slog.Int64("node_id", n.ID), slog.String("from", n.Path), slog.String("to", dest),
+			slog.String("err", err.Error()))
+		return
+	}
+	for _, g := range res.Replaced {
+		s.grantGone(ctx, g, map[string]any{
+			"reason": "replaced_by_restored_grant",
+			"to":     db.GrantRel(dest),
+		})
+	}
+}
+
+// grantGone writes one grant the trash removed to the audit log (GrantsGone),
+// or to the log when that is not wired.
+func (s *Service) grantGone(ctx context.Context, g *model.FileGrant, meta map[string]any) {
+	if s.GrantsGone != nil {
+		s.GrantsGone(ctx, g, meta)
+		return
+	}
+	slog.Info("trash: a grant went", slog.Int64("grant", g.ID), slog.String("path", g.PathPrefix),
+		slog.Any("reason", meta["reason"]))
 }
 
 // OriginalPath resolves the path a trashed row is JUDGED on: where the file
@@ -379,6 +438,7 @@ func (s *Service) List(ctx context.Context, storageID *int64, limit, offset int)
 		// original path keeps its trash key here — see OriginalPath for why
 		// the handler must not authorise on it.
 		entry.Path, _ = OriginalPath(n)
+		entry.At = n.Path
 		entry.Vanished = Vanished(n)
 		if n.StorageKey != "" {
 			entry.Name = path.Base(n.StorageKey)
@@ -477,6 +537,10 @@ type TrashEntry struct {
 	// E2eRoot is the end-to-end encrypted folder the item was deleted from
 	// (a wire path), set by the handler; absent otherwise.
 	E2eRoot string `json:"e2e_root,omitempty"`
+	// At is where the entry is in the trash (`.filex-trash/<key>…`, the row's
+	// path): its grants are there (task #403), and acl.Set.ForTrashed judges
+	// it by them. Never sent.
+	At string `json:"-"`
 	// Vanished: the row was deleted where it stood and nothing of it is in the
 	// trash (see Vanished). Not a trash entry: the listing leaves it out and a
 	// restore refuses it. Never sent — a client is never shown one.
@@ -700,7 +764,59 @@ func (s *Service) purgeOne(ctx context.Context, n *model.Node) error {
 	// path, so they go whether or not the row owned bytes at its path. Up to
 	// 0.49 a purge left them on the storage for good (issue #104).
 	s.forgetHistory(ctx, n.StorageID, n.ID, history)
+	s.grantsGo(ctx, n)
 	return nil
+}
+
+// grantsGo removes the access a purged row took into the trash: the grants at
+// its trash key and below (task #403; a delete into the trash carried them
+// there). Each one is written to the audit log at the path it was given on,
+// marked in the trash. Left there, they would be inert, but an
+// administrator's list of grants would go on naming what is gone.
+//
+// A row deleted where it stood (ownsBytesAt) went outside filex: its grants
+// were never carried, they stay on its path (docs/RBAC.md), and so they are
+// not touched here.
+func (s *Service) grantsGo(ctx context.Context, n *model.Node) {
+	if !IsTrashPath(n.Path) {
+		return
+	}
+	gone, err := s.Store.DeleteFileGrantsUnder(ctx, n.StorageID, n.Path)
+	if err != nil {
+		slog.Warn("trash purge: the grants of a purged entry were not removed",
+			slog.Int64("node_id", n.ID), slog.String("path", n.Path), slog.String("err", err.Error()))
+		return
+	}
+	for _, g := range gone {
+		// Written as shown (GrantPlaces): the path it was given on, marked
+		// in the trash, never the trash key. The row is gone by now, so the
+		// place comes from n.
+		shown := *g
+		showIn(&shown, n)
+		s.grantGone(ctx, &shown, map[string]any{"reason": "purged"})
+	}
+}
+
+// CarryLegacyGrants gives the trash entries an older version made their
+// grants, once per database (task #403; db.Store.CarryTrashedGrants): up to
+// 0.63 a delete into the trash left them on the path the item came from, where
+// a new item made under that name reached them. It runs at the start
+// (internal/server) and records that it ran (model.SettingTrashGrantsCarried);
+// ran answers whether it did now. A failure records nothing, and the next
+// start runs it again: what it moved stays moved.
+func CarryLegacyGrants(ctx context.Context, store db.Store) (res db.TrashedGrantsCarried, ran bool, err error) {
+	done, err := store.GetSetting(ctx, model.SettingTrashGrantsCarried)
+	switch {
+	case err == nil && done != "":
+		return res, false, nil
+	case err != nil && !errors.Is(err, sql.ErrNoRows):
+		return res, false, err
+	}
+	res, err = store.CarryTrashedGrants(ctx)
+	if err != nil {
+		return res, true, err
+	}
+	return res, true, store.UpsertSetting(ctx, model.SettingTrashGrantsCarried, time.Now().UTC().Format(time.RFC3339))
 }
 
 // ErrRowsStillUnder: a folder was not purged because live rows still name it

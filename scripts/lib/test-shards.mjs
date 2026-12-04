@@ -19,7 +19,7 @@
 //             units one is `rest` as well: every package `go list ./...`
 //             knows that no unit names (a package added tomorrow).
 //   profiles  how the units are run: `go` (plain go test, the Go gate) runs
-//             two handlers units per job, `race` (go test -race) one. A
+//             three handlers units per job, `race` (go test -race) one. A
 //             profile uses every unit exactly once.
 //
 // ⚠ The -run regex names tests exactly (`^(TestA|TestB)$`), not by a prefix
@@ -723,15 +723,23 @@ export function fileWeigher(times, pkg, onDisk) {
 }
 
 /**
+ * Seconds a package weighs by `times`: what it took, or, for a package the
+ * times do not know, the median of the measured packages that have tests.
+ */
+export function packageWeigher(times) {
+  const known = Object.values(times.packages ?? {}).filter((s) => s > 0);
+  const fallback = known.length ? median(known) : 0;
+  return (p) => times.packages?.[p] ?? fallback;
+}
+
+/**
  * Seconds each package unit weighs by `times`: its packages' sum (the rest
  * unit: every package of `goPackages` no other unit names, sharded ones
  * aside). A package the times do not know weighs the median of the measured
  * packages that have tests.
  */
 export function packageUnitSeconds(cfg, times, goPackages) {
-  const known = Object.values(times.packages ?? {}).filter((s) => s > 0);
-  const fallback = known.length ? median(known) : 0;
-  const weigh = (p) => times.packages?.[p] ?? fallback;
+  const weigh = packageWeigher(times);
   const named = new Set((cfg.packages ?? []).flatMap((u) => u.packages ?? []));
   const sharded = new Set(Object.keys(cfg.units ?? {}));
   const out = new Map();
@@ -743,33 +751,150 @@ export function packageUnitSeconds(cfg, times, goPackages) {
 }
 
 /**
+ * The model's numbers, checked: `setup_min` (a job's minutes besides its
+ * tests), `package_slots` (go test -p: the runner's CPUs) and
+ * `package_build_s` (the seconds a package with tests holds its slot besides
+ * them).
+ */
+export function timesModel(times) {
+  const model = times.model ?? {};
+  if (!(model.setup_min >= 0) || !(Number.isInteger(model.package_slots) && model.package_slots > 0) || !(model.package_build_s >= 0)) {
+    throw new Error('scripts/test-times.json: model.setup_min, model.package_slots and model.package_build_s are missing');
+  }
+  return model;
+}
+
+/**
+ * Seconds `go test` takes over the packages `pkgs`, in the order it is given
+ * them (task #401). go test runs them `model.package_slots` at a time (-p,
+ * the runner's CPUs) and cmd/go starts each package's build and run by its
+ * place on the command line, so each package goes to the slot that frees
+ * first and the job ends with the slot that drew the last long package: a
+ * package shard's minutes are not its sum over a fixed parallelism. A package
+ * with tests holds its slot `model.package_build_s` longer (its test binary);
+ * one with none (0 seconds) holds none.
+ */
+export function packageShardSeconds(pkgs, weigh, model) {
+  const slots = Array(model.package_slots).fill(0);
+  for (const p of pkgs) {
+    const secs = weigh(p);
+    if (!(secs > 0)) continue;
+    let i = 0;
+    for (let j = 1; j < slots.length; j++) if (slots[j] < slots[i]) i = j;
+    slots[i] += secs + model.package_build_s;
+  }
+  return Math.max(...slots);
+}
+
+/**
  * Minutes each shard of the `race` profile is expected to take on the runner
- * `times` was measured on: `model.setup_min` (checkout, toolchain, the -race
- * build) plus its tests - a cut shard's run one after another, a package
- * shard's side by side, `model.package_parallel` at a time (go test -p).
- * Returns [{ name, minutes, seconds }] in profile order.
+ * `times` was measured on: `model.setup_min` plus its tests - a cut shard's
+ * run one after another (its files' seconds), a package shard's side by side
+ * as go test schedules them (packageShardSeconds, in the order the shard
+ * passes them). Returns [{ name, minutes, seconds }] in profile order.
  */
 export function estimateRace(cfg, times, { backendDir, goPackages, profile = 'race' }) {
-  const model = times.model ?? {};
-  if (!(model.setup_min >= 0) || !(model.package_parallel > 0)) throw new Error('scripts/test-times.json: model.setup_min and model.package_parallel are missing');
+  const model = timesModel(times);
   const plan = planProfile(cfg, profile, { backendDir });
-  const pkgSecs = packageUnitSeconds(cfg, times, goPackages);
+  const weigh = packageWeigher(times);
   const weighers = new Map();
   const weigherOf = (pkg) => {
     if (!weighers.has(pkg)) weighers.set(pkg, fileWeigher(times, pkg, packageTests(backendDir, pkg)));
     return weighers.get(pkg);
   };
   return plan.shards.map((s) => {
-    const seconds = s.run
-      ? s.files.reduce((n, f) => n + weigherOf(s.packages[0])(f), 0)
-      : s.units.reduce((n, u) => n + (pkgSecs.get(u) ?? 0), 0) / model.package_parallel;
+    const seconds = s.run ? s.files.reduce((n, f) => n + weigherOf(s.packages[0])(f), 0) : packageShardSeconds(expandPackages(s, goPackages), weigh, model);
     return { name: s.name, minutes: Math.round((model.setup_min + seconds / 60) * 10) / 10, seconds };
   });
 }
 
 /**
+ * What each -race job of the measured runs took, beside what it ran, so the
+ * model can be held to it (task #401). `logs`: [{ name, text, shard, minutes }]
+ * - minutes, the job's own on GitHub (started_at to completed_at); a log with
+ * none is left out. Each job is held to its own run: a runner can be 50%
+ * slower than the next (#401: race-rest 22.6, 27.9 and 35.9 minutes for the
+ * same packages), and what a job runs changes with every rebalance.
+ *
+ *   a cut shard's job      { runs: [[minutes, its tests' minutes], ...] } -
+ *                          the tests of one package, one after another
+ *   a package shard's job  { packages: [...], runs: [[minutes, [seconds,
+ *                          ...]], ...] } - each package it tested (a time
+ *                          above 0, in any run), and per run each one's
+ *                          seconds in that log, 0 where that run had none
+ *
+ * Sorted by shard name, one decimal.
+ */
+export function measureJobs(cfg, { backendDir, logs }) {
+  const module = modulePath(backendDir);
+  const cut = new Set(Object.keys(cfg.units ?? {}));
+  const round1 = (n) => Math.round(n * 10) / 10;
+  const byShard = new Map();
+  for (const log of logs) {
+    if (!log.shard || !(log.minutes > 0)) continue;
+    const pkgs = parseGoPackageTimes(log.text, module);
+    if (pkgs.size === 0) continue;
+    const only = pkgs.size === 1 ? [...pkgs.keys()][0] : '';
+    if (!byShard.has(log.shard)) byShard.set(log.shard, []);
+    if (cut.has(only)) {
+      const tests = [...parseGoTestTimes(log.text).values()].reduce((a, b) => a + b, 0);
+      byShard.get(log.shard).push({ minutes: log.minutes, tests: tests / 60 });
+    } else {
+      byShard.get(log.shard).push({ minutes: log.minutes, pkgs });
+    }
+  }
+  const jobs = {};
+  for (const shard of [...byShard.keys()].sort()) {
+    const runs = byShard.get(shard);
+    if (runs.every((r) => r.tests !== undefined)) {
+      jobs[shard] = { runs: runs.map((r) => [round1(r.minutes), round1(r.tests)]) };
+      continue;
+    }
+    const withPkgs = runs.filter((r) => r.pkgs);
+    const packages = [...new Set(withPkgs.flatMap((r) => [...r.pkgs].filter(([, s]) => s > 0).map(([p]) => p)))].sort();
+    jobs[shard] = { packages, runs: withPkgs.map((r) => [round1(r.minutes), packages.map((p) => round1(r.pkgs.get(p) ?? 0))]) };
+  }
+  return jobs;
+}
+
+/**
+ * Minutes the model gives each run of each measured job (`times.jobs`),
+ * from that run's own times, against what the job took (task #401): a cut
+ * job, setup_min plus its tests' minutes; a package job, setup_min plus
+ * packageShardSeconds over its packages at their seconds in that run, in
+ * the order go test was given them. Returns [{ job, measured, estimated }].
+ */
+export function modelAgainstJobs(times) {
+  const model = timesModel(times);
+  const round1 = (n) => Math.round(n * 10) / 10;
+  const rows = [];
+  for (const [shard, job] of Object.entries(times.jobs ?? {})) {
+    job.runs.forEach(([minutes, own], i) => {
+      const seconds = job.packages ? packageShardSeconds(job.packages, (p) => own[job.packages.indexOf(p)] ?? 0, model) : own * 60;
+      rows.push({ job: `${shard} (run ${i + 1})`, measured: minutes, estimated: round1(model.setup_min + seconds / 60) });
+    });
+  }
+  return rows;
+}
+
+/**
+ * How far the model may be from a measured job, in minutes, either way: the
+ * runs of #401 were within 0.7 of it, cut jobs and package jobs alike.
+ */
+export const MODEL_TOLERANCE_MIN = 1;
+
+/**
+ * The measured jobs the model gets wrong: further than MODEL_TOLERANCE_MIN
+ * from what the job took, or under `budget` where the job was over it - an
+ * estimate that hides a job over the budget is wrong however close it is.
+ */
+export function modelMisfits(rows, budget) {
+  return rows.filter((r) => Math.abs(r.estimated - r.measured) > MODEL_TOLERANCE_MIN || (r.measured > budget && !(r.estimated > budget)));
+}
+
+/**
  * scripts/test-times.json as text: the header and model pretty, one line per
- * file and per package, so a re-measure reads as a diff of numbers.
+ * job, per file and per package, so a re-measure reads as a diff of numbers.
  */
 export function formatTimes(times) {
   const q = (v) => JSON.stringify(v);
@@ -780,11 +905,12 @@ export function formatTimes(times) {
           .map(([k, v]) => `${indent}  ${q(k)}: ${q(v)}`)
           .join(',\n')}\n${indent}}`;
   const head = Object.entries(times)
-    .filter(([k]) => k !== 'files' && k !== 'packages')
+    .filter(([k]) => k !== 'jobs' && k !== 'files' && k !== 'packages')
     .map(([k, v]) => `  ${q(k)}: ${JSON.stringify(v, null, 2).split('\n').join('\n  ')}`);
+  const jobs = times.jobs === undefined ? [] : [`  "jobs": ${block(times.jobs, '  ')}`];
   const files = `  "files": {\n${Object.entries(times.files ?? {})
     .map(([pkg, f]) => `    ${q(pkg)}: ${block(f, '    ')}`)
     .join(',\n')}\n  }`;
   const packages = `  "packages": ${block(times.packages ?? {}, '  ')}`;
-  return `{\n${[...head, files, packages].join(',\n')}\n}\n`;
+  return `{\n${[...head, ...jobs, files, packages].join(',\n')}\n}\n`;
 }

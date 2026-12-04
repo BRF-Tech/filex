@@ -13,6 +13,12 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
 export interface GrantPlaceLike {
   storage_name: string;
   path_prefix: string;
+  /** On something in the trash (task #403): the server already names the
+   *  path the item came from, never its trash key; components/GrantPlace.vue
+   *  marks it and links the trash entry. */
+  in_trash?: boolean;
+  trash_entry_id?: number;
+  storage_id?: number;
 }
 
 /** A grant on the storage's root: the whole storage. */

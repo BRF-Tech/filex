@@ -385,6 +385,10 @@ func (h *Manager) List(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		nodes = kept
+		// A folder kept only on the way to a grant says the size and date of
+		// what the caller can open below it, not its own (openable_sizes.go,
+		// GitHub #149).
+		scopeNodes(r.Context(), h.ACL, oneSet(set), nodes)
 	}
 	// Root confinement: this raw branch is addressed by ?storage=&?parent= ids,
 	// which confine.Middleware cannot rewrite, so a confined token listed a
@@ -936,8 +940,13 @@ func (h *Manager) respondIndex(w http.ResponseWriter, r *http.Request, s *model.
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_sort", "field": "sort"})
 		return
 	}
-	listorder.SortEntries(files, order, "")
 	h.annotateSizes(r.Context(), s, files, h.coverageOf(r.Context(), s))
+	// A folder the caller cannot open whole says the size and date of what
+	// they can open below it (openable_sizes.go, GitHub #149), before
+	// `sort=size` or `sort=modified` reads them, and after annotateSizes, so
+	// a row that may say no size does not get a lower bound back.
+	scopeEntries(r.Context(), h.ACL, set, files)
+	listorder.SortEntries(files, order, "")
 	if dirsOnly {
 		writeJSON(w, http.StatusOK, map[string]any{"folders": files})
 		return
@@ -1202,7 +1211,7 @@ func (h *Manager) vfSearch(w http.ResponseWriter, r *http.Request, s *model.Stor
 		writeBadFilter(w, cerr)
 		return
 	}
-	narrow := newNarrowing(r.Context(), h.Store, crit)
+	narrow := newNarrowing(r.Context(), h.Store, h.ACL, crit)
 	indexFilter := narrow.into(tagFilter)
 
 	// Multi-tenant: in cross-storage mode `keep` used to accept every hit
@@ -1390,6 +1399,10 @@ func (h *Manager) vfSearch(w http.ResponseWriter, r *http.Request, s *model.Stor
 			}
 		}
 		nodes = filtered
+		// A folder hit kept only on the way to a grant says the size and date
+		// of what the caller can open below it (openable_sizes.go, GitHub
+		// #149).
+		scopeNodes(r.Context(), h.ACL, func(id int64) *acl.Set { return cache[id] }, nodes)
 	}
 
 	// Hydrate thumb metadata so search results carry the same
@@ -1505,8 +1518,11 @@ func (h *Manager) Stat(w http.ResponseWriter, r *http.Request) {
 // encrypted folder it sits in) and `encrypted` (encryptedKind, task #189).
 type e2eNodeRow struct {
 	*model.Node
-	E2eRoot   string `json:"e2e_root,omitempty"`
-	Encrypted string `json:"encrypted,omitempty"`
+	// ShownSize is the row's `size`, left out when the caller may not be
+	// told it (shownSize, openable_sizes.go).
+	ShownSize shownSize `json:"size,omitzero"`
+	E2eRoot   string    `json:"e2e_root,omitempty"`
+	Encrypted string    `json:"encrypted,omitempty"`
 }
 
 // e2eNodeRows wraps the nodes of one storage (nil stays nil: the body is
@@ -1522,7 +1538,7 @@ func (h *Manager) e2eNodeRows(ctx context.Context, storageID int64, nodes []*mod
 	roots := h.e2eRoots()
 	out := make([]e2eNodeRow, 0, len(nodes))
 	for _, n := range nodes {
-		row := e2eNodeRow{Node: n}
+		row := e2eNodeRow{Node: n, ShownSize: shownSize{n}}
 		if n != nil {
 			row.E2eRoot = roots.of(ctx, n.StorageID, name, n.Path)
 			row.Encrypted = roots.encryptedOf(ctx, n.StorageID, n.Path, n.Type != model.NodeTypeDirectory)
@@ -1873,6 +1889,10 @@ func projectFileNodes(adapter string, nodes []*model.Node, dirsOnly bool, set *a
 			// the explorer's Type chip reads this instead of a second
 			// extension table of its own (filex 0.54, task #207).
 			"kind": nodefilter.KindOf(n.Name, n.Mime, isDir),
+		}
+		// A size the caller may not be told (openable_sizes.go) is not sent.
+		if n.SizeWithheld {
+			delete(entry, "size")
 		}
 		if n.Type == model.NodeTypeSymlink {
 			entry["symlink"] = true

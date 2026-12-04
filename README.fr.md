@@ -200,7 +200,7 @@ en entier, avec ses limites et le guide qui la documente, se trouve dans
 
 Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md → The explorer](docs/FEATURES.md#the-explorer).
 
-<p align="center"><img src="https://filex.sh/shots/driveshell/driveshell-hero-1440.6410104e072c.png" alt="L’interface commune de filex" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/driveshell/driveshell-hero-1440.a4619bd462b3.png" alt="L’interface commune de filex" width="860"></p>
 
 <details>
 <summary><b>Captures d’écran de l’explorateur</b> - l’interface commune, la recherche, la navigation, les étiquettes, la corbeille, la cloche, les thèmes, les liens symboliques, le CSV dans ONLYOFFICE</summary>
@@ -209,7 +209,7 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![L’interface commune de filex](https://filex.sh/shots/driveshell/driveshell-hero-1440.6410104e072c.png)
+![L’interface commune de filex](https://filex.sh/shots/driveshell/driveshell-hero-1440.a4619bd462b3.png)
 
 <sub>L’interface commune - là où tout le monde arrive</sub>
 
@@ -289,7 +289,7 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![La page de connexion portant le thème de l’opérateur](https://filex.sh/shots/appearance/themed-signin-1440.67f3a41ed9ac.png)
+![La page de connexion portant le thème de l’opérateur](https://filex.sh/shots/appearance/themed-signin-1440.8eef6dbdd8ac.png)
 
 <sub>…et la page de connexion, avant que quiconque ne se soit connecté</sub>
 
@@ -362,7 +362,7 @@ Toutes les fonctionnalités de stockage et de protocoles en détail : [docs/FEA
 </td>
 <td width="50%" valign="top">
 
-![Clés d’API](https://filex.sh/shots/sidenav/apikeys-minted-1440.ad824dcc97a1.png)
+![Clés d’API](https://filex.sh/shots/sidenav/apikeys-minted-1440.52ac94ac3308.png)
 
 <sub>Clés d’API - créez les vôtres, dans l’explorateur ou dans une intégration (la session ou la clé d’une personne ; une intégration relayée par un proxy avec une seule clé partagée de type *app* n’a pas cette entrée)</sub>
 
@@ -415,7 +415,8 @@ Toutes les fonctionnalités de stockage et de protocoles en détail : [docs/FEA
   script qui dépose des fichiers dans un dossier et répond à chacun par un lien. **Mes
   partages** liste chaque lien que vous avez créé, pour le copier ou le révoquer.
 - Partagez un dossier avec une personne ou un groupe et il apparaît dans ses **Partagés avec
-  moi**. Le stockage doit avoir **Contrôle d’accès par élément (RBAC)** activé : un nouveau
+  moi** ; renommé, déplacé ou supprimé, le dossier emporte son accès avec lui. Le stockage
+  doit avoir **Contrôle d’accès par élément (RBAC)** activé : un nouveau
   stockage commence avec, et celui qu’une version antérieure a créé garde ce qu’il avait.
 - Les suppressions sont réversibles pendant une durée de conservation et les écritures
   gardent des instantanés, les deux à l’intérieur du stockage que vous avez déjà monté.
@@ -435,7 +436,7 @@ Toutes les fonctionnalités de partage et de protection en détail : [docs/FEAT
 <tr>
 <td width="50%" valign="top">
 
-![Boîte de dialogue de partage](https://filex.sh/shots/share-modal.27fb56814e5c.png)
+![Boîte de dialogue de partage](https://filex.sh/shots/share-modal.f1ca1391241e.png)
 
 <sub>Partage - PIN, expiration, limite de téléchargements, `curl` en une ligne</sub>
 
@@ -467,7 +468,7 @@ Toutes les fonctionnalités de partage et de protection en détail : [docs/FEAT
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Partages, le menu Actions d’une ligne ouvert](https://filex.sh/shots/signing/admin-table-actions-1440.e280c4567086.png)
+![Admin → Partages, le menu Actions d’une ligne ouvert](https://filex.sh/shots/signing/admin-table-actions-1440.3811653824f9.png)
 
 <sub>Chaque tableau d’administration - un menu **Actions** épinglé par ligne, le même menu qu’ouvre le ⋮ de l’explorateur</sub>
 
@@ -500,7 +501,10 @@ Toutes les fonctionnalités de partage et de protection en détail : [docs/FEAT
 **Les comptes que les gens ont déjà, et un rôle chacun.**
 
 - Connexion avec un mot de passe local, OIDC, LDAP / Active Directory, un proxy
-  d’authentification, ou le compte Windows ou Linux de la machine où filex s’exécute.
+  d’authentification, ou le compte Windows ou Linux de la machine où filex s’exécute. Un
+  nouveau compte commence avec le rôle, les groupes et le stockage que vous choisissez, ou
+  avec un dossier à lui ; l’inscription sur la page de connexion reste fermée jusqu’à ce
+  que vous l’ouvriez, et demande alors votre approbation et une confirmation par e-mail.
 - Chacun a un seul rôle - Administrateur, Utilisateur, Lecteur ou l’un des vôtres - construit
   à partir d’autorisations nommées. Les groupes portent un accès aux dossiers et un rôle,
   peuvent suivre les groupes de votre annuaire, et les exceptions par personne l’emportent
@@ -556,14 +560,14 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 <tr>
 <td width="50%" valign="top">
 
-![Le formulaire de connexion d’un compte verrouillé](https://filex.sh/shots/loginsecurity/login-locked-1440.b5a54a352378.png)
+![Le formulaire de connexion d’un compte verrouillé](https://filex.sh/shots/loginsecurity/login-locked-1440.6a03039f4fa6.png)
 
 <sub>…et ce que dit le formulaire de connexion d’un compte verrouillé, avec le compte à rebours du verrouillage sur son bouton</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Tableau de bord d’administration](https://filex.sh/shots/admin-dashboard.233358b87c3e.png)
+![Tableau de bord d’administration](https://filex.sh/shots/admin-dashboard.3becd8ffe998.png)
 
 <sub>Panneau d’administration</sub>
 
@@ -572,14 +576,14 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Protection anti-robot, en thème sombre](https://filex.sh/shots/botprotection/bot-protection-dark-1440.0aaf54749fc8.png)
+![Admin → Protection anti-robot, en thème sombre](https://filex.sh/shots/botprotection/bot-protection-dark-1440.74d7e67f1a88.png)
 
 <sub>Protection anti-robot - Cloudflare Turnstile ou Google reCAPTCHA, ses clés et les formulaires qu’elle protège ; quand le fournisseur ne répond pas, le navigateur fait à la place une courte preuve de travail ([docs/BOT-PROTECTION.md](docs/BOT-PROTECTION.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Le formulaire de connexion avec la vérification au-dessus de son bouton](https://filex.sh/shots/botprotection/login-captcha-dark-1440.350574fc7066.png)
+![Le formulaire de connexion avec la vérification au-dessus de son bouton](https://filex.sh/shots/botprotection/login-captcha-dark-1440.4adaeecae178.png)
 
 <sub>…et le formulaire de connexion, la vérification au-dessus de son bouton</sub>
 
@@ -588,14 +592,14 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 <tr>
 <td width="50%" valign="top">
 
-![Page d’accueil de la démo](https://filex.sh/shots/demo-landing.009174679cab.png)
+![Page d’accueil de la démo](https://filex.sh/shots/demo-landing.ccb53d2946e0.png)
 
 <sub>Page d’accueil de la démo</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Le panneau Paramètres du menu d’administration, ouvert par-dessus Admin → Paramètres → Général](https://filex.sh/shots/megamenu/settings-panel-1440.e51582dc1f4f.png)
+![Le panneau Paramètres du menu d’administration, ouvert par-dessus Admin → Paramètres → Général](https://filex.sh/shots/megamenu/settings-panel-1440.c7c20eb23133.png)
 
 <sub>Le menu d’administration - toutes les pages en quatre panneaux, **Fichiers et stockage**, **Utilisateurs**, **Paramètres** (Général, Sécurité et données, Traitement des fichiers et intégrations) et **Maintenance et journaux**, avec une courte ligne sous chacune ; un téléphone affiche les mêmes pages dans un tiroir ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md))</sub>
 
@@ -790,7 +794,8 @@ propres questions, les adresses auxquelles elle répond, qui peut l’utiliser -
 magasin de données à elle à côté de la base de données de filex et répondre à des adresses
 publiques à elle. Une application qui tient le rôle de **raccourcisseur de liens** raccourcit les
 liens : **Obtenir un lien court** dans la fenêtre de partage, sur les demandes de fichiers, dans
-Mes partages et pour chaque envoi d’un téléverseur
+Mes partages et pour chaque envoi d’un téléverseur, avec un code à vous quand l’application
+le permet
 ([docs/APP-PLUGINS.md → Short links](docs/APP-PLUGINS.md#short-links),
 [pour les auteurs d’applications](docs/APP-PLUGINS-API.md#public-routes-060)).
 
@@ -845,14 +850,14 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![Le document verrouillé, son panneau Signatures ouvert](https://filex.sh/shots/signing/sign-status-1440.ba1f755e5221.png)
+![Le document verrouillé, son panneau Signatures ouvert](https://filex.sh/shots/signing/sign-status-1440.ddc2bad32726.png)
 
 <sub>Tant que la demande est en cours - le document gelé pour tout le monde et, dans ses détails, qui a signé</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![La vérification des autorisations dans l’assistant d’installation](https://filex.sh/shots/apps/apps-install-review-1440.cdb1a4ebf8f6.png)
+![La vérification des autorisations dans l’assistant d’installation](https://filex.sh/shots/apps/apps-install-review-1440.613dc297c7aa.png)
 
 <sub>Installation d’une application - chaque autorisation qu’elle demande, en termes simples, avant que rien ne s’exécute</sub>
 
@@ -909,7 +914,7 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![La liste Applications, un pack de langue parmi les applications](https://filex.sh/shots/langpack/apps-list-1440.a5ebaa58f7d2.png)
+![La liste Applications, un pack de langue parmi les applications](https://filex.sh/shots/langpack/apps-list-1440.8280f9e2f7ef.png)
 
 <sub>Toutes les applications de l’instance, et parmi elles un **pack de langue** - un manifeste qui n’exécute rien, qui dit quelle part de ce filex il traduit et dont la langue s’en va avec lui</sub>
 
@@ -1090,7 +1095,7 @@ limites et son guide.
 | **Stockage** | Disques locaux, S3, FTP, SFTP, WebDAV et SMB/NAS montés côte à côte, la copie et le déplacement de l’un à l’autre, et une extension pour tout le reste, depuis le panneau d’administration ou une boutique d’applications ; un petit agent, filex-watch, sur la machine à qui appartient un disque que filex atteint par le réseau, pour que les changements faits là-bas apparaissent aussitôt ([Stockage](docs/STORAGE.md), [Extensions de stockage](docs/PLUGINS.md), [filex-watch](docs/FILEX-WATCH.md)) |
 | **Sans navigateur** | La même arborescence servie en S3, SFTP, FTPS, NFSv3 et WebDAV - un déplacement ou une suppression faits par là sont aussi sûrs, à côté d’une analyse du stockage, que dans l’interface web - plus `filex mount` en HTTPS ([Protocoles](docs/PROTOCOLS.md)) |
 | **Connexion** | OIDC, LDAP / Active Directory, comptes Windows et Linux, limites de tentatives de connexion et une vérification anti-robot à la connexion et sur les formulaires publics - Turnstile ou reCAPTCHA, avec une preuve de travail locale quand le fournisseur ne répond pas ([SSO](docs/SSO.md), [LDAP](docs/LDAP.md), [Comptes du système](docs/OS-LOGIN.md), [Protection anti-robot](docs/BOT-PROTECTION.md)) |
-| **Personnes et accès** | Rôles et autorisations par personne, groupes, accès par dossier et multilocataire natif ([Autorisations](docs/PERMISSIONS.md), [Groupes](docs/GROUPS.md), [Multilocataire](docs/MULTI-TENANCY.md)) |
+| **Personnes et accès** | Rôles et autorisations par personne, groupes, accès par dossier, ce avec quoi commence un nouveau compte, inscription ouverte et multilocataire natif ([Autorisations](docs/PERMISSIONS.md), [Groupes](docs/GROUPS.md), [Nouveaux comptes](docs/RBAC.md#what-a-new-account-starts-with), [Multilocataire](docs/MULTI-TENANCY.md)) |
 | **Partage** | Liens publics avec PIN, expiration et limite de téléchargements, demandes de fichiers et invitations au partage par e-mail ([Partage](docs/SHARING.md)) ; outils de capture d’écran et scripts qui téléversent et reçoivent un lien ([Téléverseurs](docs/UPLOADERS.md)) ; chaque e-mail et chaque page publique en modèle modifiable ([Modèles](docs/TEMPLATES.md)) |
 | **Protection** | Corbeille et historique des versions, analyse ClamAV facultative, dossiers chiffrés de bout en bout, réplication vers un second stockage (avec une copie initiale de ce qui s’y trouve déjà) et un journal d’audit ([Corbeille et versions](docs/TRASH-VERSIONING.md), [Protection](docs/PROTECTION.md), [Chiffrement de bout en bout](docs/E2E-ENCRYPTION.md), [Réplication](docs/REPLICATION.md), [Journal d’audit](docs/BACKEND.md#admin-audit-log)) |
 | **Visionneuses et éditeurs** | Images, vidéo, audio, PDF, Markdown, code (Monaco), documents Office dans l’application d’édition bureautique ou avec ONLYOFFICE, diagrammes draw.io, diagrammes Mermaid dessinés et modifiables en texte, modèles 3D, et archives ZIP, 7z et TAR ; une vidéo que le navigateur ne peut pas lire le dit et s’ouvre dans l’application lecteur vidéo, qui la convertit sur le serveur ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archives](docs/ARCHIVES.md), [Installation GPU](docs/INSTALLATION.md#gpu-installation-for-videos)) |
@@ -1205,6 +1210,9 @@ pull request fusionnée après cette heure sort avec la version du lendemain
 
 <details>
 <summary><b>Développement</b> - compiler depuis les sources, et ce qui se trouve où</summary>
+
+Il faut Go 1.26 ou plus récent, Node.js 20+ et pnpm 9+
+([Compiler depuis les sources](docs/INSTALLATION.md#build-from-source)).
 
 ```bash
 git clone https://github.com/BRF-Tech/filex.git

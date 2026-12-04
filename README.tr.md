@@ -198,7 +198,7 @@ onu anlatan kılavuzla birlikte tam hâli [docs/FEATURES.md](docs/FEATURES.md) b
 
 Gezginin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md → The explorer](docs/FEATURES.md#the-explorer).
 
-<p align="center"><img src="https://filex.sh/shots/driveshell/driveshell-hero-1440.6410104e072c.png" alt="filex kabuğu" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/driveshell/driveshell-hero-1440.a4619bd462b3.png" alt="filex kabuğu" width="860"></p>
 
 <details>
 <summary><b>Gezginin ekran görüntüleri</b> - kabuk, arama, gezinti, etiketler, çöp kutusu, çan, temalar, sembolik bağlar, ONLYOFFICE'te CSV</summary>
@@ -207,7 +207,7 @@ Gezginin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md → The explorer](
 <tr>
 <td width="50%" valign="top">
 
-![filex kabuğu](https://filex.sh/shots/driveshell/driveshell-hero-1440.6410104e072c.png)
+![filex kabuğu](https://filex.sh/shots/driveshell/driveshell-hero-1440.a4619bd462b3.png)
 
 <sub>Kabuk - herkesin karşılaştığı düzen</sub>
 
@@ -287,7 +287,7 @@ Gezginin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md → The explorer](
 <tr>
 <td width="50%" valign="top">
 
-![İşletmecinin temasını taşıyan oturum açma sayfası](https://filex.sh/shots/appearance/themed-signin-1440.67f3a41ed9ac.png)
+![İşletmecinin temasını taşıyan oturum açma sayfası](https://filex.sh/shots/appearance/themed-signin-1440.8eef6dbdd8ac.png)
 
 <sub>…oturum açma sayfası da, henüz kimse oturum açmadan</sub>
 
@@ -358,7 +358,7 @@ Depolama ve protokollerin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 </td>
 <td width="50%" valign="top">
 
-![API anahtarları](https://filex.sh/shots/sidenav/apikeys-minted-1440.ad824dcc97a1.png)
+![API anahtarları](https://filex.sh/shots/sidenav/apikeys-minted-1440.52ac94ac3308.png)
 
 <sub>API anahtarları - kendinizinkini oluşturun, gezginde ya da gömülü bir gezginde (bir kişinin oturumuyla ya da API anahtarıyla; tek bir ortak *uygulama* API anahtarıyla vekil sunucu üzerinden çalışan gömülü bir gezginde bu öğe yer almaz)</sub>
 
@@ -411,7 +411,8 @@ Depolama ve protokollerin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
   dosyaları tek bir klasöre bırakıp her birine bir bağlantıyla yanıt veren bir anahtar.
   **Paylaştıklarım**, oluşturduğunuz her bağlantıyı kopyalamanız ya da iptal etmeniz için listeler.
 - Bir klasörü bir kişiyle ya da bir grupla paylaşın, klasör onların **Benimle
-  paylaşılanlar** görünümünde belirir. Bunun için deponun **Öğe bazlı erişim denetimi
+  paylaşılanlar** görünümünde belirir; klasör yeniden adlandırılınca, taşınınca ya da
+  silinince erişim de onunla gider. Bunun için deponun **Öğe bazlı erişim denetimi
   (RBAC)** ayarı açık olmalıdır: yeni bir depo bu ayar açık olarak başlar, önceki bir sürümle
   oluşturulmuş bir depo ise ayarını korur.
 - Silmeler bir saklama süresi boyunca geri alınabilir, yazmalar anlık kopya bırakır; ikisi
@@ -432,7 +433,7 @@ Paylaşım ve korumanın tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![Paylaşım iletişim kutusu](https://filex.sh/shots/share-modal.27fb56814e5c.png)
+![Paylaşım iletişim kutusu](https://filex.sh/shots/share-modal.f1ca1391241e.png)
 
 <sub>Paylaşım - PIN, son kullanma tarihi, indirme limiti, tek satırlık `curl`</sub>
 
@@ -464,7 +465,7 @@ Paylaşım ve korumanın tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![Yönetim → Paylaşımlar, bir satırın Aksiyon menüsü açık](https://filex.sh/shots/signing/admin-table-actions-1440.e280c4567086.png)
+![Yönetim → Paylaşımlar, bir satırın Aksiyon menüsü açık](https://filex.sh/shots/signing/admin-table-actions-1440.3811653824f9.png)
 
 <sub>Her yönetim tablosu - satır başına sabitlenmiş tek bir **Aksiyon** menüsü, gezgindeki ⋮ ile açılan menünün aynısı</sub>
 
@@ -497,7 +498,10 @@ Paylaşım ve korumanın tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 **İnsanların zaten sahip olduğu hesaplar ve her birine tek bir rol.**
 
 - Yerel bir parola, OIDC, LDAP / Active Directory, kimlik doğrulayan bir vekil sunucu ya da
-  filex'in çalıştığı makinedeki Windows veya Linux hesabıyla oturum açın.
+  filex'in çalıştığı makinedeki Windows veya Linux hesabıyla oturum açın. Yeni bir hesap,
+  seçtiğiniz rol, gruplar ve depoyla ya da kendine ait bir klasörle başlar; oturum açma
+  sayfasındaki kayıt siz açana dek kapalıdır, açınca da sizin onayınızı ve bir e-posta
+  doğrulamasını bekler.
 - Herkesin tek bir rolü vardır - Yönetici, Kullanıcı, İzleyici ya da sizin tanımladığınız
   bir rol - ve roller adlandırılmış izinlerden oluşur. Gruplar klasör erişimi ve bir rol
   taşır, dizininizin gruplarını izleyebilir; kişiye özel istisnalar rolün önüne geçer.
@@ -552,14 +556,14 @@ Kişiler ve erişimle ilgili tüm özellikler ayrıntısıyla: [docs/FEATURES.md
 <tr>
 <td width="50%" valign="top">
 
-![Kilitli bir hesapta oturum açma formu](https://filex.sh/shots/loginsecurity/login-locked-1440.b5a54a352378.png)
+![Kilitli bir hesapta oturum açma formu](https://filex.sh/shots/loginsecurity/login-locked-1440.6a03039f4fa6.png)
 
 <sub>…ve kilitli bir hesabın oturum açma formunun söylediği; düğmesinde kilidin kalan süresi geri sayar</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Yönetim paneli](https://filex.sh/shots/admin-dashboard.233358b87c3e.png)
+![Yönetim paneli](https://filex.sh/shots/admin-dashboard.3becd8ffe998.png)
 
 <sub>Yönetim paneli</sub>
 
@@ -568,14 +572,14 @@ Kişiler ve erişimle ilgili tüm özellikler ayrıntısıyla: [docs/FEATURES.md
 <tr>
 <td width="50%" valign="top">
 
-![Yönetim → Bot koruması, karanlık temada](https://filex.sh/shots/botprotection/bot-protection-dark-1440.0aaf54749fc8.png)
+![Yönetim → Bot koruması, karanlık temada](https://filex.sh/shots/botprotection/bot-protection-dark-1440.74d7e67f1a88.png)
 
 <sub>Bot koruması - Cloudflare Turnstile ya da Google reCAPTCHA, anahtarları ve koruduğu formlar; sağlayıcıya ulaşılamazsa tarayıcı onun yerine kısa bir iş ispatı yapar ([docs/BOT-PROTECTION.md](docs/BOT-PROTECTION.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Düğmesinin üstünde bot doğrulamasıyla oturum açma formu](https://filex.sh/shots/botprotection/login-captcha-dark-1440.350574fc7066.png)
+![Düğmesinin üstünde bot doğrulamasıyla oturum açma formu](https://filex.sh/shots/botprotection/login-captcha-dark-1440.4adaeecae178.png)
 
 <sub>…ve düğmesinin üstünde bot doğrulamasıyla oturum açma formu</sub>
 
@@ -584,14 +588,14 @@ Kişiler ve erişimle ilgili tüm özellikler ayrıntısıyla: [docs/FEATURES.md
 <tr>
 <td width="50%" valign="top">
 
-![Demo açılış sayfası](https://filex.sh/shots/demo-landing.009174679cab.png)
+![Demo açılış sayfası](https://filex.sh/shots/demo-landing.ccb53d2946e0.png)
 
 <sub>Demo açılış sayfası</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Yönetim menüsünün Ayarlar paneli, Yönetim → Ayarlar → Genel sayfasının üzerinde açık](https://filex.sh/shots/megamenu/settings-panel-1440.e51582dc1f4f.png)
+![Yönetim menüsünün Ayarlar paneli, Yönetim → Ayarlar → Genel sayfasının üzerinde açık](https://filex.sh/shots/megamenu/settings-panel-1440.c7c20eb23133.png)
 
 <sub>Yönetim menüsü - bütün sayfalar dört panelde, **Dosyalar ve depolama**, **Kişiler**, **Ayarlar** (Genel, Güvenlik ve veri, Dosya işleme ve entegrasyonlar) ve **Bakım ve kayıtlar**, her sayfanın altında kısa bir satırla; telefonda aynı sayfalar bir çekmecede yer alır ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md))</sub>
 
@@ -778,7 +782,8 @@ Bir uygulama çalışmadan önce bir kez kurulmayı da isteyebilir - kendi sorul
 verdiği adresler, kimin kullanabileceği - filex'in veritabanının yanında kendine ait küçük bir
 veri deposu tutabilir ve kendine ait herkese açık adreslere yanıt verebilir. **Bağlantı
 kısaltıcı** rolünü taşıyan bir uygulama bağlantıları kısaltır: paylaşım penceresinde, dosya
-isteklerinde, Paylaştıklarım'da ve bir yükleyicinin her yüklemesinde **Kısa bağlantı al**
+isteklerinde, Paylaştıklarım'da ve bir yükleyicinin her yüklemesinde **Kısa bağlantı al**,
+uygulama izin veriyorsa kendi seçtiğiniz bir kodla
 ([docs/APP-PLUGINS.md → Short links](docs/APP-PLUGINS.md#short-links),
 [uygulama yazarları için](docs/APP-PLUGINS-API.md#public-routes-060)).
 
@@ -831,14 +836,14 @@ her ekranı filex çizer, iş ortağının aldığı bağlantı da sıradan bir 
 <tr>
 <td width="50%" valign="top">
 
-![Belge kilitli, İmzalar paneli açık](https://filex.sh/shots/signing/sign-status-1440.ba1f755e5221.png)
+![Belge kilitli, İmzalar paneli açık](https://filex.sh/shots/signing/sign-status-1440.ddc2bad32726.png)
 
 <sub>Belge imzadayken - herkes için dondurulmuş, kimin imzaladığı ayrıntılarında</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Kurulum sihirbazının izin incelemesi](https://filex.sh/shots/apps/apps-install-review-1440.cdb1a4ebf8f6.png)
+![Kurulum sihirbazının izin incelemesi](https://filex.sh/shots/apps/apps-install-review-1440.613dc297c7aa.png)
 
 <sub>Uygulama kurulurken - istediği her izin, sade bir dille, hiçbir şey çalışmadan önce</sub>
 
@@ -895,7 +900,7 @@ her ekranı filex çizer, iş ortağının aldığı bağlantı da sıradan bir 
 <tr>
 <td width="50%" valign="top">
 
-![Uygulamalar listesi, uygulamaların arasında bir dil paketi](https://filex.sh/shots/langpack/apps-list-1440.a5ebaa58f7d2.png)
+![Uygulamalar listesi, uygulamaların arasında bir dil paketi](https://filex.sh/shots/langpack/apps-list-1440.8280f9e2f7ef.png)
 
 <sub>Kurulumdaki her uygulama ve aralarında bir **dil paketi** - çalışan hiçbir şeyi olmayan bir manifest; bu filex kurulumunun ne kadarını çevirdiğini söyler, paket gidince dili de gider</sub>
 
@@ -1073,7 +1078,7 @@ ayırır.
 | **Depolama** | Yan yana bağlanan yerel diskler, S3, FTP, SFTP, WebDAV ve SMB/NAS, aralarında kopyalama ve taşıma, geri kalan her şey için de yönetim panelinden ya da bir uygulama mağazasından kurulan bir eklenti; filex'in ağ üzerinden eriştiği bir diskin sahibi olan makinede küçük bir ajan, filex-watch, orada yapılan değişiklikler hemen görünsün diye ([Depolama](docs/STORAGE.md), [Depolama eklentileri](docs/PLUGINS.md), [filex-watch](docs/FILEX-WATCH.md)) |
 | **Tarayıcı olmadan** | S3, SFTP, FTPS, NFSv3 ve WebDAV olarak sunulan aynı ağaç - orada yapılan bir taşıma ya da silme, bir depo taramasının yanında web arayüzündeki kadar güvenlidir - ayrıca HTTPS üzerinden `filex mount` ([Protokoller](docs/PROTOCOLS.md)) |
 | **Oturum açma** | OIDC, LDAP / Active Directory, Windows ve Linux hesapları, giriş denemesi sınırları ve oturum açma ile herkese açık formlarda bot doğrulaması - Turnstile ya da reCAPTCHA, sağlayıcıya ulaşılamazsa yerel iş ispatı ([SSO](docs/SSO.md), [LDAP](docs/LDAP.md), [İşletim sistemi hesapları](docs/OS-LOGIN.md), [Bot koruması](docs/BOT-PROTECTION.md)) |
-| **Kişiler ve erişim** | Roller ve kişiye özel izinler, gruplar, klasör bazlı erişim ve yerleşik çok kiracılılık ([İzinler](docs/PERMISSIONS.md), [Gruplar](docs/GROUPS.md), [Çok kiracılılık](docs/MULTI-TENANCY.md)) |
+| **Kişiler ve erişim** | Roller ve kişiye özel izinler, gruplar, klasör bazlı erişim, yeni bir hesabın neyle başladığı, açık kayıt ve yerleşik çok kiracılılık ([İzinler](docs/PERMISSIONS.md), [Gruplar](docs/GROUPS.md), [Yeni hesaplar](docs/RBAC.md#what-a-new-account-starts-with), [Çok kiracılılık](docs/MULTI-TENANCY.md)) |
 | **Paylaşım** | PIN'li, son kullanma tarihli ve indirme limitli herkese açık bağlantılar, dosya istekleri ve e-postayla paylaşım davetleri ([Paylaşım](docs/SHARING.md)); yükleyip bağlantı alan ekran görüntüsü araçları ve betikler ([Yükleyiciler](docs/UPLOADERS.md)); her e-posta ve herkese açık sayfa düzenlenebilir bir şablon ([Şablonlar](docs/TEMPLATES.md)) |
 | **Koruma** | Çöp kutusu ve sürüm geçmişi, isteğe bağlı ClamAV taraması, uçtan uca şifreli klasörler, ikinci bir depoya replikasyon (depoda zaten bulunanların ilk kopyasıyla birlikte) ve bir denetim kaydı ([Çöp kutusu ve sürümleme](docs/TRASH-VERSIONING.md), [Koruma](docs/PROTECTION.md), [Uçtan uca şifreleme](docs/E2E-ENCRYPTION.md), [Replikasyon](docs/REPLICATION.md), [Denetim kaydı](docs/BACKEND.md#admin-audit-log)) |
 | **Görüntüleyiciler ve düzenleyiciler** | Görseller, video, ses, PDF, Markdown, kod (Monaco), ofis düzenleyici uygulamasında ya da ONLYOFFICE üzerinden Office belgeleri, draw.io diyagramları, çizilen ve metin olarak düzenlenen Mermaid diyagramları, 3B modeller ve ZIP, 7z, TAR arşivleri; tarayıcının oynatamadığı bir video bunu söyler ve onu sunucuda dönüştüren video oynatıcı uygulamasında açılır ([ONLYOFFICE](docs/ONLYOFFICE.md), [Arşivler](docs/ARCHIVES.md), [GPU kurulumu](docs/INSTALLATION.md#gpu-installation-for-videos)) |
@@ -1183,6 +1188,9 @@ bu kesimden sonra birleştirilen bir pull request ertesi günün sürümüyle ge
 
 <details>
 <summary><b>Geliştirme</b> - kaynaktan derleme ve neyin nerede durduğu</summary>
+
+Go 1.26 ya da daha yenisi, Node.js 20+ ve pnpm 9+ gerekir
+([Kaynaktan derleme](docs/INSTALLATION.md#build-from-source)).
 
 ```bash
 git clone https://github.com/BRF-Tech/filex.git

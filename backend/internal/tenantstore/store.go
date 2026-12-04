@@ -22,6 +22,9 @@ type Store struct {
 	db.Store
 }
 
+// Unwrap is the store this one wraps (db.Innermost).
+func (s *Store) Unwrap() db.Store { return s.Store }
+
 // New wraps s. Safe everywhere; it only diverges from s when the context carries
 // a tenant scope (i.e. an authenticated request in multi-tenant mode).
 func New(s db.Store) *Store { return &Store{Store: s} }

@@ -75,7 +75,24 @@ const deleting = ref(false);
 // The account's switch and its SSO bind (docs/SSO.md). An account an SSO
 // sign-in opened switched off waits for approval: switching it on IS the
 // approval. Both answer {ok}, so the account is read again.
-const pending = computed(() => user.value?.enabled === false && user.value?.disabled_reason === 'pending_approval');
+// Task #400: a sign-up waits the same way (auth_source `local`), and one whose
+// owner has not confirmed the address yet (`email_unconfirmed`) - switching
+// it on approves it without the confirmation.
+const pending = computed(
+  () =>
+    user.value?.enabled === false &&
+    (user.value?.disabled_reason === 'pending_approval' || user.value?.disabled_reason === 'email_unconfirmed'),
+);
+/** Why the account is off, in a sentence. */
+const offAbout = computed(() => {
+  const u = user.value;
+  if (!u) return '';
+  if (u.disabled_reason === 'email_unconfirmed') return t('users.account.unconfirmedAbout');
+  if (u.disabled_reason === 'pending_approval') {
+    return u.auth_source === 'local' ? t('users.account.pendingSignUpAbout') : t('users.account.pendingAbout');
+  }
+  return u.disabled_reason === 'directory' ? t('users.account.directoryAbout') : t('users.account.disabledAbout');
+});
 const enabling = ref(false);
 async function enableAccount() {
   enabling.value = true;
@@ -347,7 +364,7 @@ onMounted(() => {
       :class="pending ? 'border-amber-300 dark:border-amber-700' : ''"
       data-testid="user-account-off"
     >
-      <p class="text-sm">{{ pending ? t('users.account.pendingAbout') : user.disabled_reason === 'directory' ? t('users.account.directoryAbout') : t('users.account.disabledAbout') }}</p>
+      <p class="text-sm" data-testid="user-account-off-about">{{ offAbout }}</p>
       <div class="flex justify-end">
         <Button type="button" :loading="enabling" data-testid="user-account-enable" @click="enableAccount">
           <ShieldCheck class="h-4 w-4" />

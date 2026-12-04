@@ -1,6 +1,6 @@
 module github.com/brf-tech/filex/backend
 
-go 1.25.0
+go 1.26.0
 
 require (
 	github.com/andybalholm/cascadia v1.3.5
@@ -14,7 +14,7 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/coreos/go-oidc/v3 v3.11.0
 	github.com/extism/go-pdk v1.1.3
-	github.com/extism/go-sdk v1.7.1
+	github.com/extism/go-sdk v1.7.2-0.20261201165759-4e78694420e2
 	github.com/fatih/color v1.18.0
 	github.com/fclairamb/ftpserverlib v0.32.3
 	github.com/fsnotify/fsnotify v1.7.0
@@ -42,7 +42,7 @@ require (
 	github.com/spf13/afero v1.15.0
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.11.1
-	github.com/tetratelabs/wazero v1.9.0
+	github.com/tetratelabs/wazero v1.12.0
 	github.com/willscott/go-nfs v0.0.4
 	github.com/willscott/go-nfs-client v0.0.0-20240104095149-b44639837b00
 	github.com/winfsp/cgofuse v1.6.0
@@ -150,7 +150,3 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 )
-
-// extism go-sdk v1.7.1 with filex's function-reuse patch: third_party/extism-go-sdk/FILEX.md
-// says what it changes, why, and when this line goes.
-replace github.com/extism/go-sdk v1.7.1 => ./third_party/extism-go-sdk

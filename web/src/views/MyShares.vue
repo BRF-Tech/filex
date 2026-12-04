@@ -50,7 +50,15 @@ import Badge from '@/components/ui/Badge.vue';
 import DateWithDistance from '@/components/DateWithDistance.vue';
 import Button from '@/components/ui/Button.vue';
 import Modal from '@/components/ui/Modal.vue';
-import { DataTable, pluginLabelOf as labelOf, shortDisplayLink, type ContextAction, type DataColumn } from '@brftech/filex-core';
+import {
+  DataTable,
+  pluginLabelOf as labelOf,
+  ShortLinkCode,
+  shortDisplayLink,
+  useShortLinks,
+  type ContextAction,
+  type DataColumn,
+} from '@brftech/filex-core';
 
 const { t, locale } = useI18n();
 const toast = useToastStore();
@@ -68,10 +76,34 @@ const busyId = ref<number | null>(null);
  * link-shortener role runs and this person may use it - the server's word
  * (`capabilities.short_links.available`), the same one the share dialog reads.
  * The answer is shown with its own Copy, decoded for reading.
+ *
+ * A code of one's own (0.64.0): the state and the field are the share
+ * dialog's (core useShortLinks + ShortLinkCode). When the app says this
+ * person may choose the code, the dialog opens on the field first; for
+ * everybody else "Get short link" makes the address at once, as before.
  */
 const caps = useCapabilitiesStore();
 const shortOffered = computed(() => caps.data.short_links?.available === true);
-const shortShown = ref<{ row: MyShareRow; url: string } | null>(null);
+const short = useShortLinks(
+  () => ({
+    state: (token) => MySharesApi.shortState(token),
+    // The app's refusal ("That code is taken") in its own words: this
+    // client's errors are axios', read the way every refusal here is.
+    make: async (token, code) => {
+      try {
+        return await MySharesApi.shorten(token, code);
+      } catch (e: unknown) {
+        throw new Error(extractError(e, t('errors.generic')));
+      }
+    },
+  }),
+  () => String(locale.value),
+);
+/** The link the short-link dialog is open for. */
+const shortRow = ref<MyShareRow | null>(null);
+const shortToken = computed(() => (shortRow.value ? shareOf(shortRow.value).token ?? '' : ''));
+/** Its short address, "" while it has none (the code field is showing). */
+const shortUrl = computed(() => short.urls.value[shortToken.value] ?? '');
 
 /**
  * An app's link, named for what it is and opening the app's page for it
@@ -193,18 +225,29 @@ async function getShort(row: MyShareRow) {
   if (!s.id || !s.token) return;
   busyId.value = s.id;
   try {
-    const url = await MySharesApi.shorten(s.token);
-    if (url) shortShown.value = { row, url };
-  } catch (e: unknown) {
-    toast.error(extractError(e, t('errors.generic')));
+    await short.read(s.token);
+    if (!short.urls.value[s.token] && !short.ownCode.value[s.token]) {
+      // Nothing to choose: made at once, as it always was.
+      if (!(await short.get(s.token))) {
+        toast.error(short.err.value || t('errors.generic'));
+        return;
+      }
+    }
+    short.err.value = '';
+    shortRow.value = row;
   } finally {
     busyId.value = null;
   }
 }
 
+/** "Get short link" in the dialog, with the code typed there. */
+async function makeShort() {
+  if (shortToken.value) await short.get(shortToken.value);
+}
+
 async function copyShort() {
-  if (!shortShown.value) return;
-  if (await copyText(shortShown.value.url)) toast.success(t('myShares.linkCopied'));
+  if (!shortUrl.value) return;
+  if (await copyText(shortUrl.value)) toast.success(t('myShares.linkCopied'));
   else toast.error(t('myShares.copyFailed'));
 }
 
@@ -481,18 +524,37 @@ onMounted(load);
     </Modal>
 
     <Modal
-      :model-value="shortShown !== null"
+      :model-value="shortRow !== null"
       :title="t('myShares.shortLinkTitle')"
       size="md"
-      @update:model-value="(v) => (v ? null : (shortShown = null))"
+      @update:model-value="(v) => (v ? null : (shortRow = null))"
     >
-      <div v-if="shortShown" class="space-y-2 text-sm" data-testid="my-share-short">
-        <p class="break-all font-mono" data-testid="my-share-short-url">{{ shortDisplayLink(shortShown.url) }}</p>
-        <p class="break-all text-xs text-zinc-500">{{ t('myShares.shortLinkFull') }} {{ linkOf(shortShown.row) }}</p>
+      <div v-if="shortRow && shortUrl" class="space-y-2 text-sm" data-testid="my-share-short">
+        <p class="break-all font-mono" data-testid="my-share-short-url">{{ shortDisplayLink(shortUrl) }}</p>
+        <p class="break-all text-xs text-zinc-500">{{ t('myShares.shortLinkFull') }} {{ linkOf(shortRow) }}</p>
+      </div>
+      <div v-else-if="shortRow" class="space-y-2 text-sm" data-testid="my-share-short-ask">
+        <p class="break-all text-xs text-zinc-500">{{ t('myShares.shortLinkFull') }} {{ linkOf(shortRow) }}</p>
+        <ShortLinkCode
+          :model-value="short.codes.value[shortToken] ?? ''"
+          :disabled="short.busy.value === shortToken"
+          :locale="locale"
+          testid="my-share-short-code"
+          @update:model-value="(v: string) => (short.codes.value[shortToken] = v)"
+          @submit="makeShort"
+        />
+        <p v-if="short.err.value" class="text-xs text-red-600 dark:text-red-400" data-testid="my-share-short-error">{{ short.err.value }}</p>
       </div>
       <template #footer>
-        <Button variant="ghost" data-testid="my-share-short-dismiss" @click="shortShown = null">{{ t('common.dismiss') }}</Button>
-        <Button variant="primary" data-testid="my-share-short-copy" @click="copyShort">{{ t('myShares.copyLink') }}</Button>
+        <Button variant="ghost" data-testid="my-share-short-dismiss" @click="shortRow = null">{{ t('common.dismiss') }}</Button>
+        <Button v-if="shortUrl" variant="primary" data-testid="my-share-short-copy" @click="copyShort">{{ t('myShares.copyLink') }}</Button>
+        <Button
+          v-else
+          variant="primary"
+          :loading="short.busy.value === shortToken"
+          data-testid="my-share-short-get"
+          @click="makeShort"
+        >{{ t('myShares.shortLink') }}</Button>
       </template>
     </Modal>
   </section>

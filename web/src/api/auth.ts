@@ -2,7 +2,7 @@ import { api } from './client';
 import { getApiBaseUrl } from './runtimeConfig';
 import type { AccountCheckAnswer, AccountCheckQuery } from '@brftech/filex-core';
 
-import type { LoginMethods, LoginRequest, LoginResponse, MeResponse, User } from './types';
+import type { LoginMethods, LoginRequest, LoginResponse, MeResponse, RegisterRequest, RegisterStatus, User } from './types';
 
 /** The request options that say which language is on screen, or none. */
 function screenLanguage(lang?: string): { headers: Record<string, string> } | undefined {
@@ -80,6 +80,23 @@ export const AuthApi = {
     if (pick.instance) qs.set('instance', pick.instance);
     if (pick.realm) qs.set('realm', pick.realm);
     return `${getApiBaseUrl()}/auth/oidc/start?${qs.toString()}`;
+  },
+
+  /**
+   * A sign-up on the sign-in page (task #400). Refused 403
+   * `{reason: 'registration_closed'}` when sign-up is off, 429 when too many
+   * came from the same network, 400/409 `{message, field}` about one field.
+   * `lang` as for `login`: the confirmation mail is written in it.
+   */
+  async register(payload: RegisterRequest, lang?: string): Promise<{ status: RegisterStatus; email: string }> {
+    const { data } = await api.post<{ status: RegisterStatus; email: string }>('/auth/register', payload, screenLanguage(lang));
+    return data;
+  },
+
+  /** The link in the confirmation mail: confirms the address of a sign-up. */
+  async verifyRegistration(token: string): Promise<{ status: Exclude<RegisterStatus, 'verify_email'> }> {
+    const { data } = await api.post<{ status: Exclude<RegisterStatus, 'verify_email'> }>('/auth/register/verify', { token });
+    return data;
   },
 
   async updateProfile(patch: Partial<User> & { password?: string }): Promise<User> {

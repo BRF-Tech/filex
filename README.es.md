@@ -199,7 +199,7 @@ en [docs/FEATURES.md](docs/FEATURES.md).
 
 Todas las funciones del explorador, en detalle: [docs/FEATURES.md → The explorer](docs/FEATURES.md#the-explorer).
 
-<p align="center"><img src="https://filex.sh/shots/driveshell/driveshell-hero-1440.6410104e072c.png" alt="La interfaz base de filex" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/driveshell/driveshell-hero-1440.a4619bd462b3.png" alt="La interfaz base de filex" width="860"></p>
 
 <details>
 <summary><b>Capturas de pantalla del explorador</b> - la interfaz base, la búsqueda, la navegación, las etiquetas, la papelera, la campana, los temas, los enlaces simbólicos, CSV en ONLYOFFICE</summary>
@@ -208,7 +208,7 @@ Todas las funciones del explorador, en detalle: [docs/FEATURES.md → The explor
 <tr>
 <td width="50%" valign="top">
 
-![La interfaz base de filex](https://filex.sh/shots/driveshell/driveshell-hero-1440.6410104e072c.png)
+![La interfaz base de filex](https://filex.sh/shots/driveshell/driveshell-hero-1440.a4619bd462b3.png)
 
 <sub>La interfaz base - adonde llega todo el mundo</sub>
 
@@ -288,7 +288,7 @@ Todas las funciones del explorador, en detalle: [docs/FEATURES.md → The explor
 <tr>
 <td width="50%" valign="top">
 
-![La página de inicio de sesión con el tema del operador](https://filex.sh/shots/appearance/themed-signin-1440.67f3a41ed9ac.png)
+![La página de inicio de sesión con el tema del operador](https://filex.sh/shots/appearance/themed-signin-1440.8eef6dbdd8ac.png)
 
 <sub>…y la página de inicio de sesión, antes de que nadie haya iniciado sesión</sub>
 
@@ -359,7 +359,7 @@ Todas las funciones de almacenamiento y protocolos, en detalle: [docs/FEATURES.m
 </td>
 <td width="50%" valign="top">
 
-![Claves de API](https://filex.sh/shots/sidenav/apikeys-minted-1440.ad824dcc97a1.png)
+![Claves de API](https://filex.sh/shots/sidenav/apikeys-minted-1440.52ac94ac3308.png)
 
 <sub>Claves de API - cree las suyas, en el explorador o en una integración (la sesión o el token de una persona; una integración servida a través de un proxy con un único token compartido de tipo *app* no recibe esta entrada)</sub>
 
@@ -411,7 +411,8 @@ Todas las funciones de almacenamiento y protocolos, en detalle: [docs/FEATURES.m
   tiene que llegar y **cargadores**: una clave para ShareX, curl o un script que deja archivos en
   una carpeta y responde a cada uno con un enlace. **Mis enlaces** lista cada enlace que usted
   creó, para copiarlo o revocarlo.
-- Comparta una carpeta con una persona o un grupo y aparece en su **Compartido conmigo**. Para
+- Comparta una carpeta con una persona o un grupo y aparece en su **Compartido conmigo**; si la
+  carpeta se renombra, se mueve o se elimina, el acceso va con ella. Para
   ello el almacenamiento necesita activado el **Control de acceso por elemento (RBAC)**: uno
   nuevo empieza con él activado, y uno creado por una versión anterior conserva lo que tenía.
 - Las eliminaciones se pueden deshacer dentro de un periodo de retención y las escrituras guardan
@@ -432,7 +433,7 @@ Todas las funciones de uso compartido y protección, en detalle: [docs/FEATURES.
 <tr>
 <td width="50%" valign="top">
 
-![Cuadro de diálogo Compartir](https://filex.sh/shots/share-modal.27fb56814e5c.png)
+![Cuadro de diálogo Compartir](https://filex.sh/shots/share-modal.f1ca1391241e.png)
 
 <sub>Uso compartido - PIN, caducidad, límite de descargas, `curl` de una línea</sub>
 
@@ -464,7 +465,7 @@ Todas las funciones de uso compartido y protección, en detalle: [docs/FEATURES.
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Enlaces compartidos, con el menú Acciones de una fila abierto](https://filex.sh/shots/signing/admin-table-actions-1440.e280c4567086.png)
+![Admin → Enlaces compartidos, con el menú Acciones de una fila abierto](https://filex.sh/shots/signing/admin-table-actions-1440.3811653824f9.png)
 
 <sub>Cada tabla de administración - un único menú **Acciones** fijado por fila, el mismo menú que abre el ⋮ del explorador</sub>
 
@@ -497,7 +498,10 @@ Todas las funciones de uso compartido y protección, en detalle: [docs/FEATURES.
 **Las cuentas que la gente ya tiene, y un rol para cada persona.**
 
 - Inicie sesión con una contraseña local, OIDC, LDAP / Active Directory, un proxy de autenticación o
-  la cuenta de Windows o Linux del equipo en el que se ejecuta filex.
+  la cuenta de Windows o Linux del equipo en el que se ejecuta filex. Una cuenta nueva empieza
+  con el rol, los grupos y el almacenamiento que usted elija, o con una carpeta propia; el
+  registro en la página de inicio de sesión sigue desactivado hasta que usted lo abra, y
+  entonces pide su aprobación y una confirmación por correo electrónico.
 - Cada persona tiene un solo rol - Administrador, Usuario, Lector o uno propio - formado por permisos
   con nombre. Los grupos llevan acceso a carpetas y un rol, pueden seguir los grupos de su
   directorio, y las excepciones por persona prevalecen sobre el rol.
@@ -552,14 +556,14 @@ Todas las funciones de personas y acceso, en detalle: [docs/FEATURES.md → Peop
 <tr>
 <td width="50%" valign="top">
 
-![El formulario de inicio de sesión de una cuenta bloqueada](https://filex.sh/shots/loginsecurity/login-locked-1440.b5a54a352378.png)
+![El formulario de inicio de sesión de una cuenta bloqueada](https://filex.sh/shots/loginsecurity/login-locked-1440.6a03039f4fa6.png)
 
 <sub>…y lo que dice el formulario de inicio de sesión de una cuenta bloqueada, con el tiempo restante del bloqueo en su botón</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Panel principal de administración](https://filex.sh/shots/admin-dashboard.233358b87c3e.png)
+![Panel principal de administración](https://filex.sh/shots/admin-dashboard.3becd8ffe998.png)
 
 <sub>Panel de administración</sub>
 
@@ -568,14 +572,14 @@ Todas las funciones de personas y acceso, en detalle: [docs/FEATURES.md → Peop
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Protección contra bots, con el tema oscuro](https://filex.sh/shots/botprotection/bot-protection-dark-1440.0aaf54749fc8.png)
+![Admin → Protección contra bots, con el tema oscuro](https://filex.sh/shots/botprotection/bot-protection-dark-1440.74d7e67f1a88.png)
 
 <sub>Protección contra bots - Cloudflare Turnstile o Google reCAPTCHA, sus claves y los formularios que protege; si no se llega al proveedor, el navegador hace en su lugar una breve prueba de trabajo ([docs/BOT-PROTECTION.md](docs/BOT-PROTECTION.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![El formulario de inicio de sesión con la verificación sobre su botón](https://filex.sh/shots/botprotection/login-captcha-dark-1440.350574fc7066.png)
+![El formulario de inicio de sesión con la verificación sobre su botón](https://filex.sh/shots/botprotection/login-captcha-dark-1440.4adaeecae178.png)
 
 <sub>…y el formulario de inicio de sesión, con la verificación sobre su botón</sub>
 
@@ -584,14 +588,14 @@ Todas las funciones de personas y acceso, en detalle: [docs/FEATURES.md → Peop
 <tr>
 <td width="50%" valign="top">
 
-![Página de inicio de la demo](https://filex.sh/shots/demo-landing.009174679cab.png)
+![Página de inicio de la demo](https://filex.sh/shots/demo-landing.ccb53d2946e0.png)
 
 <sub>Página de inicio de la demo</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![El panel Ajustes del menú de administración, abierto encima de Admin → Ajustes → General](https://filex.sh/shots/megamenu/settings-panel-1440.e51582dc1f4f.png)
+![El panel Ajustes del menú de administración, abierto encima de Admin → Ajustes → General](https://filex.sh/shots/megamenu/settings-panel-1440.c7c20eb23133.png)
 
 <sub>El menú de administración - todas las páginas en cuatro paneles, **Archivos y almacenamiento**, **Personas**, **Ajustes** (General, Seguridad y datos, Procesamiento de archivos e integraciones) y **Mantenimiento y registros**, con una línea breve debajo de cada una; un teléfono recibe las mismas páginas en un panel deslizante ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md))</sub>
 
@@ -782,7 +786,7 @@ propias preguntas, las direcciones en las que responde, quién puede usarla -, g
 almacén de datos propio junto a la base de datos de filex y responder en direcciones públicas
 propias. Una aplicación con el rol de **acortador de enlaces** acorta los enlaces: **Obtener
 enlace corto** en el diálogo de compartir, en las solicitudes de archivos, en Mis enlaces y en
-cada subida de un cargador
+cada subida de un cargador, con un código propio cuando la aplicación lo permite
 ([docs/APP-PLUGINS.md → Short links](docs/APP-PLUGINS.md#short-links),
 [para autores de aplicaciones](docs/APP-PLUGINS-API.md#public-routes-060)).
 
@@ -836,14 +840,14 @@ la genera filex, y el enlace que recibe el socio es un enlace compartido corrien
 <tr>
 <td width="50%" valign="top">
 
-![El documento bloqueado, con su panel Firmas abierto](https://filex.sh/shots/signing/sign-status-1440.ba1f755e5221.png)
+![El documento bloqueado, con su panel Firmas abierto](https://filex.sh/shots/signing/sign-status-1440.ddc2bad32726.png)
 
 <sub>Mientras está en curso - el documento congelado para todos y, en sus detalles, quién ha firmado</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![La revisión de permisos del asistente de instalación](https://filex.sh/shots/apps/apps-install-review-1440.cdb1a4ebf8f6.png)
+![La revisión de permisos del asistente de instalación](https://filex.sh/shots/apps/apps-install-review-1440.613dc297c7aa.png)
 
 <sub>Instalar una aplicación - cada permiso que pide, en lenguaje claro, antes de que se ejecute nada</sub>
 
@@ -900,7 +904,7 @@ la genera filex, y el enlace que recibe el socio es un enlace compartido corrien
 <tr>
 <td width="50%" valign="top">
 
-![La lista Aplicaciones, con un paquete de idioma entre las aplicaciones](https://filex.sh/shots/langpack/apps-list-1440.a5ebaa58f7d2.png)
+![La lista Aplicaciones, con un paquete de idioma entre las aplicaciones](https://filex.sh/shots/langpack/apps-list-1440.8280f9e2f7ef.png)
 
 <sub>Todas las aplicaciones de la instancia, y un **paquete de idioma** entre ellas - un manifiesto sin nada que se ejecute, que dice cuánto de este filex traduce y cuyo idioma se va con él</sub>
 
@@ -1081,7 +1085,7 @@ Empiece por [Instalación](docs/INSTALLATION.md), [Configuración](docs/CONFIGUR
 | **Almacenamiento** | Discos locales, S3, FTP, SFTP, WebDAV y SMB/NAS montados lado a lado, copiar y mover entre ellos, y un complemento para cualquier otra cosa, desde el panel de administración o una tienda de aplicaciones; un pequeño agente, filex-watch, en la máquina dueña de un disco al que filex llega por la red, para que los cambios hechos allí aparezcan al instante ([Almacenamiento](docs/STORAGE.md), [Complementos de almacenamiento](docs/PLUGINS.md), [filex-watch](docs/FILEX-WATCH.md)) |
 | **Sin navegador** | El mismo árbol servido como S3, SFTP, FTPS, NFSv3 y WebDAV - un movimiento o una eliminación allí es tan seguro junto a un escaneo del almacenamiento como uno en la interfaz web - más `filex mount` por HTTPS ([Protocolos](docs/PROTOCOLS.md)) |
 | **Inicio de sesión** | OIDC, LDAP / Active Directory, cuentas de Windows y Linux, límites de intentos de inicio de sesión y una verificación contra bots en el inicio de sesión y los formularios públicos - Turnstile o reCAPTCHA, con una prueba de trabajo local cuando el proveedor no responde ([SSO](docs/SSO.md), [LDAP](docs/LDAP.md), [Cuentas del sistema operativo](docs/OS-LOGIN.md), [Protección contra bots](docs/BOT-PROTECTION.md)) |
-| **Personas y acceso** | Roles y permisos por persona, grupos, acceso por carpeta y multiinquilino nativo ([Permisos](docs/PERMISSIONS.md), [Grupos](docs/GROUPS.md), [Multiinquilino](docs/MULTI-TENANCY.md)) |
+| **Personas y acceso** | Roles y permisos por persona, grupos, acceso por carpeta, con qué empieza una cuenta nueva, registro abierto y multiinquilino nativo ([Permisos](docs/PERMISSIONS.md), [Grupos](docs/GROUPS.md), [Cuentas nuevas](docs/RBAC.md#what-a-new-account-starts-with), [Multiinquilino](docs/MULTI-TENANCY.md)) |
 | **Uso compartido** | Enlaces públicos con PIN, caducidad y límite de descargas, solicitudes de archivos e invitaciones para compartir por correo electrónico ([Uso compartido](docs/SHARING.md)); herramientas de captura y scripts que suben un archivo y reciben un enlace ([Cargadores](docs/UPLOADERS.md)); cada correo y cada página pública como plantilla editable ([Plantillas](docs/TEMPLATES.md)) |
 | **Protección** | Papelera e historial de versiones, análisis opcional con ClamAV, carpetas cifradas de extremo a extremo, replicación a un segundo almacenamiento (con una copia inicial de lo que ya hay) y un registro de auditoría ([Papelera y versiones](docs/TRASH-VERSIONING.md), [Protección](docs/PROTECTION.md), [Cifrado E2E](docs/E2E-ENCRYPTION.md), [Replicación](docs/REPLICATION.md), [Registro de auditoría](docs/BACKEND.md#admin-audit-log)) |
 | **Visores y editores** | Imágenes, video, audio, PDF, Markdown, código (Monaco), documentos de Office en la aplicación de editor ofimático o mediante ONLYOFFICE, diagramas de draw.io, diagramas de Mermaid dibujados y editados como texto, modelos 3D, y archivos comprimidos en ZIP, 7z y TAR; un video que el navegador no puede reproducir lo dice y se abre en la aplicación reproductor de video, que lo convierte en el servidor ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archivos comprimidos](docs/ARCHIVES.md), [Instalación con GPU](docs/INSTALLATION.md#gpu-installation-for-videos)) |
@@ -1193,6 +1197,9 @@ integrada después del corte sale con la del día siguiente
 
 <details>
 <summary><b>Desarrollo</b> - compilar desde el código fuente, y qué hay en cada sitio</summary>
+
+Necesita Go 1.26 o posterior, Node.js 20+ y pnpm 9+
+([Compilar desde el código fuente](docs/INSTALLATION.md#build-from-source)).
 
 ```bash
 git clone https://github.com/BRF-Tech/filex.git

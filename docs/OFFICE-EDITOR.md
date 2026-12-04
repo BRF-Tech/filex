@@ -128,7 +128,7 @@ An administrator, once; filex never installs it by itself.
   on *Office editor* and give your filex's address: the install review opens
   on your filex ([Installing from a store](APP-PLUGINS.md#installing-from-a-store)).
 - **From GitHub.** *Admin → Plugins → Apps → Install an app → GitHub
-  repository*: `BRF-Tech/filex-office-editor`, tag `v0.4.0`
+  repository*: `BRF-Tech/filex-office-editor`, tag `v0.5.4`
   ([From GitHub, step by step](APP-PLUGINS.md#from-github-step-by-step)).
 - **From its files**, on a server that cannot reach GitHub: download
   `filex-app.json`, `ui.zip` and `engine.zip` from the release, then *Install

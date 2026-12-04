@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/listorder"
@@ -25,24 +26,62 @@ import (
 // narrowing is one search's nodefilter.Criteria bound to the request: who
 // is asking (for owner=me), the store (to read a hit's row once) and the
 // storage names (for an adapter-qualified under / not_under).
+//
+// ⚠ A date or size bound reads the figures the row SHOWS (GitHub #149): a
+// folder the caller cannot open whole is first given the size and date of
+// what they can open in it (scopeNodes), then judged. Judged by its recorded
+// date, whether it came back for "modified after X" told whether anything
+// they were never shown changed after X. One place for every search that
+// narrows: /api/files/search, the explorer's search and the AI and MCP name
+// search.
 type narrowing struct {
 	crit     nodefilter.Criteria
 	viewer   int64
 	ctx      context.Context
 	store    db.Store
+	res      *acl.Resolver
 	nodes    map[int64]*model.Node
 	storages map[int64]string
+	sets     map[int64]*acl.Set
+	scoped   map[*model.Node]bool
 }
 
-// newNarrowing binds crit to the request. A nil result is never returned:
-// an inactive narrowing accepts everything and costs nothing.
-func newNarrowing(ctx context.Context, store db.Store, crit nodefilter.Criteria) *narrowing {
+// newNarrowing binds crit to the request; res (nil: no ACL) scopes the rows a
+// figure bound reads. A nil result is never returned: an inactive narrowing
+// accepts everything and costs nothing.
+func newNarrowing(ctx context.Context, store db.Store, res *acl.Resolver, crit nodefilter.Criteria) *narrowing {
 	var viewer int64
 	if u := auth.UserFrom(ctx); u != nil {
 		viewer = u.ID
 	}
-	return &narrowing{crit: crit, viewer: viewer, ctx: ctx, store: store,
-		nodes: map[int64]*model.Node{}, storages: map[int64]string{}}
+	return &narrowing{crit: crit, viewer: viewer, ctx: ctx, store: store, res: res,
+		nodes: map[int64]*model.Node{}, storages: map[int64]string{},
+		sets: map[int64]*acl.Set{}, scoped: map[*model.Node]bool{}}
+}
+
+// readsFigures says the narrowing bounds a row's date or size: the figures
+// scopeNodes may change.
+func (nw *narrowing) readsFigures() bool {
+	c := nw.crit
+	return c.ModifiedAfter != nil || c.ModifiedBefore != nil || c.MinSize != nil || c.MaxSize != nil
+}
+
+// scope gives n the figures its reader is owed (openable_sizes.go), once.
+func (nw *narrowing) scope(n *model.Node) {
+	if nw.res == nil || nw.scoped[n] {
+		return
+	}
+	nw.scoped[n] = true
+	scopeNodes(nw.ctx, nw.res, func(id int64) *acl.Set {
+		set, ok := nw.sets[id]
+		if !ok {
+			if st, err := nw.store.GetStorage(nw.ctx, id); err == nil && st != nil {
+				set, _ = nw.res.LoadSet(nw.ctx, auth.UserFrom(nw.ctx), st)
+			}
+			nw.sets[id] = set
+		}
+		return set
+	}, []*model.Node{n})
 }
 
 func (nw *narrowing) active() bool { return nw != nil && nw.crit.Active() }
@@ -79,6 +118,9 @@ func (nw *narrowing) accepts(n *model.Node) bool {
 	}
 	if n == nil {
 		return false
+	}
+	if nw.readsFigures() {
+		nw.scope(n)
 	}
 	storage := ""
 	if nw.crit.UnderStorage != "" || nw.crit.NotUnderStorage != "" {

@@ -112,6 +112,8 @@ import { GATE_SOURCES, PROFILES, deferredSpecs, deferredWork, newestTag, parseMe
 import { Gates, banner, bold, dim, findBash, gitOut, green, loadState, lsRemote, red, revParse, saveState, slash, stateFile, takeLock, yellow } from './release/engine.mjs';
 import { ACKS, RUNNERS, STAGES, closeDeferred, forgetRemotes } from './release/stages.mjs';
 import { affectedSurfaces, releaseSurfaces, serverPatch } from './release/surfaces.mjs';
+import { cpuLimits, cpuLimitsWords } from './release/cpu-limits.mjs';
+import { loadSettings } from './lib/settings.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -425,6 +427,16 @@ const R = {
 };
 
 // ── run ─────────────────────────────────────────────────────────────────────
+// What the release and every command it starts may take of this machine
+// (scripts/release/cpu-limits.mjs; lesson #2074). Unset: everything.
+let limits;
+try {
+  limits = cpuLimits(loadSettings({ envVar: 'FILEX_TRAIN_ENV', fallback: 'filex-train.env' }).env);
+} catch (e) {
+  usage(e.message);
+}
+Object.assign(process.env, limits.vars);
+if (limits.nice) os.setPriority(0, Math.max(os.getPriority(0), limits.nice));
 console.log(`${bold(`filex release ${tag}`)}${opts.dry ? `  ${yellow('DRY RUN — nothing is written, pushed or tagged')}` : ''}`);
 let branchName = 'detached';
 try {
@@ -434,6 +446,7 @@ try {
 }
 console.log(`  repo    ${slash(REPO)}  (${branchName} @ ${revParse(REPO, 'HEAD')?.slice(0, 10)})`);
 console.log(`  export  ${slash(exp)}`);
+if (cpuLimitsWords(limits)) console.log(`  cpu     ${cpuLimitsWords(limits)} ${dim('(FILEX_RELEASE_CPUS, FILEX_RELEASE_NICE)')}`);
 console.log(`  profile ${profile}${profileChanged ? ` ${yellow(`(was ${profileWas}: changed by --profile)`)}` : ''}${opts.noCache ? ' · every gate runs (--no-cache)' : ''}${opts.chain ? ` · chain ${slash(opts.chain)}` : ''}`);
 if (chosen && profile === chosen.profile) console.log(`  ${yellow('server')}  a server patch: ${chosen.why}`);
 if (state.mergePrs?.length) console.log(`  merge   ${state.mergePrs.map((n) => `#${n}`).join(', ')} ${dim('(the export commit merges their heads: GitHub marks them merged)')}`);

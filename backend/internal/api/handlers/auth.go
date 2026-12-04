@@ -252,12 +252,17 @@ func (h *Auth) Login(w http.ResponseWriter, r *http.Request) {
 	//
 	// Both answers carry the gate as a reason code too (auth.LoginBlockReason),
 	// so the form says it in the reader's language, as the SSO page does.
+	//
+	// After the password, so the reason tells nobody anything they did not
+	// already hold: an account a sign-up opened says it is waiting for its
+	// address to be confirmed (email_unconfirmed) or for an administrator
+	// (account_pending), as an SSO sign-in's held account does.
 	if !user.Enabled {
 		_ = h.Store.DeleteSession(r.Context(), token)
 		writeJSON(w, http.StatusForbidden, map[string]any{
 			"error":    "this account is disabled",
 			"disabled": true,
-			"reason":   auth.SSOReasonAccountDisabled,
+			"reason":   auth.LoginBlockReason(r.Context(), h.Store, h.MultiTenant, user),
 		})
 		return
 	}
@@ -307,12 +312,25 @@ func (h *Auth) Login(w http.ResponseWriter, r *http.Request) {
 	if h.handOff(w, r, lr, user, token) {
 		return
 	}
-	h.adoptSignInLanguage(r, user)
-	h.setSessionCookie(w, r, token)
+	h.openSession(w, r, user, token)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user":  user,
 		"token": token,
 	})
+}
+
+// openSession hands a sign-in that passed every gate its session: the last
+// sign-in is stamped (auth.RecordSignIn), the account adopts the sign-in's
+// language when it holds none, and the session cookie is written. ⭐ The one
+// end of every browser sign-in: the password form (after its realm, account,
+// tenant and second-factor checks), the SSO callback (after
+// auth.LoginBlockReason), and the realm handoff that finishes either of them
+// on the tenant's own address. A sign-in handed off is stamped there, where
+// the session is opened, not on the address that issued the ticket.
+func (h *Auth) openSession(w http.ResponseWriter, r *http.Request, u *model.User, token string) {
+	auth.RecordSignIn(r.Context(), h.Store, u)
+	h.adoptSignInLanguage(r, u)
+	h.setSessionCookie(w, r, token)
 }
 
 // adoptSignInLanguage gives an account that holds NO language the one its
@@ -453,8 +471,7 @@ func (h *Auth) Handoff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth.AuditHandoff(ctx, h.Store, auth.AuditHandoffUsed, t, host, "")
-	h.adoptSignInLanguage(r, u)
-	h.setSessionCookie(w, r, token)
+	h.openSession(w, r, u, token)
 	out := map[string]any{"user": u, "token": token}
 	// An MCP authorization the person was signing in for continues here:
 	// the one the ticket carried from the address that issued it, else one
@@ -732,8 +749,7 @@ func (h *Auth) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 		writeOIDCBounce(w, r, target)
 		return
 	}
-	h.adoptSignInLanguage(r, usr)
-	h.setSessionCookie(w, r, token)
+	h.openSession(w, r, usr, token)
 	// Land on the panel via a 200 HTML bounce rather than a 302. A
 	// TLS-terminating CDN (Cloudflare, measured live) strips a Domain-scoped
 	// Set-Cookie from a 3xx response but keeps it on a 200 — so a 302 here

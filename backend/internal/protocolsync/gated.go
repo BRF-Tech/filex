@@ -209,8 +209,9 @@ func (s *Syncer) PurgeTree(ctx context.Context, st *model.Storage, del storage.D
 				return derr
 			}
 			// The file's rows go with its bytes, quietly: the folder is
-			// announced once, when its own rows go below.
-			s.DeleteRows(work, st, fp)
+			// announced once, when its own rows go below, and its grants
+			// (and those of everything in it) go then, in one step.
+			s.dropRows(work, st, fp)
 		}
 		if end >= len(files) {
 			break

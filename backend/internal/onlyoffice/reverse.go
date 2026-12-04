@@ -330,7 +330,7 @@ func (s *Service) CheckReversePath(ctx context.Context, t *Target) ReverseResult
 	}
 	base := strings.TrimRight(tgt.CallbackURL, "/")
 	if base == "" {
-		base = strings.TrimRight(s.PublicURL, "/")
+		base = strings.TrimRight(s.publicURL(), "/")
 	}
 	if base == "" {
 		return ReverseResult{Detail: "filex has no public URL to be reached at"}

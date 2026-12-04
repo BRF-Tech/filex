@@ -254,6 +254,16 @@ func MoveDest(ctx context.Context, drv storage.Driver, src, dst string, taken ..
 	return uniqueCopyDest(ctx, drv, src, dst, taken...)
 }
 
+// MovedAwaySync is what a DBSync adds to finish a move to another storage
+// (handlers.Manager does): once the source is deleted, the access written
+// about it - the folder grants at its path and below - is removed with it and
+// written to the audit log (task #403). Left on the path, a grant reached
+// whatever took the old name next; the source row's shares, comments and stars
+// already went with the row.
+type MovedAwaySync interface {
+	SyncMovedAway(ctx context.Context, srcStorageID int64, src string, dstStorageID int64, dst string)
+}
+
 // isCross reports whether this op's two ends live in different storages.
 func (s *Service) isCross(op *Op) bool {
 	return op.DestStorageID != 0 && op.DestStorageID != op.StorageID
@@ -325,6 +335,12 @@ func (s *Service) crossTransfer(ctx context.Context, srcDrv, dstDrv storage.Driv
 		func() error { return del.Delete(ctx, src) },
 		func() {
 			if s.dbsync != nil {
+				// The grants first: the hard delete's DeleteRows would
+				// remove them as a purge, and the audit log would not say
+				// where the item went (task #403).
+				if ma, ok := s.dbsync.(MovedAwaySync); ok {
+					ma.SyncMovedAway(ctx, op.StorageID, src, op.DestStorageID, dst)
+				}
 				s.dbsync.SyncHardDelete(ctx, op.StorageID, src)
 			}
 		},

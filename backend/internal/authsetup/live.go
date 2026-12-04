@@ -30,6 +30,11 @@ type Options struct {
 	MultiTenant   bool
 	RecoveryLogin bool
 	PublicURL     string
+	// PublicURLFunc, when set, answers PublicURL at the moment a provider is
+	// built: the install's public address (internal/publicaddr), a value
+	// saved on the admin panel included. An OIDC provider whose callback the
+	// page leaves empty gets <that address>/api/auth/oidc/callback.
+	PublicURLFunc func() string
 	// LoginEmailToken is the installation's e-mail token (FILEX_OS_LOGIN_EMAIL_TOKEN):
 	// what follows the `@` of an account a provider knows only by login name.
 	// Environment only — never a page field: it is part of every such account's
@@ -166,6 +171,19 @@ func (s *Set) Recovery() bool { return s.recovery }
 
 // PasswordLogin reports whether the password form is answered at all.
 func (s *Set) PasswordLogin() bool { return s.login != nil }
+
+// LocalLogin reports whether filex's own password sign-in (the `local`
+// provider) is running: what a sign-up on the sign-in page makes an account
+// for (handlers/registration.go). Not the recovery sign-in, which is the
+// bootstrap administrator's only.
+func (s *Set) LocalLogin() bool {
+	for _, e := range s.Entries {
+		if e.Name == "local" && e.Driver != nil {
+			return true
+		}
+	}
+	return false
+}
 
 // HasDirectory reports whether a directory judges passwords on the file
 // protocols.
@@ -876,4 +894,12 @@ func (h *hostBound) serves(r *http.Request) bool {
 		}
 	}
 	return h.set.binds.Bound(h.instance, tid)
+}
+
+// publicURL is the install's public address as it is now.
+func (o Options) publicURL() string {
+	if o.PublicURLFunc != nil {
+		return o.PublicURLFunc()
+	}
+	return o.PublicURL
 }

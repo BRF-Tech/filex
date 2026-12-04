@@ -1213,8 +1213,8 @@ hash to the name and start like a picture of that extension
 The code is the one-time code the store's "My instances" page made for this
 filex's address (`fxc_` and 43 characters of base64url; filex refuses another
 shape before asking). `public_key` is a fresh ed25519 key filex made for this
-store; `filex_origin` is this filex's own address (the origin of
-[`FILEX_PUBLIC_URL`](CONFIGURATION.md#public-url), or - unset - the origin the
+store; `filex_origin` is this filex's own address (the origin of the
+[public address](CONFIGURATION.md#public-url), or - unset - the origin the
 request arrived at, the rule an install link is held to); `filex_instance_id`
 is the id it counts license seats by. `200` and a payload signed with an `index` key:
 
@@ -1375,8 +1375,10 @@ store install:
 - **The intent.** `filex_origin` is required: the filex the link was made
   for, as an origin (`https://files.example.com`, no path). filex lower-cases
   the scheme and the host, drops the default port and compares it with the
-  origin of [`FILEX_PUBLIC_URL`](CONFIGURATION.md#public-url), or - unset - with the origin the request
-  arrived at (`400 intent_wrong_instance`, `detail: {filex_origin,
+  origin of the [public address](CONFIGURATION.md#public-url)
+  (`FILEX_PUBLIC_URL`, `public_url` or the admin panel's), or - unset - with
+  the origin the request arrived at, its forwarded host and scheme believed
+  only from a trusted proxy (`400 intent_wrong_instance`, `detail: {filex_origin,
   this_filex}`; missing or with a path: `400 intent_invalid`). A configured
   `FILEX_PUBLIC_URL` that does not parse as an http(s) origin refuses every
   link (`400 intent_wrong_instance`, `detail: {public_url_invalid: true}`) -
@@ -2349,12 +2351,17 @@ is refused (`shortener_taken`). The module's `shorten` export answers:
 type ShortenInput struct {
     Target   ShortenTarget // {kind: share|file_request|upload, url, link, name}
     Existing bool          // only the address the link already has, or "": make nothing
+    Code     string        // 0.64: the person's own code for a NEW address, "" for the app's
     Bases    []RouteBase   // the route's bases for the person's tenant
     Actor    *Actor
     Locale   string
     Settings map[string]string
 }
-type ShortenOutput struct { URL string; Error Text } // the URL lies on one of Bases
+type ShortenOutput struct {
+    URL     string // lies on one of Bases
+    Error   Text
+    OwnCode bool   // 0.64: this person may give a new address a code of their own
+}
 ```
 
 - `link` names a public link across calls (its token), so the app answers
@@ -2365,12 +2372,24 @@ type ShortenOutput struct { URL string; Error Text } // the URL lies on one of B
 - **A mailed link carries its short address.** The share mail and the OS
   share sheet ask `shorten` with `existing: true` and use the answer when
   there is one.
+- **A code of the person's own (0.64).** The share dialog and My shares ask
+  `existing: true` first. Answer `own_code: true` there for a person who may
+  choose the code (the app's own setting and permission decide), and the
+  dialog draws a field beside **Get short link**; what is typed there arrives
+  as `code`, trimmed, at most 128 bytes (`wire.ShortenMaxCode`; a longer one
+  is refused at the door with `400 short_code_too_long`). `code` never comes
+  with `existing`. Left empty, it is `""` and the app makes its own code. A
+  request may carry a code without the field (an API client): the app still
+  decides, and refuses a code it does not take, a taken one or one against
+  its rule with `error`. An app that never answers `own_code` is offered no
+  field, as before 0.64; a host before 0.64 never sends `code` and ignores
+  `own_code`, so one build serves both.
 
 | Route (signed in) | |
 |---|---|
 | `GET /api/files/capabilities` | `short_links: {available}`: a shortener runs and the caller holds its permission |
-| `GET /api/files/short-links?share=<token>` | `{url}`: the address the link has, `""` for none |
-| `POST /api/files/short-links {share}` | `{url}`; `403 permission_denied`, `404`, `409 no_shortener`, `503 app_busy`, `422 shorten_refused {message}` |
+| `GET /api/files/short-links?share=<token>` | `{url, own_code}`: the address the link has (`""` for none), and whether the person may give a new one a code of their own (0.64) |
+| `POST /api/files/short-links {share, code?}` | `{url, own_code}`; `400 short_code_too_long` (over 128 bytes), `403 permission_denied`, `404`, `409 no_shortener`, `503 app_busy`, `422 shorten_refused {message}` (the app's sentence: a taken code, one against its rule) |
 
 The link must be one the caller may mail: its creator or an administrator,
 still working, and what making it took on its item today.

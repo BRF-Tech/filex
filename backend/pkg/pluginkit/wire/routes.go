@@ -134,13 +134,26 @@ type ShortenInput struct {
 	Target ShortenTarget `json:"target"`
 	// Existing asks only for the short address the link already has: answer
 	// it, or an empty URL, and make nothing (filex asks this when it writes
-	// a link into a mail).
-	Existing bool              `json:"existing,omitempty"`
+	// a link into a mail, and when the share dialog shows a link).
+	Existing bool `json:"existing,omitempty"`
+	// Code is the code the person typed for a NEW short address ("offer"
+	// for l.example.com/offer), trimmed, at most ShortenMaxCode bytes; ""
+	// for a code the app makes (filex 0.64.0). It is never sent with
+	// Existing. filex's dialog offers the field only to a person the app
+	// answered OwnCode for, but a request may carry one anyway: an app that
+	// does not take codes makes its own, and one that does still decides
+	// whether this person may, and refuses a code that is taken or breaks
+	// its rule with Error.
+	Code     string            `json:"code,omitempty"`
 	Bases    []RouteBase       `json:"bases"`
 	Actor    *Actor            `json:"actor,omitempty"`
 	Locale   string            `json:"locale,omitempty"`
 	Settings map[string]string `json:"settings,omitempty"`
 }
+
+// ShortenMaxCode is the longest code (in bytes) filex hands `shorten`; a
+// longer one is refused at the door (`code_too_long`).
+const ShortenMaxCode = 128
 
 // ShortenOutput is what `shorten` answers: the short address, on one of the
 // bases it was handed, or an empty URL for none. Error refuses, with a
@@ -148,6 +161,12 @@ type ShortenInput struct {
 type ShortenOutput struct {
 	URL   string `json:"url,omitempty"`
 	Error Text   `json:"error,omitempty"`
+	// OwnCode says this person may give a new short address of this link a
+	// code of their own (filex 0.64.0): filex's dialog then offers a field
+	// for it beside "Get short link" and hands what is typed there as
+	// ShortenInput.Code. Answer it on an Existing ask, where the dialog
+	// reads it; an app that never sets it is offered no field, as before.
+	OwnCode bool `json:"own_code,omitempty"`
 }
 
 // ResetInput is what the host hands the optional `reset` export, just before

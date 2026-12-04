@@ -319,7 +319,9 @@ func (a *aiOps) CreateUploadTicket(ctx context.Context, req uploadTicketRequest)
 		return nil, err
 	}
 
-	url := a.tenants.ForStorage(ctx, s.ID) + "/u/" + tok
+	// Handed back to the caller who minted it (ForStorageCaller, as a share
+	// link the same tools make).
+	url := a.tenants.ForStorageCaller(ctx, s.ID) + "/u/" + tok
 	return &uploadTicketInfo{
 		URL:        url,
 		Ticket:     tok,

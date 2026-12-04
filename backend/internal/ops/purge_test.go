@@ -12,7 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/api/handlers"
+	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
+	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/trash"
@@ -29,7 +31,9 @@ import (
 // does.
 func (f *opsFixture) withPurger() {
 	resolve := func(int64) (storage.Driver, error) { return f.drv, nil }
-	f.svc.SetPurger(handlers.NewTrash(trash.New(f.store, resolve, nil), f.store))
+	svc := trash.New(f.store, resolve, nil)
+	svc.GrantsGone = protocolsync.TrashGrantsGone(f.store) // as internal/server wires it
+	f.svc.SetPurger(handlers.NewTrash(svc, f.store))
 }
 
 func TestOpsWorker_Purge_TakesAFolderOutOfTheTrashForGood(t *testing.T) {
@@ -37,6 +41,12 @@ func TestOpsWorker_Purge_TakesAFolderOutOfTheTrashForGood(t *testing.T) {
 	f.withPurger()
 	f.seedDir(t, "Leon")
 	f.seedIn(t, "Leon", "a.txt", "a")
+	// Its grants go with it (task #403): left on the path, a new Leon would
+	// answer with them.
+	ada, err := f.store.CreateUser(context.Background(), "ada@example.test", "x", model.RoleUser, "en", "UTC")
+	require.NoError(t, err)
+	_, err = f.store.CreateFileGrant(context.Background(), &model.FileGrant{StorageID: f.st.ID, PathPrefix: "Leon", IsDir: true, UserID: ada.ID, Level: model.GrantEditor})
+	require.NoError(t, err)
 	ids := f.trashAll(t, "Leon")
 
 	op := f.runOp(t, ops.OpPurge, ids, "")
@@ -47,6 +57,9 @@ func TestOpsWorker_Purge_TakesAFolderOutOfTheTrashForGood(t *testing.T) {
 	assert.True(t, err != nil || n == nil, "the trash entry is still there")
 	objs, _ := f.drv.List(context.Background(), trash.Prefix)
 	assert.Empty(t, objs, "bytes were left in the trash")
+	grants, err := f.store.ListFileGrantsByStorage(context.Background(), f.st.ID)
+	require.NoError(t, err)
+	assert.Empty(t, grants, "the purged folder's grant is still on its path")
 }
 
 func TestOpsWorker_Purge_WithNoPurgerWiredFails(t *testing.T) {

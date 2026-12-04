@@ -79,6 +79,19 @@ const props = defineProps<{
   /** Authenticated thumb resolver (useThumbs.src) — the grid needs it in an
    *  embed, where a bare root-relative `thumb_url` is not authenticated. */
   thumbSrc?: (n: FileNode) => string | null;
+  /**
+   * Task #400: the person is known NOT to be an administrator of this server
+   * (the capabilities answered `caller_admin: false`). Then an empty storage
+   * block says the account has been given none yet, not that the server has
+   * none - an ordinary account cannot add a storage, and "an administrator
+   * adds them" sent them looking for a setting. Absent (an embedder that does
+   * not say, or an administrator): the general sentence.
+   *
+   * ⚠ Said as "ordinary", not as `admin`: Vue casts an ABSENT boolean prop to
+   * false, so an `admin` prop would have called every embedder's person an
+   * ordinary account.
+   */
+  ordinaryAccount?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -154,13 +167,14 @@ const storageTile = fileIconTile({ type: 'dir', mime_type: 'inode/storage' });
 /**
  * What a storage card says under its name.
  *
- * ⚠ A size only when the server reported one, and it is the same quantity for
- * everybody who gets it (`/api/admin/storages` for an operator, the
- * RBAC-filtered `/api/files/quota/storages` for everybody else). The per-USER
- * quota is a sum across every storage, so printing that here would be a number
- * about the person under a label about the drive. With no figure the caption
- * names the kind of thing instead: a card with no size line says less; a card
- * with the wrong size line says something false.
+ * ⚠ A size only when the server reported one, and it is what the reader can
+ * open of the drive (`/api/admin/storages` for an operator, the RBAC-filtered
+ * `/api/files/quota/storages` for everybody else: the whole drive for whoever
+ * can open its root, the folders they were granted otherwise, GitHub #149).
+ * The per-USER quota is a sum across every storage, so printing that here
+ * would be a number about the person under a label about the drive. With no
+ * figure the caption names the kind of thing instead: a card with no size line
+ * says less; a card with the wrong size line says something false.
  */
 function storageCaption(s: HomeStorage): string {
   if (typeof s.usedBytes !== 'number' || s.usedBytes < 0) return t('conn.guide.storage');
@@ -272,8 +286,14 @@ function openNode(n: FileNode) {
           <rect x="26" y="54" width="68" height="18" rx="5" />
           <path d="M38 39h.01M38 63h.01" />
         </svg>
-        <p class="fe-state__title">{{ t('home.storages.empty') }}</p>
-        <p class="fe-state__hint">{{ t('home.storages.hint') }}</p>
+        <template v-if="ordinaryAccount">
+          <p class="fe-state__title">{{ t('home.storages.no_access') }}</p>
+          <p class="fe-state__hint">{{ t('home.storages.no_access_hint') }}</p>
+        </template>
+        <template v-else>
+          <p class="fe-state__title">{{ t('home.storages.empty') }}</p>
+          <p class="fe-state__hint">{{ t('home.storages.hint') }}</p>
+        </template>
       </div>
     </section>
 

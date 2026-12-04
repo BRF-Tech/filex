@@ -25,6 +25,7 @@ import {
   explorerRowKey,
   qualifiedFromHash,
   sameRowPath,
+  translate,
   type AccountAction,
   type ExplorerConfig,
   type ExplorerMenuRow,
@@ -808,8 +809,20 @@ function firstAdminPage(): string {
              when it has several that nobody granted them (RBAC on, docs/RBAC).
              Telling that user the server is empty sends them to configure
              something they cannot configure — the same admin-tool framing as
-             the URL and the tab title in GitHub #14. -->
-        <p>{{ auth.isAdmin ? t('explore.noStorage') : t('explore.noAccess') }}</p>
+             the URL and the tab title in GitHub #14.
+
+             Task #400 (GitHub discussion #148): the non-admin's words are the
+             explorer's own (core `home.storages.no_access*`), the sentences
+             its Home block says for the same account - that the ACCOUNT has
+             no storage yet and an administrator gives it one, not that
+             "nothing has been shared", which read as a share somebody forgot. -->
+        <p v-if="auth.isAdmin">{{ t('explore.noStorage') }}</p>
+        <template v-else>
+          <p class="font-medium text-zinc-700 dark:text-zinc-200" data-testid="explore-no-access">
+            {{ translate(String(locale), 'home.storages.no_access') }}
+          </p>
+          <p class="max-w-md text-center">{{ translate(String(locale), 'home.storages.no_access_hint') }}</p>
+        </template>
         <Button v-if="auth.isAdmin" size="sm" variant="primary" @click="router.push({ name: 'storages.new' })">
           {{ t('explore.addStorage') }}
         </Button>

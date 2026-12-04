@@ -37,10 +37,11 @@
 export type CaptchaProvider = 'none' | 'turnstile' | 'recaptcha';
 
 /** The forms filex protects, each on or off on the server. */
-export type CaptchaForm = 'login' | 'demo_login' | 'share_password' | 'file_request';
+export type CaptchaForm = 'login' | 'demo_login' | 'register' | 'share_password' | 'file_request';
 
-/** Every form, in the order the settings page lists them. */
-export const CAPTCHA_FORMS: readonly CaptchaForm[] = ['login', 'demo_login', 'share_password', 'file_request'];
+/** Every form, in the order the settings page lists them. `register` is the
+ *  sign-up on the sign-in page (task #400). */
+export const CAPTCHA_FORMS: readonly CaptchaForm[] = ['login', 'register', 'demo_login', 'share_password', 'file_request'];
 
 /** What `GET /api/captcha/config` answers (no session, never cached). */
 export interface CaptchaPublicConfig {
