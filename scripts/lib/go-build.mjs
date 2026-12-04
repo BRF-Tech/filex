@@ -138,8 +138,18 @@ export function goToolchain() {
  */
 /**
  * The Go version the module in `dir` asks for, as a GOTOOLCHAIN value
- * ("go1.26.0"), or null when no go.mod can be read. `dir` may be the module
+ * ("go1.26.11"): its `toolchain` line when it has one, else its `go` line
+ * ("go1.26.0"); null when no go.mod can be read. `dir` may be the module
  * directory or one below it.
+ *
+ * ⚠ The toolchain line wins (0.64.0): go 1.26.0 builds a wasip1 module that
+ * starts with 36 MiB of memory (575 pages; 1.26.5 and later: 63), over the
+ * 32 MB an administrator may give a thumbnail app, so the echo fixture built
+ * on GitHub (setup-go reads only the go line, 1.26.0) failed
+ * TestDrawThumbnail_LimitsTheAdministratorSets while every machine with a
+ * newer Go passed it. The go line stays the minimum the module asks of
+ * whoever builds against it; the toolchain line is the Go its own builds and
+ * tests run (the go command switches to it by itself, as CI's does).
  *
  * WHY every Go gate is pinned to it: the machine's own Go is not the Go the
  * release ships. The images build with go.mod's golang:<major.minor> and CI reads
@@ -154,7 +164,10 @@ export function goModToolchain(dir) {
   for (let up = 0; up < 4; up++) {
     const f = path.join(at, 'go.mod');
     if (existsSync(f)) {
-      const m = /^go\s+(\d+)\.(\d+)(?:\.(\d+))?\s*$/m.exec(readFileSync(f, 'utf8'));
+      const text = readFileSync(f, 'utf8');
+      const tc = /^toolchain\s+go(\d+)\.(\d+)\.(\d+)\s*$/m.exec(text);
+      if (tc) return `go${tc[1]}.${tc[2]}.${tc[3]}`;
+      const m = /^go\s+(\d+)\.(\d+)(?:\.(\d+))?\s*$/m.exec(text);
       return m ? `go${m[1]}.${m[2]}.${m[3] ?? '0'}` : null;
     }
     const parent = path.dirname(at);

@@ -144,6 +144,15 @@ func (h *Grants) resolvePath(w http.ResponseWriter, r *http.Request, raw string)
 		return nil, "", false
 	}
 	rel = acl.CleanRel(rel)
+	// ⚠ The trash folder itself is not in the trash: it is one of filex's
+	// own folders, refused by name (403 RESERVED_NAME) as the write gate
+	// refuses .versions or .thumbs. 0.64.0's gate went red on
+	// TestInternalDirs_PeopleCannotWriteThere when the check below answered
+	// a grant on it 409 in_trash.
+	if strings.Trim(rel, "/") == syspath.Trash {
+		writeReserved(w, r, rel)
+		return nil, "", false
+	}
 	// Something in the trash is given no new access and listed by no panel
 	// (task #403): its grants went into the trash with it, come back with
 	// its restore, and until then can only be removed.

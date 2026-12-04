@@ -19,7 +19,8 @@ about to do.
 ## Development setup
 
 Requirements:
-- Go 1.26+ (`backend/go.mod` declares 1.26.0; the images build on golang:1.26)
+- Go 1.26+ (`backend/go.mod` declares 1.26.0, and its `toolchain go1.26.11` is
+  the Go the tests and the release's gates run; the images build on golang:1.26)
 - Node.js 20+
 - pnpm 9+
 - (optional) Docker, ffmpeg, ghostscript for thumbnail dev; an ONLYOFFICE
@@ -3913,9 +3914,13 @@ ones not yet published apply on top of one another in this order:
     `filex-watch.yml` set up Go `"1.26"`, the newest 1.26.x with its security
     fixes, not go.mod's 1.26.0 (`desktop` read `go-version-file` until then);
     `shots.yml` moves from `"1.25"` to `"1.26"`. The jobs that only test keep
-    `go-version-file`, the Go the release's gates pin. `goToolchainPins.test.ts`
-    wants no workflow below go.mod's Go, and every Dockerfile on its golang
-    image.
+    `go-version-file`, the Go the release's gates pin: setup-go installs the
+    go line (1.26.0) and the go command switches to go.mod's `toolchain` line
+    by itself. That line was added at 0.64.0's gate: go 1.26.0 builds a
+    wasip1 module that starts with 36 MiB of memory, and the echo fixture
+    built on GitHub failed `TestDrawThumbnail_LimitsTheAdministratorSets`.
+    `goToolchainPins.test.ts` wants no workflow below go.mod's Go, every
+    Dockerfile on its golang image, and the toolchain line past 1.26.0's.
 
 Apply them in the public checkout **after** the first preflight of
 `pnpm release X.Y.Z` passed (it wants that checkout in step with GitHub) and

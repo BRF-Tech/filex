@@ -2,6 +2,8 @@ module github.com/brf-tech/filex/backend
 
 go 1.26.0
 
+toolchain go1.26.11
+
 require (
 	github.com/andybalholm/cascadia v1.3.5
 	github.com/aws/aws-sdk-go-v2 v1.30.3
