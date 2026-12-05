@@ -28,6 +28,8 @@
 //     fails only on CircleCI;
 //   - the images are the versions the tree pins (backend/go.mod,
 //     pnpm-lock.yaml), so CircleCI tests the toolchain the release builds with;
+//   - the jobs that build and test set up the Node major GitHub's ci.yml
+//     sets up, not the image's (0.64.0's image brought Node 26 unasked);
 //   - the workflow is the one the release gate reads (plan.circleciWorkflow),
 //     and every job a plan gate says CircleCI runs is in it;
 //   - main only, and no secret: it publishes nothing and reads nothing.
@@ -47,6 +49,7 @@ import { BROWSER_BUILD, GO_SERVICES } from '../../../scripts/ci-parts.mjs';
 import { planProfile, shardAtNode } from '../../../scripts/lib/test-shards.mjs';
 import plan from '../../../scripts/release/plan.mjs';
 import { bashArray } from '../helpers/exporterArrays';
+import { DIR } from '../helpers/releaseWorkflow';
 
 const REPO = path.resolve(__dirname, '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(REPO, rel), 'utf8');
@@ -72,14 +75,22 @@ function keysOf(lines: string[]): string[] {
   return lines.map((l) => /^ {2}([a-z0-9_-]+):\s*$/.exec(l)?.[1]).filter((k): k is string => !!k);
 }
 
-/** One job's lines, from `  <name>:` under `jobs:` to the next job. */
-function job(name: string): string[] {
-  const lines = section('jobs');
+/** One entry's lines (a job, a command), from `  <name>:` under its section to the next entry. */
+function entry(sectionName: string, name: string): string[] {
+  const lines = section(sectionName);
   const start = lines.findIndex((l) => l === `  ${name}:`);
   if (start < 0) return [];
   const end = lines.findIndex((l, i) => i > start && /^ {2}[a-z0-9_-]+:\s*$/.test(l));
   return lines.slice(start, end < 0 ? lines.length : end);
 }
+
+/** One job's lines, from `  <name>:` under `jobs:` to the next job. */
+function job(name: string): string[] {
+  return entry('jobs', name);
+}
+
+/** The Node major commands.setup-node installs ("22"). */
+const nodeMajor = () => /^\s+major=(\d+)\s*$/m.exec(entry('commands', 'setup-node').join('\n'))?.[1];
 
 const JOBS = keysOf(section('jobs'));
 const parallelism = (name: string) => Number(/^\s+parallelism:\s*(\d+)\s*$/m.exec(job(name).join('\n'))?.[1] ?? NaN);
@@ -179,6 +190,40 @@ describe('.circleci/config.yml: a green run means what a green GitHub run means'
     expect(web).toContain("pnpm --filter='./web' --filter='./packages/*' test");
     expect(web).toMatch(/^\s+TZ: UTC$/m);
     expect(web).toContain('node --experimental-strip-types --test test/*.test.ts');
+  });
+
+  // ⚠ cimg/go:<go>-node brings the newest Node LTS of the day it was built,
+  // and moves with it: 0.64.0's had Node 26, and the web job went red on
+  // Node's own localStorage (295 tests) while GitHub's Node 20 and 22 were
+  // green. The jobs that build and test set up a Node of their own.
+  it("the jobs that build and test set up their own Node major before pnpm, not the image's", () => {
+    const setup = entry('commands', 'setup-node').join('\n');
+    const major = nodeMajor();
+    expect(major, 'commands.setup-node names its Node major').toBeTruthy();
+    // The newest of that major, as setup-node's "22" is, checked, first on
+    // the PATH of the later steps, and refused when it is another.
+    expect(setup).toContain('base="https://nodejs.org/dist/latest-v${major}.x"');
+    expect(setup).toContain('sha256sum -c -');
+    expect(setup).toContain('>> "$BASH_ENV"');
+    expect(setup).toContain('"v${major}."*)');
+    const engines = Number(/>=\s*(\d+)/.exec(JSON.parse(read('package.json')).engines.node)?.[1]);
+    expect(Number(major), "package.json's engines").toBeGreaterThanOrEqual(engines);
+    const onImage = JOBS.filter((j) => /^\s+executor: go-node$/m.test(job(j).join('\n')));
+    expect(onImage).toEqual(expect.arrayContaining(['build', 'web']));
+    for (const j of onImage) {
+      const lines = job(j);
+      const install = lines.findIndex((l) => /^\s+- pnpm-install:?$/.test(l));
+      if (install < 0) continue;
+      const node = lines.findIndex((l) => /^\s+- setup-node$/.test(l));
+      expect(node, `jobs.${j} sets up Node`).toBeGreaterThan(0);
+      expect(node, `jobs.${j} sets up Node before pnpm`).toBeLessThan(install);
+    }
+  });
+
+  it.skipIf(!DIR)("that Node major is one GitHub's ci.yml sets up", () => {
+    const majors = [...fs.readFileSync(path.join(DIR!, 'ci.yml'), 'utf8').matchAll(/^\s*node-version:\s*["']?(\d+)/gm)].map((m) => m[1]);
+    expect(majors.length, 'ci.yml sets up Node').toBeGreaterThan(0);
+    expect(majors, `ci.yml's node-version values`).toContain(nodeMajor());
   });
 
   it('every script and file it calls, and every file those import, is in this tree, and in the export', () => {

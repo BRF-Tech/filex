@@ -4468,7 +4468,11 @@ own jobs, and runs the same tests on every push of the public `main`
   red unless the engine suites really ran on both engines
   (`scripts/ci/engines-ran.mjs`: without a DSN they skip, and a skip is a
   pass); `go vet` and the embedded UI check in the build job;
-- the web and package unit suites in UTC, and the desktop unit tests;
+- the web and package unit suites in UTC, and the desktop unit tests, on
+  Node 22 as on GitHub, set up by the jobs themselves: the image's Node is
+  its newest LTS and moves with it (0.64.0's had Node 26, and its own
+  `localStorage` hid happy-dom's; `web/vitest.config.ts` turns Node's off
+  in the test workers since);
 - the Playwright suite in Chromium, in parts (`--shard i/N`), against the
   binary the build job made (`BROWSER_BUILD`, what GitHub's build hands its
   parts), prepared as GitHub's parts are, by the same script
@@ -4545,8 +4549,9 @@ which is what happened to a `packaging/ci` patch on 0.52.0.
 to `GO_SERVICES` and `BROWSER_BUILD`, to the shared preparation of the
 browser parts (and to naming no app of its own), to the scripts it calls and
 every file they import (in the tree, and not withheld by the export), to the
-toolchain versions the tree pins (`backend/go.mod`, `pnpm-lock.yaml`) and to
-the names the gate reads, on every web test run.
+toolchain versions the tree pins (`backend/go.mod`, `pnpm-lock.yaml`), to a
+Node major of its own that GitHub's `ci.yml` sets up too, and to the names
+the gate reads, on every web test run.
 
 **Packaging off GitHub.** When the release cannot wait for Actions - the gate
 on CircleCI, or a tag run that cannot get a runner - it is packaged from a

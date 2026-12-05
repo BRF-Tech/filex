@@ -49,7 +49,9 @@ version: 2.1
 
 executors:
   # Go and Node: the build, the Go suite, the unit suites. The Go version is
-  # backend/go.mod's (the guard holds the tag to it).
+  # backend/go.mod's (the guard holds the tag to it); the Node in it is the
+  # image's newest LTS, so the jobs that build and test set up their own
+  # (setup-node below).
   go-node:
     docker:
       - image: cimg/go:1.26-node
@@ -62,6 +64,34 @@ executors:
     resource_class: large
 
 commands:
+  # ⚠ The Node of the jobs that build and test is GitHub's setup-node major
+  # (ci.yml), never the image's. cimg/go:<go>-node carries the newest Node LTS
+  # of the day it was built and moves with it: 0.64.0's had Node 26, whose own
+  # localStorage hid happy-dom's, and the web job was red with GitHub green
+  # (web/vitest.config.ts has turned Node's off since). The newest 22.x, as
+  # setup-node's "22" is, from nodejs.org, checked against its SHASUMS256.txt,
+  # first on the PATH of every later step.
+  setup-node:
+    description: Node 22, as GitHub's setup-node, over the image's own
+    steps:
+      - run:
+          name: Node 22, as GitHub's setup-node
+          command: |
+            major=22
+            base="https://nodejs.org/dist/latest-v${major}.x"
+            dir="$HOME/.local/node"
+            curl -fsSL --retry 3 "$base/SHASUMS256.txt" -o /tmp/node-shasums.txt
+            tarball="$(grep -m 1 -oE "node-v${major}\.[0-9]+\.[0-9]+-linux-x64\.tar\.xz" /tmp/node-shasums.txt)"
+            curl -fsSL --retry 3 "$base/$tarball" -o "/tmp/$tarball"
+            (cd /tmp && grep "  $tarball\$" node-shasums.txt | sha256sum -c -)
+            mkdir -p "$dir"
+            tar -xJf "/tmp/$tarball" -C "$dir" --strip-components=1
+            echo "export PATH=$dir/bin:\$PATH" >> "$BASH_ENV"
+            export PATH="$dir/bin:$PATH"
+            case "$(node --version)" in
+              "v${major}."*) node --version ;;
+              *) echo "node is $(node --version) after the setup, not ${major}"; exit 1 ;;
+            esac
   pnpm-install:
     description: pnpm as package.json pins it, then the workspace from the lockfile
     parameters:
@@ -125,6 +155,7 @@ jobs:
       TZ: UTC
     steps:
       - checkout
+      - setup-node
       - pnpm-install:
           cache: go-node
       - go-modules
@@ -237,6 +268,7 @@ jobs:
       TZ: UTC
     steps:
       - checkout
+      - setup-node
       - pnpm-install:
           cache: go-node
       - run:

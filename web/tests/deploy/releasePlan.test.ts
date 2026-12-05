@@ -227,6 +227,8 @@ describe("this repository's release plan", () => {
     expect(gate(GO_VET).lane).toBe('go');
     // go:embed wants backend/embed/admin, which a fresh tree gets from the UI build.
     expect(gate(GO_VET).after).toEqual([BUILD_UI]);
+    // 0.64.0: Node's default heap is too small for core's vue-tsc.
+    if (!process.env.NODE_OPTIONS) expect(gate(BUILD_UI).env?.NODE_OPTIONS).toBe('--max-old-space-size=4096');
   });
 
   // ⚠ #361, 0.61.2's second round: the docs stage's anchor check read the

@@ -16,6 +16,22 @@ import { takeServerRules } from '@brftech/filex-core/src/lib/serverRules';
 import { failOnNetworkHits } from './helpers/noNetwork';
 import { teardownDom } from './helpers/teardown';
 
+// ⚠ localStorage and sessionStorage are the DOM environment's. Node 25 and
+// later have their own on globalThis and vitest 2 does not replace them: a
+// worker with Node's Web Storage on reads `undefined` there (295 tests in 26
+// files on CircleCI's Node 26). vitest.config.ts turns it off in the forks;
+// a run where that did not take (another pool, a renamed flag,
+// --localstorage-file) stops here, every file with the reason, rather than
+// in scattered TypeErrors.
+for (const name of ['localStorage', 'sessionStorage'] as const) {
+  if (!(globalThis[name] instanceof Storage)) {
+    throw new Error(
+      `${name} is Node's, not the DOM environment's (Node ${process.version}, execArgv ${JSON.stringify(process.execArgv)}): ` +
+        'its Web Storage is on in this worker, see webStorageOff in web/vitest.config.ts',
+    );
+  }
+}
+
 // The server's rules (#211): which files are office documents or text, and
 // the input limits, as /api/files/capabilities publishes them - read from the
 // drift file the Go tests hold to editkind.Published and the server's limits,
