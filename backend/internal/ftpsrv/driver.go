@@ -141,7 +141,7 @@ func (d *driver) AuthUser(cc ftpserver.ClientContext, user, pass string) (ftpser
 	if sni, _ := cc.Extra().(serverName); sni != "" {
 		ctx = auth.WithLoginHost(ctx, string(sni))
 	}
-	p, err := d.srv.cfg.Auth.Any(ctx, user, pass)
+	p, err := d.srv.cfg.Auth.AnyFor(ctx, protocolauth.ConfineHonor, user, pass)
 	if err == nil {
 		// access.ftp (package perm) — the "that account may not use this
 		// protocol" case below, now also decided per account.

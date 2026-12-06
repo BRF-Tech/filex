@@ -313,9 +313,9 @@ With both off, the account opens at once. The sign-up then starts with the
 [New accounts setting](#what-a-new-account-starts-with) like every other new
 account.
 
-![The sign-in page's Create an account form](https://filex.sh/shots/newaccounts/register-1440.dff0e197dfcb.png)
+![The sign-in page's Create an account form](https://filex.sh/shots/newaccounts/register-1440.c3293dd3f305.png)
 
-![The answer to a sign-up while an administrator approves each one](https://filex.sh/shots/newaccounts/register-pending-1440.15b8f8c90412.png)
+![The answer to a sign-up while an administrator approves each one](https://filex.sh/shots/newaccounts/register-pending-1440.3c947df595aa.png)
 
 When registration is closed, the sign-in page shows no link and
 `POST /api/auth/register` answers **403** `registration_closed`. It is also
@@ -707,7 +707,7 @@ knows.
 
 ![Admin → Storages → a storage → Access: two people and a group given the whole storage, each level changed in its row, and Revoke all access](https://filex.sh/shots/storageaccess/storage-access-1440.c3a292fe253f.png)
 
-![The explorer's storage list: Access… on a storage row's menu](https://filex.sh/shots/storageaccess/storage-row-access-1440.47bf006b8e09.png)
+![The explorer's storage list: Access… on a storage row's menu](https://filex.sh/shots/storageaccess/storage-row-access-1440.50058378992c.png)
 
 Under the hood it is an ordinary grant on the storage's **root** - the path
 `<storage>://`, stored with an empty path prefix - so nothing else knows it is

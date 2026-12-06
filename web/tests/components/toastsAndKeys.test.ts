@@ -144,4 +144,28 @@ describe('the self-service key form', () => {
     await flushPromises();
     expect((posted[1] as { scopes: string }).scopes).toBe('read,comments:rw');
   });
+
+  // GitHub #151 (0.65): the folder limit says where it is set what it holds -
+  // the key reaches that folder over WebDAV, SFTP and FTPS too - and the field
+  // is named by its hint for a screen reader.
+  it('says what a folder limit holds, and sends it as the root of the key', async () => {
+    const w = mount(TokensPanel, { props: { config: CONFIG, full: true }, attachTo: document.body });
+    await flushPromises();
+    await flushPromises();
+
+    const hint = w.find('[data-testid="token-root-hint"]');
+    expect(hint.text()).toBe(coreEn['conn.tokens.rootHint']);
+    const field = w.find('[data-testid="token-root"]');
+    expect(field.attributes('aria-describedby')).toBe(hint.attributes('id'));
+    expect(w.find(`label[for="${field.attributes('id')}"]`).text()).toBe(coreEn['conn.tokens.root']);
+    for (const proto of ['WebDAV', 'SFTP', 'FTPS']) {
+      expect(coreEn['conn.tokens.rootHint']).toContain(proto);
+      expect(coreTr['conn.tokens.rootHint']).toContain(proto);
+    }
+
+    await field.setValue('depo://games/saves');
+    await w.find('[data-testid="token-mint"]').trigger('click');
+    await flushPromises();
+    expect((posted[0] as { scopes: string }).scopes).toBe('read,root:depo://games/saves');
+  });
 });

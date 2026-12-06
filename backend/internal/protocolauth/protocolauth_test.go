@@ -246,6 +246,71 @@ func TestConfinedTokenIsRefusedOrCarried(t *testing.T) {
 	}
 }
 
+// GitHub #151 (0.65): the policy is the protocol's, asked at its own call. One
+// resolver serves every protocol and keeps refusing for Any; AnyFor with
+// ConfineHonor lets the same token in with its Root, and the grant sets of the
+// Principal are bounded to it.
+func TestAnyForHonorsAConfinedTokenOnTheSharedResolver(t *testing.T) {
+	store := newStore(t)
+	ctx := context.Background()
+	u := mkUser(t, store, "confined@example.com", model.RoleAdmin)
+	plain := "tok_" + "0123456789abcdef0123456789abcdef"
+	mkToken(t, store, u.ID, "confined", plain, "read,write,"+apitoken.ScopeRootPrefix+"main://projects/acme")
+
+	shared := mkResolver(store, false) // as api/routes.go builds it: ConfineRefuse
+	if _, err := shared.Any(ctx, "confined@example.com", plain); !errors.Is(err, protocolauth.ErrUnauthorized) {
+		t.Fatal("Any accepted a confined token on a refusing resolver")
+	}
+	if _, err := shared.AnyFor(ctx, protocolauth.ConfineRefuse, "confined@example.com", plain); !errors.Is(err, protocolauth.ErrUnauthorized) {
+		t.Fatal("AnyFor ConfineRefuse accepted a confined token")
+	}
+	p, err := shared.AnyFor(ctx, protocolauth.ConfineHonor, "confined@example.com", plain)
+	if err != nil {
+		t.Fatalf("AnyFor ConfineHonor refused a confined token: %v", err)
+	}
+	if p.Confine == nil || p.Confine.Adapter != "main" || p.Confine.Rel != "projects/acme" {
+		t.Fatalf("confinement = %+v, want main://projects/acme", p.Confine)
+	}
+	if shared.Confine != protocolauth.ConfineRefuse {
+		t.Fatal("AnyFor changed the shared resolver's policy")
+	}
+
+	mainSt, err := store.CreateStorage(ctx, &model.Storage{Name: "main", Driver: "local", MountPath: "/main", ConfigJSON: []byte(`{"path":"/x"}`), Enabled: true})
+	if err != nil {
+		t.Fatalf("storage: %v", err)
+	}
+	other, err := store.CreateStorage(ctx, &model.Storage{Name: "other", Driver: "local", MountPath: "/other", ConfigJSON: []byte(`{"path":"/y"}`), Enabled: true})
+	if err != nil {
+		t.Fatalf("storage: %v", err)
+	}
+	if !p.ReachesStorage("main") || p.ReachesStorage("other") {
+		t.Fatal("ReachesStorage does not follow the confinement")
+	}
+	set, err := p.ACL(ctx, mainSt)
+	if err != nil {
+		t.Fatalf("acl: %v", err)
+	}
+	// An administrator's account reaches everything; the token does not.
+	if set.Effective("projects/acme/a.txt") < acl.LevelEditor || set.Effective("projects/beta/a.txt") != acl.LevelNone || set.Effective("") != acl.LevelNone {
+		t.Fatal("the grant set is not bounded to the token's folder")
+	}
+	if !set.CanSee("projects") || set.CanSee("projects/beta") {
+		t.Fatal("the way to the folder is not the only thing visible above it")
+	}
+	if !p.IsConfineRoot("main", "/projects/acme/") || p.IsConfineRoot("main", "projects/acme/x") || p.IsConfineRoot("other", "projects/acme") {
+		t.Fatal("IsConfineRoot does not name the token's folder")
+	}
+	if oset, err := p.ACL(ctx, other); err != nil || oset.StorageVisible() || oset.Effective("x") != acl.LevelNone {
+		t.Fatal("another storage is reachable through a confined token's grant set")
+	}
+
+	// A password is never confined.
+	pw, err := shared.AnyFor(ctx, protocolauth.ConfineHonor, "confined@example.com", testPassword)
+	if err == nil && pw.Confine != nil {
+		t.Fatal("a password sign-in carried a confinement")
+	}
+}
+
 // The cache is a performance device, and its TTL is a security statement. What
 // it must never do is answer for an account the identifier no longer names.
 func TestCacheDoesNotOutliveTheIdentifier(t *testing.T) {

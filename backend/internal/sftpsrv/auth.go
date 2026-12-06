@@ -93,7 +93,7 @@ func (s *Server) passwordCallback(conn ssh.ConnMetadata, password []byte) (*ssh.
 	// The peer's address is the client's: SSH has no forwarded headers. It is
 	// what the sign-in limit counts by.
 	ctx := protocolauth.WithSource(context.Background(), loginguard.ProtoSFTP, clientip.PeerOf(conn.RemoteAddr().String()))
-	p, err := s.cfg.Auth.Any(ctx, login, string(password))
+	p, err := s.cfg.Auth.AnyFor(ctx, protocolauth.ConfineHonor, login, string(password))
 	if err != nil {
 		return nil, errAuth
 	}

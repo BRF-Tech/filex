@@ -90,11 +90,13 @@ Notes:
   and downloads, `write` covers uploads/mkdir/move/copy/locks, `delete`
   covers deletes. A token grants only the scopes it names (an empty list,
   which no door issues any more, grants nothing).
-- Tokens carrying a **`root:` confinement scope are rejected** on `/dav` -
-  the WebDAV tree has no confinement middleware, so accepting a
-  subtree-limited token would widen its reach. Use an unconfined token (or
-  RBAC grants) for WebDAV; to keep a client to one folder, give it an
-  account of its own and that folder ([One client, one folder](#one-client-one-folder)).
+- A token **limited to one folder** (a `root:` scope: **Limit to one folder**
+  when the key is made) is honored since 0.65 and held to that folder: `/dav/`
+  lists only its storage, the folders on the way list nothing but the next
+  step, any other path answers `404` to a read and `403` to a write, and the
+  folder itself cannot be deleted, moved or replaced
+  ([One client, one folder](#one-client-one-folder)). Before 0.65 such a token
+  was refused here with `401`.
 
 ## Connecting
 
@@ -231,8 +233,37 @@ WebDAV enforces exactly the same authorization model as the web UI:
 ### One client, one folder
 
 A client that should reach one folder and nothing else - a game emulator's
-save sync, a camera's uploads, a backup tool - gets an account of its own,
-given that folder:
+save sync, a camera's uploads, a backup tool - gets a key limited to that
+folder (since 0.65), or an account of its own given that folder.
+
+**A key limited to the folder** (since 0.65):
+
+1. Under **Connections → API keys**, make a key with `read`, `write` and
+   `delete`, and write the folder under **Limit to one folder** as
+   `<storage>://<path>`: `depo://games/saves`.
+2. Point the client at the folder itself:
+   `https://fm.example.com/dav/depo/games/saves/`, your login, the key as the
+   password.
+
+The key reaches that folder and nothing else, whatever the account behind it
+reaches: `/dav/` lists only that storage; above the folder, only the folders
+on the way to it, each showing nothing but the next step; any other path
+answers `404` to a read and `403` to a write. Inside the folder it can do what
+its verbs allow, but the folder itself cannot be deleted, moved or replaced. It
+never reaches more than the account: on a storage with per-item access
+control, only what the account was given inside the folder. The limit names
+the storage by its name, so a renamed storage leaves the key reaching nothing
+until a new one is made. The same key is held to the same folder over SFTP and
+FTPS
+([PROTOCOLS.md](PROTOCOLS.md#the-one-thing-to-understand-first-credentials)).
+
+⚠ The limit is a path. A symbolic link the host put inside the folder is
+followed like any other entry when it stays inside the storage (the local
+driver refuses one that leaves it, unless the storage follows links), so a
+link to another folder of the same storage reaches that folder too. A client
+cannot make one over WebDAV, SFTP or FTPS.
+
+**An account of its own** (any version):
 
 1. **Admin → Users → Add user**: an account with the `user` role (say
    `retroarch`), not an administrator - an administrator sees everything.
@@ -243,9 +274,9 @@ given that folder:
    have it off ([RBAC.md](RBAC.md#a-whole-storage-for-people-and-groups) says
    how to turn it on without locking anybody out).
 3. Sign in as that account once and make it a key under **Connections → API
-   keys**, with `read`, `write` and `delete` and **without** a folder limit: a
-   key limited to a folder is refused here ([Authentication](#authentication)),
-   and the grant already is the limit.
+   keys**, with `read`, `write` and `delete`. It needs no folder limit, as the
+   grant already is one; before 0.65 a key with a folder limit was refused
+   here.
 4. Point the client at the folder itself, by the storage's uid so a rename
    does not break it: `https://fm.example.com/dav/<storage-uid>/games/saves/`,
    the account's login, the key as the password.

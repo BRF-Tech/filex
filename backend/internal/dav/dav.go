@@ -148,10 +148,11 @@ func NewHandler(cfg Config) *Handler {
 	// own store — never none (protoperm.EncryptionPolicy).
 	cfg.E2EPolicy = protoperm.EncryptionPolicy(cfg.E2EPolicy, cfg.Store, cfg.ACL, cfg.MultiTenant)
 	cfg.Space = space.Ensure(cfg.Space, cfg.Resolver, cfg.Quota)
-	// protocolauth's zero ConfinePolicy is ConfineRefuse, which is the right
-	// one here: /dav has no confine middleware, so accepting a `root:`-scoped
-	// token would silently promote a subtree-limited credential to whole-tree
-	// access.
+	// A `root:`-scoped token is honored here since 0.65 (GitHub #151): every
+	// grant set /dav asks comes from Principal.ACL, which bounds it to the
+	// token's folder, and every storage it resolves by name asks
+	// Principal.ReachesStorage. Before 0.65 /dav refused such a token, because
+	// it had no place to enforce one. See authenticate.
 	pa := cfg.Auth
 	if pa == nil {
 		pa = protocolauth.New(cfg.Store, cfg.ACL, cfg.MultiTenant)
@@ -266,9 +267,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 //     TOTP enabled are refused here — Basic auth cannot carry a second
 //     factor, so those accounts must mint an API token instead.
 //  2. API token (sha256 lookup in api_tokens); the token must belong to the
-//     user with that e-mail. Tokens carrying a `root:` confinement scope are
-//     refused: /dav has no confine middleware, accepting them would turn a
-//     subtree-limited credential into whole-tree access.
+//     user with that e-mail. A token carrying a `root:` confinement scope is
+//     honored (since 0.65): the client reaches that storage and, in it, the
+//     folder and the folders on the way to it - Principal.ACL bounds every
+//     grant set this handler asks, Principal.ReachesStorage every storage it
+//     resolves.
 //
 // The error is protocolauth.ErrUnauthorized for every ordinary refusal and a
 // *protocolauth.ThrottledError when a sign-in limit lock is what refused it.
@@ -286,7 +289,7 @@ func (h *Handler) authenticate(r *http.Request) (*principal, error) {
 	// drive mapped to a tenant's own address needs no realm in the user name,
 	// and `beta/alex` there is refused.
 	ctx = auth.WithRequestLoginHost(ctx, r)
-	p, err := h.auth.Any(ctx, ident, secret)
+	p, err := h.auth.AnyFor(ctx, protocolauth.ConfineHonor, ident, secret)
 	if err != nil {
 		return nil, err
 	}
@@ -391,7 +394,7 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 	// oracle even though the data path is closed: a foreign read-only storage
 	// would answer 403 "read-only" where a non-existent one answers 404.
 	st, err := storageref.Resolve(ctx, h.cfg.Store, name)
-	if err != nil || st == nil || !st.Enabled || !scopeOf(ctx).CanAccessStorage(st.ID) {
+	if err != nil || st == nil || !st.Enabled || !scopeOf(ctx).CanAccessStorage(st.ID) || !p.ReachesStorage(st.Name) {
 		return http.StatusNotFound, "storage not found"
 	}
 	// A request that gives an entry its name asks the one rule every door
@@ -405,6 +408,12 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 		if err := h.newNameRefused(ctx, st, rel, r.Method != "MKCOL"); err != nil {
 			return http.StatusBadRequest, err.Error()
 		}
+	}
+	// The folder a key is limited to is that key's root: not deleted, renamed
+	// or moved, as a storage's root is not (the bound set refuses it too;
+	// here the answer can say why).
+	if (r.Method == http.MethodDelete || r.Method == "MOVE") && p.IsConfineRoot(st.Name, rel) {
+		return http.StatusForbidden, confineRootRefusal
 	}
 	if status, msg := h.gateWrite(ctx, p, st, rel, r.Method, false); status != 0 {
 		return status, msg
@@ -480,9 +489,14 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 		dst := st
 		if dname != name {
 			if dst, err = storageref.Resolve(ctx, h.cfg.Store, dname); err != nil || dst == nil || !dst.Enabled ||
-				!scopeOf(ctx).CanAccessStorage(dst.ID) {
+				!scopeOf(ctx).CanAccessStorage(dst.ID) || !p.ReachesStorage(dst.Name) {
 				return http.StatusConflict, "destination storage not found"
 			}
+		}
+		// Nor is anything moved or copied onto it: with Overwrite: T the
+		// library would delete it first.
+		if p.IsConfineRoot(dst.Name, drel) {
+			return http.StatusForbidden, confineRootRefusal
 		}
 		// The destination's name is the name the MOVE gives or the COPY
 		// makes: the same rule, and the same exception for a file already
@@ -518,7 +532,7 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 			// files.move, both at once needs both — at both ends. The
 			// FileSystem's Rename asks again; this is where the refusal can
 			// name the permission.
-			set, err := h.cfg.ACL.LoadSet(ctx, p.User, st)
+			set, err := p.ACL(ctx, st)
 			if err != nil {
 				return http.StatusInternalServerError, "acl load failed"
 			}
@@ -582,13 +596,13 @@ func (h *Handler) newNameRefused(ctx context.Context, st *model.Storage, rel str
 // refuses files.download on a path or a name is undone by copying the file,
 // or renaming it, to a path the part does not name.
 func (h *Handler) gateDownloadLift(ctx context.Context, p *principal, st *model.Storage, rel string, dst *model.Storage, drel string) (int, string) {
-	srcSet, err := h.cfg.ACL.LoadSet(ctx, p.User, st)
+	srcSet, err := p.ACL(ctx, st)
 	if err != nil || srcSet == nil {
 		return http.StatusInternalServerError, "acl load failed"
 	}
 	dstSet := srcSet
 	if dst.ID != st.ID {
-		if dstSet, err = h.cfg.ACL.LoadSet(ctx, p.User, dst); err != nil || dstSet == nil {
+		if dstSet, err = p.ACL(ctx, dst); err != nil || dstSet == nil {
 			return http.StatusInternalServerError, "acl load failed"
 		}
 	}
@@ -605,6 +619,10 @@ func (h *Handler) gateDownloadLift(ctx context.Context, p *principal, st *model.
 	}
 	return 0, ""
 }
+
+// confineRootRefusal answers a DELETE or a MOVE of the folder a key is limited
+// to, or a MOVE or COPY onto it.
+const confineRootRefusal = "this key is limited to this folder: the folder itself cannot be deleted, moved or replaced"
 
 // lacksPermission is the refusal sentence for a per-user permission p.
 func lacksPermission(p perm.Perm) string {
@@ -645,7 +663,7 @@ func (h *Handler) gateWrite(ctx context.Context, p *principal, st *model.Storage
 			return http.StatusForbidden, "storage does not support writes"
 		}
 	}
-	set, err := h.cfg.ACL.LoadSet(ctx, p.User, st)
+	set, err := p.ACL(ctx, st)
 	if err != nil {
 		return http.StatusInternalServerError, "acl load failed"
 	}
@@ -766,10 +784,10 @@ func davPerm(ctx context.Context, drv storage.Driver, method, rel string, dest b
 // gateDownload refuses a GET of a visible file the caller may not download.
 func (h *Handler) gateDownload(ctx context.Context, p *principal, name, rel string) (int, string) {
 	st, err := storageref.Resolve(ctx, h.cfg.Store, name)
-	if err != nil || st == nil || !st.Enabled || !scopeOf(ctx).CanAccessStorage(st.ID) {
+	if err != nil || st == nil || !st.Enabled || !scopeOf(ctx).CanAccessStorage(st.ID) || !p.ReachesStorage(st.Name) {
 		return 0, "" // the FileSystem answers 404
 	}
-	set, err := h.cfg.ACL.LoadSet(ctx, p.User, st)
+	set, err := p.ACL(ctx, st)
 	if err != nil || set == nil {
 		return 0, ""
 	}

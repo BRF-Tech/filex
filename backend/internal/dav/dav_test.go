@@ -220,16 +220,8 @@ func TestBasicAuthWithPasswordAndToken(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 }
 
-func TestRootConfinedTokenRefused(t *testing.T) {
-	ha := newHarness(t)
-	ha.addStorage(t, "depo", false, false)
-	admin, err := ha.store.GetUserByEmail(context.Background(), ha.adminEmail)
-	require.NoError(t, err)
-	tok := ha.mintToken(t, admin.ID, "read,write,root:depo://sub")
-
-	resp := ha.req(t, "PROPFIND", "/dav/", ha.adminEmail, tok, "", map[string]string{"Depth": "1"})
-	require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
-}
+// A `root:`-confined token was refused here until 0.65; it is honored and
+// held to its folder since (GitHub #151): confine_token_test.go.
 
 func TestTokenScopeGating(t *testing.T) {
 	ha := newHarness(t)

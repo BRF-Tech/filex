@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-06
+
+### Added
+
+- **A key limited to one folder works over WebDAV, SFTP and FTPS, and is held
+  to that folder** ([#151](https://github.com/BRF-Tech/filex/issues/151)). A
+  token made with **Limit to one folder** was refused at sign-in on all three;
+  it now signs in, its storage is the only one listed, the folders on the way
+  to its folder list nothing but the next step, nothing outside the folder is
+  read or written, and the folder itself is not deleted, moved or renamed. An
+  emulator's save sync or a backup tool needs no account of its own any more:
+  a key of yours limited to the folder is enough. The key never reaches more
+  than its account does. The API keys panel says what the limit holds where it
+  is set.
+  [WEBDAV.md → One client, one folder](docs/WEBDAV.md#one-client-one-folder),
+  [PROTOCOLS.md](docs/PROTOCOLS.md#the-one-thing-to-understand-first-credentials).
+
 ## [0.64.1] - 2026-12-06
 
 ### Fixed

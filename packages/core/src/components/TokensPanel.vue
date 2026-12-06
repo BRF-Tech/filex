@@ -354,15 +354,23 @@ function usedLabel(row: ApiToken): string {
         <p class="fe-s3keys__hint">{{ t('conn.tokens.commentsHint') }}</p>
       </div>
 
-      <label class="fe-tokform__field">
-        <span class="fe-tokform__label">{{ t('conn.tokens.root') }}</span>
+      <!-- What the folder limit holds, said where it is set (GitHub #151): a
+           client given this key - an emulator's save sync, a backup tool -
+           reaches that folder over WebDAV, SFTP and FTPS too since 0.65. -->
+      <div class="fe-tokform__field">
+        <label for="token-root-input" class="fe-tokform__label">{{ t('conn.tokens.root') }}</label>
         <input
+          id="token-root-input"
           v-model="rootPath"
           class="fe-cfield__input"
           :placeholder="t('conn.tokens.rootPlaceholder')"
+          aria-describedby="token-root-hint"
           data-testid="token-root"
         />
-      </label>
+        <p id="token-root-hint" class="fe-s3keys__hint" data-testid="token-root-hint">
+          {{ t('conn.tokens.rootHint') }}
+        </p>
+      </div>
 
       <div class="fe-tokform__row">
         <label class="fe-tokform__field fe-tokform__field--narrow">

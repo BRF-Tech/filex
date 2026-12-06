@@ -106,13 +106,13 @@ func (f *fs) resolve(p string) (target, error) {
 	if scope, _ := tenant.FromContext(f.ctx); !scope.CanAccessStorage(st.ID) {
 		return target{}, os.ErrNotExist
 	}
-	if c := f.principal.Confine; c != nil {
-		if c.Adapter != "" && c.Adapter != st.Name {
-			return target{}, os.ErrNotExist
-		}
-		if c.Rel != "" && rel != c.Rel && !strings.HasPrefix(rel, c.Rel+"/") {
-			return target{}, os.ErrNotExist
-		}
+	// A confined credential (a `root:` token, honored since 0.65) reaches its
+	// own storage and no other. Inside it the grant set is bounded to the
+	// folder (Principal.ACL): the folder and what is in it answer as the
+	// grants say, the folders on the way to it are listed with nothing but
+	// the next step in them (canTraverse), and nothing else is there.
+	if !f.principal.ReachesStorage(st.Name) {
+		return target{}, os.ErrNotExist
 	}
 	set, err := f.aclSet(st)
 	if err != nil {
@@ -206,7 +206,7 @@ func (f *fs) visibleStorages() []*model.Storage {
 		if !scope.CanAccessStorage(st.ID) {
 			continue
 		}
-		if c := f.principal.Confine; c != nil && c.Adapter != "" && c.Adapter != st.Name {
+		if !f.principal.ReachesStorage(st.Name) {
 			continue
 		}
 		set, err := f.aclSet(st)

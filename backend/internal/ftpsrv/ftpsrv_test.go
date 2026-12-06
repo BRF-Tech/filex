@@ -58,10 +58,11 @@ func newHarnessCfg(t *testing.T, tweak func(*ftpsrv.Config)) *harness {
 	_, raw := testutil.NewTestDB(t)
 	store := identitystore.New(raw)
 
+	// ⚠ The resolver keeps its default policy, ConfineRefuse, as production's
+	// does: FTPS honours a confined credential through its own call (AnyFor
+	// ConfineHonor, driver.go), which is what the tests below measure. Until
+	// 0.65 this harness set the policy itself (GitHub #151).
 	res := protocolauth.New(store, acl.New(store), false)
-	// FTPS enforces a confinement on every path, so it honours a confined
-	// credential rather than refusing it — same as SFTP.
-	res.Confine = protocolauth.ConfineHonor
 
 	hz := &harness{store: store, res: res, roots: map[int64]string{}, certDir: t.TempDir()}
 	cfg := ftpsrv.Config{
@@ -566,6 +567,63 @@ func TestConfinedCredentialSeesOnlyItsSubtree(t *testing.T) {
 	}
 	if err := c.Stor("/main/secrets/new.txt", strings.NewReader("x")); err == nil {
 		t.Fatal("a confined credential wrote outside its root")
+	}
+}
+
+// GitHub #151 (0.65): the same walk as SFTP's test of the same name - the
+// folders on the way list nothing but the next step, nothing in them is read
+// or written, `..` stays outside, and the folder itself is not removed or
+// renamed.
+func TestConfinedCredentialWalksToItsFolderAndNoFurther(t *testing.T) {
+	hz := newHarness(t)
+	u := hz.user(t, "ftp@example.com")
+	st := hz.storage(t, "main")
+	hz.writeFile(t, st, "projects/acme/ok.txt", []byte("mine"))
+	hz.writeFile(t, st, "projects/beta/plan.txt", []byte("theirs"))
+	hz.writeFile(t, st, "projects/readme.txt", []byte("beside the way"))
+	hz.writeFile(t, st, "secrets/theirs.txt", []byte("not mine"))
+
+	tok := testutil.NewAPIToken(t, hz.store, u.ID, "read,write,delete,root:main://projects/acme")
+	c, err := hz.login(t, "ftp@example.com", tok)
+	if err != nil {
+		t.Fatalf("login with a confined token: %v", err)
+	}
+	for dir, want := range map[string]string{"/main": "projects", "/main/projects": "acme"} {
+		entries, err := c.List(dir)
+		if err != nil {
+			t.Fatalf("list %s: %v", dir, err)
+		}
+		if got := entryNames(entries); len(got) != 1 || got[0] != want {
+			t.Fatalf("%s lists %v, want only %q", dir, got, want)
+		}
+	}
+	if _, err := c.Retr("/main/projects/readme.txt"); err == nil {
+		t.Fatal("a file beside the way was read")
+	}
+	if err := c.Stor("/main/projects/new.txt", strings.NewReader("x")); err == nil {
+		t.Fatal("a confined credential wrote on the way to its folder")
+	}
+	for _, p := range []string{
+		"/main/projects/acme/../beta/plan.txt",
+		"/main/projects/acme/../../secrets/theirs.txt",
+	} {
+		if _, err := c.Retr(p); err == nil {
+			t.Fatalf("%s was read outside the folder", p)
+		}
+	}
+	if err := c.RemoveDir("/main/projects/acme"); err == nil {
+		t.Fatal("the folder a key is limited to was removed")
+	}
+	if err := c.Rename("/main/projects/acme", "/main/projects/acme2"); err == nil {
+		t.Fatal("the folder a key is limited to was renamed")
+	}
+	if err := c.Stor("/main/projects/acme/new.txt", strings.NewReader("yeni")); err != nil {
+		t.Fatalf("store inside the folder: %v", err)
+	}
+	for _, rel := range []string{"projects/beta/plan.txt", "projects/readme.txt", "secrets/theirs.txt", "projects/acme/ok.txt", "projects/acme/new.txt"} {
+		if _, err := os.Stat(filepath.Join(hz.rootOf(t, st), filepath.FromSlash(rel))); err != nil {
+			t.Fatalf("%s is not there: %v", rel, err)
+		}
 	}
 }
 

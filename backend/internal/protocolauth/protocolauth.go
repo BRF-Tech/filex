@@ -92,6 +92,16 @@ const (
 	ConfineHonor
 )
 
+// ⚠⚠ The policy is the PROTOCOL's, not the resolver's (GitHub #151, 0.65).
+// One Resolver serves every protocol (api/routes.go builds it once, the
+// listeners share it), so its Confine field is the default a protocol gets
+// by calling Any: refuse. A protocol that enforces a confinement on every
+// path asks for it at its own call, with AnyFor(ctx, ConfineHonor, …):
+// /dav, SFTP and FTPS since 0.65 - each takes its grant sets from
+// Principal.ACL, which bounds them to the credential's folder. Until 0.65
+// SFTP and FTPS had the enforcement and never got the policy, so a key
+// limited to a folder was refused on all three.
+
 // Principal is one resolved caller. Everything a protocol needs to be tenant-
 // and permission-aware arrives together; nothing here can be forgotten,
 // because nothing here has to be fetched.
@@ -189,11 +199,58 @@ func (p *Principal) ACL(ctx context.Context, s *model.Storage) (*acl.Set, error)
 	if err != nil {
 		return nil, err
 	}
+	set = p.bound(set, s)
 	if p.sets == nil {
 		p.sets = map[int64]aclEntry{}
 	}
 	p.sets[key] = aclEntry{set: set, exp: now.Add(p.aclTTL)}
 	return set, nil
+}
+
+// bound narrows a grant set to the credential's confinement (acl.Set.Bounded):
+// on the confined storage its folder and what is inside it - the path read
+// the way confine reads one, both ways round a backslash - and the folders on
+// the way there; on any other storage, nothing. A credential without a
+// confinement gets the set as it is.
+//
+// ⚠ Here, in the one place every protocol's set comes from, and not in each
+// protocol: a listing, a stat, a read, a write and a delete then ask the
+// confinement through the checks each door already makes, and a door added
+// later cannot forget it.
+func (p *Principal) bound(set *acl.Set, s *model.Storage) *acl.Set {
+	c := p.Confine
+	if c == nil || set == nil {
+		return set
+	}
+	if s == nil || (c.Adapter != "" && c.Adapter != s.Name) {
+		return set.Bounded("", nil)
+	}
+	root, name := confine.Root{Adapter: s.Name, Rel: c.Rel}, s.Name
+	return set.Bounded(c.Rel, func(rel string) bool { return root.Within(name, rel) })
+}
+
+// ReachesStorage reports whether the credential may reach the storage named
+// name at all: every storage without a confinement, only its own with one. A
+// protocol asks it where it lists or resolves storages by name, so a confined
+// client is never shown another storage, and asking for one answers as a
+// storage that does not exist.
+func (p *Principal) ReachesStorage(name string) bool {
+	if p == nil {
+		return false
+	}
+	c := p.Confine
+	return c == nil || c.Adapter == "" || c.Adapter == name
+}
+
+// IsConfineRoot reports whether rel on the storage named name is the folder the
+// credential is confined to - what a storage's root is to anybody else: the
+// bound set refuses to delete, rename or move it (acl.Set.AllowsAt), and a
+// protocol that can say why in its answer asks this first.
+func (p *Principal) IsConfineRoot(name, rel string) bool {
+	if p == nil || p.Confine == nil || p.Confine.Rel == "" || !p.ReachesStorage(name) {
+		return false
+	}
+	return acl.CleanRel(rel) == acl.CleanRel(p.Confine.Rel)
 }
 
 // ForgetACL drops the cached grant sets, so the next question hits the
@@ -515,11 +572,12 @@ func (r *Resolver) Token(ctx context.Context, identifier, token string) (*Princi
 	if err != nil {
 		return nil, ErrUnauthorized
 	}
-	return r.token(ctx, lr, name, token)
+	return r.token(ctx, r.Confine, lr, name, token)
 }
 
-// token is Token once the realm is settled.
-func (r *Resolver) token(ctx context.Context, lr *auth.LoginRealm, identifier, token string) (*Principal, error) {
+// token is Token once the realm is settled. policy is what a token confined
+// to a folder gets: the resolver's own (Any, Token) or the protocol's (AnyFor).
+func (r *Resolver) token(ctx context.Context, policy ConfinePolicy, lr *auth.LoginRealm, identifier, token string) (*Principal, error) {
 	if strings.TrimSpace(token) == "" {
 		return nil, ErrUnauthorized
 	}
@@ -532,7 +590,7 @@ func (r *Resolver) token(ctx context.Context, lr *auth.LoginRealm, identifier, t
 	}
 
 	root, confined := tokenRoot(tok)
-	if confined && r.Confine == ConfineRefuse {
+	if confined && policy == ConfineRefuse {
 		return nil, ErrUnauthorized
 	}
 
@@ -619,6 +677,15 @@ func (r *Resolver) PublicKey(ctx context.Context, identifier, fingerprint string
 // SFTP (see Guard): asked before any credential is judged, counted only when
 // the secret was neither a password nor a token.
 func (r *Resolver) Any(ctx context.Context, identifier, secret string) (*Principal, error) {
+	return r.AnyFor(ctx, r.Confine, identifier, secret)
+}
+
+// AnyFor is Any for a protocol that says itself what a token confined to a
+// folder gets (see ConfinePolicy): ConfineHonor lets such a token in with its
+// Root on the Principal, ConfineRefuse refuses it as any wrong secret. Only a
+// protocol that holds the Principal to its Root on every path asks for
+// ConfineHonor - one that takes its grant sets from Principal.ACL does.
+func (r *Resolver) AnyFor(ctx context.Context, policy ConfinePolicy, identifier, secret string) (*Principal, error) {
 	ctx, name, lr, realmErr := r.realmOf(ctx, identifier)
 	att, err := r.gate(ctx, name, lr)
 	if err != nil {
@@ -644,7 +711,7 @@ func (r *Resolver) Any(ctx context.Context, identifier, secret string) (*Princip
 	// account's counter when it succeeds. A busy token client would otherwise
 	// wipe the counter with every request and hand a password guesser an
 	// unlimited number of tries.
-	if tp, terr := r.token(ctx, lr, name, secret); terr == nil {
+	if tp, terr := r.token(ctx, policy, lr, name, secret); terr == nil {
 		return tp, nil
 	}
 	return nil, r.failed(ctx, att)

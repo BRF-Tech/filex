@@ -63,6 +63,12 @@ func (f *davFS) storageByName(ctx context.Context, name string) (*model.Storage,
 	if !scopeOf(ctx).CanAccessStorage(st.ID) {
 		return nil, nil, os.ErrNotExist
 	}
+	// A credential confined to a folder (a `root:` token, 0.65) reaches its
+	// own storage and no other: another one answers as a storage that is
+	// not there. Inside its storage the set below is bounded to the folder.
+	if !f.p.ReachesStorage(st.Name) {
+		return nil, nil, os.ErrNotExist
+	}
 	set, err := f.aclSet(ctx, st)
 	if err != nil {
 		return nil, nil, err
@@ -77,7 +83,9 @@ func (f *davFS) aclSet(ctx context.Context, st *model.Storage) (*acl.Set, error)
 	if set, ok := f.sets[st.ID]; ok {
 		return set, nil
 	}
-	set, err := f.h.cfg.ACL.LoadSet(ctx, f.p.User, st)
+	// Principal.ACL, never the resolver directly: it is the set bounded to
+	// the credential's folder when the credential is confined to one.
+	set, err := f.p.ACL(ctx, st)
 	if err != nil {
 		return nil, err
 	}
@@ -482,7 +490,7 @@ func (f *davFS) rootDir(ctx context.Context) (webdav.File, error) {
 		// ListEnabledStorages is already tenant-confined when the store is
 		// the scoped one; re-checking here keeps the root correct even if
 		// /dav is handed a raw store.
-		if !scope.CanAccessStorage(st.ID) {
+		if !scope.CanAccessStorage(st.ID) || !f.p.ReachesStorage(st.Name) {
 			continue
 		}
 		set, err := f.aclSet(ctx, st)

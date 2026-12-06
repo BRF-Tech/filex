@@ -65,11 +65,13 @@ func newHarnessCfg(t *testing.T, tweak func(*sftpsrv.Config)) *harness {
 	_, raw := testutil.NewTestDB(t)
 	store := identitystore.New(raw)
 
+	// ⚠ The resolver keeps its default policy, ConfineRefuse, as the one
+	// api/routes.go builds does: SFTP honours a confined credential because
+	// it asks for it at its own call (AnyFor ConfineHonor, auth.go), and the
+	// tests below measure that call. Until 0.65 this harness set the policy
+	// itself, so the suite passed while production refused every such key
+	// (GitHub #151).
 	res := protocolauth.New(store, acl.New(store), false)
-	// SFTP can enforce a confinement on every path, so it HONOURS a confined
-	// credential rather than refusing it — the opposite of /dav, which has no
-	// place to enforce one.
-	res.Confine = protocolauth.ConfineHonor
 
 	hz := &harness{store: store, res: res, roots: map[int64]string{}}
 	cfg := sftpsrv.Config{
@@ -715,6 +717,84 @@ func TestConfinedCredentialSeesOnlyItsSubtree(t *testing.T) {
 	}
 	if _, err := cl.Create("/main/secrets/new.txt"); err == nil {
 		t.Fatal("a confined credential wrote outside its root")
+	}
+}
+
+// GitHub #151 (0.65): the folders on the way to the root are walkable - each
+// lists nothing but the next step - so a client that opens the storage reaches
+// its folder; nothing in them is readable or writable, the root itself is not
+// removed or renamed, and a path that climbs out with `..` stays outside.
+func TestConfinedCredentialWalksToItsFolderAndNoFurther(t *testing.T) {
+	hz := newHarness(t)
+	u := hz.user(t, "sftp@example.com")
+	st := hz.storage(t, "main")
+	hz.writeFile(t, st, "projects/acme/ok.txt", []byte("mine"))
+	hz.writeFile(t, st, "projects/beta/plan.txt", []byte("theirs"))
+	hz.writeFile(t, st, "projects/readme.txt", []byte("beside the way"))
+	hz.writeFile(t, st, "secrets/theirs.txt", []byte("not mine"))
+
+	cl, err := hz.dial(t, "sftp@example.com", hz.token(t, u, "read,write,delete,root:main://projects/acme"))
+	if err != nil {
+		t.Fatalf("dial with a confined token: %v", err)
+	}
+	for dir, want := range map[string]string{"/main": "projects", "/main/projects": "acme"} {
+		entries, err := cl.ReadDir(dir)
+		if err != nil {
+			t.Fatalf("readdir %s: %v", dir, err)
+		}
+		if got := names(entries); len(got) != 1 || got[0] != want {
+			t.Fatalf("%s lists %v, want only %q", dir, got, want)
+		}
+	}
+	entries, err := cl.ReadDir("/main/projects/acme")
+	if err != nil || len(names(entries)) != 1 {
+		t.Fatalf("readdir of the folder = %v, %v; want ok.txt", names(entries), err)
+	}
+	// On the way: nothing to read, nothing to write.
+	if _, err := cl.Open("/main/projects/readme.txt"); err == nil {
+		t.Fatal("a file beside the way opened")
+	}
+	if _, err := cl.Create("/main/projects/new.txt"); err == nil {
+		t.Fatal("a confined credential wrote on the way to its folder")
+	}
+	if err := cl.Mkdir("/main/projects/new"); err == nil {
+		t.Fatal("a confined credential made a folder on the way to its folder")
+	}
+	// Climbing out.
+	for _, p := range []string{
+		"/main/projects/acme/../beta/plan.txt",
+		"/main/projects/acme/../../secrets/theirs.txt",
+	} {
+		if _, err := cl.Open(p); err == nil {
+			t.Fatalf("%s opened outside the folder", p)
+		}
+	}
+	// The folder is the key's root.
+	if err := cl.RemoveDirectory("/main/projects/acme"); err == nil {
+		t.Fatal("the folder a key is limited to was removed")
+	}
+	if err := cl.Rename("/main/projects/acme", "/main/projects/acme2"); err == nil {
+		t.Fatal("the folder a key is limited to was renamed")
+	}
+	if err := cl.Rename("/main/projects/acme/ok.txt", "/main/projects/ok.txt"); err == nil {
+		t.Fatal("a file was moved out of the folder")
+	}
+	// Inside: everything the token's verbs allow.
+	w, err := cl.Create("/main/projects/acme/new.txt")
+	if err != nil {
+		t.Fatalf("create inside the folder: %v", err)
+	}
+	_, _ = w.Write([]byte("yeni"))
+	if err := w.Close(); err != nil {
+		t.Fatalf("close inside the folder: %v", err)
+	}
+	if err := cl.Remove("/main/projects/acme/new.txt"); err != nil {
+		t.Fatalf("remove inside the folder: %v", err)
+	}
+	for _, rel := range []string{"projects/beta/plan.txt", "projects/readme.txt", "secrets/theirs.txt", "projects/acme/ok.txt"} {
+		if _, err := os.Stat(filepath.Join(hz.rootOf(t, st), filepath.FromSlash(rel))); err != nil {
+			t.Fatalf("%s is gone: %v", rel, err)
+		}
 	}
 }
 

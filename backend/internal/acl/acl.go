@@ -216,6 +216,68 @@ type Set struct {
 	// vaults answers VaultRoot for this storage (Resolver.AttachVaults); nil =
 	// in no vault.
 	vaults func(rel string) (string, bool)
+	// bound narrows the set to one folder of its storage (Bounded): a
+	// protocol credential's confinement. nil = the whole storage.
+	bound *bound
+}
+
+// bound is the one folder a Bounded set reaches, and the folders on the way to
+// it.
+type bound struct {
+	// rel is the folder, clean; "" is the whole storage.
+	rel string
+	// holds answers whether a path is the folder or inside it. It is the
+	// caller's: confine reads a path both ways round a backslash
+	// (confine.Root.Within), and acl cannot import confine.
+	holds func(rel string) bool
+}
+
+// inside reports whether rel is the bound folder or below it. A bound with no
+// holds reaches nothing.
+func (b *bound) inside(rel string) bool {
+	return b.holds != nil && b.holds(rel)
+}
+
+// onTheWay reports whether rel is a folder above the bound folder, on the way
+// to it: shown so a client can walk down to the folder, never opened.
+func (b *bound) onTheWay(rel string) bool {
+	if b.holds == nil {
+		return false
+	}
+	c := CleanRel(rel)
+	return c != b.rel && prefixContains(c, b.rel)
+}
+
+// Bounded is s narrowed to one folder of its storage: a credential confined to
+// that folder (an API token's `root:` scope, an S3 key's prefix, an NFS
+// export) reaches the folder and what is inside it, at the level s gives
+// there, and nothing else. The folders on the way to it stay visible to
+// CanSee - a listing of each shows nothing but the next step - so a client
+// that opens the storage can walk down to the folder; nothing in them is
+// readable or writable. The folder itself cannot be deleted, renamed or moved
+// through the set: to the credential it is what a storage's root is to anybody.
+//
+// holds answers whether a path is the folder or inside it; nil means the
+// folder is on another storage and nothing of this one is reachable.
+//
+// ⚠ It only narrows: every answer of the bounded set is the answer of s, or a
+// refusal. The protocols that enforce a confinement (WebDAV, SFTP, FTPS, S3,
+// NFS) take their sets from protocolauth.Principal.ACL, which bounds them, so
+// the one rule is asked by every check those doors already make.
+func (s *Set) Bounded(rel string, holds func(rel string) bool) *Set {
+	if s == nil {
+		return nil
+	}
+	c := *s
+	c.bound = &bound{rel: CleanRel(rel), holds: holds}
+	return &c
+}
+
+// unbounded is s without its bound.
+func (s *Set) unbounded() *Set {
+	c := *s
+	c.bound = nil
+	return &c
 }
 
 // LocksUnread is writegate.Unread: why this Set's locks were not read, nil
@@ -387,6 +449,12 @@ func (s *Set) EffectiveIgnoringLocks(rel string) Level {
 
 // effective is Effective before the lock cap.
 func (s *Set) effective(rel string) Level {
+	// Outside a bound folder nothing is reachable, a drafts area and an
+	// administrator's account included: the bound is the credential's, and
+	// it is narrower than the account.
+	if s.bound != nil && !s.bound.inside(rel) {
+		return LevelNone
+	}
 	// A drafts area is ONE person's (issue #71, syspath.Drafts): its owner
 	// edits their own drafts, and nobody else — an administrator included,
 	// which is why this comes before the admin short-circuit — reaches it by
@@ -456,6 +524,12 @@ func (s *Set) CanSee(rel string) bool {
 	if s == nil || s.user == nil {
 		return false
 	}
+	// A bound set: inside the folder the set answers as it would; above it,
+	// only the folders on the way, and only when the folder itself is
+	// visible - so a sibling of the way never shows.
+	if b := s.bound; b != nil && !b.inside(rel) {
+		return b.onTheWay(rel) && s.unbounded().CanSee(b.rel)
+	}
 	if s.user.IsAdmin() {
 		return true
 	}
@@ -480,6 +554,15 @@ func (s *Set) CanSee(rel string) bool {
 func (s *Set) StorageVisible() bool {
 	if s == nil || s.user == nil {
 		return false
+	}
+	// A bound set shows its storage when the bound folder is visible; a
+	// bound on another storage never shows this one.
+	if b := s.bound; b != nil {
+		if b.holds == nil {
+			return false
+		}
+		u := s.unbounded()
+		return u.StorageVisible() && u.CanSee(b.rel)
 	}
 	if s.user.IsAdmin() {
 		return true
@@ -518,6 +601,16 @@ type Root struct {
 func (s *Set) ReadableRoots() (roots []Root, whole bool) {
 	if s == nil || s.user == nil {
 		return nil, false
+	}
+	// A bound set: the bound folder when it is readable as a whole, else the
+	// grants inside it (the loop below; every other path answers LevelNone).
+	if b := s.bound; b != nil {
+		if b.holds == nil {
+			return nil, false
+		}
+		if b.rel != "" && s.Effective(b.rel) >= LevelViewer {
+			return []Root{{Rel: b.rel, IsDir: true}}, false
+		}
 	}
 	if s.Effective("") >= LevelViewer {
 		return nil, true
@@ -691,6 +784,21 @@ func (s *Set) Can(rel string, p perm.Perm) bool {
 func (s *Set) AllowsAt(rel string, p perm.Perm) bool {
 	if s == nil || s.user == nil {
 		return false
+	}
+	if b := s.bound; b != nil {
+		if !b.inside(rel) {
+			return false
+		}
+		// The bound folder is the credential's root: it is not deleted,
+		// renamed or moved through the bound set, as no door deletes a
+		// storage's root. Here rather than in Can, so a door that asks the
+		// permission alone (a MOVE's pre-gate) refuses it too.
+		if b.rel != "" && CleanRel(rel) == b.rel {
+			switch p {
+			case perm.FilesDelete, perm.FilesPurge, perm.FilesRename, perm.FilesMove:
+				return false
+			}
+		}
 	}
 	if s.perms == nil {
 		return true

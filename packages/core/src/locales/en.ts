@@ -1832,6 +1832,7 @@ export const en: Record<string, string> = {
   'conn.tokens.scopes': 'Permissions',
   'conn.tokens.root': 'Limit to one folder (optional)',
   'conn.tokens.rootPlaceholder': 'storage://folder',
+  'conn.tokens.rootHint': 'The key then reaches that folder and nothing else - through the API, WebDAV, SFTP and FTPS alike. Over WebDAV, SFTP and FTPS a client sees the folders on the way to it and nothing beside them, and cannot delete or rename the folder itself.',
   'conn.tokens.expiry': 'Expires in (days)',
   'conn.tokens.expiryNever': 'never',
   'conn.tokens.defaultName': 'API key {date}',

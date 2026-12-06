@@ -280,7 +280,7 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 <tr>
 <td width="50%" valign="top">
 
-![The sign-in page wearing the operator's theme](https://filex.sh/shots/appearance/themed-signin-1440.8eef6dbdd8ac.png)
+![The sign-in page wearing the operator's theme](https://filex.sh/shots/appearance/themed-signin-1440.9d71382a1660.png)
 
 <sub>…and the sign-in page, before anybody has signed in</sub>
 
@@ -329,7 +329,8 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 - Reach the same tree as **S3**, **SFTP**, **FTPS**, **NFSv3** and **WebDAV**: point `rclone`,
   `restic`, `aws s3`, WinSCP or FileZilla at it. The same filex permissions (per person, group
   and folder), trash and quota apply as in the web UI; the POSIX bits and ACLs on the disk are
-  not mapped to filex users.
+  not mapped to filex users. An API key limited to one folder keeps a client - a backup tool,
+  an emulator's save sync - in that folder on every one of them.
 - `filex mount` attaches a remote server over ordinary HTTPS: a folder on Linux, a drive
   letter on Windows (macOS is not supported).
 
@@ -351,7 +352,7 @@ Every storage and protocol feature in full: [docs/FEATURES.md → Storage and pr
 </td>
 <td width="50%" valign="top">
 
-![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.52ac94ac3308.png)
+![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.6c35cbf9faaa.png)
 
 <sub>API keys - mint your own, in the explorer or in an embed (a person's session or token; an embed proxied with one shared *app* token does not get this entry)</sub>
 
@@ -424,7 +425,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 <tr>
 <td width="50%" valign="top">
 
-![Share modal](https://filex.sh/shots/share-modal.f1ca1391241e.png)
+![Share modal](https://filex.sh/shots/share-modal.7fa64351c5d7.png)
 
 <sub>Sharing - PIN, expiry, download limit, one-line `curl`</sub>
 
@@ -456,7 +457,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Shares, a row's Actions menu open](https://filex.sh/shots/signing/admin-table-actions-1440.3811653824f9.png)
+![Admin → Shares, a row's Actions menu open](https://filex.sh/shots/signing/admin-table-actions-1440.5c3feb040749.png)
 
 <sub>Every admin table - one pinned **Actions** menu per row, the same menu the explorer's ⋮ opens</sub>
 
@@ -479,7 +480,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 </td>
 <td width="50%" valign="top">
 
-![An uploader's key, shown once, with Download ShareX settings and the curl line](https://filex.sh/shots/uploaders/uploaders-key-dark-1440.dcba7ae8d3d6.png)
+![An uploader's key, shown once, with Download ShareX settings and the curl line](https://filex.sh/shots/uploaders/uploaders-key-dark-1440.2aba6ba1bc70.png)
 
 <sub>Uploaders - a key for ShareX, curl or a script, shown once: ShareX's settings file is made for you, and every upload answers with a public or a private link and a deletion link ([docs/UPLOADERS.md](docs/UPLOADERS.md))</sub>
 
@@ -560,7 +561,7 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 <tr>
 <td width="50%" valign="top">
 
-![The sign-in form on a locked account](https://filex.sh/shots/loginsecurity/login-locked-1440.6a03039f4fa6.png)
+![The sign-in form on a locked account](https://filex.sh/shots/loginsecurity/login-locked-1440.0bae7c7d57db.png)
 
 <sub>…and what a locked account's sign-in form says, counting the lock down on its button</sub>
 
@@ -583,7 +584,7 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 </td>
 <td width="50%" valign="top">
 
-![The sign-in form with the bot check above its button](https://filex.sh/shots/botprotection/login-captcha-dark-1440.4adaeecae178.png)
+![The sign-in form with the bot check above its button](https://filex.sh/shots/botprotection/login-captcha-dark-1440.61b3f63a3818.png)
 
 <sub>…and the sign-in form, the bot check above its button</sub>
 
@@ -592,7 +593,7 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 <tr>
 <td width="50%" valign="top">
 
-![Demo landing](https://filex.sh/shots/demo-landing.ccb53d2946e0.png)
+![Demo landing](https://filex.sh/shots/demo-landing.e14bc005145b.png)
 
 <sub>Demo landing</sub>
 
@@ -844,7 +845,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![The document locked, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.ddc2bad32726.png)
+![The document locked, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.af7a44500e1c.png)
 
 <sub>While it is out - the document frozen for everybody, who has signed in its details</sub>
 
@@ -963,7 +964,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 </td>
 <td width="50%" valign="top">
 
-![The share dialog after Get short link: the short address leads, the full link one copy away](https://filex.sh/shots/shortlinks/share-short-dark-1440.dc5d178a117d.png)
+![The share dialog after Get short link: the short address leads, the full link one copy away](https://filex.sh/shots/shortlinks/share-short-dark-1440.5dd57095116d.png)
 
 <sub>Short links - an app holding the link-shortener role puts **Get short link** in the share dialog, file requests, My shares and uploaders ([Short links](docs/APP-PLUGINS.md#short-links))</sub>
 

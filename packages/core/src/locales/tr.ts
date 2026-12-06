@@ -1802,6 +1802,7 @@ export const tr: Record<string, string> = {
   'conn.tokens.scopes': 'İzinler',
   'conn.tokens.root': 'Tek bir klasörle sınırla (isteğe bağlı)',
   'conn.tokens.rootPlaceholder': 'depo://klasör',
+  'conn.tokens.rootHint': 'Anahtar o zaman yalnız bu klasöre ulaşır - API, WebDAV, SFTP ve FTPS üzerinden de. WebDAV, SFTP ve FTPS istemcisi klasöre giden yoldaki klasörleri görür, yanlarındakileri görmez; klasörün kendisini silemez, adını değiştiremez.',
   'conn.tokens.expiry': 'Geçerlilik (gün)',
   'conn.tokens.expiryNever': 'süresiz',
   'conn.tokens.defaultName': 'API anahtarı {date}',

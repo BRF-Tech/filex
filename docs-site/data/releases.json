@@ -1,7 +1,22 @@
 {
   "repo": "BRF-Tech/filex",
-  "generatedAt": "2026-12-04",
+  "generatedAt": "2026-12-06",
   "releases": [
+    {
+      "tag": "v0.64.1",
+      "date": "2026-12-06T14:12:59Z",
+      "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.64.1",
+      "prerelease": false,
+      "headline": null,
+      "groups": [],
+      "prose": "## What changed\n\n### Fixed\n\n- **The SMB storage form asks for the base path, and says why**\n  ([#150](https://github.com/BRF-Tech/filex/issues/150)). The field was\n  marked optional and its help said \"Leave empty for the whole share\", but a\n  storage is never the whole of its backend, a share's root included, as it\n  is never a bucket's root: every such save answered \"A storage cannot be the\n  whole of its backend\". The field is now required on the form, its help says\n  the share root is never mounted, and that every folder of a share is brought\n  in with **Mount several folders at once**, which lists the folders under\n  the share's root and makes one storage per folder ticked. The behaviour on\n  save is unchanged. A root field is now required wherever a driver\n  declares one, a storage plugin's included, since the save refuses it empty\n  on every driver.\n  [STORAGE.md → SMB](docs/STORAGE.md#smb).\n- **The WebDAV page says how to keep a client to one folder**\n  ([#151](https://github.com/BRF-Tech/filex/issues/151)). An emulator's save\n  sync or a backup tool that should reach one folder and nothing else gets an\n  account of its own with that folder given to it, and is pointed at the\n  folder's address; a key limited to a folder is still refused on WebDAV.\n  [WEBDAV.md → One client, one folder](docs/WEBDAV.md#one-client-one-folder).\n\n[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0641---2026-12-06)\n\n- **Documentation** - <https://docs.filex.sh>\n- **Report a bug** - <https://github.com/BRF-Tech/filex/issues>\n- **Full changelog** - <https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>\n- **Every release** - <https://github.com/BRF-Tech/filex/releases>",
+      "images": [
+        "ghcr.io/brf-tech/filex:slim-v0.64.1",
+        "ghcr.io/brf-tech/filex:full-v0.64.1"
+      ],
+      "hasDesktop": true,
+      "assetCount": 37
+    },
     {
       "tag": "v0.64.0",
       "date": "2026-12-04T21:28:39Z",

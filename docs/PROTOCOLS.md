@@ -147,7 +147,18 @@ A **token carries its verbs** onto every protocol: signed in with a token as the
 password (WebDAV, SFTP, FTPS), or through an S3 access key or an NFS export
 minted from a token, `read` lists and downloads, `write` creates, changes,
 renames and moves, `delete` removes - so a `read` token is a read-only mount.
-A key or export minted from a browser session carries every verb. On top of
+A key or export minted from a browser session carries every verb.
+
+A token **carries its folder** too. A token limited to one folder (**Limit to
+one folder**, a `root:` scope) is held to it over WebDAV, SFTP and FTPS since
+0.65, as an S3 access key limited to a folder and an NFS export are: the
+client sees only that storage, above the folder only the folders on the way to
+it (each listing nothing but the next step), and nothing outside the folder is
+read or written; the folder itself is not deleted or renamed. Before 0.65
+WebDAV, SFTP and FTPS refused such a token at sign-in. Setting one up for one
+client: [WEBDAV.md → One client, one folder](WEBDAV.md#one-client-one-folder).
+
+On top of
 that the **account's permissions** apply: `access.webdav`, `access.sftp`,
 `access.ftp`, `access.s3` and `access.nfs` decide who may use each protocol at
 all, and the file permissions each operation

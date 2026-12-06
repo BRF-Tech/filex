@@ -19,14 +19,53 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.64.0, 4 December 2026
-New accounts start somewhere. One setting under Admin → Settings → General gives every account filex opens by itself - at a first sign-in through OIDC, LDAP, PAM, Windows or a header proxy, or through the new sign-up - a role, groups and a storage or folder, and can make each a folder of its own, named after the account's uid and shown to its owner as My folder (discussion #148); an OIDC user's first sign-in no longer lands on an empty page. Open registration puts a Create an account link on the sign-in page: off by default, and when opened, each sign-up waits for an administrator's approval and confirms its address by mail. The public address can now be set on the admin panel and applies at once, so an app store install is no longer stuck with localhost links; a link filex sends to somebody else is never built from a request's Host header. Get short link takes a code of your own when the shortener app allows one. Fixes: filex waits for a database that is still starting instead of exiting (FILEX_DB_WAIT, two minutes by default) and says so when FILEX_DEFAULT_STORAGE_* values are ignored because the database already has storages (issue #147); a drive's size, and a folder's size and date, count only what you can open of them (issue #149). Security: a folder's grants now go with it when filex renames, moves, deletes or purges it, and a new folder made under the old name gets none of them - affected storages with access control on, 0.1.41 through 0.63.0. filex is now built with Go 1.26, with extism's go-sdk from upstream and wazero 1.12.
+::: tip Latest - v0.64.1, 6 December 2026
+A patch for the SMB storage form (issue #150). Its base path was offered as optional, with help that said to leave it empty for the whole share, but filex never mounts the root of a share, as it never mounts the root of a bucket, and the save refused it with "A storage cannot be the whole of its backend". The field is now required, its help says why, and it points at Mount several folders at once, which lists the folders under the share's root and makes one storage of each folder ticked, with the same credentials. A root field is now required wherever a storage driver or a storage plugin declares one. Nothing changes on save, and there is no migration. The WebDAV guide also says how to keep a client - an emulator's save sync, a backup tool - to one folder: an account of its own, given that folder (issue #151).
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.64.0
-docker pull ghcr.io/brf-tech/filex:full-v0.64.0
+docker pull ghcr.io/brf-tech/filex:slim-v0.64.1
+docker pull ghcr.io/brf-tech/filex:full-v0.64.1
 ```
+
+## v0.64.1
+
+<span class="filex-release-date">6 December 2026</span>
+
+A patch for the SMB storage form (issue #150). Its base path was offered as optional, with help that said to leave it empty for the whole share, but filex never mounts the root of a share, as it never mounts the root of a bucket, and the save refused it with "A storage cannot be the whole of its backend". The field is now required, its help says why, and it points at Mount several folders at once, which lists the folders under the share's root and makes one storage of each folder ticked, with the same credentials. A root field is now required wherever a storage driver or a storage plugin declares one. Nothing changes on save, and there is no migration. The WebDAV guide also says how to keep a client - an emulator's save sync, a backup tool - to one folder: an account of its own, given that folder (issue #151).
+
+## What changed
+
+### Fixed
+
+- **The SMB storage form asks for the base path, and says why**
+  ([#150](https://github.com/BRF-Tech/filex/issues/150)). The field was
+  marked optional and its help said "Leave empty for the whole share", but a
+  storage is never the whole of its backend, a share's root included, as it
+  is never a bucket's root: every such save answered "A storage cannot be the
+  whole of its backend". The field is now required on the form, its help says
+  the share root is never mounted, and that every folder of a share is brought
+  in with **Mount several folders at once**, which lists the folders under
+  the share's root and makes one storage per folder ticked. The behaviour on
+  save is unchanged. A root field is now required wherever a driver
+  declares one, a storage plugin's included, since the save refuses it empty
+  on every driver.
+  [STORAGE.md → SMB](./STORAGE.md#smb).
+- **The WebDAV page says how to keep a client to one folder**
+  ([#151](https://github.com/BRF-Tech/filex/issues/151)). An emulator's save
+  sync or a backup tool that should reach one folder and nothing else gets an
+  account of its own with that folder given to it, and is pointed at the
+  folder's address; a key limited to a folder is still refused on WebDAV.
+  [WEBDAV.md → One client, one folder](./WEBDAV.md#one-client-one-folder).
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0641---2026-12-06)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.64.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.64.1`
 
 ## v0.64.0
 
@@ -1639,46 +1678,13 @@ Two fixes reported by @chengjie. An upload from Safari no longer stops for good 
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.57.5) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.57.5`
 
-## v0.57.4
-
-<span class="filex-release-date">20 October 2026</span>
-
-The built-in viewer shows a PDF in Chrome again. Since 0.48.0 filex's pages name the frames they may show of filex by path, and Chrome checks a PDF in the viewer against that list, so it showed the "could not show" fallback instead of the document (#124). A PDF's preview now has a path of its own, the one API path filex's pages may frame: it answers only a PDF, always as a preview, with the same checks as before. The fallback's Open in new tab opens the PDF instead of downloading it, and Download still downloads.
-
-## What changed
-
-### Fixed
-
-- **The built-in viewer shows a PDF in Chrome again, and its "Open in new
-  tab" opens the PDF instead of downloading it**
-  ([GitHub #124](https://github.com/BRF-Tech/filex/issues/124), reported by
-  @chengjie). Since 0.48.0 filex's pages name the frames they may show of
-  filex by path, and Chrome checks a PDF in the viewer's `<object>` against
-  that list: the preview URL was not on it, so Chrome showed the "could not
-  show" fallback instead of the document. A PDF's preview now has a path of
-  its own, `GET /api/files/pdf/{name}?path=`, the one API path filex's pages
-  may frame. It answers only a PDF, always as a preview, with the manager's
-  checks and `Range`; servers that have it say `pdf_preview` in their
-  capabilities, and the explorer uses it for PDFs there (an embed on an older
-  server keeps the manager's URL). The fallback's **Open in new tab** pointed
-  at the download; it now opens the preview, and **Download** still
-  downloads ([BACKEND.md](./BACKEND.md#get-apifilespdfname-)).
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0574---2026-10-20)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.57.4) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.57.4`
-
 ## Earlier releases
 
-The 144 releases before v0.57.4, in brief. Full notes are on GitHub.
+The 145 releases before v0.57.5, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.57.4](https://github.com/BRF-Tech/filex/releases/tag/v0.57.4) | 20 October 2026 | The built-in viewer shows a PDF in Chrome again. Since 0.48.0 filex's pages name the frames they may show of filex by path, and Chrome checks a PDF in the viewer against that list, so it showed the "could not show" fallback… |
 | [v0.57.3](https://github.com/BRF-Tech/filex/releases/tag/v0.57.3) | 19 October 2026 | A PDF or an office file can no longer take the server down while its text is read for search. |
 | [v0.57.2](https://github.com/BRF-Tech/filex/releases/tag/v0.57.2) | 19 October 2026 | Security patch: a file request's total cap now holds when uploads overlap. Uploads sent at the same time all passed the max_uploads check, so a link capped at one file took fifteen (GHSA-4pc6-66f4-q2x4); a submission's files are… |
 | [v0.57.1](https://github.com/BRF-Tech/filex/releases/tag/v0.57.1) | 17 October 2026 | A decimal typed into a CSV in ONLYOFFICE keeps the file's comma: in the Turkish or the German editor a number like 4,5 typed into a semicolon file no longer goes back to the file as 4.5 (or 1,1 as 1.1000000000000001), wherever… |
@@ -1826,4 +1832,4 @@ The 144 releases before v0.57.4, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-04 from 164 published releases.</small>
+<small>Last refreshed 2026-12-06 from 165 published releases.</small>
