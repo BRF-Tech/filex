@@ -451,9 +451,12 @@ Stop it with Ctrl-C in that window.
 SMB is the one asymmetric row: filex can use a NAS as a storage, but does not serve SMB.
 
 Add a storage (Admin → Storages) with driver **SMB / CIFS**, give it the host, the share name alone
-(`media`, not `\\nas\media`), an account and optionally a sub-folder. Everything else -
-RBAC, trash, versions, quota, search, thumbnails - behaves as it does on any other
-storage.
+(`media`, not `\\nas\media`), an account and a sub-folder of the share as the base path.
+The share's own root is never mounted as one storage, as a bucket's is not; to have
+every folder of the share, list them with
+[Mounting several folders at once](STORAGE.md#mounting-several-folders-at-once).
+Everything else - RBAC, trash, versions, quota, search, thumbnails - behaves as it
+does on any other storage.
 
 > ⚠ A NAS is usually the slowest storage in an install. Pair it with the download cache
 > and the staged-upload path ([STORAGE.md](STORAGE.md)).

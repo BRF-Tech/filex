@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.64.1] - 2026-12-06
+
+### Fixed
+
+- **The SMB storage form asks for the base path, and says why**
+  ([#150](https://github.com/BRF-Tech/filex/issues/150)). The field was
+  marked optional and its help said "Leave empty for the whole share", but a
+  storage is never the whole of its backend, a share's root included, as it
+  is never a bucket's root: every such save answered "A storage cannot be the
+  whole of its backend". The field is now required on the form, its help says
+  the share root is never mounted, and that every folder of a share is brought
+  in with **Mount several folders at once**, which lists the folders under
+  the share's root and makes one storage per folder ticked. The behaviour on
+  save is unchanged. A root field is now required wherever a driver
+  declares one, a storage plugin's included, since the save refuses it empty
+  on every driver.
+  [STORAGE.md → SMB](docs/STORAGE.md#smb).
+- **The WebDAV page says how to keep a client to one folder**
+  ([#151](https://github.com/BRF-Tech/filex/issues/151)). An emulator's save
+  sync or a backup tool that should reach one folder and nothing else gets an
+  account of its own with that folder given to it, and is pointed at the
+  folder's address; a key limited to a folder is still refused on WebDAV.
+  [WEBDAV.md → One client, one folder](docs/WEBDAV.md#one-client-one-folder).
+
 ## [0.64.0] - 2026-12-04
 
 ### Added

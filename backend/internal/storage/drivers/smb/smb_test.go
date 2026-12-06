@@ -22,8 +22,10 @@ func TestInit_Defaults(t *testing.T) {
 	if d.share != "media" {
 		t.Errorf("share = %q, want media", d.share)
 	}
-	// No base path means the whole share, and join must then produce the
-	// share root rather than a leading separator.
+	// No base path is the share's root. A storage is never saved there
+	// (storage.ValidateNonRootPath, GitHub #150), but Mount several folders
+	// at once opens the driver there to list the share's folders, so join
+	// must then produce the share root rather than a leading separator.
 	if got := d.join(""); got != "." {
 		t.Errorf("join(\"\") = %q, want \".\"", got)
 	}

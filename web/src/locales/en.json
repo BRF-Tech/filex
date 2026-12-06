@@ -520,7 +520,7 @@
       "passive": "Off switches to active mode, which needs the server to dial back into this host.",
       "smbShare": "The share name alone, without the server: `media`, not `\\\\nas\\media`.",
       "smbDomain": "Only for a Windows domain account. Leave empty for a NAS.",
-      "smbRoot": "Sub-folder inside the share. Leave empty for the whole share.",
+      "smbRoot": "Sub-folder inside the share. Required: filex never mounts the share root - to bring in every folder of the share, use Mount several folders at once.",
       "s3AttemptTimeout": "How long one attempt may wait for a sign of life from the store: connecting, the TLS handshake, the answer after the request is sent, and each next piece of the answer. A transfer that keeps moving is never cut, however long it takes; an upload the store stops taking is cut after 60 seconds, or after this if it is longer. Copies and renames wait up to 10 minutes for the answer, because the store answers them only when the copy is done.",
       "s3MaxAttempts": "How many times a request is tried in all when the failure can pass: a network error, a timeout, a 5xx answer, throttling. 1 turns retrying off. A refusal (403, a missing bucket, a host name that does not resolve) is never retried.",
       "s3TotalTimeout": "No new attempt starts unless it could finish within this many seconds of the first, so an upload or a listing on a store that is down reports the outage within this time. A transfer that is under way is not cut. A request that timed out is tried again only when this is at least twice the attempt timeout.",

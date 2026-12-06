@@ -135,6 +135,45 @@ func TestDescriptorRootFieldDrivesValidation(t *testing.T) {
 	}
 }
 
+// TestRootFieldIsRequiredAndSaysSo — GitHub #150. ValidateNonRootPath refuses
+// an empty root on every driver (the test above), so every surface has to ask
+// for it: a root field the form offers as optional, or whose help says to leave
+// it empty, invites the one value the save then refuses. SMB's said "Leave
+// empty for the whole share" from 0.20 to 0.64.0, and the form marked it
+// optional; a person who did as told got ROOT_PATH_FORBIDDEN.
+func TestRootFieldIsRequiredAndSaysSo(t *testing.T) {
+	checked := 0
+	for _, name := range storage.Names() {
+		d, _ := storage.DescriptorFor(name)
+		f, ok := d.RootField()
+		if !ok {
+			continue
+		}
+		checked++
+		if !f.Required {
+			t.Errorf("%s: root field %q is not Required, but an empty one is refused on save", name, f.Key)
+		}
+		if invitesEmpty(f.Help) {
+			t.Errorf("%s: root field %q's help tells the reader to leave it empty: %q", name, f.Key, f.Help)
+		}
+	}
+	if checked < 6 {
+		t.Fatalf("checked %d root fields, want the six built-in drivers'", checked)
+	}
+}
+
+// invitesEmpty says whether a help text tells the reader an empty value is
+// fine - the English the descriptors' fallbacks are written in.
+func invitesEmpty(help string) bool {
+	l := strings.ToLower(help)
+	for _, w := range []string{"leave empty", "leave it empty", "left empty", "empty for the whole", "empty = the whole", "optional"} {
+		if strings.Contains(l, w) {
+			return true
+		}
+	}
+	return false
+}
+
 // TestDescriptorsExposeCapabilities — surfaces render "no presigned URLs"
 // straight off the descriptor list, so it has to carry the probe result.
 func TestDescriptorsExposeCapabilities(t *testing.T) {

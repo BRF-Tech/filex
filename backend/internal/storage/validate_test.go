@@ -6,6 +6,39 @@ import (
 	"testing"
 )
 
+// TestRegisterDescriptorMakesTheRootFieldRequired — GitHub #150, in the one
+// place every descriptor passes through: a driver (or a plugin) that declares
+// its root field without Required still has every form ask for it, because
+// ValidateNonRootPath refuses it empty whatever the declaration says. The
+// caller's own field list is not written to.
+func TestRegisterDescriptorMakesTheRootFieldRequired(t *testing.T) {
+	const name = "test-root-not-required"
+	fields := []Field{
+		{Key: "host", Type: FieldString, Label: "Host", I18nKey: "x.host"},
+		{Key: "root", Type: FieldString, Label: "Base path", I18nKey: "x.root", Root: true},
+	}
+	RegisterDescriptor(Descriptor{Driver: name, Label: "Test", I18nKey: "x.label", Fields: fields})
+	t.Cleanup(func() { UnregisterDescriptor(name) })
+
+	d, ok := DescriptorFor(name)
+	if !ok {
+		t.Fatal("descriptor not registered")
+	}
+	f, ok := d.RootField()
+	if !ok || !f.Required {
+		t.Fatalf("root field = %+v, want it Required", f)
+	}
+	if d.Fields[0].Required {
+		t.Fatal("a field that is not the root was made Required too")
+	}
+	if fields[1].Required {
+		t.Fatal("RegisterDescriptor wrote to the caller's field list")
+	}
+	if got := d.MissingRequired(map[string]any{"host": "h"}); len(got) != 1 || got[0] != "root" {
+		t.Fatalf("MissingRequired = %v, want [root]", got)
+	}
+}
+
 func TestValidateNonRootPath(t *testing.T) {
 	cases := []struct {
 		name    string

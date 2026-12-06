@@ -74,14 +74,23 @@ func init() {
 				Advanced:    true,
 				Aliases:     []string{"workgroup"},
 			},
+			// ⚠ Required, like every driver's root (GitHub #150): the share is
+			// the top of the namespace the NAS shares with every other client,
+			// and storage.ValidateNonRootPath refuses it as a storage's root.
+			// Until 0.64.1 this field was optional and its help said "Leave
+			// empty for the whole share", so the form invited the one value
+			// the save then refused. Every folder of a share is brought in
+			// with Mount several folders at once (POST /api/admin/storages/
+			// discover), which may look at the share root.
 			{
 				Key:         "root",
 				Type:        storage.FieldString,
 				Label:       "Base path",
 				I18nKey:     "storages.fields.root",
-				Help:        "Sub-folder inside the share. Leave empty for the whole share.",
+				Help:        "Sub-folder inside the share. Required: filex never mounts the share root - to bring in every folder of the share, use Mount several folders at once.",
 				HelpI18nKey: "storages.fieldHelp.smbRoot",
 				Placeholder: "projects",
+				Required:    true,
 				Monospace:   true,
 				Root:        true,
 				Aliases:     []string{"base_path", "path"},

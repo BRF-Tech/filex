@@ -49,4 +49,38 @@ describe('storage descriptor labels are in the admin catalogue', () => {
     );
     expect(missing.map((m) => `${m.file}: ${m.key}`)).toEqual([]);
   });
+
+  // GitHub #150. The server refuses an empty root on every driver
+  // (storage.ValidateNonRootPath), so no root field's help may tell the reader
+  // to leave it empty. SMB's said "Leave empty for the whole share" from 0.20
+  // to 0.64.0, under a field the form marked optional, and a person who did as
+  // told got ROOT_PATH_FORBIDDEN. The Go side holds the descriptor's own
+  // English and its Required flag (TestRootFieldIsRequiredAndSaysSo); this
+  // holds what the form actually prints, in both languages.
+  it('no root field tells the reader to leave it empty', () => {
+    const rootHelp: Array<{ file: string; key: string }> = [];
+    for (const f of files) {
+      const src = fs.readFileSync(f, 'utf8');
+      // A field literal: one brace pair, with at most one level inside it
+      // (`Aliases: []string{...}`).
+      for (const block of src.match(/\{(?:[^{}]|\{[^{}]*\})*\}/g) ?? []) {
+        if (!/\bRoot:\s*true\b/.test(block)) continue;
+        const m = /HelpI18nKey:\s*"([^"]+)"/.exec(block);
+        if (m) rootHelp.push({ file: path.relative(ROOT, f), key: m[1] });
+      }
+    }
+    expect(rootHelp.map((r) => r.key)).toContain('storages.fieldHelp.smbRoot');
+    expect(rootHelp.map((r) => r.key)).toContain('storages.fieldHelp.prefix');
+    const invites = /leave (it )?empty|left empty|empty for the whole|optional|boş bırak|isteğe bağlı/i;
+    const catalogues: Array<[string, unknown]> = [
+      ['en', en],
+      ['tr', tr],
+    ];
+    const bad = rootHelp.flatMap(({ file, key }) =>
+      catalogues
+        .filter(([, cat]) => invites.test(String(lookup(cat, key))))
+        .map(([lang, cat]) => `${file}: ${key} (${lang}): ${String(lookup(cat, key))}`),
+    );
+    expect(bad).toEqual([]);
+  });
 });

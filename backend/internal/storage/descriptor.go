@@ -446,7 +446,9 @@ func RegisterDescriptor(d Descriptor) {
 		panic("storage: descriptor with empty driver name")
 	}
 	seen := map[string]string{}
-	for _, f := range d.Fields {
+	fields := make([]Field, len(d.Fields))
+	copy(fields, d.Fields)
+	for i, f := range fields {
 		if f.Key == "" {
 			panic("storage: " + d.Driver + ": descriptor field with empty key")
 		}
@@ -456,7 +458,17 @@ func RegisterDescriptor(d Descriptor) {
 			}
 			seen[k] = f.Key
 		}
+		// ⚠ The root field is always required (GitHub #150).
+		// ValidateNonRootPath refuses it empty for every driver, so a root
+		// field declared optional is a form that invites the one value the
+		// save refuses: SMB's said "Leave empty for the whole share" from
+		// 0.20 to 0.64.0, and every such save answered ROOT_PATH_FORBIDDEN.
+		// Said here, once, it holds for a plugin's root field as well.
+		if f.Root {
+			fields[i].Required = true
+		}
 	}
+	d.Fields = fields
 	descMu.Lock()
 	defer descMu.Unlock()
 	if _, dup := descriptors[d.Driver]; dup {

@@ -1674,7 +1674,7 @@ export const tr: Record<string, string> = {
   'storages.fieldHelp.smbDomain':
     'Yalnızca Windows etki alanı hesabı için. NAS kullanıyorsanız boş bırakın.',
   'storages.fieldHelp.smbRoot':
-    'Paylaşımın içindeki alt klasör. Paylaşımın tamamı için boş bırakın.',
+    'Paylaşımın içindeki alt klasör. Zorunlu: filex paylaşımın kökünü asla bağlamaz - paylaşımdaki bütün klasörleri getirmek için “Birden çok klasörü tek seferde bağla”yı kullanın.',
   'storages.fields.share': 'Paylaşım',
   'storages.fields.domain': 'Etki alanı / çalışma grubu',
   'storages.fieldHelp.disablePresign': 'Varsayılan olarak açık: yüklemeler ve herkese açık paylaşım bağlantılarındaki indirmeler filex üzerinden akar; kova endpoint\'inin tarayıcıdan erişilebilir olması gerekmez (yalnız yerel ağdaki MinIO doğrudan çalışır). Yalnızca endpoint kullanıcıların tarayıcısından erişilebiliyorsa (AWS, herkese açık MinIO) ve tarayıcının kovayla doğrudan konuşmasını istiyorsanız kapatın - çok büyük dosyalarda daha hızlıdır, ama depo SDK\'nın imzaladığı URL\'leri kabul etmelidir (Ceph RGW / bazı Hetzner kurulumları SignatureDoesNotMatch döner).',

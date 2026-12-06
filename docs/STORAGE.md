@@ -635,9 +635,12 @@ delete is a rename there. Moving between the two storages works as any
 There are two ways, and since v0.20.0 the first one is usually better.
 
 **1 - the `smb` driver (SMB / CIFS).** filex talks to the share itself: give it
-the host, the share NAME alone (`media`, not `\\nas\media`), an account and
-optionally a sub-folder. No `/etc/fstab`, nothing to mount on the host, and the
-whole configuration stays inside filex.
+the host, the share NAME alone (`media`, not `\\nas\media`), an account and a
+sub-folder of the share - never the share's own root, as never a bucket's
+([SMB](#smb); every folder of a share at once:
+[Mounting several folders at once](#mounting-several-folders-at-once)). No
+`/etc/fstab`, nothing to mount on the host, and the whole configuration stays
+inside filex.
 
 ```jsonc
 { "name": "NAS", "driver": "smb", "mount_path": "/",
@@ -1065,11 +1068,20 @@ if it later changes (a MITM signal). Example:
 | `user` | **yes** | - | Account name; `guest` for a share with no account. Alias: `username`. |
 | `password` | no | - | Password. |
 | `domain` | no | - | Windows domain or workgroup; leave empty for a NAS. Alias: `workgroup`. |
-| `root` | no | `""` | Sub-folder inside the share; empty = the whole share. Aliases: `base_path`, `path`. |
+| `root` | **yes** | - | Sub-folder inside the share - the mount point. The share's own root is refused like a bucket root ([the root-path guard](#path-validation--errors)); to have every folder of a share in filex, see [Mounting several folders at once](#mounting-several-folders-at-once). Aliases: `base_path`, `path`. |
 | `port` | no | `445` | Integer. |
 | `attempt_timeout_s` | no | `15` (1-600) | How long **one attempt** may wait for the server: connecting, the negotiation and login, mounting the share, the answer to each request, and each next piece of a download. **Never a limit on a transfer that keeps moving**; an upload the server stops taking is cut after 60 s (or this, if longer). Alias: `dial_timeout_s`, its old name from when it bounded the connect alone - a storage saved with it keeps its value. |
 | `max_attempts` | no | `3` (1-20) | A connection that could not be made is tried again, and so is a listing, a stat, opening a download, a mkdir or a time change whose session broke. An upload, a rename, a copy or a delete that reached the server is not sent again. A wrong password or a share that does not exist is never retried. |
 | `total_timeout_s` | no | `15` (1-3600) | As for S3: no new attempt starts unless it could finish within this many seconds of the first. |
+
+The base path is required: a storage is never the whole share, as it is never
+the whole bucket - the share's root is the namespace the NAS shows every other
+client too. Before 0.64.1 the form's help said to leave it empty for the whole
+share, and saving that was refused with `ROOT_PATH_FORBIDDEN`
+([GitHub #150](https://github.com/BRF-Tech/filex/issues/150)). To have every
+folder of the share in filex, list them from the share's root with
+[Mounting several folders at once](#mounting-several-folders-at-once) and tick
+them: one storage per folder, the same credentials.
 
 See [NAS (NFS, SMB, and friends)](#nas-nfs-smb-and-friends) for when to use
 this driver rather than an operating-system mount.

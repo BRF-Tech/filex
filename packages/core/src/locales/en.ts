@@ -1698,7 +1698,7 @@ export const en: Record<string, string> = {
   'storages.driver.webdav': 'WebDAV',
   'storages.fieldHelp.smbShare': 'The share name alone, without the server: `media`, not `\\\\nas\\media`.',
   'storages.fieldHelp.smbDomain': 'Only for a Windows domain account. Leave empty for a NAS.',
-  'storages.fieldHelp.smbRoot': 'Sub-folder inside the share. Leave empty for the whole share.',
+  'storages.fieldHelp.smbRoot': 'Sub-folder inside the share. Required: filex never mounts the share root - to bring in every folder of the share, use Mount several folders at once.',
   'storages.fields.share': 'Share',
   'storages.fields.domain': 'Domain / workgroup',
   'storages.fieldHelp.disablePresign': 'On by default: uploads and the downloads behind public share links stream through filex, so the bucket endpoint never has to be reachable from a browser (a LAN-only MinIO just works). Turn it off only when the endpoint is reachable from your users\' browsers (AWS, a public MinIO) and you want them to talk to the bucket directly - faster for very large files, and the store must accept SDK-signed URLs (Ceph RGW / some Hetzner setups answer SignatureDoesNotMatch).',

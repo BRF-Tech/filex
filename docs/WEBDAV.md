@@ -25,6 +25,7 @@ just like an upload through the web UI.
   - [rclone](#rclone)
   - [Linux (davfs2 / GNOME / KDE)](#linux-davfs2--gnome--kde)
 - [Permissions](#permissions)
+  - [One client, one folder](#one-client-one-folder)
 - [Limits & behavior notes](#limits--behavior-notes)
 
 ---
@@ -92,7 +93,8 @@ Notes:
 - Tokens carrying a **`root:` confinement scope are rejected** on `/dav` -
   the WebDAV tree has no confinement middleware, so accepting a
   subtree-limited token would widen its reach. Use an unconfined token (or
-  RBAC grants) for WebDAV.
+  RBAC grants) for WebDAV; to keep a client to one folder, give it an
+  account of its own and that folder ([One client, one folder](#one-client-one-folder)).
 
 ## Connecting
 
@@ -225,6 +227,41 @@ WebDAV enforces exactly the same authorization model as the web UI:
   (`PUT`, `DELETE`, `MKCOL`, `MOVE`, `COPY`, `LOCK`) return **403**.
 - Admin accounts see and write everything (subject only to the storage
   read-only flag).
+
+### One client, one folder
+
+A client that should reach one folder and nothing else - a game emulator's
+save sync, a camera's uploads, a backup tool - gets an account of its own,
+given that folder:
+
+1. **Admin → Users → Add user**: an account with the `user` role (say
+   `retroarch`), not an administrator - an administrator sees everything.
+2. On the storage that holds the folder, with per-item access control on,
+   give that account the folder at **Editor** (the folder's **Share** dialog
+   → **People with access**), or **Viewer** for a client that only reads. A
+   storage is born with access control on since 0.63; one made earlier may
+   have it off ([RBAC.md](RBAC.md#a-whole-storage-for-people-and-groups) says
+   how to turn it on without locking anybody out).
+3. Sign in as that account once and make it a key under **Connections → API
+   keys**, with `read`, `write` and `delete` and **without** a folder limit: a
+   key limited to a folder is refused here ([Authentication](#authentication)),
+   and the grant already is the limit.
+4. Point the client at the folder itself, by the storage's uid so a rename
+   does not break it: `https://fm.example.com/dav/<storage-uid>/games/saves/`,
+   the account's login, the key as the password.
+
+That account's `/dav/` lists only that storage; inside it only the folders on
+the way to the one it was given, each showing nothing but the next step; any
+other path answers `404`, and nothing above the folder can be written.
+
+⚠ A storage with per-item access control **off** is open to every account by
+its role, this one included. Turn it on there too, or the client can reach
+those storages as well.
+
+S3 and NFS have a credential of their own that can name one folder: an S3
+access key can be limited to a bucket and a folder in it (**Connections →
+S3**), and an NFS export to a storage and a folder in it (**Connections →
+NFS**, [PROTOCOLS.md → NFSv3](PROTOCOLS.md#nfsv3)).
 
 ## Limits & behavior notes
 
