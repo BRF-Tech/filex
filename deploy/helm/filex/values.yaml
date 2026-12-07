@@ -56,7 +56,7 @@ service:
 
 ingress:
   enabled: true
-  className: ""           # e.g. "nginx"
+  ingressClassName: ""    # e.g. "nginx"
   host: files.example.com
   # TLS secret name (e.g. issued by cert-manager). Empty = no TLS block.
   tlsSecretName: ""
@@ -90,6 +90,7 @@ database:
 postgresql:
   enabled: false          # deploy a bundled single-instance Postgres
   image: postgres:16-alpine
+  pullPolicy: IfNotPresent
   password: change-me-postgres
   storage: 8Gi
 
@@ -111,6 +112,7 @@ queue:
 redis:
   enabled: false          # deploy a bundled single-instance Redis for the queue
   image: redis:7-alpine
+  pullPolicy: IfNotPresent
 
 # ── External integrations ───────────────────────────────────────────────
 # Each is toggled with `enabled`. The chart wires filex to the service; run the
@@ -259,10 +261,6 @@ trashRetentionDays: ""
 #   type: none | local | s3
 #   local — a directory on a mounted volume (choose it under storage.local.volume)
 #   s3    - an S3 bucket; blank endpoint + versitygw.enabled uses the bundled server
-# ⚠ First-boot seed: used only when the database has no storages yet; later
-# changes here are ignored (the pod logs a warning saying so while no storage
-# has these values). Set it before the first install, or change the storage
-# under Admin → Storages.
 storage:
   type: none
   name: Files

@@ -7,7 +7,8 @@ bundled MinIO, whose image (minio/minio) is no longer published.
 rendering that PVC makes Helm DELETE it. So a values file that still turns
 MinIO on stops the render and says how to keep the data first.
 */ -}}
-{{- if .Values.minio.enabled }}
+{{- $minio := .Values.minio | default dict }}
+{{- if (get $minio "enabled") }}
 {{- $old := printf "%s-minio" (include "filex.fullname" .) }}
 {{- fail (printf "minio.enabled: the bundled MinIO is gone (minio/minio is no longer published on Docker Hub); the bundled S3 server is now versitygw.*. Your data is on the PVC %s-data, which an upgrade that drops MinIO DELETES. Keep MinIO first, so it also goes on serving while you copy: kubectl annotate deployment/%s service/%s pvc/%s-data helm.sh/resource-policy=keep. Then upgrade with minio.enabled=false and versitygw.enabled=true, copy the bucket across with rclone and point the storage at the new server (docs/STORAGE.md, \"Moving off the bundled MinIO\"). Delete the three kept objects by hand when you are done." $old $old $old $old) }}
 {{- end }}
@@ -69,6 +70,7 @@ spec:
       containers:
         - name: versitygw
           image: {{ .Values.versitygw.image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
           # A bucket is a directory of the posix root: the default one is made
           # before the gateway starts, so an s3 default storage seeds cleanly.
           command: ["/bin/sh", "-c", "mkdir -p \"/data/root/$S3_BUCKET\" /data/versions && exec /usr/local/bin/docker-entrypoint.sh"]
