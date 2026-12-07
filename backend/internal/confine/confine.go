@@ -60,6 +60,11 @@ const maxBody = 8 << 20
 type Root struct {
 	Adapter string
 	Rel     string
+	// Chroot flips the scope from a filter to a mount point: the caller
+	// addresses paths relative to Rel and never sees the prefix. Only the S3
+	// layer honours it — the other protocols' clients address full paths by
+	// their nature, and changing that would break their existing callers.
+	Chroot bool
 }
 
 const headerName = "X-Filex-Root"

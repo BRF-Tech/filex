@@ -158,6 +158,19 @@ read or written; the folder itself is not deleted or renamed. Before 0.65
 WebDAV, SFTP and FTPS refused such a token at sign-in. Setting one up for one
 client: [WEBDAV.md → One client, one folder](WEBDAV.md#one-client-one-folder).
 
+An **S3 access key confined to a folder** can go one step further. Without
+**Show folder as root** the confinement is an IAM-style filter: the client
+sends the object key it already knows (`backups/host/a.tar`), and filex only
+refuses keys outside the folder. With it the folder becomes the client's root:
+the client writes `host/a.tar`, filex stores it below the configured folder,
+and listings and multipart answers never show the folder prefix. Copy sources
+and destinations are addressed relative to the root the same way. Escape is
+still refused rather than rewritten away. This is for applications
+that treat a bucket as their whole namespace: several such applications can
+share one bucket, one confined root each, without changing their object keys.
+The flag needs a bucket and a folder; a root mount of a whole bucket would be
+indistinguishable from no confinement at all.
+
 On top of
 that the **account's permissions** apply: `access.webdav`, `access.sftp`,
 `access.ftp`, `access.s3` and `access.nfs` decide who may use each protocol at

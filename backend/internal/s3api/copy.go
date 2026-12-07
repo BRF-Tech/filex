@@ -86,6 +86,14 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, p *protocol
 		writeKeyError(w, r, err)
 		return
 	}
+	// A chrooted caller names the source as it sees it — relative to its
+	// root. The join happens after keyError so the validation judges the key
+	// the client wrote, and the readability filter downstream still applies
+	// to the storage key, unchanged. A source in another bucket is governed
+	// by that bucket's own rules, exactly as before.
+	if c := chrootOf(p, src.Bucket); c != nil {
+		src.Key = chrootJoin(c, src.Key)
+	}
 
 	// ── the destination must be writable ──
 	if dstKey == "" || strings.HasSuffix(dstKey, "/") {

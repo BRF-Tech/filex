@@ -513,6 +513,11 @@ func (h *Handler) deleteObjects(w http.ResponseWriter, r *http.Request, p *proto
 			out.Errors = append(out.Errors, DeleteErrorEntry{Key: o.Key, Code: code, Message: msg})
 			continue
 		}
+		// Chrooted callers name each object as they see it; the answer echoes
+		// o.Key untouched, so the client reads its own spelling back.
+		if c := chrootOf(p, st.Name); c != nil {
+			key = chrootJoin(c, key)
+		}
 		rel := strings.TrimSuffix(key, "/")
 		if rel == "" {
 			out.Errors = append(out.Errors, DeleteErrorEntry{Key: o.Key, Code: "InvalidRequest", Message: "empty key"})

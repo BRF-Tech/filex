@@ -93,6 +93,9 @@ type s3KeyReq struct {
 	APITokenID *int64 `json:"api_token_id,omitempty"`
 	Bucket     string `json:"bucket,omitempty"`
 	Prefix     string `json:"prefix,omitempty"`
+	// Chroot roots the key at the prefix mount-style: the client speaks in
+	// keys relative to it and never sees it (s3api/chroot.go).
+	Chroot bool `json:"chroot,omitempty"`
 	// ExpiresAt is RFC3339. Clamped down to the parent token's expiry.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
@@ -160,7 +163,7 @@ func (h *S3Keys) Create(w http.ResponseWriter, r *http.Request) {
 
 	issued, err := h.Auth.Issue(r.Context(), protocolauth.IssueRequest{
 		User: u, Token: tok, Label: req.Label,
-		Bucket: req.Bucket, Prefix: req.Prefix, ExpiresAt: req.ExpiresAt,
+		Bucket: req.Bucket, Prefix: req.Prefix, Chroot: req.Chroot, ExpiresAt: req.ExpiresAt,
 	})
 	switch {
 	case errors.Is(err, protocolauth.ErrNoSecretBox):

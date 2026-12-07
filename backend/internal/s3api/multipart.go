@@ -90,6 +90,15 @@ type PartEntry struct {
 	ETag       string `xml:"ETag"`
 }
 
+// clientKey maps the storage key back to what a chrooted caller calls it;
+// unconfined callers read the key unchanged.
+func clientKey(p *protocolauth.Principal, bucket, key string) string {
+	if c := chrootOf(p, bucket); c != nil {
+		return chrootStrip(c, key)
+	}
+	return key
+}
+
 // uploadKey ties a staging id to the object it is destined for.
 //
 // ⚠ It is remembered in memory, not on disk. A restart therefore loses the
@@ -143,7 +152,7 @@ func (h *Handler) createMultipartUpload(w http.ResponseWriter, r *http.Request, 
 	h.uploads.put(id, uploadKey{StorageID: st.ID, Key: key, UserID: userID})
 
 	WriteXML(w, r, http.StatusOK, InitiateMultipartUploadResult{
-		Bucket: st.Name, Key: key, UploadID: id,
+		Bucket: st.Name, Key: clientKey(p, st.Name, key), UploadID: id,
 	})
 }
 
@@ -347,8 +356,8 @@ func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request
 	}
 
 	WriteXML(w, r, http.StatusOK, CompleteMultipartUploadResult{
-		Location: strings.TrimSuffix(h.publicURL(), "/") + "/" + escapeKeyPath(st.Name) + "/" + escapeKeyPath(key),
-		Bucket:   st.Name, Key: key, ETag: quoteETag(etag),
+		Location: strings.TrimSuffix(h.publicURL(), "/") + "/" + escapeKeyPath(st.Name) + "/" + escapeKeyPath(clientKey(p, st.Name, key)),
+		Bucket:   st.Name, Key: clientKey(p, st.Name, key), ETag: quoteETag(etag),
 	})
 }
 
@@ -388,7 +397,7 @@ func (h *Handler) listParts(w http.ResponseWriter, r *http.Request, p *protocola
 		WriteError(w, r, http.StatusNotFound, "NoSuchUpload", "the specified upload does not exist")
 		return
 	}
-	out := ListPartsResult{Bucket: st.Name, Key: key, UploadID: uploadID, MaxParts: staging.MaxParts, Parts: []PartEntry{}}
+	out := ListPartsResult{Bucket: st.Name, Key: clientKey(p, st.Name, key), UploadID: uploadID, MaxParts: staging.MaxParts, Parts: []PartEntry{}}
 	parts := append([]staging.Part(nil), m.Parts...)
 	sort.Slice(parts, func(i, j int) bool { return parts[i].N < parts[j].N })
 	for _, pt := range parts {

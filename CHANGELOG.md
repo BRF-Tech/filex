@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An S3 access key can present its folder as the bucket root.** A key
+  confined to a folder still cannot reach outside it; with **Show folder as
+  root** the client also addresses objects relative to that folder and never
+  sees the prefix in listings or multipart answers; copies address both ends
+  relative to the root the same way. An application
+  that expects a bucket of its own can therefore live one-prefix-per-service
+  inside a shared bucket without application changes. The ordinary confined
+  key is unchanged: full object keys are required and the prefix is only a
+  filter. [PROTOCOLS.md](docs/PROTOCOLS.md#the-one-thing-to-understand-first-credentials).
+
 ## [0.65.1] - 2026-12-07
 
 ### Fixed

@@ -17,7 +17,7 @@
  * or revokes the key — so the panel cannot become a place where a credential
  * quietly persists.
  */
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import type { ExplorerConfig, LocaleCode } from '../types/ExplorerConfig';
 import type { S3AccessKey } from '../types/S3Keys';
 import { useLocale } from '../composables/useLocale';
@@ -65,10 +65,15 @@ const bucketChoices = computed<SelectOption[]>(() => [
   ...props.storages.map((s) => ({ value: s, label: s })),
 ]);
 const prefix = ref('');
+const chroot = ref(false);
 const busy = ref(false);
 const confirmRevoke = ref<number | null>(null);
 const copied = ref<string | null>(null);
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+watch([bucket, prefix], () => {
+  if (!bucket.value || !prefix.value.trim()) chroot.value = false;
+});
 
 /** Publish whatever the guide should render with, whenever it changes. */
 function publish() {
@@ -96,8 +101,10 @@ async function mint() {
       label: label.value.trim() || t('conn.s3keys.defaultLabel'),
       bucket: bucket.value.trim() || undefined,
       prefix: prefix.value.trim() || undefined,
+      chroot: chroot.value || undefined,
     });
     label.value = '';
+    chroot.value = false;
     publish();
   } finally {
     busy.value = false;
@@ -235,7 +242,8 @@ function shortDate(v?: string | null): string {
 /** What a key is limited to, in one line. */
 function scopeOf(k: S3AccessKey): string {
   if (!k.bucket) return t('conn.s3keys.scopeAll');
-  return k.prefix ? `${k.bucket}/${k.prefix}` : k.bucket;
+  const scope = k.prefix ? `${k.bucket}/${k.prefix}` : k.bucket;
+  return k.chroot ? `${scope} · ${t('conn.s3keys.rooted')}` : scope;
 }
 </script>
 
@@ -279,6 +287,15 @@ function scopeOf(k: S3AccessKey): string {
         :disabled="!bucket"
         data-testid="s3-key-prefix"
       />
+      <label class="fe-s3keys__check" :title="t('conn.s3keys.chrootHint')">
+        <input
+          v-model="chroot"
+          type="checkbox"
+          :disabled="!bucket || !prefix.trim()"
+          data-testid="s3-key-chroot"
+        />
+        <span>{{ t('conn.s3keys.chroot') }}</span>
+      </label>
       <button class="fe-s3keys__btn" :disabled="busy" data-testid="s3-key-mint" @click="mint">
         {{ t('conn.s3keys.mint') }}
       </button>
@@ -369,9 +386,17 @@ function scopeOf(k: S3AccessKey): string {
 }
 .fe-s3keys__form {
   display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr auto;
+  grid-template-columns: 1.4fr 1fr 1fr auto auto;
   gap: 8px;
   align-items: center;
+}
+.fe-s3keys__check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fe-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
 }
 @media (max-width: 640px) {
   .fe-s3keys__form {

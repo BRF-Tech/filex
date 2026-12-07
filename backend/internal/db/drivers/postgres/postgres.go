@@ -1437,13 +1437,13 @@ func (s *Store) CreateAPIToken(ctx context.Context, t *model.APIToken) (*model.A
 
 // ─────────────────── S3 access keys (migration 00026) ───────────────────
 
-const s3KeyCols = `id, access_key_id, secret_enc, user_id, api_token_id, label, bucket, prefix, created_at, last_used_at, expires_at, disabled_at`
+const s3KeyCols = `id, access_key_id, secret_enc, user_id, api_token_id, label, bucket, prefix, chroot, created_at, last_used_at, expires_at, disabled_at`
 
 func scanS3AccessKey(r rowScanner) (*model.S3AccessKey, error) {
 	k := &model.S3AccessKey{}
 	var tokenID sql.NullInt64
 	if err := r.Scan(&k.ID, &k.AccessKeyID, &k.SecretEnc, &k.UserID, &tokenID, &k.Label,
-		&k.Bucket, &k.Prefix, &k.CreatedAt, &k.LastUsedAt, &k.ExpiresAt, &k.DisabledAt); err != nil {
+		&k.Bucket, &k.Prefix, &k.Chroot, &k.CreatedAt, &k.LastUsedAt, &k.ExpiresAt, &k.DisabledAt); err != nil {
 		return nil, err
 	}
 	if tokenID.Valid {
@@ -1456,9 +1456,9 @@ func scanS3AccessKey(r rowScanner) (*model.S3AccessKey, error) {
 func (s *Store) CreateS3AccessKey(ctx context.Context, k *model.S3AccessKey) (*model.S3AccessKey, error) {
 	var id int64
 	err := s.conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO s3_access_keys (access_key_id, secret_enc, user_id, api_token_id, label, bucket, prefix, expires_at)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-		k.AccessKeyID, k.SecretEnc, k.UserID, k.APITokenID, k.Label, k.Bucket, k.Prefix, k.ExpiresAt).Scan(&id)
+		`INSERT INTO s3_access_keys (access_key_id, secret_enc, user_id, api_token_id, label, bucket, prefix, chroot, expires_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+		k.AccessKeyID, k.SecretEnc, k.UserID, k.APITokenID, k.Label, k.Bucket, k.Prefix, k.Chroot, k.ExpiresAt).Scan(&id)
 	if err != nil {
 		return nil, err
 	}

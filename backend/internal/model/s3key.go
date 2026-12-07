@@ -40,6 +40,11 @@ type S3AccessKey struct {
 	// storage the caller can see.
 	Bucket string `json:"bucket,omitempty"`
 	Prefix string `json:"prefix,omitempty"`
+	// Chroot flips the confinement from IAM-style filtering to mount-style
+	// rooting: the client addresses objects relative to Prefix and never sees
+	// it. Without it the client must send full paths and the confinement only
+	// refuses what escapes — the documented behaviour every existing key keeps.
+	Chroot bool `json:"chroot,omitempty"`
 
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`

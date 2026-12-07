@@ -141,6 +141,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, http.StatusBadRequest, "InvalidRequest", err.Error())
 		return
 	}
+	// A chroot-confined key addresses every object relative to its root: the
+	// join happens once, here, so each handler downstream works in storage
+	// keys — and the confinement filter they already apply passes by
+	// construction. Bucket-level operations (the empty key) are untouched:
+	// their translation is the listing's own (list.go).
+	if c := chrootOf(principal, tgt.Bucket); c != nil && tgt.Key != "" {
+		tgt.Key = chrootJoin(c, tgt.Key)
+	}
 	// A key minted from an API token is that token projected into S3 — its
 	// folder, its expiry and its verbs (protocolauth.IssueRequest.Token). The
 	// verb is asked once, here, before any operation is dispatched.

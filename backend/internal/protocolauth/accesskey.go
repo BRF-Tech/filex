@@ -47,6 +47,9 @@ type IssueRequest struct {
 	// already understand.
 	Bucket string
 	Prefix string
+	// Chroot roots the key at Prefix mount-style: the client addresses
+	// objects relative to it and never sees the prefix (s3api/chroot.go).
+	Chroot bool
 	// ExpiresAt optionally expires the key. It is clamped to the parent
 	// token's expiry when there is one — a projection outliving its original
 	// would be a way to launder a short-lived credential into a long-lived one.
@@ -119,6 +122,12 @@ func (r *Resolver) Issue(ctx context.Context, req IssueRequest) (*IssuedKey, err
 		return nil, err
 	}
 
+	if req.Chroot && prefix == "" {
+		// A chroot with no prefix is the whole bucket — indistinguishable
+		// from the unconfined key it would masquerade as. Refusing keeps the
+		// flag meaningful: it always narrows.
+		return nil, fmt.Errorf("%w: a chroot needs a prefix", ErrWidensParent)
+	}
 	k := &model.S3AccessKey{
 		AccessKeyID: id,
 		SecretEnc:   sealed,
@@ -126,6 +135,7 @@ func (r *Resolver) Issue(ctx context.Context, req IssueRequest) (*IssuedKey, err
 		Label:       strings.TrimSpace(req.Label),
 		Bucket:      bucket,
 		Prefix:      prefix,
+		Chroot:      req.Chroot,
 		ExpiresAt:   expires,
 	}
 	if req.Token != nil {
@@ -197,7 +207,7 @@ func (r *Resolver) AccessKey(ctx context.Context, accessKeyID string) (*Principa
 	// The key's own confinement is the narrowest of everything upstream — Issue
 	// already refused anything that widened, so what is stored is authoritative.
 	if k.Bucket != "" {
-		p.Confine = &confine.Root{Adapter: k.Bucket, Rel: k.Prefix}
+		p.Confine = &confine.Root{Adapter: k.Bucket, Rel: k.Prefix, Chroot: k.Chroot}
 	} else if tok != nil {
 		if root, ok := tokenRoot(tok); ok {
 			p.Confine = &root

@@ -138,6 +138,30 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, p *protoco
 		writeKeyError(w, r, err)
 		return
 	}
+	// Chroot: the client names everything relative to its root, so the walk
+	// is moved into it — and every key the walk finds is mapped back before
+	// the answer leaves (below). Echoes (Prefix, StartAfter, Marker) report
+	// what the client wrote, so they are kept apart from the moved values.
+	var chrootStripKeys func(key string) string
+	clientPrefix := params.Prefix
+	if c := chrootOf(p, st.Name); c != nil {
+		// The bare root scans with its trailing slash: without one the walk
+		// leaves every key a leading `/`, and the delimiter logic reads that
+		// as an empty first segment — the whole listing collapses into one
+		// empty common prefix.
+		if params.Prefix == "" {
+			params.Prefix = c.Rel + "/"
+		} else {
+			params.Prefix = chrootJoin(c, params.Prefix)
+		}
+		// A continuation token already carries a STORAGE key — the endpoint
+		// minted it — so it must not be moved a second time. Only a cursor the
+		// client typed itself (start-after, marker) is client-relative.
+		if params.Token == "" && params.After != "" {
+			params.After = chrootJoin(c, params.After)
+		}
+		chrootStripKeys = func(key string) string { return chrootStrip(c, key) }
+	}
 
 	drv, err := h.cfg.Resolver(st.ID)
 	if err != nil {
@@ -152,7 +176,7 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, p *protoco
 
 	out := ListBucketResult{
 		Name:         st.Name,
-		Prefix:       params.Prefix,
+		Prefix:       clientPrefix,
 		Delimiter:    params.Delimiter,
 		MaxKeys:      params.MaxKeys,
 		EncodingType: params.EncodingType,
@@ -176,15 +200,31 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, p *protoco
 		return
 	}
 
+	if chrootStripKeys != nil {
+		for i := range lister.contents {
+			lister.contents[i].Key = chrootStripKeys(lister.contents[i].Key)
+		}
+		for i := range lister.prefixes {
+			lister.prefixes[i].Prefix = chrootStripKeys(lister.prefixes[i].Prefix)
+		}
+	}
 	out.Contents = lister.contents
 	out.CommonPrefixes = lister.prefixes
 	out.IsTruncated = lister.truncated
 	out.KeyCount = len(lister.contents) + len(lister.prefixes)
 	if lister.truncated {
 		if params.V2 {
+			// The token is opaque and already carries the storage key; the
+			// client only hands it back, so the root stays inside it.
 			out.NextContinuationToken = continuationToken(lister.next)
 		} else {
-			out.NextMarker = lister.next
+			// V1's marker is a raw key the client will send back — it must be
+			// client-relative, or the resume is moved into the root twice.
+			if chrootStripKeys != nil {
+				out.NextMarker = chrootStripKeys(lister.next)
+			} else {
+				out.NextMarker = lister.next
+			}
 		}
 	}
 	// ⚠ Asked for, so done: the elements carry the keys percent-encoded.
