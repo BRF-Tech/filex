@@ -14,6 +14,26 @@ spec:
       targetPort: 5432
 ---
 apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "filex.fullname" . }}-postgres-config
+  labels:
+    {{- include "filex.labels" . | nindent 4 }}
+data:
+  POSTGRES_DB: filex
+  POSTGRES_USER: filex
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "filex.fullname" . }}-postgres-secret
+  labels:
+    {{- include "filex.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  POSTGRES_PASSWORD: {{ .Values.postgresql.password | quote }}
+---
+apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: {{ include "filex.fullname" . }}-postgres-data
@@ -47,29 +67,55 @@ spec:
       labels:
         app.kubernetes.io/instance: {{ .Release.Name }}
         app.kubernetes.io/component: postgres
+      annotations:
+        checksum/postgres-password: {{ .Values.postgresql.password | sha256sum }}
     spec:
       containers:
         - name: postgres
           image: {{ .Values.postgresql.image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
-            - name: POSTGRES_USER
-              value: filex
-            - name: POSTGRES_DB
-              value: filex
-            - name: POSTGRES_PASSWORD
-              value: {{ .Values.postgresql.password | quote }}
+            - name: POSTGRES_DB_FILE
+              value: /etc/postgres-config/POSTGRES_DB
+            - name: POSTGRES_USER_FILE
+              value: /etc/postgres-config/POSTGRES_USER
+            - name: POSTGRES_PASSWORD_FILE
+              value: /etc/postgres-secret/POSTGRES_PASSWORD
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
           ports:
             - containerPort: 5432
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "filex", "-d", "template1"]
+            periodSeconds: 10
+            failureThreshold: 30
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "filex", "-d", "template1"]
+            periodSeconds: 10
+            timeoutSeconds: 5
           readinessProbe:
             exec:
-              command: ["pg_isready", "-U", "filex"]
+              command: ["psql", "-h", "127.0.0.1", "-U", "filex", "-d", "filex", "-XAtqc", "SELECT 1"]
             periodSeconds: 10
+            timeoutSeconds: 5
           volumeMounts:
+            - name: postgres-config
+              mountPath: /etc/postgres-config
+              readOnly: true
+            - name: postgres-secret
+              mountPath: /etc/postgres-secret
+              readOnly: true
             - name: data
               mountPath: /var/lib/postgresql/data
       volumes:
+        - name: postgres-config
+          configMap:
+            name: {{ include "filex.fullname" . }}-postgres-config
+        - name: postgres-secret
+          secret:
+            secretName: {{ include "filex.fullname" . }}-postgres-secret
         - name: data
           persistentVolumeClaim:
             claimName: {{ include "filex.fullname" . }}-postgres-data
