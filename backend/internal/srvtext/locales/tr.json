@@ -766,6 +766,8 @@
   "server.public.pin_wrong": "PIN yanlış - tekrar deneyin.",
   "server.public.request_full": "İstenen her şey ulaştı",
   "server.public.served_by": "{name} ile paylaşıldı",
+  "server.public.shell_nojs": "JavaScript olmadan bu bağlantı sade bir sayfa olarak açılır: {link}.",
+  "server.public.shell_nojs_link": "sade sayfayı açın",
   "server.public.signing_in": "Oturum açılıyor…",
   "server.public.sso_done_title": "Oturum açıldı",
   "server.public.sso_done_body": "filex'te oturumunuz açıldı. Bu pencereyi kapatabilirsiniz.",

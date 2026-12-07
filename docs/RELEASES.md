@@ -19,14 +19,46 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.64.1, 6 December 2026
-A patch for the SMB storage form (issue #150). Its base path was offered as optional, with help that said to leave it empty for the whole share, but filex never mounts the root of a share, as it never mounts the root of a bucket, and the save refused it with "A storage cannot be the whole of its backend". The field is now required, its help says why, and it points at Mount several folders at once, which lists the folders under the share's root and makes one storage of each folder ticked, with the same credentials. A root field is now required wherever a storage driver or a storage plugin declares one. Nothing changes on save, and there is no migration. The WebDAV guide also says how to keep a client - an emulator's save sync, a backup tool - to one folder: an account of its own, given that folder (issue #151).
+::: tip Latest - v0.65.0, 6 December 2026
+A key limited to one folder now works over WebDAV, SFTP and FTPS, and is held to that folder there (issue #151). Until now those three refused such a key at sign-in, so a client that should reach one folder - an emulator's save sync, a camera's uploads, a backup tool - needed an account of its own. Now a key of yours made with Limit to one folder is enough: its storage is the only one listed, the folders on the way list nothing but the next step, nothing outside the folder is read or written, and the folder itself is not deleted, moved or renamed. The key never reaches more than its account does. The API keys panel says what the limit holds, and the WebDAV guide's "One client, one folder" says how to set a client up. There is no migration.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.64.1
-docker pull ghcr.io/brf-tech/filex:full-v0.64.1
+docker pull ghcr.io/brf-tech/filex:slim-v0.65.0
+docker pull ghcr.io/brf-tech/filex:full-v0.65.0
 ```
+
+## v0.65.0
+
+<span class="filex-release-date">6 December 2026</span>
+
+A key limited to one folder now works over WebDAV, SFTP and FTPS, and is held to that folder there (issue #151). Until now those three refused such a key at sign-in, so a client that should reach one folder - an emulator's save sync, a camera's uploads, a backup tool - needed an account of its own. Now a key of yours made with Limit to one folder is enough: its storage is the only one listed, the folders on the way list nothing but the next step, nothing outside the folder is read or written, and the folder itself is not deleted, moved or renamed. The key never reaches more than its account does. The API keys panel says what the limit holds, and the WebDAV guide's "One client, one folder" says how to set a client up. There is no migration.
+
+## What changed
+
+### Added
+
+- **A key limited to one folder works over WebDAV, SFTP and FTPS, and is held
+  to that folder** ([#151](https://github.com/BRF-Tech/filex/issues/151)). A
+  token made with **Limit to one folder** was refused at sign-in on all three;
+  it now signs in, its storage is the only one listed, the folders on the way
+  to its folder list nothing but the next step, nothing outside the folder is
+  read or written, and the folder itself is not deleted, moved or renamed. An
+  emulator's save sync or a backup tool needs no account of its own any more:
+  a key of yours limited to the folder is enough. The key never reaches more
+  than its account does. The API keys panel says what the limit holds where it
+  is set.
+  [WEBDAV.md → One client, one folder](./WEBDAV.md#one-client-one-folder),
+  [PROTOCOLS.md](./PROTOCOLS.md#the-one-thing-to-understand-first-credentials).
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0650---2026-12-06)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.65.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.65.0`
 
 ## v0.64.1
 
@@ -1625,65 +1657,13 @@ Three fixes, two of them by @chengjie. A folder shared with a group shows the gr
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.57.6) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.57.6`
 
-## v0.57.5
-
-<span class="filex-release-date">21 October 2026</span>
-
-Two fixes reported by @chengjie. An upload from Safari no longer stops for good after its first chunk: Safari could get the server's whole answer to a chunk sent straight from a file on disk and still never finish the request (#125). Each chunk is now read into memory before it is sent, and a chunk whose bytes stop moving for two minutes is retried from what the server already has (PR #126, by @chengjie). And a delete, move, rename or restore queued while its storage is being scanned starts at once instead of waiting minutes for the whole scan (#127): the scan finishes the folder in hand and lets the job through, and while a job waits its row says why instead of only "Queued".
-
-## What changed
-
-### Fixed
-
-- **An upload from Safari no longer stops for good after its first chunk**
-  ([GitHub #125](https://github.com/BRF-Tech/filex/issues/125), fixed by
-  @chengjie in [PR #126](https://github.com/BRF-Tech/filex/pull/126)). In
-  Safari a chunk sent straight from a file on disk could reach the server and
-  get its whole answer back, yet the request never finished, so the upload
-  waited on that chunk forever and its retries never ran. Each chunk is now
-  read into memory before it is sent (one chunk at a time, so the extra
-  memory is the chunk size per running upload, not the file size), and a
-  chunk whose bytes stop moving for two minutes is cut off and handed to the
-  retry path, which first asks the server how much arrived and sends only the
-  rest. A slow upload that keeps moving is never cut off, and the stall
-  message is in the explorer's own language.
-- **A delete, move, rename or restore queued while its storage is being
-  scanned starts at once instead of waiting for the whole scan**
-  ([GitHub #127](https://github.com/BRF-Tech/filex/issues/127), reported by
-  @chengjie). On a local storage of tens of thousands of entries a folder
-  delete sat in the operations centre as "Delete · Queued" for the scan's
-  four or five minutes and ran two seconds after it ended. The scan holds the
-  storage's row gate for one directory at a time and takes it again a few
-  microseconds after letting go; the queue put the job back whenever the scan
-  held the gate and asked again only at its next round, so every try met the
-  scan. A job put back now tells the gate it is waiting: the scan finishes the
-  directory in hand and lets the job through before the next one, and the
-  queue is woken as soon as that directory is done. The gate gives the same
-  turn to every change that waits for it (a WebDAV or SFTP rename, a delete
-  in the explorer). A job that is not run within 10 seconds of saying it waits
-  (its queue busy with another storage's job) no longer holds the scan back.
-  While a job waits for the scan its row says so in the reader's language,
-  and the operations centre shows that instead of "Queued": the ops rows
-  carry `wait_reason` (`storage_scan`), `wait_text` and `waiting_since`
-  ([BACKEND.md](./BACKEND.md#get-apifilesops-)). New metrics
-  `filex_rowgate_waiting_changes` and `filex_rowgate_lapsed_wants_total`
-  ([METRICS.md](./METRICS.md#the-row-gate)).
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0575---2026-10-21)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.57.5) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.57.5`
-
 ## Earlier releases
 
-The 145 releases before v0.57.5, in brief. Full notes are on GitHub.
+The 146 releases before v0.57.6, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.57.5](https://github.com/BRF-Tech/filex/releases/tag/v0.57.5) | 21 October 2026 | Two fixes reported by @chengjie. An upload from Safari no longer stops for good after its first chunk: Safari could get the server's whole answer to a chunk sent straight from a file on disk and still never finish the request… |
 | [v0.57.4](https://github.com/BRF-Tech/filex/releases/tag/v0.57.4) | 20 October 2026 | The built-in viewer shows a PDF in Chrome again. Since 0.48.0 filex's pages name the frames they may show of filex by path, and Chrome checks a PDF in the viewer against that list, so it showed the "could not show" fallback… |
 | [v0.57.3](https://github.com/BRF-Tech/filex/releases/tag/v0.57.3) | 19 October 2026 | A PDF or an office file can no longer take the server down while its text is read for search. |
 | [v0.57.2](https://github.com/BRF-Tech/filex/releases/tag/v0.57.2) | 19 October 2026 | Security patch: a file request's total cap now holds when uploads overlap. Uploads sent at the same time all passed the max_uploads check, so a link capped at one file took fifteen (GHSA-4pc6-66f4-q2x4); a submission's files are… |
@@ -1832,4 +1812,4 @@ The 145 releases before v0.57.5, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-06 from 165 published releases.</small>
+<small>Last refreshed 2026-12-06 from 166 published releases.</small>

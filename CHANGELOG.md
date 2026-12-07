@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.1] - 2026-12-07
+
+### Fixed
+
+- **A share link or a file request opens for a browser that cannot run its
+  page** ([GitHub discussion #154](https://github.com/BRF-Tech/filex/discussions/154),
+  suggested by @czyzniek; task #421). With JavaScript turned off, or behind an
+  authenticating proxy (Cloudflare Access, Authelia, oauth2-proxy) that lets
+  `/s/*` and `/d/*` through and keeps the web app's scripts behind its
+  sign-in, the link opened an empty page. The plain pages filex keeps for such
+  a browser (`?nojs=1`) were there, but nothing sent anybody to them. The page
+  now does it itself, with a `<noscript>` refresh when there is no
+  JavaScript and a small script when the app's own scripts do not load: a
+  file downloads, a folder lists its files and a file request shows its
+  upload page, from `/s/` and `/d/` alone. A page whose app is up is never
+  moved, and the signed-in app is not affected. The paths the full page needs
+  behind such a proxy:
+  [DEPLOYMENT.md → Keeping links open behind an authenticating proxy](docs/DEPLOYMENT.md#keeping-links-open-behind-an-authenticating-proxy),
+  and in short in the new [FAQ](docs/FAQ.md).
+
 ## [0.65.0] - 2026-12-06
 
 ### Added

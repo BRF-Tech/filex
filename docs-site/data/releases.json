@@ -3,6 +3,21 @@
   "generatedAt": "2026-12-06",
   "releases": [
     {
+      "tag": "v0.65.0",
+      "date": "2026-12-06T17:31:37Z",
+      "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.65.0",
+      "prerelease": false,
+      "headline": null,
+      "groups": [],
+      "prose": "## What changed\n\n### Added\n\n- **A key limited to one folder works over WebDAV, SFTP and FTPS, and is held\n  to that folder** ([#151](https://github.com/BRF-Tech/filex/issues/151)). A\n  token made with **Limit to one folder** was refused at sign-in on all three;\n  it now signs in, its storage is the only one listed, the folders on the way\n  to its folder list nothing but the next step, nothing outside the folder is\n  read or written, and the folder itself is not deleted, moved or renamed. An\n  emulator's save sync or a backup tool needs no account of its own any more:\n  a key of yours limited to the folder is enough. The key never reaches more\n  than its account does. The API keys panel says what the limit holds where it\n  is set.\n  [WEBDAV.md → One client, one folder](docs/WEBDAV.md#one-client-one-folder),\n  [PROTOCOLS.md](docs/PROTOCOLS.md#the-one-thing-to-understand-first-credentials).\n\n[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0650---2026-12-06)\n\n- **Documentation** - <https://docs.filex.sh>\n- **Report a bug** - <https://github.com/BRF-Tech/filex/issues>\n- **Full changelog** - <https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>\n- **Every release** - <https://github.com/BRF-Tech/filex/releases>",
+      "images": [
+        "ghcr.io/brf-tech/filex:slim-v0.65.0",
+        "ghcr.io/brf-tech/filex:full-v0.65.0"
+      ],
+      "hasDesktop": true,
+      "assetCount": 37
+    },
+    {
       "tag": "v0.64.1",
       "date": "2026-12-06T14:12:59Z",
       "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.64.1",

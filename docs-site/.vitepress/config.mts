@@ -99,6 +99,7 @@ export default defineConfig({
           { text: 'Databases', link: '/DATABASES' },
           { text: 'Demo mode', link: '/DEMO' },
           { text: 'Updates', link: '/UPDATES' },
+          { text: 'FAQ', link: '/FAQ' },
           { text: 'Releases', link: '/RELEASES' }
         ]
       },

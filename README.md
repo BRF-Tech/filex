@@ -1101,7 +1101,9 @@ Start with [Installation](docs/INSTALLATION.md), [Configuration](docs/CONFIGURAT
 [desktop app](docs/DESKTOP.md), [protocols](docs/PROTOCOLS.md), [apps](docs/APP-PLUGINS.md)
 and [ONLYOFFICE](docs/ONLYOFFICE.md); a graphics card for the video apps' conversions is
 [GPU installation (for videos)](docs/INSTALLATION.md#gpu-installation-for-videos).
-[Features](docs/FEATURES.md) gives every feature an entry with its limits and its guide.
+[Features](docs/FEATURES.md) gives every feature an entry with its limits and its guide, and the
+[FAQ](docs/FAQ.md) answers the questions people ask, such as keeping share links open behind
+Cloudflare Access.
 
 <br>
 

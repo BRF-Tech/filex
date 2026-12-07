@@ -1039,9 +1039,10 @@ func redirectableDownload(raw string) bool {
 }
 
 func (h *Share) HandleDownload(w http.ResponseWriter, r *http.Request) {
-	// A JavaScript browser gets the branded public surface; everything else
-	// — no-JS browsers, curl, download managers, the PIN form's own POST —
-	// falls through to the pages below (public_shell.go says why).
+	// A browser gets the branded public surface, which sends one that cannot
+	// run it back here with ?nojs=1; everything else — curl, download
+	// managers, the PIN form's own POST — falls through to the pages below
+	// (public_shell.go says why).
 	if wantsPublicShell(r, h.Shell) {
 		h.Shell.ServeHTTP(w, withShellPage(r, h.Store, h.ACL, h.Tenants.MultiTenant, h.DefaultLocale, "share"))
 		return

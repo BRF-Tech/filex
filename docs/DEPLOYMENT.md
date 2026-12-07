@@ -335,6 +335,45 @@ What else to know:
   and the web app broken. From 0.47.0 on that path **is** the base: switch the
   proxy to pass the full path (`handle` instead of `handle_path`).
 
+### Keeping links open behind an authenticating proxy
+
+A proxy that asks for a sign-in before anything reaches filex - Cloudflare
+Access, Authelia, oauth2-proxy, any identity-aware proxy - keeps out the very
+people a share link or a file request is sent to: they have no account there.
+Leave the links' addresses open (a bypass or "no authentication" rule for
+those paths) and keep everything else behind the sign-in. Two ways, by how much
+of the page you open:
+
+- **`/s/*` and `/d/*` alone** - the least that works. A link then opens as the
+  simple page filex keeps for a browser without JavaScript, and asks for
+  nothing outside its own address: a file downloads; a folder lists its files,
+  each one and **Download all** (a ZIP) under `/s/` too; a PIN is asked on a
+  form; a file request shows its upload page, which runs a small script of its
+  own, served with it. The branded page cannot load its scripts there, and
+  since 0.65.1 it notices and moves on to that simple page by itself
+  (`?nojs=1`); before, a visitor got an empty page. A link whose PIN or upload
+  is protected by the [bot check](BOT-PROTECTION.md) needs the full page: the
+  simple one cannot carry the check and says so.
+- **The full page** - the branded one, with its language picker, the
+  folder's gallery and previews - loads more than the link's address. Open
+  these too:
+
+  | Path | What the page loads from it |
+  |---|---|
+  | `/s/*`, `/d/*` | the links themselves |
+  | `/api/public/*` | the link page's own API: its words, the link, its branding, a file request's uploads |
+  | `/admin/assets/*` | the web app's scripts and stylesheets - the same files for every visitor |
+  | `/api/appearance` | the instance's themes |
+  | `/api/branding` | the instance's name and logo |
+  | `/api/captcha/*` | the bot check's settings ([BOT-PROTECTION.md](BOT-PROTECTION.md)) |
+
+  `/api/me/custom-css` may stay behind the sign-in: it is a signed-in
+  person's stylesheet, a visitor is answered 401 for it either way, and the
+  page goes on without it. None of these answers carries anything the page
+  does not show to every visitor.
+
+A link opened by someone who *is* signed in to the proxy works either way.
+
 ---
 
 ## HTTPS

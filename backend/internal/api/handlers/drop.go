@@ -218,8 +218,9 @@ func extAllowed(name string, allow []string) bool {
 // PIN is accepted (via POST) the uploader page is rendered with the PIN
 // embedded so the browser's upload carries it.
 func (h *Drop) Page(w http.ResponseWriter, r *http.Request) {
-	// A JavaScript browser gets the branded public surface; everything else
-	// falls through to the page below (public_shell.go says why).
+	// A browser gets the branded public surface, which sends one that cannot
+	// run it back here with ?nojs=1; everything else falls through to the
+	// page below (public_shell.go says why).
 	if wantsPublicShell(r, h.Shell) {
 		h.Shell.ServeHTTP(w, withShellPage(r, h.Store, h.ACL, h.Tenants.MultiTenant, h.DefaultLocale, "file_request"))
 		return

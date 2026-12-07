@@ -2088,8 +2088,24 @@ page or the bytes:
 - `POST` - the no-JS PIN form and the no-JS upload form submit to the same
   address;
 - the `X-Filex-Pin` header;
-- any of these query parameters: `nojs` (what the shell's own `<noscript>`
-  points at), `zip`, `confirmed`, `pin`, `inline`, `download`, `thumb`.
+- any of these query parameters: `nojs` (where the shell sends a browser that
+  cannot run it), `zip`, `confirmed`, `pin`, `inline`, `download`, `thumb`.
+
+A browser that cannot run the shell asks for HTML like any other, so it is
+answered the shell first, and the shell sends it on to the same address with
+`nojs=1` added (the base path and the rest of the query kept;
+`handlers.PublicShellFallback`, the public link's document only):
+
+- **no JavaScript** - a `<noscript>` refresh in `<head>`, and a sentence with
+  the same link at the top of `<body>` (`server.public.shell_nojs`);
+- **JavaScript, but the page cannot run** - a nonce'd inline script ahead of
+  the module entry leaves while the app has not mounted, on a load `error` of
+  a `<script>` or a `<link rel="modulepreload">` (an authenticating proxy
+  answering `/admin/assets/*` with its sign-in page, a 4xx, a network
+  failure), at once in a browser without module scripts, and when the app is
+  still not mounted 10 s after `DOMContentLoaded` (an entry that threw).
+  `DOMContentLoaded` waits for the module scripts, so the wait never counts a
+  slow download; `location.replace` keeps the empty page out of the history.
 
 When the frontend is not bundled there is no shell and every visitor gets the
 Go pages, so nothing is ever unreachable.

@@ -813,6 +813,8 @@
   "server.public.pin_wrong": "Wrong PIN - try again.",
   "server.public.request_full": "Everything that was asked for has arrived",
   "server.public.served_by": "Served by {name}",
+  "server.public.shell_nojs": "Without JavaScript this link opens as a simple page: {link}.",
+  "server.public.shell_nojs_link": "open the simple page",
   "server.public.signing_in": "Signing in…",
   "server.public.sso_done_title": "Signed in",
   "server.public.sso_done_body": "You are signed in to filex. You can close this window.",

@@ -34,8 +34,10 @@ default theme picked under **Appearance**), the PIN gate, the expiry, the visit
 counter, the language picker and the wording for a link that is over. A
 signature request from a renamed instance does not say "filex". Behind it the
 plain server-rendered pages are kept for a browser with no JavaScript - a share
-link is opened by strangers on whatever browser they have - and anything that
-is not a browser navigating
+link is opened by strangers on whatever browser they have - and the shell sends
+such a browser there by itself, as it does one whose page could not load its
+scripts (an [authenticating proxy](DEPLOYMENT.md#keeping-links-open-behind-an-authenticating-proxy)
+in front of filex). Anything that is not a browser navigating
 (`curl -O`, wget, a backup script) still gets the **bytes**, not a page.
 
 **Every one of these pages, and every mail a share sends, is a template** the
@@ -633,6 +635,13 @@ The link itself stays a line below with its own Copy.
   and the row says it could not be sent.
 - **Uploader sees folder contents?** - they don't; the drop page never lists the
   folder. If you want them to *see* files, use a download share instead.
+- **Behind Cloudflare Access, Authelia or oauth2-proxy, a link opens as the
+  plain page (or, before 0.65.1, an empty one)** - the proxy lets the link's
+  address through and keeps the web app's scripts behind its sign-in, so the
+  page falls back to the one without them (`?nojs=1`). That page works from
+  `/s/*` and `/d/*` alone; for the full page, open the paths listed in
+  [DEPLOYMENT.md → Keeping links open behind an authenticating proxy](DEPLOYMENT.md#keeping-links-open-behind-an-authenticating-proxy)
+  (in short: the [FAQ](FAQ.md#can-i-put-filex-behind-cloudflare-access-or-another-login-proxy-and-keep-share-links-working)).
 - **Share link opens the wrong URL / host** - `FILEX_PUBLIC_URL` is wrong or
   unset. It's baked into every generated link; unset, every link says
   `http://localhost:5212`, and the admin panel shows a banner until it is set.

@@ -51,6 +51,7 @@
     "server.public.drop_err_": "Public page (file request): an upload the page refuses, or the server refused.",
     "server.public.drop_limit_": "Public page (file request): the limits line under the drop zone, parts joined with \" · \".",
     "server.public.footer": "Public pages: the line at the bottom of every page. {filex} becomes the link to filex.sh - keep it exactly once.",
+    "server.public.shell_nojs": "Public link page (a share or a file request) in a browser that cannot run it - JavaScript is off, or an authenticating proxy keeps the page's scripts out: the sentence shown at the top of the page while the browser moves on, by itself, to the simple page filex keeps for such a browser (the file, a folder's list, an upload form). {link} is where the link goes - put it where your language puts it; shell_nojs_link is the words inside that link.",
     "server.public.signing_in": "The one-second page between single sign-on and the admin panel.",
     "server.public.continue": "The one-second page between single sign-on and the admin panel: the link shown when the browser does not move on by itself.",
     "server.public.sso_done_": "The small page a single sign-on ends at when the sign-in page was inside another app (a webmail's sidebar, a dashboard) and opened the sign-in in a window of its own: it says the sign-in worked and closes itself. title is the page title and heading, body the one sentence under it.",

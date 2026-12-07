@@ -45,6 +45,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   (generated from the GitHub releases when a release is cut, by
   `npm run releases`)
 - [Updates](UPDATES.md) - how filex checks for, and installs, a new release
+- [FAQ](FAQ.md) - questions people ask, each with a short answer and the guide
+  that has the whole of it (keeping share links open behind Cloudflare Access
+  or another login proxy)
 - [Demo mode](DEMO.md) - running filex as a public playground: the published
   account (counted per address, never locked for everybody), the read-only
   guard over the whole admin surface - the MCP admin tools included - and what
@@ -424,7 +427,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 
 ## Deployment
 
-- [Deployment](DEPLOYMENT.md) - reverse proxy, HTTPS, serving under a sub-path (`/filex/`), scaling, backup
+- [Deployment](DEPLOYMENT.md) - reverse proxy, HTTPS, serving under a sub-path (`/filex/`),
+  [keeping links open behind an authenticating proxy](DEPLOYMENT.md#keeping-links-open-behind-an-authenticating-proxy)
+  (Cloudflare Access, Authelia, oauth2-proxy; 0.65.1), scaling, backup
 - [Docker](DOCKER.md) - images, compose details, and which user the container runs as
 - [Metrics](METRICS.md) - the Prometheus surface, how to scrape it, and
   the handful of alerts worth having; [the row gate's](METRICS.md#the-row-gate)

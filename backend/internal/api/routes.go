@@ -808,8 +808,9 @@ func BuildRouter(d *Deps) http.Handler {
 	pubAPI.AttachCaptcha(captchaH)
 	dh.AttachCaptcha(captchaH)
 	sh.AttachCaptcha(captchaH)
-	// The SPA shell for /s/ and /d/ when a JavaScript browser asks for HTML;
-	// the Go pages below stay as the no-JS answer. See handlers.PublicShell.
+	// The SPA shell for /s/ and /d/ when a browser asks for HTML; the Go
+	// pages below stay as the no-JS answer, which the shell itself sends a
+	// browser that cannot run it to. See handlers/public_shell.go.
 	//
 	// ⚠ The branding source is made here, before the first thing that serves
 	// the app shell: index.html, the manifest and the worker wear the brand
@@ -3347,8 +3348,11 @@ func wireStatic(r chi.Router, fsys fs.FS, base string, brand *shellBrander) {
 }
 
 // publicShellHandler serves the SPA document at a public link (/s/, /d/) when
-// a JavaScript browser asks for HTML. It always answers index.html: the
-// address is a TOKEN, not a file, and vue-router reads the path.
+// a browser asks for HTML. It always answers index.html: the address is a
+// TOKEN, not a file, and vue-router reads the path. A browser with no
+// JavaScript asks the same way and gets the same document, which sends it on
+// to the Go pages (`?nojs=1`), as it does a browser whose page cannot load its
+// scripts (handlers.PublicShellFallback).
 //
 // nil when the frontend is not bundled — a development build, or a binary
 // built without `pnpm build:web`. The Go pages below then answer every
@@ -3369,6 +3373,10 @@ func publicShellHandler(fsys fs.FS, base string, brand *shellBrander, rend *temp
 			data = shell.index
 		}
 		data = brand.index(data, r)
+		// The way to the Go pages for a browser that cannot run this
+		// document (handlers.PublicShellFallback). Before the frame below,
+		// so its script carries the frame's nonce like the app's own.
+		data = handlers.PublicShellFallback(data, r)
 		// The administrator's frame around the application (page.shell;
 		// public_shell_template.go), with its nonce'd scripts.
 		if framed, ok := templatedShell(rend, data, r); ok {
