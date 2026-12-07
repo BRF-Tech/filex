@@ -56,7 +56,7 @@ service:
 
 ingress:
   enabled: true
-  ingressClassName: ""    # e.g. "nginx"
+  className: ""    # e.g. "nginx"
   host: files.example.com
   # TLS secret name (e.g. issued by cert-manager). Empty = no TLS block.
   tlsSecretName: ""
