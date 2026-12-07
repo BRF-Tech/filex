@@ -67,13 +67,11 @@ spec:
       labels:
         app.kubernetes.io/instance: {{ .Release.Name }}
         app.kubernetes.io/component: postgres
-      annotations:
-        checksum/postgres-password: {{ .Values.postgresql.password | sha256sum }}
     spec:
       containers:
         - name: postgres
           image: {{ .Values.postgresql.image }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          imagePullPolicy: {{ .Values.postgresql.pullPolicy | default "IfNotPresent" }}
           env:
             - name: POSTGRES_DB_FILE
               value: /etc/postgres-config/POSTGRES_DB

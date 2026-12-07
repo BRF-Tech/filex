@@ -70,7 +70,7 @@ spec:
       containers:
         - name: versitygw
           image: {{ .Values.versitygw.image }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          imagePullPolicy: {{ .Values.versitygw.pullPolicy | default "IfNotPresent" }}
           # A bucket is a directory of the posix root: the default one is made
           # before the gateway starts, so an s3 default storage seeds cleanly.
           command: ["/bin/sh", "-c", "mkdir -p \"/data/root/$S3_BUCKET\" /data/versions && exec /usr/local/bin/docker-entrypoint.sh"]
