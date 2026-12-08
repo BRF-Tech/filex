@@ -103,8 +103,6 @@ func plugin(h host) *pluginkit.Plugin {
 	}
 }
 
-func t(en, tr string) wire.Text { return wire.Text{"en": en, "tr": tr} }
-
 func str(v map[string]any, key string) string {
 	s, _ := v[key].(string)
 	return strings.TrimSpace(s)
@@ -141,11 +139,11 @@ func screen(h host, in *wire.ViewEventInput) (*wire.Surface, error) {
 	var fields []wire.Field
 	if canTeam(h, in.Context.Inputs) {
 		fields = append(fields, wire.Field{Key: "scope", Type: "select", Required: true,
-			Label: t("Who sees it", "Kimler görür").Get(lang),
-			Help:  t("Your own look is drawn over the team's.", "Kendi görünümünüz ekibinkinin üstünde çizilir.").Get(lang),
+			Label: wire.Text{"en": "Who sees it", "tr": "Kimler görür"}.Get(lang),
+			Help:  wire.Text{"en": "Your own look is drawn over the team's.", "tr": "Kendi görünümünüz ekibinkinin üstünde çizilir."}.Get(lang),
 			Options: []wire.FieldOption{
-				{Value: pluginkit.LookMine, Label: t("Just for me", "Yalnız benim için").Get(lang)},
-				{Value: pluginkit.LookTeam, Label: t("For everyone", "Herkes için").Get(lang)},
+				{Value: pluginkit.LookMine, Label: wire.Text{"en": "Just for me", "tr": "Yalnız benim için"}.Get(lang)},
+				{Value: pluginkit.LookTeam, Label: wire.Text{"en": "For everyone", "tr": "Herkes için"}.Get(lang)},
 			}})
 	} else {
 		delete(values, "scope")
@@ -158,19 +156,17 @@ func screen(h host, in *wire.ViewEventInput) (*wire.Surface, error) {
 	}
 	fields = append(fields,
 		// No options: filex offers its own palette and a HEX box.
-		wire.Field{Key: "color", Type: "color", Label: t("Color", "Renk").Get(lang)},
-		wire.Field{Key: "icon", Type: "emblem", Label: t("Emblem", "Amblem").Get(lang), Options: emblems},
+		wire.Field{Key: "color", Type: "color", Label: wire.Text{"en": "Color", "tr": "Renk"}.Get(lang)},
+		wire.Field{Key: "icon", Type: "emblem", Label: wire.Text{"en": "Emblem", "tr": "Amblem"}.Get(lang), Options: emblems},
 	)
 	return &wire.Surface{
-		Title: t("Folder color", "Klasör rengi"),
+		Title: wire.Text{"en": "Folder color", "tr": "Klasör rengi"},
 		Size:  "md",
 		Nodes: []wire.Node{
-			{Type: "text", Props: map[string]any{"text": t(
-				"Choose how the selected folders look in every view of filex, on every device.",
-				"Seçili klasörlerin filex'in her görünümünde, her cihazda nasıl görüneceğini seçin.")}},
+			{Type: "text", Props: map[string]any{"text": wire.Text{"en": "Choose how the selected folders look in every view of filex, on every device.", "tr": "Seçili klasörlerin filex'in her görünümünde, her cihazda nasıl görüneceğini seçin."}}},
 			{ID: "look", Type: "form", Props: map[string]any{"fields": fields, "values": values}},
 		},
-		Actions: []wire.SurfaceAction{{ID: buttonApply, Label: t("Apply", "Uygula"), Primary: true}},
+		Actions: []wire.SurfaceAction{{ID: buttonApply, Label: wire.Text{"en": "Apply", "tr": "Uygula"}, Primary: true}},
 	}, nil
 }
 
@@ -185,11 +181,11 @@ func apply(h host, in *wire.ActionRunInput) (*wire.ActionRunOutput, error) {
 	icon := str(in.Params, "icon")
 	switch {
 	case scope != pluginkit.LookMine && scope != pluginkit.LookTeam:
-		return &wire.ActionRunOutput{OK: false, Message: t("The look is yours (mine) or the team's (team).", "Görünüm sizin (mine) ya da ekibin (team) olur.")}, nil
+		return &wire.ActionRunOutput{OK: false, Message: wire.Text{"en": "The look is yours (mine) or the team's (team).", "tr": "Görünüm sizin (mine) ya da ekibin (team) olur."}}, nil
 	case !ok:
-		return &wire.ActionRunOutput{OK: false, Message: t("A color is # and six hexadecimal digits.", "Renk # ve altı onaltılık basamaktır.")}, nil
+		return &wire.ActionRunOutput{OK: false, Message: wire.Text{"en": "A color is # and six hexadecimal digits.", "tr": "Renk # ve altı onaltılık basamaktır."}}, nil
 	case icon != "" && !folderlook.IsEmblem(icon):
-		return &wire.ActionRunOutput{OK: false, Message: t("The emblem is one of filex's.", "Amblem filex'inkilerden biridir.")}, nil
+		return &wire.ActionRunOutput{OK: false, Message: wire.Text{"en": "The emblem is one of filex's.", "tr": "Amblem filex'inkilerden biridir."}}, nil
 	}
 	done := 0
 	for _, f := range in.Inputs {
@@ -198,7 +194,7 @@ func apply(h host, in *wire.ActionRunInput) (*wire.ActionRunOutput, error) {
 		}
 	}
 	if done == 0 {
-		return &wire.ActionRunOutput{OK: false, Message: t("No folder was changed.", "Hiçbir klasör değişmedi.")}, nil
+		return &wire.ActionRunOutput{OK: false, Message: wire.Text{"en": "No folder was changed.", "tr": "Hiçbir klasör değişmedi."}}, nil
 	}
-	return &wire.ActionRunOutput{OK: true, Message: t("The look is set.", "Görünüm ayarlandı.")}, nil
+	return &wire.ActionRunOutput{OK: true, Message: wire.Text{"en": "The look is set.", "tr": "Görünüm ayarlandı."}}, nil
 }
