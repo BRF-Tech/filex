@@ -136,7 +136,7 @@ func (h *AppPlugins) Actions(w http.ResponseWriter, r *http.Request) {
 	}
 	ans, err := h.Registry.ActionsFor(r.Context(), isAdmin(r))
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "Actions", err)
 		return
 	}
 	// What needs one of an app's user permissions the caller does not hold
@@ -716,7 +716,7 @@ func (h *AppPlugins) Users(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.Registry.LookupUsers(r.Context(), r.URL.Query().Get("q"))
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "Users", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"users": rows})
@@ -813,12 +813,12 @@ func (h *AppPlugins) enqueue(w http.ResponseWriter, r *http.Request, c *checked,
 		Label: wasmplugin.EncodeJobText(c.action.Label), Status: model.AppPluginJobPending,
 	}
 	if err := h.Store.CreateAppPluginJob(r.Context(), job); err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", "job: "+err.Error())
+		writeInternal(w, r, "app run: job", err)
 		return
 	}
 	op, err := h.Ops.SubmitTo(r.Context(), ops.OpPluginAction, c.storage.ID, c.storage.ID, c.rels, job.ID)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", "queue: "+err.Error())
+		writeInternal(w, r, "app run: queue", err)
 		return
 	}
 	// ⚠ One column, not the row: the worker may already have finished this
@@ -881,7 +881,7 @@ func writeAppCallFailure(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, code, map[string]string{"error": ce.Code, "message": ce.Message})
 		return
 	}
-	writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+	writeInternal(w, r, "writeAppCallFailure", err)
 }
 
 // callFailSaid is the sentence (server.error.*) of each refusal the HOST

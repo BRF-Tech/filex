@@ -99,7 +99,7 @@ func (h *Queue) Stats(w http.ResponseWriter, r *http.Request) {
 	}
 	s, err := h.Driver.Stats(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Stats", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, s)
@@ -130,7 +130,7 @@ func (h *Queue) List(w http.ResponseWriter, r *http.Request) {
 	}
 	ops, total, err := h.Driver.List(r.Context(), status, limit, offset)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "List", err)
 		return
 	}
 	storages := map[int64]string{}
@@ -175,7 +175,7 @@ func (h *Queue) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Get", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, op)
@@ -202,7 +202,7 @@ func (h *Queue) Retry(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found or not failed"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Retry", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

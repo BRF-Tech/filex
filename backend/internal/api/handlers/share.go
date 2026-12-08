@@ -382,7 +382,7 @@ func (h *Share) HandleCreate(w http.ResponseWriter, r *http.Request) {
 			writePINLengthRefusal(w, r)
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "HandleCreate", err)
 		return
 	}
 	// The service may have shortened (or set) the expiry — see
@@ -713,7 +713,7 @@ func (h *Share) HandleList(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := h.Store.ListSharesByNode(r.Context(), nodeID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "HandleList", err)
 		return
 	}
 
@@ -933,7 +933,7 @@ func (h *Share) HandleDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	// Soft revoke (sets expires_at = NOW) — keeps audit trail.
 	if err := h.Store.RevokeShare(r.Context(), id); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "HandleDelete", err)
 		return
 	}
 	var reg *wasmplugin.Registry

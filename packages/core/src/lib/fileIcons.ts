@@ -21,6 +21,7 @@
  */
 
 import { isTextualMime } from './serverRules';
+import { hasLook, lookIconUrl, type LookedNode } from './folderLook';
 
 export type IconFamily =
   | 'folder'
@@ -234,10 +235,32 @@ export function iconTile(family: IconFamily): string {
 }
 
 /** Convenience: node → tile markup in one call. */
-export function fileIconTile(node: Parameters<typeof iconFamilyFor>[0]): string {
+export function fileIconTile(node: Parameters<typeof iconFamilyFor>[0] & LookedNode): string {
   /* wiring:e2 fxe — a single encrypted file: the padlock is its tile. */
   if (isEncryptedFile(node)) return encryptedFileTile();
-  return iconTile(iconFamilyFor(node));
+  const family = iconFamilyFor(node);
+  if (family === 'folder' && hasLook(node)) return lookedFolderTile(lookIconUrl(node.look) !== '');
+  return iconTile(family);
+}
+
+/*
+ * Folder appearance (GitHub #157, lib/folderLook). The folder keeps its shape;
+ * its colour and its emblem come from custom properties its host takes
+ * (`:style="lookOf(node)"`), so this markup is classes only and the same two
+ * strings serve every folder. The emblem is an empty box the stylesheet paints
+ * as a mask (`.fe-ftile__emblem`): no picture is ever put in the markup.
+ */
+const LOOKED_FOLDER: Record<'plain' | 'emblem', string> = { plain: '', emblem: '' };
+function lookedFolderTile(emblem: boolean): string {
+  const k = emblem ? 'emblem' : 'plain';
+  if (!LOOKED_FOLDER[k]) {
+    LOOKED_FOLDER[k] =
+      `<span class="fe-ftile fe-ftile--folder fe-ftile--look${emblem ? ' fe-ftile--emblem' : ''}">` +
+      iconSvg('folder') +
+      (emblem ? '<span class="fe-ftile__emblem" aria-hidden="true"></span>' : '') +
+      '</span>';
+  }
+  return LOOKED_FOLDER[k];
 }
 
 /* wiring:e2 fxe ---------------------------------------------------------
@@ -332,7 +355,17 @@ let LOCKED_FOLDER_TILE = '';
  * is the same size, colour and (lack of) chip as every other folder in the
  * column; only the shape differs.
  */
-export function encryptedFolderTile(): string {
+export function encryptedFolderTile(node?: LookedNode): string {
+  /* Folder appearance: the colour, never an emblem (the padlock is the mark). */
+  if (node && hasLook(node)) {
+    return (
+      '<span class="fe-ftile fe-ftile--folder fe-ftile--folder-locked fe-ftile--look">' +
+      '<svg class="fe-ficon fe-ficon--folder" viewBox="0 0 24 24" fill="none" ' +
+      'stroke="currentColor" stroke-width="1.6" stroke-linecap="round" ' +
+      'stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+      `${LOCKED_FOLDER}</svg></span>`
+    );
+  }
   if (!LOCKED_FOLDER_TILE) {
     LOCKED_FOLDER_TILE =
       '<span class="fe-ftile fe-ftile--folder fe-ftile--folder-locked">' +

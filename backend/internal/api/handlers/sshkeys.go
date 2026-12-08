@@ -112,7 +112,7 @@ func (h *SSHKeys) List(w http.ResponseWriter, r *http.Request) {
 	}
 	keys, err := h.Store.ListSSHPublicKeys(r.Context(), u.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "List", err)
 		return
 	}
 	out := h.connection(r)
@@ -201,7 +201,7 @@ func (h *SSHKeys) SetState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.SetSSHPublicKeyDisabled(r.Context(), k.ID, req.Disabled); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "SetState", err)
 		return
 	}
 	if req.Disabled {
@@ -218,7 +218,7 @@ func (h *SSHKeys) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.DeleteSSHPublicKey(r.Context(), k.ID, u.ID); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Delete", err)
 		return
 	}
 	protocolauth.KickCredential(h.Auth, protocolauth.KickSSHKey, k.ID)

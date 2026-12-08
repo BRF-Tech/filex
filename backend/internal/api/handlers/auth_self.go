@@ -179,7 +179,7 @@ func (h *AuthSelf) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 				emailTaken(email).write(w, r)
 				return
 			}
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "UpdateProfile", err)
 			return
 		}
 	}
@@ -189,7 +189,7 @@ func (h *AuthSelf) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 				usernameTaken(name).write(w, r)
 				return
 			}
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "UpdateProfile", err)
 			return
 		}
 	}
@@ -205,7 +205,7 @@ func (h *AuthSelf) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := h.Store.UpdateUserAvatar(r.Context(), u.ID, avatar); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "UpdateProfile", err)
 			return
 		}
 	}
@@ -263,7 +263,7 @@ func (h *AuthSelf) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	cur, err := h.Store.GetUser(r.Context(), u.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "ChangePassword", err)
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(cur.PasswordHash), []byte(oldPassword)); err != nil {
@@ -272,11 +272,11 @@ func (h *AuthSelf) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	hash, err := authlocal.HashPassword(req.NewPassword)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "ChangePassword", err)
 		return
 	}
 	if err := h.Store.UpdateUserPassword(r.Context(), u.ID, hash); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "ChangePassword", err)
 		return
 	}
 	// Revoke other sessions; keep current.
@@ -298,12 +298,12 @@ func (h *AuthSelf) TotpEnroll(w http.ResponseWriter, r *http.Request) {
 	}
 	secret, err := generateTotpSecret()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "TotpEnroll", err)
 		return
 	}
 	codes := generateRecoveryCodes(10)
 	if err := h.Store.SetTotpPendingSecret(r.Context(), u.ID, secret, codes); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "TotpEnroll", err)
 		return
 	}
 	otpURL := fmt.Sprintf(
@@ -336,7 +336,7 @@ func (h *AuthSelf) TotpVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	cur, err := h.Store.GetUser(r.Context(), u.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "TotpVerify", err)
 		return
 	}
 	if cur.TOTPPendingSecret == "" {
@@ -348,7 +348,7 @@ func (h *AuthSelf) TotpVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.ActivateTotp(r.Context(), u.ID); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "TotpVerify", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "totp_enabled": true})
@@ -373,7 +373,7 @@ func (h *AuthSelf) TotpDisable(w http.ResponseWriter, r *http.Request) {
 	}
 	cur, err := h.Store.GetUser(r.Context(), u.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "TotpDisable", err)
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(cur.PasswordHash), []byte(req.Password)); err != nil {
@@ -385,7 +385,7 @@ func (h *AuthSelf) TotpDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.ClearTotp(r.Context(), u.ID); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "TotpDisable", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "totp_enabled": false})

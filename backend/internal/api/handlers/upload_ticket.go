@@ -660,8 +660,9 @@ func (h *TicketUpload) Upload(w http.ResponseWriter, r *http.Request) {
 
 // failWrite reports a failed ticket upload the way lesson #39 requires: a
 // storage outage is a 503 with its own code (never a bare 500 that reads as
-// "your request was wrong"), a full disk is a 507, and either way the cause
-// lands in the log with enough context to find it.
+// "your request was wrong"), a full disk is a 507, a file the storage will
+// not take for its size a 413, and either way the cause lands in the log
+// with enough context to find it.
 func (h *TicketUpload) failWrite(w http.ResponseWriter, err error, dest string, size int64) {
 	code, status := "storage_unavailable", http.StatusServiceUnavailable
 	switch {
@@ -671,6 +672,12 @@ func (h *TicketUpload) failWrite(w http.ResponseWriter, err error, dest string, 
 		code, status = "file_too_large", http.StatusRequestEntityTooLarge
 	case errors.Is(err, quota.ErrQuotaExceeded):
 		code, status = "quota_exceeded", http.StatusInsufficientStorage
+	case storage.IsTooLarge(err):
+		// The storage's own limit (an object store's EntityTooLarge, a FAT32
+		// disk's 4 GiB): it was storage_unavailable's 503 and its "retry it
+		// later", which sends the whole file again for the same answer
+		// (task #425).
+		code, status = "storage_too_large", http.StatusRequestEntityTooLarge
 	case errors.Is(err, storage.ErrReadOnly):
 		code, status = "read_only", http.StatusForbidden
 	case errors.Is(err, errAIForbidden):
@@ -692,6 +699,7 @@ func (h *TicketUpload) failWrite(w http.ResponseWriter, err error, dest string, 
 		"storage_unavailable": "The storage backend refused the write - this is not your request. The ticket is still valid: retry it later, and tell the user storage is down if it keeps failing.",
 		"quota_exceeded":      "The ticket owner is out of storage. Free space or raise the quota; retrying will not help until then.",
 		"file_too_large":      "The file is larger than the ticket owner's per-file upload limit. Retrying will not help; upload a smaller file.",
+		"storage_too_large":   "The file is larger than the destination storage takes. Retrying will not help; upload a smaller file, or mint a ticket for another storage.",
 		"read_only":           "The destination storage is read-only. Mint a ticket for a writable storage instead.",
 		"forbidden":           "The ticket owner no longer has permission to write there. Ask for access, or mint a ticket for a path you can write.",
 		"e2e_plaintext_refused": "The destination is now inside an end-to-end encrypted folder, and filex holds no key to encrypt the upload with. " +

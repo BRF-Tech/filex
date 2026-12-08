@@ -42,6 +42,8 @@ import { usePendingOps, type PendingOp } from './composables/usePendingOps';
 import { usePluginActions } from './composables/usePluginActions'; /* App plugins — docs/APP-PLUGINS-API.md */
 import { useRealtime } from './composables/useRealtime';
 import { useThumbs } from './composables/useThumbs';
+import { useLookIcons } from './composables/useLookIcons';
+import { FOLDER_LOOK_ICONS } from './lib/folderLook';
 import { preloadEditor } from './composables/useMonacoLoader';
 import PresenceBar from './components/PresenceBar.vue';
 
@@ -725,6 +727,11 @@ onBeforeUnmount(() => realtime.stop());
 // which only ever worked for the native same-origin SPA (embedded hosts got
 // empty/broken <img>s). See useThumbs.
 const thumbs = useThumbs(props.config.apiBase, api);
+
+// Folder appearance (GitHub #157): the icons' pictures, fetched the same way
+// and painted by every view as a mask (lib/folderLook, useLookIcons).
+const lookIcons = useLookIcons(props.config.apiBase, api);
+provide(FOLDER_LOOK_ICONS, lookIcons.maskOf);
 
 const chunked = useUploadChunked(props.config, api);
 

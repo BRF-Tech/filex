@@ -348,7 +348,7 @@ func (h *Grants) ShareMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	msg, withheld, err := h.shareMailFor(r.Context(), r, srvtext.Pick(q.Get("lang")), m)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "ShareMessage", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"subject": msg.Subject, "body": msg.Text, "pin_withheld": withheld})

@@ -9,10 +9,14 @@
 // offered; the warning when a new account would be given nothing while
 // storages keep per-item access control on, with one click to the setting;
 // the own folder (off by default; a storage with access control on and the
-// folder it is made in), said in the summary and counted by the warning.
+// folder it is made in), said in the summary and counted by the warning;
+// the starting storage quota (GitHub #152): Unlimited by default, a limit in
+// GB, and a role's own, saved in bytes and said in the summary.
 //
 // Red before: there was no such card (and no way to say what an account a
-// provider opens starts with), so these all fail on the old code.
+// provider opens starts with), so these all fail on the old code. The quota
+// tests fail on the card before #152: it had no quota field, sent no
+// quota_bytes or role_quotas, and the summary said nothing of a quota.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
@@ -23,7 +27,8 @@ import tr from '@/locales/tr.json';
 import type { NewAccountsSummary as Summary } from '@/api/newAccounts';
 import NewAccountsCard from '@/components/settings/NewAccountsCard.vue';
 import NewAccountsSummary from '@/components/settings/NewAccountsSummary.vue';
-import { optionLabels, pickOption } from '../helpers/choiceSelect';
+import { formatBytes } from '@/lib/format';
+import { chosenValue, optionLabels, pickOption, shownText } from '../helpers/choiceSelect';
 import { teardownDom, unmountAll } from '../helpers/teardown';
 
 const fx = vi.hoisted(() => ({
@@ -69,7 +74,15 @@ vi.mock('@/api/client', () => ({
   },
 }));
 
-const QUIET: Summary = { role: { kind: 'builtin', value: 'user' }, groups: [], access: [], folder: null, rbac_storages: 0, warn: false };
+const QUIET: Summary = {
+  role: { kind: 'builtin', value: 'user' },
+  groups: [],
+  access: [],
+  folder: null,
+  quota: { bytes: 0, roles: [] },
+  rbac_storages: 0,
+  warn: false,
+};
 
 function settings(over: Record<string, unknown> = {}) {
   return {
@@ -160,6 +173,8 @@ describe('the New accounts card', () => {
         groups: [1],
         access: [{ storage_id: 10, path: 'Reports/2026', level: 'editor' }],
         folder: null,
+        quota_bytes: 0,
+        role_quotas: [],
       },
     ]);
   });
@@ -243,6 +258,107 @@ describe('the New accounts card', () => {
   });
 });
 
+describe('the starting storage quota (GitHub #152)', () => {
+  const GB = 1_000_000_000;
+  const checked = (w: VueWrapper, id: string) => w.get(`[data-testid="${id}"]`).attributes('aria-checked');
+
+  it('is Unlimited by default, a choice of its own, and a limit is saved in bytes', async () => {
+    const w = await card();
+    expect(w.get('[data-testid="new-accounts-quota"]').text()).toContain(en.newAccounts.quota.title);
+    expect(checked(w, 'new-accounts-quota-all-unlimited')).toBe('true');
+    expect(w.find('input[name="new-accounts-quota-all-gb"]').exists(), 'no size to type while unlimited').toBe(false);
+
+    await w.get('[data-testid="new-accounts-quota-all-limit"]').trigger('click');
+    await w.get('input[name="new-accounts-quota-all-gb"]').setValue('5');
+    await w.get('form').trigger('submit');
+    await flushPromises();
+    expect(fx.puts.at(-1)?.quota_bytes).toBe(5 * GB);
+    expect(fx.puts.at(-1)?.role_quotas).toEqual([]);
+
+    // Unlimited again: 0, chosen.
+    await w.get('[data-testid="new-accounts-quota-all-unlimited"]').trigger('click');
+    await w.get('form').trigger('submit');
+    await flushPromises();
+    expect(fx.puts.at(-1)?.quota_bytes).toBe(0);
+  });
+
+  it('gives a role its own quota, which starts at the one for every new account', async () => {
+    fx.settings = settings({ quota_bytes: 5 * GB });
+    const w = await card('tr');
+    expect((w.get('input[name="new-accounts-quota-all-gb"]').element as HTMLInputElement).value).toBe('5');
+
+    await w.get('[data-testid="new-accounts-role-quota-add"]').trigger('click');
+    const row = '[data-testid="new-accounts-role-quota-0"]';
+    expect(await optionLabels(w.get(row)), 'every built-in role and the custom ones').toEqual([
+      tr.users.roles.admin,
+      tr.users.roles.user,
+      tr.users.roles.viewer,
+      'Denetçi',
+    ]);
+    await pickOption(w.get(row), 'viewer');
+    expect((w.get('input[name="new-accounts-role-quota-0-size-gb"]').element as HTMLInputElement).value).toBe('5');
+    await w.get('input[name="new-accounts-role-quota-0-size-gb"]').setValue('1.5');
+
+    // A second row is not offered the role the first one holds.
+    await w.get('[data-testid="new-accounts-role-quota-add"]').trigger('click');
+    expect(await optionLabels(w.get('[data-testid="new-accounts-role-quota-1"]'))).not.toContain(tr.users.roles.viewer);
+    await pickOption(w.get('[data-testid="new-accounts-role-quota-1"]'), 'custom:4');
+    await w.get('[data-testid="new-accounts-role-quota-1-size-unlimited"]').trigger('click');
+
+    await w.get('form').trigger('submit');
+    await flushPromises();
+    expect(fx.puts.at(-1)?.quota_bytes).toBe(5 * GB);
+    expect(fx.puts.at(-1)?.role_quotas).toEqual([
+      { role: 'viewer', quota_bytes: 1.5 * GB },
+      { role: 'custom:4', quota_bytes: 0 },
+    ]);
+
+    await w.get('[data-testid="new-accounts-role-quota-0-remove"]').trigger('click');
+    await w.get('form').trigger('submit');
+    await flushPromises();
+    expect(fx.puts.at(-1)?.role_quotas).toEqual([{ role: 'custom:4', quota_bytes: 0 }]);
+  });
+
+  it('reads the roles saved, and says a refusal under the row it names', async () => {
+    fx.settings = settings({ quota_bytes: 0, role_quotas: [{ role: 'custom:4', quota_bytes: 2 * GB }, { role: 'custom:99', quota_bytes: GB }] });
+    fx.refuse = { status: 400, data: { error: 'gone', field: 'role_quotas', index: 1, code: 'unknown_role', message: 'This role no longer exists.' } };
+    const w = await card();
+    expect(chosenValue(w.get('[data-testid="new-accounts-role-quota-0"]'))).toBe('custom:4');
+    expect(shownText(w.get('[data-testid="new-accounts-role-quota-0"]'))).toBe('Auditor');
+    expect((w.get('input[name="new-accounts-role-quota-0-size-gb"]').element as HTMLInputElement).value).toBe('2');
+    expect(shownText(w.get('[data-testid="new-accounts-role-quota-1"]')), 'a role removed since is named as gone').toBe(
+      en.newAccounts.quota.goneRole,
+    );
+    await w.get('form').trigger('submit');
+    await flushPromises();
+    expect(w.get('[data-testid="new-accounts-role-quota-1-error"]').text()).toBe('This role no longer exists.');
+    expect(w.find('[data-testid="new-accounts-role-quota-0-error"]').exists()).toBe(false);
+  });
+
+  it('sends nothing while a limit has no size, and says so under the box', async () => {
+    const w = await card();
+    await w.get('[data-testid="new-accounts-quota-all-limit"]').trigger('click');
+    expect(w.find('[data-testid="new-accounts-quota"] [data-testid="field-error"]').exists(), 'not before a save is tried').toBe(false);
+    await w.get('form').trigger('submit');
+    await flushPromises();
+    expect(fx.puts).toEqual([]);
+    expect(w.get('[data-testid="new-accounts-quota"] [data-testid="field-error"]').text()).toBe(en.quota.sizeNeeded);
+
+    await w.get('input[name="new-accounts-quota-all-gb"]').setValue('0');
+    await w.get('form').trigger('submit');
+    await flushPromises();
+    expect(fx.puts, '0 is not a limit: Unlimited is').toEqual([]);
+  });
+
+  it('says the server refusing the quota under it', async () => {
+    fx.refuse = { status: 400, data: { error: 'bad', field: 'quota', code: 'bad_quota', message: 'A quota is 0 (unlimited) or a larger size.' } };
+    const w = await card();
+    await w.get('form').trigger('submit');
+    await flushPromises();
+    expect(w.get('[data-testid="new-accounts-quota-all-error"]').text()).toBe('A quota is 0 (unlimited) or a larger size.');
+  });
+});
+
 describe('what a new account starts with, in words', () => {
   it('names the role, the groups and the places', async () => {
     const w = await summary(
@@ -254,6 +370,7 @@ describe('what a new account starts with, in words', () => {
           { storage_id: 10, storage_name: 'projects', path: 'Reports', level: 'editor' },
         ],
         folder: null,
+        quota: { bytes: 0, roles: [] },
         rbac_storages: 1,
         warn: false,
       },
@@ -287,6 +404,32 @@ describe('what a new account starts with, in words', () => {
     expect(text).not.toContain(tr.newAccounts.summary.nothingElse);
     const root = await summary({ ...QUIET, folder: { storage_id: 10, storage_name: 'projects', parent: '' }, rbac_storages: 1 }, false);
     expect(root.get('[data-testid="new-accounts-summary-folder"]').text()).toBe('It gets a folder of its own in projects://.');
+  });
+
+  it('says the storage quota a new account starts with, and the roles with their own', async () => {
+    const quiet = await summary(QUIET, false);
+    expect(quiet.get('[data-testid="new-accounts-summary-quota"]').text()).toBe(en.newAccounts.summary.quotaUnlimited);
+    expect(quiet.find('[data-testid="new-accounts-summary-quota-roles"]').exists()).toBe(false);
+
+    const w = await summary(
+      {
+        ...QUIET,
+        quota: {
+          bytes: 5_000_000_000,
+          roles: [
+            { role: { kind: 'builtin', value: 'viewer' }, bytes: 1_000_000_000 },
+            { role: { kind: 'custom', id: 4, name: 'Auditor' }, bytes: 0 },
+          ],
+        },
+      },
+      false,
+    );
+    expect(w.get('[data-testid="new-accounts-summary-quota"]').text()).toBe(
+      en.newAccounts.summary.quota.replace('{size}', formatBytes(5_000_000_000, 'en')),
+    );
+    expect(w.get('[data-testid="new-accounts-summary-quota-roles"]').text()).toBe(
+      en.newAccounts.summary.quotaRoles.replace('{roles}', `${en.users.roles.viewer} (${formatBytes(1_000_000_000, 'en')}), Auditor (${en.quota.unlimited})`),
+    );
   });
 
   it('counts the storages in English', async () => {

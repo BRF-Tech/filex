@@ -552,7 +552,10 @@ Notes:
   endpoint (use an upload ticket), or over the account's per-file upload limit
   (`code: FILE_TOO_LARGE`) or its quota (`code: QUOTA_EXCEEDED`) - a write
   through `/api/ai/upload`, `file_write`, an [uploader](UPLOADERS.md) or an upload ticket asks both,
-  as the explorer's upload does ([QUOTAS.md](QUOTAS.md#where-it-is-enforced));
+  as the explorer's upload does ([QUOTAS.md](QUOTAS.md#where-it-is-enforced)) -
+  or larger than the storage itself takes (`code: STORAGE_TOO_LARGE`: an
+  object store's own limit, a FAT32 disk's 4 GiB), which sending it again does
+  not change: a smaller file, or another storage;
   `423` an app has locked the path (the
   message names the app, e.g. a document out for signature), `501`
   unsupported by the driver, `503` no storage configured or a transient
@@ -953,7 +956,9 @@ the panel's routes. So are the AI assistant's settings.
 ⚠ **Not the whole panel.** A tenant's own domains and its own sign-in
 providers (Admin → My tenant), roles and a person's exceptions, groups
 (a group's folder grants do have tools: `admin_grant_set` with `group_id`,
-`admin_group_grant_revoke`), quotas, version purge, duplicates, themes,
+`admin_group_grant_revoke`), quotas (an account made with `admin_users_create`
+takes `quota_bytes`, and starts with the New accounts setting's quota for its
+role without it), the New accounts setting, version purge, duplicates, themes,
 storage discovery, the thumbnail tools, usage & cost, self-update and the AI
 tokens themselves have no `admin_*` tool and no route under `/api/ai/admin`;
 they are reachable only through the panel's own `/api/admin/*` routes.
@@ -1194,6 +1199,7 @@ reaction differs and a bare code cannot express it:
 | 409 | `ticket_in_use` | Another transfer is in flight - wait, don't start a second one. |
 | 411 | `content_length_required` | The body came chunked; use `curl -T`, which always sends a length. The ticket survives. |
 | 413 | `file_too_large` | **The ticket is still valid** - retry the *same* URL with a file within `max_bytes` (the reply also echoes `sent_bytes`), or, since 0.54.0, within the ticket owner's per-file upload limit. |
+| 413 | `storage_too_large` | The destination storage itself will not take a file this large (an object store's own limit, a FAT32 disk's 4 GiB). The ticket is still valid, but the same file gets the same answer: upload a smaller file, or mint a ticket for another storage. It was `503 storage_unavailable` and "retry later". |
 | 503 / 507 | `storage_unavailable` / `quota_exceeded` | The storage backend refused, or the ticket owner is out of quota (asked before a byte is written, as every write door asks it): retry later, or free space. |
 
 Minting refuses in the caller's own terms too: pointing `path` at a folder

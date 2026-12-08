@@ -151,12 +151,15 @@ for an administrator to find them (GitHub discussion #148):
   editor, owner), written as the account's own grant;
 - **a folder of its own** (off by default): a folder made for each new
   account in a folder you choose, held as owner. See
-  [A folder of its own](#a-folder-of-its-own).
+  [A folder of its own](#a-folder-of-its-own);
+- **a storage quota** (unlimited by default): one for every new account, and a
+  value of its own for any role, which wins. See
+  [QUOTAS.md → The quota a new account starts with](QUOTAS.md#the-quota-a-new-account-starts-with).
 
-Any of the four, together or none. One setting for the whole install, with
-no per-provider override.
+Any of them, together or none. One setting for the whole install, with no
+per-provider override.
 
-![Admin → Settings → General → New accounts: a group and a folder to reach chosen and saved, and what a new account starts with, in one sentence](https://filex.sh/shots/newaccounts/new-accounts-1440.84cf5c0ecd4e.png)
+![Admin → Settings → General → New accounts: a group, a folder to reach and a starting storage quota chosen and saved, and what a new account starts with, in one sentence](https://filex.sh/shots/newaccounts/new-accounts-1440.3ffa26296c5b.png)
 
 **Which accounts.** Every account filex opens by itself, through one function
 (`auth.StartNewAccount`):
@@ -165,8 +168,8 @@ no per-provider override.
 |---|---|
 | A first sign-in through OIDC, LDAP, PAM, Windows or the header proxy ([SSO.md](SSO.md#which-account-an-sso-sign-in-opens)) | yes |
 | A sign-up on the sign-in page ([open registration](#open-registration)) | yes |
-| **Admin → Users → Add**, `POST /api/admin/users` | no: the administrator chooses its role, groups and access right there |
-| An invitation ([SHARING.md](SHARING.md)) | no: it comes with the folder it was invited to |
+| **Admin → Users → Add**, `POST /api/admin/users` | no: the administrator chooses its role, groups and access right there. Only the storage quota: the form fills it in for the role picked and the administrator can change it; the API gives it when the request names no `quota_bytes` |
+| An invitation ([SHARING.md](SHARING.md)) | no: it comes with the folder it was invited to. Only the storage quota of the role it is made with |
 
 **The role, in this order:**
 
@@ -178,7 +181,10 @@ no per-provider override.
 3. Otherwise the setting's role.
 
 Then the groups are joined, then the access is written, then the own folder
-is made. A membership the setting makes is a hand one (`source: manual`): a
+is made, then the storage quota of the role it ended up with is written (an
+administrator's, its custom role's, else its built-in role's; a role a filex
+group or a later SSO sync gives it does not pick the quota).
+Accounts that exist already are never changed by the setting. A membership the setting makes is a hand one (`source: manual`): a
 directory's sync never takes it away. A viewer account holds viewer grants
 only, so a level above viewer is written as viewer on a Viewer account, as the
 Grants API allows.
@@ -207,7 +213,7 @@ starts with, the own folder included. A person with no storage at all sees
 why on their empty page: the account has no storage yet, and an administrator
 gives it one.
 
-![The New accounts card with nothing chosen while a storage keeps per-item access control on: a new account is given no access](https://filex.sh/shots/newaccounts/new-accounts-warn-1440.f4bed625e1f1.png)
+![The New accounts card with nothing chosen while a storage keeps per-item access control on: a new account is given no access](https://filex.sh/shots/newaccounts/new-accounts-warn-1440.ff70cc0e6756.png)
 
 ![A newcomer approved before anything was chosen: the empty page says the account has no storage yet](https://filex.sh/shots/newaccounts/no-storage-1440.59a530b5f8c6.png)
 
@@ -313,9 +319,9 @@ With both off, the account opens at once. The sign-up then starts with the
 [New accounts setting](#what-a-new-account-starts-with) like every other new
 account.
 
-![The sign-in page's Create an account form](https://filex.sh/shots/newaccounts/register-1440.c3293dd3f305.png)
+![The sign-in page's Create an account form](https://filex.sh/shots/newaccounts/register-1440.947f1333d4e3.png)
 
-![The answer to a sign-up while an administrator approves each one](https://filex.sh/shots/newaccounts/register-pending-1440.3c947df595aa.png)
+![The answer to a sign-up while an administrator approves each one](https://filex.sh/shots/newaccounts/register-pending-1440.9035a863fe7f.png)
 
 When registration is closed, the sign-in page shows no link and
 `POST /api/auth/register` answers **403** `registration_closed`. It is also
@@ -338,16 +344,17 @@ sign-up for an address that already has an account is answered `email_taken`
 | GET | `/api/capabilities` | `registration: {open}`: whether the sign-in page offers sign-up at this address. |
 | POST | `/api/auth/register` | `{email, password, display_name?, locale?, captcha…}` → `{status, email}`, `status` one of `verify_email`, `pending_approval`, `active`. **400**/**409** `{error, message, field}` for the address or the password, **403** `registration_closed`, **429**. |
 | POST | `/api/auth/register/verify` | `{token}` (the link's `#verify=` fragment) → `{status}`: `pending_approval` or `active`. **400** `verify_invalid` for a malformed, forged, expired or spent link. |
-| GET | `/api/admin/new-accounts` | `{registration: {enabled, approval, verify_email}, mail_ready, password_login, multi_tenant, role, groups, access, folder, summary}`. `role` is `""` (Standard user), `viewer` or `custom:<id>`; `access` rows are `{storage_id, path, level}` (`path` `""` is the whole storage); `folder` is the own folder, `{storage_id, parent}`, or `null` when it is off; `summary` is what a new account starts with now (its `folder` with the storage's name) and `warn`. The platform's administrators only. |
-| PUT | `/api/admin/new-accounts` | The same fields; a part left out keeps what is stored, and `"folder": null` switches the own folder off. **400** `{error, field, index?, code, message}`, `field` one of `role`, `groups`, `access`, `folder` (`index` for `groups` and `access`), `code` one of `unknown_role`, `unknown_group`, `admin_group`, `directory_group`, `unknown_storage`, `rbac_off`, `bad_level`, `bad_path`. |
+| GET | `/api/admin/new-accounts` | `{registration: {enabled, approval, verify_email}, mail_ready, password_login, multi_tenant, role, groups, access, folder, quota_bytes, role_quotas, summary}`. `role` is `""` (Standard user), `viewer` or `custom:<id>`; `access` rows are `{storage_id, path, level}` (`path` `""` is the whole storage); `folder` is the own folder, `{storage_id, parent}`, or `null` when it is off; `quota_bytes` is the storage quota every new account starts with (`0` unlimited) and `role_quotas` the roles with their own, `[{role, quota_bytes}]`, `role` one of `admin`, `user`, `viewer`, `custom:<id>`; `summary` is what a new account starts with now (its `folder` with the storage's name, its `quota` as `{bytes, roles: [{role, bytes}]}` with the roles by name) and `warn`. The platform's administrators only. |
+| PUT | `/api/admin/new-accounts` | The same fields; a part left out keeps what is stored, `"folder": null` switches the own folder off and `"role_quotas": []` takes the roles' own quotas away. **400** `{error, field, index?, code, message}`, `field` one of `role`, `groups`, `access`, `folder`, `quota`, `role_quotas` (`index` for `groups`, `access` and `role_quotas`), `code` one of `unknown_role`, `unknown_group`, `admin_group`, `directory_group`, `unknown_storage`, `rbac_off`, `bad_level`, `bad_path`, `bad_quota` (a negative size), `duplicate_role` (a role listed twice). |
+| GET | `/api/admin/users/starting-quota?role=` | `{role, quota_bytes}`: the quota the setting gives an account that starts with `role` (`admin`, `user`, `viewer`, `custom:<id>`; empty is `user`), what the **Add user** form fills in. **400** for a role of another shape. Needs `admin.users`. |
 | GET | `/api/files/capabilities` | `home_folder`: the signed-in person's own folder as `<storage>://<path>`; absent when there is none. `home_folders`: the other people's own folders the caller can see, `<storage>://<path>` -> the owner's name; absent when there are none. |
 | GET | `/api/admin/auth-providers` | carries the same `summary` as `new_accounts`. |
 
-The switches and the role are also seeded from the environment and
-`config.yaml` on the first start
+The switches, the role and the storage quota for every new account are also
+seeded from the environment and `config.yaml` on the first start
 ([CONFIGURATION.md](CONFIGURATION.md#new-accounts-and-open-registration)); the
-groups and the access name rows the panel makes, so they are set on the page
-or the API only. The audit has `auth.signup`, `auth.signup_confirmed`,
+groups, the access and a role's own quota name rows the panel makes, so they
+are set on the page or the API only. The audit has `auth.signup`, `auth.signup_confirmed`,
 `auth.home_folder` and `auth.home_folder_failed`.
 
 ### API tokens: verbs on every surface

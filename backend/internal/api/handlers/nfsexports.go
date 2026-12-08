@@ -68,7 +68,7 @@ func (h *NFSExports) List(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := h.Store.ListNFSExports(r.Context(), u.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "List", err)
 		return
 	}
 	out := h.connection(r)
@@ -156,7 +156,7 @@ func (h *NFSExports) SetState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.SetNFSExportDisabled(r.Context(), e.ID, req.Disabled); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "SetState", err)
 		return
 	}
 	if req.Disabled {
@@ -180,7 +180,7 @@ func (h *NFSExports) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.DeleteNFSExport(r.Context(), e.ID, u.ID); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Delete", err)
 		return
 	}
 	protocolauth.KickCredential(h.Auth, protocolauth.KickExport, e.ID)

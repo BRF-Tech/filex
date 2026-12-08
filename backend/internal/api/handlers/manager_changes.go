@@ -38,7 +38,7 @@ func (h *Manager) vfChanges(w http.ResponseWriter, r *http.Request, s *model.Sto
 	}
 	set, err := h.aclSet(r.Context(), s)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "vfChanges", err)
 		return
 	}
 	if set != nil && !set.CanSee(rel) {

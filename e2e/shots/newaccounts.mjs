@@ -8,9 +8,13 @@
 //   new-accounts-warn-1440.png   Admin → Settings → General, the New accounts
 //                                card while a storage keeps per-item access
 //                                control on and nothing is chosen: the warning
-//   new-accounts-1440.png        the same card with a group and a folder
-//                                chosen and saved: what a new account starts
-//                                with, in one sentence
+//   new-accounts-1440.png        the same card with a group, a folder and a
+//                                starting storage quota (10 GB for everyone,
+//                                2 GB for a Viewer) chosen and saved: what a
+//                                new account starts with, in one sentence
+//   users-add-quota-1440.png     Users → Add user with Viewer picked: the
+//                                storage quota field filled in with the
+//                                Viewer's starting quota (GitHub #152)
 //   register-1440.png            the sign-in page's sign-up form
 //   register-pending-1440.png    its answer while an administrator approves
 //                                each sign-up (no mail server: no
@@ -29,7 +33,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
-import { bootInstance, client, layoutProblems, log, mustSay, newContext, setLanguage, shot, signIn } from './scene.mjs';
+import { bootInstance, client, layoutProblems, log, mustSay, newContext, setLanguage, shootWhole, shot, signIn } from './scene.mjs';
 import { endBelow } from './frame.mjs';
 
 const SET = 'newaccounts';
@@ -41,12 +45,12 @@ const SECOND = { email: 'sam@example.com', password: 'shots-second-pass', name: 
 /** The words each surface must say, per language. */
 const SAYS = {
   en: {
-    card: ['New accounts', 'People may create an account', 'An administrator approves each sign-up', 'Confirm the email address', 'Role', 'Groups to join', 'Access'],
+    card: ['New accounts', 'People may create an account', 'An administrator approves each sign-up', 'Confirm the email address', 'Role', 'Groups to join', 'Access', 'Starting storage quota', 'Every new account'],
     warn: ['A new account is given no access'],
     signup: ['Create an account', 'Email address', 'Your name', 'Password'],
   },
   tr: {
-    card: ['Yeni hesaplar', 'Herkes hesap oluşturabilir', 'Her kaydı bir yönetici onaylar', 'E-posta adresini doğrula', 'Rol', 'Katılacağı gruplar', 'Erişim'],
+    card: ['Yeni hesaplar', 'Herkes hesap oluşturabilir', 'Her kaydı bir yönetici onaylar', 'E-posta adresini doğrula', 'Rol', 'Katılacağı gruplar', 'Erişim', 'Başlangıç depolama kotası', 'Her yeni hesap'],
     warn: ['Yeni hesaba hiçbir erişim verilmiyor'],
     signup: ['Hesap oluştur', 'E-posta adresi', 'Adınız', 'Parola'],
   },
@@ -226,6 +230,20 @@ async function main() {
     await shot(visitor, SET, 'no-storage-1440.png');
     await guest.close();
 
+    // The starting storage quota (GitHub #152): 10 GB for every new account,
+    // 2 GB for a Viewer. Through the API, as the card then shows it; the
+    // card's save below carries it on.
+    const GB = 1_000_000_000;
+    await admin.json('/api/admin/new-accounts', {
+      method: 'PUT',
+      body: JSON.stringify({ quota_bytes: 10 * GB, role_quotas: [{ role: 'viewer', quota_bytes: 2 * GB }] }),
+    });
+    // ⚠ The page is still on the card it opened for the warning, and a goto
+    // to the same address with its #fragment is no reload: the card kept the
+    // quota it had read (unlimited), and its save wrote that back (0.66.0's
+    // first chain run).
+    await page.reload();
+
     // The setting chosen on the card, saved through it.
     card = await openCard(page, inst.url, 1440);
     await card.getByTestId(`new-accounts-group-${group.id}`).click();
@@ -234,9 +252,35 @@ async function main() {
     await card.getByTestId('new-accounts-access-0-level-editor').click();
     await card.getByTestId('new-accounts-save').click();
     await card.getByTestId('new-accounts-summary').waitFor({ timeout: 20_000 });
-    await mustSay(card.getByTestId('new-accounts-summary'), 'the saved card', ['Newcomers', 'Team', 'Shared']);
+    await mustSay(card.getByTestId('new-accounts-summary'), 'the saved card', ['Newcomers', 'Team', 'Shared', '10 GB']);
+    await mustSay(card.getByTestId('new-accounts-quota'), 'the quota section', ['Starting storage quota', 'Every new account', 'Viewer']);
     await frameCard(page, 'new-accounts-1440.png');
     await shot(card, SET, 'new-accounts-1440.png');
+    const stored = await admin.json('/api/admin/new-accounts');
+    if (stored.quota_bytes !== 10 * GB || stored.role_quotas?.[0]?.quota_bytes !== 2 * GB) {
+      throw new Error(`the card's save lost the starting quota: ${JSON.stringify({ quota_bytes: stored.quota_bytes, role_quotas: stored.role_quotas })}`);
+    }
+
+    // Users → Add user, Viewer picked: the quota field holds the Viewer's
+    // starting quota, which the administrator may change.
+    await page.goto(`${inst.url}/admin/users`);
+    await page.getByRole('button', { name: 'Add user' }).click();
+    const form = page.getByTestId('user-create-form');
+    await form.waitFor({ timeout: 20_000 });
+    await form.locator('input[name="new-user-email"]').fill('robin@example.com');
+    await form.locator('input[name="new-user-name"]').fill('Robin Hale');
+    // ⚠ What the field holds is waited for, not the request behind it: the
+    // form may have asked for the role's quota before a listener could see
+    // it (0.66.0's full chain run timed out on waitForResponse).
+    await form.getByRole('combobox', { name: 'Role' }).click();
+    await page.getByRole('option', { name: /^Viewer/ }).click();
+    await mustSay(form.getByRole('combobox', { name: 'Role' }), 'the role picked', ['Viewer']);
+    await page.waitForFunction(() => document.querySelector('input[name="new-user-quota-gb"]')?.value === '2', null, { timeout: 20_000 });
+    await mustSay(form, 'the Add user form', ['Storage quota', 'Filled in from Settings → New accounts for the role picked.']);
+    await page.mouse.move(4, 4);
+    await still(page);
+    await shootWhole(page, page.locator('dialog[open] [role="dialog"]').last(), SET, 'users-add-quota-1440.png', { restore: { width: 1440, height: 900 } });
+    await page.keyboard.press('Escape');
 
     // And a second newcomer starts with it: the folder, as their own grant.
     const second = await newContext(browser, { height: 900 });

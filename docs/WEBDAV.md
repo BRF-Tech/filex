@@ -291,7 +291,9 @@ those storages as well.
 
 S3 and NFS have a credential of their own that can name one folder: an S3
 access key can be limited to a bucket and a folder in it (**Connections →
-S3**), and an NFS export to a storage and a folder in it (**Connections →
+S3**; with **Show folder as root** the client sees that folder as its whole
+bucket, [PROTOCOLS.md → credentials](PROTOCOLS.md#the-one-thing-to-understand-first-credentials)),
+and an NFS export to a storage and a folder in it (**Connections →
 NFS**, [PROTOCOLS.md → NFSv3](PROTOCOLS.md#nfsv3)).
 
 ## Limits & behavior notes

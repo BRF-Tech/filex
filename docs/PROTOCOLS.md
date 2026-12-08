@@ -158,6 +158,30 @@ read or written; the folder itself is not deleted or renamed. Before 0.65
 WebDAV, SFTP and FTPS refused such a token at sign-in. Setting one up for one
 client: [WEBDAV.md → One client, one folder](WEBDAV.md#one-client-one-folder).
 
+An **S3 access key confined to a folder** can go one step further. Without
+**Show folder as root** the confinement is an IAM-style filter: the client
+sends the object key it already knows (`backups/host/a.tar`), and filex only
+refuses keys outside the folder. With it the folder becomes the client's root:
+the client writes `host/a.tar`, filex stores it below the configured folder,
+and listings, their continuation tokens and markers, and multipart answers
+never show the folder prefix. Copy sources and destinations are addressed
+relative to the root the same way, and the root holds whether the client
+names the bucket by its name or by the storage's uid. Escape is still refused
+rather than rewritten away: a key with an empty, `.` or `..` part is
+`400 InvalidArgument`, and the key reaches no other bucket. This is for
+applications that treat a bucket as their whole namespace: several such
+applications can share one bucket, one confined root each, without changing
+their object keys.
+
+The option appears under **Connections → S3** once a bucket and a folder are
+chosen, and the key list marks such a key *rooted*. It needs a bucket and a
+folder written as a plain path (`apps/rating`, not `apps//rating`); a root
+mount of a whole bucket would be indistinguishable from no confinement at
+all. A key minted from a token limited to a folder is rooted at that folder.
+The API field is `chroot` ([BACKEND.md](BACKEND.md#getpost-apiauths3-keys-)).
+
+![Connections, S3, Access keys: a new key's bucket and folder chosen with Show folder as root ticked and what it does said under it, and a rooted key in the list](https://filex.sh/shots/s3keys/s3-key-root-1440.ef14aaa31698.png)
+
 On top of
 that the **account's permissions** apply: `access.webdav`, `access.sftp`,
 `access.ftp`, `access.s3` and `access.nfs` decide who may use each protocol at
@@ -269,6 +293,14 @@ not reach a remote share each time.
   longer or shorter is refused with `400 IncompleteBody` and nothing is kept. The
   catalogue records the size that landed on the storage.
 - Path-style and virtual-hosted addressing both work.
+- A failure of the server's own is answered as AWS S3 answers one: `500
+  InternalError`, *We encountered an internal error. Please try again.*, and a
+  request id - in the `x-amz-request-id` header and the body's `RequestId`: the
+  client's own `X-Amz-Request-Id` when it sent one, a fresh one otherwise. The
+  error's text, which can name the storage's place on the server's disk and,
+  for a key confined to a folder, the folder the key hides, is never in the
+  answer: it is in filex's log under the same `request_id`. A version snapshot
+  that failed before an overwrite is `503 ServiceUnavailable` the same way.
 
 > ⚠ **Give the endpoint its own hostname** (`FILEX_S3_DOMAIN=s3.example.com`) if you can.
 > Without one it lives under `/s3`, and a client pointed at the application root gets the
@@ -286,6 +318,12 @@ signed and every request answers *SignatureDoesNotMatch*. A dedicated host
 (`FILEX_S3_DOMAIN`) is served at its own root, never under the app's base, and
 is not affected by it.
 
+**A key for one application.** An access key can be limited to one bucket and
+a folder in it. With **Show folder as root** that folder is the whole bucket as
+the client sees it: `aws s3 ls s3://main/` lists the folder's contents, and
+nothing names the folder (see
+[credentials](#the-one-thing-to-understand-first-credentials)).
+
 > ⚠ A bucket you cannot reach answers **NoSuchBucket**, never AccessDenied - the same
 > thing S3 does cross-account, because the alternative is an existence oracle. A *write*
 > you are not allowed answers **AccessDenied**, because a client told "no such key" would
@@ -302,6 +340,59 @@ because [version history](TRASH-VERSIONING.md#what-triggers-a-snapshot) holds a
 copy of every file this gateway has replaced - the `.versions/` tree is real
 data, not scratch space.
 
+### Large objects and long completions
+
+A multipart upload lands part by part in filex's staging area, and
+`CompleteMultipartUpload` then writes the assembled object to the storage.
+
+- **Past 5 GiB on an S3 storage.** The S3 protocol takes at most 5 GiB in one
+  `PutObject`, so an object larger than that goes to the backing store as a
+  multipart upload of its own, whether it arrived through this gateway, the web
+  UI or any other door. A bigger object was once sent as one `PutObject` and
+  refused by the backing store at completion, after every part had been
+  accepted ([#159](https://github.com/BRF-Tech/filex/issues/159)).
+- **A completion that takes long keeps its connection alive.** Writing the
+  object moves its bytes once more, which for a large object takes minutes, and
+  a proxy with an idle timeout cuts a connection that stays silent that long.
+  So, as AWS S3 and MinIO do: once the write has run 10 seconds, filex answers
+  `200` with the XML declaration and then sends a space every 10 seconds until
+  the write is done. The body then ends with the
+  `CompleteMultipartUploadResult`, or with an `<Error>` carrying the code the
+  status would have carried. S3 defines this "error inside a 200" for this
+  operation, and S3 clients - the AWS SDKs among them - read the body for it. A completion
+  that finishes within 10 seconds is answered exactly as before, with its own
+  status code. The spaces only help if they reach the client: a reverse proxy
+  that buffers responses holds them back, so turn response buffering off for
+  the S3 host (nginx: `proxy_buffering off;`; Traefik: no `buffering`
+  middleware on the S3 router, which holds the whole response back -
+  [Deployment](DEPLOYMENT.md#reverse-proxy)).
+- **One completion of an upload at a time.** A second
+  `CompleteMultipartUpload` for an upload whose completion is still running is
+  refused with `409 OperationAborted`, what S3 answers an operation that
+  conflicts with one in progress; nothing it sent is used. Once the first has
+  finished, the upload is gone and a completion answers `404 NoSuchUpload`, as
+  before. Two used to run together, writing the object over each other.
+  `AbortMultipartUpload` and `UploadPart` for an upload whose completion is
+  running are refused the same way: the abort would remove the parts the
+  completion is still reading, and a part sent then would not be in the
+  object. The completion finishes; an abort after it answers `204`, as before.
+- **A client that hangs up during a completion** stops the write: nothing is
+  published under the key, the staged parts stay, and the client can complete
+  the upload again or abort it.
+- **An object larger than the storage takes** - the backing store's own
+  `EntityTooLarge`, a WebDAV server's `413`, an FTP server's `552`, an SMB
+  share's or a FAT32 disk's file-size limit - is answered `400 EntityTooLarge`,
+  never `500 InternalError`, so a client does not send the object again and
+  again. Each door says the same refusal in its own protocol: the web UI, the
+  agent API and MCP `413` with `code: STORAGE_TOO_LARGE`, WebDAV `413`, SFTP
+  `SSH_FX_FAILURE` with the message *the file is larger than this storage
+  takes*, FTPS `552`, NFS `NFS3ERR_FBIG`. ⚠ The quota is a different refusal
+  with the same S3 code: over the owner's quota is `413 EntityTooLarge`. The
+  `400` is AWS S3's own answer for an object over its size limit; AWS has no
+  per-user quota to copy an answer from, so the quota's is HTTP's "more than
+  this server takes from you". A client tells them apart by the status
+  ([Quotas](QUOTAS.md#a-quota-and-the-storage-limit)).
+
 ## SFTP
 
 `FILEX_SFTP=1`. Its own TCP listener (default `:2022` - sftpgo and `rclone serve sftp`
@@ -315,6 +406,10 @@ both use it, while 2222 means "SSH in a container"), not a route.
 - posix-rename, `statvfs` (what `df` shows: [free space](#free-space)), permission bits synthesised
   from your filex ACL level, resumable reads and writes.
 - Tested with **OpenSSH, sshfs, WinSCP, FileZilla, rclone**.
+- A file larger than the storage takes (an object store's own limit, a FAT32
+  disk's 4 GiB) is `SSH_FX_FAILURE` with the message *the file is larger than
+  this storage takes*: SFTP v3, the version every client speaks, has no status
+  for it, and the message is what WinSCP, FileZilla and rclone show.
 
 > ⚠ Only the `sftp` subsystem is served. `exec` and `shell` are refused: filex has no
 > shell, and answering an exec request is how a file server grows a command-execution
@@ -391,6 +486,9 @@ than trusted, and the permissions you see are synthesised from your filex ACL.
 > explicitly: `-o port=2049,mountport=2049,nfsvers=3,nolock`. Windows' "Client for NFS"
 > has no way to say that at all, so it only works when filex is on the standard 2049.
 
+A file larger than the storage takes (an object store's own limit, a FAT32 disk's 4 GiB)
+is `NFS3ERR_FBIG`, NFSv3's "file too large", not the `NFS3ERR_IO` of a failing disk.
+
 ⚠ NFSv3 has **no "close"**, so the server opens, writes and closes the handle on every
 write RPC and filex commits on each close: one `cp -p` of a 5 MB file is a `CREATE` plus
 five 1 MiB writes. Open browsers get those coalesced into two change frames
@@ -406,7 +504,16 @@ map natively.
   durable**: they are written to `<data>/dav/dav-locks.json` and read back at boot with
   their tokens intact, so a restart or a deploy does not silently drop a lock a client
   still believes it holds.
-- Quota enforced with a proper **507 Insufficient Storage** before the upload starts.
+- Quota enforced with a proper **507 Insufficient Storage** before the upload starts,
+  and at the end of a `PUT` that declared no `Content-Length`.
+- A file larger than the storage takes (an object store's own limit, a FAT32 disk's
+  4 GiB) is **413 Request Entity Too Large**, a `PUT` and a `COPY` alike - not the `405`
+  x/net/webdav gives a failed write, which a client reads as "uploads are not allowed
+  here".
+- A `PUT` whose version snapshot could not be taken is **503**, and nothing is
+  replaced. The answer gives a request id - a proxy's `X-Request-Id` when it sent one -
+  and not the snapshot's error, which names the storage's place on the server's disk:
+  that is in filex's log under the same `request_id`.
 - RFC 4331 quota properties, which Windows shows as a mapped drive's free space
   ([free space](#free-space)). They are answered when a client asks for them by name,
   never in an `allprop` listing.

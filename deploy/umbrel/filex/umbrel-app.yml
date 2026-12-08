@@ -18,7 +18,7 @@ environment:
       The address share links, upload links and emails point to. By default it's this Umbrel's local address. Set it, for example to https://files.example.com, if people open filex through another address.
 category: files
 name: filex
-version: "0.65.1"
+version: "0.66.0"
 tagline: Self-hosted file manager for all your storages
 description: >-
   Sign in with the username and password Umbrel shows for the app. filex opens on a Files folder that is ready for uploads, and you can add more storages from its admin panel.
@@ -41,8 +41,12 @@ description: >-
 
   - Word, Excel and PowerPoint files edited in the browser once you install the office editor app from filex's own app store
 releaseNotes: |-
-  filex v0.65.1 - 2026-12-07
-  • A share link or a file request opens for a browser that cannot run its page
+  filex v0.66.0 - 2026-12-08
+  • An S3 access key can present its folder as the bucket root
+  • A storage quota new accounts start with, for everyone and per role
+  • The database password can be given apart from the connection string
+  • Folder colours and icons
+  • An LDAP set up from the environment or config.yaml reads people's groups from memberOf when no group attribute is named
   Full changelog: https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md
 
 developer: BRF-Tech

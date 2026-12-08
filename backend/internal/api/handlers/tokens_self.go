@@ -46,7 +46,7 @@ func (h *SelfTokens) List(w http.ResponseWriter, r *http.Request) {
 	}
 	tokens, err := h.store.ListAPITokensByUser(r.Context(), u.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "List", err)
 		return
 	}
 	// A filex-watch key (model.APIToken.DoorOnly) is the storage page's, not
@@ -106,7 +106,7 @@ func (h *SelfTokens) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	plain, gerr := generateToken()
 	if gerr != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": gerr.Error()})
+		writeInternal(w, r, "Create", gerr)
 		return
 	}
 	row := &model.APIToken{
@@ -133,7 +133,7 @@ func (h *SelfTokens) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	created, cerr := h.store.CreateAPIToken(r.Context(), row)
 	if cerr != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": cerr.Error()})
+		writeInternal(w, r, "Create", cerr)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
@@ -199,11 +199,11 @@ func (h *SelfTokens) Update(w http.ResponseWriter, r *http.Request) {
 	// simply ignored here — the shared updateTokenBody carries it for the
 	// admin surface.
 	if err := h.store.UpdateAPITokenMeta(r.Context(), id, label, usernames, nil); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Update", err)
 		return
 	}
 	if err := setTokenLevels(r, h.store, id, levels); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Update", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -238,7 +238,7 @@ func (h *SelfTokens) Delete(w http.ResponseWriter, r *http.Request) {
 	// Ownership: the token must belong to the caller.
 	mine, err := h.store.ListAPITokensByUser(r.Context(), u.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Delete", err)
 		return
 	}
 	owned := false
@@ -253,7 +253,7 @@ func (h *SelfTokens) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.store.DeleteAPIToken(r.Context(), id); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Delete", err)
 		return
 	}
 	// ⚠ Deleting the row stops the NEXT login. The protocols that authenticate

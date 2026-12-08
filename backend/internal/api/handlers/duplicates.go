@@ -63,7 +63,7 @@ func (h *Duplicates) Report(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := h.Store.ListDuplicateNodes(r.Context(), minSize)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Report", err)
 		return
 	}
 	// Scoped rather than gated: finding your own duplicates is a legitimate

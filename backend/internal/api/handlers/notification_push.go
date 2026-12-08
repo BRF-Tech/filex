@@ -111,7 +111,7 @@ func (h *Notifications) PushStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := pushState(r.Context(), p, user.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "PushStatus", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -150,7 +150,7 @@ func (h *Notifications) PushSubscribe(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": ref.Code, "message": ref.Error()})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "PushSubscribe", err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, dev)
@@ -171,7 +171,7 @@ func (h *Notifications) PushRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	removed, err := p.PushForget(r.Context(), user.ID, id)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "PushRemove", err)
 		return
 	}
 	if !removed {
@@ -201,7 +201,7 @@ func (h *Notifications) PushForget(w http.ResponseWriter, r *http.Request) {
 	}
 	removed, err := p.PushForgetEndpoint(r.Context(), user.ID, body.Endpoint)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "PushForget", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"removed": removed})
@@ -220,7 +220,7 @@ func (h *Notifications) PushTest(w http.ResponseWriter, r *http.Request) {
 		if pushOff(w, err) {
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "PushTest", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
@@ -250,7 +250,7 @@ func (h *Notifications) AdminPush(w http.ResponseWriter, r *http.Request) {
 	}
 	n, err := p.PushCount(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "AdminPush", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"push": p.PushInfo(r.Context()), "devices": n})
@@ -274,7 +274,7 @@ func (h *Notifications) AdminPushRotate(w http.ResponseWriter, r *http.Request) 
 		if pushOff(w, err) {
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "AdminPushRotate", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"push": info, "devices_forgotten": dropped})

@@ -86,6 +86,14 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, p *protocol
 		writeKeyError(w, r, err)
 		return
 	}
+	// A chrooted caller names the source as it sees it — relative to its
+	// root. The join happens after keyError so the validation judges the key
+	// the client wrote, and the readability filter downstream still applies
+	// to the storage key, unchanged. A source in another bucket is no
+	// bucket at all to a confined key: resolveBucket answers NoSuchBucket.
+	if c := chrootOf(p); c != nil {
+		src.Key = chrootJoin(c, src.Key)
+	}
 
 	// ── the destination must be writable ──
 	if dstKey == "" || strings.HasSuffix(dstKey, "/") {
@@ -98,7 +106,7 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, p *protocol
 	}
 	dstSet, err := p.ACL(ctx, dstSt)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "InternalError", err.Error())
+		internalError(w, r, "permissions", err)
 		return
 	}
 	if !h.writable(p, dstSet, dstKey, h.writeNeed(ctx, dstSt, dstKey)) {
@@ -118,7 +126,7 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, p *protocol
 	}
 	srcSet, err := p.ACL(ctx, srcSt)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "InternalError", err.Error())
+		internalError(w, r, "permissions", err)
 		return
 	}
 	if !h.readable(p, srcSet, src.Key) {
@@ -209,8 +217,8 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, p *protocol
 			// write never happened. storageAnswer does not recognise this
 			// error -- it is neither ErrNotFound, ErrReadOnly nor
 			// ErrUnsupported -- and would default it to a bare 500.
-			WriteError(w, r, http.StatusServiceUnavailable, "ServiceUnavailable",
-				"could not preserve the existing object: "+refused.err.Error())
+			logInternal(r, "preserve the existing object", refused.err)
+			WriteError(w, r, http.StatusServiceUnavailable, "ServiceUnavailable", preserveMessage)
 			return
 		}
 		h.storageFailed(w, r, true, err)

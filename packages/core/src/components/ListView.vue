@@ -42,6 +42,7 @@ import {
   isStorageRow,
   typeLabelFor,
 } from '../lib/fileIcons'; /* gorunum:v1-preview · ikon:emoji */
+import { useLookVars } from '../lib/folderLook';
 import {
   SORT_KEYS,
   setSortLocale,
@@ -71,6 +72,9 @@ import DataTable, { type DataColumn } from './DataTable.vue';
 import StarButton from './StarButton.vue';
 import ThumbTile from './ThumbTile.vue';
 import FolderMosaic from './FolderMosaic.vue';
+
+/** Folder appearance (GitHub #157): the custom properties a folder tile's host takes. */
+const lookOf = useLookVars();
 
 const props = defineProps<{
   files: FileNode[];
@@ -861,7 +865,7 @@ const tableGroups = computed(() =>
         class="fe-list__icon fe-list__icon--svg"
         role="img"
         :aria-label="t('e2e.badge')"
-        v-html="encryptedFolderTile()"
+        :style="lookOf(row)" v-html="encryptedFolderTile(row)"
       ></span>
       <!-- tablo:t1 — the real thumbnail, at the tile's own size so the row
            height does not move. ⚠⚠ Through ThumbTile, never read in this
@@ -901,7 +905,7 @@ const tableGroups = computed(() =>
           aria-hidden="true"
         >
           <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/fileIcons -->
-          <span class="fe-list__icon fe-list__icon--svg" aria-hidden="true" v-html="fileIconTile(row)"></span>
+          <span class="fe-list__icon fe-list__icon--svg" aria-hidden="true" :style="lookOf(row)" v-html="fileIconTile(row)"></span>
         </ThumbTile>
       </span>
       <div class="fe-list__name-wrap">

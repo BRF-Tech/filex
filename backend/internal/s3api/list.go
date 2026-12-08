@@ -138,6 +138,37 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, p *protoco
 		writeKeyError(w, r, err)
 		return
 	}
+	// Chroot: the client names everything relative to its root, so the walk
+	// is moved into it — and every key the walk finds is mapped back before
+	// the answer leaves (below). Echoes (Prefix, StartAfter, Marker) report
+	// what the client wrote, so they are kept apart from the moved values.
+	var chrootStripKeys func(key string) string
+	clientPrefix := params.Prefix
+	if c := chrootOf(p); c != nil {
+		// The bare root scans with its trailing slash: without one the walk
+		// leaves every key a leading `/`, and the delimiter logic reads that
+		// as an empty first segment — the whole listing collapses into one
+		// empty common prefix.
+		if params.Prefix == "" {
+			params.Prefix = c.Rel + "/"
+		} else {
+			params.Prefix = chrootJoin(c, params.Prefix)
+		}
+		// Every cursor is client-relative: start-after and marker the client
+		// typed, and the continuation token too - this endpoint mints it
+		// from the client's key (below). ⚠ The token used to carry the
+		// STORAGE key, and it is only base64: decoding one handed the client
+		// the very folder this mode exists to keep out of its sight.
+		//
+		// A cursor only says where the page starts (`rel <= After`); the
+		// walk begins in the moved prefix's folder and every key passes the
+		// confinement (lister.visible), so a forged cursor - `../x`, another
+		// folder's key - skips entries at most, and reaches nothing.
+		if params.After != "" {
+			params.After = chrootJoin(c, params.After)
+		}
+		chrootStripKeys = func(key string) string { return chrootStrip(c, key) }
+	}
 
 	drv, err := h.cfg.Resolver(st.ID)
 	if err != nil {
@@ -146,13 +177,13 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, p *protoco
 	}
 	set, err := p.ACL(ctx, st)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "InternalError", err.Error())
+		internalError(w, r, "permissions", err)
 		return
 	}
 
 	out := ListBucketResult{
 		Name:         st.Name,
-		Prefix:       params.Prefix,
+		Prefix:       clientPrefix,
 		Delimiter:    params.Delimiter,
 		MaxKeys:      params.MaxKeys,
 		EncodingType: params.EncodingType,
@@ -172,19 +203,37 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, p *protoco
 		h: h, ctx: ctx, drv: drv, storageID: st.ID, set: set, principal: p, params: params,
 	}
 	if err := lister.run(); err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "InternalError", err.Error())
+		// ⚠ The driver's words name the folder the walk broke off in, on
+		// the server's disk - and, for a key confined to a folder, the
+		// folder the key exists to hide (internalError).
+		internalError(w, r, "list", err)
 		return
 	}
 
+	if chrootStripKeys != nil {
+		for i := range lister.contents {
+			lister.contents[i].Key = chrootStripKeys(lister.contents[i].Key)
+		}
+		for i := range lister.prefixes {
+			lister.prefixes[i].Prefix = chrootStripKeys(lister.prefixes[i].Prefix)
+		}
+	}
 	out.Contents = lister.contents
 	out.CommonPrefixes = lister.prefixes
 	out.IsTruncated = lister.truncated
 	out.KeyCount = len(lister.contents) + len(lister.prefixes)
 	if lister.truncated {
+		// Both cursors are the client's key: V1's marker is sent back as it
+		// is, and V2's token is only base64 of it - neither may name the
+		// root (see the chroot block above).
+		next := lister.next
+		if chrootStripKeys != nil {
+			next = chrootStripKeys(next)
+		}
 		if params.V2 {
-			out.NextContinuationToken = continuationToken(lister.next)
+			out.NextContinuationToken = continuationToken(next)
 		} else {
-			out.NextMarker = lister.next
+			out.NextMarker = next
 		}
 	}
 	// ⚠ Asked for, so done: the elements carry the keys percent-encoded.

@@ -27,8 +27,56 @@ it could not be counted. Without a quota the per-user total is only what that
 person uploaded - a file a storage sync discovered has no owner - so on a drive
 filled by a sync it is a small fraction of the drive.
 
-This page is about the other half: **how `usage_bytes` gets its value**, which
-is the part that has to be exactly right or the ceiling is decoration.
+This page is mostly about the other half: **how `usage_bytes` gets its
+value**, which is the part that has to be exactly right or the ceiling is
+decoration. First, where the ceiling comes from.
+
+## The quota a new account starts with
+
+Every account used to start unlimited, and only an administrator, account by
+account, could give it a ceiling. Since
+[GitHub #152](https://github.com/BRF-Tech/filex/issues/152) **Admin → Settings
+→ General → New accounts → Starting storage quota** says what a new account
+starts with:
+
+- **one value for every new account** - *Unlimited* (the default) or a size in
+  GB (1000³ bytes, the base the panel shows sizes in). It is the stored setting
+  `accounts.new_quota`, in bytes, seeded once from `FILEX_NEW_ACCOUNT_QUOTA` /
+  `auth.new_account_quota`
+  ([CONFIGURATION.md](CONFIGURATION.md#new-accounts-and-open-registration));
+- **a value of its own for any role** - Administrator, Standard user, Viewer or
+  a custom role. A role's value wins over the one for every new account, and
+  *Unlimited* is a value a role can have while the others are limited.
+
+![Admin, Settings, General, New accounts: a group, a folder and a starting storage quota chosen and saved - 10 GB for every new account, 2 GB for a Viewer - and what a new account starts with, in one sentence](https://filex.sh/shots/newaccounts/new-accounts-1440.3ffa26296c5b.png)
+
+**Which role picks it.** The role the account starts with: an administrator's
+(a provider's first sign-in that makes one, or an administrator made on the
+Users page), else the custom role its SSO groups or the setting give it, else
+its built-in role. A role given later - by a filex group that holds a role, or
+by an SSO group synced after the first sign-in - does not change the quota
+already given.
+
+**Which accounts get it.** Every new one:
+
+| How the account is made | What it starts with |
+|---|---|
+| A sign-up on the sign-in page, a first sign-in through OIDC, LDAP, PAM, Windows or the header proxy | the setting's quota for its role, given by `auth.StartNewAccount` - the one place an account filex opens by itself gets its starting state |
+| **Admin → Users → Add user** (password, invitation or none) | the form fills the field in for the role picked (`GET /api/admin/users/starting-quota?role=`); the administrator can change it or choose *Unlimited*, and it is sent as `quota_bytes` |
+| `POST /api/admin/users` without `quota_bytes` (the admin API, `admin_users_create` over MCP) | the setting's quota for the role asked for |
+| A folder invitation that makes an account (`create_user`) | the setting's quota for the role it is made with |
+
+![Users, Add user with Viewer picked: the storage quota field filled in with the Viewer's starting quota, which the administrator can change](https://filex.sh/shots/newaccounts/users-add-quota-1440.28fc52f74d3e.png)
+
+**Accounts that exist already keep the quota they have**: saving the setting
+writes no account's `quota_bytes`. A person's quota is changed on their page
+(**Admin → Users → the person → Storage quota**), which uses the same
+*Unlimited* / limit field.
+
+The rule lives in one function, `auth.StartingAccess.QuotaFor` (the role's
+value, else the general one); the sign-in, the sign-up, the Users page, the
+admin API and the invitation all ask it, and the summary on the New accounts
+card and on **Identity providers** says what it answers.
 
 ## The rule
 
@@ -143,9 +191,9 @@ the caller).
 | **Ceiling** | text editor `POST /api/files/save-text` | `413` `QUOTA_EXCEEDED` / `FILE_TOO_LARGE` (since 0.54.0). An edit adds only what it grows the file by, so an account exactly at its ceiling can still save an edit that does not grow it |
 | **Ceiling** | staged ingest - the large-file path of the agent API, uploaders, upload tickets and the drop link | that surface's answer; this user's open staged uploads count, as at `begin` (since 0.54.0) |
 | **Ceiling** | public drop link | `507` `quota_exceeded` · `413` `file_too_large` |
-| **Ceiling** | WebDAV `PUT` | `507 Insufficient Storage` |
+| **Ceiling** | WebDAV `PUT` | `507 Insufficient Storage`, a `PUT` with no `Content-Length` too (it was `405`, the status x/net/webdav gives a failed write) |
 | **Ceiling** | S3 gateway `PutObject`, `CompleteMultipartUpload` | `413` `EntityTooLarge`. A chunked body is held to its declared `x-amz-decoded-content-length`, and one that is longer or shorter is `400` `IncompleteBody` (since 0.54.0) |
-| **Ceiling** | SFTP, FTPS, NFS writes | the protocol's "no space" error |
+| **Ceiling** | SFTP, FTPS, NFS writes | SFTP: `SSH_FX_FAILURE` with the message `quota: exceeded`. FTPS: `550 Issue during transfer: quota: exceeded`. NFS: `NFS3ERR_IO`. None of the three is the protocol's own "no space" answer yet |
 | **Staging disk headroom** | staged upload `begin` | `507` `{"code":"NO_DISK_SPACE"}` |
 
 At staged upload `begin` and in the staged ingest the ceiling is checked
@@ -158,6 +206,35 @@ commit, abort, or sweep - and can never drift from what it describes.
 
 Both guards increment `filex_guard_refusals_total{guard="quota"|"disk"}` and
 write a log line naming the numbers involved. See [Metrics](METRICS.md).
+
+### A quota and the storage limit
+
+Two refusals look alike and are not the same thing. The **quota** is the
+owner's allowance: what this account may still store. The **storage limit**
+is the store's own: the largest file the storage can hold at all (an object
+store's per-object limit, a FAT32 disk's 4 GiB), whoever writes it and however
+much room they have left.
+
+| | Quota | Storage limit |
+|---|---|---|
+| What it measures | this account's bytes, against its ceiling | one file, against what the storage takes |
+| Changes when | the owner frees space or an admin raises the ceiling | never, for this storage: a smaller file, or another storage |
+| Explorer, agent API, MCP | `413` `QUOTA_EXCEEDED` / `FILE_TOO_LARGE` | `413` `STORAGE_TOO_LARGE` |
+| Upload ticket | `507` `quota_exceeded` · `413` `file_too_large` | `413` `storage_too_large` |
+| WebDAV | `507 Insufficient Storage` | `413 Request Entity Too Large` |
+| S3 gateway | `413` `EntityTooLarge` | `400` `EntityTooLarge` |
+| SFTP | `SSH_FX_FAILURE`, `quota: exceeded` | `SSH_FX_FAILURE`, `the file is larger than this storage takes` |
+| FTPS | `550` | `552` |
+| NFS | `NFS3ERR_IO` | `NFS3ERR_FBIG` |
+
+⚠ The S3 gateway answers both with the code `EntityTooLarge`, and the status
+tells them apart on purpose. `400 EntityTooLarge` is what AWS S3 itself answers
+for an object over its size limit, so an SDK that knows that answer reads the
+storage limit as it reads AWS's. The quota's `413` is filex's own: AWS S3 has no
+per-user quota, so there is no AWS answer to copy, and `413 Request Entity Too
+Large` is the status HTTP keeps for "more than this server takes from you". The
+quota's answer is documented and stays as it is; a client that tells the two
+apart reads the status, not the code.
 
 ## Where it is implemented
 

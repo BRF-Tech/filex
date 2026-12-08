@@ -147,7 +147,7 @@ func (h *ThumbRepair) Status(w http.ResponseWriter, r *http.Request) {
 	}
 	op, err := h.Ops.LatestThumbRepair(r.Context(), ops.TenantKey(r.Context()))
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Status", err)
 		return
 	}
 	if op == nil {
@@ -281,7 +281,7 @@ func (h *ThumbRepair) Start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Start", err)
 		return
 	}
 	auth.AddAuditDetail(ctx, "op_id", op.ID)
@@ -412,14 +412,14 @@ func (h *ThumbRepair) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if err := h.Store.UpsertSetting(ctx, c.spec.Key, strconv.Itoa(*c.v)); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "UpdateSettings", err)
 			return
 		}
 		auth.AddAuditDetail(ctx, c.spec.Key, *c.v)
 	}
 	if req.FolderPreviews != nil {
 		if err := h.Store.UpsertSetting(ctx, thumb.FolderPreviewsSetting.Key, dbsetting.FormatBool(*req.FolderPreviews)); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "UpdateSettings", err)
 			return
 		}
 		auth.AddAuditDetail(ctx, thumb.FolderPreviewsSetting.Key, *req.FolderPreviews)
@@ -566,7 +566,7 @@ func (h *ThumbRepair) Problems(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.Store.ListThumbnailProblems(ctx, reach, limit)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Problems", err)
 		return
 	}
 	names := map[int64]string{}
@@ -663,7 +663,7 @@ func (h *ThumbRepair) Generators(w http.ResponseWriter, r *http.Request) {
 	}
 	counts, err := h.Store.ThumbnailGenerators(r.Context(), reach)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Generators", err)
 		return
 	}
 	out := make([]thumbGeneratorRow, 0, len(counts))

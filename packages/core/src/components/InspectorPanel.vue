@@ -30,6 +30,7 @@ import type { LocaleCode, ThemeMode } from '../types/ExplorerConfig';
 import type { PluginViewRow } from '../types/Plugins';
 import { localeTag, useLocale } from '../composables/useLocale';
 import { fileIconTile, isStorageRow, typeLabelFor } from '../lib/fileIcons';
+import { useLookVars } from '../lib/folderLook';
 import { actionIconSvg } from '../lib/actionIcons';
 import { appliesToNodes } from '../lib/pluginApplies';
 import { lockedRefusal, lockOf, lockWords } from '../lib/appLock';
@@ -328,6 +329,9 @@ const previewSrc = computed<string | null>(() =>
  * The thumbnail is still shown — below, at a size where a picture is a
  * picture.
  */
+/** Folder appearance (GitHub #157): the head's folder takes the row's look. */
+const lookOf = useLookVars();
+const headLook = computed(() => lookOf(single.value && !isMulti.value ? single.value : null));
 const headIcon = computed<string>(() =>
   fileIconTile(single.value && !isMulti.value ? single.value : { type: 'dir' }),
 );
@@ -769,7 +773,7 @@ watch(
          copies; the close button is last, on the edge. -->
     <header class="fe-inspector__head">
       <!-- eslint-disable-next-line vue/no-v-html -- static markup from lib/fileIcons -->
-      <span class="fe-inspector__head-icon" aria-hidden="true" v-html="headIcon"></span>
+      <span class="fe-inspector__head-icon" aria-hidden="true" :style="headLook" v-html="headIcon"></span>
       <div class="fe-inspector__head-text">
         <h2 class="fe-inspector__title" :title="headName"><bdi>{{ headName }}</bdi></h2>
         <p class="fe-inspector__caption">{{ headCaption }}</p>

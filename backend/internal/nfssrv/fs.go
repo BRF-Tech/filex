@@ -3,6 +3,7 @@ package nfssrv
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path"
@@ -707,6 +708,13 @@ func mapErr(err error) error {
 		return os.ErrPermission
 	case errors.Is(err, storage.ErrUnsupported):
 		return billy.ErrNotSupported
+	case storage.IsTooLarge(err):
+		// A file larger than the storage takes (an object store's
+		// EntityTooLarge, a FAT32 disk's 4 GiB): NFS3ERR_FBIG, which go-nfs
+		// answers for EFBIG, where it was NFS3ERR_IO - "the disk failed" to a
+		// client, which retries it (task #425). The driver's error stays
+		// wrapped for the server's log; NFS sends the client no text.
+		return fmt.Errorf("%w: %w", syscall.EFBIG, err)
 	default:
 		return err
 	}

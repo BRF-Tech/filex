@@ -19,6 +19,7 @@ import SourceBadge from '@/components/SourceBadge.vue';
 import Input from '@/components/ui/Input.vue';
 import Select from '@/components/ui/Select.vue';
 import Modal from '@/components/ui/Modal.vue';
+import QuotaField from '@/components/QuotaField.vue';
 import ResetPasswordModal from '@/components/ResetPasswordModal.vue';
 import UserRolesCard from '@/components/UserRolesCard.vue';
 import UserGroupsCard from '@/components/UserGroupsCard.vue';
@@ -229,12 +230,11 @@ const roleOptions = computed(() => [
 ]);
 
 // ── koru:k3 — storage quota card ─────────────────────────────────
-// GB inputs use the same 1000-base as formatBytes so "10 GB" here
-// matches the "10 GB" the widget renders.
-const GB = 1_000_000_000;
-
+// The limit is QuotaField's: Unlimited or a size in GB, in bytes here (0
+// unlimited, -1 a limit with no size yet).
 const quotaSnap = ref<QuotaSnapshot | null>(null);
-const quotaGb = ref<number>(0);
+const quotaBytes = ref<number>(0);
+const quotaTried = ref(false);
 const quotaErr = ref<string | null>(null);
 const quotaSaving = ref(false);
 const quotaRecomputing = ref(false);
@@ -253,7 +253,8 @@ async function loadQuota() {
 
 function applySnap(snap: QuotaSnapshot) {
   quotaSnap.value = snap;
-  quotaGb.value = snap.quota_bytes > 0 ? Math.round((snap.quota_bytes / GB) * 100) / 100 : 0;
+  quotaBytes.value = snap.quota_bytes > 0 ? snap.quota_bytes : 0;
+  quotaTried.value = false;
 }
 
 const quotaBarClass = computed(() => {
@@ -265,14 +266,12 @@ const quotaBarClass = computed(() => {
 
 async function saveQuota() {
   quotaErr.value = null;
-  const gb = quotaGb.value;
-  if (typeof gb !== 'number' || !Number.isFinite(gb) || gb < 0) {
-    quotaErr.value = t('users.quota.errMin');
-    return;
-  }
+  quotaTried.value = true;
+  // A limit with no size: QuotaField says so under its box.
+  if (quotaBytes.value < 0) return;
   quotaSaving.value = true;
   try {
-    applySnap(await quotaApi.adminSet(id.value, Math.round(gb * GB)));
+    applySnap(await quotaApi.adminSet(id.value, quotaBytes.value));
     quotaReadable.value = true;
     toast.success(t('users.quota.savedOk'));
   } catch (e: unknown) {
@@ -433,16 +432,12 @@ onMounted(() => {
       </p>
 
       <div class="flex items-end gap-2 flex-wrap">
-        <Input
-          :model-value="quotaGb"
-          type="number"
-          :min="0"
-          :step="0.5"
-          :label="t('users.quota.limitLabel')"
-          :hint="t('users.quota.limitHint')"
+        <QuotaField
+          :model-value="quotaBytes"
+          name="user-quota"
           :error="quotaErr"
-          class="w-48"
-          @update:model-value="(v) => ((quotaGb = v as number), (quotaErr = null))"
+          :check="quotaTried"
+          @update:model-value="(v: number) => ((quotaBytes = v), (quotaErr = null))"
         />
         <Button type="button" :loading="quotaSaving" @click="saveQuota">
           <Save class="h-4 w-4" />

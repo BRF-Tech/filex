@@ -332,13 +332,14 @@ func (a *Archive) Create(w http.ResponseWriter, r *http.Request) {
 		}
 		st, err := drv.Stat(r.Context(), rel)
 		if err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": raw + ": " + err.Error()})
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": raw + ": " + clientErrText(err)})
 			return
 		}
 		if st.Kind == storage.KindDirectory {
 			found, err := a.expandDir(r.Context(), drv, storageID, rel, rule)
 			if err != nil {
-				writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+				writeServerFault(w, r, http.StatusBadGateway, "internal_error", "", "archive: list a folder", err,
+					slog.Int64("storage", storageID), slog.String("path", rel))
 				return
 			}
 			members = append(members, found...)
@@ -392,7 +393,7 @@ func (a *Archive) Create(w http.ResponseWriter, r *http.Request) {
 				return err
 			})
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "Create", err)
 			return
 		}
 		writeJSON(w, http.StatusAccepted, map[string]any{"op": op})

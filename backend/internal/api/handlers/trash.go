@@ -156,7 +156,7 @@ func (h *Trash) Restore(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "trash entry not found"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Restore", err)
 		return
 	}
 	h.announceRestore(ctx, req.NodeID)
@@ -302,7 +302,7 @@ func (h *Trash) restoreQueued(w http.ResponseWriter, r *http.Request, req restor
 	for _, storageID := range order {
 		op, err := h.Ops.Submit(r.Context(), ops.OpRestore, storageID, byStorage[storageID], "")
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "restore: " + err.Error()})
+			writeInternal(w, r, "restore", err)
 			return
 		}
 		queued = append(queued, op)
@@ -699,7 +699,7 @@ func (h *Trash) AdminEmpty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "AdminEmpty", err)
 		return
 	}
 	wait := h.EmptyWait
@@ -746,7 +746,7 @@ func (h *Trash) EmptyStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	op, err := h.Ops.LatestTrashEmpty(r.Context(), ops.TenantKey(r.Context()))
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "EmptyStatus", err)
 		return
 	}
 	if op == nil {
@@ -784,7 +784,7 @@ func (h *Trash) EmptyPreview(w http.ResponseWriter, r *http.Request) {
 		Reach:     trash.Reach(ctx),
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "EmptyPreview", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -987,7 +987,7 @@ func (h *Trash) List(w http.ResponseWriter, r *http.Request) {
 	for off := 0; ; off += trashListBatch {
 		batch, stored, err := h.Service.List(r.Context(), storagePtr, trashListBatch, off)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "List", err)
 			return
 		}
 		for _, e := range batch {
@@ -1196,7 +1196,7 @@ func (h *Trash) Purge(w http.ResponseWriter, r *http.Request) {
 		}
 		op, err := h.Ops.Submit(r.Context(), ops.OpPurge, n.StorageID, []string{strconv.FormatInt(id, 10)}, "")
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "purge: " + err.Error()})
+			writeInternal(w, r, "purge", err)
 			return
 		}
 		writeJSON(w, http.StatusAccepted, map[string]any{"op": op})
@@ -1308,7 +1308,7 @@ func (h *Trash) PurgeBatch(w http.ResponseWriter, r *http.Request) {
 	for _, storageID := range order {
 		op, err := h.Ops.Submit(r.Context(), ops.OpPurge, storageID, byStorage[storageID], "")
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "purge: " + err.Error()})
+			writeInternal(w, r, "purge", err)
 			return
 		}
 		ans.Ops = append(ans.Ops, op)

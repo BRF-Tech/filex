@@ -322,7 +322,24 @@ func (s *Service) Restore(ctx context.Context, nodeID int64) error {
 		return err
 	}
 	s.grantsBack(ctx, n, origPath)
+	s.appStateBack(ctx, n, origPath)
 	return nil
+}
+
+// appStateBack brings the apps' per-file records the item took into the trash
+// back to dest, the path it came back to (task #425; the delete carried them
+// to its trash key, db.Store.AppStateIntoTrash). n is the row as it was in the
+// trash. Best effort, like grantsBack: the item is back, and a failure leaves
+// its records on its trash key, where its purge removes them.
+func (s *Service) appStateBack(ctx context.Context, n *model.Node, dest string) {
+	if !IsTrashPath(n.Path) || IsTrashPath(dest) {
+		return
+	}
+	if _, err := s.Store.MoveAppPluginState(ctx, n.StorageID, n.Path, n.StorageID, dest); err != nil {
+		slog.Warn("trash restore: the apps' records did not come back with the item",
+			slog.Int64("node_id", n.ID), slog.String("from", n.Path), slog.String("to", dest),
+			slog.String("err", err.Error()))
+	}
 }
 
 // grantsBack brings the access the item took into the trash back to dest,
@@ -765,7 +782,26 @@ func (s *Service) purgeOne(ctx context.Context, n *model.Node) error {
 	// 0.49 a purge left them on the storage for good (issue #104).
 	s.forgetHistory(ctx, n.StorageID, n.ID, history)
 	s.grantsGo(ctx, n)
+	s.appStateGo(ctx, n)
 	return nil
+}
+
+// appStateGo removes the apps' per-file records a purged row took into the
+// trash: the records at its trash key and below (task #425; the delete
+// carried them there). Left there they would be inert, but nothing would ever
+// remove them.
+//
+// A row deleted where it stood went outside filex: its records were never
+// carried, they stay on its path (as its grants do, grantsGo), and so they are
+// not touched here.
+func (s *Service) appStateGo(ctx context.Context, n *model.Node) {
+	if !IsTrashPath(n.Path) {
+		return
+	}
+	if _, err := s.Store.DeleteAppPluginStateUnder(ctx, n.StorageID, n.Path); err != nil {
+		slog.Warn("trash purge: the apps' records of a purged entry were not removed",
+			slog.Int64("node_id", n.ID), slog.String("path", n.Path), slog.String("err", err.Error()))
+	}
 }
 
 // grantsGo removes the access a purged row took into the trash: the grants at

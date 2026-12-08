@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/appdata"
@@ -249,6 +250,9 @@ func (p *Installed) setCallFailure(state string, err error) {
 // Registry is the installed set plus the runtime.
 type Registry struct {
 	opts Options
+	// lookHook is told of every folder appearance an app writes
+	// (folder_looks.go OnFolderLook).
+	lookHook atomic.Pointer[lookHookFn]
 	// tenantKeys caches whether a provider is the platform's own tenant
 	// (data.go tenantKey); counters adds up route visits' counts (data.go).
 	tenantKeys sync.Map

@@ -5,7 +5,9 @@
  *
  * ONE setting for every way an account opens by itself (a sign-up, and a first
  * sign-in through OIDC, LDAP, PAM, Windows or the header proxy); an account an
- * administrator creates or invites is not touched by it. The server applies it
+ * administrator creates or invites is not touched by it, but for its storage
+ * quota (GitHub #152): the Add user form fills that in from here, and the
+ * server gives it to an account made without one. The server applies it
  * (backend auth.StartNewAccount) and says what it means (`summary`), so the
  * Settings card and the Identity providers page read the same sentence.
  */
@@ -34,6 +36,16 @@ export interface NewAccountsFolder {
   parent: string;
 }
 
+/**
+ * A role's own storage quota: an account that starts with `role` gets
+ * `quota_bytes` (0 unlimited) instead of the one for every new account.
+ */
+export interface NewAccountsRoleQuota {
+  /** 'admin', 'user', 'viewer' or `custom:<id>`. */
+  role: string;
+  quota_bytes: number;
+}
+
 /** Sign-up on the sign-in page. */
 export interface NewAccountsRegistration {
   /** People may create an account on the sign-in page (off unless switched on). */
@@ -56,6 +68,14 @@ export interface NewAccountsSummary {
   access: { storage_id: number; storage_name: string; path: string; level: NewAccountsLevel }[];
   /** The own folder, when it is on and its storage is still there. */
   folder: { storage_id: number; storage_name: string; parent: string } | null;
+  /** The storage quota it starts with (0 unlimited), and the roles with their own. */
+  quota: {
+    bytes: number;
+    roles: {
+      role: { kind: 'builtin'; value: 'admin' | 'user' | 'viewer' } | { kind: 'custom'; id: number; name: string };
+      bytes: number;
+    }[];
+  };
   /** Storages with per-item access control on. */
   rbac_storages: number;
   warn: boolean;
@@ -70,6 +90,10 @@ export interface NewAccountsInput {
   access: NewAccountsAccess[];
   /** The own folder; null is off. */
   folder: NewAccountsFolder | null;
+  /** The storage quota every new account starts with, in bytes; 0 is unlimited. */
+  quota_bytes: number;
+  /** The roles with a quota of their own; theirs wins. */
+  role_quotas: NewAccountsRoleQuota[];
 }
 
 /** What the card reads: the setting, the facts it depends on, and what it means. */
@@ -87,9 +111,10 @@ export interface NewAccountsSettings extends NewAccountsInput {
   summary: NewAccountsSummary;
 }
 
-export type NewAccountsField = 'role' | 'groups' | 'access' | 'folder';
+export type NewAccountsField = 'role' | 'groups' | 'access' | 'folder' | 'quota' | 'role_quotas';
+const FIELDS: readonly string[] = ['role', 'groups', 'access', 'folder', 'quota', 'role_quotas'];
 
-/** The server's refusal of a save, about one field (and one access row). */
+/** The server's refusal of a save, about one field (and one access or role row). */
 export interface NewAccountsRefusal {
   field: NewAccountsField;
   index?: number;
@@ -102,9 +127,9 @@ function asRefusal(err: unknown): NewAccountsRefusal | null {
   if (!res || res.status !== 400) return null;
   const d = res.data ?? {};
   const field = d.field;
-  if (field !== 'role' && field !== 'groups' && field !== 'access' && field !== 'folder') return null;
+  if (typeof field !== 'string' || !FIELDS.includes(field)) return null;
   return {
-    field,
+    field: field as NewAccountsField,
     index: typeof d.index === 'number' ? d.index : undefined,
     code: typeof d.code === 'string' ? d.code : '',
     message: typeof d.message === 'string' && d.message.trim() ? d.message.trim() : String(d.error ?? ''),
@@ -125,9 +150,11 @@ function normalize(d: Partial<NewAccountsSettings>): NewAccountsSettings {
     groups: Array.isArray(d.groups) ? d.groups : [],
     access: Array.isArray(d.access) ? d.access : [],
     folder: d.folder && typeof d.folder.storage_id === 'number' ? { storage_id: d.folder.storage_id, parent: d.folder.parent ?? '' } : null,
+    quota_bytes: typeof d.quota_bytes === 'number' && d.quota_bytes > 0 ? d.quota_bytes : 0,
+    role_quotas: Array.isArray(d.role_quotas) ? d.role_quotas.map((q) => ({ role: q.role, quota_bytes: q.quota_bytes > 0 ? q.quota_bytes : 0 })) : [],
     summary: d.summary
-      ? { ...d.summary, folder: d.summary.folder ?? null }
-      : { role: { kind: 'builtin', value: 'user' }, groups: [], access: [], folder: null, rbac_storages: 0, warn: false },
+      ? { ...d.summary, folder: d.summary.folder ?? null, quota: { bytes: d.summary.quota?.bytes ?? 0, roles: d.summary.quota?.roles ?? [] } }
+      : { role: { kind: 'builtin', value: 'user' }, groups: [], access: [], folder: null, quota: { bytes: 0, roles: [] }, rbac_storages: 0, warn: false },
   };
 }
 

@@ -1374,6 +1374,9 @@ func (a *aiOps) moveAcross(wait, ctx context.Context, sSrc *model.Storage, relSr
 	// (ops.MovedAwaySync, task #403): left on the path, they reach whatever
 	// takes the old name next.
 	a.sync().GrantsLeave(ctx, sSrc, relSrc, sDst.ID, relDst)
+	// The apps' per-file records go with the item to where it landed, as the
+	// queue's move carries them (task #425).
+	a.sync().AppStateLeave(ctx, sSrc, relSrc, sDst.ID, relDst)
 	/* bag:b3 event — written on the far side, gone on this one */
 	writehook.OnFileDeleted(ctx, sSrc.ID, normalizeDBPath(relSrc), path.Base(relSrc), a.origin)
 	return &aiEntry{

@@ -194,6 +194,10 @@
    * they read the name; darkening it for the light theme made it read as an
    * archive box. */
   --fe-icon-folder: #f4b400;
+  /* Folder appearance (GitHub #157): the hairline around a folder drawn in a
+   * colour a person chose, so a white folder still has an edge on a white
+   * page (and a black one on a dark page). */
+  --fe-folder-look-edge: rgba(0, 0, 0, 0.3);
   /* gorunum:v1 — these are now the fill of a chip, not the stroke of a glyph,
    * so they are read as a block of colour and a family has to be one glance
    * apart from its neighbours. Documents and code share the blue on purpose:
@@ -230,6 +234,7 @@
 .fe-ctx-backdrop--theme-dark,
 .fe-ctx-backdrop--theme-auto[data-prefers-dark='1'] {
   --fe-icon-folder: #fbbf24;
+  --fe-folder-look-edge: rgba(255, 255, 255, 0.34);
   --fe-icon-image: #4d7ff0;
   --fe-icon-video: #9061f0;
   --fe-icon-audio: #2dd4bf;
@@ -249,6 +254,7 @@
   .fe:not(.fe--theme-light),
   .fe-ctx-backdrop--theme-auto:not(.fe-ctx-backdrop--theme-light) {
     --fe-icon-folder: #f4b400;
+    --fe-folder-look-edge: rgba(255, 255, 255, 0.34);
     --fe-icon-image: #4d7ff0;
     --fe-icon-video: #9061f0;
     --fe-icon-audio: #2dd4bf;

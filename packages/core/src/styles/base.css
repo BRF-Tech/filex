@@ -1803,6 +1803,31 @@ filex-explorer {
   width: 1em;
   height: 1em;
 }
+/* Folder appearance (GitHub #157, lib/folderLook). The colour and the emblem
+ * arrive as custom properties on the tile's HOST (`--flook`, `--flook-ink`,
+ * `--flook-emblem`), set from script; the tile markup is classes only. The
+ * emblem is a box filled with one colour through the picture as a MASK:
+ * whatever the SVG holds, the page shows its silhouette and nothing else.
+ * Until the picture is loaded the box has no colour, so nothing flashes. */
+.fe-ftile--look {
+  position: relative;
+  color: var(--flook, var(--fe-icon-folder));
+}
+.fe-ftile--look .fe-ficon {
+  filter: drop-shadow(0 0 0.5px var(--fe-folder-look-edge));
+}
+.fe-ftile__emblem {
+  position: absolute;
+  left: 50%; /* rtl-physical: centred with translate(-50%), the same in both directions */
+  top: 57%;
+  width: 0.44em;
+  height: 0.44em;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  background-color: var(--flook-ink, transparent);
+  -webkit-mask: var(--flook-emblem, none) center / contain no-repeat;
+  mask: var(--flook-emblem, none) center / contain no-repeat;
+}
 .fe-ftile--image { background: var(--fe-icon-image); }
 .fe-ftile--video { background: var(--fe-icon-video); }
 .fe-ftile--audio { background: var(--fe-icon-audio); }
@@ -6777,8 +6802,8 @@ filex-explorer {
 }
 .fe-fmosaic {
   /* The folder's two tones: its own colour in front, a deeper one behind. */
-  --fmosaic-front: var(--fe-icon-folder);
-  --fmosaic-back: color-mix(in srgb, var(--fe-icon-folder) 70%, #6b3f00);
+  --fmosaic-front: var(--flook, var(--fe-icon-folder));
+  --fmosaic-back: var(--flook-back, color-mix(in srgb, var(--fe-icon-folder) 70%, #6b3f00));
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -6864,6 +6889,34 @@ filex-explorer {
   width: 100%;
   height: 100%;
   font-size: 44px;
+}
+
+/* Folder appearance: the emblem on the front, filled through its picture as a
+   mask (see .fe-ftile__emblem). In the fan the front is behind the prints,
+   and so is the emblem. */
+.fe-fmosaic__emblem {
+  position: absolute;
+  z-index: 3;
+  left: 50%; /* rtl-physical: centred with translateX(-50%), the same in both directions */
+  bottom: 14px;
+  width: 22px;
+  height: 22px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background-color: var(--flook-ink, transparent);
+  -webkit-mask: var(--flook-emblem, none) center / contain no-repeat;
+  mask: var(--flook-emblem, none) center / contain no-repeat;
+}
+.fe-fmosaic--fan .fe-fmosaic__emblem {
+  z-index: 0;
+  bottom: 15px;
+  width: 24px;
+  height: 24px;
+}
+.fe-fmosaic--mini .fe-fmosaic__emblem {
+  bottom: 1.5px;
+  width: 8px;
+  height: 8px;
 }
 
 /* peek: the grid card's 184x108 box, the folder 120x88 at its foot. */
@@ -14459,6 +14512,97 @@ filex-explorer {
 .fe-choice__btn:focus-visible {
   outline: 2px solid var(--fe-primary);
   outline-offset: 1px;
+}
+
+/* LookPicker (GitHub #157): a `color` or `emblem` field chosen by sight. A
+   swatch shows its colour; an emblem cell shows the emblem through filex's own
+   picture as a mask, as a folder draws it. The chosen one is marked by a ring,
+   not by its colour (it IS a colour). */
+.fe-look-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.fe-look-pick__cells {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.fe-look-pick__cell {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--fe-border-strong);
+  border-radius: 50%;
+  background: var(--flook, var(--fe-bg-elev));
+  color: var(--fe-text);
+  cursor: pointer;
+}
+.fe-look-pick--emblem .fe-look-pick__cell {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--fe-radius-sm);
+  background: var(--fe-bg-elev);
+}
+/* "Default" / "None": the cell crossed out, the same in both directions. */
+.fe-look-pick__cell.is-none {
+  background:
+    linear-gradient(
+      to bottom right,
+      transparent calc(50% - 1px),
+      var(--fe-text-muted) calc(50% - 1px),
+      var(--fe-text-muted) calc(50% + 1px),
+      transparent calc(50% + 1px)
+    ),
+    var(--fe-bg-elev);
+}
+.fe-look-pick__cell.is-on {
+  box-shadow: 0 0 0 2px var(--fe-bg), 0 0 0 4px var(--fe-primary);
+}
+.fe-look-pick__cell:focus-visible {
+  outline: 2px solid var(--fe-primary);
+  outline-offset: 3px;
+}
+.fe-look-pick__cell:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.fe-look-pick__emblem {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: auto;
+  background-color: var(--flook-ink, transparent);
+  -webkit-mask: var(--flook-emblem, none) center / contain no-repeat;
+  mask: var(--flook-emblem, none) center / contain no-repeat;
+}
+.fe-look-pick__hex {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.fe-look-pick__hexlabel {
+  font-size: 12px;
+  color: var(--fe-text-muted);
+}
+.fe-look-pick__preview {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border: 1px solid var(--fe-border-strong);
+  border-radius: var(--fe-radius-sm);
+  background: var(--flook, transparent);
+}
+.fe-look-pick__input {
+  width: 8em;
+}
+.fe-look-pick__input.is-invalid,
+.fe-look-pick.is-invalid .fe-look-pick__cells {
+  border-color: var(--fe-danger);
+  outline: 1px solid var(--fe-danger);
+  outline-offset: 2px;
 }
 /* ⚠ The chosen one is marked by BORDER and BACKGROUND, not by colour alone:
    a palette where the primary is close to the surface still shows which is

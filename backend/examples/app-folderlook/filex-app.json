@@ -1,0 +1,38 @@
+{
+  "manifest_version": 1,
+  "name": "folderlook",
+  "version": "0.1.0",
+  "label": { "en": "Folder look", "tr": "Klasör görünümü" },
+  "description": {
+    "en": "Gives the folders you pick a color and one of filex's emblems, for you alone or for everyone who sees them.",
+    "tr": "Seçtiğiniz klasörlere bir renk ve filex'in amblemlerinden birini verir; yalnız sizin için ya da onları gören herkes için."
+  },
+  "filex": ">=0.66.0",
+  "languages": ["en", "tr"],
+  "permissions": ["folders:look"],
+  "permission_reasons": {
+    "folders:look": {
+      "en": "To set the color and the emblem of the folders you run it on.",
+      "tr": "Üzerinde çalıştırdığınız klasörlerin rengini ve amblemini ayarlamak için."
+    }
+  },
+  "actions": [
+    {
+      "id": "look",
+      "label": { "en": "Folder color…", "tr": "Klasör rengi…" },
+      "icon": "palette",
+      "applies": { "kind": "dir", "multi": true },
+      "view": "look",
+      "min_role": "viewer",
+      "output": { "mode": "none" }
+    }
+  ],
+  "views": [
+    {
+      "id": "look",
+      "placement": "modal",
+      "label": { "en": "Folder color", "tr": "Klasör rengi" },
+      "size": "md"
+    }
+  ]
+}

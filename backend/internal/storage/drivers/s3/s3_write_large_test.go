@@ -128,8 +128,8 @@ func TestWrite_LargeNonSeekableBodyOverPlaintext(t *testing.T) {
 	}
 }
 
-// A seekable body already rewinds for free: it keeps going out as one
-// PutObject, whatever its size.
+// A seekable body already rewinds for free: below the single-PUT ceiling it
+// keeps going out as one PutObject.
 func TestWrite_LargeSeekableBodyStaysOnePut(t *testing.T) {
 	srv, st := newObjectStore(t)
 	d := partDriver(t, srv)
@@ -142,6 +142,41 @@ func TestWrite_LargeSeekableBodyStaysOnePut(t *testing.T) {
 	assert.Equal(t, 1, st.puts)
 	assert.Empty(t, st.partSizes)
 	assert.Len(t, st.objects["/b/seek.bin"], len(src))
+}
+
+// Past the single-PUT ceiling even a seekable body must become multipart.
+// This is the staged multipart commit's shape: the assembled upload is a
+// seekable stream, and the backing store still refuses it as one large PUT.
+func TestWrite_SeekableBodyOverSinglePutLimitUsesParts(t *testing.T) {
+	srv, st := newObjectStore(t)
+	d := partDriver(t, srv)
+	d.maxSinglePutBytes = 12 << 20
+
+	src := bytes.Repeat([]byte("seek-over-limit-"), (20<<20)/16+11)
+	require.NoError(t, d.Write(context.Background(), "seek-large.bin", bytes.NewReader(src), int64(len(src))))
+
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	assert.Zero(t, st.puts, "a body over the single-PUT ceiling must not go out as one PutObject")
+	require.NotEmpty(t, st.partSizes)
+	assert.Equal(t, fmt.Sprintf("%x", sha256.Sum256(src)), fmt.Sprintf("%x", sha256.Sum256(st.objects["/b/seek-large.bin"])))
+}
+
+// The size can be unknown until measuredBody spools it; the ceiling is
+// checked after measuring, not before.
+func TestWrite_UnknownSizeOverSinglePutLimitUsesParts(t *testing.T) {
+	srv, st := newObjectStore(t)
+	d := partDriver(t, srv)
+	d.maxSinglePutBytes = 12 << 20
+
+	src := bytes.Repeat([]byte("unknown-over-limit-"), (20<<20)/19+13)
+	require.NoError(t, d.Write(context.Background(), "unknown-large.bin", unseekable{bytes.NewReader(src)}, -1))
+
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	assert.Zero(t, st.puts, "an oversized spooled body must not go out as one PutObject")
+	require.NotEmpty(t, st.partSizes)
+	assert.Equal(t, fmt.Sprintf("%x", sha256.Sum256(src)), fmt.Sprintf("%x", sha256.Sum256(st.objects["/b/unknown-large.bin"])))
 }
 
 // A body that ends before its declared size must fail the write AND abort the

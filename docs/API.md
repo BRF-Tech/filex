@@ -662,6 +662,12 @@ export interface FileNode {
    *  while folder previews are off (capabilities `folder_previews: false`).
    *  docs/thumbnails.md → Folder previews. */
   preview?: { name: string; thumb_url?: string }[] | null;
+  /** How the folder is drawn (0.66, GitHub #157): the colour (`#rrggbb`) and
+   *  icon an app set, the reader's own over the team's (`mine`). `icon_url`
+   *  is filex's own picture (`/api/folder-looks/...`, signed-in callers,
+   *  `image/svg+xml`), drawn as a mask. Folder rows only; absent when none.
+   *  docs/thumbnails.md → Design notes (0.66): folder appearance. */
+  look?: { color?: string; icon?: string; icon_url?: string; mine?: boolean } | null;
   visibility?: 'private' | 'public';
   /** File count, for directories. */
   count?: number;

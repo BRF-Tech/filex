@@ -751,7 +751,7 @@ func (o *Ops) List(w http.ResponseWriter, r *http.Request) {
 	// all, and its counts describe that tenant's trash.
 	list, err := o.Service.ListFor(readerCtx(r), status, opsViewer(r))
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "List", err)
 		return
 	}
 	rows := make([]opListRow, 0, len(list))
@@ -1012,7 +1012,7 @@ func (o *Ops) Cancel(w http.ResponseWriter, r *http.Request) {
 	}
 	ok, err := o.Service.Cancel(r.Context(), id)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Cancel", err)
 		return
 	}
 	if !ok {

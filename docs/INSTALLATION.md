@@ -103,7 +103,10 @@ cp .env.example .env
 $EDITOR .env          # set domains + secrets
 ```
 
-Set `FILEX_DOMAIN` and strong secrets (`openssl rand -hex 24`).
+Set `FILEX_DOMAIN` and strong secrets (`openssl rand -hex 24`). Any
+character works in `POSTGRES_PASSWORD`: the stack hands it to filex as
+`FILEX_DB_PASSWORD`, apart from the connection string, and filex escapes it
+there itself ([CONFIGURATION.md → The password apart from the DSN](CONFIGURATION.md#the-password-apart-from-the-dsn)).
 `COMPOSE_PROFILES` picks the add-ons; the default runs draw.io and the S3
 server.
 
@@ -203,6 +206,14 @@ first install above all: it waits for it up to two minutes instead of exiting
 and restarting, and says so in its log (a slower cluster sets
 `--set extraEnv.FILEX_DB_WAIT=5m`;
 [CONFIGURATION.md → Waiting for the database](CONFIGURATION.md#waiting-for-the-database)).
+The bundled PostgreSQL counts as ready only once it answers over TCP, the way
+filex connects, so a pod that is still creating its database is not ready
+yet. Its password, `postgresql.password`, is kept in a Secret and may hold any
+character (a generated one with `/` or `+` too): the chart escapes it for
+filex's connection string. Set it before the first install
+(`--set postgresql.password=$(openssl rand -hex 24)`). PostgreSQL takes it
+only when it creates its database, so changing it on a later upgrade changes
+filex's side alone and filex can no longer sign in.
 
 An ONLYOFFICE Document Server you run (pin `onlyoffice/documentserver:9.4.0.1`,
 JWT on) is wired with `--set onlyoffice.enabled=true`,
@@ -263,7 +274,8 @@ helm install filex brf-tech/filex \
 > **Zero-touch config.** Auth (OIDC/LDAP/header), the first admin, SMTP, branding
 > and a default storage can all be supplied as `FILEX_*` env in the chart values,
 > so a fresh release boots fully configured with no admin-UI setup. See
-> [CONFIGURATION.md](CONFIGURATION.md) (Authentication + Zero-touch seeding) and
+> [CONFIGURATION.md](CONFIGURATION.md) (Authentication + Zero-touch seeding),
+> [Sign-in settings in the chart](#sign-in-settings-in-the-chart) below and
 > the [`deploy/helm/filex/`](../deploy/helm/filex/) values examples.
 > ⚠ The first admin (`admin.email` / `admin.password`) is a first-boot seed:
 > used only when the database has no users yet; later changes are ignored, so
@@ -272,6 +284,96 @@ helm install filex brf-tech/filex \
 > is one too: used only when the database has no storages yet; after that,
 > change the storage under Admin → Storages. The pod logs a warning for each
 > at every start where the database does not hold the values.
+
+### Sign-in settings in the chart
+
+`auth.drivers` turns the sign-in methods on (`local,oidc`, `local,ldap`,
+`proxy_header`), and `auth.oidc`, `auth.ldap` and `auth.headerProxy` hold
+their settings. Each key sets one environment variable, which filex reads at
+every start; the same setting in `config.yaml` has the name in the middle
+column. What each one does:
+[CONFIGURATION.md → Authentication](CONFIGURATION.md#authentication),
+[SSO.md](SSO.md#configuration-reference) and
+[LDAP.md](LDAP.md#configuration---authldap).
+
+- A block's settings are written once it is on: `auth.oidc.issuer`,
+  `auth.ldap.url` or `auth.headerProxy.trustedIPs` set.
+- A key left empty (`""`, or `null` for a switch) writes no variable, and
+  filex's own default applies.
+- A **switch** is passed as written, `true` or `false` - a YAML bool or a
+  string, so `--set auth.ldap.autoCreate=false` works. `false` is written
+  too: it is how a switch that is on by default is turned off. The same
+  holds for every other bool of the chart (`antivirus.enabled`,
+  `storage.s3.pathStyle`). Before 0.66 `auth.ldap.startTLS` and
+  `auth.ldap.protocolLogin` took only the strings `"true"` and `"false"`: an
+  unquoted `protocolLogin: false` was dropped, and directory passwords stayed
+  open on WebDAV, SFTP and FTPS.
+- `auth.ldap.groupAttr` left empty is `memberOf`, as on the Identity
+  providers page; `"off"` reads no group attribute
+  ([LDAP.md → Groups](LDAP.md#groups)).
+- Before 0.66 the chart passed 22 of these 41 settings, and a value written
+  for the others never reached the pod (GitHub #160). `extraEnv` with the
+  variable itself was the way around it, and still works: a variable set in
+  `extraEnv` wins over the key for it, and the Secret names it once.
+
+| Chart key | `config.yaml` key | Environment variable |
+|---|---|---|
+| `auth.oidc.issuer` | `auth.oidc.issuer` | `FILEX_OIDC_ISSUER` |
+| `auth.oidc.clientId` | `auth.oidc.client_id` | `FILEX_OIDC_CLIENT_ID` |
+| `auth.oidc.clientSecret` | `auth.oidc.client_secret` | `FILEX_OIDC_CLIENT_SECRET` |
+| `auth.oidc.redirectURL` | `auth.oidc.redirect_url` | `FILEX_OIDC_REDIRECT_URL` |
+| `auth.oidc.roleClaim` | `auth.oidc.role_claim` | `FILEX_OIDC_ROLE_CLAIM` |
+| `auth.oidc.adminGroup` | `auth.oidc.admin_group` | `FILEX_OIDC_ADMIN_GROUP` |
+| `auth.oidc.extraScopes` | `auth.oidc.extra_scopes` | `FILEX_OIDC_EXTRA_SCOPES` |
+| `auth.oidc.autoRedirect` (switch) | `auth.oidc.auto_redirect` | `FILEX_OIDC_AUTO_REDIRECT` |
+| `auth.oidc.logout` | `auth.oidc.logout` | `FILEX_OIDC_LOGOUT` |
+| `auth.oidc.autoCreate` (switch) | `auth.oidc.auto_create` | `FILEX_OIDC_AUTO_CREATE` |
+| `auth.oidc.allowedGroups` | `auth.oidc.allowed_groups` | `FILEX_OIDC_ALLOWED_GROUPS` |
+| `auth.oidc.trustEmail` (switch) | `auth.oidc.trust_email` | `FILEX_OIDC_TRUST_EMAIL` |
+| `auth.ldap.url` | `auth.ldap.url` | `FILEX_LDAP_URL` |
+| `auth.ldap.bindDN` | `auth.ldap.bind_dn` | `FILEX_LDAP_BIND_DN` |
+| `auth.ldap.bindPassword` | `auth.ldap.bind_password` | `FILEX_LDAP_BIND_PASSWORD` |
+| `auth.ldap.baseDN` | `auth.ldap.base_dn` | `FILEX_LDAP_BASE_DN` |
+| `auth.ldap.userFilter` | `auth.ldap.user_filter` | `FILEX_LDAP_USER_FILTER` |
+| `auth.ldap.emailAttr` | `auth.ldap.email_attr` | `FILEX_LDAP_EMAIL_ATTR` |
+| `auth.ldap.startTLS` (switch) | `auth.ldap.start_tls` | `FILEX_LDAP_START_TLS` |
+| `auth.ldap.caFile` | `auth.ldap.ca_file` | `FILEX_LDAP_CA_FILE` |
+| `auth.ldap.protocolLogin` (switch) | `auth.ldap.protocol_login` | `FILEX_LDAP_PROTOCOL_LOGIN` |
+| `auth.ldap.provider` | `auth.ldap.provider` | `FILEX_LDAP_PROVIDER` |
+| `auth.ldap.autoCreate` (switch) | `auth.ldap.auto_create` | `FILEX_LDAP_AUTO_CREATE` |
+| `auth.ldap.allowedGroups` | `auth.ldap.allowed_groups` | `FILEX_LDAP_ALLOWED_GROUPS` |
+| `auth.ldap.showRefusalReason` (switch) | `auth.ldap.show_refusal_reason` | `FILEX_LDAP_SHOW_REFUSAL_REASON` |
+| `auth.ldap.groupAttr` | `auth.ldap.group_attr` | `FILEX_LDAP_GROUP_ATTR` |
+| `auth.ldap.groupFilter` | `auth.ldap.group_filter` | `FILEX_LDAP_GROUP_FILTER` |
+| `auth.ldap.groupBaseDN` | `auth.ldap.group_base_dn` | `FILEX_LDAP_GROUP_BASE_DN` |
+| `auth.ldap.syncInterval` | `auth.ldap.sync_interval` | `FILEX_LDAP_SYNC_INTERVAL` |
+| `auth.ldap.syncFilter` | `auth.ldap.sync_filter` | `FILEX_LDAP_SYNC_FILTER` |
+| `auth.ldap.syncDisableMissing` (switch) | `auth.ldap.sync_disable_missing` | `FILEX_LDAP_SYNC_DISABLE_MISSING` |
+| `auth.ldap.syncGroups` (switch) | `auth.ldap.sync_groups` | `FILEX_LDAP_SYNC_GROUPS` |
+| `auth.ldap.syncGroupFilter` | `auth.ldap.sync_group_filter` | `FILEX_LDAP_SYNC_GROUP_FILTER` |
+| `auth.ldap.emailDomains` | `auth.ldap.email_domains` | `FILEX_LDAP_EMAIL_DOMAINS` |
+| `auth.headerProxy.trustedIPs` | `auth.header_proxy.trusted_ips` | `FILEX_HEADER_TRUSTED_IPS` |
+| `auth.headerProxy.emailHeader` | `auth.header_proxy.email_header` | `FILEX_HEADER_EMAIL` |
+| `auth.headerProxy.groupHeader` | `auth.header_proxy.group_header` | `FILEX_HEADER_GROUP` |
+| `auth.headerProxy.adminGroup` | `auth.header_proxy.admin_group` | `FILEX_HEADER_ADMIN_GROUP` |
+| `auth.headerProxy.provider` | `auth.header_proxy.provider` | `FILEX_HEADER_PROVIDER` |
+| `auth.headerProxy.autoCreate` (switch) | `auth.header_proxy.auto_create` | `FILEX_HEADER_AUTO_CREATE` |
+| `auth.headerProxy.allowedGroups` | `auth.header_proxy.allowed_groups` | `FILEX_HEADER_ALLOWED_GROUPS` |
+
+An Active Directory with directory sync, from a values file:
+
+```yaml
+auth:
+  drivers: "local,ldap"
+  ldap:
+    url: ldaps://ad.example.com
+    bindDN: "CN=filex svc,CN=Users,DC=example,DC=com"
+    bindPassword: change-me-ldap
+    baseDN: "DC=example,DC=com"
+    userFilter: "(&(objectCategory=person)(objectClass=user)(|(mail=%s)(userPrincipalName=%s)))"
+    syncInterval: 6h
+    autoCreate: false                 # only people who already have an account sign in
+```
 
 ---
 
@@ -924,7 +1026,9 @@ default). A new storage is closed to everybody but the administrators, so
 choose on **Admin → Settings → General → New accounts** what an account filex
 opens by itself starts with - a group, a storage or a folder - or a newcomer
 sees an empty page ([RBAC.md → What a new account starts
-with](RBAC.md#what-a-new-account-starts-with)).
+with](RBAC.md#what-a-new-account-starts-with)). The same card holds the storage
+quota every new account starts with, unlimited until you set one
+([QUOTAS.md](QUOTAS.md#the-quota-a-new-account-starts-with)).
 
 ---
 

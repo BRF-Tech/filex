@@ -659,22 +659,32 @@ func mapStorageErr(err error) error {
 	case errors.Is(err, io.EOF):
 		return io.EOF
 	case storage.IsNameTooLong(err):
-		return nameError{msg: "name too long"}
+		return refusal{msg: "name too long"}
+	case storage.IsTooLarge(err):
+		return refusal{msg: tooLargeMsg}
 	case errors.Is(err, leafname.ErrRefused):
-		return nameError{msg: err.Error()}
+		return refusal{msg: err.Error()}
 	default:
 		return sftp.ErrSSHFxFailure
 	}
 }
 
-// nameError is a name this server refused (internal/leafname) or one the
-// storage could not hold: SSH_FX_FAILURE, with the reason as the status
-// message every client shows ("a name cannot contain / or \", "name too
-// long"). ⚠ Never the driver's own text, which carries the server's path
-// (`open /srv/<storage root>/…: file name too long`).
-type nameError struct{ msg string }
+// refusal is a request this server refused for a reason the client can act
+// on: a name it refused (internal/leafname), one the storage could not hold,
+// a file larger than the storage takes. SFTP v3, the version every client
+// speaks, has no status for any of them, so it is SSH_FX_FAILURE with the
+// reason as the status message every client shows ("a name cannot contain /
+// or \", "name too long", tooLargeMsg). ⚠ Never the driver's own text,
+// which carries the server's path (`open /srv/<storage root>/…: file name
+// too long`) or the store's own words.
+type refusal struct{ msg string }
 
-func (e nameError) Error() string { return e.msg }
+func (e refusal) Error() string { return e.msg }
+
+// tooLargeMsg is a file the storage will not take for its size
+// (storage.IsTooLarge: an object store's EntityTooLarge, a FAT32 disk's
+// 4 GiB): the client's to change, not a failure to retry (issue #159).
+const tooLargeMsg = "the file is larger than this storage takes"
 
 // refuseName asks the one rule (internal/leafname) of the name rel would give
 // an entry, before anything is written: the list's refused names - a
@@ -684,7 +694,7 @@ func (e nameError) Error() string { return e.msg }
 // readable, writable and removable.
 func refuseName(rel string) error {
 	if err := leafname.Check(path.Base(rel)); err != nil {
-		return nameError{msg: err.Error()}
+		return refusal{msg: err.Error()}
 	}
 	return nil
 }

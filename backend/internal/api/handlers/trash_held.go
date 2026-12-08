@@ -45,7 +45,7 @@ func (h *Trash) HeldList(w http.ResponseWriter, r *http.Request) {
 	}
 	held, err := h.Service.HeldFolders(r.Context(), trash.Reach(r.Context()), 0)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "HeldList", err)
 		return
 	}
 	root, rooted := confine.RootFrom(r.Context())
@@ -110,7 +110,7 @@ func (h *Trash) HeldDiscard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "HeldDiscard", err)
 		return
 	}
 	auth.SetAuditTarget(r.Context(), strconv.FormatInt(n.ID, 10), orig)
@@ -177,7 +177,7 @@ func (h *Trash) reattach(w http.ResponseWriter, r *http.Request, n *model.Node) 
 			orig, _ := trash.OriginalPath(n)
 			writeError(w, r, http.StatusConflict, "held_folder_not_there", apierr.Params{"path": orig}, "code", "NOT_THERE")
 		default:
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "reattach", err)
 		}
 		return trash.ReattachResult{}, false
 	}

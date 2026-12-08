@@ -1,7 +1,22 @@
 {
   "repo": "BRF-Tech/filex",
-  "generatedAt": "2026-12-06",
+  "generatedAt": "2026-12-07",
   "releases": [
+    {
+      "tag": "v0.65.1",
+      "date": "2026-12-07T15:46:13Z",
+      "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.65.1",
+      "prerelease": false,
+      "headline": null,
+      "groups": [],
+      "prose": "## What changed\n\n### Fixed\n\n- **A share link or a file request opens for a browser that cannot run its\n  page** ([GitHub discussion #154](https://github.com/BRF-Tech/filex/discussions/154),\n  suggested by @czyzniek; task #421). With JavaScript turned off, or behind an\n  authenticating proxy (Cloudflare Access, Authelia, oauth2-proxy) that lets\n  `/s/*` and `/d/*` through and keeps the web app's scripts behind its\n  sign-in, the link opened an empty page. The plain pages filex keeps for such\n  a browser (`?nojs=1`) were there, but nothing sent anybody to them. The page\n  now does it itself, with a `<noscript>` refresh when there is no\n  JavaScript and a small script when the app's own scripts do not load: a\n  file downloads, a folder lists its files and a file request shows its\n  upload page, from `/s/` and `/d/` alone. A page whose app is up is never\n  moved, and the signed-in app is not affected. The paths the full page needs\n  behind such a proxy:\n  [DEPLOYMENT.md → Keeping links open behind an authenticating proxy](docs/DEPLOYMENT.md#keeping-links-open-behind-an-authenticating-proxy),\n  and in short in the new [FAQ](docs/FAQ.md).\n\n[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0651---2026-12-07)\n\n- **Documentation** - <https://docs.filex.sh>\n- **Report a bug** - <https://github.com/BRF-Tech/filex/issues>\n- **Full changelog** - <https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>\n- **Every release** - <https://github.com/BRF-Tech/filex/releases>",
+      "images": [
+        "ghcr.io/brf-tech/filex:slim-v0.65.1",
+        "ghcr.io/brf-tech/filex:full-v0.65.1"
+      ],
+      "hasDesktop": true,
+      "assetCount": 37
+    },
     {
       "tag": "v0.65.0",
       "date": "2026-12-06T17:31:37Z",

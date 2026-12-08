@@ -61,7 +61,7 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, p *protocola
 
 	set, err := p.ACL(ctx, st)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "InternalError", err.Error())
+		internalError(w, r, "permissions", err)
 		return
 	}
 	// ⚠ AccessDenied here, unlike a read. A write that cannot happen must SAY
@@ -123,8 +123,8 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, p *protocola
 	// client's multipart threshold lands in completeMultipartUpload instead,
 	// which carries its own guard.
 	if err := writehook.BeforeOverwrite(ctx, st.ID, key); err != nil {
-		WriteError(w, r, http.StatusServiceUnavailable, "ServiceUnavailable",
-			"could not preserve the existing object: "+err.Error())
+		logInternal(r, "preserve the existing object", err)
+		WriteError(w, r, http.StatusServiceUnavailable, "ServiceUnavailable", preserveMessage)
 		return
 	}
 	if err := writer.Write(ctx, key, hashed, size); err != nil {
@@ -222,7 +222,7 @@ func (h *Handler) putDirectoryMarker(w http.ResponseWriter, r *http.Request, p *
 	}
 	set, err := p.ACL(ctx, st)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "InternalError", err.Error())
+		internalError(w, r, "permissions", err)
 		return
 	}
 	if !h.writable(p, set, dir, perm.FilesCreate) {
@@ -273,7 +273,7 @@ func (h *Handler) deleteObject(w http.ResponseWriter, r *http.Request, p *protoc
 	}
 	set, err := p.ACL(ctx, st)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "InternalError", err.Error())
+		internalError(w, r, "permissions", err)
 		return
 	}
 	if !h.writable(p, set, key, perm.FilesDelete) {
@@ -490,7 +490,7 @@ func (h *Handler) deleteObjects(w http.ResponseWriter, r *http.Request, p *proto
 
 	set, err := p.ACL(ctx, st)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "InternalError", err.Error())
+		internalError(w, r, "permissions", err)
 		return
 	}
 	drv, err := h.cfg.Resolver(st.ID)
@@ -512,6 +512,11 @@ func (h *Handler) deleteObjects(w http.ResponseWriter, r *http.Request, p *proto
 			code, msg := keyErrorCode(kerr)
 			out.Errors = append(out.Errors, DeleteErrorEntry{Key: o.Key, Code: code, Message: msg})
 			continue
+		}
+		// Chrooted callers name each object as they see it; the answer echoes
+		// o.Key untouched, so the client reads its own spelling back.
+		if c := chrootOf(p); c != nil {
+			key = chrootJoin(c, key)
 		}
 		rel := strings.TrimSuffix(key, "/")
 		if rel == "" {

@@ -324,7 +324,7 @@
   },
   "newAccounts": {
     "title": "New accounts",
-    "lead": "What an account filex opens by itself starts with: a sign-up on the sign-in page, and a first sign-in through SSO, LDAP, a Windows or Linux account, or a reverse-proxy header. Accounts an administrator creates or invites are not changed by it.",
+    "lead": "What an account filex opens by itself starts with: a sign-up on the sign-in page, and a first sign-in through SSO, LDAP, a Windows or Linux account, or a reverse-proxy header. Accounts an administrator creates or invites are not changed by it, but for the storage quota: the Add user form fills it in from here, and the administrator can change it there.",
     "saved": "New accounts setting saved",
     "signup": {
       "title": "Sign-up on the sign-in page",
@@ -362,11 +362,25 @@
       "ownFolderRoot": "The storage's root",
       "ownFolderPreview": "Each new account gets {path}/‹id›."
     },
+    "quota": {
+      "title": "Starting storage quota",
+      "lead": "The storage quota a new account starts with: a sign-up, a first sign-in through an identity provider, and an account an administrator creates or invites alike. Accounts that exist already keep the quota they have.",
+      "general": "Every new account",
+      "roles": "A quota of its own for a role",
+      "rolesHint": "A role's own quota wins over the one for every new account. The role is the one the account starts with: an administrator's, the custom role its SSO groups or this setting give it, else its built-in role.",
+      "role": "Role",
+      "addRole": "Add a role",
+      "removeRole": "Remove this role's quota",
+      "goneRole": "A role that no longer exists"
+    },
     "summary": {
       "role": "A new account starts as {role}.",
       "groups": "It joins {groups}.",
       "access": "It gets {places}.",
       "folder": "It gets a folder of its own in {place}.",
+      "quota": "It starts with a storage quota of {size}.",
+      "quotaUnlimited": "Its storage quota is unlimited.",
+      "quotaRoles": "Roles with a quota of their own: {roles}.",
       "nothingElse": "It joins no group and gets no access of its own.",
       "change": "Change",
       "warnTitle": "A new account is given no access",
@@ -736,8 +750,6 @@
     "quota": {
       "title": "Storage quota",
       "limitLabel": "Quota (GB)",
-      "limitHint": "0 = unlimited",
-      "errMin": "Enter a number greater than or equal to 0",
       "savedOk": "Quota updated",
       "recompute": "Recompute usage",
       "recomputeOk": "Usage recomputed",
@@ -767,6 +779,8 @@
       "passwordNeeded": "Type a password, generate one, or send an invitation instead.",
       "inviteHint": "filex makes a first password and emails it with the address to sign in at. If no email can be sent, you get the password here to pass on.",
       "groups": "Add to groups",
+      "quota": "Storage quota",
+      "quotaHint": "Filled in from Settings → New accounts for the role picked.",
       "groupNotSet": "The account was made, but not added to {group}: {error}",
       "invitedOk": "Invitation sent to {email}",
       "notEmailed": "The account {email} was made, but no email could be sent. Pass this first password on to them:",
@@ -1199,7 +1213,7 @@
       "show_refusal_reason": "Off by default. On, a person whose password was right but who still may not sign in here (no account is opened at a first sign-in, or they are in no allowed group) is told why.",
       "trust_email": "Off by default. Off, an address the provider does not mark verified (email_verified) opens no existing account that is not yet bound to an SSO identity, and a new account for it is opened switched off until an administrator approves it.",
       "user_filter": "Finds the person signing in. Every %s is the name they typed.",
-      "group_attr": "The attribute on a person that lists their groups. Active Directory and lldap: memberOf.",
+      "group_attr": "The attribute on a person that lists their groups. Empty: memberOf, which Active Directory and lldap use. off: none is read.",
       "group_filter": "Only when people don’t carry their groups: finds them by a search instead. %s is the person’s DN, %u the name they signed in with - e.g. (member=%s).",
       "group_base_dn": "Where groups are searched for. Empty: the base DN.",
       "sync_interval": "How often sync runs on its own - e.g. 6h, at least 5m. Empty: only when you press Sync now.",
@@ -1693,7 +1707,8 @@
       "updates": "upgrade, new version, release",
       "about": "version, build, license",
       "smtp": "email server, outgoing mail",
-      "newAccounts": "sign-up, registration, self-registration, default role, default group, first sign-in",
+      "newAccounts": "sign-up, registration, self-registration, default role, default group, first sign-in, default quota",
+      "newAccountsQuota": "default quota, starting quota, storage quota for new accounts, disk quota",
       "publicAddress": "web address, public URL, base URL, domain, links, FILEX_PUBLIC_URL",
       "thumbnails": "SVG, previews, folder previews, Office thumbnails",
       "twoFactor": "2FA, TOTP, two-factor",
@@ -2325,7 +2340,8 @@
     "unlimitedPartialTooltip": "at least {used} used · unlimited",
     "atLeast": "≥ {used}",
     "usedIs": "Used: {used}",
-    "usedOf": "Used: {used} of {quota} ({percent})"
+    "usedOf": "Used: {used} of {quota} ({percent})",
+    "sizeNeeded": "Enter a size above 0, or choose Unlimited."
   },
   "adminFiles": {
     "title": "File history",
@@ -4292,7 +4308,9 @@
       "ldapHint": "One per line: the group’s DN (cn=finance,ou=groups,dc=example,dc=com) or its name (finance), in any case. People whose LDAP sign-in shows the group join it, and leave it when it stops.",
       "ldapAdminOnly": "Only an administrator can link a group to LDAP groups.",
       "adminRole": "Administrator (full access)",
-      "adminHint": "Everyone in the group is an administrator of filex. Linked to an LDAP group - named by its full DN, and counting only for people of that group’s own directory - the directory decides who: people who leave it lose administrator again (never the last administrator)."
+      "adminHint": "Everyone in the group is an administrator of filex. Linked to an LDAP group - named by its full DN, and counting only for people of that group’s own directory - the directory decides who: people who leave it lose administrator again (never the last administrator).",
+      "noCustomRoles": "There is no custom role yet, so only “No role” and “Administrator” are offered. To give the group a role like User or Viewer, first create a custom role on Roles.",
+      "noCustomRolesLink": "Open the roles page"
     },
     "membersTitle": "Members",
     "addMember": "Add a person by name or email…",

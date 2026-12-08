@@ -481,6 +481,31 @@ type Store interface {
 	// path, stored beside the hash so a listing can name the file.
 	SetAppPluginState(ctx context.Context, pluginID, storageID int64, pathHash, rel, key, value string) error
 	DeleteAppPluginState(ctx context.Context, pluginID, storageID int64, pathHash, key string) error
+	// The records go where their file goes (task #425; AppStateSQL,
+	// app_state_move_sql.go). MoveAppPluginState rewrites every record at
+	// `from` and below to the same place under `to` - a rename or a move,
+	// to another storage too - after removing the records at `to` and below
+	// (what stood there before the move landed). DeleteAppPluginStateUnder
+	// removes every record at rel and below: a delete for good, or a purge
+	// from the trash (rel is the entry's trash key). AppStateIntoTrash
+	// carries them to a trash entry's key: SoftDeleteAndRetag does it for an
+	// item with a row, a surface for one without. The rest settles the
+	// records an older version left on paths their files had left
+	// (wasmplugin.StateSettler, in the background after the start):
+	// SettleLegacyAppPluginState is the catalogue's half (the trash entries
+	// take theirs, records from before 00048 get their path), and
+	// UnplacedAppPluginState / CountUnplacedAppPluginState /
+	// DropUnplacedAppPluginState answer and remove, storage by storage, the
+	// records where the catalogue has no live row and the storage says
+	// nothing stands.
+	MoveAppPluginState(ctx context.Context, fromStorageID int64, from string, toStorageID int64, to string) (AppStateMoved, error)
+	DeleteAppPluginStateUnder(ctx context.Context, storageID int64, rel string) (int, error)
+	AppStateIntoTrash(ctx context.Context, storageID int64, origPath, trashPath string)
+	SettleLegacyAppPluginState(ctx context.Context) (AppStateSettled, error)
+	AppPluginStateStorages(ctx context.Context) ([]int64, error)
+	UnplacedAppPluginState(ctx context.Context, storageID int64, after string, limit int) ([]AppStatePlace, error)
+	CountUnplacedAppPluginState(ctx context.Context, storageID int64, after string) (int, error)
+	DropUnplacedAppPluginState(ctx context.Context, storageID int64, hashes []string, writtenBefore time.Time) (int, error)
 	CreateAppPluginJob(ctx context.Context, j *model.AppPluginJob) error
 	GetAppPluginJob(ctx context.Context, id string) (*model.AppPluginJob, error)
 	// ListAppPluginJobsByOp returns the jobs behind the given ops rows, keyed
@@ -1328,6 +1353,20 @@ type Store interface {
 	AddCaptchaMark(ctx context.Context, key string, expires, now int64) (bool, error)
 	PutCaptchaMark(ctx context.Context, key string, expires int64) error
 	PruneCaptchaMarks(ctx context.Context, now int64) (int64, error)
+
+	// How folders are drawn (migration 00144, internal/folderlook, GitHub
+	// #157): a colour and/or an icon per folder, the team's (owner 0) and each
+	// person's own, and the SVG icons people uploaded, by tenant and sha256.
+	// Written once for every engine (FolderLookSQL).
+	FolderLooksOf(ctx context.Context, nodeIDs []int64, ownerID int64, tenants []int64) ([]model.FolderLookRow, error)
+	// PutFolderLook / DeleteFolderLook answer the sha of the uploaded icon the
+	// row carried before ("" for none), for DropFolderLookIcon.
+	PutFolderLook(ctx context.Context, r model.FolderLookRow) (string, error)
+	DeleteFolderLook(ctx context.Context, nodeID, tenantID, ownerID int64) (string, error)
+	PutFolderLookIcon(ctx context.Context, tenantID int64, sha string, svg []byte, now int64) error
+	FolderLookIcon(ctx context.Context, tenantID int64, sha string) ([]byte, bool, error)
+	DropFolderLookIcon(ctx context.Context, tenantID int64, sha string) (bool, error)
+	PruneFolderLookIcons(ctx context.Context, before int64) (int64, error)
 
 	// An app's setup record (migration 00138, internal/wasmplugin setup.go):
 	// the addresses its routes were given and whether its wizard is done, an

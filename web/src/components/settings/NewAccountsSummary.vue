@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
  * What an account filex opens by itself starts with (task #400, GitHub
- * discussion #148): the role, the groups, the access and the own folder of
- * Admin → Settings → New accounts, in one sentence. Drawn on that card and on Admin → Identity
+ * discussion #148): the role, the groups, the access, the own folder and the
+ * storage quota (GitHub #152) of Admin → Settings → New accounts, in one
+ * sentence. Drawn on that card and on Admin → Identity
  * providers, where the operator decides who may open an account at all.
  *
  * The SERVER reads the setting and says what it means (`NewAccountsSummary`,
@@ -18,6 +19,7 @@ import { useI18n } from 'vue-i18n';
 import { ShieldAlert, UserPlus } from 'lucide-vue-next';
 
 import type { NewAccountsSummary } from '@/api/newAccounts';
+import { formatBytes } from '@/lib/format';
 import { grantPlace } from '@/lib/grantPlace';
 
 const props = defineProps<{
@@ -26,7 +28,7 @@ const props = defineProps<{
   link?: boolean;
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 const target = { name: 'settings', hash: '#new-accounts' } as const;
 
@@ -46,6 +48,15 @@ const folderPlace = computed(() => {
   const f = props.summary.folder;
   return f ? `${f.storage_name}://${f.parent.replace(/^\/+/, '')}` : '';
 });
+/* The storage quota: one for every new account, and the roles with their own
+ * (an older server's summary has none: unlimited). */
+const quota = computed(() => props.summary.quota ?? { bytes: 0, roles: [] });
+const sizeOf = (bytes: number) => (bytes > 0 ? formatBytes(bytes, locale.value) : t('quota.unlimited'));
+const quotaRoles = computed(() =>
+  quota.value.roles
+    .map((q) => `${q.role.kind === 'custom' ? q.role.name : t(`users.roles.${q.role.value}`)} (${sizeOf(q.bytes)})`)
+    .join(', '),
+);
 </script>
 
 <template>
@@ -71,6 +82,10 @@ const folderPlace = computed(() => {
     <span v-if="summary.access.length">{{ t('newAccounts.summary.access', { places }) }}</span>
     <span v-if="summary.folder" data-testid="new-accounts-summary-folder">{{ t('newAccounts.summary.folder', { place: folderPlace }) }}</span>
     <span v-if="!summary.groups.length && !summary.access.length && !summary.folder">{{ t('newAccounts.summary.nothingElse') }}</span>
+    <span data-testid="new-accounts-summary-quota">{{
+      quota.bytes > 0 ? t('newAccounts.summary.quota', { size: sizeOf(quota.bytes) }) : t('newAccounts.summary.quotaUnlimited')
+    }}</span>
+    <span v-if="quota.roles.length" data-testid="new-accounts-summary-quota-roles">{{ t('newAccounts.summary.quotaRoles', { roles: quotaRoles }) }}</span>
     <RouterLink v-if="link" :to="target" class="text-brand-600 hover:underline dark:text-brand-400" data-testid="new-accounts-change">
       {{ t('newAccounts.summary.change') }}
     </RouterLink>

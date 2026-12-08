@@ -93,7 +93,7 @@ func (h *SharesMine) List(w http.ResponseWriter, r *http.Request) {
 	me := user.ID
 	rows, total, err := h.Store.ListAllShares(r.Context(), &me, activeOnly, limit, offset)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "List", err)
 		return
 	}
 	// Multi-tenant: the same storage-name filter the admin listing applies.

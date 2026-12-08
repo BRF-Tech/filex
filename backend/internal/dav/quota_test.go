@@ -56,8 +56,12 @@ func TestQuotaIsEnforcedBeforeTheBytesLand(t *testing.T) {
 }
 
 // The chunked case: a PUT with no Content-Length cannot be pre-checked, so it
-// is caught at Close instead. The status is a poor one (405, the library's) but
-// a wrong status is not the same kind of mistake as writing past the limit.
+// is caught at Close instead - and answered the same 507 (refusal.go), not
+// the 405 x/net/webdav gives a Close error, which tells a client the server
+// takes no uploads there.
+//
+// Break: return the quota's error from writeFile.Close without noteQuota and
+// the PUT answers 405.
 func TestQuotaAlsoCatchesAPutWithNoContentLength(t *testing.T) {
 	ha := newHarness(t)
 	q := quota.New(ha.store)
@@ -79,8 +83,8 @@ func TestQuotaAlsoCatchesAPutWithNoContentLength(t *testing.T) {
 	require.NoError(t, err)
 	defer res.Body.Close()
 
-	if res.StatusCode < 400 {
-		t.Fatalf("chunked PUT over quota = %d, want a failure", res.StatusCode)
+	if res.StatusCode != http.StatusInsufficientStorage {
+		t.Fatalf("chunked PUT over quota = %d, want 507", res.StatusCode)
 	}
 	drv, err := ha.resolver(st.ID)
 	require.NoError(t, err)

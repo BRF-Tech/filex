@@ -141,7 +141,7 @@ func (h *Manager) vfAllowed(w http.ResponseWriter, r *http.Request) {
 	}
 	storages, err := h.Store.ListEnabledStorages(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "vfAllowed", err)
 		return
 	}
 	byName := make(map[string]*model.Storage, len(storages))
@@ -220,7 +220,7 @@ func (h *Manager) vfNewFolder(w http.ResponseWriter, r *http.Request) {
 
 	drv, err := h.StorageResolver(current.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "no driver: " + err.Error()})
+		writeInternal(w, r, "no driver", err)
 		return
 	}
 	mk, ok := drv.(storage.Mkdirer)
@@ -239,7 +239,7 @@ func (h *Manager) vfNewFolder(w http.ResponseWriter, r *http.Request) {
 	// A folder opened on top of an existing file name is the same collision
 	// from the other side (storage.ErrKindConflict).
 	if err := storage.EnsureDirTarget(r.Context(), drv, fullRel); err != nil {
-		writeJSON(w, mapDriverErr(err), map[string]string{"error": err.Error()})
+		writeDriverErr(w, r, "", err)
 		return
 	}
 	if err := mk.Mkdir(r.Context(), fullRel); err != nil {
@@ -353,7 +353,7 @@ func (h *Manager) vfRename(w http.ResponseWriter, r *http.Request) {
 
 	drv, err := h.StorageResolver(current.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "no driver: " + err.Error()})
+		writeInternal(w, r, "no driver", err)
 		return
 	}
 	mv, ok := drv.(storage.Mover)
@@ -382,14 +382,9 @@ func (h *Manager) vfRename(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if terr != nil {
-		slog.Warn("rename refused: existence check inconclusive",
-			slog.Int64("storage", current.ID),
-			slog.String("path", dstRel),
-			slog.String("err", terr.Error()))
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
-			"error": errNameCheckFailed.Error(),
-			"code":  "EXISTS_CHECK_FAILED",
-		})
+		writeServerFault(w, r, http.StatusServiceUnavailable, "exists_check_failed", "EXISTS_CHECK_FAILED",
+			"rename: existence check", terr,
+			slog.Int64("storage", current.ID), slog.String("path", dstRel))
 		return
 	}
 	if taken {
@@ -424,7 +419,7 @@ func (h *Manager) vfRename(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "rename: " + err.Error()})
+			writeInternal(w, r, "rename", err)
 			return
 		}
 		writeJSON(w, http.StatusAccepted, map[string]any{"op": op})
@@ -522,7 +517,7 @@ func (h *Manager) vfMove(w http.ResponseWriter, r *http.Request) {
 
 	drv, err := h.StorageResolver(current.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "no driver: " + err.Error()})
+		writeInternal(w, r, "no driver", err)
 		return
 	}
 	mv, ok := drv.(storage.Mover)
@@ -630,7 +625,7 @@ func (h *Manager) vfMove(w http.ResponseWriter, r *http.Request) {
 				slog.String("from", srcRel),
 				slog.String("to", dstRel),
 				slog.String("err", err.Error()))
-			writeJSON(w, mapDriverErr(err), map[string]string{"error": "move: " + clientErrText(err)})
+			writeDriverErr(w, r, "move", err)
 			return
 		}
 		/* bag:b3 event */
@@ -709,7 +704,7 @@ func (h *Manager) vfDelete(w http.ResponseWriter, r *http.Request) {
 
 	drv, err := h.StorageResolver(current.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "no driver: " + err.Error()})
+		writeInternal(w, r, "no driver", err)
 		return
 	}
 	// The batch is finished even if the client leaves half-way through it, or
@@ -745,7 +740,7 @@ func (h *Manager) vfDelete(w http.ResponseWriter, r *http.Request) {
 		verb, err := h.deleteItem(wait, ctx, current, drv, srcRel)
 		wait = ctx
 		if err != nil {
-			writeJSON(w, mapDriverErr(err), map[string]string{"error": verb + ": " + err.Error()})
+			writeDriverErr(w, r, verb, err)
 			return
 		}
 	}
@@ -840,6 +835,11 @@ func (h *Manager) deleteItem(wait, ctx context.Context, current *model.Storage, 
 		for _, cid := range subtreeIDs {
 			h.removeFromIndex(ctx, cid)
 		}
+	} else {
+		// No row to retag: the apps' records still go into the trash with
+		// the bytes, or the next item made here would answer with them (task
+		// #425; SoftDeleteAndRetag does it for a row).
+		h.Store.AppStateIntoTrash(ctx, current.ID, origClean, normalizeDBPath(out.Key))
 	}
 	return "", nil
 }
@@ -991,13 +991,13 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 			writeQuotaExceeded(w, r)
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "vfUpload", err)
 		return
 	}
 
 	drv, err := h.StorageResolver(current.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "no driver: " + err.Error()})
+		writeInternal(w, r, "no driver", err)
 		return
 	}
 	wr, ok := drv.(storage.Writer)
@@ -1017,7 +1017,7 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 
 		src, err := fh.Open()
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "open part: " + err.Error()})
+			writeInternal(w, r, "open part", err)
 			return
 		}
 
@@ -1038,14 +1038,14 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, err := src.Seek(0, io.SeekStart); err != nil {
 			_ = src.Close()
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "rewind part: " + err.Error()})
+			writeInternal(w, r, "rewind part", err)
 			return
 		}
 		// A file named exactly like an existing subfolder would leave `X` and
 		// `X/…` side by side on an object store (storage.ErrKindConflict).
 		if err := storage.EnsureFileTarget(r.Context(), drv, fullRel); err != nil {
 			_ = src.Close()
-			writeJSON(w, mapDriverErr(err), map[string]string{"error": err.Error()})
+			writeDriverErr(w, r, "", err)
 			return
 		}
 		// Adding a file is files.create; replacing one that is already there
@@ -1094,14 +1094,8 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 			r.FormValue("e2e_convert") == "1", sniff[:n])
 		if err := writehook.BeforeOverwrite(guardCtx, current.ID, fullRel); err != nil {
 			_ = src.Close()
-			slog.Warn("upload refused: snapshot",
-				slog.Int64("storage", current.ID),
-				slog.String("path", fullRel),
-				slog.String("err", err.Error()))
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{
-				"error": "could not preserve the existing file: " + err.Error(),
-				"code":  "SNAPSHOT_FAILED",
-			})
+			writeSnapshotFailed(w, r, "upload: snapshot", err,
+				slog.Int64("storage", current.ID), slog.String("path", fullRel))
 			return
 		}
 
@@ -1206,7 +1200,7 @@ func (h *Manager) resolveAdapterDir(w http.ResponseWriter, r *http.Request, path
 	pathStr = confinedPath(r.Context(), pathStr)
 	storages, err := h.Store.ListEnabledStorages(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "resolveAdapterDir", err)
 		return nil, "", nil, false
 	}
 	storageNames := make([]string, 0, len(storages))
@@ -1441,6 +1435,12 @@ func mapDriverErr(err error) int {
 	if errors.Is(err, leafname.ErrRefused) || storage.IsNameTooLong(err) {
 		return http.StatusBadRequest
 	}
+	// The storage will not take a file this large (issue #159): the
+	// client's to change, as every door answers it - never a 500 a client
+	// retries.
+	if storage.IsTooLarge(err) {
+		return http.StatusRequestEntityTooLarge
+	}
 	if errors.Is(err, storage.ErrNotFound) {
 		return http.StatusNotFound
 	}
@@ -1524,12 +1524,32 @@ func writeNameRefusal(w http.ResponseWriter, r *http.Request, err error) bool {
 	return false
 }
 
-// writeDriverErr answers a storage error of a write: a refused or too-long
-// name as writeNameRefusal does, anything else with mapDriverErr's status
-// and the error's own words, `verb: <words>` (clientErrText - no server
-// path in them).
+// writeTooLarge answers a file larger than the storage takes
+// (storage.IsTooLarge: an object store's EntityTooLarge, a FAT32 disk's
+// 4 GiB) and reports whether err was one: 413 `storage_too_large` (code
+// STORAGE_TOO_LARGE), the client's to change - a smaller file, or another
+// storage - and not worth sending again (task #425, issue #159). Never the
+// driver's text, which carries the store's own words or the server's path.
+func writeTooLarge(w http.ResponseWriter, r *http.Request, err error) bool {
+	if !storage.IsTooLarge(err) {
+		return false
+	}
+	writeError(w, r, http.StatusRequestEntityTooLarge, "storage_too_large", nil, "code", "STORAGE_TOO_LARGE")
+	return true
+}
+
+// writeDriverErr answers a storage error: a refused or too-long name as
+// writeNameRefusal does, a file too large for the storage as writeTooLarge
+// does, a failure mapDriverErr has no status for (500: the storage broke
+// off, the disk failed) as writeInternal does - no words of it, a request
+// id - and anything else with mapDriverErr's status and the error's own
+// words, `verb: <words>` (clientErrText - no server path in them).
 func writeDriverErr(w http.ResponseWriter, r *http.Request, verb string, err error) {
-	if writeNameRefusal(w, r, err) {
+	if writeNameRefusal(w, r, err) || writeTooLarge(w, r, err) {
+		return
+	}
+	if mapDriverErr(err) == http.StatusInternalServerError {
+		writeInternal(w, r, verb, err)
 		return
 	}
 	msg := clientErrText(err)

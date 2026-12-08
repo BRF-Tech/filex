@@ -47,3 +47,6 @@ func hostMediaStreamOpen([]byte) []byte   { return nil }
 func hostMediaStreamState([]byte) []byte  { return nil }
 func hostMediaStreamClose([]byte) []byte  { return nil }
 func hostFileReadAt([]byte) []byte        { return nil }
+
+func hostFolderLookGet([]byte) []byte { return nil }
+func hostFolderLookSet([]byte) []byte { return nil }

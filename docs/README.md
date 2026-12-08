@@ -16,7 +16,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   a graphics card for the video apps' conversions (Intel and AMD through
   VA-API and Quick Sync, NVIDIA through NVENC) on Docker, Compose, Helm (the
   `gpu` block), the binary and the app stores, and what the log line says
-  when the GPU is not used
+  when the GPU is not used; [sign-in settings in the chart](INSTALLATION.md#sign-in-settings-in-the-chart)
+  (0.66: a Helm key for every OIDC, LDAP and header-proxy setting, switches
+  written as given, `false` included, and `extraEnv` winning over a key)
 - [Configuration](CONFIGURATION.md) - every `FILEX_*` variable + `config.yaml`,
   and [which variables only seed a setting](CONFIGURATION.md#variables-that-seed-a-stored-setting)
   that then lives on the admin panel (0.57: the server defaults,
@@ -27,7 +29,8 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   (0.63: what filex's own policy refuses, and the check at start),
   [waiting for the database](CONFIGURATION.md#waiting-for-the-database) (0.64:
   `FILEX_DB_WAIT`, how long a start waits for a database that is still
-  starting), [new accounts and open registration](CONFIGURATION.md#new-accounts-and-open-registration)
+  starting), [the database password apart from the DSN](CONFIGURATION.md#the-password-apart-from-the-dsn)
+  (0.66: `FILEX_DB_PASSWORD`, written into the DSN by filex), [new accounts and open registration](CONFIGURATION.md#new-accounts-and-open-registration)
   (0.64) and the [public URL](CONFIGURATION.md#public-url), which since 0.64 can be
   set on the admin panel
 - [Features](FEATURES.md) - every feature as its own entry: how it behaves, its
@@ -135,8 +138,10 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   [short links](APP-PLUGINS.md#short-links) through an app holding the
   link-shortener role (0.64: a code of your own, when the app lets you choose),
   [a viewer on share links](APP-PLUGINS.md#a-viewer-on-share-links-063) (0.63:
-  **Run on share links**, and what to weigh before turning it on), what guards
-  an app's public links, limits, troubleshooting
+  **Run on share links**, and what to weigh before turning it on),
+  [folder colours](APP-PLUGINS.md#folder-colours-folderslook-066) (0.66: an app
+  holding `folders:look` sets a folder's colour and icon, the person's own or the
+  team's), what guards an app's public links, limits, troubleshooting
 - [Writing an app plugin](PLUGIN-KIT.md) - the manifest (and the
   [user permissions](PLUGIN-KIT.md#user-permissions-what-an-administrator-hands-out)
   an app declares for the administrator to hand out), the
@@ -158,7 +163,12 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   (`coedit.*` through filex's relay, `files:co-edit`, 0.56; defined in 0.55),
   and [streaming media](APP-PLUGINS-API.md#streaming-media-mediastream-063)
   (`media:stream`, `media_stream_open`, `media_probe`, a player's frame, and
-  [what a transcode may say](APP-PLUGINS-API.md#what-a-transcode-may-say), 0.63)
+  [what a transcode may say](APP-PLUGINS-API.md#what-a-transcode-may-say), 0.63),
+  [folder appearance](APP-PLUGINS-API.md#folder-appearance-066-permission-folderslook)
+  (0.66: `folder_look_get` / `folder_look_set`, the `color` and `emblem` field
+  types, the SVG allowlist) and
+  [per-file state goes with its file](APP-PLUGINS-API.md#per-file-state-goes-with-its-file)
+  (0.66: an app's records follow a rename, a move and the trash)
 
 ## Language & direction
 
@@ -179,7 +189,10 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 
 - [Protocols](PROTOCOLS.md) - the map: which protocols filex connects *to*, which
   it can be *reached as*, and the credential each one takes; FTPS refuses
-  [plain FTP](PROTOCOLS.md#plain-ftp) until an administrator allows it (0.59)
+  [plain FTP](PROTOCOLS.md#plain-ftp) until an administrator allows it (0.59);
+  [large objects and long completions](PROTOCOLS.md#large-objects-and-long-completions)
+  (0.66: past 5 GiB to an S3 storage in parts, a long completion kept alive,
+  one completion of an upload at a time)
 - [WebDAV](WEBDAV.md) - mapping a drive from Windows / macOS / Linux
 - [`filex mount`](PROTOCOLS.md#filex-mount) - a remote server over ordinary
   HTTPS: a folder on Linux, a drive letter on Windows; ⚠ not a sync, and not
@@ -205,7 +218,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   and [signing in inside a frame](SSO.md#signing-in-inside-a-frame) (0.63), and
   [storages with access control off](SSO.md#first-sign-in-and-storages-with-access-control-off)
   where a provider opens an account at a first sign-in
-- [LDAP & reverse-proxy auth](LDAP.md) - Active Directory / LDAP, groups and [directory sync](LDAP.md#directory-sync), several
+- [LDAP & reverse-proxy auth](LDAP.md) - Active Directory / LDAP, [groups](LDAP.md#groups)
+  (0.66: read from `memberOf` unless another attribute is named, set up on the
+  panel or from the environment alike) and [directory sync](LDAP.md#directory-sync), several
   directories, header auth
 - [Sign in with an operating-system account](OS-LOGIN.md) - Windows (local or domain) and Linux PAM,
   the first-sign-in rule, the e-mail token, and how the provider is tested
@@ -248,7 +263,8 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   their creator's right to share, per-protocol enforcement
 - [Groups](GROUPS.md) - named sets of people: folder access and a role for
   everyone in them, members by hand or through the groups a sign-in carries
-  (OIDC, LDAP, operating system, header proxy), per tenant
+  (OIDC, LDAP, operating system, header proxy), per tenant;
+  [the role](GROUPS.md#the-role) a group gives (a custom role or Administrator)
 
 ## Integrations
 
@@ -346,6 +362,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   install), HEIC/AVIF, video, PDF, Office, text and archive previews;
   [folder previews](thumbnails.md#folder-previews); thumbnails that follow
   their file; [thumbnails drawn by apps](thumbnails.md#thumbnails-drawn-by-apps-one-chain-per-kind);
+  [folder appearance](thumbnails.md#design-notes-066-folder-appearance) (0.66:
+  a folder's colour and icon, the person's own or the team's, kept by filex
+  and drawn the same in every listing);
   and [Admin → Tools → Thumbnail repair](thumbnails.md#repair-catching-up-existing-files)
 - [Search](SEARCH.md) - embedded full-text index: forgiving filename
   matching (separators, several words in any order, folders, typos), VS
@@ -376,9 +395,11 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   [access and the trash](TRASH-VERSIONING.md#access-and-the-trash) (0.64: a
   deleted folder's grants go into the trash with it)
 - [Replication](REPLICATION.md) - primary→replica mirroring, the initial copy of a linked storage & reconcile
-- [Quotas](QUOTAS.md) - per-user ceilings: what counts, when it is
+- [Quotas](QUOTAS.md) - per-user ceilings: the quota a new account starts
+  with (for every new account and per role), what counts, when it is
   released, and how a public drop link is billed; a drive's size, which since
-  0.64 is what you can open of it
+  0.64 is what you can open of it; [a quota and the storage limit](QUOTAS.md#a-quota-and-the-storage-limit)
+  (0.66: how each door answers a file larger than the storage takes)
 - [Protection & antivirus](PROTECTION.md) - ClamAV scanning, through a local
   binary or a clamd daemon over TCP or a unix socket, plus the trash and version
   retention windows, the share-link life ceiling and how many drafts a person
@@ -452,6 +473,8 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 - [API errors](API-ERRORS.md) - the one shape of a refusal (`error` code,
   `message` written by the server in the reader's language), the codes, a
   failed queue operation's `error_text`, app locks and sign-in refusals;
+  `storage_too_large`, and a server fault's `request_id` in place of its
+  error text (0.66);
   [app store](API-ERRORS.md#app-store-refusals),
   [plugin request](API-ERRORS.md#plugin-request-refusals) and
   [app install](API-ERRORS.md#app-install-refusals) refusals (0.55)

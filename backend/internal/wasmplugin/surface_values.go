@@ -36,6 +36,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/brf-tech/filex/backend/internal/srvtext"
+	"github.com/brf-tech/filex/backend/pkg/pluginkit/folderlook"
 	"github.com/brf-tech/filex/backend/pkg/pluginkit/wire"
 )
 
@@ -57,6 +58,8 @@ const (
 	FieldTooShort  = "too_short" // a text box under its rule's min length (Limit)
 	FieldTooLong   = "too_long"  // a text box over its rule's max length (Limit)
 	FieldBadShape  = "shape"     // a node's answer is not the shape it sends
+	FieldBadColor  = "color"     // a colour box that does not hold #rrggbb
+	FieldBadEmblem = "emblem"    // an icon that is not one of filex's emblems
 )
 
 // FieldProblem is why one answer was refused.
@@ -149,9 +152,10 @@ func Answered(v any) bool {
 
 // CheckFieldValue judges one answer against the Field that asked for it,
 // by its type: `int` is a whole number inside min..max, `bool` is yes or no,
-// `select` holds one of the options (each of them, for `multi`), and every
-// other type (string, password, text, date) holds text. An unanswered value
-// always fits here.
+// `select` holds one of the options (each of them, for `multi`), `color` is
+// `#rrggbb`, `emblem` is one of filex's emblems (pkg/pluginkit/folderlook),
+// and every other type (string, password, text, date) holds text. An
+// unanswered value always fits here.
 //
 // ⚠ Lenient about SPELLING, strict about meaning: a whole number may arrive
 // as `5` or `"5"` and a bool as `true` or `"true"`, because a plugin's own
@@ -193,6 +197,19 @@ func CheckFieldValue(f wire.Field, v any) *FieldProblem {
 					return bad(FieldBadOption, 0)
 				}
 			}
+		}
+	case "color":
+		s, ok := v.(string)
+		if !ok {
+			return bad(FieldBadColor, 0)
+		}
+		if _, ok := folderlook.NormalizeColor(s); !ok {
+			return bad(FieldBadColor, 0)
+		}
+	case "emblem":
+		s, ok := v.(string)
+		if !ok || (strings.TrimSpace(s) != "" && !folderlook.IsEmblem(strings.TrimSpace(s))) {
+			return bad(FieldBadEmblem, 0)
 		}
 	default:
 		if !scalar(v) {

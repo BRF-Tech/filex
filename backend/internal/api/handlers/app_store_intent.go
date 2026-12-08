@@ -138,7 +138,7 @@ func (h *AppStore) gate(w http.ResponseWriter, r *http.Request, what string) boo
 func storeFail(w http.ResponseWriter, r *http.Request, err error) {
 	e, ok := appstore.AsError(err)
 	if !ok {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "storeFail", err)
 		return
 	}
 	code := http.StatusBadRequest

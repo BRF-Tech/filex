@@ -19,14 +19,49 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.65.0, 6 December 2026
-A key limited to one folder now works over WebDAV, SFTP and FTPS, and is held to that folder there (issue #151). Until now those three refused such a key at sign-in, so a client that should reach one folder - an emulator's save sync, a camera's uploads, a backup tool - needed an account of its own. Now a key of yours made with Limit to one folder is enough: its storage is the only one listed, the folders on the way list nothing but the next step, nothing outside the folder is read or written, and the folder itself is not deleted, moved or renamed. The key never reaches more than its account does. The API keys panel says what the limit holds, and the WebDAV guide's "One client, one folder" says how to set a client up. There is no migration.
+::: tip Latest - v0.65.1, 7 December 2026
+A patch for share links and file requests opened by a browser that cannot run their page (discussion #154). With JavaScript turned off, or with filex behind an authenticating proxy - Cloudflare Access, Authelia, oauth2-proxy - that lets the links' addresses through and keeps the web app's scripts behind its sign-in, a link opened an empty page. filex has always kept plain pages for such a browser, served from the link's own address, but nothing sent anybody to them. Now the page does it itself: a refresh when there is no JavaScript, a small script when the app's scripts do not load. A file downloads, a folder lists its files and a file request shows its upload page with only /s/* and /d/* let through the proxy, and the deployment guide lists the paths the full page needs. A page whose app is up is never moved, the signed-in app is not affected, and there is no migration.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.65.0
-docker pull ghcr.io/brf-tech/filex:full-v0.65.0
+docker pull ghcr.io/brf-tech/filex:slim-v0.65.1
+docker pull ghcr.io/brf-tech/filex:full-v0.65.1
 ```
+
+## v0.65.1
+
+<span class="filex-release-date">7 December 2026</span>
+
+A patch for share links and file requests opened by a browser that cannot run their page (discussion #154). With JavaScript turned off, or with filex behind an authenticating proxy - Cloudflare Access, Authelia, oauth2-proxy - that lets the links' addresses through and keeps the web app's scripts behind its sign-in, a link opened an empty page. filex has always kept plain pages for such a browser, served from the link's own address, but nothing sent anybody to them. Now the page does it itself: a refresh when there is no JavaScript, a small script when the app's scripts do not load. A file downloads, a folder lists its files and a file request shows its upload page with only /s/* and /d/* let through the proxy, and the deployment guide lists the paths the full page needs. A page whose app is up is never moved, the signed-in app is not affected, and there is no migration.
+
+## What changed
+
+### Fixed
+
+- **A share link or a file request opens for a browser that cannot run its
+  page** ([GitHub discussion #154](https://github.com/BRF-Tech/filex/discussions/154),
+  suggested by @czyzniek; task #421). With JavaScript turned off, or behind an
+  authenticating proxy (Cloudflare Access, Authelia, oauth2-proxy) that lets
+  `/s/*` and `/d/*` through and keeps the web app's scripts behind its
+  sign-in, the link opened an empty page. The plain pages filex keeps for such
+  a browser (`?nojs=1`) were there, but nothing sent anybody to them. The page
+  now does it itself, with a `<noscript>` refresh when there is no
+  JavaScript and a small script when the app's own scripts do not load: a
+  file downloads, a folder lists its files and a file request shows its
+  upload page, from `/s/` and `/d/` alone. A page whose app is up is never
+  moved, and the signed-in app is not affected. The paths the full page needs
+  behind such a proxy:
+  [DEPLOYMENT.md → Keeping links open behind an authenticating proxy](./DEPLOYMENT.md#keeping-links-open-behind-an-authenticating-proxy),
+  and in short in the new [FAQ](./FAQ.md).
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0651---2026-12-07)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.65.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.65.1`
 
 ## v0.65.0
 
@@ -1607,62 +1642,13 @@ A tall picture can now be read in the image viewer, thanks to @chengjie (PR #131
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.57.7) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.57.7`
 
-## v0.57.6
-
-<span class="filex-release-date">26 October 2026</span>
-
-Three fixes, two of them by @chengjie. A folder shared with a group shows the group in the details panel's people list, by its name, instead of "#undefined" with a question mark (PR #129, by @chengjie). An app with its own interface fills the window below its heading and scrolls inside its own frame, on a phone and in a short window too, instead of sitting in a card that made the whole page scroll (PR #130, by @chengjie). And cancelling a job at the very moment the queue picks it up works the first time, and a job waiting for a storage scan keeps showing why it waits instead of flickering to "Deleting".
-
-## What changed
-
-### Fixed
-
-- **Cancelling a job at the instant the queue picks it up works the first
-  time.** For a moment between the queue taking a job and the job starting
-  (or going back to wait for a storage scan), the cancel button answered
-  "could not be cancelled", and only a second press got through. The cancel
-  is now noted in that moment, and the job ends without running. A rename or
-  restore can still be cancelled until it starts, and not after.
-- **A job waiting for a storage scan keeps showing why it waits.** While the
-  scan held the storage, the queue picked the waiting job up again every few
-  seconds only to put it back, and each time the operations centre showed it
-  as running ("Deleting") for a moment, without the "waiting for its turn"
-  reason. The queue now leaves that storage's jobs alone while the scan
-  holds it, and still starts the job the moment the scan lets go.
-- **A group's grant shows the group in the details panel** (fixed by
-  @chengjie in [PR #129](https://github.com/BRF-Tech/filex/pull/129)). When
-  a folder was shared with a group, directly or through a folder above it,
-  the details panel's people list read the grant as a person's and showed
-  `#undefined` with a `?` in place of the group. It now names the group (its
-  number, for a group without a name), says it is a group, and keeps the
-  permission level and the "inherited" note. Only the display changed: who
-  can open the folder is as before.
-- **An app with its own interface fills the window below its heading**
-  (fixed by @chengjie in
-  [PR #130](https://github.com/BRF-Tech/filex/pull/130)). An app's home page
-  with its own interface, opened from the Apps menu, sat in a card whose
-  minimum height did not count the heading above it, so in a short window
-  the whole page scrolled as well as the app. The app now gets the space
-  below the heading, without the card's border and inner padding, and
-  scrolls inside its own frame, on a phone too. Home pages drawn from a
-  Surface keep their card and scroll as a document, and the app's sandbox
-  and permissions are unchanged.
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0576---2026-10-26)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.57.6) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.57.6`
-
 ## Earlier releases
 
-The 146 releases before v0.57.6, in brief. Full notes are on GitHub.
+The 147 releases before v0.57.7, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.57.6](https://github.com/BRF-Tech/filex/releases/tag/v0.57.6) | 26 October 2026 | Three fixes, two of them by @chengjie. A folder shared with a group shows the group in the details panel's people list, by its name, instead of "#undefined" with a question mark (PR #129, by @chengjie). |
 | [v0.57.5](https://github.com/BRF-Tech/filex/releases/tag/v0.57.5) | 21 October 2026 | Two fixes reported by @chengjie. An upload from Safari no longer stops for good after its first chunk: Safari could get the server's whole answer to a chunk sent straight from a file on disk and still never finish the request… |
 | [v0.57.4](https://github.com/BRF-Tech/filex/releases/tag/v0.57.4) | 20 October 2026 | The built-in viewer shows a PDF in Chrome again. Since 0.48.0 filex's pages name the frames they may show of filex by path, and Chrome checks a PDF in the viewer against that list, so it showed the "could not show" fallback… |
 | [v0.57.3](https://github.com/BRF-Tech/filex/releases/tag/v0.57.3) | 19 October 2026 | A PDF or an office file can no longer take the server down while its text is read for search. |
@@ -1812,4 +1798,4 @@ The 146 releases before v0.57.6, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-06 from 166 published releases.</small>
+<small>Last refreshed 2026-12-07 from 167 published releases.</small>

@@ -224,7 +224,11 @@ Laravel conventions of the sister projects.
 | `sessions`                   | session cookies + Bearer token cache |
 | `storages`                   | named storage instances + driver config (encrypted) |
 | `files`                      | DB-cached file tree, indexed by `(storage_id, parent_path)`. Every row also says whose it is - `owner_id` (who put it here), `last_actor_id` (who touched it last) and `external_upload` (it arrived through an anonymous drop link). `NULL` on either id means **system**: nobody put it here through filex, and no user row is invented for it. A trashed row also says who put it in the trash (`deleted_by`, `NULL` when nobody is recorded) |
-| `file_metadata`              | lightweight extended attrs (mime override, label, color tag) |
+| `user_node_meta`             | one person's facts about a file: starred, recently opened |
+| `tags`, `node_tags`          | personal and team tags (`tags.tenant_id` for a team tag); see [Tags](SEARCH.md#tags---personal-and-team) |
+| `node_meta`                  | a shared key/value per file; nothing writes it since tags moved to `tags` (0.43.0). Not where a folder's colour lives (below) |
+| `folder_looks`               | a folder's appearance (0.66, GitHub #157): colour and icon per folder, tenant and owner (`owner_key` 0 = the team's, else a person's own), keyed by the catalogue row's id so a rename or move inside the storage keeps it; written only by an app with `folders:look`; see [thumbnails.md → Folder appearance](thumbnails.md#design-notes-066-folder-appearance) |
+| `folder_look_icons`          | the SVGs people gave as folder icons, by tenant and sha256 (content-addressed), served at `/api/folder-looks/icons/<tenant>/<sha>.svg`; one nobody names is let go |
 | `shares`                     | public links: token, PIN, expiry, max_downloads, owner |
 | `share_downloads`            | individual download events (audit) |
 | `uploads`                    | multipart upload state (parts, etags, expires) |

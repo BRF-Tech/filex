@@ -112,7 +112,7 @@ func (h *Dashboard) Get(w http.ResponseWriter, r *http.Request) {
 
 	storages, err := h.Store.ListStorages(ctx)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Get", err)
 		return
 	}
 	rows := make([]StorageSummary, 0, len(storages))

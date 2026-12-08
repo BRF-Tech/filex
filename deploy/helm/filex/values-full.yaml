@@ -46,6 +46,20 @@ storage:
 #     clientSecret: change-me-oidc
 #     roleClaim: realm_access.roles
 #     adminGroup: filex-admin
+#     # autoCreate: false               # only accounts that already exist sign in
+# Or LDAP / Active Directory, in the same one `auth` block:
+#   drivers: "local,ldap"
+#   ldap:
+#     url: ldaps://ad.example.com
+#     bindDN: "CN=filex svc,CN=Users,DC=example,DC=com"
+#     bindPassword: change-me-ldap
+#     baseDN: "DC=example,DC=com"
+#     userFilter: "(&(objectCategory=person)(objectClass=user)(|(mail=%s)(userPrincipalName=%s)))"
+#     # groupAttr: "off"                # memberOf when unset; off reads no groups
+#     syncInterval: 6h                  # directory sync on its own
+#     # allowedGroups: filex-users      # only their members get an account
+# Every auth key and the variable it sets: docs/INSTALLATION.md ->
+# "Sign-in settings in the chart".
 # ⚠ First-boot seed: `admin` is used only when the database has no users yet;
 # later changes are ignored (the pod logs a warning saying so). Uncomment it
 # before the first install, or reset the password in the pod with

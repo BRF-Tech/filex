@@ -371,6 +371,11 @@ func (s *Syncer) TrashRows(ctx context.Context, st *model.Storage, rel, trashRel
 	clean := NormalizePath(rel)
 	node, _ := s.Store.GetNodeByPath(ctx, st.ID, pathkey.Hash(st.ID, clean))
 	if node == nil {
+		// No row to retag, but the bytes are in the trash: the apps' records
+		// go there with them (SoftDeleteAndRetag carries them for an item
+		// with a row), or the next item made here would answer with them
+		// (task #425).
+		s.AppStateIntoTrash(ctx, st, clean, trashRel)
 		return "", false
 	}
 	subtree := s.CollectSubtree(ctx, st.ID, node)
@@ -430,7 +435,9 @@ func (s *Syncer) Delete(ctx context.Context, st *model.Storage, rel string) {
 // shares and comments go the same way. A move to another storage drops its
 // source's rows with DeleteRowsKeepGrants or after GrantsLeave, so the audit
 // log says where the grants went. Only filex's own deletes come here; a scan
-// that finds an item gone does not (internal/sync), and its grants stay.
+// that finds an item gone does not (internal/sync), and its grants stay. The
+// apps' per-file records at rel and below go the same way, by the same rule
+// (AppStatePurged, task #425).
 //
 // Also dropped, with the folder (issue #104):
 //
@@ -443,12 +450,15 @@ func (s *Syncer) Delete(ctx context.Context, st *model.Storage, rel string) {
 func (s *Syncer) DeleteRows(ctx context.Context, st *model.Storage, rel string) (string, bool) {
 	name, ok := s.dropRows(ctx, st, rel)
 	s.GrantsPurged(ctx, st, rel)
+	s.AppStatePurged(ctx, st, rel)
 	return name, ok
 }
 
-// DeleteRowsKeepGrants is DeleteRows that leaves the grants: for the source of
-// a move to another storage (aiOps.moveAcross), whose rows go before its bytes
-// and whose grants GrantsLeave removes once the bytes are gone.
+// DeleteRowsKeepGrants is DeleteRows that leaves the grants and the apps'
+// per-file records: for the source of a move to another storage
+// (aiOps.moveAcross), whose rows go before its bytes, whose grants
+// GrantsLeave removes and whose records AppStateLeave carries to the
+// destination once the bytes are gone.
 func (s *Syncer) DeleteRowsKeepGrants(ctx context.Context, st *model.Storage, rel string) (string, bool) {
 	return s.dropRows(ctx, st, rel)
 }
@@ -533,11 +543,13 @@ func (s *Syncer) Move(ctx context.Context, st *model.Storage, srcRel, dstRel str
 // ⚠⚠ The grants move FIRST, and whatever the rows do (task #403): a grant
 // names a path, the bytes are already at dstRel, and a folder nobody has
 // browsed has no row to move. A grant left on srcRel is a grant on whatever
-// takes the old name next (grants.go).
+// takes the old name next (grants.go). The apps' per-file records move with
+// them, for the same reason (task #425, appstate.go).
 func (s *Syncer) MoveRows(ctx context.Context, st *model.Storage, srcRel, dstRel string) bool {
 	srcClean := NormalizePath(srcRel)
 	dstClean := NormalizePath(dstRel)
 	s.moveGrants(ctx, st, srcClean, dstClean)
+	s.moveAppState(ctx, st, srcClean, dstClean)
 	node, _ := s.Store.GetNodeByPath(ctx, st.ID, pathkey.Hash(st.ID, srcClean))
 	if node == nil {
 		return false

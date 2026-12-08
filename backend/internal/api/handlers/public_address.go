@@ -133,7 +133,7 @@ func (h *PublicAddress) Put(w http.ResponseWriter, r *http.Request) {
 				"message": publicAddressRefusal(lang, ce),
 			})
 		default:
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "Put", err)
 		}
 		return
 	}

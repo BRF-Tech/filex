@@ -81,7 +81,7 @@ func callerSetOn(ctx context.Context, resolver *acl.Resolver, store db.Store, st
 func refuseDownloadLift(w http.ResponseWriter, r *http.Request, resolver *acl.Resolver, store db.Store, drvFor func(int64) (storage.Driver, error), srcID int64, src string, dstID int64, dst string) bool {
 	v, ok, err := downloadLift(r.Context(), resolver, store, drvFor, srcID, src, dstID, dst)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "refuseDownloadLift", err)
 		return true
 	}
 	if ok {

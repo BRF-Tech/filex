@@ -325,55 +325,55 @@ func (h *Protection) Patch(w http.ResponseWriter, r *http.Request) {
 	}
 	if v := req.TrashRetentionDays; v != nil {
 		if err := h.Store.UpsertSetting(r.Context(), trash.SettingKey, strconv.Itoa(*v)); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "Patch", err)
 			return
 		}
 	}
 	if v := req.VersionsKeepN; v != nil {
 		if err := h.Store.UpsertSetting(r.Context(), versioning.SettingKeyKeepN, strconv.Itoa(*v)); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "Patch", err)
 			return
 		}
 	}
 	if v := req.ShareMaxTTLDays; v != nil {
 		if err := h.Store.UpsertSetting(r.Context(), share.SettingKeyMaxTTLDays, strconv.Itoa(*v)); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "Patch", err)
 			return
 		}
 	}
 	if v := req.DraftsLimit; v != nil {
 		if err := h.Store.UpsertSetting(r.Context(), drafts.LimitSetting.Key, strconv.Itoa(*v)); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "Patch", err)
 			return
 		}
 	}
 	if v := req.AVSaveScanWindowMinutes; v != nil {
 		if err := h.Store.UpsertSetting(r.Context(), antivirus.SaveWindowSetting.Key, strconv.Itoa(*v)); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "Patch", err)
 			return
 		}
 	}
 	if v := req.AVMaxScanMB; v != nil {
 		if err := h.Store.UpsertSetting(r.Context(), antivirus.MaxScanSetting.Key, strconv.Itoa(*v)); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "Patch", err)
 			return
 		}
 	}
 	if v := req.AVEnabled; v != nil {
 		if err := h.Store.UpsertSetting(r.Context(), antivirus.EnabledSetting.Key, dbsetting.FormatBool(*v)); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "Patch", err)
 			return
 		}
 	}
 	if req.AVMode != nil {
 		if err := h.Store.UpsertSetting(r.Context(), antivirus.ModeSetting.Key, avMode); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "Patch", err)
 			return
 		}
 	}
 	if req.AVClamdAddr != nil {
 		if err := h.Store.UpsertSetting(r.Context(), antivirus.AddrSetting.Key, avAddr); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "Patch", err)
 			return
 		}
 	}

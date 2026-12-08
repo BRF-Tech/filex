@@ -368,7 +368,7 @@ func (h *Manager) List(w http.ResponseWriter, r *http.Request) {
 	}
 	nodes, err := h.Store.ListNodesByParent(r.Context(), storageID, parentPtr)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "List", err)
 		return
 	}
 	// RBAC: hide the whole storage / individual entries the caller wasn't
@@ -418,7 +418,7 @@ func (h *Manager) listVuefinder(w http.ResponseWriter, r *http.Request, action s
 
 	storages, err := h.Store.ListEnabledStorages(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "listVuefinder", err)
 		return
 	}
 
@@ -432,7 +432,7 @@ func (h *Manager) listVuefinder(w http.ResponseWriter, r *http.Request, action s
 		for _, s := range storages {
 			set, err := h.ACL.LoadSet(r.Context(), user, s)
 			if err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				writeInternal(w, r, "listVuefinder", err)
 				return
 			}
 			if set.StorageVisible() {
@@ -663,7 +663,7 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 	}
 	drv, err := h.StorageResolver(s.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "streamBody", err)
 		return
 	}
 	src, err := h.Body.Resolve(r.Context(), drv, s.ID, rel, nil)
@@ -677,7 +677,7 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "streamBody", err)
 		return
 	}
 	if stat.Kind == storage.KindDirectory {
@@ -874,7 +874,7 @@ func (h *Manager) vfIndex(w http.ResponseWriter, r *http.Request, s *model.Stora
 	// child projector then filters entries to just the visible ones.
 	set, aerr := h.aclSet(r.Context(), s)
 	if aerr != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": aerr.Error()})
+		writeInternal(w, r, "vfIndex", aerr)
 		return
 	}
 	if set != nil && !set.CanSee(rel) {
@@ -898,7 +898,7 @@ func (h *Manager) vfIndex(w http.ResponseWriter, r *http.Request, s *model.Stora
 	}
 	nodes, err := h.Store.ListNodesByParent(r.Context(), s.ID, parentID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "vfIndex", err)
 		return
 	}
 
@@ -947,6 +947,9 @@ func (h *Manager) respondIndex(w http.ResponseWriter, r *http.Request, s *model.
 	// a row that may say no size does not get a lower bound back.
 	scopeEntries(r.Context(), h.ACL, set, files)
 	listorder.SortEntries(files, order, "")
+	// `look` on the folders that have one for the caller (GitHub #157), in
+	// the folder-only answer too: the destination picker draws them.
+	annotateFolderLooks(r.Context(), h.Store, files)
 	if dirsOnly {
 		writeJSON(w, http.StatusOK, map[string]any{"folders": files})
 		return
@@ -1201,7 +1204,7 @@ func (h *Manager) vfSearch(w http.ResponseWriter, r *http.Request, s *model.Stor
 	parsed := search.ParseQuery(filter)
 	tagFilter, tagged, terr := resolveTagFilter(r.Context(), h.Store, parsed)
 	if terr != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": terr.Error()})
+		writeInternal(w, r, "vfSearch", terr)
 		return
 	}
 	// The advanced search's narrowing (filex 0.54, audit D6): the same
@@ -1355,7 +1358,7 @@ func (h *Manager) vfSearch(w http.ResponseWriter, r *http.Request, s *model.Stor
 		} else {
 			fallback, err := window(s.ID, narrowedWindow(narrow, managerSearchPage*search.FallbackOverFetch))
 			if err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				writeInternal(w, r, "vfSearch", err)
 				return
 			}
 			accept(fallback)
@@ -1413,6 +1416,7 @@ func (h *Manager) vfSearch(w http.ResponseWriter, r *http.Request, s *model.Stor
 	files := projectFileNodes(s.Name, nodes, false, nil, h.ThumbSigner, h.hydrateOwnerNames(r.Context(), nodes))
 	annotateAppBadges(r.Context(), h.Store, s.ID, files)
 	annotateStarred(r.Context(), h.Store, files)
+	annotateFolderLooks(r.Context(), h.Store, files)
 	// wiring:e2 names — a hit inside an encrypted folder says which one, so
 	// the client can name it (or say it is locked) rather than show ciphertext.
 	annotateRowsE2e(r.Context(), h.e2eRoots(), s.ID, s.Name, files)
@@ -1676,7 +1680,7 @@ func (h *Manager) Read(w http.ResponseWriter, r *http.Request) {
 
 	drv, err := h.StorageResolver(storageID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "no driver: " + err.Error()})
+		writeInternal(w, r, "no driver", err)
 		return
 	}
 

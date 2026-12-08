@@ -70,7 +70,7 @@ func (h *PermissionsAdmin) noteGapsSaved(ctx context.Context, before, after []pe
 func (h *PermissionsAdmin) ListGaps(w http.ResponseWriter, r *http.Request) {
 	gaps, err := h.visibleGaps(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "ListGaps", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"gaps": gaps})
@@ -90,7 +90,7 @@ func (h *PermissionsAdmin) gapFromRequest(w http.ResponseWriter, r *http.Request
 	}
 	g, ok, err := perm.FindGap(r.Context(), h.Store, req.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "gapFromRequest", err)
 		return perm.Gap{}, false
 	}
 	if ok && g.Builtin() && !requireSupertenant(w, r, builtinRolesAreInstanceWide) {
@@ -152,12 +152,12 @@ func (h *PermissionsAdmin) RestoreGap(w http.ResponseWriter, r *http.Request) {
 		}
 		next.Effects[string(g.Key)] = model.PermAllow
 		if err := h.Store.UpdatePermissionRule(ctx, &next); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "RestoreGap", err)
 			return
 		}
 		auditRule(ctx, "after", &next)
 		if err := h.syncHolders(ctx, &next); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "RestoreGap", err)
 			return
 		}
 		perm.InvalidateFor(r.Context())
@@ -178,7 +178,7 @@ func (h *PermissionsAdmin) DismissGap(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	auditGap(ctx, g)
 	if err := perm.DismissGap(ctx, h.Store, g.ID); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "DismissGap", err)
 		return
 	}
 	h.announceGaps(ctx)

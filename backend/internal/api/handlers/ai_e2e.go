@@ -97,6 +97,10 @@ func aiErrCode(err error) string {
 		return "NAME_NOT_ALLOWED"
 	case storage.IsNameTooLong(err):
 		return "NAME_TOO_LONG"
+	case storage.IsTooLarge(err):
+		// The storage's own limit, not the owner's quota (FILE_TOO_LARGE):
+		// the explorer's code for it (writeTooLarge, task #425).
+		return "STORAGE_TOO_LARGE"
 	}
 	return ""
 }

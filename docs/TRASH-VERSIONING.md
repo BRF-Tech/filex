@@ -115,6 +115,12 @@ admin's Trash page, which then shows that one entry); it can only be revoked.
 See
 [RBAC.md → Grants follow a rename, a move and a delete](RBAC.md#grants-follow-a-rename-a-move-and-a-delete).
 
+The records apps keep on a file (`state_set`: a signature request's state, a
+to-do, a counter) go the same way: into the trash with the item, back with
+its restore, and removed with its purge, so a new file under the old name
+starts with none of them
+([APP-PLUGINS-API.md → Per-file state goes with its file](APP-PLUGINS-API.md#per-file-state-goes-with-its-file)).
+
 ### Every delete surface uses the same trash
 
 Deletion is not a web-UI-only concept. The web explorer, **WebDAV**, **SFTP**,
@@ -645,7 +651,11 @@ other file's.
 **If the snapshot cannot be taken, the write is refused.** That is the whole
 point: losing version history is not a reason to also lose the file. The
 surfaces answer **503** with `"code": "SNAPSHOT_FAILED"` and the existing file
-is left untouched.
+is left untouched. The answer says it in the reader's language (`error:
+snapshot_failed`, [API errors](API-ERRORS.md#codes)) with a `request_id`; why
+the snapshot failed is in the server's log under that id, not in the answer,
+because the error names the storage's place on the server's disk. WebDAV
+answers `503` with the id in its text.
 
 Two batch surfaces differ, deliberately. Archive extract and the AI/MCP `unzip`
 tool **skip just the refused member and keep going**, reporting a `refused`

@@ -338,6 +338,14 @@ const GLYPHS: Record<string, string> = {
     '<path d="M12.5 20.5h8"/>' +
     '<path d="M16.2 3.9a2.05 2.05 0 0 1 2.9 2.9L8 17.9l-3.9 1 1-3.9z"/>' +
     '<path d="M14.6 5.5l2.9 2.9"/>',
+  /* A painter's palette — the folder colours app's own icon (manifest
+     `icon: "palette"`, GitHub #157). Same reason as `sign`: an unknown key
+     falls back to the generic plugin piece. */
+  palette:
+    '<path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.2 0 1.9-.8 1.9-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8h2.1a3.7 3.7 0 0 0 3.7-3.7C20.5 6.9 16.7 3.5 12 3.5z"/>' +
+    '<circle cx="7.6" cy="11.4" r="1.1" fill="currentColor" stroke="none"/>' +
+    '<circle cx="10.2" cy="7.6" r="1.1" fill="currentColor" stroke="none"/>' +
+    '<circle cx="14.6" cy="7.4" r="1.1" fill="currentColor" stroke="none"/>',
   check: '<path d="M4.8 12.6l4.7 4.7L19.2 6.9"/>',
   alert:
     '<path d="M10.7 4.6L2.9 18.2a1.5 1.5 0 0 0 1.3 2.25h15.6a1.5 1.5 0 0 0 1.3-2.25L13.3 4.6a1.5 1.5 0 0 0-2.6 0z"/>' +

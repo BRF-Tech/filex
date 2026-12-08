@@ -202,7 +202,7 @@ func (h *Manager) vfNewFile(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		writeJSON(w, mapDriverErr(err), map[string]string{"error": err.Error()})
+		writeDriverErr(w, r, "", err)
 		return
 	}
 
@@ -235,14 +235,9 @@ func (h *Manager) vfNewFile(w http.ResponseWriter, r *http.Request) {
 		writeNameRefusal(w, r, err)
 		return
 	} else if !errors.Is(err, storage.ErrNotFound) {
-		slog.Warn("newfile refused: existence check inconclusive",
-			slog.Int64("storage", current.ID),
-			slog.String("path", fullRel),
-			slog.String("err", err.Error()))
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
-			"error": "could not check whether that file already exists: " + err.Error(),
-			"code":  "EXISTS_CHECK_FAILED",
-		})
+		writeServerFault(w, r, http.StatusServiceUnavailable, "exists_check_failed", "EXISTS_CHECK_FAILED",
+			"newfile: existence check", err,
+			slog.Int64("storage", current.ID), slog.String("path", fullRel))
 		return
 	}
 
@@ -389,7 +384,7 @@ func (h *Manager) planNewDoc(w http.ResponseWriter, r *http.Request, body vfNewF
 	if docType.App == nil {
 		b, err := newdoc.Bytes(docType.Ext)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "planNewDoc", err)
 			return nil, false
 		}
 		blob = b
@@ -408,13 +403,13 @@ func (h *Manager) planNewDoc(w http.ResponseWriter, r *http.Request, body vfNewF
 			writeQuotaExceeded(w, r)
 			return nil, false
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "planNewDoc", err)
 		return nil, false
 	}
 
 	drv, err := h.StorageResolver(current.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "no driver: " + err.Error()})
+		writeInternal(w, r, "no driver", err)
 		return nil, false
 	}
 	wr, ok := drv.(storage.Writer)

@@ -92,7 +92,10 @@ function multiSafe(f: PluginField, v: unknown): unknown {
   return v === undefined || v === null || v === '' ? [] : [String(v)];
 }
 
-const FIELD_TYPES = new Set(['string', 'int', 'bool', 'password', 'select']);
+/* `color` (#rrggbb) and `emblem` (one of filex's folder emblems): GitHub #157,
+ * drawn by components/LookPicker; the server judges them too
+ * (wasmplugin CheckFieldValue). */
+const FIELD_TYPES = new Set(['string', 'int', 'bool', 'password', 'select', 'color', 'emblem']);
 
 /**
  * Is this `bool` a DECISION the person must read, or an on/off switch?

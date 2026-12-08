@@ -1,9 +1,13 @@
 package s3api
 
 import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/xml"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -33,6 +37,13 @@ func WriteError(w http.ResponseWriter, r *http.Request, status int, code, messag
 	w.Header().Set("Content-Type", "application/xml")
 	w.Header().Set("x-amz-request-id", requestID(r))
 	w.WriteHeader(status)
+	writeErrorBody(w, r, code, message)
+}
+
+// writeErrorBody is WriteError's body alone, for an answer whose status line
+// is already out: a CompleteMultipartUpload that failed after its keep-alive
+// started (keepalive.go) reports the failure as S3 does, an <Error> in a 200.
+func writeErrorBody(w http.ResponseWriter, r *http.Request, code, message string) {
 	body := Error{Code: code, Message: message, Resource: r.URL.Path, RequestID: requestID(r)}
 	if err := xml.NewEncoder(w).Encode(body); err != nil {
 		slog.Debug("s3api: encode error body", slog.Any("err", err))
@@ -47,18 +58,55 @@ func WriteXML(w http.ResponseWriter, r *http.Request, status int, v any) {
 	if _, err := w.Write([]byte(xml.Header)); err != nil {
 		return
 	}
+	writeXMLBody(w, v)
+}
+
+// writeXMLBody is WriteXML's document after the XML declaration, for an
+// answer that has already sent the status line and the declaration.
+func writeXMLBody(w http.ResponseWriter, v any) {
 	if err := xml.NewEncoder(w).Encode(v); err != nil {
 		slog.Debug("s3api: encode body", slog.Any("err", err))
 	}
 }
 
-// requestID echoes the client's trace id when it sent one, so a support
-// conversation can match a client log line to a server log line.
+type requestIDKey struct{}
+
+// withRequestID gives r its request id for the whole of its handling: the
+// client's trace id when it sent one, so a support conversation can match a
+// client log line to a server log line, and a fresh one when it did not, so
+// a 500's log line can always be found from the id its answer carries
+// (internalError). It was the client's alone, and a request without one was
+// answered with an empty x-amz-request-id and logged with nothing to find it
+// by.
+func withRequestID(r *http.Request) *http.Request {
+	id := r.Header.Get("X-Amz-Request-Id")
+	if id == "" {
+		id = r.Header.Get("X-Request-Id")
+	}
+	if id == "" {
+		id = newRequestID()
+	}
+	return r.WithContext(context.WithValue(r.Context(), requestIDKey{}, id))
+}
+
+// requestID is r's request id (withRequestID); a request that did not come
+// through ServeHTTP answers the client's trace id, if any.
 func requestID(r *http.Request) string {
+	if id, ok := r.Context().Value(requestIDKey{}).(string); ok {
+		return id
+	}
 	if id := r.Header.Get("X-Amz-Request-Id"); id != "" {
 		return id
 	}
 	return r.Header.Get("X-Request-Id")
+}
+
+// newRequestID is a request id in the shape AWS S3's has: 16 upper-case hex
+// digits.
+func newRequestID() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return strings.ToUpper(hex.EncodeToString(b[:]))
 }
 
 // ─────────────────────────── ListBuckets ───────────────────────────

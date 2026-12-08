@@ -67,6 +67,15 @@ it terminate TLS itself. Whatever proxy you pick must:
   The MCP endpoint at `/api/ai/mcp` is a long-lived streamable-HTTP transport
   (POST for requests, GET to open the SSE stream) and needs the same;
   download/upload streaming benefits from unbuffered proxying too.
+- **Pass responses on as they come, on the S3 endpoint above all.** An S3
+  `CompleteMultipartUpload` that runs past 10 seconds answers `200` at once and
+  then sends a space every 10 seconds until the object is written, so a proxy's
+  idle timeout does not cut it ([PROTOCOLS.md](PROTOCOLS.md#large-objects-and-long-completions)).
+  A proxy that buffers the response holds those spaces back, and the
+  connection is cut anyway. nginx: `proxy_buffering off;` (in the examples
+  below). Caddy passes this response on as it comes without being told: it
+  has no `Content-Length`. Traefik: no `buffering` middleware on the router
+  that serves S3 - it holds back the whole response, not only the request.
 - **gzip/zstd the admin SPA** and JSON responses (the hashed Vite assets are
   large; filex already sets long `Cache-Control` on them).
 
@@ -146,6 +155,10 @@ server {
         proxy_read_timeout      600s;
         proxy_send_timeout      600s;
         proxy_request_buffering off;
+        # Nor the responses: a long S3 CompleteMultipartUpload keeps its
+        # connection alive with a space every 10 s, and a buffered response
+        # holds them back until the timeout cuts it (PROTOCOLS.md).
+        proxy_buffering         off;
     }
 
     # The realtime socket. Without this block an open explorer never gets a
@@ -270,6 +283,7 @@ example.com {
         proxy_read_timeout      600s;
         proxy_send_timeout      600s;
         proxy_request_buffering off;
+        proxy_buffering         off;  # the S3 keep-alive spaces, as above
     }
 
     # The realtime socket and the MCP stream, unbuffered and long-lived -
@@ -437,7 +451,8 @@ replicas. For more than one filex instance you must move the database off SQLite
 
 ```bash
 FILEX_DB_DRIVER=postgres
-FILEX_DB_DSN=postgres://filex:…@db:5432/filex?sslmode=require
+FILEX_DB_DSN=postgres://filex@db:5432/filex?sslmode=require
+FILEX_DB_PASSWORD=…     # apart from the DSN: filex writes it in, any character works
 ```
 
 PostgreSQL is the recommended production driver. MySQL/MariaDB is supported too -

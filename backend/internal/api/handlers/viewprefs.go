@@ -70,7 +70,7 @@ func (h *ViewPrefs) Get(w http.ResponseWriter, r *http.Request) {
 	}
 	doc, err := h.Store.GetUserViewPrefs(r.Context(), u.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Get", err)
 		return
 	}
 	if doc == "" {
@@ -218,7 +218,7 @@ func (h *ViewPrefs) Put(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.SetUserViewPrefs(r.Context(), u.ID, doc); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Put", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

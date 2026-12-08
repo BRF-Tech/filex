@@ -212,7 +212,7 @@ func (h *E2E) Cleanup(w http.ResponseWriter, r *http.Request) {
 	out := map[string]int{"versions_deleted": 0, "trash_purged": 0, "thumbnails_dropped": 0, "index_cleared": 0}
 	nodes, err := h.Store.ListNodesUnder(ctx, st.ID, root, false)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Cleanup", err)
 		return
 	}
 	for _, n := range nodes {

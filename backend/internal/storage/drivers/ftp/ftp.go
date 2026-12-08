@@ -138,6 +138,13 @@ func translateErr(err error) error {
 		if pe.Code == 550 {
 			return storage.ErrNotFound
 		}
+		// 552 "Requested file action aborted. Exceeded storage allocation"
+		// (RFC 959): the server will not take the file at its size - the
+		// size limit every door answers as the client's to change
+		// (storage.IsTooLarge, issue #159). The reply is kept beside it.
+		if pe.Code == 552 {
+			return fmt.Errorf("%w: %w", storage.ErrTooLarge, err)
+		}
 	}
 	// Some servers wrap the response in a plain string — fall back to
 	// substring sniff for the common phrasings.

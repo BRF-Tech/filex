@@ -154,6 +154,38 @@ and an unsigned or badly signed module is refused at install and at upgrade.
 signature, so on such an instance install with **Upload files** and paste the
 signature beside the module.
 
+### Folder colours: `folders:look` (0.66)
+
+An app holding **`folders:look`** may set how folders are drawn: a colour and
+an icon (one of filex's emblems, or an SVG a person gives it). filex keeps the
+choice in its own catalogue and draws it in every view; nothing is written to
+the folder or the storage, so a read-only storage takes one too. Two kinds,
+like tags:
+
+- **Just for me**: anybody who sees a folder may set their own, and only they
+  see it. It is drawn over the team's. An SVG uploaded for it is the
+  exception: it is kept by its content address (sha256), and anybody signed in
+  to the tenant who has that address can open the picture.
+- **For everyone**: needs edit permission on the folder, asked again when the
+  job runs; everybody who sees the folder in the tenant sees it.
+
+A person's own SVG is accepted only if it is a plain drawing (shapes and
+paths, no script, no styles, no links, nothing fetched, 16 KiB at most); it is
+refused whole otherwise, never cleaned. The pictures are served by filex to
+signed-in people of the tenant and painted as a silhouette in one colour, so
+a file cannot do more than draw its outline. Every change is in the audit
+log (`app_plugin.folder_look_set`). The appearance follows a rename or a move
+inside the same storage; a copy, a move to another storage or a rename made
+outside filex starts without one. Design and limits:
+[thumbnails.md → Folder appearance](thumbnails.md#design-notes-066-folder-appearance).
+The smallest such app, a colour and an emblem from the folder's right-click
+menu, is
+[`backend/examples/app-folderlook`](../backend/examples/app-folderlook/main.go):
+built to wasip1 and installed from its two files, it is also what the
+screenshots below use.
+
+![An app's Folder color dialog on a folder: who sees it, filex's colors with a HEX box, and filex's emblems](https://filex.sh/shots/folderlooks/look-dialog-1440.126e64eb27c7.png)
+
 ## Installing from a store
 
 An **app store** is a catalogue of reviewed apps (the reference one is
@@ -211,7 +243,7 @@ the apps' sources were last checked for updates; **Check for updates** beside
 **Refresh** asks them now. A **language pack** sits in the same list - its row
 says what it is and, per language, how much of this filex it translates.
 
-![The Apps tab, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.8280f9e2f7ef.png)
+![The Apps tab, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.8a3d7523b887.png)
 
 - **Enabled.** Switching an app off removes it from every menu at once; its
   data (settings, per-file state, the links it opened) stays - **including any
@@ -1338,7 +1370,7 @@ replaces the key; **Disconnect** forgets it and tells the store to forget it
 too. A store the screen shows but this filex is not connected to still takes
 requests; they wait until it is connected.
 
-![Trusted stores with the store connected, its key's fingerprint, and the Store screen settings under it](https://filex.sh/shots/store/store-connected-1440.00eccba899d6.png)
+![Trusted stores with the store connected, its key's fingerprint, and the Store screen settings under it](https://filex.sh/shots/store/store-connected-1440.0ed498aada6c.png)
 
 ## Install requests
 
@@ -1416,9 +1448,9 @@ when that install ends ([The store screen](#the-store-screen)). **Reject**
 works as for any request, and the person reads the reason on their *My
 requests*.
 
-![Plugins → Install requests: two requests an agent's API key left](https://filex.sh/shots/pluginrequests/requests-1440.5547f223d2d9.png)
+![Plugins → Install requests: two requests an agent's API key left](https://filex.sh/shots/pluginrequests/requests-1440.fb5575886a27.png)
 
-![One request's review: the frozen SHA-256, the source, the reason and the permissions](https://filex.sh/shots/pluginrequests/review.858e9564e588.png)
+![One request's review: the frozen SHA-256, the source, the reason and the permissions](https://filex.sh/shots/pluginrequests/review.2dc829639023.png)
 
 ### Leaving one
 
@@ -1609,7 +1641,7 @@ files to keep.
   audit trail saved - by anybody who may edit the document, not only the
   requester.
 
-  ![The document frozen, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.af7a44500e1c.png)
+  ![The document frozen, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.13f2e372a4f3.png)
 
 - **The Signatures home screen**, under **Apps** in the navigation: what is
   *waiting for my signature*, what *I asked for*, what *I have signed* - and,
@@ -2031,7 +2063,7 @@ dialog, and the text handed to the device's share sheet, carry the short
 address; an [uploader](UPLOADERS.md#make-an-uploader) can answer each upload
 with it. One app holds the role at a time.
 
-![The share dialog after Get short link: the short address leads, the full link one copy away (dark theme)](https://filex.sh/shots/shortlinks/share-short-dark-1440.5dd57095116d.png)
+![The share dialog after Get short link: the short address leads, the full link one copy away (dark theme)](https://filex.sh/shots/shortlinks/share-short-dark-1440.6db987977015.png)
 
 [`backend/examples/app-shortlinks`](../backend/examples/app-shortlinks/main.go)
 is the smallest app that holds the role; the contract is
@@ -2142,7 +2174,9 @@ changes.
 
 Tables: `app_plugins`, `app_plugin_settings`, `app_plugin_overrides`,
 `app_plugin_state` (per-file state an app keeps, with the file's path beside
-its hash so an app can find its own documents again), `app_plugin_jobs`,
+its hash so an app can find its own documents again; it goes where the file
+goes, [APP-PLUGINS-API → Per-file state goes with its
+file](APP-PLUGINS-API.md#per-file-state-goes-with-its-file)), `app_plugin_jobs`,
 `app_plugin_schedule` (what a woken app asked for), `app_plugin_signing_keys`
 (every authority, retired ones included). An app's public links are rows in
 **`shares`**, carrying `plugin_id`, `page_id`, `subject` and the app's own

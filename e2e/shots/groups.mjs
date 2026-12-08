@@ -15,6 +15,11 @@
 //   share-group-1440.png    the explorer's sharing panel: a group offered
 //                           beside people, and the question asked in the
 //                           dialog before a group is given Owner
+//   group-no-roles-1440.png a group's page before any custom role exists:
+//                           the Role list holds only No role and
+//                           Administrator, and the page says to create a
+//                           custom role first, with a link to Roles
+//                           (GitHub #160)
 //
 // It also MEASURES, in a real browser and in both languages (jsdom has no
 // layout): at 958 and 1440 px the groups page, a group's page and a person's
@@ -74,6 +79,30 @@ async function main() {
     });
     for (const name of FOLDERS) {
       await admin.post('/api/files/manager?action=newfolder', { path: 'Team://', name });
+    }
+
+    // Before any custom role exists (GitHub #160): a group from the
+    // directory, and what its page says about giving it a role. The group
+    // goes again, so the rest of the set is as before.
+    {
+      const early = await admin.post('/api/admin/groups', {
+        name: 'Field staff',
+        description: 'Synced from the directory',
+        links: [{ kind: 'sso', value: 'field-staff' }],
+      });
+      const ectx = await newContext(browser, { height: 900 });
+      const epage = await ectx.newPage();
+      await signIn(epage, inst.url, ADMIN);
+      await epage.goto(`${inst.url}/admin/groups/${early.group.id}`);
+      const hint = epage.getByTestId('group-role-none');
+      await hint.waitFor({ timeout: 20_000 });
+      await mustSay(hint, 'the no-custom-role hint', ['There is no custom role yet', 'Open the roles page']);
+      await epage.mouse.move(4, 4);
+      await sleep(500);
+      await shot(epage, SET, 'group-no-roles-1440.png');
+      await ectx.close();
+      const gone = await admin.call(`/api/admin/groups/${early.group.id}`, { method: 'DELETE' });
+      if (!gone.ok) throw new Error(`deleting the early group: ${gone.status}`);
     }
 
     const accounting = await admin.post('/api/admin/roles', {

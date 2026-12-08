@@ -8,6 +8,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 	"github.com/brf-tech/filex/backend/internal/templates"
 	"github.com/brf-tech/filex/backend/internal/tenanturl"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -134,6 +135,11 @@ type userCreateReq struct {
 	// AllowDirectoryEmail makes the account although an LDAP directory owns
 	// the address (it is refused with directory_email otherwise).
 	AllowDirectoryEmail bool `json:"allow_directory_email,omitempty"`
+	// QuotaBytes is the account's storage quota, 0 unlimited. Absent: the
+	// starting quota of Admin → Settings → New accounts for Role
+	// (auth.StartingQuota, GitHub #152) - the value the Add user form fills
+	// in. Existing accounts are never touched by that setting.
+	QuotaBytes *int64 `json:"quota_bytes,omitempty"`
 }
 
 // userCreated is a new account and, when it was invited, how: e-mailed, or
@@ -232,6 +238,10 @@ func (h *Users) Create(w http.ResponseWriter, r *http.Request) {
 	if refuseGain(w, r, h.ACL, nil, func(in *perm.Input) { in.Role = req.Role }) {
 		return
 	}
+	if req.QuotaBytes != nil && *req.QuotaBytes < 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "quota_bytes must be >= 0"})
+		return
+	}
 	if req.Locale == "" {
 		req.Locale = "en"
 	}
@@ -326,7 +336,25 @@ func (h *Users) Create(w http.ResponseWriter, r *http.Request) {
 			u.Username = username
 		}
 	}
+	// The storage quota it starts with: the one asked for, else the New
+	// accounts setting's for its role (0, unlimited, writes nothing - a new
+	// row has none).
+	quotaBytes := auth.StartingQuota(r.Context(), h.Store, req.Role)
+	if req.QuotaBytes != nil {
+		quotaBytes = *req.QuotaBytes
+	}
+	if quotaBytes > 0 {
+		if err := h.Store.SetUserQuota(r.Context(), u.ID, quotaBytes); err != nil {
+			slog.Warn("users: could not give the new account its storage quota",
+				slog.Int64("user_id", u.ID), slog.Int64("quota_bytes", quotaBytes), slog.String("err", err.Error()))
+		} else {
+			u.QuotaBytes = quotaBytes
+		}
+	}
 	auth.SetAuditTarget(r.Context(), strconv.FormatInt(u.ID, 10), u.Email)
+	if u.QuotaBytes > 0 {
+		auth.AddAuditDetail(r.Context(), "quota_bytes", u.QuotaBytes)
+	}
 	out := userCreated{User: u}
 	if req.SendInvite {
 		// The same letter a folder invitation that makes an account sends

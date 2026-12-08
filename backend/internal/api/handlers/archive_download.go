@@ -342,7 +342,8 @@ func (a *Archive) DownloadTicket(w http.ResponseWriter, r *http.Request) {
 		if st.Kind == storage.KindDirectory {
 			found, err := a.expandDir(ctx, drv, storageID, rel, rule)
 			if err != nil {
-				writeJSON(w, http.StatusBadGateway, map[string]string{"error": "could not list " + raw + ": " + err.Error()})
+				writeServerFault(w, r, http.StatusBadGateway, "internal_error", "", "archive download: list a folder", err,
+					slog.Int64("storage", storageID), slog.String("path", rel))
 				return
 			}
 			members = append(members, found...)
@@ -384,7 +385,7 @@ func (a *Archive) DownloadTicket(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt: time.Now().Add(archiveTicketTTL),
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "DownloadTicket", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, archiveDownloadInfo{

@@ -54,6 +54,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"path"
 	"strconv"
@@ -200,7 +201,8 @@ func (a *Archive) mintFileLink(w http.ResponseWriter, r *http.Request, req archi
 				writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 				return
 			}
-			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			writeServerFault(w, r, http.StatusBadGateway, "internal_error", "", "download link: stat", err,
+				slog.String("path", rel))
 			return
 		}
 		size, isDir = stat.Size, stat.Kind == storage.KindDirectory
@@ -234,7 +236,7 @@ func (a *Archive) mintFileLink(w http.ResponseWriter, r *http.Request, req archi
 		},
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "mintFileLink", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, archiveDownloadInfo{

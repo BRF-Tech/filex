@@ -7,6 +7,7 @@
 import type { EncryptedKind } from '../lib/encryptedRow';
 import type { EditKinds, EventOff, ServerLimits } from '../lib/serverRules';
 import type { AppLock } from './Plugins';
+import type { FolderLook } from '../lib/folderLook';
 
 /** Why a file has no thumbnail, when the reason is the file's own (`thumb_note`). */
 export type ThumbNote = 'corrupt' | 'encrypted' | 'too_large';
@@ -58,6 +59,12 @@ export interface FileNode {
    * while folder previews are off (docs/thumbnails.md → Folder previews).
    */
   preview?: { name: string; thumb_url?: string }[] | null;
+  /**
+   * How the folder is drawn (GitHub #157): the colour and icon an app set,
+   * the reader's own over the team's (lib/folderLook). Absent for a file and
+   * for a folder drawn as filex draws every folder.
+   */
+  look?: FolderLook | null;
   /** Visibility: private | public. */
   visibility?: 'private' | 'public';
   /** File count for directories. */

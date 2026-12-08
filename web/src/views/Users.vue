@@ -26,6 +26,7 @@ import Select from '@/components/ui/Select.vue';
 import Modal from '@/components/ui/Modal.vue';
 import { ChoiceButtons, DataTable, setTableSort, tableSort, type ContextAction, type DataColumn } from '@brftech/filex-core';
 import CopyButton from '@/components/ui/CopyButton.vue';
+import QuotaField from '@/components/QuotaField.vue';
 import ResetPasswordModal from '@/components/ResetPasswordModal.vue';
 
 const { t, locale } = useI18n();
@@ -69,6 +70,34 @@ const newUsername = ref('');
 // only uses API keys (issue #25).
 const newAccess = ref<'password' | 'invite' | 'none'>('password');
 const showPassword = ref(false);
+/**
+ * The storage quota the new account starts with, in bytes (QuotaField: 0
+ * unlimited, -1 a limit with no size yet). Filled in with what Settings →
+ * New accounts gives the role picked (GitHub #152), asked of the server for
+ * every role the picker is switched to - a custom role has its own, though
+ * the account is made as a Viewer first. null until the server has answered:
+ * the field is not drawn, nothing is sent, and the server gives the role's
+ * quota itself. Changed by hand, it stays as it is when the role changes.
+ */
+const newQuota = ref<number | null>(null);
+const quotaTouched = ref(false);
+let quotaSeq = 0;
+let quotaAsked: Promise<void> = Promise.resolve();
+function askQuota(role: string) {
+  const seq = ++quotaSeq;
+  quotaAsked = Promise.resolve()
+    .then(() => UsersApi.startingQuota(role))
+    .then((q) => {
+      if (seq === quotaSeq && !quotaTouched.value) newQuota.value = q;
+    })
+    .catch(() => {
+      /* No answer: the field stays as it was, and an account made without a
+       * quota gets the role's from the server. */
+    });
+}
+watch(newRole, (r) => {
+  if (showCreate.value) askQuota(r);
+});
 /** Hand-made groups to put the new account in. */
 const newGroups = ref<number[]>([]);
 const handGroups = ref<Group[]>([]);
@@ -202,6 +231,9 @@ function openCreate() {
   newRole.value = 'viewer';
   newAccess.value = 'password';
   newGroups.value = [];
+  newQuota.value = null;
+  quotaTouched.value = false;
+  askQuota(newRole.value);
   invited.value = null;
   showCreate.value = true;
   // Groups made here (a synced group fills itself from its directory).
@@ -468,6 +500,8 @@ async function submitCreate(another = false, anyway = false) {
   createTried.value = true;
   createFailure.value = '';
   if (newEmailError.value || newUsernameError.value || creating.value) return;
+  // A limit chosen with no size: the quota field says so (createTried).
+  if (newQuota.value !== null && newQuota.value < 0) return;
   // The address is the server's to judge: an empty one is sent and comes
   // back as its `email_required`, under the box, with nothing made (the
   // address is checked before anything else, handlers/users.go Create). The
@@ -482,6 +516,8 @@ async function submitCreate(another = false, anyway = false) {
   const customId = picked.startsWith('custom:') ? Number(picked.slice(7)) : null;
   const email = newEmail.value.trim();
   try {
+    // The role's quota, if its answer is still on the way.
+    await quotaAsked;
     // A custom role: the account starts as a Viewer — the least it can be —
     // and the role call then sets the level the role needs. If that call
     // fails, the person is a Viewer, never more.
@@ -493,6 +529,9 @@ async function submitCreate(another = false, anyway = false) {
       password: newAccess.value === 'password' ? newPassword.value : undefined,
       send_invite: newAccess.value === 'invite' || undefined,
       allow_directory_email: anyway || undefined,
+      // Sent as it stands, so a custom role's own quota is the one given (the
+      // server, left to itself, would give the Viewer's it is made as).
+      quota_bytes: newQuota.value !== null && newQuota.value >= 0 ? newQuota.value : undefined,
     });
     if (customId) {
       try {
@@ -812,6 +851,15 @@ function onRowAction(key: string, row: User) {
           <Select v-model="newRole" :options="createRoleOptions" :label="t('common.role')" />
           <p class="mt-1 text-xs text-zinc-500" data-testid="user-create-role-hint">{{ newRoleHint }}</p>
         </div>
+        <QuotaField
+          v-if="newQuota !== null"
+          :model-value="newQuota"
+          name="new-user-quota"
+          :label="t('users.add.quota')"
+          :hint="t('users.add.quotaHint')"
+          :check="createTried"
+          @update:model-value="(v: number) => ((newQuota = v), (quotaTouched = true))"
+        />
 
         <fieldset class="space-y-2">
           <legend id="user-create-access-label" class="text-sm font-medium">{{ t('users.add.signIn') }}</legend>

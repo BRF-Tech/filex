@@ -188,7 +188,7 @@ func (h *Registration) Register(w http.ResponseWriter, r *http.Request) {
 	}
 	hash, err := local.HashPassword(req.Password)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Register", err)
 		return
 	}
 	// The language the person read the form in; else the instance's.
@@ -199,7 +199,7 @@ func (h *Registration) Register(w http.ResponseWriter, r *http.Request) {
 			emailTaken(email).write(w, r)
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Register", err)
 		return
 	}
 	verify := auth.RegistrationVerifySetting.Resolve(ctx, h.Store) && h.Mailer.Ready(ctx)

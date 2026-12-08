@@ -286,14 +286,14 @@ func TestSeedNewAccountSettings(t *testing.T) {
 	ctx := context.Background()
 	t.Setenv("FILEX_REGISTRATION", "true")
 	off, on := false, true
-	SeedNewAccountSettings(ctx, store, &off, &off, &on, "viewer")
+	SeedNewAccountSettings(ctx, store, &off, &off, &on, "viewer", "")
 	assert.True(t, RegistrationSetting.Resolve(ctx, store), "the variable wins over config.yaml")
 	assert.False(t, RegistrationApprovalSetting.Resolve(ctx, store), "config.yaml seeds what the environment does not say")
 	assert.True(t, RegistrationVerifySetting.Resolve(ctx, store))
 	assert.Equal(t, model.RoleViewer, NewAccountRoleSetting.Resolve(ctx, store))
 
 	require.NoError(t, store.UpsertSetting(ctx, RegistrationApprovalSetting.Key, "true"))
-	SeedNewAccountSettings(ctx, store, &off, &off, &on, "user")
+	SeedNewAccountSettings(ctx, store, &off, &off, &on, "user", "")
 	assert.True(t, RegistrationApprovalSetting.Resolve(ctx, store), "a stored row wins from then on")
 }
 

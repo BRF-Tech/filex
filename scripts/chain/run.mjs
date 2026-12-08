@@ -698,7 +698,15 @@ class Chain {
       '--network', net, '--tmpfs', '/share:mode=1777',
       '-e', 'USER=filex;filexpass', '-e', 'SHARE=data;/share;;no;no;filex;;;', this.cfg.images.smb,
     ]);
-    const pg = await this.waitFor('PostgreSQL', () => docker(['exec', `${this.P}-pg`, 'pg_isready', '-U', 'filex']).status === 0, 60, 2000);
+    // ⚠ Over TCP (-h 127.0.0.1), the way the Go tests connect: while the image
+    // runs initdb its temporary server listens on the Unix socket alone, so a
+    // socket probe says ready before anything listens on 5432 (task #425).
+    const pg = await this.waitFor(
+      'PostgreSQL',
+      () => docker(['exec', `${this.P}-pg`, 'pg_isready', '-h', '127.0.0.1', '-U', 'filex']).status === 0,
+      60,
+      2000,
+    );
     const my = await this.waitFor(
       'MySQL',
       () => docker(['exec', '-e', `MYSQL_PWD=${pw}`, `${this.P}-my`, 'mysql', '-uroot', '-e', 'select 1']).status === 0,

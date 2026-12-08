@@ -15,7 +15,9 @@
  * copy of the same mistake.
  */
 
-export type StorageFieldType = 'string' | 'int' | 'bool' | 'password' | 'select';
+/** `color` and `emblem` are an app's (GitHub #157, components/LookPicker); no
+ *  driver declares them. */
+export type StorageFieldType = 'string' | 'int' | 'bool' | 'password' | 'select' | 'color' | 'emblem';
 
 export interface StorageFieldOption {
   value: string;

@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -197,6 +199,13 @@ func storageAnswer(err error) (int, string, string) {
 		// A name longer than this storage holds is the client's to fix -
 		// a 500 would only make it retry.
 		return http.StatusBadRequest, "KeyTooLongError", "a name in this key is too long for this storage"
+	case storage.IsTooLarge(err):
+		// The storage will not take an object this large (its backing
+		// store's own EntityTooLarge, a disk's file-size limit). A 500 made
+		// the client retry a completion that could never succeed, sending
+		// the whole object again each time (issue #159); 400 EntityTooLarge
+		// is S3's own answer and no client retries it.
+		return http.StatusBadRequest, "EntityTooLarge", "the object is larger than this storage takes"
 	case errors.Is(err, storage.ErrReadOnly):
 		return http.StatusForbidden, "AccessDenied", "this bucket is read-only"
 	case errors.Is(err, storage.ErrUnsupported):
@@ -209,11 +218,62 @@ func storageAnswer(err error) (int, string, string) {
 // the status alone (objectError).
 func (h *Handler) storageFailed(w http.ResponseWriter, r *http.Request, bodyWanted bool, err error) {
 	status, code, msg := storageAnswer(err)
-	if status >= http.StatusInternalServerError {
-		slog.Warn("s3api: storage error", slog.String("method", r.Method),
-			slog.String("path", r.URL.Path), slog.Any("err", err))
-	}
+	logStorageError(r, status, err)
 	h.objectError(w, r, bodyWanted, status, code, msg)
+}
+
+// logStorageError logs in full a storage error answered as the server's own
+// fault: the client's message names no server path, so the log is where the
+// driver's words go.
+func logStorageError(r *http.Request, status int, err error) {
+	if status >= http.StatusInternalServerError {
+		slog.Warn("s3api: storage error", slog.String("request_id", requestID(r)),
+			slog.String("method", r.Method), slog.String("path", r.URL.Path),
+			slog.Any("err", err))
+	}
+}
+
+// internalMessage is the whole of what a client is told about a failure of
+// the server's own: AWS S3's words for its InternalError.
+const internalMessage = "We encountered an internal error. Please try again."
+
+// preserveMessage is what a client is told when the object a write would
+// replace could not be kept first (writehook.BeforeOverwrite: the version
+// snapshot failed). The guard's own words name the server's disk; they go
+// to the log (logInternal).
+const preserveMessage = "could not preserve the existing object, so it was not replaced. Try again."
+
+// isServerFault reports whether err is the server's own disk failing - an
+// *fs.PathError, *os.LinkError or *os.SyscallError anywhere in its chain,
+// whose text names a path on the server - rather than a refusal of what
+// the client sent. Such a failure is answered as internalError.
+func isServerFault(err error) bool {
+	var pe *fs.PathError
+	var le *os.LinkError
+	var se *os.SyscallError
+	return errors.As(err, &pe) || errors.As(err, &le) || errors.As(err, &se)
+}
+
+// internalError answers a failure of the server's own - a permission set
+// that could not be read, a staging area that would not open, a listing the
+// storage broke off - as AWS S3 does: 500 InternalError, its words and the
+// request id. ⚠ Never err's text, which the answer used to carry word for
+// word: a driver's error names the storage's place on the server's disk, and
+// for a key confined to a folder (chroot) the folder the key exists to hide
+// (task #425). The text goes to the log, under the same request id the
+// client was given (x-amz-request-id and the body's RequestId), so the one
+// line a client reports finds it.
+func internalError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	logInternal(r, op, err)
+	WriteError(w, r, http.StatusInternalServerError, "InternalError", internalMessage)
+}
+
+// logInternal is internalError's log line alone, for an answer that is not
+// a 500 but still hides why (a version snapshot that failed: 503).
+func logInternal(r *http.Request, op string, err error) {
+	slog.Warn("s3api: internal error", slog.String("request_id", requestID(r)),
+		slog.String("op", op), slog.String("method", r.Method),
+		slog.String("path", r.URL.Path), slog.Any("err", err))
 }
 
 // urlEncodeKey is a key as `encoding-type=url` returns it: the form encoding

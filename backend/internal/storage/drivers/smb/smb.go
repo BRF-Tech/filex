@@ -161,6 +161,11 @@ func (d *Driver) join(p string) string {
 // slashed is a joined name with forward slashes, for path.Dir.
 func slashed(name string) string { return strings.ReplaceAll(name, `\`, "/") }
 
+// statusFileTooLarge is NTSTATUS STATUS_FILE_TOO_LARGE ([MS-ERREF] 2.3.1):
+// "The file size exceeds the limit allowed and cannot be saved." go-smb2 keeps
+// its own constants internal.
+const statusFileTooLarge = 0xC0000904
+
 // mapErr turns an SMB error into filex's vocabulary.
 //
 // ⚠ os.IsNotExist alone is not enough: go-smb2 wraps STATUS_OBJECT_NAME_NOT_FOUND
@@ -173,6 +178,13 @@ func mapErr(err error) error {
 	}
 	if os.IsNotExist(err) || errors.Is(err, os.ErrNotExist) {
 		return storage.ErrNotFound
+	}
+	// The share will not hold a file that large (a FAT32/exFAT volume behind
+	// the NAS, a server-side limit): the size limit every door answers as the
+	// client's to change (storage.IsTooLarge, issue #159).
+	var re *smb2.ResponseError
+	if errors.As(err, &re) && re.Code == statusFileTooLarge {
+		return fmt.Errorf("%w: %w", storage.ErrTooLarge, err)
 	}
 	msg := err.Error()
 	switch {

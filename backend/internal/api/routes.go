@@ -1471,6 +1471,21 @@ func BuildRouter(d *Deps) http.Handler {
 		r.Get("/api/files/thumb/{id}", th.Serve)
 	})
 
+	// ────── folder appearance pictures (filex 0.66, GitHub #157) ──────
+	// The emblem or uploaded SVG a folder's `look.icon_url` names, which the
+	// explorer fetches with its own credentials and paints as a CSS mask
+	// (packages/core composables/useLookIcons). Required auth: unlike a
+	// thumbnail there is no header-less <img> to serve, and an uploaded icon
+	// is bound to its tenant (handlers.FolderLooks.Icon).
+	looksH := handlers.NewFolderLooks(d.Store)
+	r.Group(func(r chi.Router) {
+		r.Use(auth.MiddlewareWithToken(d.Store, true))
+		r.Use(auth.RequireVerb(auth.VerbRead))
+		r.Use(tenantScope)
+		r.Get("/api/folder-looks/emblems/{file}", looksH.Emblem)
+		r.Get("/api/folder-looks/icons/{tenant}/{file}", looksH.Icon)
+	})
+
 	// ────── public capabilities ──────
 	// Embedders + the SPA both call /api/files/capabilities; keep the
 	// historical /api/capabilities working for older callers, but make
@@ -1613,6 +1628,15 @@ func BuildRouter(d *Deps) http.Handler {
 			if dir != "/" {
 				hub.EmitChange(n.StorageID, path.Dir(dir), realtime.ChangeEvent{Action: "modify", Name: path.Base(dir), Derived: true})
 			}
+		})
+	}
+	// A folder's appearance an app wrote (GitHub #157) is announced the same
+	// way, to the folder's parent: every explorer showing the folder reloads
+	// and draws the new colour. Nobody's files changed.
+	if d.AppPlugins != nil {
+		d.AppPlugins.OnFolderLook(func(storageID int64, rel string) {
+			p := "/" + strings.Trim(rel, "/")
+			hub.EmitChange(storageID, path.Dir(p), realtime.ChangeEvent{Action: "modify", Name: path.Base(p), Derived: true})
 		})
 	}
 
@@ -2333,6 +2357,10 @@ func BuildRouter(d *Deps) http.Handler {
 				// username identity.Suggest gives (an SSO first sign-in's
 				// too) and a display name (handlers/users_suggest.go).
 				r.With(users).Get("/users/suggest", ush.Suggest)
+				// The storage quota the Add user form fills in for the role
+				// picked: Settings → New accounts' value (GitHub #152,
+				// handlers/users_starting_quota.go).
+				r.With(users).Get("/users/starting-quota", ush.StartingQuota)
 				r.With(users).Get("/users/{id}", ush.Get)
 				r.With(users).Patch("/users/{id}", ush.Update)
 				r.With(users).Delete("/users/{id}", ush.Delete)

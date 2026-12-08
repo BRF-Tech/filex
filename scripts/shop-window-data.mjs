@@ -371,6 +371,17 @@ export const SCREENSHOTS = [
     depicts: ['packages/core/src/components/SideNav.vue', 'packages/core/src/components/TagKindIcon.vue', 'packages/core/src/components/ListView.vue'],
   },
   {
+    // 0.66 (GitHub #157): folders in their colours and emblems, drawn from
+    // one definition (lib/folderLook) by the folder tile and the mosaic.
+    name: 'folderlooks/looks-grid-1440.png',
+    depicts: ['packages/core/src/lib/folderLook.ts', 'packages/core/src/components/FolderMosaic.vue', 'packages/core/src/lib/fileIcons.ts'],
+  },
+  {
+    // An app's dialog: the `color` and `emblem` fields filex draws for it.
+    name: 'folderlooks/look-dialog-1440.png',
+    depicts: ['packages/core/src/components/LookPicker.vue', 'backend/examples/app-folderlook'],
+  },
+  {
     // Trash: deleted-from, deleted-on and how long is left are columns of the
     // explorer's own table, filled by the shared "time left" sentence.
     name: 'sidenav/view-trash-1440.png',

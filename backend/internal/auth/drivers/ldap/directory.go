@@ -110,8 +110,9 @@ func (d *Driver) claimDirectory(ctx context.Context, u *model.User) {
 const minSyncInterval = 5 * time.Minute
 
 // readsLinks reports whether this directory reads people's groups for the
-// LDAP links: group_attr names the attribute listing them (the page fills
-// in memberOf), or group_filter finds them by a search. Neither: groups are
+// LDAP links: group_attr names the attribute listing them (the page and the
+// environment fill in memberOf, DefaultGroupAttr), or group_filter finds them
+// by a search. Neither (group_attr "off" and no allowed_groups): groups are
 // not read, and nobody's LDAP-linked memberships move.
 func (d *Driver) readsLinks() bool {
 	return d.groupAttr != "" || d.groupFilter != ""

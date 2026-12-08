@@ -12,6 +12,12 @@ export interface UserCreateRequest {
   send_invite?: boolean;
   /** Make it although an LDAP directory owns the address. */
   allow_directory_email?: boolean;
+  /**
+   * Its storage quota in bytes, 0 unlimited. Left out: the quota Settings →
+   * New accounts gives its role (GitHub #152), which is what the form fills in
+   * (startingQuota).
+   */
+  quota_bytes?: number;
 }
 
 /** A new account and — invited — whether the letter went out, or its first
@@ -67,6 +73,16 @@ export const UsersApi = {
   async suggest(email: string): Promise<{ username: string; name: string }> {
     const { data } = await api.get<{ username?: string; name?: string }>('/admin/users/suggest', { params: { email } });
     return { username: data?.username ?? '', name: data?.name ?? '' };
+  },
+
+  // The storage quota the Add user form fills in for the role picked
+  // (GitHub #152): Settings → New accounts' value for that role, else the one
+  // for every new account. 0 is unlimited. `role` is 'admin', 'user',
+  // 'viewer' or `custom:<id>`.
+  async startingQuota(role: string): Promise<number> {
+    const { data } = await api.get<{ quota_bytes?: number }>('/admin/users/starting-quota', { params: { role } });
+    const q = data?.quota_bytes;
+    return typeof q === 'number' && q > 0 ? q : 0;
   },
 
   async get(id: number): Promise<User> {

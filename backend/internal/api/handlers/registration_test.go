@@ -255,7 +255,8 @@ func TestRegister_FieldProblemsAndTheLimit(t *testing.T) {
 
 // An account an administrator makes on the Users page is not given the New
 // accounts setting: the administrator chooses its role, groups and access
-// right there.
+// right there. Its storage quota is the one part it does start with (GitHub
+// #152): the default the form fills in, which the request did not change.
 func TestUsersCreate_IsNotGivenTheNewAccountsSetting(t *testing.T) {
 	t.Cleanup(perm.Invalidate)
 	_, store := testutil.NewTestDB(t)
@@ -270,4 +271,7 @@ func TestUsersCreate_IsNotGivenTheNewAccountsSetting(t *testing.T) {
 	u, err := store.GetUserByEmail(context.Background(), "made@example.test")
 	require.NoError(t, err)
 	fix.AssertNotGiven(t, store, u.ID)
+	_, limit, err := store.GetUserUsage(context.Background(), u.ID)
+	require.NoError(t, err)
+	assert.Equal(t, newaccounttest.Quota, limit, "the starting quota, as the form fills it in")
 }

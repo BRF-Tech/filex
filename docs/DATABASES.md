@@ -15,10 +15,17 @@ in its first five minutes, against a real PostgreSQL and a real MySQL server.
 ```bash
 FILEX_DB_DRIVER=sqlite      # default; DSN optional, <data-dir>/instance.sqlite
 FILEX_DB_DRIVER=postgres
-FILEX_DB_DSN='postgres://filex:secret@db:5432/filex?sslmode=require'
+FILEX_DB_DSN='postgres://filex@db:5432/filex?sslmode=require'
+FILEX_DB_PASSWORD='…'       # PostgreSQL or MySQL: the password, apart from the DSN
 FILEX_DB_DRIVER=mysql
-FILEX_DB_DSN='filex:secret@tcp(db:3306)/filex'
+FILEX_DB_DSN='filex@tcp(db:3306)/filex'
 ```
+
+The password goes in `FILEX_DB_PASSWORD`: filex writes it into the DSN the
+way the driver reads it back, so a generated password with `/`, `+`, `%` or
+`#` works as it is. A password written into the DSN still works, escaped for
+its form, and `FILEX_DB_PASSWORD` wins when both are set
+([CONFIGURATION.md → The password apart from the DSN](CONFIGURATION.md#the-password-apart-from-the-dsn)).
 
 Migrations run at startup. `filex migrate up | down | status` does the same by
 hand.

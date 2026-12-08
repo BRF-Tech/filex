@@ -19,8 +19,12 @@ import { useLocale } from '../composables/useLocale';
 import { clampAlongInline, dirOfElement } from '../lib/direction';
 import { popupLayer } from '../lib/popupLayer';
 import { encryptedFolderTile, fileIconTile, iconFamilyFor, isEncryptedFolder } from '../lib/fileIcons';
+import { useLookVars } from '../lib/folderLook';
 import { drawsOnPaper, previewKindFor, thumbTypeBadge } from '../lib/filePreview';
 import ThumbTile from './ThumbTile.vue';
+
+/** Folder appearance (GitHub #157): the custom properties a folder tile's host takes. */
+const lookOf = useLookVars();
 
 const props = defineProps<{
   state: FolderPeekState | null;
@@ -113,12 +117,12 @@ watch(
               class="fe-fpeek__img"
             >
               <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/fileIcons -->
-              <span class="fe-grid__tile--svg" v-html="fileIconTile(it)"></span>
+              <span class="fe-grid__tile--svg" :style="lookOf(it)" v-html="fileIconTile(it)"></span>
             </ThumbTile>
             <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/fileIcons -->
-            <span v-else-if="isEncryptedFolder(it)" class="fe-grid__tile--svg" v-html="encryptedFolderTile()"></span>
+            <span v-else-if="isEncryptedFolder(it)" class="fe-grid__tile--svg" :style="lookOf(it)" v-html="encryptedFolderTile(it)"></span>
             <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/fileIcons -->
-            <span v-else class="fe-grid__tile--svg" v-html="fileIconTile(it)"></span>
+            <span v-else class="fe-grid__tile--svg" :style="lookOf(it)" v-html="fileIconTile(it)"></span>
           </span>
           <bdi class="fe-fpeek__label">{{ nodeDisplayName(it) }}</bdi>
         </li>

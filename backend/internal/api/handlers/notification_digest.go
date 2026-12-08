@@ -195,7 +195,7 @@ func (h *Notifications) AdminDigest(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.digestPolicyAnswer(r.Context(), scope, isTenant, d)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "AdminDigest", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -228,7 +228,7 @@ func (h *Notifications) AdminUpdateDigest(w http.ResponseWriter, r *http.Request
 	}
 	cur, _, err := d.DigestPolicy(r.Context(), scope)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "AdminUpdateDigest", err)
 		return
 	}
 	next := model.DigestPolicy{Scope: scope, WindowMinutes: cur.WindowMinutes}
@@ -265,12 +265,12 @@ func (h *Notifications) AdminUpdateDigest(w http.ResponseWriter, r *http.Request
 		}
 	}
 	if _, err := d.SaveDigestPolicy(r.Context(), next); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "AdminUpdateDigest", err)
 		return
 	}
 	out, err := h.digestPolicyAnswer(r.Context(), scope, isTenant, d)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "AdminUpdateDigest", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)

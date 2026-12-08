@@ -18,7 +18,8 @@ import (
 // itself starts with (auth.StartNewAccount).
 //
 //	GET /api/admin/new-accounts
-//	PUT /api/admin/new-accounts  {registration, role, groups, access}
+//	PUT /api/admin/new-accounts  {registration, role, groups, access, folder,
+//	                              quota_bytes, role_quotas}
 //
 // The platform's administrators only: the setting is the install's.
 type NewAccounts struct {
@@ -51,8 +52,13 @@ type newAccountsBody struct {
 	Groups        []int64                `json:"groups"`
 	Access        []auth.NewAccountGrant `json:"access"`
 	// Folder is the folder of its own each new account gets; null: off.
-	Folder  *auth.NewAccountFolder `json:"folder"`
-	Summary newAccountsSummary     `json:"summary"`
+	Folder *auth.NewAccountFolder `json:"folder"`
+	// QuotaBytes is the storage quota every new account starts with; 0 is
+	// unlimited. RoleQuotas are the roles with a value of their own (GitHub
+	// #152, auth.StartingAccess.QuotaFor).
+	QuotaBytes int64                      `json:"quota_bytes"`
+	RoleQuotas []auth.NewAccountRoleQuota `json:"role_quotas"`
+	Summary    newAccountsSummary         `json:"summary"`
 }
 
 // Get answers GET /api/admin/new-accounts.
@@ -71,17 +77,22 @@ func (h *NewAccounts) body(ctx context.Context) newAccountsBody {
 			Approval:    auth.RegistrationApprovalSetting.Resolve(ctx, h.Store),
 			VerifyEmail: auth.RegistrationVerifySetting.Resolve(ctx, h.Store),
 		},
-		Role:    wireRole(sa.Role),
-		Groups:  sa.Groups,
-		Access:  sa.Access,
-		Folder:  sa.Folder,
-		Summary: summarizeNewAccounts(ctx, h.Store, sa),
+		Role:       wireRole(sa.Role),
+		Groups:     sa.Groups,
+		Access:     sa.Access,
+		Folder:     sa.Folder,
+		QuotaBytes: sa.Quota,
+		RoleQuotas: sa.RoleQuotas,
+		Summary:    summarizeNewAccounts(ctx, h.Store, sa),
 	}
 	if out.Groups == nil {
 		out.Groups = []int64{}
 	}
 	if out.Access == nil {
 		out.Access = []auth.NewAccountGrant{}
+	}
+	if out.RoleQuotas == nil {
+		out.RoleQuotas = []auth.NewAccountRoleQuota{}
 	}
 	if h.Reg != nil {
 		out.MailReady = h.Reg.Mailer.Ready(ctx)
@@ -108,13 +119,18 @@ type newAccountsPut struct {
 	// Folder: absent keeps the own folder as it is, null switches it off, an
 	// object ({storage_id, parent}) switches it on there.
 	Folder json.RawMessage `json:"folder"`
+	// QuotaBytes: absent keeps the quota every new account starts with; 0 is
+	// unlimited. RoleQuotas: absent keeps the roles' own values, a list
+	// (empty too) replaces them.
+	QuotaBytes *int64                     `json:"quota_bytes"`
+	RoleQuotas []auth.NewAccountRoleQuota `json:"role_quotas"`
 }
 
 // Put answers PUT /api/admin/new-accounts. Everything it holds is saved at
 // once; a part left out of the body keeps what is stored.
 //
-//	400 {error, field, index?, code, message}  a role, group or access the
-//	    setting cannot hold (auth.StartingAccessError)
+//	400 {error, field, index?, code, message}  a role, group, access, folder
+//	    or quota the setting cannot hold (auth.StartingAccessError)
 func (h *NewAccounts) Put(w http.ResponseWriter, r *http.Request) {
 	if !requireSupertenant(w, r, newAccountsAreInstanceWide) {
 		return
@@ -135,6 +151,12 @@ func (h *NewAccounts) Put(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Access != nil {
 		want.Access = req.Access
+	}
+	if req.QuotaBytes != nil {
+		want.Quota = *req.QuotaBytes
+	}
+	if req.RoleQuotas != nil {
+		want.RoleQuotas = req.RoleQuotas
 	}
 	if len(req.Folder) > 0 {
 		want.Folder = nil
@@ -157,7 +179,7 @@ func (h *NewAccounts) Put(w http.ResponseWriter, r *http.Request) {
 			"error": bad.English, "field": bad.Field, "code": bad.Code,
 			"message": srvtext.Text(requestLang(r), key, nil),
 		}
-		if bad.Field == "groups" || bad.Field == "access" {
+		if bad.Field == "groups" || bad.Field == "access" || bad.Field == "role_quotas" {
 			body["index"] = bad.Index
 		}
 		writeJSON(w, http.StatusBadRequest, body)
@@ -191,6 +213,14 @@ func (h *NewAccounts) Put(w http.ResponseWriter, r *http.Request) {
 		auth.AddAuditDetail(ctx, "folder_parent", f.Parent)
 	} else {
 		auth.AddAuditDetail(ctx, "folder", false)
+	}
+	auth.AddAuditDetail(ctx, "quota_bytes", clean.Quota)
+	if len(clean.RoleQuotas) > 0 {
+		rq := map[string]int64{}
+		for _, q := range clean.RoleQuotas {
+			rq[q.Role] = q.QuotaBytes
+		}
+		auth.AddAuditDetail(ctx, "role_quotas", rq)
 	}
 	if s := req.Registration; s != nil {
 		auth.AddAuditDetail(ctx, "registration", s.Enabled)
@@ -229,6 +259,21 @@ type summaryFolder struct {
 	Parent      string `json:"parent"`
 }
 
+// summaryQuota is the storage quota a new account starts with: Bytes for
+// every new account (0: unlimited), and the roles with a value of their own,
+// by name. A custom role removed since is left out, as QuotaFor never meets
+// it.
+type summaryQuota struct {
+	Bytes int64              `json:"bytes"`
+	Roles []summaryRoleQuota `json:"roles"`
+}
+
+type summaryRoleQuota struct {
+	// Role is "builtin" (Value admin, user or viewer) or "custom" (ID, Name).
+	Role  summaryRole `json:"role"`
+	Bytes int64       `json:"bytes"`
+}
+
 // newAccountsSummary is what a new account starts with as it stands now -
 // what StartNewAccount would give: a role, group or storage removed since the
 // setting was saved is left out, as it would be - and the warning the pages
@@ -239,6 +284,8 @@ type newAccountsSummary struct {
 	Access []summaryAccess `json:"access"`
 	// Folder is the folder of its own a new account gets; null: none.
 	Folder *summaryFolder `json:"folder"`
+	// Quota is the storage quota it starts with.
+	Quota summaryQuota `json:"quota"`
 	// RBACStorages counts the storages with per-item access control on: a
 	// new account reaches them only through a group or an access given here
 	// (or an administrator's grant later).
@@ -250,9 +297,23 @@ type newAccountsSummary struct {
 }
 
 func summarizeNewAccounts(ctx context.Context, store db.Store, sa auth.StartingAccess) newAccountsSummary {
-	out := newAccountsSummary{Role: summaryRole{Kind: "builtin", Value: model.RoleUser}, Groups: []summaryGroup{}, Access: []summaryAccess{}}
+	out := newAccountsSummary{
+		Role: summaryRole{Kind: "builtin", Value: model.RoleUser}, Groups: []summaryGroup{}, Access: []summaryAccess{},
+		Quota: summaryQuota{Bytes: sa.Quota, Roles: []summaryRoleQuota{}},
+	}
 	if store == nil {
 		return out
+	}
+	for _, rq := range sa.RoleQuotas {
+		role := summaryRole{Kind: "builtin", Value: rq.Role}
+		if id, custom := auth.CustomRoleID(rq.Role); custom {
+			rule, err := store.GetPermissionRule(ctx, id)
+			if err != nil || rule == nil {
+				continue
+			}
+			role = summaryRole{Kind: "custom", ID: rule.ID, Name: rule.Name}
+		}
+		out.Quota.Roles = append(out.Quota.Roles, summaryRoleQuota{Role: role, Bytes: rq.QuotaBytes})
 	}
 	switch id, custom := auth.CustomRoleID(sa.Role); {
 	case custom:

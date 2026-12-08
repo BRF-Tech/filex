@@ -45,11 +45,15 @@ import { groupHitsByAccount } from '../lib/searchHit';
 import { matchedInContent, snippetSegments } from '../lib/snippet';
 import { actionIconSvg } from '../lib/actionIcons';
 import { fileIconTile } from '../lib/fileIcons';
+import { useLookVars } from '../lib/folderLook';
 import { foldText } from '../lib/fileFilters';
 import { visibleName } from '../lib/nameRule';
 import { useLocale } from '../composables/useLocale';
 import { labelHomeSegments } from '../lib/homeFolder';
 import { sayFailure } from '../lib/errorWords';
+
+/** Folder appearance (GitHub #157): a folder row's mark takes its look. */
+const lookOf = useLookVars();
 
 const props = defineProps<{
   open: boolean;
@@ -158,6 +162,11 @@ function extOf(name: string): string {
  * The row's mark. Static markup from our own two icon modules — never a
  * string that came off the wire, which is what lets the template v-html it.
  */
+/** A folder row's mark takes its look (lib/folderLook); every other row none. */
+function markLook(it: PaletteItem): Record<string, string> | undefined {
+  return it.kind === 'file' ? lookOf(it.node) : undefined;
+}
+
 function iconHtml(it: PaletteItem): string {
   if (it.kind === 'file') return fileIconTile(it.node);
   if (it.kind === 'hit') {
@@ -638,7 +647,7 @@ onBeforeUnmount(() => {
             @click="choose(it)"
           >
             <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/actionIcons + lib/fileIcons -->
-            <span class="fe-cmdp__icon" aria-hidden="true" v-html="iconHtml(it)"></span>
+            <span class="fe-cmdp__icon" aria-hidden="true" :style="markLook(it)" v-html="iconHtml(it)"></span>
             <span class="fe-cmdp__label"><bdi>{{ it.label }}</bdi></span>
           </button>
 
@@ -656,7 +665,7 @@ onBeforeUnmount(() => {
               @click="choose(it)"
             >
               <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/actionIcons + lib/fileIcons -->
-              <span class="fe-cmdp__icon" aria-hidden="true" v-html="iconHtml(it)"></span>
+              <span class="fe-cmdp__icon" aria-hidden="true" :style="markLook(it)" v-html="iconHtml(it)"></span>
               <span class="fe-cmdp__label"><bdi>{{ it.label }}</bdi></span>
             </button>
           </template>
@@ -709,7 +718,7 @@ onBeforeUnmount(() => {
                 @dragstart="onHitDragStart(it, $event)"
               >
                 <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/actionIcons + lib/fileIcons -->
-                <span class="fe-cmdp__icon" aria-hidden="true" v-html="iconHtml(it)"></span>
+                <span class="fe-cmdp__icon" aria-hidden="true" :style="markLook(it)" v-html="iconHtml(it)"></span>
                 <span class="fe-cmdp__hitbody">
                   <span class="fe-cmdp__hitline">
                     <span class="fe-cmdp__label"><bdi>{{ it.label }}</bdi></span>
@@ -754,7 +763,7 @@ onBeforeUnmount(() => {
               @keydown.enter.prevent="choose(it)"
             >
               <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/actionIcons + lib/fileIcons -->
-              <span class="fe-cmdp__icon" aria-hidden="true" v-html="iconHtml(it)"></span>
+              <span class="fe-cmdp__icon" aria-hidden="true" :style="markLook(it)" v-html="iconHtml(it)"></span>
               <span class="fe-cmdp__label"><bdi>{{ it.label }}</bdi></span>
               <button
                 v-if="it.kind === 'saved'"
@@ -781,7 +790,7 @@ onBeforeUnmount(() => {
               @click="choose(it)"
             >
               <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/actionIcons + lib/fileIcons -->
-              <span class="fe-cmdp__icon" aria-hidden="true" v-html="iconHtml(it)"></span>
+              <span class="fe-cmdp__icon" aria-hidden="true" :style="markLook(it)" v-html="iconHtml(it)"></span>
               <span class="fe-cmdp__label"><bdi>{{ it.label }}</bdi></span>
             </button>
           </template>

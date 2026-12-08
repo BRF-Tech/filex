@@ -135,7 +135,7 @@ func (h *Storages) IntervalAdvice(w http.ResponseWriter, r *http.Request) {
 	}
 	advice, err := h.adviceFor(r.Context(), st, mode, intervalS)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "IntervalAdvice", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, advice)

@@ -138,6 +138,50 @@ func trashEntryOf(rel string) (string, bool) {
 	return syspath.Trash + "/" + key, true
 }
 
+// trashedEntry is one entry of the trash as the catalogue holds it: where it
+// lies (at, `.filex-trash/<key>`), the path it had before the delete (orig,
+// its storage_key) and when it went in.
+type trashedEntry struct {
+	storageID int64
+	at, orig  string
+	deleted   time.Time
+}
+
+// trashedEntries lists the trash's entries that say where they came from,
+// oldest first: what CarryTrashedGrants (grants) and
+// SettleLegacyAppPluginState (an app's per-file records) carry into the
+// trash with each, once, for the deletes an older version made without
+// carrying anything. q rebinds the placeholders for the engine. The rows are
+// closed before it returns, so the caller may start a transaction per entry
+// (SQLite has one connection).
+func trashedEntries(ctx context.Context, c Querier, q func(string) string) ([]trashedEntry, error) {
+	pfx, slashed := syspath.Trash+"/", "/"+syspath.Trash+"/"
+	rows, err := c.QueryContext(ctx, q(`SELECT storage_id, path, storage_key, deleted_at FROM nodes
+		WHERE deleted_at IS NOT NULL AND (SUBSTR(path,1,?)=? OR SUBSTR(path,1,?)=?)
+		ORDER BY deleted_at, id`), PrefixChars(pfx), pfx, PrefixChars(slashed), slashed)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var entries []trashedEntry
+	for rows.Next() {
+		var e trashedEntry
+		var at string
+		var key sql.NullString
+		var deleted sql.NullTime
+		if err := rows.Scan(&e.storageID, &at, &key, &deleted); err != nil {
+			return nil, err
+		}
+		e.at, e.orig = GrantRel(at), GrantRel(key.String)
+		if root, ok := trashEntryOf(e.at); !ok || root != e.at || !key.Valid || e.orig == "" || syspath.InTrash(e.orig) || !deleted.Valid {
+			continue
+		}
+		e.deleted = deleted.Time
+		entries = append(entries, e)
+	}
+	return entries, rows.Err()
+}
+
 // grantRank orders the levels (model.GrantViewer < GrantEditor < GrantOwner).
 func grantRank(level string) int {
 	switch level {
@@ -466,40 +510,10 @@ type TrashedGrantsCarried struct {
 // and a second run finds nothing left to move for it.
 func (g *GroupSQL) CarryTrashedGrants(ctx context.Context) (TrashedGrantsCarried, error) {
 	var out TrashedGrantsCarried
-	type entry struct {
-		storageID int64
-		at, orig  string
-		deleted   time.Time
-	}
-	pfx, slashed := syspath.Trash+"/", "/"+syspath.Trash+"/"
-	rows, err := g.db(ctx).QueryContext(ctx, g.q(`SELECT storage_id, path, storage_key, deleted_at FROM nodes
-		WHERE deleted_at IS NOT NULL AND (SUBSTR(path,1,?)=? OR SUBSTR(path,1,?)=?)
-		ORDER BY deleted_at, id`), PrefixChars(pfx), pfx, PrefixChars(slashed), slashed)
+	entries, err := trashedEntries(ctx, g.db(ctx), g.q)
 	if err != nil {
 		return out, err
 	}
-	var entries []entry
-	for rows.Next() {
-		var e entry
-		var at string
-		var key sql.NullString
-		var deleted sql.NullTime
-		if err := rows.Scan(&e.storageID, &at, &key, &deleted); err != nil {
-			rows.Close()
-			return out, err
-		}
-		e.at, e.orig = GrantRel(at), GrantRel(key.String)
-		if root, ok := trashEntryOf(e.at); !ok || root != e.at || !key.Valid || e.orig == "" || syspath.InTrash(e.orig) || !deleted.Valid {
-			continue
-		}
-		e.deleted = deleted.Time
-		entries = append(entries, e)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return out, err
-	}
-	rows.Close()
 	for _, e := range entries {
 		res, err := g.moveGrants(ctx, e.storageID, e.orig, e.at, func(gr *model.FileGrant) bool {
 			return !gr.CreatedAt.After(e.deleted)

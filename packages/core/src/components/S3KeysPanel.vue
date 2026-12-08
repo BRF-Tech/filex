@@ -17,7 +17,7 @@
  * or revokes the key — so the panel cannot become a place where a credential
  * quietly persists.
  */
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import type { ExplorerConfig, LocaleCode } from '../types/ExplorerConfig';
 import type { S3AccessKey } from '../types/S3Keys';
 import { useLocale } from '../composables/useLocale';
@@ -65,10 +65,21 @@ const bucketChoices = computed<SelectOption[]>(() => [
   ...props.storages.map((s) => ({ value: s, label: s })),
 ]);
 const prefix = ref('');
+const chroot = ref(false);
+/* "Show folder as root" means something only with a folder to show: the
+   option is not drawn until a bucket and a folder are both chosen, and a
+   choice made earlier is dropped the moment either is cleared, so a hidden
+   box can never send `chroot` (the server would refuse it anyway,
+   s3_key_chroot_needs_folder). */
+const canChroot = computed(() => !!bucket.value && !!prefix.value.trim());
 const busy = ref(false);
 const confirmRevoke = ref<number | null>(null);
 const copied = ref<string | null>(null);
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+watch(canChroot, (ok) => {
+  if (!ok) chroot.value = false;
+});
 
 /** Publish whatever the guide should render with, whenever it changes. */
 function publish() {
@@ -96,8 +107,10 @@ async function mint() {
       label: label.value.trim() || t('conn.s3keys.defaultLabel'),
       bucket: bucket.value.trim() || undefined,
       prefix: prefix.value.trim() || undefined,
+      chroot: chroot.value || undefined,
     });
     label.value = '';
+    chroot.value = false;
     publish();
   } finally {
     busy.value = false;
@@ -232,7 +245,8 @@ function shortDate(v?: string | null): string {
   return Number.isNaN(ms) ? '' : formatDate(ms);
 }
 
-/** What a key is limited to, in one line. */
+/** What a key is limited to, in one line. A rooted key says so with a pill
+ *  beside it (the `cell-scope` slot), the way a storage's read-only does. */
 function scopeOf(k: S3AccessKey): string {
   if (!k.bucket) return t('conn.s3keys.scopeAll');
   return k.prefix ? `${k.bucket}/${k.prefix}` : k.bucket;
@@ -279,10 +293,19 @@ function scopeOf(k: S3AccessKey): string {
         :disabled="!bucket"
         data-testid="s3-key-prefix"
       />
+      <label v-if="canChroot" class="fe-checkbox fe-s3keys__check">
+        <input v-model="chroot" type="checkbox" data-testid="s3-key-chroot" />
+        <span>{{ t('conn.s3keys.chroot') }}</span>
+      </label>
       <button class="fe-s3keys__btn" :disabled="busy" data-testid="s3-key-mint" @click="mint">
         {{ t('conn.s3keys.mint') }}
       </button>
     </div>
+    <!-- What the option does, said where it is chosen rather than in a hover
+         title a touch screen never shows. -->
+    <p v-if="canMint && canChroot" class="fe-s3keys__hint" data-testid="s3-key-chroot-hint">
+      {{ t('conn.s3keys.chrootHint') }}
+    </p>
     <p v-if="canMint" class="fe-s3keys__hint">{{ t('conn.s3keys.inheritNote') }}</p>
 
     <!-- ── the one-time secret ──────────────────────────────────── -->
@@ -329,6 +352,20 @@ function scopeOf(k: S3AccessKey): string {
       <template #cell-key="{ row }">
         <code class="tbl-mono">{{ row.access_key_id }}</code>
       </template>
+      <!-- The scope, and for a rooted key the pill that says the client sees
+           this folder as its whole bucket (the shared `fe-stag tbl-pill`, the
+           mark a read-only storage wears). -->
+      <template #cell-scope="{ row }">
+        <span class="fe-s3keys__scope">
+          <span class="fe-list__cell-text" :title="scopeOf(row)"><bdi>{{ scopeOf(row) }}</bdi></span>
+          <span
+            v-if="row.chroot"
+            class="fe-stag tbl-pill"
+            :title="t('conn.s3keys.chrootHint')"
+            data-testid="s3-key-rooted"
+          >{{ t('conn.s3keys.rooted') }}</span>
+        </span>
+      </template>
     </DataTable>
   </section>
 </template>
@@ -369,9 +406,26 @@ function scopeOf(k: S3AccessKey): string {
 }
 .fe-s3keys__form {
   display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr auto;
+  grid-template-columns: 1.4fr 1fr 1fr auto auto;
   gap: 8px;
   align-items: center;
+}
+/* The box and its words are the shared `.fe-checkbox` (base.css); only the
+   panel's smaller, quieter type is its own. */
+.fe-s3keys__check {
+  color: var(--fe-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+/* Text first, pill after it in reading order: a flex row follows the
+   document's direction, so in an RTL language the pill sits on the left
+   with no rule of its own. */
+.fe-s3keys__scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 @media (max-width: 640px) {
   .fe-s3keys__form {

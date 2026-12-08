@@ -38,6 +38,8 @@ const auth = useAuthStore();
 const id = computed(() => Number(route.params.id));
 const detail = ref<GroupDetail | null>(null);
 const roles = ref<PermissionRule[]>([]);
+/** The custom roles were listed (an answer, not the fallback after a refusal). */
+const rolesListed = ref(false);
 const loading = ref(true);
 const saving = ref(false);
 
@@ -56,9 +58,10 @@ async function load() {
   try {
     const [d, rs] = await Promise.all([
       GroupsApi.get(id.value),
-      RolesApi.listRules().catch(() => ({ rules: [] as PermissionRule[] })),
+      RolesApi.listRules().catch(() => null),
     ]);
-    roles.value = rs.rules;
+    roles.value = rs?.rules ?? [];
+    rolesListed.value = rs != null;
     apply(d);
   } catch (e) {
     toast.error(extractError(e, t('errors.generic')));
@@ -110,6 +113,12 @@ const roleOptions = computed(() => [
   ...(auth.isAdmin || roleId.value === ADMIN ? [{ value: ADMIN, label: t('groups.fields.adminRole') }] : []),
   ...roles.value.map((r) => ({ value: String(r.id), label: r.enabled ? r.name : `${r.name} (${t('permissions.rules.disabled')})` })),
 ]);
+// A group's role is a custom role (or Administrator): User and Viewer are the
+// built-in levels of a person with no role, never in this list. With no custom
+// role yet the list is "No role" and "Administrator" only, which reads like a
+// fault (GitHub #160), so an administrator - the one who can make a role, on
+// Roles - is told so, with the way there (docs/GROUPS.md → The role).
+const noCustomRoles = computed(() => auth.isAdmin && rolesListed.value && roles.value.length === 0);
 
 async function save() {
   if (!detail.value) return;
@@ -293,6 +302,13 @@ const grantColumns = computed<DataColumn<GroupGrant>[]>(() => [
         :disabled="roleId === ADMIN && !auth.isAdmin"
         data-testid="group-role"
       />
+      <p v-if="noCustomRoles" class="flex gap-1.5 text-xs text-zinc-500 dark:text-zinc-400" data-testid="group-role-none">
+        <Info class="h-3.5 w-3.5 shrink-0 mt-0.5" />
+        <span>
+          {{ t('groups.fields.noCustomRoles') }}
+          <RouterLink :to="{ name: 'roles' }" class="text-brand-600 hover:underline dark:text-brand-400" data-testid="group-role-none-link">{{ t('groups.fields.noCustomRolesLink') }}</RouterLink>
+        </span>
+      </p>
       <Input
         v-if="roleId !== '' && roleId !== ADMIN"
         v-model="priority"

@@ -165,7 +165,7 @@ func answerE2E(w http.ResponseWriter, r *http.Request, st *model.Storage, err er
 		writeError(w, r, http.StatusInternalServerError, "e2e_policy_undecided", nil)
 		return true
 	}
-	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	writeInternal(w, r, "answerE2E", err)
 	return true
 }
 

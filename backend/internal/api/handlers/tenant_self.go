@@ -292,7 +292,7 @@ func (h *TenantSelf) CreateProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if got, err := h.Store.GetAuthInstanceBySlug(ctx, slug); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "CreateProvider", err)
 		return
 	} else if got != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "slug_taken", "field": "slug"})
@@ -310,7 +310,7 @@ func (h *TenantSelf) CreateProvider(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.Store.BindAuthInstance(ctx, p.ID, row.ID, model.AuthBindExplicit); err != nil {
 		_ = h.Store.DeleteAuthInstance(ctx, row.ID)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "CreateProvider", err)
 		return
 	}
 	auth.SetAuditTarget(ctx, strconv.FormatInt(row.ID, 10), slug)
@@ -351,7 +351,7 @@ func (h *TenantSelf) UpdateProvider(w http.ResponseWriter, r *http.Request) {
 	}
 	cur, err := authsetup.StoredOfRow(row)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "UpdateProvider", err)
 		return
 	}
 	body := parseUpdate(raw)
@@ -390,13 +390,13 @@ func (h *TenantSelf) DeleteProvider(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := h.Store.DeleteAuthInstance(ctx, row.ID); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "DeleteProvider", err)
 		return
 	}
 	auth.SetAuditTarget(ctx, strconv.FormatInt(row.ID, 10), row.Slug)
 	auth.AddAuditDetail(ctx, "tenant", p.ID)
 	if err := h.Live.Reload(ctx); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload: " + err.Error()})
+		writeInternal(w, r, "reload", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -415,7 +415,7 @@ func (h *TenantSelf) TestProvider(w http.ResponseWriter, r *http.Request) {
 	}
 	cur, err := authsetup.StoredOfRow(row)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "TestProvider", err)
 		return
 	}
 	var draft map[string]any
@@ -476,7 +476,7 @@ func (h *TenantSelf) SetInsecure(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	if err := h.Store.SetProviderAllowInsecureAuth(ctx, p.ID, *req.Allow); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "SetInsecure", err)
 		return
 	}
 	auth.SetAuditTarget(ctx, strconv.FormatInt(p.ID, 10), p.Slug)
@@ -484,7 +484,7 @@ func (h *TenantSelf) SetInsecure(w http.ResponseWriter, r *http.Request) {
 	auth.AddAuditDetail(ctx, "allow_after", *req.Allow)
 	if h.Live != nil {
 		if err := h.Live.Reload(ctx); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "reload: " + err.Error()})
+			writeInternal(w, r, "reload", err)
 			return
 		}
 	}
@@ -541,7 +541,7 @@ func (h *TenantSelf) AddDomain(w http.ResponseWriter, r *http.Request) {
 	d, err := h.Domains.Add(ctx, p, req.Domain, callerRef(r))
 	if err != nil {
 		if !domainRefusal(w, err) {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "AddDomain", err)
 		}
 		return
 	}
@@ -580,7 +580,7 @@ func (h *TenantSelf) CheckDomain(w http.ResponseWriter, r *http.Request) {
 	}
 	checked, changed, err := h.Domains.Check(r.Context(), d)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "CheckDomain", err)
 		return
 	}
 	auth.SetAuditTarget(r.Context(), strconv.FormatInt(d.ID, 10), d.Domain)
@@ -602,7 +602,7 @@ func (h *TenantSelf) DeleteDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.DeleteProviderDomain(r.Context(), d.ID); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "DeleteDomain", err)
 		return
 	}
 	auth.SetAuditTarget(r.Context(), strconv.FormatInt(d.ID, 10), d.Domain)
@@ -652,7 +652,7 @@ func (h *TenantSelf) setCert(w http.ResponseWriter, r *http.Request, p *model.Pr
 	}
 	if err := tenantdomain.SetCertificate(ctx, h.Store, box, d, certPEM, keyPEM, time.Now().UTC()); err != nil {
 		if !domainRefusal(w, err) {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "setCert", err)
 		}
 		return
 	}

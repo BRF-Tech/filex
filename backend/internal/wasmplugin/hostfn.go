@@ -14,6 +14,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/storage"
+	"github.com/brf-tech/filex/backend/internal/syspath"
 	"github.com/brf-tech/filex/backend/pkg/pluginkit/wire"
 )
 
@@ -95,6 +96,9 @@ func hostFunctions() []HostFunc {
 		jsonFn("media_stream_state", PermMediaStream, hfMediaStreamState),
 		jsonFn("media_stream_close", PermMediaStream, hfMediaStreamClose),
 		rawFn("file_read_at", "", hfFileReadAt),
+		// How folders look (folder_looks.go, GitHub #157).
+		jsonFn("folder_look_get", PermFoldersLook, hfFolderLookGet),
+		jsonFn("folder_look_set", PermFoldersLook, hfFolderLookSet),
 	}
 	return fns
 }
@@ -406,6 +410,13 @@ func hfSettingsGet(ctx context.Context, s *Scope, in json.RawMessage) (any, erro
 }
 
 // ── per-file state ─────────────────────────────────────────────────────
+//
+// A record names its file by the file's PATH (stateKeyRel), and goes where the
+// file goes (task #425, db app_state_move_sql.go): a rename or a move inside
+// one storage or to another rewrites it, a delete into the trash carries it to
+// the trash key and the restore brings it back, a delete for good removes it.
+// So a new file made under a name another one left never answers with that
+// one's records.
 
 func stateKey(s *Scope, ref string) (string, error) {
 	h, _, err := stateKeyRel(s, ref)
@@ -488,7 +499,8 @@ const maxStateBytes = 64 << 10
 // records "this document is waiting for a signature" on each file had no way
 // to find those files again, so its own list was empty until somebody
 // navigated to one. A deleted file drops out by itself (the join is to live
-// node rows), the answer is this plugin's state and nothing else, and every
+// node rows; a record in the trash is skipped here, for an item the catalogue
+// had no row for), the answer is this plugin's state and nothing else, and every
 // row is filtered through the ASKING PERSON's permission — a listing is not
 // a way around the ACL — and through the root of a `root:` token the call was
 // made with (mayList).
@@ -521,6 +533,11 @@ func hfStateList(ctx context.Context, s *Scope, in json.RawMessage) (any, error)
 		}
 		for _, f := range rows {
 			rel := strings.TrimPrefix(f.Path, "/")
+			// A record in the trash went there with its item (task #425);
+			// with no catalogue row to say it is deleted, the join keeps it.
+			if syspath.InTrash(rel) {
+				continue
+			}
 			if !s.mayList(ctx, f.StorageID, f.StorageName, rel) {
 				continue
 			}
@@ -633,9 +650,11 @@ func (s *Scope) handedPath(ctx context.Context, rel string) bool {
 	return s.hasInput(rel) || s.reg.keepsStateOn(ctx, s.plugin, s.storageID, rel)
 }
 
-// keepsStateOn reports whether app p keeps any state key on the file.
+// keepsStateOn reports whether app p keeps any state key on the file. A
+// record in the trash (task #425: it went there with its item) is not a file
+// the app may name.
 func (r *Registry) keepsStateOn(ctx context.Context, p *Installed, storageID int64, rel string) bool {
-	if p == nil || p.Row == nil || storageID <= 0 {
+	if p == nil || p.Row == nil || storageID <= 0 || syspath.InTrash(rel) {
 		return false
 	}
 	h := pathkey.Hash(storageID, "/"+strings.Trim(rel, "/"))

@@ -31,6 +31,7 @@ import { computed } from 'vue';
 import type { FileNode } from '../types/FileNode';
 import ThumbTile from './ThumbTile.vue';
 import { encryptedFolderTile, fileIconTile, isEncryptedFolder } from '../lib/fileIcons';
+import { lookIconUrl, useLookVars } from '../lib/folderLook';
 
 const props = withDefaults(
   defineProps<{
@@ -41,6 +42,11 @@ const props = withDefaults(
   }>(),
   { shape: 'peek' },
 );
+
+/** Folder appearance (GitHub #157): the folder's colour on both its halves
+ *  (`--flook`, `--flook-back`) and its emblem on the front. */
+const lookOf = useLookVars();
+const hasEmblem = computed(() => props.node.type === 'dir' && lookIconUrl(props.node.look) !== '');
 
 /** How many files a shape shows: the list's row has room for one. */
 const room = computed(() => (props.shape === 'mini' ? 1 : 3));
@@ -75,11 +81,12 @@ const prints = computed(() => {
   <div
     class="fe-fmosaic"
     :class="[`fe-fmosaic--${shape}`, `fe-fmosaic--${items.length}`]"
+    :style="lookOf(node)"
     aria-hidden="true"
     data-fe-mosaic
   >
     <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/fileIcons -->
-    <span v-if="isEncryptedFolder(node)" class="fe-fmosaic__glyph fe-grid__icon fe-grid__icon--svg" v-html="encryptedFolderTile()"></span>
+    <span v-if="isEncryptedFolder(node)" class="fe-fmosaic__glyph fe-grid__icon fe-grid__icon--svg" v-html="encryptedFolderTile(node)"></span>
     <div v-else class="fe-fmosaic__stage">
       <!-- The back, with its tab on the inline-start side. -->
       <svg class="fe-fmosaic__back" viewBox="0 0 120 88" preserveAspectRatio="none" focusable="false">
@@ -100,6 +107,8 @@ const prints = computed(() => {
       <svg class="fe-fmosaic__front" viewBox="0 0 120 56" preserveAspectRatio="none" focusable="false">
         <path d="M5 0h110a5 5 0 0 1 5 5.4l-3.3 44.6a6 6 0 0 1-6 5.6H9.3a6 6 0 0 1-6-5.6L0 5.4A5 5 0 0 1 5 0z" />
       </svg>
+      <!-- The emblem, on the front: a mask the stylesheet fills (lib/folderLook). -->
+      <span v-if="hasEmblem" class="fe-fmosaic__emblem"></span>
     </div>
   </div>
 </template>

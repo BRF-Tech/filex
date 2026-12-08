@@ -129,6 +129,9 @@ func (h *Manager) SyncSoftDelete(ctx context.Context, storageID int64, src, tras
 		normalizeDBPath(trashRel), writehook.OriginOps)
 	existing, err := h.Store.GetNodeByPath(ctx, storageID, origHash)
 	if err != nil || existing == nil {
+		// No row to retag: the apps' records still go into the trash with
+		// the bytes (task #425; SoftDeleteAndRetag does it for a row).
+		h.Store.AppStateIntoTrash(ctx, storageID, origClean, normalizeDBPath(trashRel))
 		return
 	}
 	trashClean := normalizeDBPath(trashRel)
@@ -160,7 +163,9 @@ func (h *Manager) SyncHardDelete(ctx context.Context, storageID int64, src strin
 
 // SyncMovedAway implements ops.MovedAwaySync: the source of a move to another
 // storage is gone, and so are the grants written about it
-// (protocolsync.GrantsLeave, the AI/MCP move's own end too).
+// (protocolsync.GrantsLeave, the AI/MCP move's own end too). The apps'
+// per-file records go with the item to where it landed
+// (protocolsync.AppStateLeave, task #425).
 func (h *Manager) SyncMovedAway(ctx context.Context, srcStorageID int64, src string, dstStorageID int64, dst string) {
 	st, err := h.Store.GetStorage(ctx, srcStorageID)
 	if err != nil || st == nil {
@@ -168,8 +173,9 @@ func (h *Manager) SyncMovedAway(ctx context.Context, srcStorageID int64, src str
 			slog.Int64("storage", srcStorageID), slog.String("path", src))
 		return
 	}
-	protocolsync.New(h.Store, h.Index, nil, writehook.OriginOps).
-		GrantsLeave(ctx, st, src, dstStorageID, dst)
+	sy := protocolsync.New(h.Store, h.Index, nil, writehook.OriginOps)
+	sy.AppStateLeave(ctx, st, src, dstStorageID, dst)
+	sy.GrantsLeave(ctx, st, src, dstStorageID, dst)
 }
 
 var _ ops.MovedAwaySync = (*Manager)(nil)

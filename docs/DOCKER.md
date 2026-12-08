@@ -102,7 +102,7 @@ docker build \
 | `filex`       | (default)    | Slim image, SQLite + local storage |
 | `filex-full`  | `full`       | Full image with thumbnail tools |
 | `onlyoffice`  | `onlyoffice` | ONLYOFFICE Document Server - optional: the Office editor app edits office documents without it. Pinned to the version filex is tested against; `ONLYOFFICE_IMAGE` picks another, never `latest` |
-| `postgres`    | `postgres`   | Postgres 16 (set `FILEX_DB_DRIVER=postgres`) |
+| `postgres`    | `postgres`   | Postgres 16 (set `FILEX_DB_DRIVER=postgres`, `FILEX_DB_DSN` and `FILEX_DB_PASSWORD`, below) |
 | `versitygw`   | `versitygw`  | S3 server (Versity S3 Gateway; [STORAGE.md → A local S3 server](STORAGE.md#a-local-s3-server)) |
 
 The production-shaped stack in [`deploy/compose/docker-compose.full.yml`](../deploy/compose/docker-compose.full.yml)
@@ -156,7 +156,10 @@ FILEX_OIDC_ISSUER=https://auth.example.com/realms/main
 FILEX_OIDC_CLIENT_ID=filex
 FILEX_OIDC_CLIENT_SECRET=changeme
 FILEX_DB_DRIVER=postgres
-FILEX_DB_DSN=postgres://filex:changeme@postgres:5432/filex?sslmode=disable
+FILEX_DB_DSN=postgres://filex@postgres:5432/filex?sslmode=disable
+# The password apart from the DSN, the same as POSTGRES_PASSWORD below: filex
+# writes it into the DSN itself, so a generated one with / + % # works as is.
+FILEX_DB_PASSWORD=changeme
 
 # --- ONLYOFFICE Document Server (optional, --profile onlyoffice) ---
 # ONLYOFFICE_JWT_SECRET=please-change-me-shared-with-filex
@@ -430,6 +433,16 @@ services:
       - traefik.http.middlewares.filex-bigbody.buffering.maxRequestBodyBytes=5368709120
       - traefik.http.routers.filex.middlewares=filex-bigbody
 ```
+
+⚠ The `buffering` middleware holds back the whole **response** too, not only
+the request. An S3 `CompleteMultipartUpload` that runs long keeps its
+connection alive with a space every 10 seconds
+([PROTOCOLS.md](PROTOCOLS.md#large-objects-and-long-completions)), and behind
+this middleware none of them reaches the client before the write is done - a
+proxy in front with an idle timeout cuts the connection. Serve the S3 host
+(`FILEX_S3_DOMAIN`) through a router of its own without the middleware, or,
+on a Traefik version that has the option, set
+`buffering.disableResponseBuffer=true` on it.
 
 ### Caddy
 

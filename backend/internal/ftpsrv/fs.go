@@ -616,6 +616,8 @@ func mapStorageErr(err error) error {
 		return os.ErrPermission
 	case storage.IsNameTooLong(err):
 		return errNameTooLong
+	case storage.IsTooLarge(err):
+		return errTooLarge
 	case errors.Is(err, leafname.ErrRefused):
 		return fmt.Errorf("%w: %w", ftpserver.ErrFileNameNotAllowed, err)
 	case errors.As(err, &pathErr):
@@ -630,6 +632,12 @@ func mapStorageErr(err error) error {
 // errNameTooLong is a name the storage could not hold: 553, the reply FTP
 // keeps for a file name that is not allowed (ftpserver.ErrFileNameNotAllowed).
 var errNameTooLong = fmt.Errorf("%w: name too long", ftpserver.ErrFileNameNotAllowed)
+
+// errTooLarge is a file larger than the storage takes (storage.IsTooLarge,
+// issue #159): 552, the reply FTP keeps for "exceeded storage allocation"
+// (ftpserver.ErrStorageExceeded) - a refusal of this file, not a fault to
+// retry, and not the driver's text.
+var errTooLarge = fmt.Errorf("%w: the file is larger than this storage takes", ftpserver.ErrStorageExceeded)
 
 // refuseName asks the one rule (internal/leafname) of the name rel would give
 // an entry, before anything is written: the list's refused names - a

@@ -101,7 +101,7 @@ func (h *Shared) SharedWithMe(w http.ResponseWriter, r *http.Request) {
 
 	storages, err := h.Store.ListEnabledStorages(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "SharedWithMe", err)
 		return
 	}
 	scope := scopeOf(r.Context())
@@ -131,7 +131,7 @@ func (h *Shared) SharedWithMe(w http.ResponseWriter, r *http.Request) {
 		// group they are in is shared with them.
 		grants, gerr := acl.UserGrants(r.Context(), h.Store, st.ID, u)
 		if gerr != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": gerr.Error()})
+			writeInternal(w, r, "SharedWithMe", gerr)
 			return
 		}
 		// A grant naming a path inside filex's own directories is not an
@@ -220,6 +220,7 @@ func (h *Shared) SharedWithMe(w http.ResponseWriter, r *http.Request) {
 		files = append(files, rw.entry)
 	}
 	annotateStarred(r.Context(), h.Store, files)
+	annotateFolderLooks(r.Context(), h.Store, files)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"files":     files,

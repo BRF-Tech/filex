@@ -109,7 +109,7 @@ var LayoutNodes = map[string]bool{"row": true}
 // FieldTypes are the input types a form field may declare.
 var FieldTypes = map[string]bool{
 	"string": true, "password": true, "int": true, "bool": true,
-	"select": true, "text": true, "date": true,
+	"select": true, "text": true, "date": true, "color": true, "emblem": true,
 }
 
 // Permissions is the closed set a manifest may ask for; the parameterised
@@ -125,7 +125,7 @@ var Permissions = map[string]bool{
 	"mail:send": true, "notify:send": true, "users:lookup": true,
 	"settings": true, "state": true, "public_pages": true, "schedule": true,
 	"data": true, "public_routes": true, "link_shortener": true,
-	"media:stream": true,
+	"media:stream": true, "folders:look": true,
 }
 
 // KnownEngines are the engines a plugin may ask for. `office` is the office

@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -254,12 +255,12 @@ func (h *Grants) List(w http.ResponseWriter, r *http.Request) {
 	}
 	all, err := h.Store.ListFileGrantsByStorage(r.Context(), st.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "List", err)
 		return
 	}
 	groupGrants, err := h.Store.ListGroupFileGrantsByStorage(r.Context(), st.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "List", err)
 		return
 	}
 	all = append(all, groupGrants...)
@@ -396,7 +397,7 @@ func (h *Grants) Create(w http.ResponseWriter, r *http.Request) {
 		CreatedBy:  createdBy,
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Create", err)
 		return
 	}
 	// #196 - the person's open explorers ask their menu answers again.
@@ -423,7 +424,7 @@ func (h *Grants) createGroupGrant(w http.ResponseWriter, r *http.Request, st *mo
 		StorageID: st.ID, PathPrefix: rel, IsDir: h.grantIsDir(r.Context(), st, rel), GroupID: g.ID, Level: req.Level, CreatedBy: createdBy,
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "createGroupGrant", err)
 		return
 	}
 	created.GroupName = g.Name
@@ -487,7 +488,7 @@ func (h *Grants) Update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := h.Store.UpdateFileGrantLevel(r.Context(), id, req.Level); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Update", err)
 		return
 	}
 	emitAccessChanged(g.UserID) // #196
@@ -512,7 +513,7 @@ func (h *Grants) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.DeleteFileGrant(r.Context(), id); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Delete", err)
 		return
 	}
 	emitAccessChanged(g.UserID) // #196
@@ -559,7 +560,7 @@ func (h *Grants) UpdateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.UpdateGroupFileGrantLevel(r.Context(), g.ID, req.Level); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "UpdateGroup", err)
 		return
 	}
 	emitGroupAccessChanged(r.Context(), h.Store, g.GroupID) // #196
@@ -578,7 +579,7 @@ func (h *Grants) DeleteGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.DeleteGroupFileGrant(r.Context(), g.ID); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "DeleteGroup", err)
 		return
 	}
 	emitGroupAccessChanged(r.Context(), h.Store, g.GroupID) // #196
@@ -594,7 +595,7 @@ func (h *Grants) SearchGroups(w http.ResponseWriter, r *http.Request) {
 	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 	groups, err := h.Store.ListGroups(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "SearchGroups", err)
 		return
 	}
 	out := make([]map[string]any, 0, 10)
@@ -663,7 +664,7 @@ func refuseInTrash(w http.ResponseWriter) {
 func (h *Grants) AdminList(w http.ResponseWriter, r *http.Request) {
 	all, err := h.Store.ListAllFileGrants(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "AdminList", err)
 		return
 	}
 	// Multi-tenant: a tenant-admin only sees grants on its own storages
@@ -712,7 +713,7 @@ func (h *Grants) AdminList(w http.ResponseWriter, r *http.Request) {
 	// Groups' grants, in the same shape, with the group in place of the person.
 	groupGrants, err := h.Store.ListAllGroupFileGrants(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "AdminList", err)
 		return
 	}
 	groupName := map[int64]string{}
@@ -782,7 +783,7 @@ func (h *Grants) AdminDeleteGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.DeleteGroupFileGrant(r.Context(), id); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "AdminDeleteGroup", err)
 		return
 	}
 	emitGroupAccessChanged(r.Context(), h.Store, g.GroupID) // #196
@@ -825,7 +826,7 @@ func (h *Grants) AdminDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.DeleteFileGrant(r.Context(), id); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "AdminDelete", err)
 		return
 	}
 	emitAccessChanged(g.UserID) // #196
@@ -842,7 +843,7 @@ func (h *Grants) SearchUsers(w http.ResponseWriter, r *http.Request) {
 	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 	users, err := h.Store.ListUsers(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "SearchUsers", err)
 		return
 	}
 	out := make([]map[string]any, 0, 10)
@@ -966,7 +967,7 @@ func (h *Grants) Invite(w http.ResponseWriter, r *http.Request) {
 		if _, gerr := h.Store.CreateFileGrant(r.Context(), &model.FileGrant{
 			StorageID: st.ID, PathPrefix: rel, IsDir: isDir, UserID: u.ID, Level: req.Level, CreatedBy: createdBy,
 		}); gerr != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": gerr.Error()})
+			writeInternal(w, r, "Invite", gerr)
 			return
 		}
 		emitAccessChanged(u.ID) // #196
@@ -1004,7 +1005,7 @@ func (h *Grants) Invite(w http.ResponseWriter, r *http.Request) {
 		tempPw := randomPIN(12)
 		hash, herr := local.HashPassword(tempPw)
 		if herr != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": herr.Error()})
+			writeInternal(w, r, "Invite", herr)
 			return
 		}
 		// The new account starts in the language PICKED for it where it was
@@ -1042,8 +1043,17 @@ func (h *Grants) Invite(w http.ResponseWriter, r *http.Request) {
 		if _, gerr := h.Store.CreateFileGrant(r.Context(), &model.FileGrant{
 			StorageID: st.ID, PathPrefix: rel, IsDir: isDir, UserID: newU.ID, Level: req.Level, CreatedBy: createdBy,
 		}); gerr != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": gerr.Error()})
+			writeInternal(w, r, "Invite", gerr)
 			return
+		}
+		// The storage quota a new account of this role starts with (Admin →
+		// Settings → New accounts, GitHub #152): every new account gets it,
+		// one made by an invitation too. 0, unlimited, writes nothing.
+		if q := auth.StartingQuota(r.Context(), h.Store, role); q > 0 {
+			if qerr := h.Store.SetUserQuota(r.Context(), newU.ID, q); qerr != nil {
+				slog.Warn("grants: could not give the invited account its storage quota",
+					slog.Int64("user_id", newU.ID), slog.Int64("quota_bytes", q), slog.String("err", qerr.Error()))
+			}
 		}
 		loginURL := h.Tenants.FromRequest(r) + "/admin/"
 		emailed := h.tryMail(r.Context(), email, templates.Target{TenantID: mailTenant(r.Context(), nil), Lang: loc},
@@ -1083,7 +1093,7 @@ func (h *Grants) Invite(w http.ResponseWriter, r *http.Request) {
 	pin := applyLinkPolicy(&opts, linkSettings(r.Context(), h.ACL), time.Now())
 	sh, serr := h.Share.Create(r.Context(), opts)
 	if serr != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": serr.Error()})
+		writeInternal(w, r, "Invite", serr)
 		return
 	}
 	url := publicLinkOf(h.Tenants.FromRequest(r), sh)

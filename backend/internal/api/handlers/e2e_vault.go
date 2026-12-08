@@ -467,7 +467,7 @@ func (h *E2EVault) quotaRefused(w http.ResponseWriter, r *http.Request, size int
 	case errors.Is(err, quota.ErrFileTooLarge):
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": err.Error(), "code": "FILE_TOO_LARGE"})
 	default:
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "quotaRefused", err)
 	}
 	return true
 }
@@ -659,7 +659,7 @@ func (h *E2EVault) Create(w http.ResponseWriter, r *http.Request) {
 	if !existed && drv.Name() != "s3" {
 		if mk, ok := drv.(storage.Mkdirer); ok {
 			if err := mk.Mkdir(ctx, rel); err != nil {
-				writeJSON(w, mapDriverErr(err), map[string]string{"error": "mkdir: " + err.Error()})
+				writeDriverErr(w, r, "mkdir", err)
 				return
 			}
 		}
@@ -674,13 +674,13 @@ func (h *E2EVault) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := wr.Write(ctx, markerRel, bytes.NewReader(req.Marker), int64(len(req.Marker))); err != nil {
 		undo()
-		writeJSON(w, mapDriverErr(err), map[string]string{"error": "write: " + err.Error()})
+		writeDriverErr(w, r, "write", err)
 		return
 	}
 	vaultMkdirs(ctx, drv, rel, "v/idx")
 	if err := wr.Write(ctx, indexRel, bytes.NewReader(index), int64(len(index))); err != nil {
 		undo()
-		writeJSON(w, mapDriverErr(err), map[string]string{"error": "write: " + err.Error()})
+		writeDriverErr(w, r, "write", err)
 		return
 	}
 	if _, err := h.M.ensureDirChain(ctx, st.ID, rel); err != nil {
@@ -725,7 +725,7 @@ func (h *E2EVault) State(w http.ResponseWriter, r *http.Request) {
 	}
 	idx, err := vaultIndexes(ctx, v.drv, v.rel, false, h.Locks.Now())
 	if err != nil {
-		writeJSON(w, mapDriverErr(err), map[string]string{"error": "list: " + err.Error()})
+		writeDriverErr(w, r, "list", err)
 		return
 	}
 	lock, err := h.Locks.State(ctx, v.key)
@@ -825,7 +825,7 @@ func (h *E2EVault) List(w http.ResponseWriter, r *http.Request) {
 	case "index":
 		idx, err := vaultIndexes(ctx, v.drv, v.rel, false, h.Locks.Now())
 		if err != nil {
-			writeJSON(w, mapDriverErr(err), map[string]string{"error": "list: " + err.Error()})
+			writeDriverErr(w, r, "list", err)
 			return
 		}
 		for _, o := range idx {
@@ -835,7 +835,7 @@ func (h *E2EVault) List(w http.ResponseWriter, r *http.Request) {
 	case "pack":
 		packs, err := vaultPacks(ctx, v.drv, v.rel)
 		if err != nil {
-			writeJSON(w, mapDriverErr(err), map[string]string{"error": "list: " + err.Error()})
+			writeDriverErr(w, r, "list", err)
 			return
 		}
 		for _, o := range packs {
@@ -950,7 +950,7 @@ func (h *E2EVault) Lock(w http.ResponseWriter, r *http.Request) {
 	}
 	idx, err := vaultIndexes(ctx, v.drv, v.rel, false, h.Locks.Now())
 	if err != nil {
-		writeJSON(w, mapDriverErr(err), map[string]string{"error": "list: " + err.Error()})
+		writeDriverErr(w, r, "list", err)
 		return
 	}
 	u := auth.UserFrom(ctx)
@@ -1233,7 +1233,7 @@ func (h *E2EVault) PutPack(w http.ResponseWriter, r *http.Request) {
 			vaultBadObject(w, r, "a pack is exactly 2^"+strconv.Itoa(v.info.PackLog2)+" bytes")
 			return
 		}
-		writeJSON(w, mapDriverErr(err), map[string]string{"error": "write: " + err.Error()})
+		writeDriverErr(w, r, "write", err)
 		return
 	}
 	h.recordFile(ctx, v.st, v.drv, packRel, size, vaultObjectMime)
@@ -1292,7 +1292,7 @@ func (h *E2EVault) PutIndex(w http.ResponseWriter, r *http.Request) {
 
 	idx, err := vaultIndexes(ctx, v.drv, v.rel, true, begun)
 	if err != nil {
-		writeJSON(w, mapDriverErr(err), map[string]string{"error": "list: " + err.Error()})
+		writeDriverErr(w, r, "list", err)
 		return
 	}
 	latest := latestOf(idx)
@@ -1372,7 +1372,7 @@ func (h *E2EVault) PutIndex(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(werr, context.DeadlineExceeded) || wctx.Err() != nil:
 			vaultRefuse(w, r, http.StatusServiceUnavailable, "VAULT_TIMEOUT", "server.e2e.vault.timeout", nil, nil)
 		default:
-			writeJSON(w, mapDriverErr(werr), map[string]string{"error": "write: " + werr.Error()})
+			writeDriverErr(w, r, "write", werr)
 		}
 		return
 	}
@@ -1447,7 +1447,7 @@ func (h *E2EVault) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 	idx, err := vaultIndexes(ctx, v.drv, v.rel, false, h.Locks.Now())
 	if err != nil {
-		writeJSON(w, mapDriverErr(err), map[string]string{"error": "list: " + err.Error()})
+		writeDriverErr(w, r, "list", err)
 		return
 	}
 	// The three newest generations: the three highest that are there, and
@@ -1510,7 +1510,7 @@ func (h *E2EVault) GetPrefs(w http.ResponseWriter, r *http.Request) {
 	}
 	n, err := h.Locks.IdleMinutes(r.Context(), u.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "GetPrefs", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"idle_minutes": n})
@@ -1542,7 +1542,7 @@ func (h *E2EVault) PutPrefs(w http.ResponseWriter, r *http.Request) {
 			vaultRefuse(w, r, http.StatusBadRequest, "VAULT_BAD_REQUEST", "server.e2e.vault.idle_range", nil, nil)
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "PutPrefs", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"idle_minutes": *body.IdleMinutes})

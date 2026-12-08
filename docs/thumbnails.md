@@ -52,6 +52,7 @@ pointer rests on it; an administrator can turn that off.
 
 - [Folder previews](#folder-previews)
 - [Design notes (0.50): freshness, repair, folders, SVG](#design-notes-050-freshness-repair-folders-svg)
+- [Design notes (0.66): folder appearance](#design-notes-066-folder-appearance)
 - [Office through OnlyOffice](#office-through-onlyoffice)
 - [Why a file has no thumbnail](#why-a-file-has-no-thumbnail)
 - [How it works](#how-it-works)
@@ -606,6 +607,282 @@ again), a missing program (`no_tool`), an administrator's choice
 own error (`failed`). Those say nothing wrong about the file; the repair tab
 lists them with the reason. A file with a picture has no marker, and the
 list's type badge is drawn only on a picture, so the two never meet.
+
+---
+
+## Design notes (0.66): folder appearance
+
+Issue [#157](https://github.com/BRF-Tech/filex/issues/157) asks for folder
+colours: a right-click entry, a palette and a hex value, several folders at
+once, back to the default, the same in the list and the grid on every
+device, kept by the server, following the folder when it is renamed or moved,
+and nothing written to the folder or the disk. The answer is split in two. How
+a folder is DRAWN belongs to the layer that draws folders and thumbnails, so
+filex gets a small, general hook there: a folder may carry an **appearance**.
+CHOOSING one is an app on top of that hook (`filex-folder-colors`, published
+by us), so the hook is open to any app.
+
+### What an appearance is
+
+`{color?, icon?}` on a folder; either, both or neither.
+
+- `color` is `#rrggbb`, lower-case, nothing else (no names, no `rgb()`, no
+  alpha). It is checked by the server when written and again in the browser
+  before it is drawn, because it ends up in a style.
+- `icon` is either the NAME of one of filex's emblems (below) or
+  `svg:<sha256>`, a picture the person gave as an SVG, which passed a strict
+  allowlist on the server (below) and is kept by filex under its content hash.
+
+The folder stays a folder: the icon is drawn ON it, the way the padlock of an
+encrypted folder is cut out of it, never instead of it (lib/fileIcons, "the
+row lost the one thing it had always said: that it is a folder").
+
+### Measured before choosing where it lives
+
+| Question | Answer in the code |
+|---|---|
+| (a) Can an app's right-click action apply to folders? | Yes. `applies.kind` is `file`, `dir` or `any` (`wasmplugin.validateApplies`); the run builds a folder input as kind `dir` (`appItemOf`), and the explorer's mirror (`lib/pluginApplies`) does the same. Every example uses `file`, nothing refuses `dir`. |
+| (b) Does an app's per-file state (`state_set`) work on a folder, and follow it? | It can be written on a folder input (the ref has a path), but it is keyed by the PATH's hash (`app_plugin_state.path_hash`, migrations 00042 and 00048) and nothing re-keys it: a rename or a move leaves it on the old path, where a new folder of the same name picks it up. Its values never reach a listing either (only the keys, as `app_state`). So it cannot carry an appearance. (Its migration comment, "so a move can carry it along", was never implemented; a task of its own, not fixed here.) |
+| (c) The cheapest way into a listing | A table keyed by the catalogue row's id, read with ONE batched query per listing for its folder rows, the way thumbnails (`hydrateThumbs`) and stars (`annotateStarred`) are read. A rename and a move inside one storage keep the row's id (`protocolsync.MoveRows` -> `Store.MoveNode`, where every surface's rename and move ends: the explorer, WebDAV, SFTP, FTP, SMB, the S3 API, MCP), and so do the trash and a restore (`SoftDeleteAndRetag`, `RestoreNode`). So an appearance keyed by id follows the folder for free, and a purge removes it with the row (`ON DELETE CASCADE`). |
+| `file_metadata` (ARCHITECTURE.md) | Does not exist and never did; there is no colour anywhere in the code. The table that does exist, `node_meta` (one row per node and key, shared), has no tenant and no author, and nothing uses it since tags moved to `tags` / `node_tags` (00055). |
+
+### Where it is kept: `folder_looks` and `folder_look_icons` (migration 00144)
+
+`folder_looks`, one row per folder, tenant and owner:
+
+| Column | |
+|---|---|
+| `node_id` | the folder's catalogue row; `ON DELETE CASCADE` |
+| `tenant_id` | whose appearance it is (0 = the instance) |
+| `owner_key` | 0 for the TEAM's appearance, else the person's id |
+| `owner_id` | the person (`NULL` for the team's); `ON DELETE CASCADE` on `users` |
+| `color`, `icon` | as above, `''` for none |
+| `icon_sha` | the uploaded picture's sha256 when `icon` is `svg:...`, else `''` |
+| `app` | the app that wrote it |
+| `set_by` | who asked |
+| `updated_at` | unix seconds |
+
+Primary key `(node_id, tenant_id, owner_key)`. `owner_key` beside `owner_id`
+because a key must hold for the team's rows too and a `NULL` never collides
+in a key (the reason tags have two unique keys, 00055); the store writes both
+(`db.FolderLookSQL`), nothing else does.
+
+`folder_look_icons`, one row per tenant and picture: `(tenant_id, sha256)`,
+the SVG's bytes and when they came. A picture is bound to its tenant: the
+same bytes uploaded in two tenants are two rows, and one tenant's address is
+not served to another (below).
+
+Not a column on `nodes`: every node read and write names that column list,
+and an upgrade test that builds an older catalogue with the ordinary store
+methods would fail on it (the reason `link_state` is read through its own
+query, `NodeLinkStateSQL`). Not `node_meta`: no tenant, no owner. Written once
+for every engine (`internal/db`, embedded in each driver's Store, MySQL
+through SQLite's).
+
+**What follows the folder.** A rename or a move inside one storage, from any
+surface; the trash and a restore. **What does not:** a move to another storage
+(a copy and a delete: a new row), a copy (a new folder), and a rename made
+outside filex (the sync sees one folder go and another come). That is the
+promise's "within the same storage", and the docs say so.
+
+**Pictures nobody names** are let go: when a row stops naming one (replaced or
+cleared) it is dropped at once if no other folder of the tenant names it, and
+every write sweeps the tenant's leftovers older than an hour (a folder purged
+or a person deleted since; the cascade removes the row, not the picture).
+
+### Personal and team, like tags
+
+Two appearances per folder, the way tags are personal and team:
+
+- **The team's** (`owner_key` 0): seen by everybody who sees the folder, in the
+  tenant it belongs to. Writing it needs **editor** on the folder.
+- **A person's own**: written by anybody who sees the folder, seen by that
+  person only, and drawn OVER the team's, whole (colour and icon together, not
+  field by field). "Back to default" on one's own brings the team's back.
+
+**What stays private.** A person's own appearance is shown to nobody else: not
+in a listing, not through `folder_look_get`, not on a share page. The one
+thing that is not private is a picture uploaded for it: the SVG is kept once
+per tenant under its content address (its sha256) and served to anybody
+signed in to that tenant who asks for that address (see "Tenants" under Icons
+below). The address does not say which folder the picture is on, or whose it
+is.
+
+A listing reads both kinds for all its folders in ONE query
+(`Store.FolderLooksOf(ids, owner, tenants)`: the team's rows and the reader's
+own, never another person's) and picks per folder (`folderlook.Pick`): the
+reader's own over the team's, and within each the preferred tenant's over
+tenant 0's. The listing row carries the result as `look: {color, icon,
+icon_url, mine}`, omitted when there is none.
+
+- **Tenants** follow the team-tag rule (`tags.go` teamTenantFor): written for
+  the caller's tenant when confined, otherwise for the storage's tenant, else
+  0; read as the reader's tenant's row, else tenant 0's. On a storage linked to
+  two tenants, one tenant's appearances are never shown to the other.
+- **Set** only by an app holding the new permission **`folders:look`**
+  (install review: "Sets how folders look, a color and an icon ... your own
+  for you only, the team's for everybody who sees the folder (changing the
+  team's needs edit permission on the folder). Nothing is written to the
+  folder itself"), through two host functions:
+  - `folder_look_get {ref}` -> `{team, mine, can_set_team}`; in a job and in a
+    screen's events (so the app's dialog can start from what is there and
+    offer "Everyone" only to an editor);
+  - `folder_look_set {ref, scope, color, icon, svg}` -> `{scope, look}`;
+    `scope` is `mine` (the default) or `team`; an empty colour, icon and svg
+    clears that one appearance; jobs only, like `state_set`.
+  The ref is one of the call's inputs and must be a folder the person sees,
+  asked again at the call. For `team` the person must hold **editor** on the
+  folder, also asked at the call, not only at the door. A read-only storage is
+  no obstacle: nothing is written to it, the same rule as team tags ("a tag
+  is catalogue metadata, never a byte on the storage"). Each write is audited
+  (`app_plugin.folder_look_set`, with the scope and the tenant) and announces
+  a derived change to the folder's parent, so every explorer showing it
+  reloads.
+- filex itself has no write route in 0.66: an app is the one writer.
+
+### Icons: filex's emblems, or the person's own SVG, never inline
+
+An icon is a PICTURE that filex serves, never markup put in the page:
+
+- **Where.** `GET /api/folder-looks/emblems/<name>.svg?v=<version>` for an
+  emblem, `GET /api/folder-looks/icons/<tenant>/<sha256>.svg` for an upload.
+  Both need a signed-in caller. The listing's `icon_url` is one of these, and
+  the browser refuses any other address before it draws.
+- **How it is served.** `Content-Type: image/svg+xml`,
+  `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src
+  'none'; style-src 'unsafe-inline'; sandbox`, `Content-Disposition: inline`,
+  `Cross-Origin-Resource-Policy: same-origin`, and a year's cache (the address
+  is the content's hash, or carries the emblem's version; an emblem asked by
+  name alone, as the picker does, is cached for an hour). Opened by itself in
+  a tab, the picture is inert: no script, nothing fetched.
+- **Tenants.** A caller confined to a tenant is served only its own tenant's
+  pictures and tenant 0's; any other is the same 404 as a picture that does
+  not exist. Inside a tenant the address is a capability: a person's own
+  picture is served to anybody of the tenant who knows its sha256, which is
+  only somebody who was shown it.
+- **How it is drawn.** The explorer fetches the picture through the API's own
+  auth (`composables/useLookIcons`, like thumbnails, so an embed and a proxied
+  host work) and paints it as a CSS **mask** filled with one colour
+  (`mask-image` + `background-color`). Whatever the file holds, the page shows
+  its silhouette and nothing else; no `v-html`, no `<img>` of it.
+
+**The upload gate** (`pkg/pluginkit/folderlook.ValidateSVG`, the same code in
+the server and in the app kit's fake host): a strict ALLOWLIST that refuses
+the file whole, with a code, and never cleans and keeps.
+
+| Allowed | |
+|---|---|
+| Elements | `svg`, `g`, `path`, `circle`, `ellipse`, `rect`, `line`, `polyline`, `polygon`, `title` |
+| Attributes | geometry (`d`, `x`, `y`, `cx`, `r`, `points`, `width`, ...), `viewBox`, `fill`, `stroke*`, `transform`, `opacity`, `fill-rule`, `clip-rule`, and the inert labels icon sets carry (`id`, `class`, `aria-hidden`, `role`, `focusable`, `version`) |
+| Namespaces | the SVG namespace, and the `xmlns:xlink` declaration only |
+| Size | 16 KiB, 32 levels deep, a `viewBox` with a positive width and height |
+
+| Refused, with its code | |
+|---|---|
+| `svg_element` | any other element: `script`, `foreignObject`, `use`, `image`, `style`, gradients, filters, animation, anything in another namespace |
+| `svg_attribute` | any other attribute: `on*`, `style`, `href`, `xlink:href`, another namespace's |
+| `svg_reference` | a value reaching elsewhere: `url(`, `javascript:`, `data:`, `://`, `@import`, a backslash escape |
+| `svg_doctype` | a `<!DOCTYPE` or `<!ENTITY` (the parser never expands one) |
+| `svg_instruction` | a processing instruction other than the XML declaration (`xml-stylesheet`) |
+| `svg_not_svg`, `svg_no_viewbox`, `svg_too_large`, `svg_too_deep`, `svg_malformed`, `svg_empty` | not one SVG root in its namespace, no usable `viewBox`, over the limits, not well-formed XML in UTF-8, nothing |
+
+**The emblems** (sixteen: star, heart, check, flag, bookmark, bolt, cloud,
+home, briefcase, person, people, calendar, music, photo, film, code) are
+drawn by filex, pass the same gate, and are served and painted the same way.
+An emblem a later release adds is a new name; an unknown name is no icon.
+
+### Drawing: one definition, every surface
+
+`lib/folderLook.ts` (packages/core) is the one place an appearance becomes
+pixels: it re-validates the colour and the picture's address, and turns them
+into CSS custom properties (`--flook`, `--flook-back`, `--flook-ink`,
+`--flook-emblem`) that a folder tile's HOST takes through Vue's `:style`.
+The tile markup (`fileIconTile`) is classes only: a strict `style-src` on a
+page that embeds filex refuses a style attribute in markup, not a property
+set from script. It is used by:
+
+- `fileIconTile` - the folder tile of the grid card and of the compact folder
+  card, the gallery, the list row, the hover list (`FolderPeek`), the details
+  panel and the command palette;
+- `FolderMosaic` - the three folder-preview shapes (`peek`, `fan`, `mini`): the
+  front and the back take the colour, the front the icon.
+
+So the list, the grid and the gallery, the web app, the desktop app and every
+embed draw one appearance one way, with folder previews on or off. The
+appearance travels on the listing row of every listing that projects
+catalogue rows: a folder (and its folders-only form, which the move and copy
+picker reads), search, recent, starred, tagged, shared with me.
+
+- **Light and dark.** The colour is the person's choice and is drawn as
+  chosen; what keeps a near-white folder visible on a white page, and a
+  near-black one on a dark page, is a hairline edge in a theme token
+  (`--fe-folder-look-edge`), drawn only on a folder that has an appearance.
+  The icon is dark on a light colour and white on a dark one (by the colour's
+  luminance), so it reads on any folder. The mosaic's back is a darker shade
+  of the same colour, not the yellow folder's brown.
+- **An encrypted folder** keeps its padlock; a colour is drawn, an icon is not
+  (the padlock is the folder's emblem). An app cannot set one there anyway:
+  the app door refuses encrypted inputs (`403 encrypted`).
+- **Share pages** (`/s/`) draw no appearance: the public page lists names
+  without folder icons and the no-JavaScript page lists the storage itself. A
+  visitor sees default folders; how a team sorts its folders is the team's.
+- Storage rows and the trash never carry one.
+- **Not yet drawn:** the move and copy destination picker's rows and the
+  sidebar tree draw their own folder glyph and still draw the default folder.
+
+### The app: `filex-folder-colors`
+
+A separate repository, released like our other apps. One action, **Folder
+colour…** / **Klasör rengi…**: `applies: {kind: "dir", multi: true}`,
+`min_role: viewer` (one's own look needs only sight), output `none`, a `modal`
+screen, and `folders:look` as its only permission. The screen shows the
+palette and a hex box, the emblems, a box for an SVG of one's own (checked on
+the screen with `folderlook.ValidateSVG` before anything is queued), **Just
+for me** / **For everyone** (**Yalnız benim için** / **Herkes için**;
+"everyone" offered only when `folder_look_get` says `can_set_team` for every
+selected folder), **Apply** and **Back to default**; either button queues one
+job that calls `folder_look_set` for every selected folder. Two generic field
+types are added to the screen catalogue for it, drawn by filex's own field
+renderer (`StorageFields` -> `LookPicker`) with theme tokens and RTL like
+every field, never a dropdown:
+
+- `color`: swatches from `options` (each a `#rrggbb` value with a label; the
+  palette when there are none) and a hex box; the value is `#rrggbb` or `''`;
+- `emblem`: the offered emblems as swatches drawn through the same picture
+  path; the value is a name or `''`.
+
+The server judges both (`wasmplugin.CheckFieldValue`: `color`, `emblem`) as
+it judges every field.
+
+### For the person
+
+- Right-click one folder or several, **Folder colour…**. Pick a colour (or type
+  its hex), an emblem or an SVG of your own, and whether it is **just for
+  you** or **for everyone** (everyone needs edit permission on the folders).
+  **Back to default** drops the look you chose and leaves the other as it is.
+- Your own choice is drawn over the team's, for you only. Clearing yours shows
+  the team's again.
+- Nobody else sees your own choice. An SVG you upload is the exception: it is
+  kept by its content address (sha256), and anybody signed in to your tenant
+  who has that address can open the picture.
+- It is kept by filex, not in the folder: nothing on the disk or in the
+  bucket changes, and a read-only storage takes one too.
+- It follows a rename or a move inside the same storage. A copy, a move to
+  another storage, or a rename made outside filex starts without one.
+
+![An app's Folder color dialog on a folder: who sees it, filex's colors with a HEX box, and filex's emblems](https://filex.sh/shots/folderlooks/look-dialog-1440.126e64eb27c7.png)
+
+![The grid with folder previews: each folder in its color with its emblem on the front, one left as filex draws it](https://filex.sh/shots/folderlooks/looks-grid-1440.940b8c3da19b.png)
+
+![The same grid in the dark theme](https://filex.sh/shots/folderlooks/looks-grid-dark-1440.5bba89f7db2a.png)
+
+![The list: the same colors and emblems on each row's small folder](https://filex.sh/shots/folderlooks/looks-list-1440.da1e493ff497.png)
+
+![The list in the dark theme](https://filex.sh/shots/folderlooks/looks-list-dark-1440.dd1848a3208a.png)
+
+![The gallery: each folder drawn large in its color, its newest files fanned out in front](https://filex.sh/shots/folderlooks/looks-gallery-1440.fb8b26cbdbe5.png)
+
+![The gallery in the dark theme](https://filex.sh/shots/folderlooks/looks-gallery-dark-1440.90ab37f7b6cf.png)
 
 ---
 

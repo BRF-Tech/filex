@@ -138,3 +138,42 @@ with OAuth). At the root of the host the base path covers them already.
         name: http
 {{- end }}
 {{- end -}}
+
+{{/*
+A switch the chart passes on only when it is given (auth.*.autoCreate,
+auth.ldap.protocolLogin, antivirus.enabled, storage.s3.pathStyle...): "true"
+or "false" for a value given, and nothing for null, a missing key or "", so
+the variable is left out and filex keeps its own default. A YAML bool and a
+string ("false", "0", "off") both work. Every value of the chart that is a
+bool goes through it. templates/secret.yaml writes the variable only when
+this is not empty:
+
+  {{- with include "filex.triState" .autoCreate }}
+  FILEX_LDAP_AUTO_CREATE: {{ . | quote }}
+  {{- end }}
+
+Neither shorter form will do. `{{ if .autoCreate }}` drops `false`, the very
+value somebody writes the key for. An unconditional `{{ .autoCreate | quote }}`
+writes `KEY:` (null) for a value not given, and a Secret's stringData takes
+no null (GitHub #160, task #427).
+*/}}
+{{- define "filex.triState" -}}
+{{- if and (not (kindIs "invalid" .)) (ne (toString .) "") }}{{ toString . }}{{ end -}}
+{{- end -}}
+
+{{/*
+The Secret's own lines (env: one "  NAME: value" a line) without the ones
+whose NAME extraEnv also sets, so each variable is written once and
+extraEnv wins: templates/secret.yaml writes extraEnv after these. It was a
+single guard on gpu.renderDevice; it is every variable now, as a value the
+chart has a key for (auth.ldap.groupAttr) was also the workaround people
+set in extraEnv before the key existed (GitHub #160, task #427).
+*/}}
+{{- define "filex.envOnce" -}}
+{{- $extra := .extraEnv | default dict -}}
+{{- range $line := splitList "\n" .env -}}
+{{- if and (trim $line) (not (hasKey $extra (trim (first (splitList ":" $line))))) }}
+{{ $line }}
+{{- end -}}
+{{- end -}}
+{{- end -}}

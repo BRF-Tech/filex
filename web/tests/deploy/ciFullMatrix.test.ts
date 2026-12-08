@@ -640,6 +640,20 @@ describe('ci.yml: the full matrix', () => {
     expect(engines).toContain('bash .github/workflows/scripts/migrate-roundtrip.sh "$RUNNER_TEMP/filex"');
   });
 
+  // #425: while the postgres image runs initdb, its temporary server listens
+  // on the Unix socket alone. `pg_isready -U filex` asked that socket, so a
+  // service turned healthy and the job's steps started before anything
+  // listened on 5432, where the tests connect
+  // (packaging/ci/ci-postgres-tcp-probe.patch).
+  it.runIf(!!DIR)('every PostgreSQL service is probed over TCP, never through its socket', () => {
+    const ci = ciCode();
+    const services = ci.match(/\n\s+image: postgres:/g) ?? [];
+    const probes = ci.match(/pg_isready[^"\n]*/g) ?? [];
+    expect(services.length, 'ci.yml runs PostgreSQL services').toBeGreaterThanOrEqual(2);
+    expect(probes.length, 'every PostgreSQL service has a pg_isready health check').toBe(services.length);
+    for (const p of probes) expect(p, `"${p}" asks the socket`).toMatch(/\s-h\s+127\.0\.0\.1(\s|$)/);
+  });
+
   it.runIf(!!DIR && !!bash)('migrate-roundtrip.sh is red when a down does not undo exactly one migration, or an up does not bring them all back', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'migrate-roundtrip-'));
     try {

@@ -32,6 +32,8 @@ func TestCheckFieldValue_ByTheFieldsType(t *testing.T) {
 	formats := wire.Field{Key: "formats", Type: "select", Multi: true, Options: []wire.FieldOption{{Value: "pdf"}, {Value: "docx"}}}
 	stamp := wire.Field{Key: "stamp", Type: "bool"}
 	note := wire.Field{Key: "note", Type: "string"}
+	color := wire.Field{Key: "color", Type: "color"}
+	emblem := wire.Field{Key: "icon", Type: "emblem"}
 
 	cases := []struct {
 		name  string
@@ -58,6 +60,16 @@ func TestCheckFieldValue_ByTheFieldsType(t *testing.T) {
 		{"text", note, "hello", "", 0},
 		{"a list where text was asked", note, []any{"a", "b"}, FieldBadText, 0},
 		{"an object where text was asked", note, map[string]any{"x": 1}, FieldBadText, 0},
+		// Folder appearance (GitHub #157): a colour is #rrggbb and nothing
+		// a style sheet could read as more; an emblem is one filex offers.
+		{"a colour", color, "#3B82F6", "", 0},
+		{"a colour name", color, "red", FieldBadColor, 0},
+		{"a colour that is CSS", color, "#000;background:url(x)", FieldBadColor, 0},
+		{"a short colour", color, "#abc", FieldBadColor, 0},
+		{"a number for a colour", color, float64(255), FieldBadColor, 0},
+		{"an offered emblem", emblem, "star", "", 0},
+		{"an emblem filex does not offer", emblem, "rocket", FieldBadEmblem, 0},
+		{"markup for an emblem", emblem, "<svg/>", FieldBadEmblem, 0},
 		// Unanswered always fits: whether it must be answered is the
 		// conditions' question, asked separately.
 		{"nothing", count, nil, "", 0},

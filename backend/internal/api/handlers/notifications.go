@@ -70,7 +70,7 @@ func (h *Notifications) List(w http.ResponseWriter, r *http.Request) {
 	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
 	rows, total, err := h.bellRead(r.Context(), user, onlyUnread, limit, offset)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "List", err)
 		return
 	}
 	notify.SayRows(notify.PersonLang(user), rows)
@@ -488,7 +488,7 @@ func (h *Notifications) UnreadCount(w http.ResponseWriter, r *http.Request) {
 	if _, rooted := callerRoot(r.Context()); !bell.Unconfined() || rooted {
 		_, n, err := h.bellRead(r.Context(), user, true, 1, 0)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "UnreadCount", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"count": n})
@@ -497,7 +497,7 @@ func (h *Notifications) UnreadCount(w http.ResponseWriter, r *http.Request) {
 	uid := user.ID
 	n, err := h.Service.UnreadCount(r.Context(), &uid, bell)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "UnreadCount", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"count": n})
@@ -534,7 +534,7 @@ func (h *Notifications) MarkRead(w http.ResponseWriter, r *http.Request) {
 	// A row addressed to the caller: its own column, which the store stamps for
 	// its addressee and nobody else.
 	if err := h.Service.MarkRead(r.Context(), id, &uid); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "MarkRead", err)
 		return
 	}
 	// A broadcast: the caller's own mark, and only on one the caller's bell
@@ -543,7 +543,7 @@ func (h *Notifications) MarkRead(w http.ResponseWriter, r *http.Request) {
 	// so the endpoint says nothing about which ids exist.
 	if n := h.readableBroadcast(r.Context(), user, id); n != nil {
 		if err := h.Service.MarkBroadcastsRead(r.Context(), uid, []int64{n.ID}); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "MarkRead", err)
 			return
 		}
 	}
@@ -599,20 +599,20 @@ func (h *Notifications) MarkAllRead(w http.ResponseWriter, r *http.Request) {
 	uid := user.ID
 	if _, rooted := callerRoot(r.Context()); rooted {
 		if err := h.markVisibleRead(r.Context(), user); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "MarkAllRead", err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if err := h.Service.MarkAllRead(r.Context(), &uid); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "MarkAllRead", err)
 		return
 	}
 	// Every broadcast up to now, for the caller alone. Rows their bell does not
 	// show are read for them too, which changes nothing anybody can see.
 	if err := h.Service.MarkAllBroadcastsRead(r.Context(), uid); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "MarkAllRead", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -666,7 +666,7 @@ func (h *Notifications) GetSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	st, err := h.Service.GetSettings(r.Context(), user.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "GetSettings", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, h.settingsAnswer(r.Context(), user.ID, st))
@@ -725,13 +725,13 @@ func (h *Notifications) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 		// that stops being urgent does not reach back into the past.
 		if digests != nil {
 			if _, err := digests.SettleDigest(r.Context(), user.ID, h.personView(r.Context(), user), true); err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				writeInternal(w, r, "UpdateSettings", err)
 				return
 			}
 		}
 	}
 	if err := h.Service.UpsertSettings(r.Context(), st); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "UpdateSettings", err)
 		return
 	}
 	if digests != nil {
@@ -794,7 +794,7 @@ func (h *Notifications) AdminList(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, total, err := h.Service.History(r.Context(), reader, onlyUnread, limit, offset)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "AdminList", err)
 		return
 	}
 	// The history is said in its reader's language too, by the same code.
@@ -833,7 +833,7 @@ func (h *Notifications) AdminTest(w http.ResponseWriter, r *http.Request) {
 		Meta:     map[string]any{"source": "admin_test"},
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "AdminTest", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"id": id})

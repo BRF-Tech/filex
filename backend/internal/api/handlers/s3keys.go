@@ -93,6 +93,9 @@ type s3KeyReq struct {
 	APITokenID *int64 `json:"api_token_id,omitempty"`
 	Bucket     string `json:"bucket,omitempty"`
 	Prefix     string `json:"prefix,omitempty"`
+	// Chroot roots the key at the prefix mount-style: the client speaks in
+	// keys relative to it and never sees it (s3api/chroot.go).
+	Chroot bool `json:"chroot,omitempty"`
 	// ExpiresAt is RFC3339. Clamped down to the parent token's expiry.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
@@ -108,7 +111,7 @@ func (h *S3Keys) List(w http.ResponseWriter, r *http.Request) {
 	}
 	keys, err := h.Store.ListS3AccessKeys(r.Context(), u.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "List", err)
 		return
 	}
 	out := h.connection(r)
@@ -160,7 +163,7 @@ func (h *S3Keys) Create(w http.ResponseWriter, r *http.Request) {
 
 	issued, err := h.Auth.Issue(r.Context(), protocolauth.IssueRequest{
 		User: u, Token: tok, Label: req.Label,
-		Bucket: req.Bucket, Prefix: req.Prefix, ExpiresAt: req.ExpiresAt,
+		Bucket: req.Bucket, Prefix: req.Prefix, Chroot: req.Chroot, ExpiresAt: req.ExpiresAt,
 	})
 	switch {
 	case errors.Is(err, protocolauth.ErrNoSecretBox):
@@ -179,11 +182,18 @@ func (h *S3Keys) Create(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, r, http.StatusServiceUnavailable, "no_secret_key", nil, extra...)
 		return
+	case errors.Is(err, protocolauth.ErrChrootNeedsFolder):
+		// A code and the reader's sentence (apierr). ⚠ Before its own error
+		// this answered ErrWidensParent's text - "an access key may narrow
+		// its parent's scope, never widen it: a chroot needs a prefix" - to a
+		// person who had only left the folder empty.
+		writeError(w, r, http.StatusBadRequest, "s3_key_chroot_needs_folder", nil)
+		return
 	case errors.Is(err, protocolauth.ErrWidensParent):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	case err != nil:
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Create", err)
 		return
 	}
 
@@ -211,7 +221,7 @@ func (h *S3Keys) SetState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.SetS3AccessKeyDisabled(r.Context(), k.ID, req.Disabled); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "SetState", err)
 		return
 	}
 	if req.Disabled {
@@ -232,7 +242,7 @@ func (h *S3Keys) Delete(w http.ResponseWriter, r *http.Request) {
 	// store method takes the user id so a handler that ever forgets the check
 	// still cannot delete another account's key.
 	if err := h.Store.DeleteS3AccessKey(r.Context(), k.ID, u.ID); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Delete", err)
 		return
 	}
 	protocolauth.KickCredential(h.Auth, protocolauth.KickAccessKey, k.ID)

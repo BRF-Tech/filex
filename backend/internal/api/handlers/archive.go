@@ -206,7 +206,7 @@ func (a *Archive) List(w http.ResponseWriter, r *http.Request) {
 	}
 	tmp, err := a.fetchToTemp(r, req.StorageID, req.Path)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "List", err)
 		return
 	}
 	defer os.Remove(tmp)
@@ -359,7 +359,7 @@ func (a *Archive) Extract(w http.ResponseWriter, r *http.Request) {
 
 	tmp, err := a.fetchToTemp(r, req.StorageID, req.Path)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Extract", err)
 		return
 	}
 	plan, err := a.inspectArchive(r.Context(), tmp, req)
@@ -396,7 +396,7 @@ func (a *Archive) Extract(w http.ResponseWriter, r *http.Request) {
 			}, func() { _ = os.Remove(jobTmp) })
 		if err != nil {
 			_ = os.Remove(tmp)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "Extract", err)
 			return
 		}
 		writeJSON(w, http.StatusAccepted, map[string]any{"op": op})
@@ -922,7 +922,7 @@ func (a *Archive) Add(w http.ResponseWriter, r *http.Request) {
 	// New tmp file we'll stream the rebuilt archive into.
 	tmp, err := os.CreateTemp("", "filex-zip-add-*.zip")
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Add", err)
 		return
 	}
 	tmpName := tmp.Name()
@@ -982,35 +982,29 @@ func (a *Archive) Add(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(fw, rc)
 	}
 	if err := zw.Close(); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Add", err)
 		return
 	}
 	if _, err := tmp.Seek(0, 0); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Add", err)
 		return
 	}
 	stat, _ := tmp.Stat()
 	// Writing the archive onto an existing folder name would leave `X` and
 	// `X/…` side by side on an object store (storage.ErrKindConflict).
 	if err := storage.EnsureFileTarget(r.Context(), drv, req.Path); err != nil {
-		writeJSON(w, mapDriverErr(err), map[string]string{"error": err.Error()})
+		writeDriverErr(w, r, "", err)
 		return
 	}
 	// The last moment at which the bytes this archive is about to replace
 	// still exist -- see writehook/overwrite.go.
 	if err := writehook.BeforeOverwrite(r.Context(), req.StorageID, req.Path); err != nil {
-		slog.Warn("archive add refused: snapshot",
-			slog.Int64("storage", req.StorageID),
-			slog.String("path", req.Path),
-			slog.String("err", err.Error()))
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
-			"error": "could not preserve the existing file: " + err.Error(),
-			"code":  "SNAPSHOT_FAILED",
-		})
+		writeSnapshotFailed(w, r, "archive add: snapshot", err,
+			slog.Int64("storage", req.StorageID), slog.String("path", req.Path))
 		return
 	}
 	if err := writer.Write(r.Context(), req.Path, tmp, stat.Size()); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Add", err)
 		return
 	}
 	if st := a.storageRow(r.Context(), req.StorageID); st != nil {

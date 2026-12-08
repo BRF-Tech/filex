@@ -18,6 +18,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"path"
 	"strconv"
@@ -190,7 +191,7 @@ func (h *Versions) List(w http.ResponseWriter, r *http.Request) {
 	}
 	versions, err := h.Service.List(r.Context(), nodeID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "List", err)
 		return
 	}
 	// `node` says WHICH file the history is of — its name, path and storage.
@@ -245,7 +246,7 @@ func (h *Versions) Snapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := h.Service.Snapshot(r.Context(), req.NodeID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Snapshot", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": v})
@@ -291,10 +292,8 @@ func (h *Versions) Restore(w http.ResponseWriter, r *http.Request) {
 	// in filex that bypassed the guard entirely — rolling back twice in a row
 	// lost whatever was live in between.
 	if err := writehook.BeforeOverwrite(r.Context(), node.StorageID, livePathOf(node)); err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
-			"error": "could not preserve the existing file: " + err.Error(),
-			"code":  "SNAPSHOT_FAILED",
-		})
+		writeSnapshotFailed(w, r, "version restore: snapshot", err,
+			slog.Int64("storage", node.StorageID), slog.Int64("node", node.ID))
 		return
 	}
 	// The guard just took the caller's `snapshot_current` for them. Asking the
@@ -304,7 +303,7 @@ func (h *Versions) Restore(w http.ResponseWriter, r *http.Request) {
 	// the only thing left that can.
 	snapshotCurrent := req.SnapshotCurrent && !writehook.OverwriteGuarded()
 	if err := h.Service.Restore(r.Context(), req.NodeID, req.VersionID, snapshotCurrent); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Restore", err)
 		return
 	}
 	if fresh, gerr := h.Store.GetNode(r.Context(), req.NodeID); gerr == nil && fresh != nil {

@@ -66,6 +66,7 @@ vi.mock('@/api/users', () => ({
 
 import Groups from '@/views/Groups.vue';
 import GroupEdit from '@/views/GroupEdit.vue';
+import { RolesApi } from '@/api/roles';
 import { useAuthStore } from '@/stores/auth';
 import { DataTable } from '@brftech/filex-core';
 import { closeRowMenus, openRowMenu, pickMenuItem } from '../helpers/rowMenu';
@@ -85,6 +86,7 @@ function setup(isAdmin: boolean) {
       { path: '/groups', name: 'groups', component: Groups },
       { path: '/groups/:id', name: 'groups.edit', component: GroupEdit },
       { path: '/users/:id', name: 'users.edit', component: { template: '<div />' } },
+      { path: '/roles', name: 'roles', component: { template: '<div />' } },
     ],
   });
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } });
@@ -231,6 +233,61 @@ describe('Group page', () => {
     // …and which group's role wins.
     expect(w.get('[data-testid="group-priority"] input').attributes('disabled')).toBeDefined();
     expect(w.text()).toContain(en.groups.fields.priorityAdminOnly);
+  });
+});
+
+// GitHub #160 (task #427): with no custom role the Role list holds only "No
+// role" and "Administrator" - User and Viewer are built-in levels, never a
+// group's role - and an administrator read that as "roles cannot be given to
+// LDAP groups". The page now says why, and links to Roles.
+describe('Group page with no custom role yet', () => {
+  const noRoles = () => vi.mocked(RolesApi.listRules).mockResolvedValueOnce({ rules: [], assignments: {} });
+
+  it('tells an administrator to create a custom role first, and links to Roles', async () => {
+    noRoles();
+    const { router, plugins } = setup(true);
+    await router.push('/groups/3');
+    const w = mount(GroupEdit, { global: { plugins } });
+    await flushPromises();
+    expect(await optionValues(w.get('[data-testid="group-role"]')), 'only No role and Administrator').toEqual(['', 'admin']);
+    const note = w.get('[data-testid="group-role-none"]');
+    expect(note.text()).toContain(en.groups.fields.noCustomRoles);
+    await w.get('[data-testid="group-role-none-link"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe('roles');
+  });
+
+  it('says nothing once a custom role exists', async () => {
+    const { router, plugins } = setup(true);
+    await router.push('/groups/3');
+    const w = mount(GroupEdit, { global: { plugins } });
+    await flushPromises();
+    expect(await optionValues(w.get('[data-testid="group-role"]'))).toContain('7');
+    expect(w.find('[data-testid="group-role-none"]').exists()).toBe(false);
+  });
+
+  it('says nothing to a delegated administrator, who cannot create one', async () => {
+    noRoles();
+    const { router, plugins } = setup(false);
+    await router.push('/groups/3');
+    const w = mount(GroupEdit, { global: { plugins } });
+    await flushPromises();
+    expect(w.find('[data-testid="group-role-none"]').exists()).toBe(false);
+  });
+
+  it('says nothing when the roles could not be listed (a refusal is not "none")', async () => {
+    vi.mocked(RolesApi.listRules).mockRejectedValueOnce(new Error('forbidden'));
+    const { router, plugins } = setup(true);
+    await router.push('/groups/3');
+    const w = mount(GroupEdit, { global: { plugins } });
+    await flushPromises();
+    expect(w.find('[data-testid="group-role-none"]').exists()).toBe(false);
+  });
+
+  it('has the note in Turkish too', async () => {
+    const tr = (await import('@/locales/tr.json')).default as typeof en;
+    expect(tr.groups.fields.noCustomRoles).toMatch(/özel rol/);
+    expect(tr.groups.fields.noCustomRolesLink).toBeTruthy();
   });
 });
 

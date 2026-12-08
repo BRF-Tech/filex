@@ -155,8 +155,11 @@ func (Driver) NewStore(sqlDB *sql.DB) db.Store {
 	// The bot check's marks (00134); times are unix seconds.
 	s.MCPOAuthSQL = &db.MCPOAuthSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	s.CaptchaMarkSQL = &db.CaptchaMarkSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
+	s.FolderLookSQL = &db.FolderLookSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// An app's setup record (00138); times are unix seconds.
 	s.AppSetupSQL = &db.AppSetupSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
+	// An app's per-file records follow their file (task #425), the same way.
+	s.AppStateSQL = &db.AppStateSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders, Key: "key", Time: db.PlainTime}
 	// Uploaders and their deletion links (00136), the same way; times are
 	// unix seconds.
 	s.UploaderSQL = &db.UploaderSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
@@ -215,10 +218,14 @@ type Store struct {
 	*db.AppStoreSQL
 	// The bot check's marks (internal/db captcha_marks_sql.go, 00134).
 	*db.CaptchaMarkSQL
+	*db.FolderLookSQL
 	// Durable MCP OAuth state (00140).
 	*db.MCPOAuthSQL
 	// An app's setup record (internal/db app_setup_sql.go, migration 00138).
 	*db.AppSetupSQL
+	// The moves of an app's per-file records (internal/db
+	// app_state_move_sql.go, task #425).
+	*db.AppStateSQL
 	// Uploaders and their deletion links (internal/db uploaders_sql.go,
 	// migration 00136).
 	*db.UploaderSQL
@@ -877,6 +884,9 @@ func (s *Store) SoftDeleteAndRetag(ctx context.Context, id int64, trashPath, tra
 	// The access goes with the item (task #403): a grant left on the path
 	// would reach the next item made there while this one is in the trash.
 	s.GrantsIntoTrash(ctx, storageID, origPath, trashPath)
+	// And so do the apps' records about it (task #425): one left on the path
+	// would be the record of the next item made there.
+	s.AppStateIntoTrash(ctx, storageID, origPath, trashPath)
 	return nil
 }
 
@@ -1437,13 +1447,13 @@ func (s *Store) CreateAPIToken(ctx context.Context, t *model.APIToken) (*model.A
 
 // ─────────────────── S3 access keys (migration 00026) ───────────────────
 
-const s3KeyCols = `id, access_key_id, secret_enc, user_id, api_token_id, label, bucket, prefix, created_at, last_used_at, expires_at, disabled_at`
+const s3KeyCols = `id, access_key_id, secret_enc, user_id, api_token_id, label, bucket, prefix, chroot, created_at, last_used_at, expires_at, disabled_at`
 
 func scanS3AccessKey(r rowScanner) (*model.S3AccessKey, error) {
 	k := &model.S3AccessKey{}
 	var tokenID sql.NullInt64
 	if err := r.Scan(&k.ID, &k.AccessKeyID, &k.SecretEnc, &k.UserID, &tokenID, &k.Label,
-		&k.Bucket, &k.Prefix, &k.CreatedAt, &k.LastUsedAt, &k.ExpiresAt, &k.DisabledAt); err != nil {
+		&k.Bucket, &k.Prefix, &k.Chroot, &k.CreatedAt, &k.LastUsedAt, &k.ExpiresAt, &k.DisabledAt); err != nil {
 		return nil, err
 	}
 	if tokenID.Valid {
@@ -1456,9 +1466,9 @@ func scanS3AccessKey(r rowScanner) (*model.S3AccessKey, error) {
 func (s *Store) CreateS3AccessKey(ctx context.Context, k *model.S3AccessKey) (*model.S3AccessKey, error) {
 	var id int64
 	err := s.conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO s3_access_keys (access_key_id, secret_enc, user_id, api_token_id, label, bucket, prefix, expires_at)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-		k.AccessKeyID, k.SecretEnc, k.UserID, k.APITokenID, k.Label, k.Bucket, k.Prefix, k.ExpiresAt).Scan(&id)
+		`INSERT INTO s3_access_keys (access_key_id, secret_enc, user_id, api_token_id, label, bucket, prefix, chroot, expires_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+		k.AccessKeyID, k.SecretEnc, k.UserID, k.APITokenID, k.Label, k.Bucket, k.Prefix, k.Chroot, k.ExpiresAt).Scan(&id)
 	if err != nil {
 		return nil, err
 	}

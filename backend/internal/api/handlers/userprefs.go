@@ -164,7 +164,7 @@ func (h *UserPrefs) Get(w http.ResponseWriter, r *http.Request) {
 	}
 	doc, err := h.Store.GetUserPrefs(r.Context(), u.ID, surface)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Get", err)
 		return
 	}
 	if strings.TrimSpace(doc) == "" {
@@ -248,7 +248,7 @@ func (h *UserPrefs) Put(w http.ResponseWriter, r *http.Request) {
 	}
 	doc = withoutOpenWith(doc)
 	if err := h.Store.SetUserPrefs(r.Context(), u.ID, surface, doc); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Put", err)
 		return
 	}
 	h.mirrorLocale(r, u.ID, u.Locale, u.Timezone, doc)

@@ -324,7 +324,7 @@
   },
   "newAccounts": {
     "title": "Yeni hesaplar",
-    "lead": "filex'in kendiliğinden açtığı bir hesabın neyle başladığı: oturum açma sayfasından kaydolan ve SSO, LDAP, bir Windows ya da Linux hesabı veya ters vekil başlığı üzerinden ilk kez oturum açan hesaplar. Bir yöneticinin oluşturduğu ya da davet ettiği hesapları değiştirmez.",
+    "lead": "filex'in kendiliğinden açtığı bir hesabın neyle başladığı: oturum açma sayfasından kaydolan ve SSO, LDAP, bir Windows ya da Linux hesabı veya ters vekil başlığı üzerinden ilk kez oturum açan hesaplar. Bir yöneticinin oluşturduğu ya da davet ettiği hesapları değiştirmez; yalnız depolama kotası onlara da uygulanır: Kullanıcı ekle formu kotayı buradan doldurur ve yönetici orada değiştirebilir.",
     "saved": "Yeni hesaplar ayarı kaydedildi",
     "signup": {
       "title": "Oturum açma sayfasından kayıt",
@@ -362,11 +362,25 @@
       "ownFolderRoot": "Deponun kökü",
       "ownFolderPreview": "Her yeni hesap {path}/‹kimlik› klasörünü alır."
     },
+    "quota": {
+      "title": "Başlangıç depolama kotası",
+      "lead": "Yeni bir hesabın başladığı depolama kotası: kaydolan, bir kimlik sağlayıcısıyla ilk kez oturum açan ve bir yöneticinin oluşturduğu ya da davet ettiği hesaplara aynı şekilde uygulanır. Var olan hesaplar kendi kotalarını korur.",
+      "general": "Her yeni hesap",
+      "roles": "Bir role özel kota",
+      "rolesHint": "Bir rolün kendi kotası, her yeni hesap için olanın önüne geçer. Rol, hesabın başladığı roldür: yöneticininki, SSO gruplarının ya da bu ayarın verdiği özel rol, yoksa yerleşik rolü.",
+      "role": "Rol",
+      "addRole": "Rol ekle",
+      "removeRole": "Bu rolün kotasını kaldır",
+      "goneRole": "Artık var olmayan bir rol"
+    },
     "summary": {
       "role": "Yeni bir hesap {role} olarak başlar.",
       "groups": "Şu gruplara katılır: {groups}.",
       "access": "Şu erişimi alır: {places}.",
       "folder": "{place} içinde kendine ait bir klasör alır.",
+      "quota": "{size} depolama kotasıyla başlar.",
+      "quotaUnlimited": "Depolama kotası sınırsızdır.",
+      "quotaRoles": "Kendi kotası olan roller: {roles}.",
       "nothingElse": "Hiçbir gruba katılmaz ve kendine ait bir erişim almaz.",
       "change": "Değiştir",
       "warnTitle": "Yeni hesaba hiçbir erişim verilmiyor",
@@ -736,8 +750,6 @@
     "quota": {
       "title": "Depolama kotası",
       "limitLabel": "Kota (GB)",
-      "limitHint": "0 = sınırsız",
-      "errMin": "0 veya daha büyük bir sayı girin",
       "savedOk": "Kota güncellendi",
       "recompute": "Kullanımı yeniden hesapla",
       "recomputeOk": "Kullanım yeniden hesaplandı",
@@ -767,6 +779,8 @@
       "passwordNeeded": "Bir parola yazın, oluşturun ya da bunun yerine davet gönderin.",
       "inviteHint": "filex ilk parolayı oluşturur ve oturum açılacak adresle birlikte e-postayla gönderir. E-posta gönderilemezse parolayı iletmeniz için burada görürsünüz.",
       "groups": "Gruplara ekle",
+      "quota": "Depolama kotası",
+      "quotaHint": "Seçilen rol için Ayarlar → Yeni hesaplar'dan doldurulur.",
       "groupNotSet": "Hesap oluşturuldu ama {group} grubuna eklenmedi: {error}",
       "invitedOk": "Davet {email} adresine gönderildi",
       "notEmailed": "{email} hesabı oluşturuldu ama e-posta gönderilemedi. Bu ilk parolayı ona iletin:",
@@ -1199,7 +1213,7 @@
       "show_refusal_reason": "Varsayılan olarak kapalı. Açıkken, parolası doğru olduğu hâlde burada oturum açamayan kişiye (ilk oturum açışta hesap açılmıyorsa ya da izinli bir grupta değilse) nedeni söylenir.",
       "trust_email": "Varsayılan olarak kapalı. Kapalıyken, sağlayıcının doğrulanmış olarak işaretlemediği bir adres, henüz bir SSO kimliğine bağlanmamış mevcut bir hesabı açmaz; bu adres için yeni hesap da bir yönetici onaylayana kadar devre dışı açılır.",
       "user_filter": "Oturum açan kişiyi bulur. Her %s, yazdığı addır.",
-      "group_attr": "Kişinin gruplarını listeleyen nitelik. Active Directory ve lldap: memberOf.",
+      "group_attr": "Kişinin gruplarını listeleyen nitelik. Boş: Active Directory ile lldap’in kullandığı memberOf. off: hiçbiri okunmaz.",
       "group_filter": "Yalnızca kişiler gruplarını taşımıyorsa: onları bir aramayla bulur. %s kişinin DN’i, %u oturum açtığı ad - ör. (member=%s).",
       "group_base_dn": "Grupların arandığı yer. Boş: base DN.",
       "sync_interval": "Senkronun kendiliğinden ne sıklıkla çalışacağı - ör. 6h, en az 5m. Boş: yalnızca Şimdi senkronize et’e bastığınızda.",
@@ -1693,7 +1707,8 @@
       "updates": "yükseltme, yeni sürüm",
       "about": "sürüm, derleme, lisans",
       "smtp": "e-posta sunucusu, giden posta",
-      "newAccounts": "kayıt, kaydolma, üye olma, varsayılan rol, varsayılan grup, ilk oturum açma",
+      "newAccounts": "kayıt, kaydolma, üye olma, varsayılan rol, varsayılan grup, ilk oturum açma, varsayılan kota",
+      "newAccountsQuota": "varsayılan kota, başlangıç kotası, yeni hesap kotası, disk kotası",
       "publicAddress": "web adresi, genel URL, temel URL, alan adı, bağlantılar, FILEX_PUBLIC_URL",
       "thumbnails": "SVG, önizlemeler, klasör önizlemeleri, Office küçük resimleri",
       "twoFactor": "2FA, TOTP, iki adımlı doğrulama",
@@ -2325,7 +2340,8 @@
     "unlimitedPartialTooltip": "en az {used} kullanıldı · sınırsız",
     "atLeast": "≥ {used}",
     "usedIs": "Kullanılan: {used}",
-    "usedOf": "Kullanılan: {used} / {quota} ({percent})"
+    "usedOf": "Kullanılan: {used} / {quota} ({percent})",
+    "sizeNeeded": "0'dan büyük bir boyut girin ya da Sınırsız'ı seçin."
   },
   "adminFiles": {
     "title": "Dosya geçmişi",
@@ -4292,7 +4308,9 @@
       "ldapHint": "Her satıra bir tane: grubun DN’i (cn=finance,ou=groups,dc=example,dc=com) ya da adı (finance); büyük/küçük harf fark etmez. LDAP ile oturum açarken bu grubu gösteren kişiler gruba katılır, göstermediğinde ayrılır.",
       "ldapAdminOnly": "Bir grubu LDAP gruplarına yalnızca yönetici bağlayabilir.",
       "adminRole": "Yönetici (tam erişim)",
-      "adminHint": "Gruptaki herkes filex yöneticisidir. Bir LDAP grubuna bağlıysa - tam DN ile yazılır ve yalnızca o grubun kendi dizinindeki kişiler için geçerlidir - kimin yönetici olacağına dizin karar verir: gruptan ayrılanlar yöneticiliği kaybeder (son yönetici hiçbir zaman)."
+      "adminHint": "Gruptaki herkes filex yöneticisidir. Bir LDAP grubuna bağlıysa - tam DN ile yazılır ve yalnızca o grubun kendi dizinindeki kişiler için geçerlidir - kimin yönetici olacağına dizin karar verir: gruptan ayrılanlar yöneticiliği kaybeder (son yönetici hiçbir zaman).",
+      "noCustomRoles": "Henüz özel rol yok, bu yüzden yalnızca “Rol yok” ve “Yönetici” sunuluyor. Gruba Kullanıcı ya da İzleyici gibi bir rol vermek için önce Roller sayfasında bir özel rol oluşturun.",
+      "noCustomRolesLink": "Roller sayfasını aç"
     },
     "membersTitle": "Üyeler",
     "addMember": "Ad ya da e-postayla kişi ekleyin…",

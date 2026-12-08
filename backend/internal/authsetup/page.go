@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	authldap "github.com/brf-tech/filex/backend/internal/auth/drivers/ldap"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/secretbox"
 	"github.com/brf-tech/filex/backend/internal/storage"
@@ -119,7 +120,9 @@ var Schema = map[string][]Field{
 		// groups (comma list; read from group_attr, default memberOf).
 		{Key: "auto_create", Kind: FieldBool, Default: "true"},
 		{Key: "allowed_groups", Kind: FieldText},
-		{Key: "group_attr", Kind: FieldText, Default: "memberOf"},
+		// The same default as an LDAP from the environment (LDAPGroupAttr);
+		// "off" reads none (authldap.GroupAttrOff).
+		{Key: "group_attr", Kind: FieldText, Default: authldap.DefaultGroupAttr},
 		// LDAP links (docs/LDAP.md → Groups): a person's groups found by a
 		// search instead of group_attr — (member=%s) with %s their DN — under
 		// group_base_dn (base_dn when empty).

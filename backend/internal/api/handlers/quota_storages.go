@@ -148,7 +148,7 @@ func (h *Quota) StorageUsage(w http.ResponseWriter, r *http.Request) {
 
 	storages, err := h.Store.ListEnabledStorages(ctx)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "StorageUsage", err)
 		return
 	}
 
@@ -178,7 +178,7 @@ func (h *Quota) StorageUsage(w http.ResponseWriter, r *http.Request) {
 			var aerr error
 			set, aerr = h.ACL.LoadSet(ctx, u, s)
 			if aerr != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": aerr.Error()})
+				writeInternal(w, r, "StorageUsage", aerr)
 				return
 			}
 			if set != nil {

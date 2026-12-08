@@ -28,7 +28,7 @@ func writeStagingGone(w http.ResponseWriter, err error) {
 		})
 		return
 	}
-	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	writeInternal(w, nil, "read: staging", err)
 }
 
 // stagingGoneText is writeStagingGone for the endpoints that answer in plain

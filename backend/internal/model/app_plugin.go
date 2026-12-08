@@ -205,6 +205,26 @@ type AppPluginStateFile struct {
 	Value       string `json:"value"`
 }
 
+// The settling of the per-file records an older version of filex left
+// (wasmplugin.StateSettler, task #425): up to 0.65.1 a record stayed on the
+// path its file had when it was written, so a file renamed, moved, trashed or
+// deleted left it there for the next file made under that name.
+const (
+	// SettingAppStateSettled records when every storage was settled. Present:
+	// done, never again.
+	SettingAppStateSettled = "app_plugins.state_settled"
+	// SettingAppStateSettledCatalogue records when the catalogue's half ran
+	// (db.Store.SettleLegacyAppPluginState: the trash entries took their
+	// records). Once: a second run could take a record moved onto such a
+	// path since.
+	SettingAppStateSettledCatalogue = "app_plugins.state_settled.catalogue"
+	// SettingAppStateSettledStorage, followed by a storage id, records one
+	// storage's progress: "done <RFC 3339 time>" once it is settled, "after
+	// <path hash>" while a storage that stopped answering (or ran out of
+	// time) still has places past that hash to ask about.
+	SettingAppStateSettledStorage = "app_plugins.state_settled.storage."
+)
+
 // AppPluginLock makes one file read-only for EVERYONE — owner and
 // administrators included — until the holding plugin lifts it or Until
 // passes (migration 00045). A signature request is the canonical holder: the

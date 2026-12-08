@@ -12,7 +12,11 @@
  *     whether the address is confirmed first (on; it needs working mail);
  *   - what a new account starts with: a role, groups to join, access to
  *     storages or folders of them (Viewer, Editor, Owner), and a folder of its
- *     own (off unless switched on), any of them, all of them, or none.
+ *     own (off unless switched on), any of them, all of them, or none;
+ *   - the storage quota it starts with (GitHub #152): one for every new
+ *     account, Unlimited by default, and any role's own, which wins. This one
+ *     part reaches the accounts an administrator makes too: the Add user form
+ *     fills it in (GET /api/admin/users/starting-quota).
  *
  * The server checks and applies it (backend auth.StartNewAccount) and says
  * what it means (`summary`, NewAccountsSummary at the top). A refusal names
@@ -45,6 +49,7 @@ import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import Select from '@/components/ui/Select.vue';
 import Toggle from '@/components/ui/Toggle.vue';
+import QuotaField from '@/components/QuotaField.vue';
 import SecurityOffNote from '@/components/ui/SecurityOffNote.vue';
 import NewAccountsSummary from '@/components/settings/NewAccountsSummary.vue';
 
@@ -72,7 +77,14 @@ const draft = reactive({
   folderOn: false,
   folderStorage: 0,
   folderParent: '',
+  /* The storage quota, in bytes (QuotaField: 0 unlimited, -1 a limit with no
+   * size yet), and the roles with their own; `key` only keeps a row's field. */
+  quota: 0,
+  roleQuotas: [] as { key: number; role: string; bytes: number }[],
 });
+let rowKey = 0;
+/** A save was tried: a limit with no size is said under its box. */
+const quotaTried = ref(false);
 
 /** The server's refusal, under the field (and access row) it is about. */
 const refusal = ref<{ field: NewAccountsField; index?: number; message: string } | null>(null);
@@ -92,6 +104,9 @@ function take(s: NewAccountsSettings) {
   draft.folderOn = s.folder !== null;
   draft.folderStorage = s.folder?.storage_id ?? 0;
   draft.folderParent = s.folder?.parent ?? '';
+  draft.quota = s.quota_bytes;
+  draft.roleQuotas = s.role_quotas.map((q) => ({ key: ++rowKey, role: q.role, bytes: q.quota_bytes }));
+  quotaTried.value = false;
 }
 
 onMounted(async () => {
@@ -159,6 +174,40 @@ const folderPreview = computed(() => {
   return [st?.name ?? '', parent].filter(Boolean).join('/');
 });
 
+/* The roles a quota of its own can be kept for: every built-in role (an
+ * administrator's account opens too) and the custom roles. A row's own role
+ * stays on its list; the others' are not offered twice (the server refuses
+ * `duplicate_role`). A custom role removed since stays, named as gone, so
+ * the row can be taken off. */
+const quotaRoleChoices = computed(() => [
+  { value: 'admin', label: t('users.roles.admin') },
+  { value: 'user', label: t('users.roles.user') },
+  { value: 'viewer', label: t('users.roles.viewer') },
+  ...rules.value.map((r) => ({ value: `custom:${r.id}`, label: roleName(r, locale.value) })),
+]);
+function quotaRoleOptions(i: number) {
+  const mine = draft.roleQuotas[i]?.role;
+  const taken = new Set(draft.roleQuotas.filter((_, j) => j !== i).map((q) => q.role));
+  const options = quotaRoleChoices.value.filter((o) => !taken.has(o.value));
+  if (mine && !options.some((o) => o.value === mine)) options.push({ value: mine, label: t('newAccounts.quota.goneRole') });
+  return options;
+}
+const canAddRoleQuota = computed(() => quotaRoleChoices.value.some((o) => !draft.roleQuotas.some((q) => q.role === o.value)));
+function addRoleQuota() {
+  const free = quotaRoleChoices.value.find((o) => !draft.roleQuotas.some((q) => q.role === o.value));
+  if (!free) return;
+  // A new row starts at the quota for every new account: the one it changes.
+  draft.roleQuotas.push({ key: ++rowKey, role: free.value, bytes: draft.quota });
+}
+function removeRoleQuota(i: number) {
+  draft.roleQuotas.splice(i, 1);
+  if (refusal.value?.field === 'role_quotas') refusal.value = null;
+}
+function setQuota(v: number) {
+  draft.quota = v;
+  if (refusal.value?.field === 'quota') refusal.value = null;
+}
+
 const levelChoices = computed<ChoiceOption[]>(() =>
   (['viewer', 'editor', 'owner'] as const).map((v) => ({
     value: v,
@@ -187,6 +236,11 @@ const passwordNote = computed(() => !multiTenant.value && draft.enabled && loade
 async function save() {
   if (saving.value) return;
   refusal.value = null;
+  // A limit chosen with no size: each such box says so; nothing is sent.
+  if (draft.quota < 0 || draft.roleQuotas.some((q) => q.bytes < 0)) {
+    quotaTried.value = true;
+    return;
+  }
   saving.value = true;
   try {
     const next = await NewAccountsApi.put({
@@ -195,6 +249,8 @@ async function save() {
       groups: draft.groups.map(Number),
       access: draft.access.map((a) => ({ storage_id: a.storage_id, path: a.path.trim(), level: a.level })),
       folder: draft.folderOn && draft.folderStorage ? { storage_id: draft.folderStorage, parent: draft.folderParent.trim() } : null,
+      quota_bytes: draft.quota,
+      role_quotas: draft.roleQuotas.map((q) => ({ role: q.role, quota_bytes: q.bytes })),
     });
     take(next);
     toast.success(t('newAccounts.saved'));
@@ -401,6 +457,74 @@ async function save() {
               </p>
             </div>
             <p v-if="errorOf('folder')" class="text-xs text-rose-600 dark:text-rose-400" data-testid="new-accounts-folder-error">{{ errorOf('folder') }}</p>
+          </div>
+        </fieldset>
+
+        <fieldset class="space-y-3 border-t border-zinc-200 pt-3 dark:border-zinc-800" data-testid="new-accounts-quota">
+          <legend class="text-sm font-semibold">{{ t('newAccounts.quota.title') }}</legend>
+          <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ t('newAccounts.quota.lead') }}</p>
+
+          <QuotaField
+            :model-value="draft.quota"
+            name="new-accounts-quota-all"
+            :label="t('newAccounts.quota.general')"
+            :error="errorOf('quota')"
+            :check="quotaTried"
+            @update:model-value="setQuota"
+          />
+
+          <div class="space-y-2">
+            <p class="text-sm font-medium text-zinc-800 dark:text-zinc-100">{{ t('newAccounts.quota.roles') }}</p>
+            <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ t('newAccounts.quota.rolesHint') }}</p>
+            <div
+              v-for="(q, i) in draft.roleQuotas"
+              :key="q.key"
+              class="space-y-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
+              :data-testid="`new-accounts-role-quota-${i}`"
+            >
+              <div class="flex flex-wrap items-end gap-2">
+                <Select
+                  :model-value="q.role"
+                  :options="quotaRoleOptions(i)"
+                  @update:model-value="(v) => (q.role = String(v ?? ''))"
+                  :label="t('newAccounts.quota.role')"
+                  :name="`new-accounts-role-quota-${i}-role`"
+                  size="sm"
+                  class="min-w-40"
+                />
+                <QuotaField
+                  :model-value="q.bytes"
+                  :name="`new-accounts-role-quota-${i}-size`"
+                  size="sm"
+                  :check="quotaTried"
+                  @update:model-value="(v: number) => (q.bytes = v)"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  :aria-label="t('newAccounts.quota.removeRole')"
+                  :title="t('newAccounts.quota.removeRole')"
+                  :data-testid="`new-accounts-role-quota-${i}-remove`"
+                  @click="removeRoleQuota(i)"
+                >
+                  <Trash2 class="h-4 w-4" />
+                </Button>
+              </div>
+              <p v-if="errorOf('role_quotas', i)" class="text-xs text-rose-600 dark:text-rose-400" :data-testid="`new-accounts-role-quota-${i}-error`">
+                {{ errorOf('role_quotas', i) }}
+              </p>
+            </div>
+            <Button
+              v-if="canAddRoleQuota"
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="new-accounts-role-quota-add"
+              @click="addRoleQuota"
+            >
+              <Plus class="h-4 w-4" /> {{ t('newAccounts.quota.addRole') }}
+            </Button>
           </div>
         </fieldset>
 

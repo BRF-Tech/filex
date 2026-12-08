@@ -27,6 +27,7 @@ import { thumbNoteWords } from '../lib/thumbNote'; /* 0.50 - why a file has no t
 import { checkMod, clickMod, useRowTouch, type ClickMod } from '../composables/useRowTouch';
 import ItemCheck from './ItemCheck.vue';
 import { encryptedFolderTile, fileIconTile, isEncryptedFolder } from '../lib/fileIcons';
+import { useLookVars } from '../lib/folderLook';
 import {
   createFilePreviews,
   drawsAsPage,
@@ -45,6 +46,9 @@ import FolderMosaic from './FolderMosaic.vue';
 import { snippetSegments } from '../lib/snippet'; /* bul:s3 */
 import { applyDragGhost } from '../lib/dragGhost'; /* wiring:c4 */
 import { contentDir } from '../lib/direction';
+
+/** Folder appearance (GitHub #157): the custom properties a folder tile's host takes. */
+const lookOf = useLookVars();
 
 const props = withDefaults(defineProps<{
   files: FileNode[];
@@ -559,6 +563,7 @@ function snippetTitle(snippet: string): string {
           <span
             v-if="previewFor(n).length === 0"
             class="fe-grid__icon fe-grid__icon--svg"
+            :style="lookOf(n)"
             v-html="fileIconTile(n)"
           ></span>
         </template>
@@ -590,10 +595,12 @@ function snippetTitle(snippet: string): string {
             class="fe-grid__icon fe-grid__icon--svg"
             role="img"
             :aria-label="t('e2e.badge')"
-            v-html="encryptedFolderTile()"
+            :style="lookOf(n)"
+            v-html="encryptedFolderTile(n)"
           ></span>
           <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/fileIcons -->
-          <span v-else class="fe-grid__icon fe-grid__icon--svg" v-html="fileIconTile(n)"></span>
+          <span v-else class="fe-grid__icon fe-grid__icon--svg" :style="lookOf(n)"
+            v-html="fileIconTile(n)"></span>
         </ThumbTile>
         <!-- Star, ON the tile. A hover-only affordance would be invisible to
              the person looking for what they starred, so the chip is always
@@ -635,10 +642,12 @@ function snippetTitle(snippet: string): string {
             class="fe-grid__tile fe-grid__tile--svg"
             role="img"
             :aria-label="t('e2e.badge')"
-            v-html="encryptedFolderTile()"
+            :style="lookOf(n)"
+            v-html="encryptedFolderTile(n)"
           ></span>
           <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/fileIcons -->
-          <span v-else class="fe-grid__tile fe-grid__tile--svg" v-html="fileIconTile(n)"></span>
+          <span v-else class="fe-grid__tile fe-grid__tile--svg" :style="lookOf(n)"
+            v-html="fileIconTile(n)"></span>
           <span
             v-if="selectable"
             class="fe-item-check"

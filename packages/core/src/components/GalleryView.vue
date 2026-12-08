@@ -20,6 +20,7 @@ import { thumbNoteWords } from '../lib/thumbNote'; /* 0.50 - why a file has no t
 import { checkMod, clickMod, useRowTouch, type ClickMod } from '../composables/useRowTouch';
 import ItemCheck from './ItemCheck.vue';
 import { encryptedFolderTile, fileIconTile, isEncryptedFolder } from '../lib/fileIcons';
+import { useLookVars } from '../lib/folderLook';
 import {
   createFilePreviews,
   drawsAsPage,
@@ -36,6 +37,9 @@ import {
 } from '../lib/dateGroups'; /* gruplama */
 import { useSortStore, type ListingOrder } from '../lib/sortOrder'; /* gruplama */
 import { contentDir } from '../lib/direction';
+
+/** Folder appearance (GitHub #157): the custom properties a folder tile's host takes. */
+const lookOf = useLookVars();
 
 const props = withDefaults(defineProps<{
   files: FileNode[];
@@ -375,7 +379,7 @@ function metaFor(n: FileNode): string {
           <span
             v-if="previewFor(n).length === 0"
             class="fe-gal__icon fe-gal__icon--svg"
-            v-html="fileIconTile(n)"
+            :style="lookOf(n)" v-html="fileIconTile(n)"
           ></span>
         </template>
         <!-- ⚠⚠ Through ThumbTile, as in GridView: read in this template, each
@@ -409,10 +413,10 @@ function metaFor(n: FileNode): string {
             class="fe-gal__icon fe-gal__icon--svg"
             role="img"
             :aria-label="t('e2e.badge')"
-            v-html="encryptedFolderTile()"
+            :style="lookOf(n)" v-html="encryptedFolderTile(n)"
           ></span>
           <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/fileIcons -->
-          <span v-else class="fe-gal__icon fe-gal__icon--svg" v-html="fileIconTile(n)"></span>
+          <span v-else class="fe-gal__icon fe-gal__icon--svg" :style="lookOf(n)" v-html="fileIconTile(n)"></span>
         </ThumbTile>
         <!-- Same star chip as the grid, same component, same rule: painted
              when starred, on hover/focus otherwise. It sits above .fe-gal__meta

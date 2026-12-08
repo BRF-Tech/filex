@@ -337,7 +337,9 @@ func (s *Service) crossTransfer(ctx context.Context, srcDrv, dstDrv storage.Driv
 			if s.dbsync != nil {
 				// The grants first: the hard delete's DeleteRows would
 				// remove them as a purge, and the audit log would not say
-				// where the item went (task #403).
+				// where the item went (task #403). The apps' per-file
+				// records too, which go to where the item landed (task
+				// #425).
 				if ma, ok := s.dbsync.(MovedAwaySync); ok {
 					ma.SyncMovedAway(ctx, op.StorageID, src, op.DestStorageID, dst)
 				}

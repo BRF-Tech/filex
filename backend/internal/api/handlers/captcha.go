@@ -300,7 +300,7 @@ func (h *CaptchaAdmin) Patch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusConflict, "captcha_no_secret_key", nil)
 		return
 	case err != nil:
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "Patch", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, h.view(r.Context()))

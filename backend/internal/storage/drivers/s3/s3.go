@@ -52,6 +52,9 @@ type Driver struct {
 	disablePresign bool
 	// policy is the storage's retry and timeout settings (resilience.go).
 	policy policy
+	// maxSinglePutBytes is a test override for the protocol's single-PUT
+	// ceiling; zero uses defaultMaxSinglePutBytes.
+	maxSinglePutBytes int64
 }
 
 // Name implements storage.Driver.
@@ -479,15 +482,23 @@ func isS3RangeNotSatisfiable(err error) bool {
 // rewind fails the FIRST attempt (issue #27). A body too large to hold in
 // memory and unable to rewind therefore goes out as a multipart upload in
 // parts that can be held — see writeInParts.
+//
+// ⚠⚠ Multipart is also the only correct shape past the protocol's 5 GiB
+// single-PUT ceiling — even for a seekable body. The staged multipart commit
+// is exactly such a body: without this branch filex accepted every part from
+// its client and then failed the whole object at completion with the backing
+// store's EntityTooLarge.
 func (d *Driver) Write(ctx context.Context, p string, r io.Reader, size int64) error {
-	if _, seekable := r.(io.Seeker); !seekable && size > maxRewindBytes {
-		return d.writeInParts(ctx, p, r, size)
-	}
 	body, size, release, err := measuredBody(r, size)
 	if err != nil {
 		return err
 	}
 	defer release()
+
+	_, seekable := body.(io.Seeker)
+	if size > d.singlePutLimit() || (!seekable && size > maxRewindBytes) {
+		return d.writeInParts(ctx, p, body, size)
+	}
 
 	_, err = d.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket:        aws.String(d.bucket),
@@ -498,11 +509,24 @@ func (d *Driver) Write(ctx context.Context, p string, r io.Reader, size int64) e
 	return err
 }
 
+// defaultMaxSinglePutBytes is the S3 protocol's single-PUT ceiling: 5 GiB.
+// Larger objects are still valid — up to the multipart object ceiling — but
+// they may not cross the wire as one PutObject.
+const defaultMaxSinglePutBytes = 5 << 30
+
+func (d *Driver) singlePutLimit() int64 {
+	if d.maxSinglePutBytes > 0 {
+		return d.maxSinglePutBytes
+	}
+	return defaultMaxSinglePutBytes
+}
+
 // maxUploadParts is S3's ceiling on the number of parts in one upload.
 const maxUploadParts = 10000
 
-// writeInParts streams a body of known size that can neither be held in
-// memory nor rewound as a multipart upload.
+// writeInParts streams a body of known size as a multipart upload — either
+// because it can neither be held in memory nor rewound, or because it is past
+// the backing protocol's single-PUT ceiling.
 //
 // Each part is read into one reused buffer of maxRewindBytes, which meets S3's
 // minimum part size and is exactly what Write already agrees to hold for a

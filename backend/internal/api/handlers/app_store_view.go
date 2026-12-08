@@ -538,7 +538,7 @@ func (h *AppStore) MyRequests(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.Requests.Mine(r.Context(), auth.UserFrom(r.Context()).ID)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "MyRequests", err)
 		return
 	}
 	out := make([]pluginRequestWire, 0, len(rows))

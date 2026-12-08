@@ -216,7 +216,7 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 
 	drv, err := h.StorageResolver(storageID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "no driver: " + err.Error()})
+		writeInternal(w, r, "no driver", err)
 		return
 	}
 	wr, ok := drv.(storage.Writer)
@@ -227,7 +227,7 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 	// Saving text onto an existing folder name would leave `X` and `X/…` side
 	// by side on an object store (storage.ErrKindConflict).
 	if err := storage.EnsureFileTarget(r.Context(), drv, rel); err != nil {
-		writeJSON(w, mapDriverErr(err), map[string]string{"error": err.Error()})
+		writeDriverErr(w, r, "", err)
 		return
 	}
 	// Look up the existing node FIRST so we can snapshot the
@@ -288,15 +288,9 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 	// reason to also lose the file.
 	if existing != nil && h.Versions != nil {
 		if _, snapErr := h.Versions.Snapshot(r.Context(), existing.ID); snapErr != nil {
-			slog.Warn("save-text refused: snapshot",
-				slog.Int64("node", existing.ID),
-				slog.Int64("storage", storageID),
-				slog.String("path", rel),
-				slog.String("err", snapErr.Error()))
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{
-				"error": "could not preserve the existing file: " + snapErr.Error(),
-				"code":  "SNAPSHOT_FAILED",
-			})
+			writeSnapshotFailed(w, r, "save-text: snapshot", snapErr,
+				slog.Int64("node", existing.ID), slog.Int64("storage", storageID),
+				slog.String("path", rel))
 			return
 		}
 	}
@@ -316,7 +310,7 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, quota.ErrQuotaExceeded):
 			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "quota exceeded", "code": "QUOTA_EXCEEDED"})
 		default:
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "Save", err)
 		}
 		return
 	}

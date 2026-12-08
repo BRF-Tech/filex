@@ -194,7 +194,7 @@ func (h *Assistant) SetPrefs(w http.ResponseWriter, r *http.Request) {
 	}
 	b, _ := json.Marshal(p)
 	if err := h.Store.SetUserPrefs(r.Context(), u.ID, SurfaceAssistant, string(b)); err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "SetPrefs", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, p)
@@ -209,7 +209,7 @@ func (h *Assistant) List(w http.ResponseWriter, r *http.Request) {
 	h.maybeSweep(r.Context())
 	rows, err := h.Store.ListAssistantConversations(r.Context(), u.ID, 100)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "List", err)
 		return
 	}
 	if rows == nil {
@@ -225,7 +225,7 @@ func (h *Assistant) DeleteAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.DeleteAssistantConversations(r.Context(), u.ID); err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "DeleteAll", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -244,7 +244,7 @@ func (h *Assistant) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 	found, err := h.Store.DeleteAssistantConversation(r.Context(), u.ID, convID(r))
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "Delete", err)
 		return
 	}
 	if !found {
@@ -259,7 +259,7 @@ func (h *Assistant) Delete(w http.ResponseWriter, r *http.Request) {
 func (h *Assistant) load(w http.ResponseWriter, r *http.Request, u *model.User, id int64) (*model.AssistantConversation, *assistantConv) {
 	row, err := h.Store.GetAssistantConversation(r.Context(), u.ID, id)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "load", err)
 		return nil, nil
 	}
 	if row == nil {
@@ -268,7 +268,7 @@ func (h *Assistant) load(w http.ResponseWriter, r *http.Request, u *model.User, 
 	}
 	conv, err := parseAssistantConv(row.State)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "load", err)
 		return nil, nil
 	}
 	return row, conv
@@ -458,7 +458,7 @@ func (h *Assistant) Chat(w http.ResponseWriter, r *http.Request) {
 	tb, tctx, closer, err := h.tools(r, u, l, lang)
 	defer closer()
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "Chat", err)
 		return
 	}
 	// The selection is held like a call's paths - to the root, and out of
@@ -492,7 +492,7 @@ func (h *Assistant) Chat(w http.ResponseWriter, r *http.Request) {
 	} else {
 		created, err := h.create(ctx, u, l, lang, text)
 		if err != nil {
-			writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+			writeInternal(w, r, "Chat", err)
 			return
 		}
 		unlock := h.lock(created.ID)
@@ -594,7 +594,7 @@ func (h *Assistant) Decide(w http.ResponseWriter, r *http.Request) {
 	tb, tctx, closer, err := h.tools(r, u, l, lang)
 	defer closer()
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "Decide", err)
 		return
 	}
 	tb.attach(row, conv)
@@ -772,7 +772,7 @@ func (h *Assistant) Undo(w http.ResponseWriter, r *http.Request) {
 	tb, tctx, closer, err := h.tools(r, u, l, lang)
 	defer closer()
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "Undo", err)
 		return
 	}
 	tb.attach(row, conv)

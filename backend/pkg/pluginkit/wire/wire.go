@@ -33,7 +33,7 @@ func (t Text) Get(lang string) string { return textGet(t, lang) }
 // a plugin's settings form is drawn by the same component.
 type Field struct {
 	Key         string        `json:"key"`
-	Type        string        `json:"type"` // string | password | int | bool | select | text
+	Type        string        `json:"type"` // string | password | int | bool | select | text | date | color | emblem
 	Label       string        `json:"label"`
 	Help        string        `json:"help,omitempty"`
 	Required    bool          `json:"required,omitempty"`

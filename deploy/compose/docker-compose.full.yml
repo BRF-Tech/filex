@@ -43,7 +43,11 @@ services:
     environment:
       FILEX_PUBLIC_URL: https://${FILEX_DOMAIN}
       FILEX_DB_DRIVER: postgres
-      FILEX_DB_DSN: postgres://filex:${POSTGRES_PASSWORD}@postgres:5432/filex?sslmode=disable
+      # No password in the DSN: Compose pastes a variable in as it is, and a
+      # generated password with / ? # % or a space leaves the DSN unreadable.
+      # filex writes FILEX_DB_PASSWORD into the DSN itself, escaped.
+      FILEX_DB_DSN: postgres://filex@postgres:5432/filex?sslmode=disable
+      FILEX_DB_PASSWORD: ${POSTGRES_PASSWORD}
       FILEX_QUEUE_DRIVER: redis
       FILEX_QUEUE_DSN: redis://redis:6379/0
       FILEX_THUMBS_ENABLED: "true"
@@ -261,7 +265,9 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U filex"]
+      # Over TCP: while the image runs initdb, its temporary server listens on
+      # the socket only, so a socket probe says ready before 5432 opens.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U filex"]
       interval: 5s
       timeout: 5s
       retries: 12

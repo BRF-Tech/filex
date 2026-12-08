@@ -1616,9 +1616,12 @@ am I keeping this on?* Without it a home screen was empty until somebody
 navigated to a document, because a plugin only ever sees the file it was
 opened on. Four properties are the whole of it, and each one is deliberate:
 
-- a **deleted** file is not in the answer - the state row is joined back to a
-  live node, so a document that was removed stops appearing in the list that
-  says it is waiting for something;
+- a **deleted** file is not in the answer - its records went into the trash
+  with it or were removed with it ([Per-file state goes with its
+  file](#per-file-state-goes-with-its-file)), and a row the catalogue knows as
+  deleted is joined out, so a document that was removed stops appearing in the
+  list that says it is waiting for something. A **renamed or moved** file is
+  in it under the path it has now;
 - an **un-indexed** file IS in the answer - the row carries the path itself
   (migration **00048**) rather than only its hash, so a document recorded
   seconds after upload is not missing from the very list it belongs in;
@@ -1831,6 +1834,68 @@ current one. A signature made two authorities ago must still verify, so the
 retired certificates stay - in the listing, and in the `ca_certs_pem` bundle
 every guest is handed.
 
+### Per-file state goes with its file
+
+A record an app keeps on a file (`state_set`) is keyed by the file's place -
+its storage and its path - and goes wherever filex takes the file. Not by the
+catalogue row: a file may have none yet (one uploaded seconds ago, a folder
+nobody has opened), and its records must still be there.
+
+- **Renamed or moved** inside a storage, by any surface - the web explorer,
+  the desktop app, WebDAV, SFTP, FTP, NFS, the AI and MCP tools, a queued
+  move, a new document's draft saved to its place: every record at the file and,
+  for a folder, everything in it moves to the new path, every app's at once.
+  What stood at the destination before is gone, and its records with it: a
+  move replaces them, it never merges.
+- **Moved to another storage** (the queue's move, the AI and MCP tools'): the
+  records go to where the item landed. The grants do not
+  ([RBAC.md](RBAC.md#grants-follow-a-rename-a-move-and-a-delete)); a record is
+  the app's note about the document, not access to anything.
+- **Deleted into the trash**: the records go into the trash with the item.
+  `state_get` at the old path finds nothing, `state_list` does not list them,
+  and a new file made under the same name starts with none. A **restore**
+  brings them back to where the item lands; a **purge** (one entry, **Empty
+  trash**, the retention run) removes them.
+- **Deleted for good**: they are removed.
+- **Copied**: a copy is a new file and starts with none. The S3 API has no
+  rename: a client's copy and delete is a new file and a delete, and the
+  records go with the delete.
+- **Changed outside filex** (renamed or deleted on the disk itself, then found
+  by a scan): the records stay on the old path, as the grants do - a storage
+  that was away for a while looks the same to a scan.
+
+Up to 0.65.1 none of this happened: a record stayed on the path the file had
+when it was written. A renamed file lost its records and a new file made under
+the old name answered with them - and, keeping state on it as far as the host
+could tell, was a file the app's jobs could name by path. The version that
+fixed it settles the records older versions left, in the background after it
+starts (it never holds the start up):
+
+- a record on a file the catalogue has stays;
+- a record of an item now in the trash, written before the item was deleted,
+  goes into the trash with it;
+- for any other record the **storage is asked** whether a file or a folder
+  stands at its path. If one does - a file no listing or scan has reached yet,
+  a signature request still under way on it - the record stays. If nothing
+  does, the record is removed, so it can never be the record of the next file
+  made there. A record kept from before migration 00048 with no path beside
+  it, on a file the catalogue does not have, has nothing to ask about and is
+  removed too.
+- A storage that does not answer - its driver does not open, the network
+  fails, it runs out of time (two minutes of questions per storage per start,
+  fifteen seconds for one) - is not touched past what it answered, and is
+  asked again at the next start, from where it stopped. One storage that does
+  not answer holds up none of the others. A disabled storage waits until it is
+  enabled.
+- A record written after the pass began is never removed: the server is
+  serving meanwhile.
+
+Each storage logs what was kept, removed and left for later, by name and
+never with a path. The progress is in `settings`: `app_plugins.state_settled`
+once every storage is settled (from then on a start does nothing),
+`app_plugins.state_settled.storage.<id>` per storage, and
+`app_plugins.state_settled.catalogue` for the trash's half.
+
 ### File locks (v2, permission `files:lock`)
 
 **v0.43:** `ttl_days: -1` is a lock **until lifted** (`until: null`) - by the
@@ -1890,6 +1955,66 @@ every place that shows the reason - the admin lock list, the listing's `lock`,
 a refused write's `423` - carries `reason_text` in every language plus the
 English `reason`. `pluginkit.FileLockMessage(ref, ttl, key, args)`. A key the
 manifest does not declare is refused; key and arguments must fit 190 bytes.
+
+### Folder appearance (0.66, permission `folders:look`)
+
+How a folder is drawn: a colour and an icon, kept by filex (never written to
+the folder or the storage) and drawn by every view (GitHub #157;
+docs/thumbnails.md → "Design notes (0.66): folder appearance"). Two per
+folder, the way tags are personal and team: the **team's** (`scope: "team"`),
+seen by everybody who sees the folder in its tenant, and each person's
+**own** (`scope: "mine"`), seen by that person only and drawn over the
+team's, whole. A person's own appearance is shown to nobody else, but a
+picture uploaded for it (`svg`) is not secret: it is kept once per tenant
+under its content address (sha256) and served to anybody signed in to that
+tenant who asks for that address.
+
+`folder_look_get {ref}` → `{team, mine, can_set_team}`, in a job and in a
+screen's events. `team` and `mine` are `{color, icon, icon_url}` or `null`;
+`can_set_team` says whether the person holds editor on the folder (offer
+"everyone" only then).
+
+`folder_look_set {ref, scope, color, icon, svg}` → `{scope, look}`, **jobs
+only** (`permission_denied` from a screen). `scope` is `mine` (the default) or
+`team`. All of `color`, `icon` and `svg` empty: that one appearance goes back
+to the default (`look: null`).
+
+- `ref` is one of the call's inputs and must be a **folder**
+  (`invalid` for a file or the storage itself; `not_found` for a ref the call
+  was not given or a folder not catalogued yet). The person must see it, asked
+  at the call; a job with nobody behind it is `permission_denied`.
+- `scope: "team"` needs **editor** on the folder, asked at the call
+  (`permission_denied`); `mine` needs only sight.
+- `color`: `#rrggbb` or `''` (`invalid`, message `bad_color: ...`).
+- `icon`: one of filex's emblems (`pluginkit.FolderEmblems`: star, heart,
+  check, flag, bookmark, bolt, cloud, home, briefcase, person, people,
+  calendar, music, photo, film, code), an earlier upload's `svg:<sha256>` of
+  this tenant, or `''` (`invalid`, message `bad_icon: ...`).
+- `svg`: the markup of the person's own icon, which then IS the icon
+  (`icon` is ignored). At most 16 KiB (`too_large`, message
+  `svg_too_large: ...`), and judged by a strict allowlist that refuses the
+  file whole and never cleans it (`invalid`, the message starting with the
+  code): `svg_element`, `svg_attribute`, `svg_reference`, `svg_doctype`,
+  `svg_instruction`, `svg_not_svg`, `svg_no_viewbox`, `svg_too_deep`,
+  `svg_malformed`, `svg_empty`. Allowed: `svg`, `g`, `path`, `circle`,
+  `ellipse`, `rect`, `line`, `polyline`, `polygon`, `title`; geometry,
+  `viewBox`, `fill`, `stroke*`, `transform`, `opacity`, `fill-rule`,
+  `clip-rule` and inert labels (`id`, `class`, `aria-hidden`, `role`,
+  `focusable`, `version`). The same gate is `pkg/pluginkit/folderlook.ValidateSVG`,
+  so an app can check a value before it sends it, and the kit's fake host
+  (plugintest) judges with it.
+
+A read-only storage is no obstacle (nothing is written to it). Each write is
+audited (`app_plugin.folder_look_set`) and makes open explorers reload the
+folder's parent. The listing row carries the result as `look: {color, icon,
+icon_url, mine}` (omitted when none); `icon_url` is filex's own picture
+address (`/api/folder-looks/emblems/<name>.svg?v=…`,
+`/api/folder-looks/icons/<tenant>/<sha256>.svg`, signed-in callers only,
+served as an inert `image/svg+xml`), which the explorer paints as a CSS mask.
+
+Guest side: `pluginkit.FolderLookGet(ref)`, `pluginkit.FolderLookSet(ref,
+pluginkit.FolderLookChange{Scope, Color, Icon, SVG})`,
+`pluginkit.LookMine` / `LookTeam`, `pluginkit.FolderEmblems`.
 
 ### `GET /api/files/plugins/users?plugin=<name>&q=`
 The people-picker's directory search: `{users: [{user_id, email, name}]}`
@@ -2643,6 +2768,14 @@ empty refuses the job. A field that is `show_when`-hidden and unconditionally
   `select` ignores `style`: it is choice buttons either way, because rule 1
   leaves it no dropdown to fall back to.
 - `date` is a field **type**. The `date` rule on text fields is gone (below).
+- `color` (0.66) is a colour chosen by sight: swatches from `options` (each a
+  `#rrggbb` value with a label; filex's palette when there are none) and a
+  HEX box. The value is `#rrggbb` or `''`; the host refuses anything else
+  (`color`).
+- `emblem` (0.66) is one of filex's folder emblems, drawn as the folder will
+  draw it: `options` names the ones offered (usually all of
+  `pluginkit.FolderEmblems`). The value is a name or `''`; the host refuses a
+  name filex does not have (`emblem`).
 
 ⚠ These rules hold on **every** screen that draws a plugin's fields - the
 surface a plugin opens AND the admin's own settings screen for the installed

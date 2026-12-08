@@ -60,13 +60,13 @@ func TestFromRequest(t *testing.T) {
 	root, ok, err := FromRequest(reqWithToken("read,write,root:main://projeler/acme", ""))
 	require.NoError(t, err)
 	require.True(t, ok)
-	require.Equal(t, Root{"main", "projeler/acme"}, root)
+	require.Equal(t, Root{Adapter: "main", Rel: "projeler/acme"}, root)
 
 	// header narrows within token root
 	root, ok, err = FromRequest(reqWithToken("root:main://projeler/acme", "main://projeler/acme/sub"))
 	require.NoError(t, err)
 	require.True(t, ok)
-	require.Equal(t, Root{"main", "projeler/acme/sub"}, root)
+	require.Equal(t, Root{Adapter: "main", Rel: "projeler/acme/sub"}, root)
 
 	// header tries to escape the token ceiling → rejected
 	_, _, err = FromRequest(reqWithToken("root:main://projeler/acme", "main://projeler/other"))

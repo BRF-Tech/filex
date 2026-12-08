@@ -79,7 +79,7 @@ Most installs set a handful of variables and leave the rest at their defaults:
 | `FILEX_DATA_DIR` | a directory that survives a rebuild (the images use `/data`: mount a named volume there) | filex's own data: the SQLite database, the search index, the thumbnail cache ([Server & networking](#server--networking)). |
 | `FILEX_SECRET_KEY` | a long random value, backed up like the database | Seals the secrets filex has to read back. Without it S3 access keys, Web Push and several other features are refused or off ([The secret key](#the-secret-key)). |
 | `FILEX_ADMIN_EMAIL` + `FILEX_ADMIN_PASSWORD` | optional | The first administrator. Omitted, filex creates `admin@local` with a random password printed once ([Zero-touch seeding](#zero-touch-seeding)). ⚠ First-boot seed: used only when the database has no users yet; later changes are ignored, with a warning in the log (reset with `filex admin random-password`). |
-| `FILEX_DB_DRIVER` + `FILEX_DB_DSN` | optional: `postgres` and its DSN | SQLite is the default; PostgreSQL is recommended for teams ([Database](#database)). |
+| `FILEX_DB_DRIVER` + `FILEX_DB_DSN` (+ `FILEX_DB_PASSWORD`) | optional: `postgres`, its DSN, and its password on its own | SQLite is the default; PostgreSQL is recommended for teams ([Database](#database)). Give the password in `FILEX_DB_PASSWORD` and leave it out of the DSN: filex writes it in, so any character works ([The password apart from the DSN](#the-password-apart-from-the-dsn)). |
 
 ```bash
 FILEX_PUBLIC_URL=https://files.example.com
@@ -146,8 +146,9 @@ panel: `FILEX_DEFAULT_LOCALE`, `FILEX_SYNC_INTERVAL`,
 (**Notifications**), `FILEX_WEBHOOK_LANG` (**Webhooks**),
 `FILEX_AUTH_RETURN_ORIGINS` (**Identity providers → Trusted return
 addresses**), `FILEX_REGISTRATION`, `FILEX_REGISTRATION_APPROVAL`,
-`FILEX_REGISTRATION_VERIFY_EMAIL` and `FILEX_NEW_ACCOUNT_ROLE` (**Settings → General →
-New accounts**, [below](#new-accounts-and-open-registration)) and
+`FILEX_REGISTRATION_VERIFY_EMAIL`, `FILEX_NEW_ACCOUNT_ROLE` and
+`FILEX_NEW_ACCOUNT_QUOTA` (**Settings → General → New accounts**,
+[below](#new-accounts-and-open-registration)) and
 `FILEX_TRUSTED_PROXIES` (**Sign-in security**, [Trusted
 proxies](#trusted-proxies)). The server defaults and the trusted proxies were
 read at every start up to 0.56; an install upgraded with the variable set and
@@ -555,11 +556,52 @@ you would the database.
 |---|---|---|
 | `FILEX_DB_DRIVER` | `sqlite` | `sqlite` · `postgres` · `mysql` |
 | `FILEX_DB_DSN` | - | Connection string. Empty + sqlite → `<data_dir>/instance.sqlite`. |
+| `FILEX_DB_PASSWORD` | - | The database password, apart from the DSN (`db.password`). filex writes it into the DSN the way the driver reads it back, so it may hold any character; when the DSN names a password too, this one is used. PostgreSQL and MySQL; SQLite has none. See [The password apart from the DSN](#the-password-apart-from-the-dsn). |
 | `FILEX_DB_WAIT` | `2m` | How long `filex serve` waits at start for a PostgreSQL or MySQL server that does not accept connections yet (a Go duration: `90s`, `5m`; `0` = do not wait). See [Waiting for the database](#waiting-for-the-database). |
 
 DSN examples:
-- postgres: `postgres://user:pass@host:5432/dbname?sslmode=require`
-- mysql: `user:pass@tcp(host:3306)/dbname?parseTime=true&loc=UTC&charset=utf8mb4`
+- postgres: `postgres://user@host:5432/dbname?sslmode=require` (or
+  `host=host port=5432 user=user dbname=dbname sslmode=require`)
+- mysql: `user@tcp(host:3306)/dbname?parseTime=true&loc=UTC&charset=utf8mb4`
+
+with the password in `FILEX_DB_PASSWORD` (below). A password written into the
+DSN itself still works, escaped the way the DSN's form needs it.
+
+### The password apart from the DSN
+
+`FILEX_DB_PASSWORD` (`db.password` in `config.yaml`) is the database password
+on its own. At start filex writes it into the DSN, the way the driver reads it
+back, so the password may hold any character: `/`, `?`, `#`, `%`, `@`, `:`,
+a space, a quote, a backslash, letters outside ASCII. It is taken exactly as
+given, spaces at either end included.
+
+A deploy file cannot do this itself. Compose pastes a variable into a value as
+it is, so `postgres://filex:${POSTGRES_PASSWORD}@postgres:5432/filex` breaks
+on a generated password (`openssl rand -base64` gives `/` and `+`): in a URL
+a `/`, `?` or `#` ends the host part and a `%` starts an escape, PostgreSQL
+takes the password from its own variable, and only filex cannot connect. The
+Compose files therefore give filex the password in `FILEX_DB_PASSWORD`, and a
+DSN without one.
+
+| DSN | Where the password goes |
+|---|---|
+| PostgreSQL URL (`postgres://`, `postgresql://`) | The user part, percent-encoded. The URL must name its user (`postgres://filex@db:5432/filex`): filex refuses to start otherwise. |
+| PostgreSQL `key=value` | A quoted `password='…'`, its backslashes and quotes escaped. |
+| MySQL (`user@tcp(host:3306)/db`) | Between the user and the `@`, as it is: the driver unescapes nothing there. The DSN must name its user. |
+| SQLite | Nowhere: SQLite has no password. The start logs that it is not used. |
+
+**When the DSN names a password too, `FILEX_DB_PASSWORD` wins.** The DSN's
+password is taken out (in a PostgreSQL URL from the user part and from a
+`password=` in its query, which pgx would read last), and the start logs
+that the DSN names a password of its own and `FILEX_DB_PASSWORD` is used
+instead, without either value. The environment wins over `config.yaml`, as
+everywhere: `FILEX_DB_PASSWORD` over `db.password`. Unset, the DSN is used as
+written, so a DSN that carries its own password works as before.
+
+`FILEX_DB_PASSWORD` is the password of `FILEX_DB_DSN` only. The queue follows
+the database on the same connection unless it is given a DSN of its own
+(`FILEX_QUEUE_DSN`), and `FILEX_APP_DATA_DSN` is another database: those
+DSNs carry their passwords themselves.
 
 Migrations **run automatically on startup**; also `filex migrate up|down|status`.
 SQLite (pure Go, CGO-free) is a fine default; **PostgreSQL is recommended for
@@ -647,7 +689,7 @@ the page can never lock the instance out. See
 | `FILEX_LDAP_AUTO_CREATE` | `false` stops the directory from opening an account at a person's first sign-in (only existing accounts sign in). Default `true`. See [LDAP.md](LDAP.md#the-first-sign-in-rule-who-gets-an-account). |
 | `FILEX_LDAP_ALLOWED_GROUPS` | Comma list: only members of one of these groups get an account on their first sign-in. |
 | `FILEX_LDAP_SHOW_REFUSAL_REASON` | `true` tells a person whose directory password was right why the first sign-in rule still refuses them (403 with a reason code). Default `false`: the wrong-password answer, so the form never confirms a directory password ([why](LDAP.md#the-first-sign-in-rule-who-gets-an-account)). The same switch is `show_refusal_reason` on every LDAP, PAM and Windows provider of the Identity providers page. |
-| `FILEX_LDAP_GROUP_ATTR` | Entry attribute listing a person's groups. Default `memberOf`. Unset, groups are read only once `FILEX_LDAP_ALLOWED_GROUPS` is set; set it to feed [groups](GROUPS.md#members-and-sso-links) and starting roles without restricting who gets an account. It is also where a browser sign-in and directory sync read a person's groups for filex groups linked to LDAP groups ([LDAP.md → Groups](LDAP.md#groups)). |
+| `FILEX_LDAP_GROUP_ATTR` | Entry attribute listing a person's groups. Default `memberOf` (Active Directory, OpenLDAP with the `memberof` overlay), the same as on the Identity providers page. A browser sign-in and directory sync read people's groups from it: for filex groups linked to LDAP groups and the groups directory sync brings in ([LDAP.md → Groups](LDAP.md#groups)), for `FILEX_LDAP_ALLOWED_GROUPS`, and for a new account's starting role ([GROUPS.md](GROUPS.md#members-and-sso-links)). `off` reads none: groups are then read only for `FILEX_LDAP_ALLOWED_GROUPS` (from `memberOf`) or found by `FILEX_LDAP_GROUP_FILTER`. Before 0.66 an LDAP from the environment or `config.yaml` that named none did what `off` does now, so the groups it synced stayed empty ([CHANGELOG](../CHANGELOG.md)). Helm: `auth.ldap.groupAttr`. |
 | `FILEX_OS_LOGIN_EMAIL_TOKEN` | What follows the `@` of an account known only by a login name (`alex` → `alex@local`; in a tenant's realm on a multi-tenant install `alex@acme.local`). Default `local`. **Set once at installation and never change it** - a later change makes a second account of the same person. Environment or `config.yaml` (`auth.login_email_token`) only; a value that is not a DNS-like label (`a-z`, `0-9`, `.`, `-`) stops the server at start. Applies to the operating-system providers too ([OS-LOGIN.md](OS-LOGIN.md#the-e-mail-token---choose-it-once), [LDAP.md](LDAP.md#e-mail-address-for-an-account-that-has-only-a-login-name)). |
 | `FILEX_LDAP_GROUP_FILTER` | Find a person's groups for the LDAP links by a search instead: `%s` is their DN, `%u` the name they signed in with, e.g. `(member=%s)` |
 | `FILEX_LDAP_GROUP_BASE_DN` | Where that search runs (default: the base DN) |
@@ -678,7 +720,9 @@ the page can never lock the instance out. See
 
 > LDAP and proxy-header can still be set under `auth.ldap.*` /
 > `auth.header_proxy.*` in [config.yaml](#configyaml); the env vars above override
-> those. See [SSO.md → other auth drivers](SSO.md#other-auth-drivers).
+> those. See [SSO.md → other auth drivers](SSO.md#other-auth-drivers). The Helm
+> chart has a key for every variable on this page's OIDC, LDAP and proxy-header
+> tables: [INSTALLATION.md → Sign-in settings in the chart](INSTALLATION.md#sign-in-settings-in-the-chart).
 
 Local auth uses the `filex_session` cookie (12 h), bcrypt passwords, optional
 TOTP 2FA. First boot creates `admin@local` (or seed a known admin - see
@@ -693,11 +737,18 @@ starts with - at a provider's first sign-in and at a sign-up
 The variables below are [**seeds**](#variables-that-seed-a-stored-setting):
 read on the first start only, the page's value wins afterwards, and `filex
 settings reseed <key>` writes the variable again. The groups, the storage
-access and the own folder a new account starts with name rows the panel makes
-(a group, a storage), so they have no variable and no YAML key: they are set on
-the page or with `PUT /api/admin/new-accounts` only. The own folder is off
-until it is switched on there
+access, the own folder and a role's own starting quota name rows the panel
+makes (a group, a storage, a custom role), so they have no variable and no
+YAML key: they are set on the page or with `PUT /api/admin/new-accounts` only.
+The own folder is off until it is switched on there
 ([RBAC.md → A folder of its own](RBAC.md#a-folder-of-its-own)).
+
+The storage quota is the one part that reaches the accounts an administrator
+makes as well: the **Add user** form fills it in for the role picked, and an
+account made on the Users page, with `POST /api/admin/users` or by a folder
+invitation without a `quota_bytes` of its own starts with it. Accounts that
+exist already never change when it does
+([QUOTAS.md → The quota a new account starts with](QUOTAS.md#the-quota-a-new-account-starts-with)).
 
 | Env var | YAML | Default | Description |
 |---|---|---|---|
@@ -705,6 +756,7 @@ until it is switched on there
 | `FILEX_REGISTRATION_APPROVAL` | `auth.registration.approval` | `true` | Seeds `accounts.registration_approval`: an account made by sign-up waits, switched off, until an administrator switches it on (*Waiting for approval* on **Admin → Users**). |
 | `FILEX_REGISTRATION_VERIFY_EMAIL` | `auth.registration.verify_email` | `true` | Seeds `accounts.registration_verify_email`: the sign-up mails a link that confirms the address before the account opens. Skipped while SMTP is not verified. |
 | `FILEX_NEW_ACCOUNT_ROLE` | `auth.new_account_role` | `user` | Seeds `accounts.new_role`: the role every new account starts with - `user` (the built-in Standard user), `viewer`, or `custom:<role id>`. A role the person's SSO groups name wins over it; an account a provider makes an administrator stays one. |
+| `FILEX_NEW_ACCOUNT_QUOTA` | `auth.new_account_quota` | `0` (unlimited) | Seeds `accounts.new_quota`: the storage quota every new account starts with, stored in bytes. A byte count (`10737418240`) or a size with a unit (`10GB`, `500MB`, `1.5TB` in thousands; `10GiB`, `512MiB` in 1024s); `0`, `unlimited` or empty is unlimited. A role's own quota, set on the page, wins over it. A value that does not read is ignored (unlimited). |
 
 The confirmation link is signed with a key filex makes on first use and keeps
 in the `accounts.registration.secret` setting (masked by the settings API).
@@ -728,9 +780,9 @@ next). Nothing to switch on: it is on by default.
 | **What counts** | A wrong password, and a wrong second-factor code. Not: the form asking for the code, a right password on a disabled account, an API token (not a password). |
 | **What resets** | A success resets the *account's* counter - never the address's, so one valid login between guesses cannot launder a spray. A protocol's cached credential and an API token do not reset it either (a busy client would wipe the counter with every request). |
 
-![The sign-in form after a wrong password: how many tries are left](https://filex.sh/shots/loginsecurity/login-remaining-1440.e8f1da7dc23f.png)
+![The sign-in form after a wrong password: how many tries are left](https://filex.sh/shots/loginsecurity/login-remaining-1440.126c282c139c.png)
 
-![The sign-in form on a locked account: the lock counted down on its button](https://filex.sh/shots/loginsecurity/login-locked-1440.0bae7c7d57db.png)
+![The sign-in form on a locked account: the lock counted down on its button](https://filex.sh/shots/loginsecurity/login-locked-1440.0ccc2b568ca5.png)
 
 **The IP allow-list** (`login.ip_allowlist`) is the way back in. An address on it is
 exempt from the per-address limit, and may sign in to **any** locked account (the
@@ -2145,7 +2197,7 @@ data_dir: "/data"
 trusted_proxies: ""                # FILEX_TRUSTED_PROXIES - empty = auto (see "Trusted proxies")
 
 log:   { level: info, format: text }
-db:    { driver: sqlite, dsn: "", wait: 2m }  # wait: FILEX_DB_WAIT - a duration with its unit (0s = do not wait)
+db:    { driver: sqlite, dsn: "", password: "", wait: 2m }  # password: FILEX_DB_PASSWORD, written into the DSN; wait: FILEX_DB_WAIT - a duration with its unit (0s = do not wait)
 
 auth:
   drivers: [local, oidc]           # local | oidc | ldap | proxy_header (windows / pam: Admin → Identity providers only)
@@ -2156,7 +2208,8 @@ auth:
     approval: true                 # FILEX_REGISTRATION_APPROVAL - an administrator approves each new account
     verify_email: true             # FILEX_REGISTRATION_VERIFY_EMAIL - confirm the address (needs verified SMTP)
   new_account_role: user           # FILEX_NEW_ACCOUNT_ROLE - user | viewer | custom:<role id>, for every account filex opens by itself
-                                   # (groups, access and the own folder name panel rows: New accounts page / API only, no key here)
+  new_account_quota: "0"           # FILEX_NEW_ACCOUNT_QUOTA - storage quota every new account starts with: 0 / unlimited, 10GB, 512MiB, bytes
+                                   # (groups, access, the own folder and a role's own quota name panel rows: New accounts page / API only, no key here)
   oidc:
     issuer: https://id.example.com/realms/main
     client_id: filex
@@ -2181,7 +2234,7 @@ auth:
     provider: ""                   # multi-tenant only - tenant slug for logins that name no tenant
     auto_create: true
     allowed_groups: ""
-    group_attr: ""                 # memberOf when empty; read once allowed_groups is set
+    group_attr: ""                 # memberOf when empty, as on the Identity providers page; "off" reads none
     show_refusal_reason: false     # tell a refused first sign-in why (confirms the password)
     group_filter: ""               # LDAP links: find a person's groups by a search, e.g. "(member=%s)"
     group_base_dn: ""              # where that search runs (default base_dn)

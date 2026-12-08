@@ -184,3 +184,14 @@ func hostMediaStreamOpen(b []byte) []byte   { return call(hostMediaStreamOpenRaw
 func hostMediaStreamState(b []byte) []byte  { return call(hostMediaStreamStateRaw, b) }
 func hostMediaStreamClose(b []byte) []byte  { return call(hostMediaStreamCloseRaw, b) }
 func hostFileReadAt(b []byte) []byte        { return call(hostFileReadAtRaw, b) }
+
+// How folders look (0.66).
+
+//go:wasmimport extism:host/user folder_look_get
+func hostFolderLookGetRaw(ptr uint64) uint64
+
+//go:wasmimport extism:host/user folder_look_set
+func hostFolderLookSetRaw(ptr uint64) uint64
+
+func hostFolderLookGet(b []byte) []byte { return call(hostFolderLookGetRaw, b) }
+func hostFolderLookSet(b []byte) []byte { return call(hostFolderLookSetRaw, b) }

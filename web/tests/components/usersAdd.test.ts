@@ -4,7 +4,9 @@
 // or an invitation instead — a line on what the role gives, the hand-made
 // groups to join, and no account for an address a directory owns unless the
 // administrator says so. The list, for its part, names two groups a row and
-// counts the rest.
+// counts the rest. The storage quota (GitHub #152) is filled in with what
+// Settings → New accounts gives the role picked, can be changed, and is sent
+// as it stands.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
@@ -14,7 +16,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import en from '@/locales/en.json';
 import tr from '@/locales/tr.json';
 
-const { usersApi, groupsApi } = vi.hoisted(() => {
+const { usersApi, groupsApi, rolesFx } = vi.hoisted(() => {
   const people = [
     { id: 1, email: 'admin@local', display_name: '', username: 'admin', role: 'admin', auth_source: 'local' },
     { id: 2, email: 'ada@local', display_name: 'Ada', username: 'ada', role: 'user', auth_source: 'ldap' },
@@ -37,6 +39,12 @@ const { usersApi, groupsApi } = vi.hoisted(() => {
         };
         return answers[email] ?? { username: '', name: '' };
       }),
+      // GitHub #152: GET /api/admin/users/starting-quota, what Settings → New
+      // accounts gives the role picked (0 unlimited).
+      startingQuota: vi.fn(async (role: string) => {
+        const quotas: Record<string, number> = { viewer: 1_000_000_000, user: 5_000_000_000, 'custom:7': 2_000_000_000 };
+        return quotas[role] ?? 0;
+      }),
     },
     groupsApi: {
       list: vi.fn(async () => [
@@ -55,6 +63,7 @@ const { usersApi, groupsApi } = vi.hoisted(() => {
         ],
       })),
     },
+    rolesFx: { rules: [] as Array<{ id: number; name: string }> },
   };
 });
 
@@ -71,13 +80,14 @@ vi.mock('@/api/groups', () => ({ GroupsApi: groupsApi }));
 vi.mock('@/api/roles', () => ({
   RolesApi: {
     allOverrides: vi.fn(async () => ({})),
-    listRules: vi.fn(async () => ({ rules: [], assignments: {}, groupAssignments: {} })),
+    listRules: vi.fn(async () => ({ rules: rolesFx.rules, assignments: {}, groupAssignments: {} })),
     setUserRole: vi.fn(),
   },
 }));
 
 import Users from '@/views/Users.vue';
 import { useToastStore } from '@/stores/toast';
+import { pickOption } from '../helpers/choiceSelect';
 
 if (typeof HTMLDialogElement !== 'undefined' && !HTMLDialogElement.prototype.showModal) {
   HTMLDialogElement.prototype.showModal = function () {
@@ -127,6 +137,7 @@ beforeEach(() => {
   setActivePinia(createPinia());
   vi.clearAllMocks();
   checkAccount.mockImplementation(async () => ({}));
+  rolesFx.rules = [];
 });
 
 describe('Add user: a local account', () => {
@@ -337,6 +348,86 @@ describe('Add user: a local account', () => {
     expect(byTestId(w, 'user-create-form').exists()).toBe(true);
     expect(inputValue(w, 'new-user-email')).toBe('');
     expect(byTestId(w, 'user-create-access-invite').attributes('aria-checked')).toBe('true');
+  });
+});
+
+describe('Add user: the storage quota (GitHub #152)', () => {
+  const GB = 1_000_000_000;
+  const quotaBox = (w: VueWrapper) => w.find('input[name="new-user-quota-gb"]');
+  const roleSelect = (w: VueWrapper) => w.get('[data-testid="user-create-form"]');
+
+  it('is filled in with what Settings → New accounts gives the role picked, and sent', async () => {
+    usersApi.create.mockResolvedValue({ id: 9, email: 'new@corp.example' });
+    const w = await openAdd();
+    expect(usersApi.startingQuota).toHaveBeenLastCalledWith('viewer');
+    expect((quotaBox(w).element as HTMLInputElement).value, "the Viewer's quota").toBe('1');
+    expect(byTestId(w, 'new-user-quota').text()).toContain(en.users.add.quotaHint);
+
+    await pickOption(roleSelect(w), 'user');
+    await flushPromises();
+    expect(usersApi.startingQuota).toHaveBeenLastCalledWith('user');
+    expect((quotaBox(w).element as HTMLInputElement).value).toBe('5');
+
+    await w.find('input[name="new-user-email"]').setValue('new@corp.example');
+    await w.find('input[name="new-user-password"]').setValue('s3cret-pass-1');
+    await byTestId(w, 'user-create').trigger('click');
+    await flushPromises();
+    expect(usersApi.create).toHaveBeenCalledWith(expect.objectContaining({ role: 'user', quota_bytes: 5 * GB }));
+  });
+
+  it('changed by hand, it stays when the role changes; Unlimited is sent as 0', async () => {
+    usersApi.create.mockResolvedValue({ id: 9, email: 'new@corp.example' });
+    const w = await openAdd();
+    await byTestId(w, 'new-user-quota-unlimited').trigger('click');
+    expect(quotaBox(w).exists(), 'no size to type while unlimited').toBe(false);
+    await pickOption(roleSelect(w), 'user');
+    await flushPromises();
+    expect(byTestId(w, 'new-user-quota-unlimited').attributes('aria-checked'), 'the choice made stays').toBe('true');
+
+    await w.find('input[name="new-user-email"]').setValue('new@corp.example');
+    await byTestId(w, 'user-create-access-none').trigger('click');
+    await byTestId(w, 'user-create').trigger('click');
+    await flushPromises();
+    expect(usersApi.create.mock.calls[0][0].quota_bytes).toBe(0);
+  });
+
+  it("a custom role gets its own quota, not the Viewer's it is made as", async () => {
+    rolesFx.rules = [{ id: 7, name: 'Auditors' }];
+    usersApi.create.mockResolvedValue({ id: 9, email: 'new@corp.example' });
+    const w = await openAdd();
+    await pickOption(roleSelect(w), 'custom:7');
+    await flushPromises();
+    expect(usersApi.startingQuota).toHaveBeenLastCalledWith('custom:7');
+    expect((quotaBox(w).element as HTMLInputElement).value).toBe('2');
+    await w.find('input[name="new-user-email"]').setValue('new@corp.example');
+    await byTestId(w, 'user-create-access-none').trigger('click');
+    await byTestId(w, 'user-create').trigger('click');
+    await flushPromises();
+    expect(usersApi.create).toHaveBeenCalledWith(expect.objectContaining({ role: 'viewer', quota_bytes: 2 * GB }));
+  });
+
+  it('a limit with no size holds the form back, and says so', async () => {
+    const w = await openAdd();
+    await quotaBox(w).setValue('');
+    await w.find('input[name="new-user-email"]').setValue('new@corp.example');
+    await byTestId(w, 'user-create-access-none').trigger('click');
+    await byTestId(w, 'user-create').trigger('click');
+    await flushPromises();
+    expect(usersApi.create).not.toHaveBeenCalled();
+    expect(byTestId(w, 'new-user-quota').text()).toContain(en.quota.sizeNeeded);
+  });
+
+  it('with no answer from the server, no field is drawn and no quota is sent: the server gives the role its own', async () => {
+    usersApi.startingQuota.mockRejectedValueOnce(new Error('offline'));
+    usersApi.create.mockResolvedValue({ id: 9, email: 'new@corp.example' });
+    const w = await openAdd();
+    expect(byTestId(w, 'new-user-quota').exists()).toBe(false);
+    await w.find('input[name="new-user-email"]').setValue('new@corp.example');
+    await byTestId(w, 'user-create-access-none').trigger('click');
+    await byTestId(w, 'user-create').trigger('click');
+    await flushPromises();
+    expect(usersApi.create).toHaveBeenCalledTimes(1);
+    expect(usersApi.create.mock.calls[0][0].quota_bytes).toBeUndefined();
   });
 });
 

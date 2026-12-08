@@ -5,7 +5,10 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,6 +93,15 @@ type PartEntry struct {
 	ETag       string `xml:"ETag"`
 }
 
+// clientKey maps the storage key back to what a chrooted caller calls it;
+// unconfined callers read the key unchanged.
+func clientKey(p *protocolauth.Principal, key string) string {
+	if c := chrootOf(p); c != nil {
+		return chrootStrip(c, key)
+	}
+	return key
+}
+
 // uploadKey ties a staging id to the object it is destined for.
 //
 // ⚠ It is remembered in memory, not on disk. A restart therefore loses the
@@ -112,7 +124,7 @@ func (h *Handler) createMultipartUpload(w http.ResponseWriter, r *http.Request, 
 	}
 	set, err := p.ACL(ctx, st)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "InternalError", err.Error())
+		internalError(w, r, "permissions", err)
 		return
 	}
 	if !h.writable(p, set, key, h.writeNeed(ctx, st, key)) {
@@ -133,7 +145,7 @@ func (h *Handler) createMultipartUpload(w http.ResponseWriter, r *http.Request, 
 
 	id := uuid.NewString()
 	if _, err := h.cfg.Staging.CreateVariable(id); err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "InternalError", err.Error())
+		internalError(w, r, "staging", err)
 		return
 	}
 	var userID int64
@@ -143,7 +155,7 @@ func (h *Handler) createMultipartUpload(w http.ResponseWriter, r *http.Request, 
 	h.uploads.put(id, uploadKey{StorageID: st.ID, Key: key, UserID: userID})
 
 	WriteXML(w, r, http.StatusOK, InitiateMultipartUploadResult{
-		Bucket: st.Name, Key: key, UploadID: id,
+		Bucket: st.Name, Key: clientKey(p, key), UploadID: id,
 	})
 }
 
@@ -163,6 +175,14 @@ func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, p *protocol
 		WriteError(w, r, http.StatusForbidden, "AccessDenied", "you do not have write access to this key")
 		return
 	}
+	// A part sent while the upload is being completed would change the
+	// staging the completion is reading (task #425): refused as a second
+	// completion is. Parts are not refused by each other - a client sends
+	// them side by side - nor do they hold a completion back.
+	if h.uploads.completing(uploadID) {
+		writeOperationAborted(w, r)
+		return
+	}
 	if partNumber < 1 || partNumber > staging.MaxParts {
 		WriteError(w, r, http.StatusBadRequest, "InvalidArgument", "part number out of range")
 		return
@@ -171,6 +191,10 @@ func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, p *protocol
 	// The staging area's own disk guard, before the bytes rather than after.
 	if r.ContentLength > 0 {
 		if err := h.cfg.Staging.EnsureFree(r.ContentLength); err != nil {
+			if !errors.Is(err, staging.ErrNoDiskSpace) {
+				internalError(w, r, "staging", err) // its root would not open
+				return
+			}
 			WriteError(w, r, http.StatusInsufficientStorage, "ServiceUnavailable", err.Error())
 			return
 		}
@@ -200,6 +224,13 @@ func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, p *protocol
 		if bodyMismatched(body) {
 			status, code := chunkedError(ErrDecodedLength)
 			WriteError(w, r, status, code, ErrDecodedLength.Error())
+			return
+		}
+		// The staging disk failing is the server's, and its words name the
+		// staging area's place on the disk; anything else is the part the
+		// client sent (too large, cut short).
+		if isServerFault(err) {
+			internalError(w, r, "staging", err)
 			return
 		}
 		WriteError(w, r, http.StatusBadRequest, "InvalidArgument", err.Error())
@@ -235,12 +266,32 @@ func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request
 		WriteError(w, r, http.StatusForbidden, "AccessDenied", "you do not have write access to this key")
 		return
 	}
+	// ⚠ One completion of an upload at a time. Two that ran together both
+	// assembled the same staged parts and wrote the object twice over each
+	// other, and the first to finish removed the staging the other was
+	// still reading (task #425). The second is refused while the first
+	// runs, as S3 refuses an operation that conflicts with one in progress;
+	// once the first has finished, the upload is gone and a completion
+	// answers NoSuchUpload, as before. The claim is let go when this handler
+	// returns, and the handler returns only after the write has stopped
+	// (keepalive.go's wait), a client that hung up included.
+	release, claimed := h.uploads.claimCompletion(uploadID)
+	if !claimed {
+		writeOperationAborted(w, r)
+		return
+	}
+	defer release()
 
 	var req CompleteMultipartUpload
-	if err := xml.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&req); err != nil {
+	listing := http.MaxBytesReader(w, r.Body, 8<<20)
+	if err := xml.NewDecoder(listing).Decode(&req); err != nil {
 		WriteError(w, r, http.StatusBadRequest, "MalformedXML", "the completion body could not be parsed")
 		return
 	}
+	// Read to the end of the body: net/http notices a client that hangs up -
+	// and cancels the request's context - only once the body is consumed, and
+	// a completion whose write runs for minutes must notice one (keepalive.go).
+	_, _ = io.Copy(io.Discard, listing)
 	if len(req.Parts) == 0 {
 		WriteError(w, r, http.StatusBadRequest, "InvalidRequest", "no parts listed")
 		return
@@ -290,6 +341,10 @@ func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request
 
 	body, err := h.cfg.Staging.Open(uploadID)
 	if err != nil {
+		if isServerFault(err) {
+			internalError(w, r, "staging", err)
+			return
+		}
 		WriteError(w, r, http.StatusBadRequest, "InvalidPart", err.Error())
 		return
 	}
@@ -313,22 +368,70 @@ func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request
 		WriteError(w, r, http.StatusNotImplemented, "NotImplemented", "this storage does not support writes")
 		return
 	}
+
+	etag := m.CompositeETag()
+	result := CompleteMultipartUploadResult{
+		Location: strings.TrimSuffix(h.publicURL(), "/") + "/" + escapeKeyPath(st.Name) + "/" + escapeKeyPath(clientKey(p, key)),
+		Bucket:   st.Name, Key: clientKey(p, key), ETag: quoteETag(etag),
+	}
+
+	// ⚠⚠ The write runs beside the answer, so a write that takes minutes can
+	// keep the connection alive (keepalive.go, issue #159). Everything that
+	// can refuse the request up to here has answered with its own status; the
+	// keep-alive's wait returns only once commit has, so neither the staged
+	// parts nor the request outlive the handler.
+	done := make(chan error, 1)
+	go func() {
+		done <- h.commitUpload(ctx, r, st, drv, writer, key, uploadID, body, size, etag)
+	}()
+	started, err := h.cfg.CompleteKeepAlive.wait(w, r, done)
+
+	if err != nil {
+		status, code, msg := completionAnswer(err)
+		logStorageError(r, status, err)
+		if started {
+			// The 200 is out: the failure goes in its body, as S3's does.
+			writeErrorBody(w, r, code, msg)
+			return
+		}
+		WriteError(w, r, status, code, msg)
+		return
+	}
+	if started {
+		writeXMLBody(w, result)
+		return
+	}
+	WriteXML(w, r, http.StatusOK, result)
+}
+
+// commitUpload is a completion's long half: the staged parts onto the storage
+// as the object, and the bookkeeping after them. It runs beside the answer
+// (completeMultipartUpload), so a panic in it is caught here and answered as
+// an error - the router's recoverer guards the handler's goroutine, not this
+// one.
+func (h *Handler) commitUpload(ctx context.Context, r *http.Request, st *model.Storage, drv storage.Driver, writer storage.Writer, key, uploadID string, body io.Reader, size int64, etag string) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			slog.Error("s3api: completion panicked", slog.String("path", r.URL.Path),
+				slog.Any("panic", v), slog.String("stack", string(debug.Stack())))
+			err = fmt.Errorf("s3api: the completion's write panicked: %v", v)
+		}
+	}()
+
 	// The last moment at which the bytes this completion is about to replace
 	// still exist -- see writehook/overwrite.go. Every S3 client above a size
 	// threshold (aws-cli, rclone, restic, Cyberduck, s3fs) switches to
 	// multipart, so this is the guard that actually covers a large upload;
-	// write.go's single-part guard never runs for one.
+	// write.go's single-part guard never runs for one. ⚠ Inside the long half:
+	// preserving a large object it replaces is a copy of that object, and
+	// as slow.
 	if err := writehook.BeforeOverwrite(ctx, st.ID, key); err != nil {
-		WriteError(w, r, http.StatusServiceUnavailable, "ServiceUnavailable",
-			"could not preserve the existing object: "+err.Error())
-		return
+		return &preserveError{err: err}
 	}
 	if err := writer.Write(ctx, key, body, size); err != nil {
-		h.storageFailed(w, r, true, err)
-		return
+		return err
 	}
 
-	etag := m.CompositeETag()
 	sctx := context.WithoutCancel(ctx)
 	h.sync().Write(sctx, st, key, size, mimeFor(r, key))
 	if stat, serr := drv.Stat(sctx, key); serr == nil && etag != "" {
@@ -345,11 +448,28 @@ func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request
 		// sweeper's problem, not the client's.
 		_ = err
 	}
+	return nil
+}
 
-	WriteXML(w, r, http.StatusOK, CompleteMultipartUploadResult{
-		Location: strings.TrimSuffix(h.publicURL(), "/") + "/" + escapeKeyPath(st.Name) + "/" + escapeKeyPath(key),
-		Bucket:   st.Name, Key: key, ETag: quoteETag(etag),
-	})
+// preserveError is a completion the overwrite guard refused: the object it
+// would replace could not be kept (writehook.BeforeOverwrite). Its text is
+// for the log; the client reads preserveMessage.
+type preserveError struct{ err error }
+
+func (e *preserveError) Error() string {
+	return "could not preserve the existing object: " + e.err.Error()
+}
+func (e *preserveError) Unwrap() error { return e.err }
+
+// completionAnswer is the status, code and message a failed completion is
+// answered with - the same whether the status line is still to be written or
+// the keep-alive has already sent a 200 and the code goes in the body.
+func completionAnswer(err error) (int, string, string) {
+	var pe *preserveError
+	if errors.As(err, &pe) {
+		return http.StatusServiceUnavailable, "ServiceUnavailable", preserveMessage
+	}
+	return storageAnswer(err)
 }
 
 // abortMultipartUpload discards the staged parts.
@@ -366,9 +486,28 @@ func (h *Handler) abortMultipartUpload(w http.ResponseWriter, r *http.Request, p
 		WriteError(w, r, http.StatusForbidden, "AccessDenied", "you do not have write access to this key")
 		return
 	}
+	// ⚠ Not while the upload is being completed: the abort removed the
+	// staging the completion was reading, and the object came out short or
+	// not at all (task #425). Refused as a second completion is; once the
+	// completion has finished, the upload is gone and an abort is the 204
+	// above. The abort holds its own claim while it removes, so a completion
+	// cannot start under it either.
+	release, claimed := h.uploads.claimAbort(uploadID)
+	if !claimed {
+		writeOperationAborted(w, r)
+		return
+	}
+	defer release()
 	h.uploads.drop(uploadID)
 	_ = h.cfg.Staging.Remove(uploadID)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// writeOperationAborted refuses a request that conflicts with an operation
+// running on the same upload: S3's 409 OperationAborted, in S3's words.
+func writeOperationAborted(w http.ResponseWriter, r *http.Request) {
+	WriteError(w, r, http.StatusConflict, "OperationAborted",
+		"A conflicting conditional operation is currently in progress against this resource. Try again.")
 }
 
 // listParts reports what is staged, so a client can resume.
@@ -388,7 +527,7 @@ func (h *Handler) listParts(w http.ResponseWriter, r *http.Request, p *protocola
 		WriteError(w, r, http.StatusNotFound, "NoSuchUpload", "the specified upload does not exist")
 		return
 	}
-	out := ListPartsResult{Bucket: st.Name, Key: key, UploadID: uploadID, MaxParts: staging.MaxParts, Parts: []PartEntry{}}
+	out := ListPartsResult{Bucket: st.Name, Key: clientKey(p, key), UploadID: uploadID, MaxParts: staging.MaxParts, Parts: []PartEntry{}}
 	parts := append([]staging.Part(nil), m.Parts...)
 	sort.Slice(parts, func(i, j int) bool { return parts[i].N < parts[j].N })
 	for _, pt := range parts {
@@ -408,10 +547,71 @@ func partNumberFrom(r *http.Request) (int, error) {
 
 // ─────────────────────── the upload registry ───────────────────────
 
-// uploadRegistry remembers where each in-flight multipart upload is headed.
+// uploadRegistry remembers where each in-flight multipart upload is headed,
+// and which of them a completion or an abort is running for.
 type uploadRegistry struct {
-	mu sync.Mutex
-	m  map[string]uploadKey
+	mu      sync.Mutex
+	m       map[string]uploadKey
+	inCompl map[string]struct{}
+	inAbort map[string]int
+}
+
+// claimCompletion marks id's completion as running and reports whether it
+// was free to: not while another completion or an abort of it runs.
+// release, safe to call more than once, frees it again; a refused claim
+// has nothing to release.
+func (u *uploadRegistry) claimCompletion(id string) (release func(), claimed bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if _, busy := u.inCompl[id]; busy || u.inAbort[id] > 0 {
+		return func() {}, false
+	}
+	if u.inCompl == nil {
+		u.inCompl = map[string]struct{}{}
+	}
+	u.inCompl[id] = struct{}{}
+	return u.releaser(func() { delete(u.inCompl, id) }), true
+}
+
+// claimAbort marks an abort of id as running and reports whether it was
+// free to: not while a completion of it runs. Aborts do not refuse each
+// other - removing an upload twice removes it once - so they are counted.
+func (u *uploadRegistry) claimAbort(id string) (release func(), claimed bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if _, busy := u.inCompl[id]; busy {
+		return func() {}, false
+	}
+	if u.inAbort == nil {
+		u.inAbort = map[string]int{}
+	}
+	u.inAbort[id]++
+	return u.releaser(func() {
+		if u.inAbort[id]--; u.inAbort[id] <= 0 {
+			delete(u.inAbort, id)
+		}
+	}), true
+}
+
+// completing reports whether a completion of id is running.
+func (u *uploadRegistry) completing(id string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	_, busy := u.inCompl[id]
+	return busy
+}
+
+// releaser is a claim's release: free runs once, under the lock, however
+// often release is called.
+func (u *uploadRegistry) releaser(free func()) func() {
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			u.mu.Lock()
+			defer u.mu.Unlock()
+			free()
+		})
+	}
 }
 
 func (u *uploadRegistry) put(id string, k uploadKey) {

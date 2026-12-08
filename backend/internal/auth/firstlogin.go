@@ -281,21 +281,23 @@ func ApplyStartingRole(ctx context.Context, store startingRoleStore, driver stri
 // giveRole gives a new account a custom role and the built-in role that role
 // implies (perm.RoleHolder) - what giving a person a role on their own page
 // does. Shared by the SSO groups' starting role (ApplyStartingRole) and the
-// New accounts role (StartNewAccount).
-func giveRole(ctx context.Context, store startingRoleStore, driver string, user *model.User, role *model.PermissionRule) {
+// New accounts role (StartNewAccount). It reports whether the account holds
+// the role now (the starting quota is picked by it).
+func giveRole(ctx context.Context, store startingRoleStore, driver string, user *model.User, role *model.PermissionRule) bool {
 	want := perm.RoleHolder(role)
 	if user.Role != want {
 		if err := store.UpdateUserRole(ctx, user.ID, want); err != nil {
 			slog.Warn(driver+": starting role: set built-in role", slog.Int64("user_id", user.ID), slog.String("err", err.Error()))
-			return
+			return false
 		}
 		user.Role = want
 	}
 	if err := store.SetUserCustomRole(ctx, user.ID, role.ID); err != nil {
 		slog.Warn(driver+": starting role: give role", slog.Int64("user_id", user.ID), slog.String("err", err.Error()))
-		return
+		return false
 	}
 	perm.InvalidateFor(ctx, user.ID)
+	return true
 }
 
 // FirstLoginCheck is the provider test's step for the first-login rule. Its ID

@@ -232,7 +232,7 @@ func (h *E2E) EscrowChallenge(w http.ResponseWriter, r *http.Request) {
 	}
 	sealed, err := h.Escrow.SealNonce(nonce)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "EscrowChallenge", err)
 		return
 	}
 	idBytes := make([]byte, 16)

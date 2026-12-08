@@ -197,7 +197,7 @@ func (h *Manager) ListDrafts(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	list, err := h.visibleDrafts(ctx, currentUserID(ctx))
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "ListDrafts", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -217,7 +217,7 @@ func (h *Manager) CountDrafts(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	list, err := h.visibleDrafts(ctx, currentUserID(ctx))
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "CountDrafts", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"count": len(list), "limit": drafts.Limit(ctx, h.Store)})
@@ -240,7 +240,7 @@ func (h *Manager) ownDraft(w http.ResponseWriter, r *http.Request, live bool) (*
 	}
 	sts, err := h.storagesByID(ctx)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "ownDraft", err)
 		return nil, nil, false
 	}
 	st := sts[d.StorageID]
@@ -298,7 +298,7 @@ func (h *Manager) CreateDraft(w http.ResponseWriter, r *http.Request) {
 	limit := drafts.Limit(ctx, h.Store)
 	n, err := h.Store.CountLiveDrafts(ctx, uid)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "CreateDraft", err)
 		return
 	}
 	if n >= limit {
@@ -324,7 +324,7 @@ func (h *Manager) CreateDraft(w http.ResponseWriter, r *http.Request) {
 	if err := plan.wr.Write(ctx, rel, bytes.NewReader(plan.blob), size); err != nil {
 		slog.Warn("draft create failed",
 			slog.Int64("storage", st.ID), slog.String("type", plan.ty.Ext), slog.String("reason", err.Error()))
-		writeJSON(w, mapDriverErr(err), map[string]string{"error": "write: " + clientErrText(err)})
+		writeDriverErr(w, r, "write", err)
 		return
 	}
 	sy := protocolsync.New(h.Store, h.Index, nil, writehook.OriginManager)
@@ -439,7 +439,7 @@ func (h *Manager) SaveDraft(w http.ResponseWriter, r *http.Request) {
 	}
 	drv, err := h.StorageResolver(st.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "no driver: " + err.Error()})
+		writeInternal(w, r, "no driver", err)
 		return
 	}
 	if targetDir != "" {
@@ -448,7 +448,7 @@ func (h *Manager) SaveDraft(w http.ResponseWriter, r *http.Request) {
 				writeError(w, r, http.StatusConflict, "draft_folder_gone", nil, "code", draftFolderGone, "target_dir", joinAdapterPath(st.Name, targetDir))
 				return
 			}
-			writeJSON(w, mapDriverErr(err), map[string]string{"error": clientErrText(err)})
+			writeDriverErr(w, r, "", err)
 			return
 		}
 	}
@@ -494,7 +494,7 @@ func (h *Manager) SaveDraft(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	src := strings.TrimPrefix(normalizeDBPath(d.Path), "/")
 	if err := storage.EnsureFileTarget(ctx, drv, want); err != nil {
-		writeJSON(w, mapDriverErr(err), map[string]string{"error": err.Error()})
+		writeDriverErr(w, r, "", err)
 		return
 	}
 	// The bytes, then the rows, under the storage's row gate
@@ -529,7 +529,7 @@ func (h *Manager) SaveDraft(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.Warn("draft save failed", slog.Int64("storage", st.ID), slog.String("err", err.Error()))
-		writeJSON(w, mapDriverErr(err), map[string]string{"error": "save: " + clientErrText(err)})
+		writeDriverErr(w, r, "save", err)
 		return
 	}
 	if err := h.Store.DeleteDraft(ctx, d.ID); err != nil {
@@ -586,7 +586,7 @@ func (h *Manager) DiscardDraft(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	drv, err := h.StorageResolver(st.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "no driver: " + err.Error()})
+		writeInternal(w, r, "no driver", err)
 		return
 	}
 	rel := strings.TrimPrefix(normalizeDBPath(d.Path), "/")
@@ -597,7 +597,7 @@ func (h *Manager) DiscardDraft(w http.ResponseWriter, r *http.Request) {
 	case terr == nil && out.Missing, errors.Is(terr, trash.ErrUnsupported):
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "trashed": false})
 	default:
-		writeJSON(w, mapDriverErr(terr), map[string]string{"error": "trash: " + clientErrText(terr)})
+		writeDriverErr(w, r, "trash", terr)
 	}
 }
 

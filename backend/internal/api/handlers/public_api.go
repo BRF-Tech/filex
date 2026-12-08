@@ -898,12 +898,12 @@ func (h *PublicAPI) enqueueAsCreator(w http.ResponseWriter, r *http.Request, sh 
 		Label: action.Label.Get(locale), Status: model.AppPluginJobPending,
 	}
 	if err := h.Store.CreateAppPluginJob(r.Context(), j); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "job: " + err.Error()})
+		writeInternal(w, r, "job", err)
 		return
 	}
 	op, err := h.Apps.Ops.SubmitTo(r.Context(), ops.OpPluginAction, storageID, storageID, []string{rel}, j.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "queue: " + err.Error()})
+		writeInternal(w, r, "queue", err)
 		return
 	}
 	// ⚠ One column, not the row — see SetAppPluginJobOp.

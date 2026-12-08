@@ -2,7 +2,9 @@
 // #400, auth.StartNewAccount): every path that opens an account by itself -
 // each sign-in provider's first sign-in, the sign-up - is held to it with the
 // same three lines, and so is every path that must NOT give it (an account an
-// administrator makes, an invitation).
+// administrator makes, an invitation). The storage quota is the one part an
+// administrator's account starts with too (GitHub #152): AssertNotGiven does
+// not look at it.
 package newaccounttest
 
 import (
@@ -21,11 +23,13 @@ import (
 )
 
 // Folder and Level are the access the fixture's setting gives; HomeParent the
-// folder under which each new account gets a folder of its own.
+// folder under which each new account gets a folder of its own; Quota the
+// storage quota every new account starts with (GitHub #152).
 const (
 	Folder     = "Team/Shared"
 	Level      = model.GrantEditor
 	HomeParent = "People"
+	Quota      = int64(3_000_000_000)
 )
 
 // Fixture is a New accounts setting with one group, one folder of a storage
@@ -51,6 +55,7 @@ func Arrange(t testing.TB, store db.Store) Fixture {
 	})
 	require.NoError(t, err)
 	sa, bad := auth.CleanStartingAccess(ctx, store, auth.StartingAccess{
+		Quota: Quota,
 		NewAccountAccess: auth.NewAccountAccess{
 			Groups: []int64{g.ID},
 			Access: []auth.NewAccountGrant{{StorageID: st.ID, Path: Folder, Level: Level}},
@@ -109,11 +114,14 @@ func (f Fixture) AssertOwed(t testing.TB, store db.Store, userID int64) {
 	assert.True(t, due, "owed")
 }
 
-// assertSettingGiven checks the group and the setting's folder, and answers
-// the account's grants on the storage by path.
+// assertSettingGiven checks the group, the setting's folder and the storage
+// quota, and answers the account's grants on the storage by path.
 func (f Fixture) assertSettingGiven(t testing.TB, store db.Store, userID int64) map[string]*model.FileGrant {
 	t.Helper()
 	ctx := context.Background()
+	_, limit, err := store.GetUserUsage(ctx, userID)
+	require.NoError(t, err)
+	assert.Equal(t, Quota, limit, "a new account starts with the setting's storage quota")
 	ms, err := store.ListGroupMembers(ctx, f.Group.ID)
 	require.NoError(t, err)
 	var in bool

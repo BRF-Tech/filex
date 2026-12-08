@@ -121,7 +121,7 @@ func NewCapabilities(svc *capability.Service, store db.Store, multiTenant bool) 
 func (h *Capabilities) Get(w http.ResponseWriter, r *http.Request) {
 	c, err := h.Service.Get(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Get", err)
 		return
 	}
 

@@ -113,7 +113,7 @@ func (h *Comments) List(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := h.Service.List(r.Context(), nodeID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "List", err)
 		return
 	}
 	user := auth.UserFrom(r.Context())
@@ -157,7 +157,7 @@ func (h *Comments) Create(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Create", err)
 		return
 	}
 	c.CanDelete = true // the author may always delete their own comment
@@ -244,7 +244,7 @@ func (h *Comments) Delete(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, comments.ErrNotFound):
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		default:
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "Delete", err)
 		}
 		return
 	}

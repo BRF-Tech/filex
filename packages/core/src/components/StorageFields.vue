@@ -22,6 +22,7 @@ import { useLocale } from '../composables/useLocale';
 import { actionIconSvg } from '../lib/actionIcons'; /* ikon:emoji */
 import ChoiceButtons, { type ChoiceOption } from './ChoiceButtons.vue';
 import ChoiceSelect from './ChoiceSelect.vue';
+import LookPicker from './LookPicker.vue';
 
 const props = defineProps<{
   fields: StorageField[];
@@ -210,6 +211,23 @@ function toggleReveal(key: string) {
           :disabled="disabled"
           :invalid="isInvalid(f)"
           @update:model-value="(v) => set(f.key, String(v))"
+        />
+
+        <!-- A colour or an emblem (GitHub #157, an app's folder appearance):
+             swatches the person reads, never a dropdown (components/LookPicker). -->
+        <LookPicker
+          v-else-if="f.type === 'color' || f.type === 'emblem'"
+          :id="`fe-cf-${f.key}`"
+          :kind="f.type === 'color' ? 'color' : 'emblem'"
+          :model-value="str(f)"
+          :options="(f.options ?? []).map((o) => ({ value: o.value, label: optionLabel(o) }))"
+          :none-label="f.type === 'color' ? t('conn.form.lookDefault') : t('conn.form.lookNone')"
+          :hex-label="t('conn.form.lookHex')"
+          :disabled="disabled"
+          :invalid="isInvalid(f)"
+          :aria-label="label(f)"
+          :testid-prefix="`fe-look-${f.key}`"
+          @update:model-value="(v: string) => set(f.key, v)"
         />
 
         <textarea

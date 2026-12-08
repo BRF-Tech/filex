@@ -171,7 +171,7 @@ index b10edc9893dcb4ff0b1c797ee3cf5bf8befa32e4..515516a1335d7425d8d1f8e65b91896d
 +          POSTGRES_DB: filex
 +        ports: ["5432:5432"]
 +        options: >-
-+          --health-cmd "pg_isready -U filex"
++          --health-cmd "pg_isready -h 127.0.0.1 -U filex"
 +          --health-interval 5s --health-timeout 5s --health-retries 20
 +      mysql:
 +        image: mysql:8.4

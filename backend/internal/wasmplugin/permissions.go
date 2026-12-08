@@ -53,6 +53,11 @@ const (
 	// (filex 0.63, media.go): the server's processor or graphics card
 	// works for the app, which is what the review says.
 	PermMediaStream Permission = "media:stream"
+	// PermFoldersLook sets how folders look - a colour and an icon - which
+	// filex keeps and draws in every view (filex 0.66, GitHub #157,
+	// folder_looks.go): a person's own for them, the team's for everybody
+	// who sees the folder (editor on it to change that one).
+	PermFoldersLook Permission = "folders:look"
 	// The interface's own permissions (uiperm.go) — DERIVED from the
 	// manifest's `ui` block, never listed in `permissions`: `ui` for having
 	// an interface at all, `ui:eval` / `ui:wasm-eval` for its script-policy
@@ -145,7 +150,7 @@ var bare = map[Permission]bool{
 	PermFilesRead: true, PermFilesWrite: true, PermFilesLock: true, PermSign: true, PermMailSend: true,
 	PermNotifySend: true, PermUsersLookup: true, PermSettings: true, PermState: true,
 	PermPublicPages: true, PermSchedule: true,
-	PermData: true, PermPublicRoutes: true, PermLinkShortener: true, PermMediaStream: true,
+	PermData: true, PermPublicRoutes: true, PermLinkShortener: true, PermMediaStream: true, PermFoldersLook: true,
 	PermUI: true, PermUIEval: true, PermUIWasmEval: true, PermUIPackageFetch: true, PermUIDownload: true,
 	PermUIFramePackage: true, PermUIConnectBlob: true, PermUIPrint: true, PermUIMediaStream: true,
 	// Derived from `encrypted_folders` (e2eplain.go); parsed here so a stored
@@ -354,6 +359,8 @@ func (p Permission) Label(lang string) string {
 		return permText(lang, "link_shortener", nil)
 	case p == PermMediaStream:
 		return permText(lang, "media_stream", nil)
+	case p == PermFoldersLook:
+		return permText(lang, "folders_look", nil)
 	case p == PermFilesCoEdit:
 		return permText(lang, "files_co_edit", nil)
 	case p == PermOfficeEngine:

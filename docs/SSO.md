@@ -229,6 +229,11 @@ FILEX_OIDC_ADMIN_GROUP=filex-admin            # optional (admin mapping)
 `FILEX_PUBLIC_URL` + `/api/auth/oidc/callback` (still register that exact URL in
 your IdP). Set it explicitly only if your callback lives elsewhere.
 
+In the Helm chart each of these is a key under `auth.oidc` (`issuer`,
+`clientId`, `roleClaim`, `autoCreate`...): the whole list, with the variable
+each one sets, is
+[INSTALLATION.md → Sign-in settings in the chart](INSTALLATION.md#sign-in-settings-in-the-chart).
+
 **LDAP** and **proxy-header** auth are likewise env-drivable now
 (`FILEX_LDAP_*` / `FILEX_HEADER_*`) - see
 [CONFIGURATION.md → Authentication](CONFIGURATION.md#authentication). The admin
@@ -277,8 +282,9 @@ first boot - see
   SSO decides the admin role and the linked filex groups at every sign-in
   ([GROUPS.md](GROUPS.md#members-and-sso-links)), and a custom starting role once.
 - What a **new** account starts with besides - groups, a storage or a folder,
-  a folder of its own, and the role when no SSO group names one - is **Admin →
-  Settings → General → New accounts**, one setting for every provider
+  a folder of its own, a storage quota, and the role when no SSO group names
+  one - is **Admin → Settings → General → New accounts**, one setting for
+  every provider
   ([RBAC.md → What a new account starts with](RBAC.md#what-a-new-account-starts-with)).
   The own folder is named after the account's uid, never after the
   identity provider's username or address, so a rename at the identity
@@ -317,7 +323,8 @@ in: folder names, sizes, previews, and editor access for a `user`.
 - **Giving newcomers somewhere to start.** A newcomer with no grant sees an
   empty page that says the account has no storage yet. **Admin → Settings → General →
   New accounts** gives every account a provider opens a role, groups to join,
-  a storage or a folder at a level, and a folder of its own; a role the
+  a storage or a folder at a level, a folder of its own and a storage quota
+  ([QUOTAS.md](QUOTAS.md#the-quota-a-new-account-starts-with)); a role the
   person's SSO groups name still wins over its role. **Admin → Identity providers** says what a new
   account starts with, and warns when that is no storage at all
   ([RBAC.md → What a new account starts with](RBAC.md#what-a-new-account-starts-with)).
@@ -491,6 +498,8 @@ affected.
 
 The legacy `FILEX_AUTH_OIDC_*` prefix is also accepted for all OIDC keys.
 The requested scopes are `openid profile email`, plus `FILEX_OIDC_EXTRA_SCOPES`.
+The Helm chart's key for each variable (`auth.oidc.*`):
+[INSTALLATION.md → Sign-in settings in the chart](INSTALLATION.md#sign-in-settings-in-the-chart).
 
 ### Groups behind an extra scope
 

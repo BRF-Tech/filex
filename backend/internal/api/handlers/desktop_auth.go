@@ -234,7 +234,7 @@ func (h *DesktopAuth) Complete(w http.ResponseWriter, r *http.Request) {
 	// makes handing one out safe.
 	scopes, serr := desktopScopes(u)
 	if serr != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": serr.Error()})
+		writeInternal(w, r, "Complete", serr)
 		return
 	}
 	code, err := h.park(req.State, &desktopPending{
@@ -291,7 +291,7 @@ func (h *DesktopAuth) grantOf(w http.ResponseWriter, r *http.Request, u *model.U
 	verbs, comment := connectVerbs(u, scope)
 	scopes, err := connectScopes(verbs, comment)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "grantOf", err)
 		return nil, false
 	}
 	clean := connectName(name)
@@ -602,7 +602,7 @@ func (h *DesktopAuth) exchange(w http.ResponseWriter, r *http.Request, connect b
 	}
 	plain, err := generateToken()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "exchange", err)
 		return
 	}
 	row, err := h.store.CreateAPIToken(ctx, &model.APIToken{
@@ -620,7 +620,7 @@ func (h *DesktopAuth) exchange(w http.ResponseWriter, r *http.Request, connect b
 		Source: p.source,
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "exchange", err)
 		return
 	}
 	meta := map[string]any{"source": p.source, "label": p.label, "scope": p.scopes}

@@ -17,6 +17,8 @@ export interface S3AccessKey {
   /** Optional confinement, in the shape S3 clients already understand. */
   bucket?: string;
   prefix?: string;
+  /** True when Prefix is the client's root rather than only a filter. */
+  chroot?: boolean;
   created_at: string;
   last_used_at?: string | null;
   expires_at?: string | null;
@@ -51,5 +53,7 @@ export interface S3KeyRequest {
   api_token_id?: number;
   bucket?: string;
   prefix?: string;
+  /** Mount Prefix as the client's root instead of only filtering by it. */
+  chroot?: boolean;
   expires_at?: string;
 }

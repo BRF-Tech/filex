@@ -93,6 +93,9 @@ type metaRow struct {
 	Locked   bool           `json:"locked,omitempty"`
 	Lock     map[string]any `json:"lock,omitempty"`
 	AppState []string       `json:"app_state,omitempty"`
+	// Look is how the folder is drawn for the caller (GitHub #157), as on
+	// the folder listing's rows (annotateFolderLooks).
+	Look *model.FolderLook `json:"look,omitempty"`
 	// ThumbURL is present exactly when the thumbnail endpoint would serve an
 	// image for this file (thumbServable) — the folder listing's rule. The
 	// client used to build `/api/files/thumb/<id>` for EVERY file on these
@@ -241,6 +244,19 @@ func (h *Meta) rows(ctx context.Context, nodes []*model.Node) []metaRow {
 	for i := range out {
 		out[i].Starred = starred[out[i].ID]
 	}
+	dirs := make([]int64, 0, len(out))
+	for i := range out {
+		if out[i].Type == model.NodeTypeDirectory {
+			dirs = append(dirs, out[i].ID)
+		}
+	}
+	if looks := folderLooksFor(ctx, h.Store, dirs); len(looks) > 0 {
+		for i := range out {
+			if l, ok := looks[out[i].ID]; ok && out[i].Type == model.NodeTypeDirectory {
+				out[i].Look = &l
+			}
+		}
+	}
 	return out
 }
 
@@ -263,7 +279,7 @@ func (h *Meta) userMetaList(w http.ResponseWriter, r *http.Request, userID int64
 	}
 	entries, total, err := h.Store.UserNodeMetaPage(r.Context(), userID, key, order, limit, offset)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "userMetaList", err)
 		return
 	}
 	at := make(map[int64]time.Time, len(entries))
@@ -312,7 +328,7 @@ func (h *Meta) userMetaListScoped(w http.ResponseWriter, r *http.Request, userID
 	ctx := r.Context()
 	nodes, err := h.Store.ListNodesByUserMeta(ctx, userID, key, db.UserMetaNodesMax)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "userMetaListScoped", err)
 		return
 	}
 	nodes = confineNodesToTenant(ctx, nodes)
@@ -333,7 +349,7 @@ func (h *Meta) userMetaListScoped(w http.ResponseWriter, r *http.Request, userID
 	}
 	at, err := h.Store.UserNodeMetaAt(ctx, userID, key, ids)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "userMetaListScoped", err)
 		return
 	}
 	rows := h.rows(ctx, page)
@@ -422,7 +438,7 @@ func (h *Meta) SetStar(w http.ResponseWriter, r *http.Request) {
 		err = h.Store.DeleteUserNodeMeta(r.Context(), u.ID, req.NodeID, userMetaKeyStarred)
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "SetStar", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -476,7 +492,7 @@ func (h *Meta) SetRecent(w http.ResponseWriter, r *http.Request) {
 	}
 	ts := strconv.FormatInt(time.Now().UTC().Unix(), 10)
 	if err := h.Store.SetUserNodeMeta(r.Context(), u.ID, req.NodeID, userMetaKeyOpened, ts); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "SetRecent", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

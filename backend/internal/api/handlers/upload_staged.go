@@ -188,7 +188,7 @@ func (h *StagedUpload) Begin(w http.ResponseWriter, r *http.Request) {
 
 	drv, err := h.Manager.StorageResolver(st.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "no driver: " + err.Error()})
+		writeInternal(w, r, "no driver", err)
 		return
 	}
 	if _, isWriter := drv.(storage.Writer); !isWriter {
@@ -199,7 +199,7 @@ func (h *StagedUpload) Begin(w http.ResponseWriter, r *http.Request) {
 	// pushed 4 GB into a name that is already a folder. Re-checked at commit,
 	// which is the authoritative moment.
 	if err := storage.EnsureFileTarget(r.Context(), drv, fullRel); err != nil {
-		writeJSON(w, mapDriverErr(err), map[string]string{"error": err.Error()})
+		writeDriverErr(w, r, "", err)
 		return
 	}
 	// resolveAdapterDir asked only for the folder's level: adding a file is
@@ -239,7 +239,7 @@ func (h *StagedUpload) Begin(w http.ResponseWriter, r *http.Request) {
 	if h.Quota != nil && userID > 0 && req.Size > 0 {
 		pending, perr := h.Store.SumOpenStagedUploadBytes(r.Context(), userID)
 		if perr != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "quota: " + perr.Error()})
+			writeInternal(w, r, "quota", perr)
 			return
 		}
 		if qerr := h.Quota.CheckFile(r.Context(), userID, req.Size, req.Size+pending); qerr != nil {
@@ -252,7 +252,7 @@ func (h *StagedUpload) Begin(w http.ResponseWriter, r *http.Request) {
 				writeQuotaExceeded(w, r)
 				return
 			}
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": qerr.Error()})
+			writeInternal(w, r, "Begin", qerr)
 			return
 		}
 	}
@@ -270,6 +270,12 @@ func (h *StagedUpload) Begin(w http.ResponseWriter, r *http.Request) {
 			slog.String("path", fullRel),
 			slog.Int64("size", req.Size),
 			slog.String("err", err.Error()))
+		if !errors.Is(err, staging.ErrNoDiskSpace) {
+			// Not a full disk: the staging area itself failed (its root
+			// would not open), and its words name the server's disk.
+			writeInternal(w, r, "staged upload: staging disk", err)
+			return
+		}
 		writeJSON(w, http.StatusInsufficientStorage, map[string]string{
 			"error": err.Error(),
 			"code":  "NO_DISK_SPACE",
@@ -279,7 +285,7 @@ func (h *StagedUpload) Begin(w http.ResponseWriter, r *http.Request) {
 
 	id := uuid.NewString()
 	if _, err := h.Area.Create(id, req.Size, chunk, req.Hash); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Begin", err)
 		return
 	}
 	row := &model.StagedUpload{
@@ -296,7 +302,7 @@ func (h *StagedUpload) Begin(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.Store.CreateStagedUpload(r.Context(), row); err != nil {
 		_ = h.Area.Remove(id)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "persist staged upload: " + err.Error()})
+		writeInternal(w, r, "persist staged upload", err)
 		return
 	}
 	metrics.StagedBegun.Inc()
@@ -337,7 +343,7 @@ func (h *StagedUpload) Put(w http.ResponseWriter, r *http.Request) {
 	}
 	m, err := h.Area.Manifest(row.ID)
 	if err != nil {
-		h.writeStagingErr(w, err)
+		h.writeStagingErr(w, r, err)
 		return
 	}
 	if m.TotalSize == 0 {
@@ -375,7 +381,7 @@ func (h *StagedUpload) Put(w http.ResponseWriter, r *http.Request) {
 
 	m, err = h.Area.WritePart(row.ID, partNo, r.Body, length)
 	if err != nil {
-		h.writeStagingErr(w, err)
+		h.writeStagingErr(w, r, err)
 		return
 	}
 	if resent {
@@ -480,7 +486,7 @@ func (h *StagedUpload) Commit(w http.ResponseWriter, r *http.Request) {
 	}
 	m, err := h.Area.Manifest(row.ID)
 	if err != nil {
-		h.writeStagingErr(w, err)
+		h.writeStagingErr(w, r, err)
 		return
 	}
 	// Size is verified before anything is accepted: Complete() means every part
@@ -523,11 +529,11 @@ func (h *StagedUpload) Commit(w http.ResponseWriter, r *http.Request) {
 	}
 	drv, err := h.Manager.StorageResolver(row.StorageID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "no driver: " + err.Error()})
+		writeInternal(w, r, "no driver", err)
 		return
 	}
 	if err := storage.EnsureFileTarget(r.Context(), drv, row.StorageKey); err != nil {
-		writeJSON(w, mapDriverErr(err), map[string]string{"error": err.Error()})
+		writeDriverErr(w, r, "", err)
 		return
 	}
 	// The same overwrite precondition as the multipart path (upload_expect.go),
@@ -568,15 +574,9 @@ func (h *StagedUpload) Commit(w http.ResponseWriter, r *http.Request) {
 		guardCtx = e2eConversionContext(guardCtx, h.Store, h.ACL, drv, row.StorageID, row.StorageKey, true, h.stagedHead(row))
 	}
 	if err := writehook.BeforeOverwrite(guardCtx, row.StorageID, row.StorageKey); err != nil {
-		slog.Warn("staged commit refused: snapshot",
-			slog.String("id", row.ID),
-			slog.Int64("storage", row.StorageID),
-			slog.String("path", row.StorageKey),
-			slog.String("err", err.Error()))
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
-			"error": "could not preserve the existing file: " + err.Error(),
-			"code":  "SNAPSHOT_FAILED",
-		})
+		writeSnapshotFailed(w, r, "staged commit: snapshot", err,
+			slog.String("id", row.ID), slog.Int64("storage", row.StorageID),
+			slog.String("path", row.StorageKey))
 		return
 	}
 
@@ -588,7 +588,7 @@ func (h *StagedUpload) Commit(w http.ResponseWriter, r *http.Request) {
 
 	node, err := h.publishStagedNode(r.Context(), row, mime, m)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "node: " + err.Error()})
+		writeInternal(w, r, "node", err)
 		return
 	}
 
@@ -597,13 +597,13 @@ func (h *StagedUpload) Commit(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("staged upload: attach node", slog.String("id", row.ID), slog.String("err", err.Error()))
 	}
 	if err := h.Store.UpdateStagedUploadState(bg, row.ID, model.StagedUploadCommitting, ""); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "state: " + err.Error()})
+		writeInternal(w, r, "state", err)
 		return
 	}
 	op, err := h.Ops.Submit(bg, ops.OpUploadCommit, row.StorageID, []string{row.ID}, "")
 	if err != nil {
 		_ = h.Store.UpdateStagedUploadState(bg, row.ID, model.StagedUploadFailed, err.Error())
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "submit: " + err.Error()})
+		writeInternal(w, r, "submit", err)
 		return
 	}
 	if err := h.Store.AttachStagedUploadTarget(bg, row.ID, node.ID, op.ID); err != nil {
@@ -648,7 +648,7 @@ func (h *StagedUpload) Abort(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("staged upload: remove staging", slog.String("id", row.ID), slog.String("err", err.Error()))
 	}
 	if err := h.Store.DeleteStagedUpload(r.Context(), row.ID); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Abort", err)
 		return
 	}
 	metrics.StagedAborted.Inc()
@@ -1571,7 +1571,7 @@ func (h *StagedUpload) sniffMime(row *model.StagedUpload) string {
 }
 
 // writeStagingErr maps a staging error onto a status code.
-func (h *StagedUpload) writeStagingErr(w http.ResponseWriter, err error) {
+func (h *StagedUpload) writeStagingErr(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, staging.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
@@ -1586,6 +1586,6 @@ func (h *StagedUpload) writeStagingErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, staging.ErrNoDiskSpace):
 		writeJSON(w, http.StatusInsufficientStorage, map[string]string{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "writeStagingErr", err)
 	}
 }

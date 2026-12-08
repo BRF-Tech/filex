@@ -59,7 +59,7 @@ entry. A restore brings it back; until then it can only be revoked
 
 ## The role
 
-![A person's page: the role they hold through a group, and the groups they are in](https://filex.sh/shots/groups/user-groups-1440.025a87c15115.png)
+![A person's page: the role they hold through a group, and the groups they are in](https://filex.sh/shots/groups/user-groups-1440.cc83e46d0fb4.png)
 
 Every person has **one** role ([PERMISSIONS.md](PERMISSIONS.md#custom-roles)).
 Groups only fill it in for someone who has none of their own:
@@ -80,6 +80,18 @@ override a group's role for one person, give them a custom role on their
 page, or take them out of the group. Administrators are bound by no role,
 from a group or otherwise - and a group can make its members administrators
 (below).
+
+**A group's role is a custom role**, or Administrator (below). The built-in
+User and Viewer are not in the group's Role list: they are what a person
+with no role has, not a role a group gives. To give a group's members a role
+that works like one of them, or a narrower one (read-only, no delete),
+create a custom role on **Roles** first
+([PERMISSIONS.md](PERMISSIONS.md#custom-roles)), then pick it on the group's
+page. Until one exists the list offers only **No role** and **Administrator
+(full access)**, and an administrator sees a note under it saying so, with a
+link to Roles. A group directory sync brought in gets its role the same way.
+
+![A group's page before any custom role exists: the Role list holds No role and Administrator, and the note says to create a custom role first, with a link to Roles](https://filex.sh/shots/groups/group-no-roles-1440.d8cc13bd3c76.png)
 
 Everything else is as if the role were given on the person's page: a
 switched-off role gives nothing, "different in some folders" applies per path,
@@ -168,7 +180,7 @@ with ([LDAP.md](LDAP.md#the-first-sign-in-rule-who-gets-an-account)):
 | Provider | Where the groups come from |
 |---|---|
 | OIDC | the claim named by `role_claim`, in the ID or the access token, dotted paths such as `realm_access.roles` included ([SSO.md](SSO.md)) |
-| LDAP | the entry's `group_attr` (`memberOf`): `CN=Editors,OU=Groups,DC=corp` counts as the whole value and as `Editors` |
+| LDAP | the entry's `group_attr` (`memberOf` unless set otherwise, on the Identity providers page and from the environment alike): `CN=Editors,OU=Groups,DC=corp` counts as the whole value and as `Editors` |
 | Linux (`pam`) | the login's groups (`id -Gn`) ([OS-LOGIN.md](OS-LOGIN.md#linux-pam)) |
 | Windows | the token's groups, `CORP\Editors` and `Editors` ([OS-LOGIN.md](OS-LOGIN.md#windows)) |
 | Header proxy | the roles header (`header_roles`, every line of it) - recorded whenever the request carries it, `allowed_groups` set or not ([LDAP.md](LDAP.md#groups-from-the-roles-header)) |
@@ -196,9 +208,9 @@ header has changed since.
 
 A provider with nowhere to read groups from records none: OIDC without a
 `role_claim` (or a token without it) is no groups, and the account leaves
-every group it was in through a link; LDAP without `group_attr` and
-`allowed_groups` records nothing and leaves the memberships as the last
-recorded groups made them. The header proxy tells two cases apart: a request
+every group it was in through a link; LDAP with `group_attr: off`
+(`FILEX_LDAP_GROUP_ATTR=off`) and no `allowed_groups` records nothing and
+leaves the memberships as the last recorded groups made them. The header proxy tells two cases apart: a request
 with **no** roles header says nothing about groups, and the last recorded ones
 stay; a roles header that is there and **empty** is no groups, and the account
 leaves every group it was in through a link.
@@ -249,6 +261,14 @@ directory's. Which groups exist is managed on the directory: one deleted
 here while the directory still has it comes back at the next sync. The
 Groups page shows 60 groups a page, three across, and filters by source:
 **Local**, **SSO**, **LDAP**, **Synced from LDAP**, **Removed from LDAP**.
+
+Its members are the people whose groups name it, read from `group_attr` -
+`memberOf` unless set otherwise - or found by `group_filter`
+([LDAP.md → Groups](LDAP.md#groups)). Before 0.66 an LDAP set up from the
+environment or `config.yaml` (Compose, Helm) read no groups unless told to,
+so the groups it synced stayed empty and their roles reached nobody; from
+the first sign-in or sync after the upgrade they fill.
+`FILEX_LDAP_GROUP_ATTR=off` keeps them empty.
 
 ## Where people come from
 

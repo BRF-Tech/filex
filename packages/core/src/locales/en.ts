@@ -1381,6 +1381,11 @@ export const en: Record<string, string> = {
   'conn.form.noFields': 'This server did not describe any settings for this driver.',
   'conn.form.reveal': 'Show',
   'conn.form.hide': 'Hide',
+  /* A colour or an emblem field (GitHub #157, components/LookPicker): the first
+     swatch, which leaves the folder as filex draws it, and the HEX box. */
+  'conn.form.lookDefault': 'Default',
+  'conn.form.lookNone': 'None',
+  'conn.form.lookHex': 'HEX',
   'conn.guide.protocol': 'Protocol',
   'conn.guide.storage': 'Storage',
   'conn.guide.allStorages': 'All storages',
@@ -1433,6 +1438,9 @@ export const en: Record<string, string> = {
   'conn.s3keys.defaultLabel': 'access key',
   'conn.s3keys.everyBucket': 'Every bucket I can see',
   'conn.s3keys.prefix': 'Folder inside the bucket (optional)',
+  'conn.s3keys.chroot': 'Show folder as root',
+  'conn.s3keys.chrootHint': 'The client addresses objects relative to this folder and never sees the prefix. Useful for an application that expects a bucket of its own.',
+  'conn.s3keys.rooted': 'rooted',
   'conn.s3keys.mint': 'Create key',
   'conn.s3keys.inheritNote': 'A key can only ever narrow what you already have: your grants and your role. Confining it to one bucket or folder is the difference between a laptop backup and a credential that can read everything.',
   'conn.s3keys.once': 'Copy the secret now - this is the only time it is shown.',

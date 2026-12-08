@@ -420,6 +420,41 @@ said only where the save would say it: about your own account when you may edit
 it (`account.edit`), and to a full administrator about a new one. Anybody else
 is told about the format only.
 
+### `GET|POST /api/auth/s3-keys` ![user](https://img.shields.io/badge/-user-blue)
+The caller's own S3 access keys, which the panel under **Connections → S3**
+lists and mints ([PROTOCOLS.md → S3](PROTOCOLS.md#s3)). Minting needs
+`access.s3` and a server secret key (`FILEX_SECRET_KEY`).
+
+`GET` answers the endpoint and the keys; no secret is ever among them:
+
+```json
+{ "endpoint": "https://s3.example.com", "enabled": true, "path_style": false,
+  "keys": [ { "id": 7, "access_key_id": "FLX…", "user_id": 3, "label": "rating app",
+              "bucket": "main", "prefix": "apps/rating", "chroot": true,
+              "created_at": "…", "last_used_at": "…", "expires_at": "…", "disabled_at": "…" } ] }
+```
+
+`POST` mints one and answers `201` with the same connection fields, the `key`
+and its `secret` - the only time the secret leaves the server:
+
+```json
+{ "label": "rating app", "bucket": "main", "prefix": "apps/rating", "chroot": true,
+  "api_token_id": 12, "expires_at": "2027-01-01T00:00:00Z" }
+```
+
+| Field | |
+|---|---|
+| `label` | the name the list shows |
+| `bucket`, `prefix` | the confinement, both optional: one bucket (a storage's name), and a folder inside it. Without `bucket` the key reaches every storage its owner can |
+| `chroot` | **Show folder as root**. Without it the confinement is a filter: the client sends full keys and filex refuses those outside the folder. With it the folder is the client's root: keys, listings, cursors and multipart answers are relative to it and never name it ([PROTOCOLS.md → credentials](PROTOCOLS.md#the-one-thing-to-understand-first-credentials)). Needs `bucket` and a folder written as a plain path (no empty, `.` or `..` part, no backslash), else `400 s3_key_chroot_needs_folder`. A key minted from a token limited to a folder may leave `prefix` out: it inherits the token's folder and is rooted there |
+| `api_token_id` | mint the key from one of the caller's API tokens: it carries that token's verbs, folder and expiry, and is revoked with it |
+| `expires_at` | RFC 3339; never later than the parent token's expiry |
+
+A key that would reach more than its parent token is `400`; without a secret
+key on the server, `503 no_secret_key`. `POST /api/auth/s3-keys/{id}/state`
+with `{"disabled": true|false}` switches a key off and on without deleting it
+(and takes effect at once, also for a client already connected); `DELETE /api/auth/s3-keys/{id}` revokes it.
+
 ---
 
 ## Capabilities
@@ -3362,6 +3397,17 @@ length, a leading digit prefixed) - and the name has a capital first letter
 per word in the reader's language. Both are empty until the address has its
 `@`. It claims nothing: whether the username is free is the create's to say.
 
+### `GET /api/admin/users/starting-quota?role=` ![admin](https://img.shields.io/badge/-admin-red)
+The storage quota the Add user form fills in for the role picked
+([GitHub #152](https://github.com/BRF-Tech/filex/issues/152)):
+`{ "role": "viewer", "quota_bytes": 5000000000 }`, `0` for unlimited. It is
+what **Settings → New accounts** gives an account that starts with `role` -
+the role's own value, else the one for every new account
+(`auth.StartingAccess.QuotaFor`, the rule `StartNewAccount` applies). `role` is
+`admin`, `user`, `viewer` or `custom:<id>` (empty is `user`); any other shape
+is **400**. Needs `admin.users`, like the create.
+[QUOTAS.md → The quota a new account starts with](QUOTAS.md#the-quota-a-new-account-starts-with).
+
 ### `GET /api/admin/users/{id}` ![admin](https://img.shields.io/badge/-admin-red)
 
 ### `POST /api/admin/users` ![admin](https://img.shields.io/badge/-admin-red)
@@ -3374,9 +3420,15 @@ the panel: an API key gets `403 session_required`
   "display_name": "New User",
   "role": "user",
   "password": "...",
-  "provider_id": 3
+  "provider_id": 3,
+  "quota_bytes": 10000000000
 }
 ```
+`quota_bytes` is the account's storage quota in bytes, `0` unlimited (a
+negative value is **400**). Left out, the account starts with the quota
+**Settings → New accounts** gives its role
+([`GET /api/admin/users/starting-quota`](#get-apiadminusersstarting-quotarole-)),
+unlimited unless one is set there; the answer's `quota_bytes` says what it got.
 `password` is optional, and when given passes the same rule as a person's own
 change (at least 8 characters, `400 password_too_short` -
 [`POST /api/auth/password`](#patch-apiauthprofile-)); with `send_invite` it is
@@ -3477,29 +3529,39 @@ account's history and quota intact, prefer `enabled: false` over deletion.
 ### `GET /api/admin/new-accounts` ![admin](https://img.shields.io/badge/-admin-red)
 **Admin → Settings → General → New accounts**: open registration's switches and what
 every account filex opens by itself starts with - a provider's first sign-in
-and a sign-up, not an account made here or by an invitation.
+and a sign-up, not an account made here or by an invitation (but for the
+storage quota, which those start with too).
 `{registration: {enabled, approval, verify_email}, mail_ready, password_login,
-multi_tenant, role, groups, access, folder, summary}`: `role` is `""` (the
+multi_tenant, role, groups, access, folder, quota_bytes, role_quotas,
+summary}`: `role` is `""` (the
 built-in Standard user), `viewer` or `custom:<id>`, `groups` filex group ids,
 `access` rows `{storage_id, path, level}`, `folder` the own folder each new
 account gets (`{storage_id, parent}`, `null` when off;
-[RBAC.md → A folder of its own](RBAC.md#a-folder-of-its-own)). `summary` is
-what a new account starts with now, named (its `folder` with `storage_name`),
+[RBAC.md → A folder of its own](RBAC.md#a-folder-of-its-own)),
+`quota_bytes` the storage quota every new account starts with (`0`
+unlimited) and `role_quotas` the roles with their own, `[{role, quota_bytes}]`
+(`role` `admin`, `user`, `viewer` or `custom:<id>`;
+[QUOTAS.md → The quota a new account starts with](QUOTAS.md#the-quota-a-new-account-starts-with)).
+`summary` is what a new account starts with now, named (its `folder` with
+`storage_name`, its `quota` as `{bytes, roles: [{role, bytes}]}`),
 with `rbac_storages` and `warn` (no group, no access and no own folder while a
 storage has access control on); `GET /api/admin/auth-providers` carries it as
 `new_accounts`. The platform's administrators only (`403 supertenant_only`).
 [RBAC.md → What a new account starts with](RBAC.md#what-a-new-account-starts-with).
 
 ### `PUT /api/admin/new-accounts` ![admin](https://img.shields.io/badge/-admin-red)
-The same fields; a part left out keeps what is stored, and `"folder": null`
-switches the own folder off. **400** `{error, field, index?, code, message}` -
+The same fields; a part left out keeps what is stored, `"folder": null`
+switches the own folder off and `"role_quotas": []` takes the roles' own
+quotas away. **400** `{error, field, index?, code, message}` -
 `code` one of `unknown_role`, `unknown_group`,
 `admin_group` (a group that makes its members administrators),
 `directory_group` (a group a directory sync brought in, still synced or its
 directory group gone; its members are the directory's), `unknown_storage`,
 `rbac_off` (a storage with access control off needs no grant), `bad_level`,
-`bad_path`; `field` is `role`, `groups`, `access` or `folder`, and `index`
-the row for a group or an access; `message` is in the reader's language.
+`bad_path`, `bad_quota` (a negative size), `duplicate_role` (a role given two
+quotas); `field` is `role`, `groups`, `access`, `folder`, `quota` or
+`role_quotas`, and `index` the row for a group, an access or a role's quota;
+`message` is in the reader's language.
 
 ---
 

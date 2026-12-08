@@ -1,0 +1,28 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 6b5dcd5..73860c5 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -143,8 +143,11 @@ jobs:
+           POSTGRES_PASSWORD: filex
+           POSTGRES_DB: filex
+         ports: ["5432:5432"]
++        # Over TCP: while the image runs initdb, its temporary server listens
++        # on the Unix socket alone, and a socket probe says ready before
++        # anything listens on 5432 (the tests connect to 127.0.0.1:5432).
+         options: >-
+-          --health-cmd "pg_isready -U filex"
++          --health-cmd "pg_isready -h 127.0.0.1 -U filex"
+           --health-interval 5s --health-timeout 5s --health-retries 20
+       mysql:
+         image: mysql:8.4
+@@ -313,8 +316,9 @@ jobs:
+           POSTGRES_PASSWORD: filex
+           POSTGRES_DB: filex
+         ports: ["5432:5432"]
++        # Over TCP, as in the go job: a socket probe says ready during initdb.
+         options: >-
+-          --health-cmd "pg_isready -U filex"
++          --health-cmd "pg_isready -h 127.0.0.1 -U filex"
+           --health-interval 5s --health-timeout 5s --health-retries 20
+       mysql:
+         # 8.4 is the MySQL LTS docs/DATABASES.md names; pinned so the version

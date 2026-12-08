@@ -76,6 +76,11 @@ type Config struct {
 	// (bucket.s3.filex.sh). Empty disables that style, leaving path-style —
 	// which is what restic and the older SDKs use anyway.
 	Domain string
+	// CompleteKeepAlive is when a CompleteMultipartUpload whose write is still
+	// running starts its answer and how often it then sends a space
+	// (keepalive.go). Zero fields take DefaultCompleteKeepAlive's; a test sets
+	// them short.
+	CompleteKeepAlive KeepAlive
 }
 
 // Handler serves the S3 protocol.
@@ -120,10 +125,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	r = withRequestID(r)
 
 	principal, err := h.auth.Authenticate(r)
 	if err != nil {
 		code, status := ErrorCode(err)
+		if status >= http.StatusInternalServerError {
+			// The sign-in itself failed (its store did not answer): not a
+			// signature that did not match, which is what it used to say.
+			internalError(w, r, "authenticate", err)
+			return
+		}
 		WriteError(w, r, status, code, "the request signature we calculated does not match the signature you provided")
 		return
 	}
@@ -140,6 +152,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		WriteError(w, r, http.StatusBadRequest, "InvalidRequest", err.Error())
 		return
+	}
+	// A chroot-confined key addresses every object relative to its root: the
+	// join happens once, here, so each handler downstream works in storage
+	// keys — and the confinement filter they already apply passes by
+	// construction. Bucket-level operations (the empty key) are untouched:
+	// their translation is the listing's own (list.go).
+	if c := chrootOf(principal); c != nil && tgt.Key != "" {
+		tgt.Key = chrootJoin(c, tgt.Key)
 	}
 	// A key minted from an API token is that token projected into S3 — its
 	// folder, its expiry and its verbs (protocolauth.IssueRequest.Token). The
@@ -377,7 +397,7 @@ func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request, p *protoco
 	ctx := r.Context()
 	storages, err := h.cfg.Store.ListEnabledStorages(ctx)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "InternalError", err.Error())
+		internalError(w, r, "list buckets", err)
 		return
 	}
 

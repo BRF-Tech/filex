@@ -395,7 +395,7 @@ func (h *Search) Search(w http.ResponseWriter, r *http.Request) {
 	parsed := search.ParseQuery(req.Query)
 	tagFilter, tagged, err := resolveTagFilter(r.Context(), h.Store, parsed)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Search", err)
 		return
 	}
 	// The tag filter and the narrowing travel to the index together.

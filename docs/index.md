@@ -97,7 +97,7 @@ features:
     linkText: Usage & cost docs
   - icon: 🖼️
     title: Thumbnails you can read
-    details: A PDF shows its first page, top-anchored so the title is in the card; a video its first frame that is not black, because a fade-in used to produce a black square; an Office document its rendered first page; a text file its own first lines and an archive what is in it; an SVG is drawn by a built-in engine on every install, and HEIC and AVIF photos through ImageMagick. A folder shows the three files that came into it last. A thumbnail follows its file when it changes, an installed app can draw the kinds filex does not, and a file whose tool is missing is named, not papered over - Admin → Tools → Thumbnail repair says what to install and redraws a file, a folder or a storage.
+    details: A PDF shows its first page, top-anchored so the title is in the card; a video its first frame that is not black, because a fade-in used to produce a black square; an Office document its rendered first page; a text file its own first lines and an archive what is in it; an SVG is drawn by a built-in engine on every install, and HEIC and AVIF photos through ImageMagick. A folder shows the three files that came into it last, and can wear a colour and an icon - yours alone or the team's - set through an app and drawn the same in every listing. A thumbnail follows its file when it changes, an installed app can draw the kinds filex does not, and a file whose tool is missing is named, not papered over - Admin → Tools → Thumbnail repair says what to install and redraws a file, a folder or a storage.
     link: /thumbnails
     linkText: Thumbnail docs
   - icon: 💾

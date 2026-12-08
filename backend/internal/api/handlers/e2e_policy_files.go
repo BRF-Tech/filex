@@ -297,7 +297,7 @@ func (h *E2EPolicyFiles) Allowed(w http.ResponseWriter, r *http.Request) {
 	}
 	storages, err := h.Store.ListEnabledStorages(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Allowed", err)
 		return
 	}
 	byName := make(map[string]*model.Storage, len(storages))

@@ -157,6 +157,10 @@ type Server struct {
 	// appPlugins is the in-process wasm registry; closed at shutdown so the
 	// compiled modules and the call spool go with the process.
 	appPlugins *wasmplugin.Registry
+	// stateSettler settles the apps' per-file records an older version left
+	// (task #425), in the background after the start; waited for at shutdown
+	// before the drivers and the database close.
+	stateSettler *wasmplugin.StateSettler
 	// officeRunner runs the office engine an app brings, in processes of its
 	// own (internal/officeengine); closed at shutdown so they end with filex.
 	// Nil when apps are off.
@@ -568,7 +572,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	// Open registration and what a new account starts with (task #400):
 	// the variables and config.yaml seed them once (auth newaccount.go).
 	auth.SeedNewAccountSettings(ctx, store, cfg.Auth.Registration.Enabled, cfg.Auth.Registration.Approval,
-		cfg.Auth.Registration.VerifyEmail, cfg.Auth.NewAccountRole)
+		cfg.Auth.Registration.VerifyEmail, cfg.Auth.NewAccountRole, cfg.Auth.NewAccountQuota)
 	var idx *search.Index
 	if cfg.Search.Enabled {
 		idx, err = search.Open(cfg.Search.IndexPath)
@@ -2265,6 +2269,15 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.ops != nil {
 		go s.ops.Run(ctx)
 	}
+	// The apps' per-file records an older version left (task #425): up to
+	// 0.65.1 a record stayed on the path its file had when it was written,
+	// so a renamed, moved, trashed or deleted file left it for the next file
+	// made under that name. Settled in the background, storage by storage -
+	// each storage is asked whether a file stands where a record says - and
+	// never before the server serves: a storage that is slow or away holds
+	// nothing up, and is asked again at the next start.
+	s.stateSettler = &wasmplugin.StateSettler{Store: s.store, Resolve: s.resolver}
+	s.stateSettler.Start(ctx)
 	if s.qpool != nil {
 		// Replica retry / reconcile / report handlers are registered
 		// in New() before this point; the legacy ops.Service still
@@ -2419,6 +2432,12 @@ func (s *Server) Start(ctx context.Context) error {
 		s.worker.Stop()
 		if s.ops != nil {
 			s.ops.Stop()
+		}
+		// The settling of an older version's app records stops between two
+		// places once ctx is done; it must not meet a closed driver or
+		// database on its way out.
+		if s.stateSettler != nil && !s.stateSettler.Wait(10*time.Second) {
+			slog.Warn("apps: settling the per-file records of an older version did not stop in time")
 		}
 		// The replication fan-outs in flight record their failures in the
 		// database: they finish (or are given up on) before it closes.
@@ -2721,9 +2740,9 @@ func envAuthEntries(ctx context.Context, cfg config.Config, store db.Store, logi
 				"provider":     cfg.Auth.LDAP.Provider,
 			}
 			addFirstLogin(ldapCfg, cfg.Auth.LDAP.AutoCreate, cfg.Auth.LDAP.AllowedGroups)
-			if cfg.Auth.LDAP.GroupAttr != "" {
-				ldapCfg["group_attr"] = cfg.Auth.LDAP.GroupAttr
-			}
+			// memberOf when nothing names one, as on the Identity providers
+			// page; "off" reads none (GitHub #160).
+			ldapCfg["group_attr"] = authsetup.LDAPGroupAttr(cfg.Auth.LDAP.GroupAttr)
 			if cfg.Auth.LDAP.ShowRefusalReason {
 				ldapCfg["show_refusal_reason"] = true
 			}

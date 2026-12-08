@@ -101,6 +101,12 @@ error, not a login that fails hours later with a TLS message.
 
 ### Configuration - `auth.ldap.*`
 
+Each key is also a `FILEX_LDAP_*` variable
+([CONFIGURATION.md → Authentication](CONFIGURATION.md#authentication)) and, in
+the Helm chart, a camelCase key under `auth.ldap` (`group_attr` is
+`auth.ldap.groupAttr`): every one of them, with its variable, is in
+[INSTALLATION.md → Sign-in settings in the chart](INSTALLATION.md#sign-in-settings-in-the-chart).
+
 | Key | Required | Default | Meaning |
 |---|---|---|---|
 | `url` | **yes** | - | Directory URL. `ldap://host:389` or `ldaps://host:636`. Scheme = transport. |
@@ -114,7 +120,7 @@ error, not a login that fails hours later with a TLS message.
 | `protocol_login` | no | `true` | Let directory accounts sign in over WebDAV, SFTP and FTPS with their directory password. S3 and NFS never receive a password - they use the access keys and exports the account mints in the web app. See [the protocols section](#directory-accounts-on-the-file-protocols). |
 | `auto_create` | no | `true` | Open an account at a person's first sign-in. See [the first sign-in rule](#the-first-sign-in-rule-who-gets-an-account). |
 | `allowed_groups` | no | - | Comma list: only members of one of these directory groups get an account on the first sign-in. |
-| `group_attr` | no | - (`memberOf` once `allowed_groups` is set) | The entry attribute listing a person's groups. Here groups are read only when this or `allowed_groups` is set; on the Identity providers page it defaults to `memberOf` and groups are always read. The same attribute feeds filex groups linked to LDAP groups - see [Groups](#groups). |
+| `group_attr` | no | `memberOf` | The entry attribute listing a person's groups, the same default here and on the Identity providers page. It feeds filex groups linked to LDAP groups and the groups directory sync brings in - see [Groups](#groups). `off` reads none: groups are then read only for `allowed_groups` (from `memberOf`) or found by `group_filter`. Before 0.66, unset here meant what `off` means now. |
 | `provider` | no | - | **Multi-tenant installs only.** Tenant slug a newly created account is homed in when the login names no tenant - neither a realm nor a tenant's own address (a bare name over SFTP, FTPS without SNI, an empty Realm on the platform's page). Environment or `config.yaml` only: the Identity providers page has no such field. See [Which tenant a new account lands in](#which-tenant-a-new-account-lands-in). |
 | `group_filter` | no | - | Find the person's groups for the LDAP links by a **search** instead of `group_attr`: `%s` is their DN, `%u` the name they signed in with (both escaped). E.g. `(member=%s)`, `(uniqueMember=%s)`, `(memberUid=%u)`. Runs as `bind_dn`. |
 | `group_base_dn` | no | `base_dn` | Where `group_filter` searches. |
@@ -188,14 +194,18 @@ FILEX_LDAP_EMAIL_ATTR=mail
 FILEX_LDAP_START_TLS=true
 FILEX_LDAP_CA_FILE=/etc/filex/ad-root-ca.pem
 # FILEX_LDAP_PROVIDER=acme        # multi-tenant only; see "Which tenant …" below
-# FILEX_LDAP_GROUP_ATTR=memberOf   # groups, for filex groups linked to them
+# FILEX_LDAP_GROUP_ATTR=off        # memberOf when unset; off reads no groups
 # FILEX_LDAP_GROUP_FILTER=(member=%s)
 # FILEX_LDAP_GROUP_BASE_DN=OU=Groups,DC=example,DC=com
 # FILEX_LDAP_SYNC_INTERVAL=6h       # directory sync on its own (off by default)
+# FILEX_LDAP_SYNC_FILTER=(&(objectCategory=person)(objectClass=user)(mail=*))
 # FILEX_LDAP_SYNC_DISABLE_MISSING=true
 # FILEX_LDAP_SYNC_GROUPS=false       # don't bring directory groups in as filex groups
 # FILEX_LDAP_SYNC_GROUP_FILTER=(&(objectClass=group)(cn=filex-*))
+# FILEX_LDAP_EMAIL_DOMAINS=example.com   # only these domains sign in through it
 ```
+
+The same in the Helm chart's values: [INSTALLATION.md → Sign-in settings in the chart](INSTALLATION.md#sign-in-settings-in-the-chart).
 
 > Keep `local` in the driver list if you still want the built-in `admin@local`
 > account (and any other password users) to work alongside LDAP. To retire
@@ -215,9 +225,9 @@ Where the groups are read:
 
 - **`group_attr`** - the attribute on the person's own entry, read in the
   same search that found them; no extra round trip. Active Directory has it
-  (`memberOf`), and OpenLDAP with the `memberof` overlay. The Identity
-  providers page fills in `memberOf`; from the environment, set
-  `FILEX_LDAP_GROUP_ATTR`.
+  (`memberOf`), and OpenLDAP with the `memberof` overlay. `memberOf` unless
+  set otherwise, on the Identity providers page and from the environment
+  (`FILEX_LDAP_GROUP_ATTR`, Helm `auth.ldap.groupAttr`) alike.
 - **`group_filter`** - a search for the groups instead, as the service
   account, under `group_base_dn` (default `base_dn`). For OpenLDAP without the
   overlay: `(member=%s)` (`groupOfNames`), `(uniqueMember=%s)`
@@ -232,13 +242,23 @@ to a group later takes effect at once.
 auth:
   ldap:
     # …
-    group_attr: memberOf                 # the page's default
+    group_attr: memberOf                 # the default, written out
     # or, for OpenLDAP without memberof:
     # group_filter: "(member=%s)"
     # group_base_dn: "ou=groups,dc=example,dc=com"
 ```
 
-Neither set, groups are not read and nobody's LDAP-linked memberships move.
+With `group_attr: off` (`FILEX_LDAP_GROUP_ATTR=off`) and no `group_filter`,
+groups are not read and nobody's LDAP-linked memberships move; only
+`allowed_groups`, when set, still reads `memberOf` for its own check.
+
+> ⚠ **Before 0.66** an LDAP set up from the environment or `config.yaml`
+> (Compose, Helm) that named no `group_attr` read no groups - what `off` does
+> now - while one set up on the page read `memberOf`. Directory sync brought
+> the directory's groups in, but none of their members, and a role or folder
+> given to such a group reached nobody. From the first sign-in or sync after
+> the upgrade it does: see the CHANGELOG's 0.66 entry before upgrading an
+> install that gave such groups a role, or Administrator.
 Only the web sign-in reads them for the links - the file protocols present
 the password on every request and are left alone. A failed group read never refuses a
 sign-in and never takes anybody out of a group; it is logged as `ldap: could
@@ -381,9 +401,14 @@ carries on across a restart. Starting a run is audited as
 #### Groups from the directory
 
 Every directory group becomes a filex group of the same name, linked to it,
-so its members fill it; on the Groups page they carry **LDAP**, and the
-filter **Synced from LDAP** lists them. Give them folders and roles in
-filex as with any group. **Which groups exist is managed on the directory**:
+so its members fill it: sync reads each person's groups from `group_attr`
+(`memberOf` unless set otherwise) or finds them with `group_filter` - see
+[Groups](#groups). With `group_attr: off` and no `group_filter` the groups
+come in empty, and a role given to one reaches nobody. On the Groups page
+they carry **LDAP**, and the filter **Synced from LDAP** lists them. Give
+them folders and roles in filex as with any group - a role is a custom one
+([GROUPS.md → The role](GROUPS.md#the-role)). **Which groups exist is
+managed on the directory**:
 
 - **Renamed there** - each group is followed by its directory group's
   permanent id (`entryUUID`; `objectGUID` on Active Directory), so it is
@@ -587,6 +612,11 @@ mean "in no group", since a person without an account has nothing recorded yet.
 
 ### Configuration - `auth.header_proxy.*`
 
+Each key is also a `FILEX_HEADER_*` variable and, in the Helm chart, a
+camelCase key under `auth.headerProxy` (`trusted_ips` is
+`auth.headerProxy.trustedIPs`): see
+[INSTALLATION.md → Sign-in settings in the chart](INSTALLATION.md#sign-in-settings-in-the-chart).
+
 | Key | Required | Default | Meaning |
 |---|---|---|---|
 | `trusted_ips` | **yes** | - | CIDR list (bare IPs allowed → treated as `/32` or `/128`) of proxies whose identity headers filex will trust. **Empty ⇒ the driver refuses to start.** |
@@ -661,7 +691,7 @@ for them, one rule - the same for all of them - decides what happens:
 | `auto_create` | `true` (`false` for the operating-system providers) | Open an account on the first sign-in. The default keeps today's behaviour: an upgrade leaves nobody outside. For the header proxy, a value the Identity providers page saved under the older name `auto_provision` still reads; `auto_create` wins when both are set. |
 | `allowed_groups` | empty | Comma list. When set, only members of one of these groups get an account. Names are compared case-insensitively, with the Turkish dotted and dotless **I** treated as one letter. |
 | `show_refusal_reason` (LDAP, PAM, Windows) | `false` | Tell a person whose password was right why the rule still refuses them. Off, they get the wrong-password answer; see below for what turning it on costs. |
-| `group_attr` (LDAP) | `memberOf` | The directory attribute listing a person's groups. On the Identity providers page it defaults to `memberOf` and groups are always read; configured from the environment or `config.yaml`, groups are read only when `allowed_groups` (or `group_attr`) is set. A value such as `CN=Editors,OU=Groups,DC=corp` counts as both the whole value and `Editors`. |
+| `group_attr` (LDAP) | `memberOf` | The directory attribute listing a person's groups - `memberOf` unless set otherwise, on the Identity providers page and from the environment or `config.yaml` alike. `off` reads none, except `memberOf` for `allowed_groups`. A value such as `CN=Editors,OU=Groups,DC=corp` counts as both the whole value and `Editors`. |
 
 Where the groups come from: OIDC - the claim named by `role_claim`; LDAP - the
 `group_attr` attribute of the person's entry; header proxy - the values of the

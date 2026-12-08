@@ -552,7 +552,7 @@ func panelCaller(w http.ResponseWriter, r *http.Request) (*model.User, bool) {
 
 // panelFailed answers a store failure.
 func panelFailed(w http.ResponseWriter, err error) {
-	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	writeInternal(w, nil, "recent searches", err)
 }
 
 // Recent answers {"searches": [...]}, newest first.

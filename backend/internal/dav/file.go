@@ -305,12 +305,12 @@ func (w *writeFile) Close() error {
 	// ⚠ The quota backstop. preGate already refused anything that declared a
 	// Content-Length over the ceiling, with a proper 507 and before a byte was
 	// sent; this catches the PUT that declared no length at all (chunked
-	// transfer encoding). The status the client gets here is a poor one —
-	// x/net/webdav turns a Close error into 405 — but a wrong status is not the
-	// same kind of mistake as writing past the limit and counting it afterwards.
+	// transfer encoding). x/net/webdav turns a Close error into 405, so the
+	// refusal is noted on the request and the response writer answers the
+	// same 507 preGate does (refusal.go).
 	if u := auth.UserFrom(ctx); u != nil && w.h.cfg.Quota != nil {
 		if err := w.h.cfg.Quota.CheckFile(ctx, u.ID, w.size, w.size); err != nil {
-			return err
+			return noteQuota(ctx, err)
 		}
 	}
 	// A PUT onto an existing collection would leave `X` and `X/…` side by side

@@ -656,7 +656,7 @@ func (h *Meta) SetTags(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 		return
 	default:
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "SetTags", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -694,7 +694,7 @@ func (h *Meta) GetTags(w http.ResponseWriter, r *http.Request) {
 		}
 		tags, err := h.tagOps().visibleOnNode(r.Context(), c, n.ID)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "GetTags", err)
 			return
 		}
 		items := itemsOf(tags)
@@ -717,7 +717,7 @@ func (h *Meta) GetTags(w http.ResponseWriter, r *http.Request) {
 		}
 		tags, err := h.tagOps().visibleVocabulary(r.Context(), c, storageID)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternal(w, r, "GetTags", err)
 			return
 		}
 		items := itemsOf(tags)
@@ -737,7 +737,7 @@ func (h *Meta) ListAllTags(w http.ResponseWriter, r *http.Request) {
 	}
 	tags, err := h.tagOps().visibleVocabulary(r.Context(), c, 0)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "ListAllTags", err)
 		return
 	}
 	items := itemsOf(tags)
@@ -773,7 +773,7 @@ func (h *Meta) TaggedNodes(w http.ResponseWriter, r *http.Request) {
 	}
 	ids, display, err := resolveTagIDs(r.Context(), h.Store, c, tag, kind)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "TaggedNodes", err)
 		return
 	}
 	if display == "" {
@@ -784,7 +784,7 @@ func (h *Meta) TaggedNodes(w http.ResponseWriter, r *http.Request) {
 	// the order is the whole set's, not the page's.
 	nodes, err := h.Store.ListNodesByTagIDs(r.Context(), ids, tagFilterMax)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "TaggedNodes", err)
 		return
 	}
 	capped := len(nodes) >= tagFilterMax

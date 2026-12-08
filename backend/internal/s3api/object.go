@@ -28,7 +28,8 @@ func (h *Handler) getObject(w http.ResponseWriter, r *http.Request, p *protocola
 
 	set, err := p.ACL(ctx, st)
 	if err != nil {
-		h.objectError(w, r, bodyWanted, http.StatusInternalServerError, "InternalError", err.Error())
+		logInternal(r, "permissions", err)
+		h.objectError(w, r, bodyWanted, http.StatusInternalServerError, "InternalError", internalMessage)
 		return
 	}
 	// ⚠ NoSuchKey, not AccessDenied. For an object the caller has no grant on,

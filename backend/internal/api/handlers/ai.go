@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -432,8 +433,9 @@ func (h *AI) Unzip(w http.ResponseWriter, r *http.Request) {
 // status, the message in `error`, and the wire code an agent matches on in
 // `code` when the refusal has one (aiErrCode: E2E_ENCRYPTED,
 // E2E_PLAINTEXT_REFUSED, E2E_BOUNDARY, RESERVED_NAME, NO_FREE_NAME,
-// ENTRY_UNAVAILABLE). An unavailable entry (entry_unavailable.go, #104) also
-// names the entry and the storage's answer, as the explorer's 409 does.
+// ENTRY_UNAVAILABLE, STORAGE_TOO_LARGE). An unavailable entry
+// (entry_unavailable.go, #104) also names the entry and the storage's
+// answer, as the explorer's 409 does.
 func writeAIError(w http.ResponseWriter, err error) {
 	var ue *entryUnavailableError
 	if errors.As(err, &ue) {
@@ -459,21 +461,45 @@ const aiStorageUnavailableHint = "The storage did not answer - this is not your 
 	"Retry the same call in a minute or two, and tell the user the storage is down if it keeps failing."
 
 func aiErrorBody(err error) map[string]any {
-	body := map[string]any{"error": aiErrText(err)}
+	text, id := aiErrTextID(err)
+	body := map[string]any{"error": text}
+	if id != "" {
+		body["request_id"] = id
+	}
 	if code := aiErrCode(err); code != "" {
 		body["code"] = code
 	}
 	return body
 }
 
-// aiErrText is the words an agent reads for err: its own text, except a
-// storage's "name too long", whose text is the driver's and carries the
-// server's disk path (task #238).
+// aiErrText is the words an agent reads for err (aiErrTextID).
 func aiErrText(err error) string {
+	text, _ := aiErrTextID(err)
+	return text
+}
+
+// aiErrTextID is the words an agent reads for err: its own text, except a
+// storage's "name too long" and "too large", whose text is the driver's and
+// carries the server's disk path or the store's own words (tasks #238,
+// #425), and a failure of the server's own (aiStatus 500: a driver that
+// broke off, a disk that failed), whose words go to the log under the
+// request id it answers instead (task #425). A 500 in filex's own words
+// keeps them: a coded refusal (aiErrCode) and an encryption rule that could
+// not be decided, which names no path and is logged where it was asked.
+func aiErrTextID(err error) (text, requestID string) {
 	if storage.IsNameTooLong(err) {
-		return "the name is too long for this storage"
+		return "the name is too long for this storage", ""
 	}
-	return err.Error()
+	if storage.IsTooLarge(err) {
+		return "the file is larger than this storage takes; upload a smaller file, or to another storage", ""
+	}
+	if aiStatus(err) == http.StatusInternalServerError && aiErrCode(err) == "" && !isE2EUndecided(err) {
+		id := serverFaultID(nil)
+		slog.Warn("request failed on the server", slog.String("request_id", id),
+			slog.String("op", "agent api"), slog.String("err", err.Error()))
+		return "the server failed on this request (request id " + id + "); its log has the cause", id
+	}
+	return err.Error(), ""
 }
 
 // aiStatus maps an aiOps error to an HTTP status code, reusing the driver

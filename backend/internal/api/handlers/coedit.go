@@ -175,7 +175,7 @@ func writeCoEditError(w http.ResponseWriter, r *http.Request, err error) {
 		errors.Is(err, coedit.ErrBlobName), errors.Is(err, coedit.ErrBadRequest), errors.Is(err, coedit.ErrKeySet):
 		writeError(w, r, http.StatusBadRequest, "coedit_invalid", nil, "detail", err.Error())
 	default:
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "writeCoEditError", err)
 	}
 }
 
@@ -356,7 +356,7 @@ func (h *CoEdit) Join(w http.ResponseWriter, r *http.Request) {
 	}
 	token, err := coedit.NewToken()
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "Join", err)
 		return
 	}
 	doc := coedit.DocKey(storageID, rel)
@@ -370,7 +370,7 @@ func (h *CoEdit) Join(w http.ResponseWriter, r *http.Request) {
 	}
 	ticket, err := h.tickets.Mint(coeditTicket{SID: hello.SID, Client: hello.Me.Client, UserID: u.ID, CanEdit: hello.Me.CanEdit}, coeditTicketTTL)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "Join", err)
 		return
 	}
 	// A person who may only read the file follows along (filex 0.56): the
@@ -589,7 +589,7 @@ func (h *CoEdit) Ticket(w http.ResponseWriter, r *http.Request) {
 	}
 	ticket, err := h.tickets.Mint(coeditTicket{SID: s.SID, Client: m.Client, UserID: m.UserID, CanEdit: m.CanEdit}, coeditTicketTTL)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", nil, "detail", err.Error())
+		writeInternal(w, r, "Ticket", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"url": h.socketURL(r), "ticket": ticket})

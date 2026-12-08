@@ -49,6 +49,9 @@ type File struct {
 	// ReadOnly puts the file on a storage that takes no writes
 	// (wire.FileRef.ReadOnly).
 	ReadOnly bool
+	// Dir makes the input a folder (an action whose `applies.kind` is `dir`
+	// or `any`): folder_look_get/set accept only these.
+	Dir bool
 }
 
 type hostFile struct {
@@ -62,6 +65,7 @@ type hostFile struct {
 	output   bool
 	readOnly bool
 	asset    bool
+	dir      bool
 }
 
 // ProgressLine is one job_progress call.
@@ -137,6 +141,9 @@ type Host struct {
 	nextOut int
 	nextEng int
 	nextPub int
+
+	// lookBook is the folders' appearances (folder_look.go), made on first use.
+	lookBook *lookBook
 
 	settings map[string]string
 	state    map[string]map[string]string
@@ -298,7 +305,7 @@ func (h *Host) addInputLocked(f File) wire.FileRef {
 	if path == "" {
 		path = "test://" + strings.TrimPrefix(rel, "/")
 	}
-	hf := &hostFile{ref: ref, name: f.Name, data: f.Data, mime: f.Mime, path: path, rel: rel, size: int64(len(f.Data)), readOnly: f.ReadOnly}
+	hf := &hostFile{ref: ref, name: f.Name, data: f.Data, mime: f.Mime, path: path, rel: rel, size: int64(len(f.Data)), readOnly: f.ReadOnly, dir: f.Dir}
 	h.files[ref] = hf
 	h.order = append(h.order, ref)
 	return wire.FileRef{Ref: ref, Name: hf.name, Size: hf.size, Mime: hf.mime, PathRel: rel, Path: path, ReadOnly: f.ReadOnly}

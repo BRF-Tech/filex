@@ -153,13 +153,17 @@ type opClock struct {
 }
 
 // operation starts the clock and, when the operation fails because the store
-// is down, says so in words.
+// is down, says so in words. A store that refused the object for its size says
+// that instead (sizeRefusal, issue #159): not down, and not worth asking again.
 func (p policy) operation(endpoint string) func(context.Context, middleware.InitializeInput, middleware.InitializeHandler) (middleware.InitializeOutput, middleware.Metadata, error) {
 	return func(ctx context.Context, in middleware.InitializeInput, next middleware.InitializeHandler) (middleware.InitializeOutput, middleware.Metadata, error) {
 		c := &opClock{Clock: stall.NewClock(p.Policy), op: awsmiddle.GetOperationName(ctx)}
 		out, md, err := next.HandleInitialize(context.WithValue(ctx, clockKey{}, c), in)
 		if err == nil || ctx.Err() != nil {
 			return out, md, err // the caller gave up: its own error says why
+		}
+		if refused := sizeRefusal(err); refused != nil {
+			return out, md, refused
 		}
 		if reason, down := p.Reason(err); down {
 			cause := err

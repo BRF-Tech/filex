@@ -3921,6 +3921,16 @@ ones not yet published apply on top of one another in this order:
     built on GitHub failed `TestDrawThumbnail_LimitsTheAdministratorSets`.
     `goToolchainPins.test.ts` wants no workflow below go.mod's Go, every
     Dockerfile on its golang image, and the toolchain line past 1.26.0's.
+25. `ci-postgres-tcp-probe.patch` (#425, 0.66), on top of 24: the two
+    PostgreSQL service containers of `ci.yml` (the `go` shards' and
+    `engines`') turn healthy when `pg_isready -h 127.0.0.1` answers, not
+    `pg_isready -U filex`. While the image runs initdb, its temporary server
+    listens on the Unix socket alone, so the socket probe said ready before
+    anything listened on 5432, where the tests connect, and a job's steps
+    could start early. The Helm chart, the Compose files, the build host's
+    chain (`scripts/chain/run.mjs`) and the release's engine gate
+    (`scripts/release/gates/engines.mjs`) probe the same way.
+    `ciFullMatrix.test.ts` holds it.
 
 Apply them in the public checkout **after** the first preflight of
 `pnpm release X.Y.Z` passed (it wants that checkout in step with GitHub) and

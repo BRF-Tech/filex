@@ -289,7 +289,7 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![La page de connexion portant le thème de l’opérateur](https://filex.sh/shots/appearance/themed-signin-1440.9d71382a1660.png)
+![La page de connexion portant le thème de l’opérateur](https://filex.sh/shots/appearance/themed-signin-1440.36890e66fff2.png)
 
 <sub>…et la page de connexion, avant que quiconque ne se soit connecté</sub>
 
@@ -346,7 +346,7 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 
 Toutes les fonctionnalités de stockage et de protocoles en détail : [docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols).
 
-<p align="center"><img src="https://filex.sh/shots/sidenav/connect-1440.45536274e7dc.png" alt="Guide de connexion" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/sidenav/connect-1440.70f5479ce74e.png" alt="Guide de connexion" width="860"></p>
 
 <details>
 <summary><b>Captures d’écran du stockage et des protocoles</b> - les guides de connexion, les clés d’API, une extension de stockage et filex-watch</summary>
@@ -355,14 +355,14 @@ Toutes les fonctionnalités de stockage et de protocoles en détail : [docs/FEA
 <tr>
 <td width="50%" valign="top">
 
-![Guide de connexion](https://filex.sh/shots/sidenav/connect-1440.45536274e7dc.png)
+![Guide de connexion](https://filex.sh/shots/sidenav/connect-1440.70f5479ce74e.png)
 
 <sub>Guide de connexion - les guides, construits à partir de *votre* déploiement</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Clés d’API](https://filex.sh/shots/sidenav/apikeys-minted-1440.6c35cbf9faaa.png)
+![Clés d’API](https://filex.sh/shots/sidenav/apikeys-minted-1440.1c8fbb7edde6.png)
 
 <sub>Clés d’API - créez les vôtres, dans l’explorateur ou dans une intégration (la session ou la clé d’une personne ; une intégration relayée par un proxy avec une seule clé partagée de type *app* n’a pas cette entrée)</sub>
 
@@ -436,7 +436,7 @@ Toutes les fonctionnalités de partage et de protection en détail : [docs/FEAT
 <tr>
 <td width="50%" valign="top">
 
-![Boîte de dialogue de partage](https://filex.sh/shots/share-modal.7fa64351c5d7.png)
+![Boîte de dialogue de partage](https://filex.sh/shots/share-modal.4ef3991bcf64.png)
 
 <sub>Partage - PIN, expiration, limite de téléchargements, `curl` en une ligne</sub>
 
@@ -468,7 +468,7 @@ Toutes les fonctionnalités de partage et de protection en détail : [docs/FEAT
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Partages, le menu Actions d’une ligne ouvert](https://filex.sh/shots/signing/admin-table-actions-1440.5c3feb040749.png)
+![Admin → Partages, le menu Actions d’une ligne ouvert](https://filex.sh/shots/signing/admin-table-actions-1440.fb43870555fa.png)
 
 <sub>Chaque tableau d’administration - un menu **Actions** épinglé par ligne, le même menu qu’ouvre le ⋮ de l’explorateur</sub>
 
@@ -560,7 +560,7 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 <tr>
 <td width="50%" valign="top">
 
-![Le formulaire de connexion d’un compte verrouillé](https://filex.sh/shots/loginsecurity/login-locked-1440.0bae7c7d57db.png)
+![Le formulaire de connexion d’un compte verrouillé](https://filex.sh/shots/loginsecurity/login-locked-1440.0ccc2b568ca5.png)
 
 <sub>…et ce que dit le formulaire de connexion d’un compte verrouillé, avec le compte à rebours du verrouillage sur son bouton</sub>
 
@@ -583,7 +583,7 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 </td>
 <td width="50%" valign="top">
 
-![Le formulaire de connexion avec la vérification au-dessus de son bouton](https://filex.sh/shots/botprotection/login-captcha-dark-1440.61b3f63a3818.png)
+![Le formulaire de connexion avec la vérification au-dessus de son bouton](https://filex.sh/shots/botprotection/login-captcha-dark-1440.1c1f071600d8.png)
 
 <sub>…et le formulaire de connexion, la vérification au-dessus de son bouton</sub>
 
@@ -592,7 +592,7 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 <tr>
 <td width="50%" valign="top">
 
-![Page d’accueil de la démo](https://filex.sh/shots/demo-landing.e14bc005145b.png)
+![Page d’accueil de la démo](https://filex.sh/shots/demo-landing.74aef127f07c.png)
 
 <sub>Page d’accueil de la démo</sub>
 
@@ -850,7 +850,7 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![Le document verrouillé, son panneau Signatures ouvert](https://filex.sh/shots/signing/sign-status-1440.af7a44500e1c.png)
+![Le document verrouillé, son panneau Signatures ouvert](https://filex.sh/shots/signing/sign-status-1440.13f2e372a4f3.png)
 
 <sub>Tant que la demande est en cours - le document gelé pour tout le monde et, dans ses détails, qui a signé</sub>
 
@@ -914,7 +914,7 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![La liste Applications, un pack de langue parmi les applications](https://filex.sh/shots/langpack/apps-list-1440.8280f9e2f7ef.png)
+![La liste Applications, un pack de langue parmi les applications](https://filex.sh/shots/langpack/apps-list-1440.8a3d7523b887.png)
 
 <sub>Toutes les applications de l’instance, et parmi elles un **pack de langue** - un manifeste qui n’exécute rien, qui dit quelle part de ce filex il traduit et dont la langue s’en va avec lui</sub>
 

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/confine"
+	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/secretbox"
 )
@@ -26,6 +27,12 @@ var (
 	// ErrWidensParent means the requested confinement is not inside the
 	// confinement of the credential it is being minted from.
 	ErrWidensParent = errors.New("protocolauth: an access key may narrow its parent's scope, never widen it")
+	// ErrChrootNeedsFolder means "Show folder as root" (IssueRequest.Chroot)
+	// was asked for without a folder to be the root: no bucket, or a bucket
+	// and no folder in it. ⚠ Its own error, not ErrWidensParent's: nothing
+	// was widened, and the person was told "an access key may narrow its
+	// parent's scope, never widen it" about a form that has no parent.
+	ErrChrootNeedsFolder = errors.New("protocolauth: showing a folder as the root needs a bucket and a folder in it")
 )
 
 // accessKeyIDAlphabet is uppercase base32 without padding: what every S3 client
@@ -47,6 +54,9 @@ type IssueRequest struct {
 	// already understand.
 	Bucket string
 	Prefix string
+	// Chroot roots the key at Prefix mount-style: the client addresses
+	// objects relative to it and never sees the prefix (s3api/chroot.go).
+	Chroot bool
 	// ExpiresAt optionally expires the key. It is clamped to the parent
 	// token's expiry when there is one — a projection outliving its original
 	// would be a way to launder a short-lived credential into a long-lived one.
@@ -98,6 +108,24 @@ func (r *Resolver) Issue(ctx context.Context, req IssueRequest) (*IssuedKey, err
 			return nil, ErrWidensParent
 		}
 	}
+	if req.Chroot && prefix == "" {
+		// A chroot with no prefix is the whole bucket — indistinguishable
+		// from the unconfined key it would masquerade as. Refusing keeps the
+		// flag meaningful: it always narrows. Asked after the parent's
+		// folder is inherited, so a key minted from a confined token roots
+		// at that token's folder.
+		return nil, ErrChrootNeedsFolder
+	}
+	if req.Chroot && !plainFolder(prefix) {
+		// ⚠ The root is joined in front of every key the client sends, and
+		// the listing's walk starts in it (s3api/chroot.go): a root that is
+		// a second spelling of a folder (`a/../b`, `a//b`) would hand the
+		// driver, which cleans, a folder the checks above it compare as
+		// written. The grant set's bound still refuses everything then -
+		// the key would only ever see nothing - so it is refused here, where
+		// the person can still be told why.
+		return nil, fmt.Errorf("%w: %q is not a plain folder path", ErrChrootNeedsFolder, prefix)
+	}
 
 	expires := req.ExpiresAt
 	if req.Token != nil && req.Token.ExpiresAt != nil {
@@ -126,6 +154,7 @@ func (r *Resolver) Issue(ctx context.Context, req IssueRequest) (*IssuedKey, err
 		Label:       strings.TrimSpace(req.Label),
 		Bucket:      bucket,
 		Prefix:      prefix,
+		Chroot:      req.Chroot,
 		ExpiresAt:   expires,
 	}
 	if req.Token != nil {
@@ -197,7 +226,7 @@ func (r *Resolver) AccessKey(ctx context.Context, accessKeyID string) (*Principa
 	// The key's own confinement is the narrowest of everything upstream — Issue
 	// already refused anything that widened, so what is stored is authoritative.
 	if k.Bucket != "" {
-		p.Confine = &confine.Root{Adapter: k.Bucket, Rel: k.Prefix}
+		p.Confine = &confine.Root{Adapter: k.Bucket, Rel: k.Prefix, Chroot: k.Chroot}
 	} else if tok != nil {
 		if root, ok := tokenRoot(tok); ok {
 			p.Confine = &root
@@ -207,6 +236,20 @@ func (r *Resolver) AccessKey(ctx context.Context, accessKeyID string) (*Principa
 
 	_ = r.Store.TouchS3AccessKey(ctx, k.ID)
 	return p, secret, nil
+}
+
+// plainFolder reports whether prefix is one spelling of one folder, the rule
+// every key a chrooted client sends is already held to (s3api keyError): no
+// part empty, none only dots, no NUL. A backslash is refused in any part, on
+// every host: a Windows host reads it as a separator and a Linux one as a
+// character, and a root must name the same folder on both.
+func plainFolder(prefix string) bool {
+	for _, seg := range strings.Split(prefix, "/") {
+		if seg == "" || leafname.DotSegment(seg) || strings.ContainsAny(seg, "\x00\\") {
+			return false
+		}
+	}
+	return true
 }
 
 // newAccessKeyID returns a 20-character uppercase id, the shape AWS uses and

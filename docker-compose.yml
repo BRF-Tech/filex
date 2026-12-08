@@ -59,6 +59,7 @@ services:
       # --- DB ---
       FILEX_DB_DRIVER: ${FILEX_DB_DRIVER:-sqlite}
       FILEX_DB_DSN: ${FILEX_DB_DSN:-/data/filex.db}
+      FILEX_DB_PASSWORD: ${FILEX_DB_PASSWORD:-}
 
       # --- Storage defaults ---
       # Seeds one local storage on the first boot, at the ./storage-local mount
@@ -124,6 +125,7 @@ services:
       FILEX_INSTALLATION_E2E_ESCROW_ADOPT: ${FILEX_INSTALLATION_E2E_ESCROW_ADOPT:-}
       FILEX_DB_DRIVER: ${FILEX_DB_DRIVER:-sqlite}
       FILEX_DB_DSN: ${FILEX_DB_DSN:-/data/filex.db}
+      FILEX_DB_PASSWORD: ${FILEX_DB_PASSWORD:-}
       FILEX_DEFAULT_STORAGE_DRIVER: ${FILEX_DEFAULT_STORAGE_DRIVER:-local}
       FILEX_DEFAULT_STORAGE_PATH: ${FILEX_DEFAULT_STORAGE_PATH:-/var/lib/filex/local-storage}
       FILEX_THUMBS_ENABLED: "true"
@@ -177,7 +179,10 @@ services:
 
   # ---------------------------------------------------------------------
   # PostgreSQL (profile: postgres) — instead of bundled SQLite
-  # Set FILEX_DB_DRIVER=postgres + FILEX_DB_DSN in .env.
+  # Set FILEX_DB_DRIVER=postgres, FILEX_DB_DSN without a password
+  # (postgres://filex@postgres:5432/filex?sslmode=disable) and
+  # FILEX_DB_PASSWORD (the same as POSTGRES_PASSWORD) in .env: filex writes
+  # the password into the DSN itself, so any character works.
   # ---------------------------------------------------------------------
   postgres:
     profiles: ["postgres"]
@@ -193,7 +198,9 @@ services:
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "${POSTGRES_USER:-filex}"]
+      # Over TCP: while the image runs initdb, its temporary server listens on
+      # the socket only, so a socket probe says ready before 5432 opens.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "${POSTGRES_USER:-filex}"]
       interval: 30s
       timeout: 5s
       retries: 5

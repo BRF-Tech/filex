@@ -237,7 +237,7 @@ func (h *OpenWith) Get(w http.ResponseWriter, r *http.Request) {
 	}
 	m, err := loadOpenWith(r.Context(), h.Store, u.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Get", err)
 		return
 	}
 	h.answer(w, m)
@@ -281,7 +281,7 @@ func (h *OpenWith) Put(w http.ResponseWriter, r *http.Request) {
 	}
 	m, err := loadOpenWith(r.Context(), h.Store, u.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Put", err)
 		return
 	}
 	if _, had := m[ext]; !had && len(m) >= maxOpenWithChoices {
@@ -290,7 +290,7 @@ func (h *OpenWith) Put(w http.ResponseWriter, r *http.Request) {
 	}
 	m[ext] = body.Handler
 	if err := saveOpenWith(r.Context(), h.Store, u.ID, m); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Put", err)
 		return
 	}
 	h.answer(w, m)
@@ -310,12 +310,12 @@ func (h *OpenWith) Forget(w http.ResponseWriter, r *http.Request) {
 	}
 	m, err := loadOpenWith(r.Context(), h.Store, u.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Forget", err)
 		return
 	}
 	delete(m, ext)
 	if err := saveOpenWith(r.Context(), h.Store, u.ID, m); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Forget", err)
 		return
 	}
 	h.answer(w, m)
@@ -330,7 +330,7 @@ func (h *OpenWith) Clear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := saveOpenWith(r.Context(), h.Store, u.ID, map[string]string{}); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternal(w, r, "Clear", err)
 		return
 	}
 	h.answer(w, map[string]string{})

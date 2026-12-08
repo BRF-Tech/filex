@@ -104,7 +104,10 @@ type Driver struct {
 	tellRefusal bool
 	// groupAttr is the entry attribute that lists a person's groups; "" = groups
 	// are neither read nor recorded (the behaviour before the first-login rule).
-	// Set by `group_attr`, or to memberOf when allowed_groups needs them.
+	// Set by `group_attr` ("off" = ""), or to memberOf when allowed_groups needs
+	// them. The page and the environment pass memberOf when nothing names one
+	// (DefaultGroupAttr), so "" here comes only from "off" or a caller that
+	// passes no group_attr at all.
 	groupAttr string
 	// emailToken is the installation's e-mail token (FILEX_OS_LOGIN_EMAIL_TOKEN,
 	// identity.EmailToken; never empty after load — unset is `local`): an entry
@@ -209,9 +212,12 @@ func (d *Driver) load(cfg map[string]any) error {
 	d.homing.Pin = auth.CfgString(cfg, "provider")
 	d.firstLogin = auth.FirstLoginPolicyFrom(cfg)
 	d.tellRefusal = auth.TellsRefusal(cfg)
-	d.groupAttr = auth.CfgString(cfg, "group_attr")
+	d.groupAttr = strings.TrimSpace(auth.CfgString(cfg, "group_attr"))
+	if strings.EqualFold(d.groupAttr, GroupAttrOff) {
+		d.groupAttr = ""
+	}
 	if d.groupAttr == "" && len(d.firstLogin.AllowedGroups) > 0 {
-		d.groupAttr = defaultGroupAttr
+		d.groupAttr = DefaultGroupAttr
 	}
 	d.groupFilter = auth.CfgString(cfg, "group_filter")
 	d.groupBaseDN = auth.CfgString(cfg, "group_base_dn")
@@ -554,9 +560,22 @@ func (d *Driver) find(c conn, identifier, realm string) (*ldap.Entry, string, er
 	return entry, name, err
 }
 
-// defaultGroupAttr is where Active Directory (and OpenLDAP with the memberOf
-// overlay) list a person's groups.
-const defaultGroupAttr = "memberOf"
+// DefaultGroupAttr is where Active Directory (and OpenLDAP with the memberOf
+// overlay) list a person's groups, and the group_attr of every LDAP provider
+// that names none: the Identity providers page fills it in
+// (authsetup.Schema), and so does the environment and config.yaml
+// (authsetup.LDAPGroupAttr). Before 0.66 an LDAP from the environment read
+// no groups unless allowed_groups was set, so the filex groups linked to
+// its groups, directory sync's own among them, stayed empty and the roles
+// they gave reached nobody (GitHub #160).
+const DefaultGroupAttr = "memberOf"
+
+// GroupAttrOff, as group_attr (any case), reads no group attribute: groups
+// are read only for allowed_groups (from DefaultGroupAttr) or found by
+// group_filter. FILEX_LDAP_GROUP_ATTR=off keeps what an LDAP from the
+// environment did before 0.66. "off" in the style of the other settings that
+// name a thing or nothing (FILEX_MEDIA_RENDER_DEVICE, tls.http_listen).
+const GroupAttrOff = "off"
 
 // groupsOf returns the group names an entry carries: each value of the group
 // attribute as it is, and — for a distinguished name such as

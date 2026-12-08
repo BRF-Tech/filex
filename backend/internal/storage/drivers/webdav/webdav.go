@@ -382,6 +382,13 @@ func (d *Driver) Write(ctx context.Context, p string, r io.Reader, size int64) e
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusRequestEntityTooLarge {
+		// The server (or the proxy in front of it: nginx's
+		// client_max_body_size, a Nextcloud upload limit) refuses the file for
+		// its size - storage.IsTooLarge, which every door answers as the
+		// client's to change rather than as a fault to retry (issue #159).
+		return fmt.Errorf("%w: webdav: write http %d", storage.ErrTooLarge, resp.StatusCode)
+	}
 	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("webdav: write http %d", resp.StatusCode)
 	}

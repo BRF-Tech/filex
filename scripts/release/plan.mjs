@@ -313,6 +313,10 @@ const WORKFLOW_GUARDS = [
   'never cancels the run of a push: each commit keeps its own verdict',
   'takes every migration up, three steps down and up again through the CLI, on three engines',
   'migrate-roundtrip.sh is red when a down does not undo exactly one migration, or an up does not bring them all back',
+  // #425: a PostgreSQL service is healthy once it answers over TCP, not when
+  // initdb's temporary server answers on the socket
+  // (packaging/ci/ci-postgres-tcp-probe.patch).
+  'every PostgreSQL service is probed over TCP, never through its socket',
   // #181: the browser parts' preparation is the script CircleCI calls too
   // (packaging/ci/ci-browser-prep.patch).
   'every browser part is prepared by the script CircleCI calls too, and runs e2e/run.mjs',

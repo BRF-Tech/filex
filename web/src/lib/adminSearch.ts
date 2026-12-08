@@ -133,6 +133,8 @@ export const ADMIN_SEARCH_SETTINGS: readonly AdminSearchSetting[] = [
   // Task #400: what a new account starts with, and sign-up on the sign-in page.
   { id: 'new-accounts', route: 'settings', label: 'newAccounts.title', alias: 'adminSearch.alias.newAccounts', hash: '#new-accounts' },
   { id: 'sign-up', route: 'settings', label: 'newAccounts.signup.title', hash: '#new-accounts' },
+  // GitHub #152: the storage quota a new account starts with.
+  { id: 'new-accounts-quota', route: 'settings', label: 'newAccounts.quota.title', alias: 'adminSearch.alias.newAccountsQuota', hash: '#new-accounts' },
   // The settings that lived in the environment until 0.57, each on its page.
   ...INSTANCE_SEARCH_SETTINGS,
   // Settings → Branding and Appearance.

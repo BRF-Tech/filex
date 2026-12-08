@@ -240,7 +240,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.URL = &u
 	}
 	r = noteQuotaAsked(r)
-	ctx, note := withNameNote(r.Context())
+	ctx, note := withRefusalNote(r.Context())
 	r = r.WithContext(ctx)
 	dh := &webdav.Handler{
 		Prefix:     base + Prefix,
@@ -253,7 +253,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 	}
-	dh.ServeHTTP(&tooLongWriter{ResponseWriter: w, note: note}, r)
+	dh.ServeHTTP(&refusalWriter{ResponseWriter: w, note: note}, r)
 }
 
 // ───────────────────────────── authentication ─────────────────────────────
@@ -459,7 +459,13 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 	// PUT-only -- MOVE/COPY destination overwrites are a separate surface.
 	if r.Method == http.MethodPut {
 		if err := writehook.BeforeOverwrite(ctx, st.ID, rel); err != nil {
-			return http.StatusServiceUnavailable, "could not preserve the existing file: " + err.Error()
+			// ⚠ The guard's words name the server's disk (task #425): they
+			// go to the log under the id the client is given.
+			id := failureID(r)
+			slog.Warn("dav: put refused: snapshot", slog.String("request_id", id),
+				slog.Int64("storage", st.ID), slog.String("path", rel), slog.String("err", err.Error()))
+			return http.StatusServiceUnavailable,
+				"could not preserve the existing file, so it was not replaced; try again (request id " + id + ")"
 		}
 	}
 

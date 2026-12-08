@@ -56,7 +56,7 @@ service:
 
 ingress:
   enabled: true
-  className: ""           # e.g. "nginx"
+  className: ""    # e.g. "nginx"
   host: files.example.com
   # TLS secret name (e.g. issued by cert-manager). Empty = no TLS block.
   tlsSecretName: ""
@@ -90,6 +90,7 @@ database:
 postgresql:
   enabled: false          # deploy a bundled single-instance Postgres
   image: postgres:16-alpine
+  pullPolicy: IfNotPresent
   password: change-me-postgres
   storage: 8Gi
 
@@ -111,6 +112,7 @@ queue:
 redis:
   enabled: false          # deploy a bundled single-instance Redis for the queue
   image: redis:7-alpine
+  pullPolicy: IfNotPresent
 
 # ── External integrations ───────────────────────────────────────────────
 # Each is toggled with `enabled`. The chart wires filex to the service; run the
@@ -166,6 +168,7 @@ drawio:
 versitygw:
   enabled: false
   image: versity/versitygw:v1.8.0
+  pullPolicy: IfNotPresent
   accessKey: filex
   secretKey: change-me-s3
   bucket: filex
@@ -184,6 +187,11 @@ minio: {}
 
 # Authentication. `drivers` is a comma list: local | oidc | ldap | proxy_header.
 # For SSO, set drivers "local,oidc" and fill oidc.* — that is the whole setup.
+# Every FILEX_OIDC_*, FILEX_LDAP_* and FILEX_HEADER_* variable has a key below;
+# docs/INSTALLATION.md -> "Sign-in settings in the chart" maps each key to its
+# config.yaml key and variable. A key left "" (or null) writes no variable,
+# so filex's own default applies. The null ones are switches: true or false
+# is passed as written, and false is what they are usually written for.
 auth:
   drivers: "local"
   # Trusted return addresses: the origins outside filex a sign-in may send the
@@ -203,6 +211,18 @@ auth:
     roleClaim: ""         # e.g. realm_access.roles
     adminGroup: ""        # token group/role that grants filex admin
     extraScopes: ""       # besides openid profile email, e.g. "groups" (space or comma)
+    # true: the sign-in page starts SSO at once; the password form stays
+    # behind /admin/login?local=1. Off when not given.
+    autoRedirect: null
+    logout: ""            # idp (blank): sign-out ends the IdP's session too | local: filex's only
+    # false: SSO opens no account at a person's first sign-in, so only
+    # existing accounts sign in. On when not given.
+    autoCreate: null
+    allowedGroups: ""     # comma list, read from roleClaim: only their members get an account
+    # true: every address the IdP sends counts as verified, email_verified or
+    # not. Only for an IdP whose addresses all belong to their people. Not
+    # given: what the upgrade to 0.50 decided, off on a fresh install.
+    trustEmail: null
   # LDAP / Active Directory. Set drivers "local,ldap" and fill url + baseDN.
   # Keep `local` FIRST in drivers: it is tried first, so admin@local stays
   # answerable while the directory is unreachable.
@@ -213,14 +233,42 @@ auth:
     baseDN: ""            # e.g. dc=example,dc=com
     userFilter: ""        # blank → (mail=%s); EVERY %s is filled
     emailAttr: ""         # blank → mail
-    startTLS: ""          # "true" to upgrade a plain ldap:// connection
+    startTLS: null        # true: upgrade a plain ldap:// connection with StartTLS
     caFile: ""            # in-pod path to a PEM bundle for a private CA
-    protocolLogin: ""     # "false" to keep directory passwords off WebDAV/SFTP/S3
+    # false: keep directory passwords off WebDAV, SFTP and FTPS (an API key
+    # there instead). On when not given.
+    protocolLogin: null
     # Multi-tenant installs only. Tenant SLUG a just-in-time directory account
     # is homed in when the login carries no Host that maps to a tenant — an
     # SFTP/FTPS/NFS login. Blank ⇒ such a login REFUSES to create the account
     # rather than falling back to the confine-exempt supertenant.
     provider: ""
+    # false: the directory opens no account at a person's first sign-in or
+    # sync, so only existing accounts sign in. On when not given.
+    autoCreate: null
+    allowedGroups: ""     # comma list: only members of one of these directory groups get an account
+    # true: a person whose password was right is told why the first sign-in
+    # rule still refuses them. Off when not given: the form then never
+    # confirms a directory password.
+    showRefusalReason: null
+    # The entry attribute that lists a person's groups, for the filex groups
+    # linked to LDAP groups (the ones directory sync brings in included) and
+    # allowedGroups. Blank: memberOf (Active Directory, OpenLDAP with the
+    # memberof overlay), as on the Identity providers page. "off": none is
+    # read, so those groups get no members - except memberOf for allowedGroups.
+    groupAttr: ""
+    groupFilter: ""       # find the groups by a search instead: %s their DN, %u their sign-in name, e.g. (member=%s)
+    groupBaseDN: ""       # where groupFilter and syncGroupFilter search; blank -> baseDN
+    syncInterval: ""      # run directory sync on its own, e.g. 6h (at least 5m); blank -> only from Sync now
+    syncFilter: ""        # the search listing every person for sync; blank -> userFilter with *
+    # true: switch off an account the directory made once the directory no
+    # longer lists it. Off when not given.
+    syncDisableMissing: null
+    # false: directory sync does not bring every directory group in as a
+    # filex group. On when not given.
+    syncGroups: null
+    syncGroupFilter: ""   # which directory groups sync brings in; blank -> every group
+    emailDomains: ""      # comma list: the only email domains this directory signs in or makes accounts for
   # Reverse-proxy header auth. Set drivers "proxy_header" and fill trustedIPs.
   # ⚠ Only safe when the proxy is the SOLE ingress: anything that can reach
   # filex from inside trustedIPs can forge any identity.
@@ -230,6 +278,10 @@ auth:
     groupHeader: ""       # blank → X-Auth-Roles
     adminGroup: ""        # group value that elevates to admin
     provider: ""          # multi-tenant only — tenant slug when Host matches none
+    # false: the proxy opens no account for a person it names for the first
+    # time. On when not given.
+    autoCreate: null
+    allowedGroups: ""     # comma list, read from groupHeader: only their members get an account
 
 # First admin user, created on first boot. Blank password → a random
 # admin@local (printed once in the pod logs).
@@ -330,7 +382,8 @@ antivirus:
 # blocks above do not model goes here — including the antivirus variables that
 # are deliberately env-only, e.g. FILEX_CLAMAV_BIN (a path filex EXECUTES, so
 # it is not admin-editable), FILEX_CLAMAV_MAX and
-# FILEX_CLAMAV_SAVE_WINDOW_MINUTES.
+# FILEX_CLAMAV_SAVE_WINDOW_MINUTES. A variable set here that a key above also
+# sets is written once, with the value here.
 #
 # ⚠ FILEX_INSTALLATION_* settings are decided at the FIRST boot and frozen:
 # the pod refuses to start if one later changes. Set them here before the

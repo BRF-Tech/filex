@@ -705,6 +705,11 @@ type LogConfig struct {
 type DBConfig struct {
 	Driver string `yaml:"driver"`
 	DSN    string `yaml:"dsn"`
+	// Password is the database password apart from the DSN
+	// (FILEX_DB_PASSWORD, task #425): Load writes it into DSN the way the
+	// driver reads it back, so it may hold any character. When the DSN names
+	// a password too, this one wins (applyDBPassword).
+	Password string `yaml:"password"`
 	// Wait is how long `filex serve` waits at start for a Postgres or MySQL
 	// server that does not accept connections yet - still starting, not
 	// listening yet, its name not in DNS yet (FILEX_DB_WAIT, default
@@ -750,17 +755,20 @@ type AuthConfig struct {
 	// Only the first value: the stored setting (Admin > Identity providers)
 	// wins from then on (internal/instancesettings).
 	ReturnOrigins []string `yaml:"return_origins"`
-	// Registration and NewAccountRole are the first values of Admin →
-	// Settings → New accounts (task #400): open registration on the sign-in
-	// page, and the role every account filex opens by itself starts with.
-	// Seeds, like the variables FILEX_REGISTRATION* and
-	// FILEX_NEW_ACCOUNT_ROLE: the stored rows win from then on
+	// Registration, NewAccountRole and NewAccountQuota are the first values
+	// of Admin → Settings → New accounts (task #400, GitHub #152): open
+	// registration on the sign-in page, the role every account filex opens
+	// by itself starts with, and the storage quota every new account starts
+	// with (bytes, or a size with a unit: 10GB, 512MiB; 0 = unlimited).
+	// Seeds, like the variables FILEX_REGISTRATION*, FILEX_NEW_ACCOUNT_ROLE
+	// and FILEX_NEW_ACCOUNT_QUOTA: the stored rows win from then on
 	// (auth.SeedNewAccountSettings).
-	Registration   RegistrationConfig `yaml:"registration"`
-	NewAccountRole string             `yaml:"new_account_role"`
-	OIDC           OIDCConfig         `yaml:"oidc"`
-	LDAP           LDAPConfig         `yaml:"ldap"`
-	Header         HeaderProxyConfig  `yaml:"header_proxy"`
+	Registration    RegistrationConfig `yaml:"registration"`
+	NewAccountRole  string             `yaml:"new_account_role"`
+	NewAccountQuota string             `yaml:"new_account_quota"`
+	OIDC            OIDCConfig         `yaml:"oidc"`
+	LDAP            LDAPConfig         `yaml:"ldap"`
+	Header          HeaderProxyConfig  `yaml:"header_proxy"`
 }
 
 // RegistrationConfig is `auth.registration` in config.yaml: open
@@ -857,8 +865,10 @@ type LDAPConfig struct {
 	// target an SSO group (internal/perm).
 	AutoCreate    *bool  `yaml:"auto_create"`
 	AllowedGroups string `yaml:"allowed_groups"`
-	// GroupAttr is the entry attribute listing a person's groups ("" = memberOf
-	// once allowed_groups needs them, otherwise groups are not read).
+	// GroupAttr is the entry attribute listing a person's groups. "" means
+	// memberOf, as on the Identity providers page (authsetup.LDAPGroupAttr);
+	// "off" reads none, except memberOf for allowed_groups - what "" did
+	// before 0.66 (GitHub #160).
 	GroupAttr string `yaml:"group_attr"`
 	// ShowRefusalReason tells a person whose directory password was right why
 	// the first-login rule refused them (no account opened, not in an allowed
@@ -876,7 +886,7 @@ type LDAPConfig struct {
 	Provider string `yaml:"provider"`
 	// LDAP links (docs/LDAP.md → Groups): where a browser sign-in reads the
 	// person's LDAP groups, for filex groups linked to them — GroupAttr above
-	// (memberOf when empty) — unless GroupFilter is set, which finds their
+	// (memberOf when empty, none when "off") — unless GroupFilter is set, which finds their
 	// groups by a search instead: %s is their DN, %u the name they signed in
 	// with, under GroupBaseDN (base_dn when empty).
 	GroupFilter string `yaml:"group_filter"`
@@ -1337,6 +1347,11 @@ func Load(path string) (Config, error) {
 	if cfg.DB.Driver == "sqlite" && cfg.DB.DSN == "" {
 		cfg.DB.DSN = filepath.Join(cfg.DataDir, "instance.sqlite")
 	}
+	// After the environment: FILEX_DB_PASSWORD and FILEX_DB_DSN may each come
+	// from either source, and every reader of DB.DSN gets the password in it.
+	if err := applyDBPassword(&cfg.DB); err != nil {
+		return Config{}, err
+	}
 	if cfg.Search.IndexPath == "" {
 		cfg.Search.IndexPath = filepath.Join(cfg.DataDir, "search.bleve")
 	}
@@ -1729,6 +1744,11 @@ func applyEnv(c *Config) {
 	}
 	if v := os.Getenv("FILEX_DB_DSN"); v != "" {
 		c.DB.DSN = v
+	}
+	// Taken exactly as given, untrimmed: a password may begin or end with a
+	// space. Load writes it into the DSN (applyDBPassword).
+	if v := os.Getenv("FILEX_DB_PASSWORD"); v != "" {
+		c.DB.Password = v
 	}
 	if v := strings.TrimSpace(os.Getenv("FILEX_DB_WAIT")); v != "" {
 		// 0 is legal: do not wait.
