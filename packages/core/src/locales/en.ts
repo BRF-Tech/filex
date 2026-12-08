@@ -1440,6 +1440,8 @@ export const en: Record<string, string> = {
   'conn.s3keys.prefix': 'Folder inside the bucket (optional)',
   'conn.s3keys.chroot': 'Show folder as root',
   'conn.s3keys.chrootHint': 'The client addresses objects relative to this folder and never sees the prefix. Useful for an application that expects a bucket of its own.',
+  'conn.s3keys.virtualBucket': 'Virtual bucket name (optional)',
+  'conn.s3keys.virtualBucketHint': 'The key answers to this bucket name instead of the backing one - the client never sees the real bucket. One name, no slashes.',
   'conn.s3keys.rooted': 'rooted',
   'conn.s3keys.mint': 'Create key',
   'conn.s3keys.inheritNote': 'A key can only ever narrow what you already have: your grants and your role. Confining it to one bucket or folder is the difference between a laptop backup and a credential that can read everything.',

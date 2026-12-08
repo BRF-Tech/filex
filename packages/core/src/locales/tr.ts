@@ -1411,6 +1411,8 @@ export const tr: Record<string, string> = {
   'conn.s3keys.prefix': 'Kova içindeki klasör (isteğe bağlı)',
   'conn.s3keys.chroot': 'Klasörü kök olarak göster',
   'conn.s3keys.chrootHint': 'İstemci nesneleri bu klasöre göreli adresler ve öneki hiç görmez. Kendi kovasını bekleyen bir uygulama için kullanışlıdır.',
+  'conn.s3keys.virtualBucket': 'Sanal kova adı (isteğe bağlı)',
+  'conn.s3keys.virtualBucketHint': 'Anahtar, gerçek kovanın adı yerine bu kova adına yanıt verir - istemci gerçek kovayı hiç görmez. Tek bir ad, eğik çizgisiz.',
   'conn.s3keys.rooted': 'kök klasör',
   'conn.s3keys.mint': 'Anahtar oluştur',
   'conn.s3keys.inheritNote': 'Bir anahtar sahip olduğunuz yetkiyi yalnızca DARALTABİLİR: yetkileriniz ve rolünüz. Anahtarı tek bir kovaya ya da klasöre kısıtlamak, bir dizüstü yedeği ile her şeyi okuyabilen bir kimlik arasındaki farktır.',

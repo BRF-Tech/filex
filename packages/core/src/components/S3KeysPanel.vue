@@ -72,6 +72,7 @@ const chroot = ref(false);
    box can never send `chroot` (the server would refuse it anyway,
    s3_key_chroot_needs_folder). */
 const canChroot = computed(() => !!bucket.value && !!prefix.value.trim());
+const virtualBucket = ref('');
 const busy = ref(false);
 const confirmRevoke = ref<number | null>(null);
 const copied = ref<string | null>(null);
@@ -79,6 +80,12 @@ let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
 watch(canChroot, (ok) => {
   if (!ok) chroot.value = false;
+});
+
+watch(bucket, () => {
+  /* The virtual name is a rename OF the backing bucket; with none chosen
+     there is nothing to rename, and the field would mint an invalid key. */
+  if (!bucket.value) virtualBucket.value = '';
 });
 
 /** Publish whatever the guide should render with, whenever it changes. */
@@ -108,9 +115,11 @@ async function mint() {
       bucket: bucket.value.trim() || undefined,
       prefix: prefix.value.trim() || undefined,
       chroot: chroot.value || undefined,
+      virtual_bucket: virtualBucket.value.trim() || undefined,
     });
     label.value = '';
     chroot.value = false;
+    virtualBucket.value = '';
     publish();
   } finally {
     busy.value = false;
@@ -249,7 +258,11 @@ function shortDate(v?: string | null): string {
  *  beside it (the `cell-scope` slot), the way a storage's read-only does. */
 function scopeOf(k: S3AccessKey): string {
   if (!k.bucket) return t('conn.s3keys.scopeAll');
-  return k.prefix ? `${k.bucket}/${k.prefix}` : k.bucket;
+  const scope = k.prefix ? `${k.bucket}/${k.prefix}` : k.bucket;
+  /* A virtual bucket is what the client types; the backing is where the
+     bytes are. Both, or the row reads as a different key than was minted. */
+  const named = k.virtual_bucket ? `${k.virtual_bucket} → ${scope}` : scope;
+  return k.chroot ? `${named} · ${t('conn.s3keys.rooted')}` : named;
 }
 </script>
 
@@ -297,6 +310,14 @@ function scopeOf(k: S3AccessKey): string {
         <input v-model="chroot" type="checkbox" data-testid="s3-key-chroot" />
         <span>{{ t('conn.s3keys.chroot') }}</span>
       </label>
+      <input
+        v-model="virtualBucket"
+        class="fe-cfield__input"
+        :placeholder="t('conn.s3keys.virtualBucket')"
+        :disabled="!bucket"
+        :title="t('conn.s3keys.virtualBucketHint')"
+        data-testid="s3-key-virtual-bucket"
+      />
       <button class="fe-s3keys__btn" :disabled="busy" data-testid="s3-key-mint" @click="mint">
         {{ t('conn.s3keys.mint') }}
       </button>
@@ -406,7 +427,7 @@ function scopeOf(k: S3AccessKey): string {
 }
 .fe-s3keys__form {
   display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr auto auto;
+  grid-template-columns: 1.4fr 1fr 1fr auto 1fr auto;
   gap: 8px;
   align-items: center;
 }
