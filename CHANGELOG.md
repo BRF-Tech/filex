@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An S3 access key can answer to a bucket name of its own** (a *virtual
+  bucket*). The backing is unchanged — the same bucket, folder and root
+  mounting — but the client addresses the key's own name in both path-style
+  and virtual-hosted addressing, and while the name is set it is the only one
+  the key accepts: the backing bucket's own name, its storage uid and every
+  foreign bucket answer NoSuchBucket, so an application pointed at its bucket
+  never learns it is really one folder of a shared storage. Listings,
+  multipart answers, copy sources and the completed upload's Location speak
+  the virtual name throughout, and presigned URLs work unchanged because the
+  translation happens after the signature is verified. Without **Show folder
+  as root** the name is a pure bucket rename.
+  [PROTOCOLS.md](docs/PROTOCOLS.md#the-one-thing-to-understand-first-credentials).
+
 ## [0.66.0] - 2026-12-08
 
 ### Added

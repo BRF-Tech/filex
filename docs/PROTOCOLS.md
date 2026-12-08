@@ -182,6 +182,19 @@ The API field is `chroot` ([BACKEND.md](BACKEND.md#getpost-apiauths3-keys-)).
 
 ![Connections, S3, Access keys: a new key's bucket and folder chosen with Show folder as root ticked and what it does said under it, and a rooted key in the list](https://filex.sh/shots/s3keys/s3-key-root-1440.ef14aaa31698.png)
 
+A key can also answer to a **bucket name of its own** (a *virtual bucket*).
+The backing is unchanged - the same bucket, folder and root-mounting - but
+the client addresses `/virtual/<key>` or `virtual.<host>/<key>` in both
+addressing styles, and the name is translated back to the backing bucket
+right after the signature is verified. While the name is set it is the only
+one the key accepts: the backing bucket's own name, its storage uid and every
+foreign bucket answer **NoSuchBucket**, so the application never learns the
+bucket is really one folder of a shared storage. Listings, multipart answers
+and copy sources speak the virtual name throughout. Without **Show folder as
+root** the name is a pure rename: the client still sends full object keys,
+only the bucket changes. The name must be a single path segment of printable
+characters, at most 190 bytes, and never the backing bucket's own name.
+
 On top of
 that the **account's permissions** apply: `access.webdav`, `access.sftp`,
 `access.ftp`, `access.s3` and `access.nfs` decide who may use each protocol at

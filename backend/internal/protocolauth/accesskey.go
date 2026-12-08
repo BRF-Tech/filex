@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/leafname"
@@ -33,7 +34,17 @@ var (
 	// was widened, and the person was told "an access key may narrow its
 	// parent's scope, never widen it" about a form that has no parent.
 	ErrChrootNeedsFolder = errors.New("protocolauth: showing a folder as the root needs a bucket and a folder in it")
+	// ErrInvalidVirtualBucket means the virtual bucket name a key was asked
+	// to answer to is not a name a bucket may be given — see
+	// validateVirtualBucket for what one is.
+	ErrInvalidVirtualBucket = errors.New("protocolauth: invalid virtual bucket name")
 )
+
+// maxVirtualBucketBytes is the length the mysql column holds
+// (VARCHAR(190)); the other dialects store TEXT, and keeping one ceiling
+// across all three is what lets a key move between them without changing
+// meaning. It is also far past anything a client will actually type.
+const maxVirtualBucketBytes = 190
 
 // accessKeyIDAlphabet is uppercase base32 without padding: what every S3 client
 // and every example in the world shows, and safe in a URL, an .ini file and a
@@ -57,6 +68,14 @@ type IssueRequest struct {
 	// Chroot roots the key at Prefix mount-style: the client addresses
 	// objects relative to it and never sees the prefix (s3api/chroot.go).
 	Chroot bool
+	// VirtualBucket optionally names the bucket the key answers to, in place
+	// of the backing bucket's own name (s3api/virtual.go). It is a rename,
+	// not a second confinement: the backing stays Bucket/Prefix/Chroot, and
+	// while the name is set it is the ONLY one the key accepts — the backing
+	// bucket's name, its storage uid and every foreign bucket answer
+	// NoSuchBucket. Without chroot it is a pure bucket rename; with chroot
+	// the client sees exactly one bucket of exactly its own namespace.
+	VirtualBucket string
 	// ExpiresAt optionally expires the key. It is clamped to the parent
 	// token's expiry when there is one — a projection outliving its original
 	// would be a way to launder a short-lived credential into a long-lived one.
@@ -127,6 +146,13 @@ func (r *Resolver) Issue(ctx context.Context, req IssueRequest) (*IssuedKey, err
 		return nil, fmt.Errorf("%w: %q is not a plain folder path", ErrChrootNeedsFolder, prefix)
 	}
 
+	virtual := strings.TrimSpace(req.VirtualBucket)
+	if virtual != "" {
+		if err := validateVirtualBucket(virtual, bucket); err != nil {
+			return nil, err
+		}
+	}
+
 	expires := req.ExpiresAt
 	if req.Token != nil && req.Token.ExpiresAt != nil {
 		if expires == nil || expires.After(*req.Token.ExpiresAt) {
@@ -148,14 +174,15 @@ func (r *Resolver) Issue(ctx context.Context, req IssueRequest) (*IssuedKey, err
 	}
 
 	k := &model.S3AccessKey{
-		AccessKeyID: id,
-		SecretEnc:   sealed,
-		UserID:      req.User.ID,
-		Label:       strings.TrimSpace(req.Label),
-		Bucket:      bucket,
-		Prefix:      prefix,
-		Chroot:      req.Chroot,
-		ExpiresAt:   expires,
+		AccessKeyID:   id,
+		SecretEnc:     sealed,
+		UserID:        req.User.ID,
+		Label:         strings.TrimSpace(req.Label),
+		Bucket:        bucket,
+		Prefix:        prefix,
+		Chroot:        req.Chroot,
+		VirtualBucket: virtual,
+		ExpiresAt:     expires,
 	}
 	if req.Token != nil {
 		tid := req.Token.ID
@@ -254,6 +281,44 @@ func plainFolder(prefix string) bool {
 
 // newAccessKeyID returns a 20-character uppercase id, the shape AWS uses and
 // therefore the shape every client's input validation expects.
+// validateVirtualBucket holds a virtual bucket name to what the name has to
+// survive: it travels as the first path segment of every request and as a DNS
+// label in virtual-hosted addressing, so it is exactly one path segment of
+// printable characters. The rules, each with its reason:
+//
+//   - it needs a backing bucket — the virtual name is a rename OF one, and
+//     with none the key would answer to a name backed by nothing;
+//   - it may not BE the backing bucket's name — that is no rename at all,
+//     and the strict semantics (backing name answers NoSuchBucket) would
+//     lock the key out of its own storage;
+//   - one path segment: no `/` (the separator itself), no `\` (a separator
+//     on a Windows-hosted storage), no `?` or `#` (URL syntax a client may
+//     not encode), no whitespace or control characters (a trailing space is
+//     a name nobody can type, a newline a header nobody can carry);
+//   - not `.` or `..` — the path's own spelling of "here" and "up";
+//   - at most maxVirtualBucketBytes, the width of the narrowest column the
+//     name is stored in.
+func validateVirtualBucket(virtual, backing string) error {
+	if backing == "" {
+		return fmt.Errorf("%w: a virtual bucket needs a backing bucket", ErrInvalidVirtualBucket)
+	}
+	if virtual == backing {
+		return fmt.Errorf("%w: the virtual bucket is the backing bucket's own name", ErrInvalidVirtualBucket)
+	}
+	if len(virtual) > maxVirtualBucketBytes {
+		return fmt.Errorf("%w: longer than %d bytes", ErrInvalidVirtualBucket, maxVirtualBucketBytes)
+	}
+	if virtual == "." || virtual == ".." {
+		return fmt.Errorf("%w: %q is the path's own spelling, not a name", ErrInvalidVirtualBucket, virtual)
+	}
+	for _, r := range virtual {
+		if unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune(`/\\?#`, r) {
+			return fmt.Errorf("%w: %q carries a character a bucket name may not", ErrInvalidVirtualBucket, virtual)
+		}
+	}
+	return nil
+}
+
 func newAccessKeyID() (string, error) {
 	b := make([]byte, 13) // 13 bytes -> 21 base32 chars, trimmed to 20
 	if _, err := rand.Read(b); err != nil {

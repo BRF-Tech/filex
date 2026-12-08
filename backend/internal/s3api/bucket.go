@@ -49,7 +49,9 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request, p *protoc
 			"buckets map to filex storages and are created by an administrator, not over S3")
 		return
 	}
-	w.Header().Set("Location", "/"+bucket)
+	// The Location is client-facing: a virtual-bucket key is answered in the
+	// name it addressed, not the backing storage's.
+	w.Header().Set("Location", "/"+clientBucket(p, bucket))
 	w.Header().Set("x-amz-request-id", requestID(r))
 	w.WriteHeader(http.StatusOK)
 }

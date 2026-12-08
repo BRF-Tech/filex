@@ -182,7 +182,9 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, p *protoco
 	}
 
 	out := ListBucketResult{
-		Name:         st.Name,
+		// The Name is client-facing: a key answering to a virtual bucket
+		// reads its own name back here, never the backing storage's.
+		Name:         clientBucket(p, st.Name),
 		Prefix:       clientPrefix,
 		Delimiter:    params.Delimiter,
 		MaxKeys:      params.MaxKeys,

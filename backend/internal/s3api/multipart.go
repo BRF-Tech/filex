@@ -155,7 +155,7 @@ func (h *Handler) createMultipartUpload(w http.ResponseWriter, r *http.Request, 
 	h.uploads.put(id, uploadKey{StorageID: st.ID, Key: key, UserID: userID})
 
 	WriteXML(w, r, http.StatusOK, InitiateMultipartUploadResult{
-		Bucket: st.Name, Key: clientKey(p, key), UploadID: id,
+		Bucket: clientBucket(p, st.Name), Key: clientKey(p, key), UploadID: id,
 	})
 }
 
@@ -371,8 +371,8 @@ func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request
 
 	etag := m.CompositeETag()
 	result := CompleteMultipartUploadResult{
-		Location: strings.TrimSuffix(h.publicURL(), "/") + "/" + escapeKeyPath(st.Name) + "/" + escapeKeyPath(clientKey(p, key)),
-		Bucket:   st.Name, Key: clientKey(p, key), ETag: quoteETag(etag),
+		Location: strings.TrimSuffix(h.publicURL(), "/") + "/" + escapeKeyPath(clientBucket(p, st.Name)) + "/" + escapeKeyPath(clientKey(p, key)),
+		Bucket:   clientBucket(p, st.Name), Key: clientKey(p, key), ETag: quoteETag(etag),
 	}
 
 	// ⚠⚠ The write runs beside the answer, so a write that takes minutes can
@@ -527,7 +527,7 @@ func (h *Handler) listParts(w http.ResponseWriter, r *http.Request, p *protocola
 		WriteError(w, r, http.StatusNotFound, "NoSuchUpload", "the specified upload does not exist")
 		return
 	}
-	out := ListPartsResult{Bucket: st.Name, Key: clientKey(p, key), UploadID: uploadID, MaxParts: staging.MaxParts, Parts: []PartEntry{}}
+	out := ListPartsResult{Bucket: clientBucket(p, st.Name), Key: clientKey(p, key), UploadID: uploadID, MaxParts: staging.MaxParts, Parts: []PartEntry{}}
 	parts := append([]staging.Part(nil), m.Parts...)
 	sort.Slice(parts, func(i, j int) bool { return parts[i].N < parts[j].N })
 	for _, pt := range parts {
