@@ -805,7 +805,12 @@ set from script. It is used by:
   card, the gallery, the list row, the hover list (`FolderPeek`), the details
   panel and the command palette;
 - `FolderMosaic` - the three folder-preview shapes (`peek`, `fan`, `mini`): the
-  front and the back take the colour, the front the icon.
+  front and the back take the colour, the front the icon, in front of the
+  files rising from the folder. In the gallery's `fan` those files stand in
+  front of the folder, so there the icon is a badge on the front's corner (at
+  the inline end, so on the left in a right-to-left language): a disc in the
+  folder's colour, ringed in white, drawn over the files. A gallery folder
+  with no files to show keeps the icon on its front.
 
 So the list, the grid and the gallery, the web app, the desktop app and every
 embed draw one appearance one way, with folder previews on or off. The
@@ -880,9 +885,9 @@ it judges every field.
 
 ![The list in the dark theme](https://filex.sh/shots/folderlooks/looks-list-dark-1440.dd1848a3208a.png)
 
-![The gallery: each folder drawn large in its color, its newest files fanned out in front](https://filex.sh/shots/folderlooks/looks-gallery-1440.fb8b26cbdbe5.png)
+![The gallery: each folder drawn large in its color, its newest files fanned out in front and its emblem on a badge at the front's corner](https://filex.sh/shots/folderlooks/looks-gallery-1440.c829cfb3bac1.png)
 
-![The gallery in the dark theme](https://filex.sh/shots/folderlooks/looks-gallery-dark-1440.90ab37f7b6cf.png)
+![The gallery in the dark theme](https://filex.sh/shots/folderlooks/looks-gallery-dark-1440.5b82f5fe8130.png)
 
 ---
 

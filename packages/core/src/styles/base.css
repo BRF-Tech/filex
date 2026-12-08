@@ -6892,8 +6892,10 @@ filex-explorer {
 }
 
 /* Folder appearance: the emblem on the front, filled through its picture as a
-   mask (see .fe-ftile__emblem). In the fan the front is behind the prints,
-   and so is the emblem. */
+   mask (see .fe-ftile__emblem), above the front and so above the prints that
+   rise behind it (peek, mini). In the fan the prints stand IN FRONT of the
+   front and would hide it there (0.66.0's first gallery): with prints, the
+   emblem is a badge on the front's corner, in front of them (below). */
 .fe-fmosaic__emblem {
   position: absolute;
   z-index: 3;
@@ -6912,6 +6914,34 @@ filex-explorer {
   bottom: 15px;
   width: 24px;
   height: 24px;
+}
+/* The fan's badge (FolderMosaic `badge`: the gallery, a folder with files to
+   show): a disc in the folder's own front colour on its inline-end corner,
+   ringed in the prints' white, above the prints; the emblem itself is its
+   ::after, in the same ink it takes on the front, so it reads as it does
+   there on every colour, in both themes. With no prints the emblem stays on
+   the front as above. */
+.fe-fmosaic--fan .fe-fmosaic__emblem--badge {
+  z-index: 3;
+  inset-inline: auto 3px;
+  bottom: 3px;
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  transform: none;
+  border-radius: 50%;
+  background: var(--fmosaic-front);
+  box-shadow: 0 0 0 2px #fff, 0 2px 5px rgba(0, 0, 0, 0.3);
+  -webkit-mask: none;
+  mask: none;
+}
+.fe-fmosaic--fan .fe-fmosaic__emblem--badge::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  background-color: var(--flook-ink, transparent);
+  -webkit-mask: var(--flook-emblem, none) center / contain no-repeat;
+  mask: var(--flook-emblem, none) center / contain no-repeat;
 }
 .fe-fmosaic--mini .fe-fmosaic__emblem {
   bottom: 1.5px;

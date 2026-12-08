@@ -15,9 +15,15 @@
 //      an answer that is not an SVG is not drawn.
 //   5. A `color` / `emblem` form field is swatches (never a <select>), with
 //      a HEX box for the colour.
+//   6. The emblem stands in front of the files rising from the folder, in
+//      every shape (0.66.0's first gallery drew it behind the fanned prints:
+//      the colour showed, the emblem did not).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick, shallowReactive } from 'vue';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import GridView from '@brftech/filex-core/src/components/GridView.vue';
 import ListView from '@brftech/filex-core/src/components/ListView.vue';
@@ -186,6 +192,153 @@ describe('every view draws it the same way', () => {
     const host = w.find('[data-fe-path="foto://Projeler"] .fe-ftile--look').element.parentElement!;
     expect(styleOf(host)).toContain('--flook: #3b82f6');
     expect(styleOf(host)).not.toContain('--flook-emblem');
+  });
+});
+
+// happy-dom lays nothing out and reads no stylesheet, so the layering is read
+// where it is made: the base.css rules that speak of the mosaic, cascaded onto
+// the mounted mosaic's elements by selector, specificity and source order.
+const BASE_CSS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../packages/core/src/styles/base.css');
+
+type Rule = { sel: string; body: string; order: number };
+
+function mosaicRules(): Rule[] {
+  const css = readFileSync(BASE_CSS, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const out: Rule[] = [];
+  let order = 0;
+  // An @media block's inner rules match here as plain ones (none of the
+  // mosaic's set a z-index or a box).
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    order++;
+    const sel = m[1].trim();
+    if (sel.includes('fe-fmosaic')) out.push({ sel, body: m[2], order });
+  }
+  return out;
+}
+
+/** [ids, classes + attributes + pseudo-classes, elements]; `:not(x)` and
+ *  `:is(x)` count as x, `:where()` as nothing. */
+function specificity(sel: string): number[] {
+  const s = sel.replace(/:where\([^()]*\)/g, ' ').replace(/:(?:not|is)\(([^()]*)\)/g, ' $1');
+  const ids = (s.match(/#[\w-]+/g) ?? []).length;
+  const classes = (s.match(/\.[\w-]+|\[[^\]]*\]|:[\w-]+/g) ?? []).length;
+  const rest = s.replace(/#[\w-]+|\.[\w-]+|\[[^\]]*\]|:[\w-]+/g, ' ');
+  const elements = (rest.match(/(?:^|[\s>+~])[a-z][\w-]*/gi) ?? []).length;
+  return [ids, classes, elements];
+}
+
+const above = (a: number[], b: number[]) => {
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return false;
+};
+
+/** The value the cascade gives `prop` on `el`, or null when no rule sets it. */
+function cascaded(el: Element, prop: string, rules: Rule[]): string | null {
+  const decl = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`);
+  let best: { spec: number[]; order: number; value: string } | null = null;
+  for (const r of rules) {
+    const d = decl.exec(r.body);
+    if (!d) continue;
+    for (const one of r.sel.split(',').map((x) => x.trim())) {
+      if (one.includes('::')) continue;
+      let hit = false;
+      try {
+        hit = el.matches(one);
+      } catch {
+        hit = false;
+      }
+      if (!hit) continue;
+      const spec = specificity(one);
+      if (!best || above(spec, best.spec) || (!above(best.spec, spec) && r.order > best.order)) {
+        best = { spec, order: r.order, value: d[1].trim() };
+      }
+    }
+  }
+  return best?.value ?? null;
+}
+
+/** A z-index as a number: `auto` (or none) paints at 0, in source order. */
+const zOf = (el: Element, rules: Rule[]) => {
+  const v = cascaded(el, 'z-index', rules);
+  return v === null || v === 'auto' ? 0 : Number(v);
+};
+
+describe('the emblem stands in front of the files rising from the folder', () => {
+  const provide = { [FOLDER_LOOK_ICONS as symbol]: loaded };
+  const files = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `${i}.jpg`, thumb_url: `/api/files/thumb/${i}?v=1` }));
+
+  async function mosaic(shape: 'peek' | 'fan' | 'mini', n: number) {
+    const w = mount(FolderMosaic, {
+      props: { node: looked('Tatil', { preview: n ? files(n) : undefined }), srcOf: () => null, shape },
+      global: { provide },
+    });
+    await flushPromises();
+    return w;
+  }
+
+  it('in the gallery, the grid and the list, with one, two or three files', async () => {
+    const rules = mosaicRules();
+    expect(rules.length, 'the mosaic rules are read').toBeGreaterThan(20);
+    for (const shape of ['fan', 'peek', 'mini'] as const) {
+      for (const n of shape === 'mini' ? [1] : [1, 2, 3]) {
+        const w = await mosaic(shape, n);
+        const label = `${shape} with ${n}`;
+        const emblem = w.find('.fe-fmosaic__emblem').element;
+        const prints = w.findAll('.fe-fmosaic__print').map((p) => p.element);
+        expect(prints.length, label).toBe(n);
+        // One stacking context: the emblem and the prints are the stage's
+        // children, and the emblem is drawn after them.
+        for (const p of prints) {
+          expect(p.parentElement, label).toBe(emblem.parentElement);
+          expect(p.compareDocumentPosition(emblem) & Node.DOCUMENT_POSITION_FOLLOWING, label).toBeTruthy();
+        }
+        expect(cascaded(emblem, 'position', rules), label).toBe('absolute');
+        const front = w.find('.fe-fmosaic__front').element;
+        const z = zOf(emblem, rules);
+        for (const p of prints) expect(z, `${label}: the emblem's z-index over a print's`).toBeGreaterThan(zOf(p, rules));
+        expect(z, `${label}: the emblem's z-index over the front's`).toBeGreaterThan(zOf(front, rules));
+        w.unmount();
+      }
+    }
+  });
+
+  it('in the gallery it is a badge on the front, in the folder\'s own colour, at the inline end', async () => {
+    const rules = mosaicRules();
+    const w = await mosaic('fan', 3);
+    const emblem = w.find('.fe-fmosaic__emblem');
+    expect(emblem.classes()).toContain('fe-fmosaic__emblem--badge');
+    // A disc in the front's colour, so the ink chosen for that colour reads.
+    expect(cascaded(emblem.element, 'background', rules)).toContain('var(--fmosaic-front)');
+    // Mirrored for right-to-left by a logical inset, not a physical side.
+    expect(cascaded(emblem.element, 'inset-inline', rules)).toMatch(/^auto \d+px$/);
+    expect(cascaded(emblem.element, 'transform', rules)).toBe('none');
+    const badge = rules.filter((r) => r.sel.includes('fe-fmosaic__emblem--badge'));
+    expect(badge.length).toBeGreaterThan(0);
+    for (const r of badge) expect(r.body, r.sel).not.toMatch(/(^|[\s;])(left|right|margin-left|margin-right)\s*:/);
+    w.unmount();
+  });
+
+  it('with no files to show, the gallery keeps the emblem on the front as before', async () => {
+    const rules = mosaicRules();
+    const w = await mosaic('fan', 0);
+    const emblem = w.find('.fe-fmosaic__emblem');
+    expect(w.findAll('.fe-fmosaic__print')).toHaveLength(0);
+    expect(emblem.classes()).not.toContain('fe-fmosaic__emblem--badge');
+    expect(zOf(emblem.element, rules)).toBe(0);
+    expect(cascaded(emblem.element, 'width', rules)).toBe('24px');
+    expect(cascaded(emblem.element, 'bottom', rules)).toBe('15px');
+    w.unmount();
+  });
+
+  it('no emblem box before its picture is loaded', async () => {
+    const w = mount(FolderMosaic, {
+      props: { node: looked('Tatil', { preview: files(2) }), srcOf: () => null, shape: 'fan' },
+      global: { provide: { [FOLDER_LOOK_ICONS as symbol]: () => null } },
+    });
+    await flushPromises();
+    expect(w.find('.fe-fmosaic__emblem').exists()).toBe(false);
+    expect(styleOf(w.find('.fe-fmosaic').element)).toContain('--flook: #3b82f6');
+    w.unmount();
   });
 });
 

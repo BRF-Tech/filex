@@ -11,6 +11,8 @@
  *     cards keeps one height and one look.
  *   - `fan` (the gallery): the same folder drawn large behind, and up to three
  *     prints fanned out in front of it from their foot, the newest in front.
+ *     They would hide an emblem on the front, so with prints the emblem is a
+ *     badge on the front's corner, in front of them (`badge`).
  *   - `mini` (the list): the row's small folder with the newest file rising
  *     out of its mouth.
  *
@@ -31,7 +33,7 @@ import { computed } from 'vue';
 import type { FileNode } from '../types/FileNode';
 import ThumbTile from './ThumbTile.vue';
 import { encryptedFolderTile, fileIconTile, isEncryptedFolder } from '../lib/fileIcons';
-import { lookIconUrl, useLookVars } from '../lib/folderLook';
+import { useLookVars } from '../lib/folderLook';
 
 const props = withDefaults(
   defineProps<{
@@ -44,9 +46,11 @@ const props = withDefaults(
 );
 
 /** Folder appearance (GitHub #157): the folder's colour on both its halves
- *  (`--flook`, `--flook-back`) and its emblem on the front. */
+ *  (`--flook`, `--flook-back`) and its emblem on the front, drawn once its
+ *  picture is loaded (`--flook-emblem`; lib/folderLook). */
 const lookOf = useLookVars();
-const hasEmblem = computed(() => props.node.type === 'dir' && lookIconUrl(props.node.look) !== '');
+const look = computed(() => lookOf(props.node));
+const hasEmblem = computed(() => !!look.value?.['--flook-emblem']);
 
 /** How many files a shape shows: the list's row has room for one. */
 const room = computed(() => (props.shape === 'mini' ? 1 : 3));
@@ -75,13 +79,19 @@ const prints = computed(() => {
   if (b) return [{ it: b, at: 1 }, { it: a, at: 2 }];
   return a ? [{ it: a, at: 1 }] : [];
 });
+
+/** The fan's prints stand in front of the folder's front: there the emblem
+ *  is a badge on the front's corner, in front of them (styles/base.css
+ *  `.fe-fmosaic__emblem--badge`). The peek and the mini draw the front over
+ *  their prints, and an empty fan has none: the emblem stays on the front. */
+const badge = computed(() => props.shape === 'fan' && prints.value.length > 0);
 </script>
 
 <template>
   <div
     class="fe-fmosaic"
     :class="[`fe-fmosaic--${shape}`, `fe-fmosaic--${items.length}`]"
-    :style="lookOf(node)"
+    :style="look"
     aria-hidden="true"
     data-fe-mosaic
   >
@@ -107,8 +117,9 @@ const prints = computed(() => {
       <svg class="fe-fmosaic__front" viewBox="0 0 120 56" preserveAspectRatio="none" focusable="false">
         <path d="M5 0h110a5 5 0 0 1 5 5.4l-3.3 44.6a6 6 0 0 1-6 5.6H9.3a6 6 0 0 1-6-5.6L0 5.4A5 5 0 0 1 5 0z" />
       </svg>
-      <!-- The emblem, on the front: a mask the stylesheet fills (lib/folderLook). -->
-      <span v-if="hasEmblem" class="fe-fmosaic__emblem"></span>
+      <!-- The emblem, on the front: a mask the stylesheet fills (lib/folderLook);
+           in a fan with prints, a badge in front of them. -->
+      <span v-if="hasEmblem" class="fe-fmosaic__emblem" :class="{ 'fe-fmosaic__emblem--badge': badge }"></span>
     </div>
   </div>
 </template>

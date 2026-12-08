@@ -17,8 +17,13 @@
 //   looks-grid-dark-1440.png    the same grid in the dark theme
 //   looks-list-1440.png         the list: the same colors and emblems on the
 //   looks-list-dark-1440.png    rows' small folders, light and dark
-//   looks-gallery-1440.png      the gallery, light and dark
-//   looks-gallery-dark-1440.png
+//   looks-gallery-1440.png      the gallery, light and dark: the files fan
+//   looks-gallery-dark-1440.png out in front of each folder, and its emblem
+//                               is a badge on the front's corner, over them
+//
+// Before each view is taken, every emblem is checked to stand in front of
+// the files rising from its folder (0.66.0's first gallery drew it behind
+// them: the color showed, the emblem did not).
 //
 // The app is backend/examples/app-folderlook, the smallest app that sets a
 // folder's look (the published one is filex-folder-colors): built here to
@@ -129,6 +134,35 @@ async function looksDrawn(page, what) {
     });
 }
 
+/**
+ * Every folder preview's emblem is drawn over its folder's files: the stage
+ * is one stacking context, so the emblem's z-index must be above each print's
+ * and the front's, and it must be a box with a size. In the gallery it is the
+ * badge.
+ */
+async function emblemsInFront(page, what, badge) {
+  const bad = await page.evaluate((wantBadge) => {
+    const z = (el) => {
+      const v = getComputedStyle(el).zIndex;
+      return v === 'auto' ? 0 : Number(v);
+    };
+    const out = [];
+    for (const em of document.querySelectorAll('.fe-fmosaic__emblem')) {
+      const stage = em.parentElement;
+      const prints = [...stage.querySelectorAll(':scope > .fe-fmosaic__print')];
+      if (!prints.length) continue;
+      const name = em.closest('[data-fe-path]')?.getAttribute('data-fe-path') ?? '?';
+      const box = em.getBoundingClientRect();
+      const front = stage.querySelector(':scope > .fe-fmosaic__front');
+      const under = [...prints, front].filter(Boolean).filter((p) => z(p) >= z(em));
+      if (under.length || box.width < 6 || box.height < 6) out.push(`${name}: z ${z(em)} vs ${under.map(z).join('/')}, ${box.width}x${box.height}`);
+      if (wantBadge && !em.classList.contains('fe-fmosaic__emblem--badge')) out.push(`${name}: not a badge`);
+    }
+    return out;
+  }, badge);
+  if (bad.length) throw new Error(`${what}: an emblem is not in front of its folder's files - ${bad.join('; ')}`);
+}
+
 async function openTeam(page, url) {
   await page.goto(`${url}/admin/explore?path=${encodeURIComponent(`${STORAGE}://`)}`);
   await page.locator('.fe-grid__card, .fe-list__row, .fe-gal__card, [data-fe-path]').first().waitFor({ timeout: 20_000 });
@@ -235,6 +269,7 @@ async function main() {
         }
         await vpage.waitForFunction(() => document.querySelectorAll('.fe-fmosaic__print img').length >= 3, null, { timeout: 30_000 });
         await looksDrawn(vpage, `${scheme} ${v}`);
+        await emblemsInFront(vpage, `${scheme} ${v}`, v === 'gallery');
         await mustSay(vpage.locator('main'), `the ${scheme} ${v}`, [...LOOKS.map(([n]) => n), PLAIN]);
         if (await vpage.getByText('first sync has not finished').count()) throw new Error(`the ${scheme} ${v} still says the first sync has not finished`);
         if (scheme === 'dark') {
