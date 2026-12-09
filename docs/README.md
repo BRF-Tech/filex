@@ -104,11 +104,12 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   (kept, marked, and left alone until the storage answers)
 - [Apps (app plugins)](APP-PLUGINS.md) - sandboxed WebAssembly apps that add
   actions to the file menu, screens filex draws for them, and public links for
-  outside participants: the six that ship (**e-Signature**,
+  outside participants: the seven that ship (**e-Signature**,
   `BRF-Tech/filex-sign`, **Convert**, `BRF-Tech/filex-convert`, the **Office
   editor**, `BRF-Tech/filex-office-editor`, **filextext**,
-  `BRF-Tech/filextext-app`, **draw.io**, `BRF-Tech/filex-drawio`, and the
-  **Video player**, `BRF-Tech/filex-video`), installing
+  `BRF-Tech/filextext-app`, **draw.io**, `BRF-Tech/filex-drawio`, the
+  **Video player**, `BRF-Tech/filex-video`, and **Folder colors**,
+  `BRF-Tech/filex-folder-colors`), installing
   one from GitHub through the permission review, or
   [from a store](APP-PLUGINS.md#installing-from-a-store) - its
   [paid apps](APP-PLUGINS.md#paid-apps), and

@@ -667,7 +667,7 @@ import { FileManager } from '@brftech/filex-react';
 
 **对文件做新的事情，权限正好是你批准的那些。**
 
-应用是在 filex 内部、在沙箱中运行的 WebAssembly 模块，或者是放在沙箱 iframe 里的自带界面，也可以两者兼有。你从商店链接或它的 GitHub 地址安装应用，读过它请求的每一项权限，而且没有什么会自动更新。你的 filex 上的用户可以在 **App store**（应用商店）界面上浏览一个受信任的商店，并向你申请一个应用或一个存储插件。有六个应用以公开仓库的形式发布：
+应用是在 filex 内部、在沙箱中运行的 WebAssembly 模块，或者是放在沙箱 iframe 里的自带界面，也可以两者兼有。你从商店链接或它的 GitHub 地址安装应用，读过它请求的每一项权限，而且没有什么会自动更新。你的 filex 上的用户可以在 **App store**（应用商店）界面上浏览一个受信任的商店，并向你申请一个应用或一个存储插件。有七个应用以公开仓库的形式发布：
 
 | 应用 | 添加的内容 |
 |---|---|
@@ -677,6 +677,7 @@ import { FileManager } from '@brftech/filex-react';
 | [filextext](https://github.com/BRF-Tech/filextext-app) | 装在单个 `.fxtxt` 文件里的端到端加密的文本工作区 |
 | [draw.io](https://github.com/BRF-Tech/filex-drawio) | draw.io 图表编辑器，用于 `.drawio` 和 `.dio` 文件 |
 | [视频播放器](https://github.com/BRF-Tech/filex-video) | 播放视频，包括浏览器无法播放的（相机的 4:2:2 10 位 HEVC、ProRes、MXF、AVCHD、AVI、WMV）：按原样播放，或在你观看时由服务器的 ffmpeg 转换，有显卡时用显卡（[GPU 安装](docs/INSTALLATION.md#gpu-installation-for-videos)） |
+| [Folder colors](https://github.com/BRF-Tech/filex-folder-colors) | 在一个或多个文件夹上使用 **Folder color…**：一种颜色和一个图标（filex 自带的图标之一或你自己的 SVG），只给你自己看或给所有能看到该文件夹的人看；由 filex 保存，并在每个视图中以相同方式绘制 |
 
 你允许的应用可以和其他人**一起**编辑一个文件：filex 的中继在不读取内容的情况下把大家的修改排成同一个顺序，只能阅读的人可以实时旁观；应用也可以打开**加密文件夹**中的文件，由你的浏览器为它解密，并在保存前重新加密。
 
@@ -933,7 +934,7 @@ filex 可以运行在独立的主机的根路径上，也可以运行在共用�
 | **搜索与缩略图** | 遵循权限的内嵌全文搜索，以及图片、视频、PDF、文件夹和 Office 文档的缩略图；Office 文档的缩略图由服务器上的 Office 编辑器应用引擎或已连接的 ONLYOFFICE 绘制（[搜索](docs/SEARCH.md)、[缩略图](docs/thumbnails.md)） |
 | **实时** | 基于 WebSocket 的在线状态和实时文件更新，以及通过 filex 的中继在应用中多人一起编辑文件（[实时](docs/REALTIME.md)、[一起编辑](docs/APP-PLUGINS-API.md#editing-together-coedit-056)） |
 | **客户端** | 带文件夹同步的桌面应用、可以在手机上以你的实例名称和徽标安装的 Web 应用、CLI、Vue / React / Web 组件嵌入、REST API 和 MCP 服务器（[桌面应用](docs/DESKTOP.md)、[同步](docs/SYNC.md)、[CLI](docs/CLI.md)、[集成](docs/INTEGRATION.md)、[MCP](docs/MCP.md)） |
-| **应用与语言** | 沙箱化的应用（e-Signature、Convert、Office editor、filextext、draw.io、视频播放器），通过 filex 打印，通过它的中继多人一起编辑文件，只有在你允许时才会打开加密文件夹中的文件，并在你的浏览器中解密；流式播放由服务器在播放时转换的视频，并在你允许的地方于链接页面上打开共享的文件；语言包和从右到左布局（[应用](docs/APP-PLUGINS.md)、[共享链接上的查看器](docs/APP-PLUGINS.md#a-viewer-on-share-links-063)、[在应用中编辑](docs/E2E-ENCRYPTION.md#editing-in-an-app)、[RTL](docs/RTL.md)） |
+| **应用与语言** | 沙箱化的应用（e-Signature、Convert、Office editor、filextext、draw.io、视频播放器、Folder colors），通过 filex 打印，通过它的中继多人一起编辑文件，只有在你允许时才会打开加密文件夹中的文件，并在你的浏览器中解密；流式播放由服务器在播放时转换的视频，并在你允许的地方于链接页面上打开共享的文件；语言包和从右到左布局（[应用](docs/APP-PLUGINS.md)、[共享链接上的查看器](docs/APP-PLUGINS.md#a-viewer-on-share-links-063)、[在应用中编辑](docs/E2E-ENCRYPTION.md#editing-in-an-app)、[RTL](docs/RTL.md)） |
 | **运行** | 一个二进制文件或一个容器；SQLite、PostgreSQL 或 MySQL；一个管理面板，用一个搜索框找到每个页面、设置和记录；webhook、界面内的铃铛，以及推送到手机和浏览器的 Web Push，可选摘要；用量与费用视图（目前支持 Backblaze B2）；更新检查，补丁版本在你允许后自行安装（[数据库](docs/DATABASES.md)、[管理面板](docs/ADMIN-PANEL.md)、[通知](docs/NOTIFICATIONS.md)、[用量](docs/USAGE.md)、[更新](docs/UPDATES.md)） |
 
 每项功能单独成条，说明它如何工作、有哪些限制，以及介绍它的页面：[docs/FEATURES.md](docs/FEATURES.md)。

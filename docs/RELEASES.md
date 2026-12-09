@@ -19,14 +19,293 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.65.1, 7 December 2026
-A patch for share links and file requests opened by a browser that cannot run their page (discussion #154). With JavaScript turned off, or with filex behind an authenticating proxy - Cloudflare Access, Authelia, oauth2-proxy - that lets the links' addresses through and keeps the web app's scripts behind its sign-in, a link opened an empty page. filex has always kept plain pages for such a browser, served from the link's own address, but nothing sent anybody to them. Now the page does it itself: a refresh when there is no JavaScript, a small script when the app's scripts do not load. A file downloads, a folder lists its files and a file request shows its upload page with only /s/* and /d/* let through the proxy, and the deployment guide lists the paths the full page needs. A page whose app is up is never moved, the signed-in app is not affected, and there is no migration.
+::: tip Latest - v0.66.0, 8 December 2026
+Folders get colours, new accounts get a quota, and the Helm chart gets every sign-in setting. A folder can now wear a colour and an icon - one of filex's sixteen emblems or an SVG of your own - just for you or for everyone who sees it (issue #157): filex keeps it in its own catalogue, never in the folder, keeps it through a rename or a move, and draws it the same in the list, the grid and the gallery, in the web app, the desktop app and every embed. Choosing one is an app's work, through the new folders:look permission and two new field types for an app's screens. New accounts start with a storage quota (issue #152): one for everyone and one per role, under Admin → Settings → General → New accounts, also filled in on Add user; Unlimited is a choice of its own, and existing accounts keep theirs. An S3 access key limited to a folder can show that folder as its whole bucket, thanks to @mgarmash (PR #156, issue #155), and an object past 5 GiB uploaded through the S3 gateway now lands on an S3 storage, also thanks to @mgarmash (PR #158, issue #159). A file too large for the storage is answered in each protocol's own words - 400 EntityTooLarge on S3, 413 on WebDAV and the web - instead of a fault the client retries for ever, and a long multipart completion keeps its connection alive. The chart's bundled PostgreSQL is ready only once it accepts connections and keeps its password in a Secret, thanks to @factoryhub (PR #153, issue #147), any password character works there and in the full Compose stack (FILEX_DB_PASSWORD), and the chart now passes every OIDC, LDAP and header-proxy setting filex reads, reported by @factoryhub (issue #160). Changed: an LDAP set up from the environment, config.yaml or Helm reads people's groups from memberOf when no attribute is named, as the admin page always did, so groups synced from the directory fill and the roles given to them reach their members - set group_attr to off to keep the old behaviour. An app's records on a file now go where the file goes. Security: a fault of the server's own no longer puts its error text, which could name paths on the server, in the answer - a request id points to the log instead - and the chart's protocolLogin: false is no longer dropped. The upgrade runs three database migrations.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.65.1
-docker pull ghcr.io/brf-tech/filex:full-v0.65.1
+docker pull ghcr.io/brf-tech/filex:slim-v0.66.0
+docker pull ghcr.io/brf-tech/filex:full-v0.66.0
 ```
+
+## v0.66.0
+
+<span class="filex-release-date">8 December 2026</span>
+
+Folders get colours, new accounts get a quota, and the Helm chart gets every sign-in setting. A folder can now wear a colour and an icon - one of filex's sixteen emblems or an SVG of your own - just for you or for everyone who sees it (issue #157): filex keeps it in its own catalogue, never in the folder, keeps it through a rename or a move, and draws it the same in the list, the grid and the gallery, in the web app, the desktop app and every embed. Choosing one is an app's work, through the new folders:look permission and two new field types for an app's screens. New accounts start with a storage quota (issue #152): one for everyone and one per role, under Admin → Settings → General → New accounts, also filled in on Add user; Unlimited is a choice of its own, and existing accounts keep theirs. An S3 access key limited to a folder can show that folder as its whole bucket, thanks to @mgarmash (PR #156, issue #155), and an object past 5 GiB uploaded through the S3 gateway now lands on an S3 storage, also thanks to @mgarmash (PR #158, issue #159). A file too large for the storage is answered in each protocol's own words - 400 EntityTooLarge on S3, 413 on WebDAV and the web - instead of a fault the client retries for ever, and a long multipart completion keeps its connection alive. The chart's bundled PostgreSQL is ready only once it accepts connections and keeps its password in a Secret, thanks to @factoryhub (PR #153, issue #147), any password character works there and in the full Compose stack (FILEX_DB_PASSWORD), and the chart now passes every OIDC, LDAP and header-proxy setting filex reads, reported by @factoryhub (issue #160). Changed: an LDAP set up from the environment, config.yaml or Helm reads people's groups from memberOf when no attribute is named, as the admin page always did, so groups synced from the directory fill and the roles given to them reach their members - set group_attr to off to keep the old behaviour. An app's records on a file now go where the file goes. Security: a fault of the server's own no longer puts its error text, which could name paths on the server, in the answer - a request id points to the log instead - and the chart's protocolLogin: false is no longer dropped. The upgrade runs three database migrations.
+
+## What changed
+
+### Security
+
+- **A failure of the server's own no longer puts the error's text in the answer**.
+- **The Helm chart's `auth.ldap.protocolLogin: false` and `auth.ldap.startTLS: false` were ignored**.
+
+### Added
+
+- **An S3 access key can present its folder as the bucket root** (by
+  @mgarmash in [PR #156](https://github.com/BRF-Tech/filex/pull/156), for
+  [GitHub #155](https://github.com/BRF-Tech/filex/issues/155); task #423). A
+  key confined to a folder still cannot reach outside it; with **Show folder
+  as root** the client also addresses objects relative to that folder and
+  never sees the prefix in listings, their continuation tokens and markers,
+  or multipart answers; copies address both ends relative to the root the
+  same way, and the root holds whether the client names the bucket or the
+  storage's uid. An application that expects a bucket of its own can
+  therefore live one-prefix-per-service inside a shared bucket without
+  application changes. The option appears under **Connections → S3** once a
+  bucket and a folder are chosen, and the key list marks a rooted key. The
+  folder must be a plain path; a key asked for without one is refused as
+  `s3_key_chroot_needs_folder`, in the reader's language. The ordinary
+  confined key is unchanged: full object keys are required and the prefix is
+  only a filter. [PROTOCOLS.md](./PROTOCOLS.md#the-one-thing-to-understand-first-credentials),
+  the `chroot` field: [BACKEND.md](./BACKEND.md#getpost-apiauths3-keys-).
+- **A storage quota new accounts start with, for everyone and per role**
+  ([#152](https://github.com/BRF-Tech/filex/issues/152)). Every new account
+  used to start unlimited, and only an administrator, account by account,
+  could give it a ceiling. **Admin → Settings → General → New accounts** now
+  has a *Starting storage quota*: one value for every new account (*Unlimited*
+  by default, or a size in GB) and a value of its own for any role -
+  Administrator, Standard user, Viewer or a custom role - which wins. A
+  sign-up and a first sign-in through SSO, LDAP, PAM, Windows or the header
+  proxy get it at once. On **Users → Add user** the quota field is filled in
+  for the role picked and can be changed; an account made through the admin
+  API or by a folder invitation without a quota of its own gets the role's.
+  Accounts that exist keep the quota they have. *Unlimited* is now a choice of
+  its own on a person's page too, instead of "type 0". The value for every new
+  account can be seeded with `FILEX_NEW_ACCOUNT_QUOTA` (`10GB`, `512MiB`, a
+  byte count, or `unlimited`).
+  [QUOTAS.md → The quota a new account starts with](./QUOTAS.md#the-quota-a-new-account-starts-with),
+  [CONFIGURATION.md](./CONFIGURATION.md#new-accounts-and-open-registration).
+- **The database password can be given apart from the connection string**
+  (`FILEX_DB_PASSWORD`, `db.password`; task #425). filex writes it into
+  `FILEX_DB_DSN` itself, the way the driver reads it back: percent-encoded in
+  a PostgreSQL URL, quoted in a PostgreSQL `key=value` DSN, as it is in a
+  MySQL DSN. The password may therefore hold any character, and a deploy file
+  that cannot escape a value (Compose pastes a variable as it is) no longer
+  has to. When the DSN names a password too, `FILEX_DB_PASSWORD` wins and the
+  start logs that it did, without either value. A PostgreSQL URL or a MySQL
+  DSN must name its user; SQLite has no password, and the start says it is
+  not used.
+  [CONFIGURATION.md → The password apart from the DSN](./CONFIGURATION.md#the-password-apart-from-the-dsn).
+- **Folder colours and icons** ([GitHub #157](https://github.com/BRF-Tech/filex/issues/157);
+  task #424). A folder may carry an appearance: a colour and an icon, one of
+  filex's sixteen emblems or an SVG a person gives. filex keeps it in its own
+  catalogue (migration 00144, `folder_looks` and `folder_look_icons`) and
+  nothing is written to the folder or the storage, so a read-only storage
+  takes one too. It follows a rename or a move inside the same storage. Like
+  tags there are two: **for me only**, which anybody who sees the folder may
+  set and only they see, drawn over **for everyone**, which needs edit
+  permission on the folder. Every view draws it the same way, from one
+  definition (`lib/folderLook`): the list, the grid and the gallery, with
+  folder previews on or off, the folder peek, the details panel and the
+  command palette, in the web app, the desktop app and every embed, in light
+  and dark. An icon is never put in the page as markup: filex serves it as an
+  inert `image/svg+xml` (`nosniff`, a sandboxing CSP) to signed-in people of
+  its tenant, and the explorer paints it as a one-colour mask. A person's SVG
+  passes a strict allowlist (shapes and paths only, 16 KiB) or is refused
+  whole with a code; it is never cleaned.
+  Choosing one is an app's work: the new permission **`folders:look`**, the
+  host functions `folder_look_get` / `folder_look_set` (`pluginkit.FolderLookGet`,
+  `FolderLookSet`, `FolderEmblems`, and the same SVG gate as
+  `pkg/pluginkit/folderlook.ValidateSVG`), and two field types for an app's
+  screens, `color` (swatches and a HEX box) and `emblem`, drawn by filex's
+  field renderer and judged by the server. The app that offers the
+  right-click **Folder colour…** is published separately (`filex-folder-colors`).
+  [APP-PLUGINS-API.md → Folder appearance](./APP-PLUGINS-API.md#folder-appearance-066-permission-folderslook),
+  [thumbnails.md → Folder appearance](./thumbnails.md#design-notes-066-folder-appearance).
+
+### Changed
+
+- **An LDAP set up from the environment or `config.yaml` reads people's
+  groups from `memberOf` when no group attribute is named**, as one set up
+  on **Admin → Identity providers** always has (reported by @factoryhub in
+  [GitHub #160](https://github.com/BRF-Tech/filex/issues/160); task #427).
+  Without `FILEX_LDAP_GROUP_ATTR` (`auth.ldap.group_attr`, Helm
+  `auth.ldap.groupAttr`) it read groups only for
+  `FILEX_LDAP_ALLOWED_GROUPS`, so the groups directory sync brought in stayed
+  empty. ⚠ **Upgrading** a Compose, Helm or `config.yaml` install with LDAP
+  and no group attribute: from each person's first sign-in or the first
+  directory sync after the upgrade, they join the filex groups linked to
+  their LDAP groups, the synced groups fill, and the roles and folders given
+  to those groups reach them - a group that makes its members administrators
+  included. A new account also starts with the custom role whose SSO-group
+  target names one of its groups. Look at those groups' roles before
+  upgrading. To keep the previous behaviour set `FILEX_LDAP_GROUP_ATTR=off`
+  (`group_attr: off`, Helm `groupAttr: off`); `off` reads no group attribute,
+  on the Identity providers page too, and `allowed_groups` still reads
+  `memberOf` for its own check.
+  [LDAP.md → Groups](./LDAP.md#groups).
+
+### Fixed
+
+- **An app's records on a file go with the file, and a new file under an old
+  name no longer inherits them** (task #425). The records an app keeps on a
+  file (`state_set`: "waiting for your signature", a person's to-do, a
+  counter) were keyed by the path the file had when they were written, and
+  nothing ever moved them. A renamed or moved file lost them: `state_get`
+  found nothing, `state_list` named the path it had left, and a menu row an
+  app shows on a key (`applies.state`) was gone. A new file or folder made
+  under the old name - after a rename, a move, a delete into the trash or a
+  delete for good - answered with the old one's records, and counted as a
+  file the app keeps state on, which its jobs may name by path (a lock, a
+  notice) without being handed it. Now a rename or a move takes the records
+  along on every surface, a move to another storage too; a delete into the
+  trash takes them there, the restore brings them back and the purge removes
+  them; a delete for good removes them. What older versions left is settled
+  in the background after the start, storage by storage: records of items in
+  the trash go into the trash with them, and for a record where the catalogue
+  has no file the storage is asked - a file or folder stands there (one no
+  listing has reached yet): kept; nothing: removed. A storage that does not
+  answer is not touched and is asked again at the next start; each storage
+  logs what was kept, removed and deferred. A new index (migration 00145)
+  finds a file's records across apps
+  ([APP-PLUGINS-API.md → Per-file state goes with its file](./APP-PLUGINS-API.md#per-file-state-goes-with-its-file),
+  [PLUGIN-KIT.md](./PLUGIN-KIT.md)).
+- **The Helm chart passes every LDAP, OIDC and header-proxy setting filex
+  reads** (reported by @factoryhub in
+  [GitHub #160](https://github.com/BRF-Tech/filex/issues/160); task #427). It
+  passed 22 of the 41 `FILEX_LDAP_*`, `FILEX_OIDC_*` and `FILEX_HEADER_*`
+  variables, and a value written in the values file for the others never
+  reached the pod: an Active Directory install could not set its group
+  attribute, `autoCreate`, `allowedGroups`, `syncInterval` or
+  `syncGroupFilter` there. `auth.ldap`, `auth.oidc` and `auth.headerProxy`
+  now have a key for each. A switch (`autoCreate`, `trustEmail`,
+  `syncGroups`...) is written as given, `false` included, and not at all when
+  not given, and a test holds the chart to the list filex reads.
+  [INSTALLATION.md → Sign-in settings in the chart](./INSTALLATION.md#sign-in-settings-in-the-chart).
+- **The groups an LDAP from the environment syncs get their members**
+  ([GitHub #160](https://github.com/BRF-Tech/filex/issues/160); task #427).
+  Directory sync brought the directory's groups in, but none of their
+  members, and nothing said so: a role given to such a group reached nobody.
+  See *Changed* above for what the upgrade does.
+- **A group's page says how to give the group a role when no custom role
+  exists yet** ([GitHub #160](https://github.com/BRF-Tech/filex/issues/160);
+  task #427). The Role list then holds only *No role* and *Administrator*,
+  which read as "an LDAP group cannot have a role". User and Viewer are the
+  built-in levels of a person with no role, never a group's role; the page
+  now tells an administrator to create a custom role first, with a link to
+  **Roles**. [GROUPS.md → The role](./GROUPS.md#the-role).
+- **The Helm chart's bundled PostgreSQL is ready only when it accepts
+  connections, and keeps its password in a Secret** (by @factoryhub in
+  [PR #153](https://github.com/BRF-Tech/filex/pull/153), for
+  [GitHub #147](https://github.com/BRF-Tech/filex/issues/147); task #418).
+  Its readiness probe asked `pg_isready` over the Unix socket. While the image
+  creates its database, a temporary server listens on that socket alone, so
+  the pod counted as ready before anything listened on port 5432 and filex
+  met `connection refused`. A startup and a liveness probe now run
+  `pg_isready -h 127.0.0.1` and the readiness probe a `SELECT 1` through
+  `psql`, both over TCP; the liveness probe allows six misses (a minute), so
+  a busy disk does not get the database restarted. The password moves out of
+  the pod spec into a Secret of its own, which PostgreSQL reads through
+  `POSTGRES_PASSWORD_FILE`. PostgreSQL, Redis and versitygw each take a
+  `pullPolicy` value (`IfNotPresent` when unset).
+- **A bundled PostgreSQL password with a `/`, `?`, `#`, `%`, space or quote
+  no longer leaves filex unable to connect** (task #420). The Helm chart put
+  `postgresql.password` into filex's connection string (`FILEX_DB_DSN`) as it
+  was. In a URL a `/`, `?` or `#` ends the host part and a `%` starts an
+  escape, so with a generated password (`openssl rand -base64` gives `/` and
+  `+`) PostgreSQL came up with it and filex could not read its own
+  connection string; a `"` or a backslash stopped the install with a YAML
+  error. The chart now percent-encodes the password there, and any character
+  works ([INSTALLATION.md → Kubernetes (Helm)](./INSTALLATION.md#kubernetes-helm)).
+- **The full Compose stack connects with any PostgreSQL password** (task
+  #425). `deploy/compose/docker-compose.full.yml` pasted `POSTGRES_PASSWORD`
+  into `FILEX_DB_DSN`, which broke on the same characters as the chart did,
+  and Compose has no way to escape a value. filex now gets the password in
+  `FILEX_DB_PASSWORD` (Added, above) and a DSN without one. The root
+  `docker-compose.yml` passes `FILEX_DB_PASSWORD` from `.env` through, and
+  the `.env` examples show a PostgreSQL DSN without its password. ⚠ The full
+  stack's compose file now needs a filex that reads `FILEX_DB_PASSWORD`
+  (this release or later): with an older image pinned, take the compose file
+  of that release.
+- **The full Compose stack starts filex only once its PostgreSQL accepts
+  connections** (task #418). `deploy/compose/docker-compose.full.yml` and the
+  `postgres` profile of the root `docker-compose.yml` had the same socket
+  health check as the Helm chart, so `depends_on: condition: service_healthy`
+  let filex start while PostgreSQL was still creating its database, and filex
+  waited for it instead. Both health checks now run
+  `pg_isready -h 127.0.0.1` and turn healthy when filex can connect.
+- **An object past 5 GiB uploaded through the S3 gateway lands on an S3
+  storage** (by @mgarmash in
+  [PR #158](https://github.com/BRF-Tech/filex/pull/158),
+  [#159](https://github.com/BRF-Tech/filex/issues/159)). A multipart upload
+  of any size was accepted part by part, but at completion the assembled
+  object went to the backing store as one `PutObject`, which the S3 protocol
+  caps at 5 GiB: the store refused it with `EntityTooLarge` after the whole
+  upload had been transferred. An object past the ceiling now goes to the
+  backing store as a multipart upload of its own, whichever door wrote it.
+  [PROTOCOLS.md → Large objects and long completions](./PROTOCOLS.md#large-objects-and-long-completions).
+- **A storage's size limit is answered as the client's to change, not as a
+  server fault** ([#159](https://github.com/BRF-Tech/filex/issues/159)).
+  When the storage refused an object for its size (the backing store's
+  `EntityTooLarge`, a WebDAV server's `413`, an FTP server's `552`, an SMB
+  share's `STATUS_FILE_TOO_LARGE`, a disk's file-size limit), the S3 gateway
+  answered `500 InternalError`, which a client takes for a fault that may
+  pass: ClickHouse retried the completion without end and sent the whole
+  object again each time. The S3 gateway now answers `400 EntityTooLarge`,
+  the web UI `413` and FTPS `552`.
+- **A long `CompleteMultipartUpload` keeps its connection alive**
+  ([#159](https://github.com/BRF-Tech/filex/issues/159)). Completing a large
+  upload writes the object to the storage before the gateway answers, which
+  takes minutes, and a proxy with an idle timeout cut the silent connection:
+  the client completed again and the write started over. As AWS S3 and MinIO
+  do, once the write has run 10 seconds the gateway answers `200` and sends a
+  space every 10 seconds until it is done, then the result, or an `<Error>`
+  with the code the status would have carried. A completion that finishes
+  sooner is answered exactly as before, and a client that hangs up stops the
+  write and can complete the upload again. Behind a proxy that buffers
+  responses, turn buffering off for the S3 host
+  ([PROTOCOLS.md → Large objects and long completions](./PROTOCOLS.md#large-objects-and-long-completions)):
+  the nginx examples in [DEPLOYMENT.md](./DEPLOYMENT.md#reverse-proxy) now
+  carry `proxy_buffering off;`, and the Traefik example in
+  [DOCKER.md](./DOCKER.md) says its `buffering` middleware holds the
+  spaces back (task #425).
+- **Every door says "this file is larger than the storage takes" in its own
+  protocol** (task #425, [#159](https://github.com/BRF-Tech/filex/issues/159)).
+  WebDAV answered such a `PUT` with `405 Method Not Allowed`, which Windows
+  reads as "uploads are not allowed here", and a `COPY` with `500`; SFTP said
+  a bare `failure`; NFS answered `NFS3ERR_IO`, a disk fault; an upload ticket
+  answered `503 storage_unavailable` and told the agent to retry later - each
+  of which has a client send the whole file again for the same answer. WebDAV
+  now answers `413`, SFTP `SSH_FX_FAILURE` with the message *the file is
+  larger than this storage takes*, NFS `NFS3ERR_FBIG`. The web UI's `413`
+  carries the code `storage_too_large` with a sentence in the reader's
+  language, the agent API and MCP `code: STORAGE_TOO_LARGE`, and an upload
+  ticket `413 storage_too_large`. A WebDAV `PUT` without a `Content-Length`
+  over the owner's quota is now `507`, as one with a length was, instead of
+  `405`. The quota's own answers are unchanged; how the two refusals differ,
+  and why the S3 gateway answers the quota `413` and the storage limit `400`:
+  [QUOTAS.md → A quota and the storage limit](./QUOTAS.md#a-quota-and-the-storage-limit),
+  the code: [API-ERRORS.md](./API-ERRORS.md#codes).
+- **Two `CompleteMultipartUpload` calls for one upload no longer run
+  together** (task #425). Both assembled the same staged parts and wrote the
+  object over each other, and the first to finish removed the staging the
+  other was still reading. A completion that arrives while
+  another of the same upload runs is refused with `409 OperationAborted`, as
+  S3 refuses an operation that conflicts with one in progress; after the
+  first has finished, a completion answers `404 NoSuchUpload` as before.
+  An `AbortMultipartUpload` or an `UploadPart` for the upload is refused the
+  same way while its completion runs: the abort removed the parts the
+  completion was still reading, and a part sent then was left out of the
+  object. A client that hangs up during its completion frees the upload for
+  the next one.
+- **A variable set in the Helm chart's `extraEnv` that a chart key also sets
+  is written once, with `extraEnv`'s value** (task #427). The chart wrote
+  both, so the Secret named the variable twice: a strict YAML reader refused
+  it, and the others kept either value. Only `gpu.renderDevice` stepped aside
+  for `extraEnv`; every variable does now. `extraEnv` was how a setting the
+  chart had no key for was passed
+  ([INSTALLATION.md → Sign-in settings in the chart](./INSTALLATION.md#sign-in-settings-in-the-chart)).
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0660---2026-12-08), with each security fix in full.
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.66.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.66.0`
 
 ## v0.65.1
 
@@ -1599,55 +1878,13 @@ The forms anybody can post can now ask for a bot check: the sign-in, a demo's on
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.58.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.58.0`
 
-## v0.57.7
-
-<span class="filex-release-date">30 October 2026</span>
-
-A tall picture can now be read in the image viewer, thanks to @chengjie (PR #131). An image still opens fitted to the window, where a long scan or screenshot is a narrow strip; two new buttons beside the zoom controls change that. Fit width makes the picture as wide as the viewer and lets it scroll down to its last line, which stays clear of the controls, and Original size shows it at its own pixels. Zoom steps from the chosen mode, the percentage takes the picture back to the window, and the next image opens fitted again.
-
-## What changed
-
-### Added
-
-- **A tall picture can be read in the image viewer** (by @chengjie in
-  [PR #131](https://github.com/BRF-Tech/filex/pull/131)). An image opens
-  fitted to the window, so a long scan or screenshot showed as a narrow strip
-  whose text could not be read. Two buttons beside the zoom controls change
-  that: **Fit width** makes the picture as wide as the viewer and lets it
-  scroll down to its last line, which stays clear of the controls, and
-  **Original size** shows it at its own pixels, scrolling either way. Zoom
-  steps from the chosen mode, the percentage takes the picture back to the
-  window, and the next image opens fitted again. The controls wrap onto two
-  rows on a narrow screen, and the chosen mode is announced to screen
-  readers.
-
-### Fixed
-
-- **The macOS, Microsoft Store and snap packages offer "Open with filex"
-  for every kind the app store's apps open again.** These packages declare
-  their file types when they are built, from the store's signed catalog.
-  The Office editor 0.4.0 came to the store after 0.57.6 was built and opens
-  the older Office formats too (`.doc`, `.xls`, `.ppt`, `.rtf`, their
-  templates and macro-enabled forms, and the OpenDocument flat and template
-  files), so those packages did not offer filex for them. They now declare
-  62 kinds instead of 23. Windows' installer and Linux learn the kinds from
-  your servers while the app runs, and already had them.
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0577---2026-10-30)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.57.7) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.57.7`
-
 ## Earlier releases
 
-The 147 releases before v0.57.7, in brief. Full notes are on GitHub.
+The 148 releases before v0.58.0, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.57.7](https://github.com/BRF-Tech/filex/releases/tag/v0.57.7) | 30 October 2026 | A tall picture can now be read in the image viewer, thanks to @chengjie (PR #131). An image still opens fitted to the window, where a long scan or screenshot is a narrow strip; two new buttons beside the zoom controls change that. |
 | [v0.57.6](https://github.com/BRF-Tech/filex/releases/tag/v0.57.6) | 26 October 2026 | Three fixes, two of them by @chengjie. A folder shared with a group shows the group in the details panel's people list, by its name, instead of "#undefined" with a question mark (PR #129, by @chengjie). |
 | [v0.57.5](https://github.com/BRF-Tech/filex/releases/tag/v0.57.5) | 21 October 2026 | Two fixes reported by @chengjie. An upload from Safari no longer stops for good after its first chunk: Safari could get the server's whole answer to a chunk sent straight from a file on disk and still never finish the request… |
 | [v0.57.4](https://github.com/BRF-Tech/filex/releases/tag/v0.57.4) | 20 October 2026 | The built-in viewer shows a PDF in Chrome again. Since 0.48.0 filex's pages name the frames they may show of filex by path, and Chrome checks a PDF in the viewer against that list, so it showed the "could not show" fallback… |
@@ -1798,4 +2035,4 @@ The 147 releases before v0.57.7, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-07 from 167 published releases.</small>
+<small>Last refreshed 2026-12-08 from 168 published releases.</small>

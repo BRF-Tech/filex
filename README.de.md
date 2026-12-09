@@ -760,7 +760,7 @@ Oberfläche in einem Sandbox-Frame oder beides. Sie installieren sie über den L
 Stores oder über ihre GitHub-Adresse, lesen jede Berechtigung, die sie verlangt, und nichts
 aktualisiert sich von selbst. Die Personen Ihres filex können auf der Seite **App-Store**
 einen vertrauenswürdigen Store durchsuchen und Sie um eine App oder ein Speicher-Plug-in
-bitten. Sechs gibt es als öffentliche Repositorys:
+bitten. Sieben gibt es als öffentliche Repositorys:
 
 | App | Was sie hinzufügt |
 |---|---|
@@ -770,6 +770,7 @@ bitten. Sechs gibt es als öffentliche Repositorys:
 | [filextext](https://github.com/BRF-Tech/filextext-app) | Ein Ende-zu-Ende-verschlüsselter Text-Arbeitsbereich in einer einzigen `.fxtxt`-Datei |
 | [draw.io](https://github.com/BRF-Tech/filex-drawio) | Der Diagrammeditor draw.io, für `.drawio`- und `.dio`-Dateien |
 | [Videoplayer](https://github.com/BRF-Tech/filex-video) | Spielt Videos ab, auch die, die der Browser nicht abspielen kann (das 4:2:2-10-Bit-HEVC einer Kamera, ProRes, MXF, AVCHD, AVI, WMV): so, wie sie sind, oder vom ffmpeg des Servers umgewandelt, während Sie zusehen, auf der Grafikkarte, wenn es eine gibt ([GPU-Installation](docs/INSTALLATION.md#gpu-installation-for-videos)) |
+| [Folder colors](https://github.com/BRF-Tech/filex-folder-colors) | **Folder color…** auf einem oder mehreren Ordnern: eine Farbe und ein Symbol (eines von filex oder ein eigenes SVG), nur für Sie oder für alle, die den Ordner sehen; filex speichert es und zeichnet es in jeder Ansicht gleich |
 
 Eine App, die Sie zulassen, kann eine Datei **gemeinsam** mit anderen bearbeiten - das Relay
 von filex bringt ihre Änderungen in eine Reihenfolge, ohne sie zu lesen, und wer nur lesen
@@ -1093,7 +1094,7 @@ gibt jeder Funktion einen Eintrag mit ihren Grenzen und ihrer Anleitung.
 | **Suche und Vorschaubilder** | Eingebettete Volltextsuche, die Berechtigungen beachtet, und Vorschaubilder für Bilder, Video, PDF, Ordner und Office-Dokumente - die der Office-Dokumente zeichnet auf dem Server die Engine der Office-Editor-App oder ein angebundenes ONLYOFFICE ([Suche](docs/SEARCH.md), [Vorschaubilder](docs/thumbnails.md)) |
 | **Echtzeit** | Anwesenheit und Live-Aktualisierungen von Dateien über WebSocket, und gemeinsames Bearbeiten einer Datei in einer App, über das Relay von filex ([Echtzeit](docs/REALTIME.md), [Gemeinsam bearbeiten](docs/APP-PLUGINS-API.md#editing-together-coedit-056)) |
 | **Clients** | Eine Desktop-App mit Ordner-Sync, eine Web-App, die sich auf dem Smartphone unter dem Namen und dem Logo Ihrer Instanz installieren lässt, eine CLI, Einbettungen als Vue-, React- und Webkomponente, eine REST-API und ein MCP-Server ([Desktop](docs/DESKTOP.md), [Sync](docs/SYNC.md), [CLI](docs/CLI.md), [Integration](docs/INTEGRATION.md), [MCP](docs/MCP.md)) |
-| **Apps und Sprachen** | Apps in einer Sandbox (E-Signatur, Konvertieren, Office editor, filextext, draw.io, Videoplayer), die über filex drucken, eine Datei über sein Relay gemeinsam bearbeiten und die Datei eines verschlüsselten Ordners nur öffnen, wenn Sie es zulassen, in Ihrem Browser entschlüsselt; die ein Video streamen, das der Server beim Abspielen umwandelt, und eine freigegebene Datei auf der Seite ihres Links öffnen, wo Sie es zulassen; Sprachpakete und ein Layout von rechts nach links ([Apps](docs/APP-PLUGINS.md), [A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063), [In einer App bearbeiten](docs/E2E-ENCRYPTION.md#editing-in-an-app), [RTL](docs/RTL.md)) |
+| **Apps und Sprachen** | Apps in einer Sandbox (E-Signatur, Konvertieren, Office editor, filextext, draw.io, Videoplayer, Folder colors), die über filex drucken, eine Datei über sein Relay gemeinsam bearbeiten und die Datei eines verschlüsselten Ordners nur öffnen, wenn Sie es zulassen, in Ihrem Browser entschlüsselt; die ein Video streamen, das der Server beim Abspielen umwandelt, und eine freigegebene Datei auf der Seite ihres Links öffnen, wo Sie es zulassen; Sprachpakete und ein Layout von rechts nach links ([Apps](docs/APP-PLUGINS.md), [A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063), [In einer App bearbeiten](docs/E2E-ENCRYPTION.md#editing-in-an-app), [RTL](docs/RTL.md)) |
 | **Betrieb** | Eine Binärdatei oder ein Container; SQLite, PostgreSQL oder MySQL; ein Adminbereich mit einer einzigen Suche für jede Seite, jede Einstellung und jeden Datensatz; Webhooks, eine Glocke in der Anwendung und Web Push auf Smartphones und Browser, mit optionaler Zusammenfassung; eine Ansicht für Nutzung und Kosten (heute Backblaze B2); Update-Prüfungen, mit Patch-Releases, die sich selbst installieren, sobald Sie es erlauben ([Datenbanken](docs/DATABASES.md), [Adminbereich](docs/ADMIN-PANEL.md), [Benachrichtigungen](docs/NOTIFICATIONS.md), [Nutzung](docs/USAGE.md), [Updates](docs/UPDATES.md)) |
 
 Jede Funktion als eigener Eintrag - wie sie sich verhält, ihre Grenzen und die Seite, die

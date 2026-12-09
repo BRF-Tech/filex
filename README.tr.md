@@ -754,7 +754,7 @@ Bir uygulama, filex'in içinde bir yalıtım alanında çalışan bir WebAssembl
 yalıtılmış bir çerçevede kendi arayüzü ya da ikisi birdendir. Onu bir mağaza
 bağlantısından ya da GitHub adresinden kurarsınız, istediği her izni okursunuz ve hiçbir
 şey kendini güncellemez. filex'inizin kişileri güvenilen bir mağazaya **Uygulama mağazası**
-ekranında göz atıp sizden bir uygulama ya da depolama eklentisi isteyebilir. Altısı
+ekranında göz atıp sizden bir uygulama ya da depolama eklentisi isteyebilir. Yedisi
 herkese açık repo olarak gelir:
 
 | Uygulama | Ne ekler |
@@ -765,6 +765,7 @@ herkese açık repo olarak gelir:
 | [filextext](https://github.com/BRF-Tech/filextext-app) | Tek bir `.fxtxt` dosyasında uçtan uca şifreli bir metin çalışma alanı |
 | [draw.io](https://github.com/BRF-Tech/filex-drawio) | `.drawio` ve `.dio` dosyalarında draw.io diyagram düzenleyicisi |
 | [Video oynatıcı](https://github.com/BRF-Tech/filex-video) | Videoları oynatır, tarayıcının oynatamadıklarını da (bir kameranın 4:2:2 10-bit HEVC kayıtları, ProRes, MXF, AVCHD, AVI, WMV): olduğu gibi ya da siz izlerken sunucunun ffmpeg'iyle dönüştürülerek, varsa ekran kartında ([GPU kurulumu](docs/INSTALLATION.md#gpu-installation-for-videos)) |
+| [Klasör renkleri](https://github.com/BRF-Tech/filex-folder-colors) | Bir ya da birkaç klasörde **Klasör rengi…**: bir renk ve bir simge (filex'in simgelerinden biri ya da kendi SVG'niz), yalnız sizin için ya da klasörü gören herkes için; görünümü filex saklar ve her görünümde aynı çizer |
 
 İzin verdiğiniz bir uygulama bir dosyayı başkalarıyla **birlikte** düzenleyebilir - filex
 kişilerin değişikliklerini okumadan tek bir sıraya koyup aktarır, yalnız okuyabilen kişi de
@@ -1085,7 +1086,7 @@ ayırır.
 | **Arama ve küçük resimler** | İzinlere uyan gömülü tam metin arama; görseller, video, PDF, klasörler ve Office belgeleri için küçük resimler - Office belgelerinin küçük resmini sunucuda ofis düzenleyici uygulamasının motoru ya da bağlı bir ONLYOFFICE çizer ([Arama](docs/SEARCH.md), [Küçük resimler](docs/thumbnails.md)) |
 | **Gerçek zamanlı** | WebSocket üzerinden kimin açık olduğu ve canlı dosya güncellemeleri, bir de bir uygulamada filex üzerinden birlikte düzenleme ([Gerçek zamanlılık](docs/REALTIME.md), [Birlikte düzenleme](docs/APP-PLUGINS-API.md#editing-together-coedit-056)) |
 | **İstemciler** | Klasör eşitlemeli bir masaüstü uygulaması, telefonun kurulumunuzun adı ve logosuyla kurduğu bir web uygulaması, bir CLI, Vue / React / web bileşeni olarak gömme, bir REST API ve bir MCP sunucusu ([Masaüstü](docs/DESKTOP.md), [Eşitleme](docs/SYNC.md), [CLI](docs/CLI.md), [Entegrasyon](docs/INTEGRATION.md), [MCP](docs/MCP.md)) |
-| **Uygulamalar ve diller** | filex üzerinden yazdıran, bir dosyayı filex üzerinden birlikte düzenleyen ve şifreli bir klasördeki dosyayı yalnız siz izin verdiğinizde, tarayıcınızda çözülmüş olarak açan yalıtılmış uygulamalar (e-İmza, Dönüştür, Ofis düzenleyici, filextext, draw.io, Video oynatıcı); oynarken sunucuda dönüştürülen bir videonun akışı ve izin verdiğiniz yerde paylaşılan bir dosyanın kendi bağlantı sayfasında açılması; dil paketleri ve sağdan sola yerleşim ([Uygulamalar](docs/APP-PLUGINS.md), [Paylaşım bağlantısında görüntüleyici](docs/APP-PLUGINS.md#a-viewer-on-share-links-063), [Bir uygulamada düzenleme](docs/E2E-ENCRYPTION.md#editing-in-an-app), [Sağdan sola diller](docs/RTL.md)) |
+| **Uygulamalar ve diller** | filex üzerinden yazdıran, bir dosyayı filex üzerinden birlikte düzenleyen ve şifreli bir klasördeki dosyayı yalnız siz izin verdiğinizde, tarayıcınızda çözülmüş olarak açan yalıtılmış uygulamalar (e-İmza, Dönüştür, Ofis düzenleyici, filextext, draw.io, Video oynatıcı, Klasör renkleri); oynarken sunucuda dönüştürülen bir videonun akışı ve izin verdiğiniz yerde paylaşılan bir dosyanın kendi bağlantı sayfasında açılması; dil paketleri ve sağdan sola yerleşim ([Uygulamalar](docs/APP-PLUGINS.md), [Paylaşım bağlantısında görüntüleyici](docs/APP-PLUGINS.md#a-viewer-on-share-links-063), [Bir uygulamada düzenleme](docs/E2E-ENCRYPTION.md#editing-in-an-app), [Sağdan sola diller](docs/RTL.md)) |
 | **İşletme** | Tek bir ikili dosya ya da tek bir konteyner; SQLite, PostgreSQL ya da MySQL; her sayfa, ayar ve kayıt için tek bir araması olan yönetim paneli; webhook'lar, uygulama içi çan ve telefonlara ve tarayıcılara Web Push, isteğe bağlı bir özetle; bir kullanım ve maliyet görünümü (bugün Backblaze B2); güncelleme denetimleri ve izin verdiğinizde kendini kuran yama sürümleri ([Veritabanları](docs/DATABASES.md), [Yönetim paneli](docs/ADMIN-PANEL.md), [Bildirimler](docs/NOTIFICATIONS.md), [Kullanım](docs/USAGE.md), [Güncellemeler](docs/UPDATES.md)) |
 
 Her özellik kendi maddesiyle - nasıl davrandığı, sınırları ve onu anlatan sayfa:

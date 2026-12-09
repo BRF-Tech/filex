@@ -619,8 +619,9 @@ device, kept by the server, following the folder when it is renamed or moved,
 and nothing written to the folder or the disk. The answer is split in two. How
 a folder is DRAWN belongs to the layer that draws folders and thumbnails, so
 filex gets a small, general hook there: a folder may carry an **appearance**.
-CHOOSING one is an app on top of that hook (`filex-folder-colors`, published
-by us), so the hook is open to any app.
+CHOOSING one is an app on top of that hook
+([`filex-folder-colors`](https://github.com/BRF-Tech/filex-folder-colors), published by us), so the hook is
+open to any app.
 
 ### What an appearance is
 
@@ -837,8 +838,9 @@ picker reads), search, recent, starred, tagged, shared with me.
 
 ### The app: `filex-folder-colors`
 
-A separate repository, released like our other apps. One action, **Folder
-colour…** / **Klasör rengi…**: `applies: {kind: "dir", multi: true}`,
+A separate repository ([BRF-Tech/filex-folder-colors](https://github.com/BRF-Tech/filex-folder-colors)),
+released like our other apps. One action, **Folder color…** /
+**Klasör rengi…**: `applies: {kind: "dir", multi: true}`,
 `min_role: viewer` (one's own look needs only sight), output `none`, a `modal`
 screen, and `folders:look` as its only permission. The screen shows the
 palette and a hex box, the emblems, a box for an SVG of one's own (checked on
@@ -861,7 +863,8 @@ it judges every field.
 
 ### For the person
 
-- Right-click one folder or several, **Folder colour…**. Pick a colour (or type
+- Right-click one folder or several, **Folder color…** (the
+  [Folder colors](https://github.com/BRF-Tech/filex-folder-colors) app). Pick a color (or type
   its hex), an emblem or an SVG of your own, and whether it is **just for
   you** or **for everyone** (everyone needs edit permission on the folders).
   **Back to default** drops the look you chose and leaves the other as it is.

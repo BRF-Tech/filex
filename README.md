@@ -784,7 +784,7 @@ in a sandboxed frame, or both. You install it from a store link or its GitHub ad
 every permission it asks for, and nothing updates itself. The people of your filex can browse a
 trusted store on its **App store** screen and ask you for an app or a storage plugin. The reference store,
 [filex Apps](https://apps.filex.sh), is open source as well ([BRF-Tech/filex-apps](https://github.com/BRF-Tech/filex-apps)):
-anyone can run a store of their own. Six apps ship as public repositories:
+anyone can run a store of their own. Seven apps ship as public repositories:
 
 | App | What it adds |
 |---|---|
@@ -794,6 +794,7 @@ anyone can run a store of their own. Six apps ship as public repositories:
 | [filextext](https://github.com/BRF-Tech/filextext-app) | An end-to-end encrypted text workspace in a single `.fxtxt` file |
 | [draw.io](https://github.com/BRF-Tech/filex-drawio) | The draw.io diagram editor, on `.drawio` and `.dio` files |
 | [Video player](https://github.com/BRF-Tech/filex-video) | Plays videos, the ones the browser cannot included (a camera's 4:2:2 10-bit HEVC, ProRes, MXF, AVCHD, AVI, WMV): as they are, or converted by the server's ffmpeg while you watch, on the graphics card when there is one ([GPU installation](docs/INSTALLATION.md#gpu-installation-for-videos)) |
+| [Folder colors](https://github.com/BRF-Tech/filex-folder-colors) | **Folder color…** on one folder or several: a color and an icon (one of filex's or an SVG of your own), just for you or for everyone who sees the folder, kept by filex and drawn the same in every view |
 
 An app you allow can edit a file **together** with other people - filex's relay puts their
 changes in one order without reading them, and someone who may only read watches live - and
@@ -1143,7 +1144,7 @@ Cloudflare Access.
 | **Real-time** | Presence and live file updates over WebSocket, and editing a file together in an app, through filex's relay ([Realtime](docs/REALTIME.md), [Editing together](docs/APP-PLUGINS-API.md#editing-together-coedit-056)) |
 | **Clients** | A desktop app with folder sync, a web app a phone installs under your instance's name and logo, a CLI, Vue / React / web component embeds, a REST API and an MCP server ([Desktop](docs/DESKTOP.md), [Sync](docs/SYNC.md), [CLI](docs/CLI.md), [Integration](docs/INTEGRATION.md), [MCP](docs/MCP.md)) |
 | **AI assistant** | An assistant in the explorer, off until you set it up, against Anthropic, OpenAI or an OpenAI-compatible server, or a local Ollama; it works as the person who asks, with Undo for changes, approval cards for what cannot be undone, and never sends an encrypted folder to a model ([AI assistant](docs/AI-ASSISTANT.md)) |
-| **Apps and languages** | Sandboxed apps (e-Signature, Convert, the office editor, filextext, draw.io, the video player) that print through filex, edit a file together through its relay and open a file of an encrypted folder only when you allow it, decrypted in your browser; stream a video converted on the server while it plays, and open a shared file on its link page where you allow it; an app set up once in a wizard, with data and public addresses of its own; language packs and a right-to-left layout ([Apps](docs/APP-PLUGINS.md), [Setting an app up](docs/APP-PLUGINS.md#setting-an-app-up), [A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063), [Editing in an app](docs/E2E-ENCRYPTION.md#editing-in-an-app), [RTL](docs/RTL.md)) |
+| **Apps and languages** | Sandboxed apps (e-Signature, Convert, the office editor, filextext, draw.io, the video player, folder colors) that print through filex, edit a file together through its relay and open a file of an encrypted folder only when you allow it, decrypted in your browser; stream a video converted on the server while it plays, and open a shared file on its link page where you allow it; an app set up once in a wizard, with data and public addresses of its own; language packs and a right-to-left layout ([Apps](docs/APP-PLUGINS.md), [Setting an app up](docs/APP-PLUGINS.md#setting-an-app-up), [A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063), [Editing in an app](docs/E2E-ENCRYPTION.md#editing-in-an-app), [RTL](docs/RTL.md)) |
 | **Running it** | One binary or one container; SQLite, PostgreSQL or MySQL; an admin panel with one search for every page, setting and record; webhooks, an in-app bell and Web Push to phones and browsers, with an optional digest; a usage and cost view (Backblaze B2 today); update checks, with patch releases that install themselves once you allow it ([Databases](docs/DATABASES.md), [Admin panel](docs/ADMIN-PANEL.md), [Notifications](docs/NOTIFICATIONS.md), [Usage](docs/USAGE.md), [Updates](docs/UPDATES.md)) |
 
 Every feature as its own entry - how it behaves, its limits and the page that documents it:

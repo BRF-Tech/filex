@@ -51,9 +51,9 @@ The sections after that are reference.
 
 ## The apps that ship alongside filex
 
-All six are public repositories - read them before you install them, fork
-them, or use them as the starting point for your own. e-Signature and Convert
-are modules; filextext, draw.io and the Office editor are
+All seven are public repositories - read them before you install them, fork
+them, or use them as the starting point for your own. e-Signature, Convert and
+Folder colors are modules; filextext, draw.io and the Office editor are
 [only an interface](#an-apps-own-interface), with nothing that runs on the
 server; the Video player is both.
 
@@ -65,6 +65,7 @@ server; the Video player is both.
 | **draw.io** | [`BRF-Tech/filex-drawio`](https://github.com/BRF-Tech/filex-drawio) | The draw.io diagram editor: `.drawio` and `.dio` open in it in place of the preview, **Save** writes a new version, **New document** gets *draw.io diagram*. Loads its translations, shapes and templates from its own package (`ui:package-fetch`) and reaches nothing else. |
 | **Office editor** | [`BRF-Tech/filex-office-editor`](https://github.com/BRF-Tech/filex-office-editor) | ONLYOFFICE's editor in the browser, with no Document Server: Word, Excel and PowerPoint documents and their OpenDocument, legacy and template kinds open in it in place of the preview, several people edit one at once through filex's relay, a file of an unlocked encrypted folder too. **Save** writes a new version; a format it cannot write (`.doc`, `.xls`, `.ppt`) is saved beside the file, a file changed meanwhile gets a conflict copy, as with a Document Server. **New document** gets the office rows. From its 0.4.0 it also brings the [office engine](#the-office-engine) filex runs on the server - office conversions for apps and office thumbnails, with no Document Server - and [dictionaries](#dictionaries-for-the-office-editor) for more languages. AGPL-3.0. See [OFFICE-EDITOR.md](OFFICE-EDITOR.md) (everything 0.4.0 does, installing, updating, moving from a Document Server) and [docs/ONLYOFFICE.md → The Office editor app](ONLYOFFICE.md#the-office-editor-app). |
 | **Video player** | [`BRF-Tech/filex-video`](https://github.com/BRF-Tech/filex-video) | Plays videos, the ones the browser cannot play included (a camera's 4:2:2 10-bit HEVC or H.264, ProRes, MXF, AVCHD, AVI, WMV, MPEG-2): a file the browser plays is streamed as it is, anything else is converted by the server's ffmpeg while you watch, to H.264 and AAC at 1080p, 720p or 480p, HDR tone-mapped to SDR, on the graphics card when filex finds one ([GPU installation](INSTALLATION.md#gpu-installation-for-videos)). Asks for `files:read` and `media:stream`; nothing is stored. Needs filex 0.63.0, and ffmpeg on the server to convert (the full image has it). Plays a shared video on the link's page where you allow it: [A viewer on share links](#a-viewer-on-share-links-063). In English and Turkish. |
+| **Folder colors** | [`BRF-Tech/filex-folder-colors`](https://github.com/BRF-Tech/filex-folder-colors) | **Folder color…** on one folder or several: a color (a palette of fourteen or any HEX value) and an icon (one of filex's sixteen or an SVG of your own), **Just for me** or **For everyone** (that one needs edit permission on the folder), and **Back to default**. Asks for `folders:look` alone; it reads and writes no file. Needs filex 0.66.0. See [Folder colours: `folders:look`](#folder-colours-folderslook-066). In English and Turkish. |
 
 ## Install one
 
@@ -178,7 +179,9 @@ log (`app_plugin.folder_look_set`). The appearance follows a rename or a move
 inside the same storage; a copy, a move to another storage or a rename made
 outside filex starts without one. Design and limits:
 [thumbnails.md → Folder appearance](thumbnails.md#design-notes-066-folder-appearance).
-The smallest such app, a colour and an emblem from the folder's right-click
+The app we publish for it is [Folder colors](https://github.com/BRF-Tech/filex-folder-colors): **Folder color…** on
+the right-click menu of one folder or several, with your own SVG too. The
+smallest such app, a colour and an emblem from the folder's right-click
 menu, is
 [`backend/examples/app-folderlook`](../backend/examples/app-folderlook/main.go):
 built to wasip1 and installed from its two files, it is also what the
@@ -2253,7 +2256,7 @@ and [The public surface](BACKEND.md#the-public-surface) for the shapes.
 permission, the screen catalogue, [public links end to end](PLUGIN-KIT.md#public-links-end-to-end),
 and [a test kit](PLUGIN-KIT.md#testing-with-plugintest) that runs before
 `plugin.wasm` exists - all in stock Go. The apps above are complete,
-readable examples (e-Signature and Convert for a module, filextext and draw.io
+readable examples (e-Signature, Convert and Folder colors for a module, filextext and draw.io
 for an interface, the Video player for a module and an interface that stream); to start your own, copy the template repository
 [BRF-Tech/filex-app-template](https://github.com/BRF-Tech/filex-app-template).
 
