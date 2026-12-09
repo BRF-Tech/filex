@@ -19,6 +19,12 @@ export interface S3AccessKey {
   prefix?: string;
   /** True when Prefix is the client's root rather than only a filter. */
   chroot?: boolean;
+  /**
+   * The bucket name the key answers to instead of the backing bucket's own
+   * name. While set it is the key's whole namespace: the backing name, the
+   * storage uid and every foreign bucket answer NoSuchBucket.
+   */
+  virtual_bucket?: string;
   created_at: string;
   last_used_at?: string | null;
   expires_at?: string | null;
@@ -55,5 +61,7 @@ export interface S3KeyRequest {
   prefix?: string;
   /** Mount Prefix as the client's root instead of only filtering by it. */
   chroot?: boolean;
+  /** Answer to this bucket name instead of the backing bucket's own. */
+  virtual_bucket?: string;
   expires_at?: string;
 }

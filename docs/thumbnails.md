@@ -804,7 +804,10 @@ set from script. It is used by:
 
 - `fileIconTile` - the folder tile of the grid card and of the compact folder
   card, the gallery, the list row, the hover list (`FolderPeek`), the details
-  panel and the command palette;
+  panel, the command palette and the rows of the folder chooser
+  (`DestinationPickerModal`: Move to, Copy to, a new document's folder, an
+  app's file chooser and save-as; an encrypted folder there is the padlocked
+  folder, as in the listing);
 - `FolderMosaic` - the three folder-preview shapes (`peek`, `fan`, `mini`): the
   front and the back take the colour, the front the icon, in front of the
   files rising from the folder. In the gallery's `fan` those files stand in
@@ -813,11 +816,13 @@ set from script. It is used by:
   folder's colour, ringed in white, drawn over the files. A gallery folder
   with no files to show keeps the icon on its front.
 
-So the list, the grid and the gallery, the web app, the desktop app and every
-embed draw one appearance one way, with folder previews on or off. The
-appearance travels on the listing row of every listing that projects
-catalogue rows: a folder (and its folders-only form, which the move and copy
-picker reads), search, recent, starred, tagged, shared with me.
+So the list, the grid, the gallery and the folder chooser, the web app, the
+desktop app and every embed draw one appearance one way, with folder previews
+on or off. No component draws a folder with a glyph of its own
+(`web/tests/components/folderLook.test.ts` fails one that asks for the bare
+folder glyph outside `lib/fileIcons`). The appearance travels on the listing
+row of every listing that projects catalogue rows: a folder (and its
+folders-only form), search, recent, starred, tagged, shared with me.
 
 - **Light and dark.** The colour is the person's choice and is drawn as
   chosen; what keeps a near-white folder visible on a white page, and a
@@ -832,9 +837,8 @@ picker reads), search, recent, starred, tagged, shared with me.
 - **Share pages** (`/s/`) draw no appearance: the public page lists names
   without folder icons and the no-JavaScript page lists the storage itself. A
   visitor sees default folders; how a team sorts its folders is the team's.
-- Storage rows and the trash never carry one.
-- **Not yet drawn:** the move and copy destination picker's rows and the
-  sidebar tree draw their own folder glyph and still draw the default folder.
+- Storage rows and the trash never carry one, so neither does the navigation
+  panel: it lists the views, the tags and the storages, not folders.
 
 ### The app: `filex-folder-colors`
 
@@ -891,6 +895,8 @@ it judges every field.
 ![The gallery: each folder drawn large in its color, its newest files fanned out in front and its emblem on a badge at the front's corner](https://filex.sh/shots/folderlooks/looks-gallery-1440.c829cfb3bac1.png)
 
 ![The gallery in the dark theme](https://filex.sh/shots/folderlooks/looks-gallery-dark-1440.5b82f5fe8130.png)
+
+![The folder chooser behind Move to: each folder row in its color with its emblem, as the listing draws it, one left plain](https://filex.sh/shots/folderlooks/looks-picker-1440.cfb1129593cc.png)
 
 ---
 

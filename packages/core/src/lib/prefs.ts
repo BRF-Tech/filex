@@ -95,12 +95,19 @@ export interface UiPrefs {
    * without asking. Not a look: no first-paint mirror.
    */
   remoteImages?: string;
+  /**
+   * 0.67 (task #230) - "Open folders while dragging"
+   * (composables/useSpringLoad): `off`, `short`, `long`, or absent for the
+   * default (`normal`, 0.8 s). How long a drag rests on a folder before the
+   * folder opens. Not a look: no first-paint mirror.
+   */
+  springLoad?: string;
 }
 
 export type PrefKey = keyof UiPrefs;
 
 /** The keys that paint the window — each has a first-paint mirror (below). */
-export type LookKey = Exclude<PrefKey, 'tour' | 'appState' | 'appStateE2e' | 'appsSeen' | 'openWith' | 'remoteImages'>;
+export type LookKey = Exclude<PrefKey, 'tour' | 'appState' | 'appStateE2e' | 'appsSeen' | 'openWith' | 'remoteImages' | 'springLoad'>;
 
 /**
  * Every key the account document carries.
@@ -122,6 +129,7 @@ export const PREF_KEYS: readonly PrefKey[] = [
   'appsSeen',
   'openWith',
   'remoteImages',
+  'springLoad',
 ];
 
 /**

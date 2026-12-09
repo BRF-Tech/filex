@@ -1290,7 +1290,8 @@
       "groupsRenamed": "{n} yeniden adlandırıldı",
       "groupsRestored": "{n} dizine geri döndü",
       "groupsRemoved": "{n} dizinden kaldırıldı",
-      "groupsByHand": "{n} zaten elle bağlı"
+      "groupsByHand": "{n} zaten elle bağlı",
+      "membersUnread": "Dizinin grupları geliyor ama üyeleri okunmuyor (group_attr kapalı ve group_filter yok): gruplar boş kalıyor, birine verilen rol ya da klasör kimseye ulaşmıyor."
     },
     "sections": {
       "connection": "Bağlantı",

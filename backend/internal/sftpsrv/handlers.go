@@ -21,6 +21,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/protoperm"
+	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/space"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storageref"
@@ -662,6 +663,10 @@ func mapStorageErr(err error) error {
 		return refusal{msg: "name too long"}
 	case storage.IsTooLarge(err):
 		return refusal{msg: tooLargeMsg}
+	case errors.Is(err, quota.ErrFileTooLarge):
+		return refusal{msg: overUploadLimitMsg}
+	case errors.Is(err, quota.ErrQuotaExceeded):
+		return refusal{msg: quotaMsg}
 	case errors.Is(err, leafname.ErrRefused):
 		return refusal{msg: err.Error()}
 	default:
@@ -685,6 +690,18 @@ func (e refusal) Error() string { return e.msg }
 // (storage.IsTooLarge: an object store's EntityTooLarge, a FAT32 disk's
 // 4 GiB): the client's to change, not a failure to retry (issue #159).
 const tooLargeMsg = "the file is larger than this storage takes"
+
+// quotaMsg and overUploadLimitMsg are the account's own ceilings
+// (internal/quota, task #429). SFTP v3 has no status for a quota
+// (SSH_FX_QUOTA_EXCEEDED is version 5's, and pkg/sftp speaks 3), so the best
+// answer v3 has is SSH_FX_FAILURE with the reason as its message, as for a
+// file the storage will not take. Before 0.67 the message was the quota
+// package's own words ("quota: exceeded"), and a failure to read the usage
+// went out with the database's.
+const (
+	quotaMsg           = "quota exceeded"
+	overUploadLimitMsg = "the file is larger than your per-file upload limit"
+)
 
 // refuseName asks the one rule (internal/leafname) of the name rel would give
 // an entry, before anything is written: the list's refused names - a

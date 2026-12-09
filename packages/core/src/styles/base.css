@@ -3984,6 +3984,49 @@ filex-explorer {
   border-color: var(--fe-primary);
 }
 
+/* #230 — a folder a drag rests on, counting down to opening
+   (composables/useSpringLoad). A line fills along its bottom edge over the
+   delay the person's setting asks for (`--fspring-ms`, set on the pane), so
+   the wait reads as "about to open", not as a stuck highlight. The folder is
+   opened by the countdown, not by the animation: with reduced motion the
+   line is simply full from the start. Scoped to the pane (where the
+   countdown lives) so a selected or drop-target card, whose own ground is
+   set later in this file, keeps the line. */
+.fe-pane .fe-list__row.is-springing,
+.fe-pane .fe-grid__card.is-springing,
+.fe-pane .fe-gal__card.is-springing,
+.fe-pane .fe-breadcrumb__crumb.is-springing {
+  background-image: linear-gradient(var(--fe-primary), var(--fe-primary));
+  background-repeat: no-repeat;
+  background-position: left bottom;
+  background-size: 0% 3px;
+  animation: fe-spring-fill var(--fspring-ms, 800ms) linear forwards;
+}
+[dir='rtl'] .fe-pane .fe-list__row.is-springing,
+[dir='rtl'] .fe-pane .fe-grid__card.is-springing,
+[dir='rtl'] .fe-pane .fe-gal__card.is-springing,
+[dir='rtl'] .fe-pane .fe-breadcrumb__crumb.is-springing {
+  background-position: right bottom;
+}
+.fe-pane .fe-breadcrumb__crumb.is-springing {
+  outline: 2px dashed var(--fe-primary);
+  outline-offset: -2px;
+}
+@keyframes fe-spring-fill {
+  to {
+    background-size: 100% 3px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fe-pane .fe-list__row.is-springing,
+  .fe-pane .fe-grid__card.is-springing,
+  .fe-pane .fe-gal__card.is-springing,
+  .fe-pane .fe-breadcrumb__crumb.is-springing {
+    animation: none;
+    background-size: 100% 3px;
+  }
+}
+
 /* Custom drag ghost (lib/dragGhost.ts) — appended to <body>, themed via the
    :root/.dark token publication. */
 .fe-dragghost {
@@ -11917,6 +11960,12 @@ filex-explorer {
 .fe-destpick__rowicon .fe-ficon {
   width: 18px;
   height: 18px;
+}
+/* A folder's tile is em-sized (`.fe-ftile`), and its emblem a share of that
+ * em (`.fe-ftile__emblem`): the tile takes the glyph's 18px, so an emblem
+ * sits on the folder at the size it has in the listing (task #426). */
+.fe-destpick__rowicon .fe-ftile--folder {
+  font-size: 18px;
 }
 
 .fe-destpick__rowname {

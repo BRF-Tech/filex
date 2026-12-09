@@ -43,6 +43,21 @@ an empty file, Chromium a placeholder that cannot be read ([GitHub #94](https://
 Inside an encrypted folder the files are encrypted as they are when picked;
 into a vault the whole folder is one change.
 
+### Folders that open under a drag
+
+Files dragged in from the computer and held over a folder - a row, a card, a
+crumb of the path - open that folder after a moment, as a row dragged inside
+filex does ([GitHub Discussion #104](https://github.com/BRF-Tech/filex/discussions/104)).
+Let go and they are uploaded into the folder that opened. A drop from the
+computer always goes into the folder on screen, never onto the row under the
+pointer: that folder is the one whose encryption the upload follows, so the
+way to put files into a folder is to let it open. Only the main view opens
+folders for such a drag; the split pane is a second view, and a folder opened
+there would not be where the files went. How long the wait is, or whether
+folders open at all, is **User settings → Preferences → Open folders while
+dragging** (*Quickly* 0.5 s, *After a moment* 0.8 s, *Slowly* 1.5 s, *Off*),
+kept on the account.
+
 ### Upload tickets: the agent's way past its own context
 
 An AI agent is the one client that cannot simply POST a local file: everything it
@@ -137,7 +152,7 @@ POST   /api/files/upload/begin        {path, name, size, mime?, hash?, chunk_siz
                                       → 200 {id, chunk_size, offset, total_size, expires_at}
 PUT    /api/files/upload/{id}         Content-Range: bytes A-B/total   + the chunk body
                                       → 200 {offset, received, total_size, state, expires_at}
-GET    /api/files/upload/{id}         → 200 {offset, received, state, parts, complete, expires_at, error?}
+GET    /api/files/upload/{id}         → 200 {offset, received, state, parts, complete, expires_at, error?, error_code?, error_params?}
 POST   /api/files/upload/{id}/commit  → 202 {op_id, node_id, transfer_state:"staged"}
 DELETE /api/files/upload/{id}         → 200 {ok:true}   (abort + delete staging)
 ```
@@ -243,6 +258,21 @@ server a failed transfer moves the node to `transfer_state = "failed"` and emits
 a `file.upload_failed` notification, carrying the reason, to whoever uploaded.
 Before v0.32.1 none of that happened: the only trace was one `WARN` line in the
 server log while the user was looking at a finished upload (GitHub #16).
+
+**The reason is said, never the storage's own words** (since 0.67, task #429).
+A storage's error names its place - a bucket and a key, a share's path, the
+server's disk - and before 0.67 it reached the person word for word: the
+session's `error`, the op's error and the notification. The failure is now kept
+as a code: `storage_too_large`, `storage_unavailable` or `read_only` when the
+person can act on it, otherwise `upload_store_failed`, whose sentence ("The
+file was received, but it could not be saved to the storage…") carries a
+`request_id`. The server logs the storage's error under the same id
+(`staged upload: transfer failed`, `request_id=…`), so the id a person reports
+finds the line. Each place says it in its reader's language: the resume oracle
+answers `error` (the sentence), `error_code` and `error_params`, the op its
+`error_text`, and the notification its body. A webhook's payload keeps the
+English sentence as `meta.reason`, beside `meta.reason_code` and
+`meta.reason_params`.
 
 A commit may carry the same overwrite precondition as the multipart upload -
 `POST /api/files/upload/{id}/commit?expect=…`, see

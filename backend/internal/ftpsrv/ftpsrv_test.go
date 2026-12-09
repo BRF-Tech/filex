@@ -530,8 +530,15 @@ func TestQuotaIsEnforcedBeforeTheBytesLand(t *testing.T) {
 	}
 	c := hz.mustLogin(t, "ftp@example.com", testPassword)
 
-	if err := c.Stor("/main/too-big.bin", bytes.NewReader(bytes.Repeat([]byte("x"), 4096))); err == nil {
+	err := c.Stor("/main/too-big.bin", bytes.NewReader(bytes.Repeat([]byte("x"), 4096)))
+	if err == nil {
 		t.Fatal("an over-quota upload was accepted")
+	}
+	// 552, FTP's "exceeded storage allocation", so a client stops rather than
+	// retries; before 0.67 the quota package's words went out with 550 (task
+	// #429).
+	if replyCode(err) != goftp.StatusExceededStorage || !strings.Contains(err.Error(), "quota exceeded") {
+		t.Fatalf("over-quota STOR answered %v, want 552 and \"quota exceeded\"", err)
 	}
 	if _, err := os.Stat(filepath.Join(hz.rootOf(t, st), "too-big.bin")); err == nil {
 		t.Fatal("the over-quota object was written anyway")

@@ -3931,6 +3931,20 @@ ones not yet published apply on top of one another in this order:
     chain (`scripts/chain/run.mjs`) and the release's engine gate
     (`scripts/release/gates/engines.mjs`) probe the same way.
     `ciFullMatrix.test.ts` holds it.
+26. `ci-mysql-tcp-probe.patch` (#429, 0.67), on top of 25: the two MySQL
+    service containers of `ci.yml` (the `go` shards' and `engines`') turn
+    healthy when `mysqladmin ping -h 127.0.0.1 --protocol=tcp` answers, not
+    `mysqladmin ping -pfilex`. The image initializes with a temporary server
+    started with `--skip-networking` (its log says `port: 0`), on the Unix
+    socket alone. Measured on the build host (`mysql:8.4.13`, 2026-12-09,
+    the probes polled side by side from the container's start): the socket
+    `mysqladmin ping` answered the temporary server about two seconds before
+    anything listened on 3306, where the tests connect - a ping says
+    "alive" even when the password is refused. The chain's `select 1`
+    through the socket did not answer it in that run, the entrypoint setting
+    the root password late in its init, but it asks the same server. The
+    build host's chain and the release's engine gate probe over TCP too,
+    and `ciFullMatrix.test.ts` holds all three.
 
 Apply them in the public checkout **after** the first preflight of
 `pnpm release X.Y.Z` passed (it wants that checkout in step with GitHub) and
@@ -4040,6 +4054,15 @@ A workflow pushed ahead of its export goes red on GitHub (0.52.0).
     tar czf - --exclude=node_modules --exclude=.vitepress/dist               --exclude=.vitepress/cache docs-site       | ssh main 'tar xzf - -C /root/filex-docs-src'
     ssh main 'bash /root/filex-docs-refresh.sh'
     ```
+
+    ⚠ **A round that changed only prose needs `--force`.** The script
+    rebuilds only when `RELEASES.md` changed - what the cron is for - and
+    otherwise logs that there is no new release, publishes nothing and
+    exits 0: right after a release the new entry makes it
+    rebuild, but a documentation round between releases (or a second push
+    after the release's) copies the new pages over and publishes none of
+    them. Run it as `ssh main 'bash /root/filex-docs-refresh.sh --force'`
+    then (the ship's own refresh runs with a release, whose entry is new).
 
     Then read the live page back - a page that builds is not a page that
     published:

@@ -707,9 +707,17 @@ class Chain {
       60,
       2000,
     );
+    // ⚠ MySQL too (task #429): its image initializes with a temporary server
+    // started with --skip-networking (port 0), on the socket alone. Measured
+    // on this host (mysql:8.4.13, 2026-12-09): a socket `mysqladmin ping`
+    // answered it about two seconds before 3306 was open. This `select 1`
+    // did not in that run (the root password is set late in the init), but
+    // it asks the same server.
     const my = await this.waitFor(
       'MySQL',
-      () => docker(['exec', '-e', `MYSQL_PWD=${pw}`, `${this.P}-my`, 'mysql', '-uroot', '-e', 'select 1']).status === 0,
+      () =>
+        docker(['exec', '-e', `MYSQL_PWD=${pw}`, `${this.P}-my`, 'mysql', '-h', '127.0.0.1', '--protocol=tcp', '-uroot', '-e', 'select 1'])
+          .status === 0,
       90,
       2000,
     );

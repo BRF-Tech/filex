@@ -113,9 +113,14 @@ const origin = computed(() => connectionsOrigin(props.config, publicUrl.value));
  * origin would print a URL that reaches the web app — which is exactly how the
  * first real-client run failed.
  */
-const s3 = ref<{ accessKeyID: string; secret?: string; endpoint: string; pathStyle: boolean } | null>(
-  null,
-);
+const s3 = ref<{
+  accessKeyID: string;
+  secret?: string;
+  endpoint: string;
+  pathStyle: boolean;
+  /** The bucket name the key answers to, when it has one of its own. */
+  bucket?: string;
+} | null>(null);
 
 /**
  * What the SSH key panel published: where the SFTP endpoint listens, the login
@@ -145,6 +150,7 @@ const guide = computed<ProtocolGuide | null>(() =>
       s3Endpoint: s3.value?.endpoint,
       s3PathStyle: s3.value?.pathStyle,
       s3AccessKeyID: s3.value?.accessKeyID || undefined,
+      s3Bucket: s3.value?.bucket,
       s3Secret: s3.value?.secret,
       sftpHost: sftp.value?.host || undefined,
       sftpPort: sftp.value?.port,

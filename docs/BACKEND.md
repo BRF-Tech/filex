@@ -430,7 +430,7 @@ lists and mints ([PROTOCOLS.md → S3](PROTOCOLS.md#s3)). Minting needs
 ```json
 { "endpoint": "https://s3.example.com", "enabled": true, "path_style": false,
   "keys": [ { "id": 7, "access_key_id": "FLX…", "user_id": 3, "label": "rating app",
-              "bucket": "main", "prefix": "apps/rating", "chroot": true,
+              "bucket": "main", "prefix": "apps/rating", "chroot": true, "virtual_bucket": "ratings",
               "created_at": "…", "last_used_at": "…", "expires_at": "…", "disabled_at": "…" } ] }
 ```
 
@@ -439,7 +439,7 @@ and its `secret` - the only time the secret leaves the server:
 
 ```json
 { "label": "rating app", "bucket": "main", "prefix": "apps/rating", "chroot": true,
-  "api_token_id": 12, "expires_at": "2027-01-01T00:00:00Z" }
+  "virtual_bucket": "ratings", "api_token_id": 12, "expires_at": "2027-01-01T00:00:00Z" }
 ```
 
 | Field | |
@@ -447,6 +447,7 @@ and its `secret` - the only time the secret leaves the server:
 | `label` | the name the list shows |
 | `bucket`, `prefix` | the confinement, both optional: one bucket (a storage's name), and a folder inside it. Without `bucket` the key reaches every storage its owner can |
 | `chroot` | **Show folder as root**. Without it the confinement is a filter: the client sends full keys and filex refuses those outside the folder. With it the folder is the client's root: keys, listings, cursors and multipart answers are relative to it and never name it ([PROTOCOLS.md → credentials](PROTOCOLS.md#the-one-thing-to-understand-first-credentials)). Needs `bucket` and a folder written as a plain path (no empty, `.` or `..` part, no backslash), else `400 s3_key_chroot_needs_folder`. A key minted from a token limited to a folder may leave `prefix` out: it inherits the token's folder and is rooted there |
+| `virtual_bucket` | the bucket name the key answers to in place of `bucket` (0.67). While it is set it is the only name the key accepts: `bucket`'s own name, its storage uid and every other bucket are NoSuchBucket, and listings, multipart answers and copy sources speak this name ([PROTOCOLS.md → credentials](PROTOCOLS.md#the-one-thing-to-understand-first-credentials)). 3 to 63 lowercase letters, digits and hyphens with a letter or digit at each end (S3's bucket-name rule, so both addressing styles reach it); needs a `bucket` (or a parent token's), is never that bucket's own name and never shaped like a storage uid, else `400 s3_key_virtual_bucket_invalid`. Left out when the key has none |
 | `api_token_id` | mint the key from one of the caller's API tokens: it carries that token's verbs, folder and expiry, and is revoked with it |
 | `expires_at` | RFC 3339; never later than the parent token's expiry |
 

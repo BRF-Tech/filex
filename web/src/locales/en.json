@@ -1290,7 +1290,8 @@
       "groupsRenamed": "{n} renamed | {n} renamed",
       "groupsRestored": "{n} back in the directory | {n} back in the directory",
       "groupsRemoved": "{n} removed from the directory | {n} removed from the directory",
-      "groupsByHand": "{n} already linked by hand | {n} already linked by hand"
+      "groupsByHand": "{n} already linked by hand | {n} already linked by hand",
+      "membersUnread": "The directory’s groups come in, but their members are not read (group_attr is off and there is no group_filter): the groups stay empty, and a role or a folder given to one reaches nobody."
     },
     "sections": {
       "connection": "Connection",

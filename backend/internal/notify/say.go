@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
@@ -488,7 +489,7 @@ func (c *composer) vars(event, title, body string, meta map[string]any, target r
 		"folder":    folder,
 		"file":      first(str(meta["file"]), c.baseOf(p), p),
 		"storage":   first(str(meta["storage"]), target.storage),
-		"reason":    first(str(meta["reason"]), body),
+		"reason":    first(reasonText(meta, c.lang), str(meta["reason"]), body),
 		"signature": str(meta["signature"]),
 		"from":      from,
 		"to":        first(to, p),
@@ -514,6 +515,36 @@ func (c *composer) vars(event, title, body string, meta map[string]any, target r
 		// ⚠ Never a person's e-mail address: it is an identity, and a toast
 		// is read over a shoulder. No phrase names who did something.
 	}, count
+}
+
+// reasonText is a reason kept as a code (meta `reason_code`, its params in
+// `reason_params`) in the reader's language: a staged upload's failure since
+// task #429, whose English `reason` stays beside it for a webhook and for a
+// reader of an older server. "" when the row has no code, or one the
+// catalogue does not know.
+func reasonText(meta map[string]any, lang string) string {
+	code := str(meta["reason_code"])
+	if code == "" {
+		return ""
+	}
+	params := apierr.Params{}
+	switch ps := meta["reason_params"].(type) {
+	case map[string]any:
+		for k, v := range ps {
+			if s, ok := v.(string); ok {
+				params[k] = s
+			}
+		}
+	case apierr.Params:
+		for k, v := range ps {
+			params[k] = v
+		}
+	case map[string]string:
+		for k, v := range ps {
+			params[k] = v
+		}
+	}
+	return apierr.Text(lang, code, params)
 }
 
 // noticeText is one of a row's per-language texts (`<prefix><lang>`, written

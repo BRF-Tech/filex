@@ -373,3 +373,36 @@ func TestAppStateOfAnOlderVersionIsSettledOnEveryEngine(t *testing.T) {
 		})
 	}
 }
+
+// TestDeleteStorageTakesItsAppStateOnEveryEngine (task #429): app_plugin_state
+// has no foreign key to storages, so up to 0.66 deleting a storage left every
+// app's records on it behind - its files', and those its trash entries carry.
+// They go with the storage now, in the same transaction; another storage's
+// stay.
+func TestDeleteStorageTakesItsAppStateOnEveryEngine(t *testing.T) {
+	for _, e := range engines() {
+		t.Run(e.name, func(t *testing.T) {
+			sqlDB, drv := openMigrated(t, e)
+			store := drv.NewStore(sqlDB)
+			ctx := context.Background()
+			mk := func(name string) *model.Storage {
+				st, err := store.CreateStorage(ctx, &model.Storage{Name: name, Driver: "local", MountPath: "/" + name,
+					ConfigJSON: []byte(`{"root":"/nowhere"}`), Enabled: true})
+				require.NoError(t, err)
+				return st
+			}
+			gone, kept := mk("gone"), mk("kept")
+			names := map[int64]string{gone.ID: "gone", kept.ID: "kept"}
+
+			setState(t, store, 7, gone.ID, "Board/plan.pdf", "status", "waiting")
+			setState(t, store, 8, gone.ID, "Board/plan.pdf", "runs", "3")
+			setState(t, store, 7, gone.ID, ".filex-trash/1700000000-old.txt", "status", "trashed")
+			setState(t, store, 7, kept.ID, "Board/plan.pdf", "status", "signed")
+
+			require.NoError(t, store.DeleteStorage(ctx, gone.ID))
+			require.Equal(t, []string{"kept:Board/plan.pdf=signed"}, stateRecords(t, sqlDB, names))
+			_, err := store.GetStorage(ctx, gone.ID)
+			require.Error(t, err, "the storage's row is gone too")
+		})
+	}
+}

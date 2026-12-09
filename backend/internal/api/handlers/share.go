@@ -1089,7 +1089,19 @@ func (h *Share) HandleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// PIN required and none supplied: the form.
+	//
+	// ⚠ Not for a drag out of the link page (#240, `drag=1`, lib/dragOut
+	// shareDragUrl). The browser's download stack fetches a file dropped on
+	// the desktop and saves whatever it is answered under the file's name:
+	// the form would land as "report.pdf" holding a PIN page. The page drags
+	// only once the link is open, with its unlock cookie; when that is gone
+	// (expired, cleared) the answer is an error, which the browser shows as a
+	// failed download. The PIN never rides in a dragged address.
 	if !unlocked && pin == "" {
+		if r.URL.Query().Get("drag") == "1" {
+			http.Error(w, "pin required: open the link and enter its PIN again", http.StatusUnauthorized)
+			return
+		}
 		h.renderPINForm(w, r, sh, tok, "")
 		return
 	}

@@ -6,11 +6,13 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -820,8 +822,19 @@ func TestQuotaIsEnforcedBeforeTheBytesLand(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 	_, _ = w.Write(bytes.Repeat([]byte("x"), 4096))
-	if err := w.Close(); err == nil {
+	err = w.Close()
+	if err == nil {
 		t.Fatal("an over-quota upload was accepted")
+	}
+	// SSH_FX_FAILURE with the reason in words of the reply's own: SFTP v3 has
+	// no quota status. Before 0.67 the message was the quota package's
+	// "quota: exceeded" (task #429).
+	var se *sftp.StatusError
+	if !errors.As(err, &se) || se.FxCode() != sftp.ErrSSHFxFailure {
+		t.Fatalf("over-quota close = %v, want SSH_FX_FAILURE", err)
+	}
+	if msg := err.Error(); !strings.Contains(msg, "quota exceeded") || strings.Contains(msg, "quota: ") {
+		t.Fatalf("the status message = %q, want \"quota exceeded\" in filex's words", msg)
 	}
 	// ⚠ And it is not on disk. A quota checked after the write means the disk
 	// already holds what the quota was meant to prevent.

@@ -1,14 +1,20 @@
 // S3 access keys that show their folder as the bucket root (0.66, PR #156,
-// GitHub #155, task #423).
+// GitHub #155, task #423), and keys that answer to a bucket name of their
+// own (0.67, PR #162, GitHub #161, task #430).
 //
 //   node e2e/shots/s3keys.mjs       (from the repo root; `pnpm shots` runs it)
 //
 // Writes e2e/.artifacts/shots/capture/s3keys/ (or SHOTS_OUT):
 //
-//   s3-key-root-1440.png   Connections → S3 → Access keys: a new key's
-//                          bucket and folder chosen, "Show folder as root"
-//                          ticked with what it does said under it, and a
-//                          rooted key in the list wearing its pill
+//   s3-key-root-1440.png      Connections → S3 → Access keys: a new key's
+//                             bucket and folder chosen, "Show folder as root"
+//                             ticked with what it does said under it, and a
+//                             rooted key in the list wearing its pill
+//   s3-key-virtual-1440.png   the same panel with a key that answers to a
+//                             virtual bucket listed as "ratings →
+//                             Media/apps/rating" beside its one rooted pill,
+//                             and a new key's virtual name typed beside its
+//                             bucket with the rule said under the form
 //
 // ⚠ An access key id is new on every run: the list's answer is changed on
 // the way to the page so the picture shows one fixed example (a run's real
@@ -23,6 +29,7 @@ const SET = 's3keys';
 const ADMIN = { email: 'demo@demo.com', password: 'demo-shots' };
 const STORAGE = 'Media';
 const SAMPLE_KEY = 'FLXEXAMPLEROOTED7Q2M';
+const SAMPLE_VIRTUAL_KEY = 'FLXEXAMPLEVIRTUAL8RT';
 
 async function pick(page, testid, value) {
   await page.getByTestId(testid).click();
@@ -48,12 +55,17 @@ async function main() {
     await admin.post('/api/notifications/read-all', {});
 
     const ctx = await newContext(browser, { height: 900 });
+    // Filled in once the second picture's key is minted (below).
+    let virtualKey = '';
     await ctx.route('**/api/auth/s3-keys', async (route) => {
       if (route.request().method() !== 'GET') return route.continue();
       const res = await route.fetch();
       const body = await res.json();
       if (!(body.keys ?? []).some((k) => k.access_key_id === realKey)) throw new Error('the list does not hold the minted key');
-      for (const k of body.keys ?? []) if (k.access_key_id === realKey) k.access_key_id = SAMPLE_KEY;
+      for (const k of body.keys ?? []) {
+        if (k.access_key_id === realKey) k.access_key_id = SAMPLE_KEY;
+        if (virtualKey && k.access_key_id === virtualKey) k.access_key_id = SAMPLE_VIRTUAL_KEY;
+      }
       await route.fulfill({ response: res, json: body });
     });
     const page = await ctx.newPage();
@@ -80,8 +92,56 @@ async function main() {
     await page.mouse.move(4, 4);
     await sleep(500);
     await shot(keys, SET, 's3-key-root-1440.png');
+
+    // ── a key that answers to a bucket name of its own (task #430) ──
+    const vminted = await admin.post('/api/auth/s3-keys', {
+      label: 'Ratings app',
+      bucket: STORAGE,
+      prefix: 'apps/rating',
+      chroot: true,
+      virtual_bucket: 'ratings',
+    });
+    virtualKey = vminted.key?.access_key_id ?? '';
+    if (!virtualKey || vminted.key?.virtual_bucket !== 'ratings') {
+      throw new Error(`the virtual key was not minted as one: ${JSON.stringify(vminted.key ?? vminted).slice(0, 300)}`);
+    }
+    await page.reload();
+    await page.getByTestId('connections-panel').waitFor({ timeout: 20_000 });
+    await pick(page, 'guide-protocol', 's3');
+    await keys.waitFor({ timeout: 20_000 });
+    await keys.getByText(SAMPLE_VIRTUAL_KEY).waitFor({ timeout: 20_000 });
+    // ⚠ What PR #162 got wrong, measured on the drawn page and said all at
+    // once (task #430): the row says "rooted" once, the pill, and not a
+    // "· rooted" suffix as well; neither the scope nor its pill is cut at
+    // the column's shipped width; and the Create key button keeps its own
+    // width while the chroot box is not drawn (no folder yet), where the
+    // PR's grid put it in a 1fr column, wider than the name's own field.
+    const wrong = [];
+    const row = keys.locator('.fe-list__row', { hasText: SAMPLE_VIRTUAL_KEY });
+    const rowText = (await row.innerText()).replace(/\s+/g, ' ');
+    if ((rowText.match(/rooted/g) ?? []).length !== 1 || rowText.includes('·')) wrong.push(`the row does not say "rooted" once: "${rowText}"`);
+    for (const el of [row.locator('.fe-s3keys__scope .fe-list__cell-text'), row.getByTestId('s3-key-rooted')]) {
+      if (await el.evaluate((e) => e.scrollWidth > e.clientWidth + 1)) wrong.push(`the scope is cut: "${rowText}"`);
+    }
+    // A new key being made with a name of its own, beside the bucket it
+    // renames.
+    await keys.getByTestId('s3-key-label').fill('Invoices app');
+    await pick(page, 's3-key-bucket', STORAGE);
+    await keys.getByTestId('s3-key-virtual-bucket').fill('invoices');
+    const mint = await keys.getByTestId('s3-key-mint').boundingBox();
+    const named = await keys.getByTestId('s3-key-virtual-bucket').boundingBox();
+    if (!mint || !named || mint.width >= named.width) wrong.push(`the Create key button is stretched: ${JSON.stringify({ mint, named })}`);
+    if (wrong.length) throw new Error(`the virtual key's panel:\n  ${wrong.join('\n  ')}`);
+    await keys.getByTestId('s3-key-prefix').fill('apps/invoices');
+    // Its rule is said under the form, not in a hover title.
+    await keys.getByTestId('s3-key-virtual-bucket-hint').waitFor();
+    await mustSay(keys, 'the S3 keys', ['Ratings app', 'ratings → Media/apps/rating', SAMPLE_VIRTUAL_KEY, 'lowercase letters, digits and hyphens']);
+    await keys.scrollIntoViewIfNeeded();
+    await page.mouse.move(4, 4);
+    await sleep(500);
+    await shot(keys, SET, 's3-key-virtual-1440.png');
     await ctx.close();
-    log('S3 keys: a rooted key listed, and Show folder as root chosen for a new one');
+    log('S3 keys: a rooted key listed, and Show folder as root chosen for a new one; a key with a virtual bucket listed, and one being made');
   } finally {
     await browser.close();
     await inst.stop();

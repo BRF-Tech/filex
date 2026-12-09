@@ -193,7 +193,7 @@ the caller).
 | **Ceiling** | public drop link | `507` `quota_exceeded` · `413` `file_too_large` |
 | **Ceiling** | WebDAV `PUT` | `507 Insufficient Storage`, a `PUT` with no `Content-Length` too (it was `405`, the status x/net/webdav gives a failed write) |
 | **Ceiling** | S3 gateway `PutObject`, `CompleteMultipartUpload` | `413` `EntityTooLarge`. A chunked body is held to its declared `x-amz-decoded-content-length`, and one that is longer or shorter is `400` `IncompleteBody` (since 0.54.0) |
-| **Ceiling** | SFTP, FTPS, NFS writes | SFTP: `SSH_FX_FAILURE` with the message `quota: exceeded`. FTPS: `550 Issue during transfer: quota: exceeded`. NFS: `NFS3ERR_IO`. None of the three is the protocol's own "no space" answer yet |
+| **Ceiling** | SFTP, FTPS, NFS writes | Each protocol's own answer (since 0.67): FTPS `552 Issue during transfer: storage limit exceeded: quota exceeded` (552 is FTP's "exceeded storage allocation"; it was `550` with the quota package's words). NFS `NFS3ERR_DQUOT`, a client's "Disk quota exceeded" (it was `NFS3ERR_IO`, "the disk failed", which a client retries). SFTP `SSH_FX_FAILURE` with the message `quota exceeded`: SFTP v3, the version every client speaks, has no quota status (`SSH_FX_QUOTA_EXCEEDED` is version 5's). The per-file limit: FTPS `552 … the file is larger than your per-file upload limit`, NFS `NFS3ERR_FBIG`, SFTP `SSH_FX_FAILURE` with the same words. A failure to read the usage is the server's own: FTPS answers `550 … internal error (request id <id>)` with the error in the log under that id, SFTP a bare `SSH_FX_FAILURE` |
 | **Staging disk headroom** | staged upload `begin` | `507` `{"code":"NO_DISK_SPACE"}` |
 
 At staged upload `begin` and in the staged ingest the ceiling is checked
@@ -223,9 +223,9 @@ much room they have left.
 | Upload ticket | `507` `quota_exceeded` · `413` `file_too_large` | `413` `storage_too_large` |
 | WebDAV | `507 Insufficient Storage` | `413 Request Entity Too Large` |
 | S3 gateway | `413` `EntityTooLarge` | `400` `EntityTooLarge` |
-| SFTP | `SSH_FX_FAILURE`, `quota: exceeded` | `SSH_FX_FAILURE`, `the file is larger than this storage takes` |
-| FTPS | `550` | `552` |
-| NFS | `NFS3ERR_IO` | `NFS3ERR_FBIG` |
+| SFTP | `SSH_FX_FAILURE`, `quota exceeded` | `SSH_FX_FAILURE`, `the file is larger than this storage takes` |
+| FTPS | `552`, `quota exceeded` | `552`, `the file is larger than this storage takes` |
+| NFS | `NFS3ERR_DQUOT` | `NFS3ERR_FBIG` |
 
 ⚠ The S3 gateway answers both with the code `EntityTooLarge`, and the status
 tells them apart on purpose. `400 EntityTooLarge` is what AWS S3 itself answers

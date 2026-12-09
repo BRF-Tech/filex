@@ -404,7 +404,9 @@ Every directory group becomes a filex group of the same name, linked to it,
 so its members fill it: sync reads each person's groups from `group_attr`
 (`memberOf` unless set otherwise) or finds them with `group_filter` - see
 [Groups](#groups). With `group_attr: off` and no `group_filter` the groups
-come in empty, and a role given to one reaches nobody. On the Groups page
+come in empty, and a role given to one reaches nobody; since 0.67 the last
+run on the provider's card says so (the report's `group_members_unread`),
+where it said nothing. On the Groups page
 they carry **LDAP**, and the filter **Synced from LDAP** lists them. Give
 them folders and roles in filex as with any group - a role is a custom one
 ([GROUPS.md → The role](GROUPS.md#the-role)). **Which groups exist is

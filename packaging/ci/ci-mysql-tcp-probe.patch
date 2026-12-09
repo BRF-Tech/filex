@@ -1,0 +1,30 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 73860c5..a5effe5 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -155,8 +155,12 @@ jobs:
+           MYSQL_ROOT_PASSWORD: filex
+           MYSQL_DATABASE: filex
+         ports: ["3306:3306"]
++        # Over TCP, like PostgreSQL's: while the image initializes it runs a
++        # temporary server with --skip-networking (port 0), on the Unix
++        # socket alone, and a socket ping answers it before anything listens
++        # on 3306 (the tests connect to 127.0.0.1:3306).
+         options: >-
+-          --health-cmd "mysqladmin ping -pfilex"
++          --health-cmd "mysqladmin ping -h 127.0.0.1 --protocol=tcp -pfilex"
+           --health-interval 5s --health-timeout 5s --health-retries 30
+       redis:
+         image: redis:7-alpine
+@@ -328,8 +332,10 @@ jobs:
+           MYSQL_ROOT_PASSWORD: filex
+           MYSQL_DATABASE: filex
+         ports: ["3306:3306"]
++        # Over TCP, as in the go job: a socket ping answers the temporary
++        # server of the image's initialization.
+         options: >-
+-          --health-cmd "mysqladmin ping -pfilex"
++          --health-cmd "mysqladmin ping -h 127.0.0.1 --protocol=tcp -pfilex"
+           --health-interval 5s --health-timeout 5s --health-retries 30
+     steps:
+       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

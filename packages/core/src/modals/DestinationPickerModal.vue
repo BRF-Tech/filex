@@ -44,7 +44,8 @@ import Modal from './Modal.vue';
 import { useLocale } from '../composables/useLocale';
 import type { FileApi, ManagerResponse } from '../composables/useFileApi';
 import type { LocaleCode } from '../types/ExplorerConfig';
-import { fileIconTile, iconTile } from '../lib/fileIcons';
+import { encryptedFolderTile, fileIconTile } from '../lib/fileIcons';
+import { useLookVars, type LookedNode } from '../lib/folderLook';
 import {
   DRIVES,
   type DestinationRow,
@@ -294,8 +295,30 @@ const targetName = computed(() =>
     : labelOfWire(at.value, drivesLabel.value),
 );
 
+/*
+ * A folder row is drawn by the same two calls as a folder in the listing
+ * behind the dialog (lib/fileIcons, lib/folderLook): its padlock when it is
+ * encrypted, its color and its emblem when it has an appearance (GitHub #157,
+ * task #426). Before 0.67 the rows drew a glyph of their own, the default
+ * folder for every one, so a team that sorts its folders by color lost the
+ * colors exactly where it chooses where things go.
+ */
+const lookOf = useLookVars();
+
+/** The row as a listing node, for the tile and its look. */
+function rowNode(row: DestinationRow): LookedNode & { type: string; basename: string; e2e?: boolean } {
+  return row.kind === 'file'
+    ? { type: 'file', basename: row.label }
+    : { type: 'dir', basename: row.label, e2e: row.e2e === true, look: row.look ?? null };
+}
+
 function rowIcon(row: DestinationRow): string {
-  return row.kind === 'file' ? fileIconTile({ type: 'file', basename: row.label }) : iconTile('folder');
+  const node = rowNode(row);
+  return node.e2e ? encryptedFolderTile(node) : fileIconTile(node);
+}
+
+function rowLook(row: DestinationRow): Record<string, string> | undefined {
+  return row.kind === 'dir' ? lookOf(rowNode(row)) : undefined;
 }
 
 function rowTitle(row: DestinationRow): string {
@@ -410,7 +433,7 @@ function choose(): void {
             @click="openRow(row)"
           >
             <!-- eslint-disable-next-line vue/no-v-html -- static markup from lib/fileIcons -->
-            <span class="fe-destpick__rowicon" aria-hidden="true" v-html="rowIcon(row)"></span>
+            <span class="fe-destpick__rowicon" aria-hidden="true" :style="rowLook(row)" v-html="rowIcon(row)"></span>
             <span class="fe-destpick__rowname"><bdi>{{ row.label }}</bdi></span>
             <!-- wiring:e2 vault — a vault is said to be one, open or not. -->
             <span v-if="row.vault" class="fe-destpick__rowtag" data-testid="destpicker-vault-tag">{{ t('destpicker.tag.vault') }}</span>

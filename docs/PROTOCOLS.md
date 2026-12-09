@@ -180,7 +180,34 @@ mount of a whole bucket would be indistinguishable from no confinement at
 all. A key minted from a token limited to a folder is rooted at that folder.
 The API field is `chroot` ([BACKEND.md](BACKEND.md#getpost-apiauths3-keys-)).
 
-![Connections, S3, Access keys: a new key's bucket and folder chosen with Show folder as root ticked and what it does said under it, and a rooted key in the list](https://filex.sh/shots/s3keys/s3-key-root-1440.ef14aaa31698.png)
+![Connections, S3, Access keys: a new key's bucket and folder chosen with Show folder as root ticked and what it does said under it, and a rooted key in the list](https://filex.sh/shots/s3keys/s3-key-root-1440.795ce460e475.png)
+
+A key can also answer to a **bucket name of its own** (a *virtual bucket*,
+0.67, GitHub #161). An application that expects a bucket of its own, `agp`,
+can then be handed one folder of a shared bucket without knowing it: the
+client addresses `/agp/<key>` path-style or `agp.<host>/<key>` virtual-hosted,
+and filex translates the name back to the key's bucket right after the
+signature is verified, before the folder confinement and root mounting
+above apply. While the name is set it is the only one the key answers to: the
+backing bucket's own name, its storage uid and every other bucket are
+**NoSuchBucket**, and ListBuckets lists the virtual name alone, so nothing
+the client is told names the shared storage. Listings, multipart answers and
+copy sources speak the virtual name throughout. Without **Show folder as
+root** the name is a pure rename: the client still sends full object keys
+(`agp/a.json` under the folder `agp`), only the bucket changes.
+
+The name is chosen beside the bucket under **Connections → S3** and the key
+list shows it with the bucket it stands for (`agp → apps/agp`); the
+connection guide then writes it into every command it gives for that key.
+It follows S3's rule for a bucket name, so every client can address it in
+both styles: 3 to 63 lowercase letters, digits and hyphens, a letter or digit
+at each end, no dot (`app-logs`, not `App.Logs`). It needs a bucket, is never
+that bucket's own name and is never shaped like a storage uid; anything else
+is refused with `s3_key_virtual_bucket_invalid`
+([API-ERRORS.md](API-ERRORS.md)). The API field is `virtual_bucket`
+([BACKEND.md](BACKEND.md#getpost-apiauths3-keys-)).
+
+![Connections, S3, Access keys: a key that answers to the virtual bucket ratings listed with the bucket and folder it stands for and its rooted pill, and a new key's virtual bucket name typed beside its bucket with the rule said under the form](https://filex.sh/shots/s3keys/s3-key-virtual-1440.af47275cb96b.png)
 
 On top of
 that the **account's permissions** apply: `access.webdav`, `access.sftp`,
@@ -232,6 +259,18 @@ files answers "directory not empty" (S3: `204`, and the folder stays, as on
 S3), and a file-removal command (SFTP `REMOVE`, FTP `DELE`) never removes a
 folder ("is a directory"). NFS says both in fewer words than the others
 ([known limits](FILE-NAMES.md#known-limits)).
+
+**A write over the owner's quota** is refused before its bytes reach the storage,
+in each protocol's own words: WebDAV `507 Insufficient Storage`, the S3 gateway
+`413 EntityTooLarge`, FTPS `552` ("exceeded storage allocation"), NFS
+`NFS3ERR_DQUOT` ("Disk quota exceeded"), and SFTP `SSH_FX_FAILURE` with the
+message *quota exceeded*, because SFTP v3 has no quota status. Before 0.67 FTPS
+answered `550` and NFS `NFS3ERR_IO`, a failing disk that a client retries
+([Quotas](QUOTAS.md#a-quota-and-the-storage-limit)). **A failure of the server's
+own** (an object store or a share refusing for its own reasons) is answered as
+one and never in the storage's words, which name buckets, keys and paths on the
+server: FTPS says `internal error (request id <id>)` and logs the storage's
+error under that id, SFTP a bare `SSH_FX_FAILURE`, NFS `NFS3ERR_IO`.
 
 ⚠⚠ **One thing is not shared: version history.** WebDAV and the S3 gateway take a
 pre-write snapshot; **SFTP, FTPS and NFS do not**, so an overwrite over those three

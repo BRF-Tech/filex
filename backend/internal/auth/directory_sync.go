@@ -57,6 +57,11 @@ type DirectorySyncReport struct {
 	GroupsRestored     int `json:"groups_restored"`
 	GroupsRemoved      int `json:"groups_removed"`
 	GroupsLinkedByHand int `json:"groups_linked_by_hand"`
+	// GroupMembersUnread: groups are brought in (sync_groups), but nobody's
+	// groups are read (group_attr off and no group_filter), so they stay
+	// empty and a role or a folder given to one reaches nobody (task #429).
+	// The panel says so in the reader's language.
+	GroupMembersUnread bool `json:"group_members_unread,omitempty"`
 	// Problems names up to MaxSyncProblems entries that went wrong; Error
 	// is set when the run stopped.
 	Problems []string `json:"problems,omitempty"`

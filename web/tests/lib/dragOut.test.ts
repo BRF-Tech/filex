@@ -113,6 +113,21 @@ describe('DownloadURL drag (browser path)', () => {
     expect(payload).toBe('application/octet-stream:belge.pdf:https://fm.example.com/x');
   });
 
+  it('sends the type without its parameters, so a colon in one cannot move the cut (#240)', () => {
+    // A share link's file and many rows carry `text/plain; charset=utf-8`.
+    expect(downloadUrlPayload(rows[0]!, 'https://fm.example.com/x', 'text/plain; charset=utf-8')).toBe(
+      'text/plain:belge.pdf:https://fm.example.com/x',
+    );
+    // Chromium cuts at the first two colons: this one would make the address
+    // a piece of the name.
+    expect(downloadUrlPayload(rows[0]!, 'https://fm.example.com/x', 'multipart/mixed; boundary="a:b"')).toBe(
+      'multipart/mixed:belge.pdf:https://fm.example.com/x',
+    );
+    expect(downloadUrlPayload(rows[0]!, 'https://fm.example.com/x', 'not a type')).toBe(
+      'application/octet-stream:belge.pdf:https://fm.example.com/x',
+    );
+  });
+
   it('refuses a folder — Chromium can only download one FILE this way', () => {
     expect(downloadUrlPayload(rows[1]!, 'https://fm.example.com/x')).toBeNull();
   });

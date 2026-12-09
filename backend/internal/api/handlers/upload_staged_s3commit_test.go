@@ -38,6 +38,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/api"
+	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/notify"
 	"github.com/brf-tech/filex/backend/internal/storage"
@@ -272,7 +273,22 @@ func TestStagedUpload_FailedTransferIsVisibleToTheUser(t *testing.T) {
 	assert.Equal(t, notify.SeverityError, e.Severity)
 	require.NotNil(t, e.Node)
 	assert.Equal(t, "doomed.mp3", e.Node.Name)
-	assert.Contains(t, fmt.Sprint(e.Meta["reason"]), "not seekable",
-		"the notification must carry why, not just that")
+	// Why, in the reader's language and in none of the driver's words (task
+	// #429): the S3 SDK's error names the bucket and the key, and before 0.67 it
+	// was the notification's reason word for word. The reason is a code with
+	// the request id the server's log keeps the driver's error under.
+	assert.Equal(t, "upload_store_failed", e.Meta["reason_code"])
+	params, _ := e.Meta["reason_params"].(apierr.Params)
+	requestID := params["request_id"]
+	assert.Regexp(t, `^[0-9a-f]{16}$`, requestID)
+	for _, lang := range []string{"en", "tr"} {
+		said := notify.SayEvent(lang, e)
+		assert.Contains(t, said.Body, requestID, lang)
+		assert.NotContains(t, said.Body, "not seekable", lang)
+		assert.NotContains(t, said.Body, "S3", lang)
+	}
+	assert.Contains(t, notify.SayEvent("tr", e).Body, "kaydedilemedi")
+	assert.NotContains(t, fmt.Sprint(e.Meta["reason"]), "not seekable",
+		"the English reason a webhook reads carries none of the driver's words either")
 	require.NotNil(t, e.UserID, "the bell entry belongs to whoever uploaded it")
 }

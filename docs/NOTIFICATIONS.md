@@ -433,7 +433,7 @@ of them tickable on a target in **Admin → Webhooks**:
 |---|---|
 | `file.uploaded` | A write **created** a file that was not there before. Since 0.51 also the file an ONLYOFFICE edit was saved as, beside a document in a format the document server does not write (`meta.saved_beside`: the document that was edited; the editors' own words in `meta.title_<lang>` / `meta.body_<lang>`; [ONLYOFFICE.md → A save in another format](ONLYOFFICE.md#a-save-in-another-format)). |
 | `file.updated` | A write **replaced the bytes of a file that already existed** - an editor save, a re-upload over the same name, a WebDAV `PUT`/S3 `PutObject` over an existing key. |
-| `file.upload_failed` | Bytes filex had already acknowledged could not be written to the storage driver. Since 0.51 also an ONLYOFFICE save filex did not write: a `.csv` save that was not CSV text, or a save in a format filex does not keep (`meta.origin: "onlyoffice"`, `meta.reason`, the editors' own words in `meta.title_<lang>` / `meta.body_<lang>`; [ONLYOFFICE.md → What a save writes](ONLYOFFICE.md#what-a-save-writes), [A save in another format](ONLYOFFICE.md#a-save-in-another-format)). |
+| `file.upload_failed` | Bytes filex had already acknowledged could not be written to the storage driver: `meta.reason` is the English sentence, `meta.reason_code` / `meta.reason_params` the failure's code (`upload_store_failed` with a `request_id` the server log keeps the storage's error under, or `storage_too_large`, `storage_unavailable`, `read_only`), and the notification says it in its reader's language; never the storage's own words since 0.67 ([UPLOADS.md](UPLOADS.md#commit)). Since 0.51 also an ONLYOFFICE save filex did not write: a `.csv` save that was not CSV text, or a save in a format filex does not keep (`meta.origin: "onlyoffice"`, `meta.reason`, the editors' own words in `meta.title_<lang>` / `meta.body_<lang>`; [ONLYOFFICE.md → What a save writes](ONLYOFFICE.md#what-a-save-writes), [A save in another format](ONLYOFFICE.md#a-save-in-another-format)). |
 | `file.deleted` | Permanent removal (trash purge, or a hard delete on a driver without move support). |
 | `file.trashed` | Soft delete - the file was moved into `.filex-trash/` and is restorable. |
 | `file.moved` | A file was moved or renamed. `meta.from` / `meta.to` carry both paths. |
@@ -1246,7 +1246,7 @@ say where each switch is saved:
   this device's, and another device keeps its own. The part is drawn only
   where the device has one of them.
 
-![User settings, Notifications in Turkish, dark: Hesabım, with the in-app bell's switch and the events it tells about](https://filex.sh/shots/usersettings/notifications-tr-dark-1440.82c54160465f.png)
+![User settings, Notifications in Turkish, dark: Hesabım, with the in-app bell's switch and the events it tells about](https://filex.sh/shots/usersettings/notifications-tr-dark-1440.50a2e8f1e738.png)
 
 `GET`/`PATCH /api/notifications/settings` stores one preference row per user:
 

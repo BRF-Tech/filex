@@ -1857,6 +1857,9 @@ nobody has opened), and its records must still be there.
   brings them back to where the item lands; a **purge** (one entry, **Empty
   trash**, the retention run) removes them.
 - **Deleted for good**: they are removed.
+- **The storage is deleted** (Admin → Storages): every record on it goes
+  with it, the trash's too, in the same transaction as the storage's row.
+  Before 0.67 they stayed behind with nothing to point at (task #429).
 - **Copied**: a copy is a new file and starts with none. The S3 API has no
   rename: a client's copy and delete is a new file and a delete, and the
   records go with the delete.

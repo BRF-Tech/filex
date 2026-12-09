@@ -49,9 +49,11 @@ async function up() {
   for (let i = 0; i < 90 && !(pg && my); i++) {
     // ⚠ Over TCP: while the image runs initdb its temporary server listens on
     // the Unix socket alone, and a socket probe says ready before the port
-    // the tests use opens (task #425).
+    // the tests use opens (task #425). MySQL's the same: its image
+    // initializes with a temporary server started with --skip-networking
+    // (task #429).
     pg ||= docker('exec', PG.name, 'pg_isready', '-h', '127.0.0.1', '-U', 'filex').status === 0;
-    my ||= docker('exec', MY.name, 'mysqladmin', 'ping', '-uroot', '-pfilex').status === 0;
+    my ||= docker('exec', MY.name, 'mysqladmin', 'ping', '-h', '127.0.0.1', '--protocol=tcp', '-uroot', '-pfilex').status === 0;
     if (!(pg && my)) await sleep(2000);
   }
   if (!pg) throw new Error('postgres never came up');

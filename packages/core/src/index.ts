@@ -406,6 +406,7 @@ export {
   requestRoot,
   pageRoot,
   shareDownloadUrl,
+  shareDragUrl,
   shareNoJsUrl,
   PublicLinkError,
   publicCaptchaReply,
@@ -418,6 +419,7 @@ export type {
   PublicStatus,
   PublicUpload,
   PublicUploadPass,
+  ShareDownloadOpts,
 } from './composables/usePublicLink';
 /* The bot check of every anonymous form (#294): the provider's widget, the
  * local proof of work for an outage, and the one rule a form sends by. ONE

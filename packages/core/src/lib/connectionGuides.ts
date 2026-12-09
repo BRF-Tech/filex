@@ -54,6 +54,12 @@ export interface GuideContext {
   s3PathStyle?: boolean;
   /** The access key id to write into the examples, when the caller has one. */
   s3AccessKeyID?: string;
+  /**
+   * The bucket name that key answers to when it has one of its own (a
+   * virtual bucket). It wins over `storage`: such a key refuses every other
+   * name, the storage's own included.
+   */
+  s3Bucket?: string;
   /** The freshly minted secret, shown only while the user is looking at it. */
   s3Secret?: string;
   /** The SFTP endpoint, as the server reports it. */
@@ -358,7 +364,10 @@ export const buildWebdavGuide: GuideBuilder = (ctx, t) => {
  */
 export const buildS3Guide: GuideBuilder = (ctx, t) => {
   const endpoint = (ctx.s3Endpoint || `${ctx.origin.replace(/\/+$/, '')}/s3`).replace(/\/+$/, '');
-  const bucket = ctx.storage || ctx.storages[0] || '<bucket>';
+  // ⚠ The key's own bucket name first: a key with a virtual bucket answers to
+  // that name and no other, so the storage picked above, filled in beside
+  // that key's id, made every command answer NoSuchBucket (task #430).
+  const bucket = ctx.s3Bucket || ctx.storage || ctx.storages[0] || '<bucket>';
   const akid = ctx.s3AccessKeyID || t('conn.guide.s3.keyPlaceholder');
   const secret = ctx.s3Secret || t('conn.guide.s3.secretPlaceholder');
   const pathStyle = ctx.s3PathStyle !== false;
@@ -366,7 +375,11 @@ export const buildS3Guide: GuideBuilder = (ctx, t) => {
 
   const facts: GuideFact[] = [
     { label: t('conn.guide.s3.fact.endpoint'), value: endpoint, hint: t('conn.guide.s3.fact.endpointHint') },
-    { label: t('conn.guide.s3.fact.bucket'), value: bucket, hint: t('conn.guide.s3.fact.bucketHint') },
+    {
+      label: t('conn.guide.s3.fact.bucket'),
+      value: bucket,
+      hint: t(ctx.s3Bucket ? 'conn.guide.s3.fact.bucketVirtualHint' : 'conn.guide.s3.fact.bucketHint'),
+    },
     { label: t('conn.guide.s3.fact.key'), value: akid, hint: t('conn.guide.s3.fact.keyHint') },
     {
       label: t('conn.guide.s3.fact.secret'),

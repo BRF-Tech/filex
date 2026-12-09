@@ -79,6 +79,16 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, p *protocol
 		WriteError(w, r, http.StatusBadRequest, "InvalidArgument", "x-amz-copy-source is malformed or names a version")
 		return
 	}
+	// The source bucket is client-facing spelling, exactly as the request
+	// target was: a virtual-bucket key names the source by its virtual name
+	// too, and the strict rule applies to it — the backing bucket's own name
+	// is not a source this key may read by (virtual.go).
+	backing, ok := backingBucket(p, src.Bucket)
+	if !ok {
+		WriteError(w, r, http.StatusNotFound, "NoSuchBucket", "the source bucket does not exist")
+		return
+	}
+	src.Bucket = backing
 	// The source is a key like any other (keyError): `./a.txt` or `a//a.txt`
 	// is a.txt spelled again, and a copy onto a.txt from that spelling passed
 	// the same-object test below and emptied the file it read from.

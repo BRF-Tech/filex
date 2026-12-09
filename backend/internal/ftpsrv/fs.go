@@ -2,14 +2,18 @@ package ftpsrv
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	iofs "io/fs"
+	"log/slog"
 	"math"
 	"os"
 	"path"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	ftpserver "github.com/fclairamb/ftpserverlib"
@@ -23,6 +27,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/protoperm"
+	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/space"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storageref"
@@ -603,10 +608,14 @@ func (f *fs) OpenFile(string, int, os.FileMode) (afero.File, error) {
 // transfer: …", "Could not create …: …"), so what reaches the client is this
 // function's answer word for word. A driver's own error carries the server's
 // path (`open /srv/<storage root>/…: file name too long`); only its errno
-// travels (task #238).
+// travels (task #238). Anything else a driver says - an object store's
+// bucket and key, an SMB share's path, a remote server's own words - is the
+// server's fault, answered with a request id and logged in full under it
+// (serverFault, task #429).
 func mapStorageErr(err error) error {
 	var pathErr *iofs.PathError
 	var linkErr *os.LinkError
+	var errno syscall.Errno
 	switch {
 	case err == nil:
 		return nil
@@ -618,15 +627,62 @@ func mapStorageErr(err error) error {
 		return errNameTooLong
 	case storage.IsTooLarge(err):
 		return errTooLarge
+	case errors.Is(err, quota.ErrFileTooLarge):
+		return errOverUploadLimit
+	case errors.Is(err, quota.ErrQuotaExceeded):
+		return errQuotaExceeded
 	case errors.Is(err, leafname.ErrRefused):
 		return fmt.Errorf("%w: %w", ftpserver.ErrFileNameNotAllowed, err)
 	case errors.As(err, &pathErr):
 		return pathErr.Err
 	case errors.As(err, &linkErr):
 		return linkErr.Err
-	default:
+	case errors.As(err, &errno):
+		return errno
+	case errors.Is(err, ftpserver.ErrStorageExceeded), errors.Is(err, ftpserver.ErrFileNameNotAllowed):
+		// Already this package's own answer (errTooLarge, refuseName, …),
+		// built of words of its own.
 		return err
 	}
+	for _, own := range ownAnswers {
+		if errors.Is(err, own) {
+			return own
+		}
+	}
+	return serverFault(err)
+}
+
+// ownAnswers are filex's own refusals: their words name no path and tell the
+// client what happened, so the reply carries them - the sentinel itself, never
+// the error around it, which may name a key or a path. ⚠ The first match wins:
+// a sentinel that wraps another (ErrTakenMeanwhile wraps os.ErrExist) comes
+// before it.
+var ownAnswers = []error{
+	storage.ErrUnsupported,
+	storage.ErrUnavailable,
+	storage.ErrKindConflict,
+	storage.ErrTakenMeanwhile,
+	storage.ErrChangedMeanwhile,
+	storage.ErrMoveAcross,
+	protoperm.ErrEncryptionUndecided,
+	os.ErrExist,
+	os.ErrPermission,
+	os.ErrInvalid,
+	context.Canceled,
+	context.DeadlineExceeded,
+}
+
+// serverFault answers an error that is the server's own (task #429): the
+// reply says it is one and carries a request id, the log carries the error
+// in full under the same id, so the one line a client reports finds it. The
+// API's writeInternal (handlers/server_fault.go) and the S3 gateway's
+// internalError answer the same way.
+func serverFault(err error) error {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	id := hex.EncodeToString(b[:])
+	slog.Warn("ftps: internal error", slog.String("request_id", id), slog.Any("err", err))
+	return fmt.Errorf("internal error (request id %s)", id)
 }
 
 // errNameTooLong is a name the storage could not hold: 553, the reply FTP
@@ -638,6 +694,15 @@ var errNameTooLong = fmt.Errorf("%w: name too long", ftpserver.ErrFileNameNotAll
 // (ftpserver.ErrStorageExceeded) - a refusal of this file, not a fault to
 // retry, and not the driver's text.
 var errTooLarge = fmt.Errorf("%w: the file is larger than this storage takes", ftpserver.ErrStorageExceeded)
+
+// errQuotaExceeded and errOverUploadLimit are the account's own ceilings
+// (internal/quota, task #429): 552 like errTooLarge, the reply FTP keeps for
+// "exceeded storage allocation", so a client stops rather than retries. Before
+// 0.67 they went out as the quota package's words with the default 550.
+var (
+	errQuotaExceeded   = fmt.Errorf("%w: quota exceeded", ftpserver.ErrStorageExceeded)
+	errOverUploadLimit = fmt.Errorf("%w: the file is larger than your per-file upload limit", ftpserver.ErrStorageExceeded)
+)
 
 // refuseName asks the one rule (internal/leafname) of the name rel would give
 // an entry, before anything is written: the list's refused names - a

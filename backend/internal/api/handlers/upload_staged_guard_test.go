@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/api"
+	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/notify"
 	"github.com/brf-tech/filex/backend/internal/staging"
@@ -442,7 +443,18 @@ func TestStagedUpload_FailedTransferKeepsStagingForRetry(t *testing.T) {
 	row, err := f.store.GetStagedUpload(context.Background(), id)
 	require.NoError(t, err)
 	assert.Equal(t, model.StagedUploadFailed, row.State)
-	assert.Contains(t, row.Error, "disk on fire")
+	// The row keeps a code and the request id the log has the driver's error
+	// under, never the driver's words (task #429): the resume oracle answers
+	// the row's error to the client.
+	assert.NotContains(t, row.Error, "disk on fire")
+	errCode, params, _ := apierr.Decode(row.Error)
+	assert.Equal(t, "upload_store_failed", errCode)
+	assert.Regexp(t, `^[0-9a-f]{16}$`, params["request_id"])
+	_, st := f.status(t, id)
+	assert.Equal(t, "upload_store_failed", st["error_code"])
+	assert.Contains(t, st["error"], params["request_id"])
+	assert.NotContains(t, st["error"], "disk on fire")
+	assert.NotContains(t, st["error"], "upload_store_failed", "a sentence, not the code")
 
 	node, err := f.store.GetNode(context.Background(), nodeID)
 	require.NoError(t, err)

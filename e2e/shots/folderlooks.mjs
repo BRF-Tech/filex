@@ -20,6 +20,10 @@
 //   looks-gallery-1440.png      the gallery, light and dark: the files fan
 //   looks-gallery-dark-1440.png out in front of each folder, and its emblem
 //                               is a badge on the front's corner, over them
+//   looks-picker-1440.png       the folder chooser behind "Move to…": every
+//                               row in its folder's color with its emblem,
+//                               the plain folder as filex draws it (0.67,
+//                               task #426; 0.66 drew every row plain)
 //
 // Before each view is taken, every emblem is checked to stand in front of
 // the files rising from its folder (0.66.0's first gallery drew it behind
@@ -285,7 +289,68 @@ async function main() {
         await vctx.close();
       }
     }
-    log('folder looks: the dialog, and the grid, list and gallery in light and dark');
+
+    // ── the folder chooser behind "Move to…" (task #426) ────────────────
+    // Each row is measured, not only photographed: a looked folder's icon
+    // carries its color and its emblem, drawn as a box with a size, and the
+    // plain folder carries neither.
+    const pctx = await newContext(browser, { height: 900 });
+    const ppage = await pctx.newPage();
+    await signIn(ppage, inst.url, ADMIN);
+    await openTeam(ppage, inst.url);
+    await chooseView(ppage, 'list');
+    const notes = ppage.locator('[data-fe-path]', { hasText: 'Team notes.md' }).first();
+    await notes.waitFor({ timeout: 15_000 });
+    await notes.click({ button: 'right' });
+    await ppage.getByRole('menuitem', { name: /^Move to/ }).click();
+    const picker = ppage.getByTestId('destpicker');
+    await picker.waitFor({ timeout: 15_000 });
+    const firstRow = picker.getByTestId(`destpicker-row-${LOOKS[0][0]}`);
+    if (!(await firstRow.isVisible().catch(() => false))) {
+      const storageRow = picker.getByTestId(`destpicker-row-${STORAGE}`);
+      if (await storageRow.count()) await storageRow.click();
+    }
+    await firstRow.waitFor({ timeout: 15_000 });
+    const want = Object.fromEntries(LOOKS.map(([name, v]) => [name, v.color]));
+    await ppage
+      .waitForFunction(
+        (names) => names.every((n) => (document.querySelector(`[data-testid="destpicker-row-${n}"] .fe-destpick__rowicon`)?.getAttribute('style') ?? '').includes('--flook-emblem')),
+        Object.keys(want),
+        { timeout: 20_000 },
+      )
+      .catch(() => {
+        throw new Error('the folder chooser: not every looked folder shows its emblem');
+      });
+    const rows = await ppage.evaluate(
+      ({ names, plain }) =>
+        [...names, plain].map((n) => {
+          const icon = document.querySelector(`[data-testid="destpicker-row-${n}"] .fe-destpick__rowicon`);
+          const emblem = icon?.querySelector('.fe-ftile__emblem');
+          const box = emblem?.getBoundingClientRect();
+          const tile = icon?.querySelector('.fe-ftile');
+          return {
+            name: n,
+            color: icon ? getComputedStyle(icon).getPropertyValue('--flook').trim().toLowerCase() : null,
+            drawn: tile ? getComputedStyle(tile).color : null,
+            looked: !!icon?.querySelector('.fe-ftile--look'),
+            emblem: box ? `${Math.round(box.width)}x${Math.round(box.height)}` : null,
+          };
+        }),
+      { names: Object.keys(want), plain: PLAIN },
+    );
+    const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+    const wrong = rows.filter((r) =>
+      r.name === PLAIN
+        ? r.color || r.looked || r.emblem
+        : r.color !== want[r.name] || r.drawn !== rgb(want[r.name]) || !r.looked || !r.emblem || Number(r.emblem.split('x')[0]) < 6,
+    );
+    if (wrong.length) throw new Error(`the folder chooser draws ${JSON.stringify(wrong)}`);
+    log(`the folder chooser: ${rows.map((r) => `${r.name} ${r.color || 'plain'}${r.emblem ? ` emblem ${r.emblem}` : ''}`).join(', ')}`);
+    await ppage.mouse.move(4, 4);
+    await sleep(500);
+    await shootWhole(ppage, ppage.locator('.fe-modal__card').last(), SET, 'looks-picker-1440.png', { restore: { width: 1440, height: 900 } });
+    await pctx.close();
+    log('folder looks: the dialog, the grid, list and gallery in light and dark, and the folder chooser');
   } finally {
     await browser.close();
     await inst.stop();

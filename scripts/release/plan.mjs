@@ -317,6 +317,9 @@ const WORKFLOW_GUARDS = [
   // initdb's temporary server answers on the socket
   // (packaging/ci/ci-postgres-tcp-probe.patch).
   'every PostgreSQL service is probed over TCP, never through its socket',
+  // #429: MySQL's the same way - its image initializes with a temporary
+  // server on the socket alone (packaging/ci/ci-mysql-tcp-probe.patch).
+  'every MySQL service is probed over TCP, never through its socket',
   // #181: the browser parts' preparation is the script CircleCI calls too
   // (packaging/ci/ci-browser-prep.patch).
   'every browser part is prepared by the script CircleCI calls too, and runs e2e/run.mjs',

@@ -47,6 +47,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/db"
@@ -58,6 +59,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
 	"github.com/brf-tech/filex/backend/internal/realtime"
+	"github.com/brf-tech/filex/backend/internal/srvtext"
 	"github.com/brf-tech/filex/backend/internal/staging"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/throughput"
@@ -440,7 +442,19 @@ func (h *StagedUpload) Status(w http.ResponseWriter, r *http.Request) {
 		"expires_at": h.idleDeadline(row.UpdatedAt),
 	}
 	if row.Error != "" {
-		resp["error"] = row.Error
+		// A failure kept with a code (stagedFailure, task #429) is said in the
+		// reader's language; a row an older server wrote is its plain text.
+		code, params, detail := apierr.Decode(row.Error)
+		resp["error"] = detail
+		if code != "" {
+			if said := apierr.Text(srvtext.Reader(r.Context()), code, params); said != "" {
+				resp["error"] = said
+			}
+			resp["error_code"] = code
+			if len(params) > 0 {
+				resp["error_params"] = params
+			}
+		}
 	}
 	if row.NodeID != nil {
 		resp["node_id"] = *row.NodeID
@@ -602,7 +616,9 @@ func (h *StagedUpload) Commit(w http.ResponseWriter, r *http.Request) {
 	}
 	op, err := h.Ops.Submit(bg, ops.OpUploadCommit, row.StorageID, []string{row.ID}, "")
 	if err != nil {
-		_ = h.Store.UpdateStagedUploadState(bg, row.ID, model.StagedUploadFailed, err.Error())
+		// The database's words go to the log (writeInternal), never the row.
+		_ = h.Store.UpdateStagedUploadState(bg, row.ID, model.StagedUploadFailed,
+			apierr.EncodeErr(apierr.New("internal_error", nil, nil)))
 		writeInternal(w, r, "submit", err)
 		return
 	}
@@ -679,13 +695,16 @@ func (h *StagedUpload) CommitUpload(ctx context.Context, uploadID string, progre
 		slog.Info("staged upload: commit for unknown id", slog.String("id", uploadID))
 		return nil
 	}
-	if err := h.transfer(ctx, row, progress); err != nil {
+	if terr := h.transfer(ctx, row, progress); terr != nil {
 		metrics.StagedFailed.Inc()
-		_ = h.Store.UpdateStagedUploadState(ctx, row.ID, model.StagedUploadFailed, err.Error())
+		requestID := serverFaultID(nil)
+		err := stagedFailure(terr, requestID)
+		_ = h.Store.UpdateStagedUploadState(ctx, row.ID, model.StagedUploadFailed, apierr.EncodeErr(err))
 		slog.Warn("staged upload: transfer failed",
 			slog.String("id", row.ID),
+			slog.String("request_id", requestID),
 			slog.String("path", row.StorageKey),
-			slog.String("err", err.Error()))
+			slog.String("err", terr.Error()))
 		// ⚠ Everything below is what makes the failure VISIBLE, and it is the
 		// point of issue #16: the client was answered 202 the moment the last
 		// chunk landed, so by now it has already drawn a finished upload. A
@@ -699,15 +718,55 @@ func (h *StagedUpload) CommitUpload(ctx context.Context, uploadID string, progre
 					slog.Int64("node", *row.NodeID), slog.String("err", serr.Error()))
 			}
 		}
+		code, params := apierr.CodeOf(err)
 		writehook.OnUploadFailed(context.WithoutCancel(ctx), row.StorageID, row.UserID,
 			row.StorageKey, path.Base(row.StorageKey), writehook.OriginManager, err.Error(),
-			map[string]any{"staged": true, "upload_id": row.ID})
+			map[string]any{"staged": true, "upload_id": row.ID, "reason_code": code, "reason_params": params})
 		return err
 	}
 	metrics.StagedCommitted.Inc()
 	metrics.StagedInFlight.Dec()
 	return nil
 }
+
+// stagedFailure is a transfer's failure as the upload's row, its op and the
+// uploader's notification keep it (task #429): a code the reader's language
+// says, never the driver's words. Those name the storage's place - a bucket
+// and a key, a share's path, the server's disk - and used to reach all three
+// word for word ("operation error S3: UploadPart, …"). The driver's error goes
+// to the log under requestID, which the sentence gives the person to report.
+// A refusal the person can act on keeps its own code: a file larger than the
+// storage takes, a storage that cannot be reached, a read-only one, and any
+// failure that already carries a code.
+func stagedFailure(err error, requestID string) error {
+	var said *apierr.Error
+	switch {
+	case storage.IsTooLarge(err):
+		said = apierr.New("storage_too_large", nil, nil)
+	case errors.Is(err, storage.ErrUnavailable):
+		said = apierr.New("storage_unavailable", nil, nil)
+	case errors.Is(err, storage.ErrReadOnly):
+		said = apierr.New("read_only", nil, nil)
+	default:
+		if code, params := apierr.CodeOf(err); code != "" {
+			said = apierr.New(code, params, nil)
+		} else {
+			said = apierr.New("upload_store_failed", apierr.Params{"request_id": requestID}, nil)
+		}
+	}
+	return &stagedFault{said: said, cause: err}
+}
+
+// stagedFault is stagedFailure's answer: its text is the code's English
+// sentence (the op's detail, the notification's English), and the driver's
+// error stays in the chain for errors.Is and out of every text.
+type stagedFault struct {
+	said  *apierr.Error
+	cause error
+}
+
+func (e *stagedFault) Error() string   { return e.said.Error() }
+func (e *stagedFault) Unwrap() []error { return []error{e.said, e.cause} }
 
 // logStagedWriteFailure emits one named, grep-able line -- "upload failed",
 // the same message and field shape vfUpload's write-error branch uses -- no

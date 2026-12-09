@@ -259,6 +259,25 @@ func (p *AppStateSQL) DeleteAppPluginStateUnder(ctx context.Context, storageID i
 	return gone, nil
 }
 
+// DropAppPluginStateOfStorage removes every app's records on a storage - its
+// files', and those its trash entries carry - and answers how many rows went
+// (task #429). The table has no foreign key to storages (00042), so up to
+// 0.66 deleting a storage left them behind: the background settle only looks
+// at a gone storage's records once, after an upgrade
+// (wasmplugin.StateSettler). Each driver's DeleteStorage calls it, in the
+// transaction that deletes the storage's row (it runs on the one ctx carries).
+func (p *AppStateSQL) DropAppPluginStateOfStorage(ctx context.Context, storageID int64) (int, error) {
+	if storageID <= 0 {
+		return 0, nil
+	}
+	res, err := Conn(ctx, p.Pool).ExecContext(ctx, p.q(`DELETE FROM app_plugin_state WHERE storage_id = ?`), storageID)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
 // AppStateIntoTrash is what a delete into the trash does to the apps'
 // per-file state (task #425): every record at the item's path and below goes
 // with it to its trash key. SoftDeleteAndRetag calls it on every engine, the

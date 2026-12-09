@@ -153,6 +153,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, http.StatusBadRequest, "InvalidRequest", err.Error())
 		return
 	}
+	// A key with a virtual bucket answers to that name and no other: the
+	// backing bucket's own name, its storage uid and every foreign bucket
+	// are NoSuchBucket here, before anything is resolved. The translation is
+	// once, at the edge, so everything downstream — resolution, chroot, the
+	// confinement filter — works in storage terms (virtual.go). The empty
+	// bucket is ListBuckets, which answers with the virtual name instead
+	// (listBuckets).
+	if tgt.Bucket != "" {
+		backing, ok := backingBucket(principal, tgt.Bucket)
+		if !ok {
+			WriteError(w, r, http.StatusNotFound, "NoSuchBucket", "the specified bucket does not exist")
+			return
+		}
+		tgt.Bucket = backing
+	}
 	// A chroot-confined key addresses every object relative to its root: the
 	// join happens once, here, so each handler downstream works in storage
 	// keys — and the confinement filter they already apply passes by
@@ -412,7 +427,10 @@ func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request, p *protoco
 			continue
 		}
 		out.Buckets.Bucket = append(out.Buckets.Bucket, Bucket{
-			Name:         st.Name,
+			// The client-facing name: for a key with a virtual bucket, the
+			// backing storage is the one bucket the listing can hold, and the
+			// client knows it by the virtual name alone.
+			Name:         clientBucket(p, st.Name),
 			CreationDate: amzTime(st.CreatedAt),
 		})
 	}

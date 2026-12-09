@@ -21,7 +21,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick, shallowReactive } from 'vue';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -30,6 +30,7 @@ import ListView from '@brftech/filex-core/src/components/ListView.vue';
 import GalleryView from '@brftech/filex-core/src/components/GalleryView.vue';
 import FolderMosaic from '@brftech/filex-core/src/components/FolderMosaic.vue';
 import StorageFields from '@brftech/filex-core/src/components/StorageFields.vue';
+import DestinationPickerModal from '@brftech/filex-core/src/modals/DestinationPickerModal.vue';
 import { useLookIcons } from '@brftech/filex-core/src/composables/useLookIcons';
 import {
   FOLDER_LOOK_ICONS,
@@ -192,6 +193,97 @@ describe('every view draws it the same way', () => {
     const host = w.find('[data-fe-path="foto://Projeler"] .fe-ftile--look').element.parentElement!;
     expect(styleOf(host)).toContain('--flook: #3b82f6');
     expect(styleOf(host)).not.toContain('--flook-emblem');
+  });
+});
+
+// Task #426: the Move / Copy destination picker drew a glyph of its own on
+// every folder row, the default folder, so the colors a team sorts its
+// folders by were gone exactly where it chooses where things go. Its rows
+// now take the tile and the look the listing behind it takes.
+//
+// Break: draw the picker's folder rows with iconTile('folder') again
+// (modals/DestinationPickerModal.vue rowIcon), or drop `look` from
+// lib/destinationTree destinationRows.
+describe('the move and copy picker draws it on its rows', () => {
+  const provide = { [FOLDER_LOOK_ICONS as symbol]: loaded };
+  const at = (files: FileNode[]) => ({
+    adapter: 'foto',
+    storages: ['foto'],
+    dirname: 'foto://',
+    read_only: false,
+    perm: 'owner',
+    files,
+  });
+
+  async function picker(files: FileNode[], withIcons = true) {
+    const index = vi.fn(async () => at(files));
+    const w = mount(DestinationPickerModal, {
+      props: { open: true, api: { index } as never, locale: 'en', storages: ['foto'], startAt: 'foto://' },
+      global: withIcons ? { provide } : {},
+    });
+    await flushPromises();
+    return w;
+  }
+  const iconOf = (w: ReturnType<typeof mount>, name: string) =>
+    w.find(`[data-testid="destpicker-row-${name}"] .fe-destpick__rowicon`);
+
+  it('a folder with an appearance takes its color and its emblem, one without none', async () => {
+    const w = await picker([looked('Projeler'), dir('Bos')]);
+    const host = iconOf(w, 'Projeler');
+    expect(host.find('.fe-ftile--look').exists()).toBe(true);
+    expect(styleOf(host.element)).toContain('--flook: #3b82f6');
+    expect(styleOf(host.element)).toContain('--flook-emblem: url("blob:');
+    expect(host.find('.fe-ftile__emblem').exists()).toBe(true);
+    // The same markup the listing draws for the same folder, both parsed (the
+    // DOM writes `<path></path>` where the string says `<path/>`).
+    const listing = document.createElement('span');
+    listing.innerHTML = fileIconTile(looked('Projeler'));
+    expect(host.element.innerHTML).toBe(listing.innerHTML);
+
+    const plain = iconOf(w, 'Bos');
+    expect(plain.find('.fe-ftile--look').exists()).toBe(false);
+    expect(styleOf(plain.element)).toBe('');
+    w.unmount();
+  });
+
+  it('an encrypted folder keeps its padlock and takes the color, never an emblem', async () => {
+    const w = await picker([{ ...looked('Kasa'), e2e: true } as FileNode]);
+    const host = iconOf(w, 'Kasa');
+    expect(host.find('.fe-ftile--folder-locked').exists()).toBe(true);
+    expect(styleOf(host.element)).toContain('--flook: #3b82f6');
+    expect(host.find('.fe-ftile__emblem').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it('with no resolver provided, the color still shows and no emblem is painted', async () => {
+    const w = await picker([looked('Projeler')], false);
+    const host = iconOf(w, 'Projeler');
+    expect(styleOf(host.element)).toContain('--flook: #3b82f6');
+    expect(styleOf(host.element)).not.toContain('--flook-emblem');
+    w.unmount();
+  });
+});
+
+// One drawing of a folder (lib/fileIcons + lib/folderLook): a component that
+// draws a folder with a glyph of its own is a view the appearance never
+// reaches - the picker's rows, until task #426.
+describe('no view draws a folder with a glyph of its own', () => {
+  it("only lib/fileIcons asks for the folder's bare glyph", () => {
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../packages/core/src');
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walk(full);
+        else if (/\.(vue|ts)$/.test(e.name) && path.relative(root, full).replace(/\\/g, '/') !== 'lib/fileIcons.ts') {
+          if (/\b(?:iconTile|iconSvg)\(\s*['"]folder['"]\s*\)/.test(readFileSync(full, 'utf8'))) {
+            offenders.push(path.relative(root, full).replace(/\\/g, '/'));
+          }
+        }
+      }
+    };
+    walk(root);
+    expect(offenders).toEqual([]);
   });
 });
 

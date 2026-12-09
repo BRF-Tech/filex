@@ -89,7 +89,7 @@ import {
   type ListingOrder,
   type SortStore,
 } from '../lib/sortOrder';
-import { hasInternalDrag, internalDragItems, internalDragOrigin } from '../lib/dragOut';
+import { hasInternalDrag, internalDragItems, internalDragOrigin, isExternalFileDrag } from '../lib/dragOut';
 import Breadcrumb from './Breadcrumb.vue';
 import FilterBar from './FilterBar.vue';
 import ViewSwitcher from './ViewSwitcher.vue';
@@ -98,6 +98,19 @@ import GridView from './GridView.vue';
 import GalleryView from './GalleryView.vue';
 import FolderPeek from './FolderPeek.vue';
 import { useFolderPeek } from '../composables/useFolderPeek';
+import {
+  SPRING_LOAD,
+  beginSpringDrag,
+  createSpringTimer,
+  crumbKey,
+  endSpringDrag,
+  isBeingDragged,
+  springDelayOf,
+  springSettingOf,
+  type SpringLoadHandle,
+} from '../composables/useSpringLoad';
+import { currentPrefs } from '../lib/prefs';
+import { visibleName } from '../lib/nameRule';
 
 /** The same literals the view components hardcode for the internal DnD
  *  channel; `-src` carries the ORIGIN DIRECTORY so the host can move across
@@ -209,6 +222,16 @@ const props = withDefaults(
     extraFiltersOnServer?: boolean;
     canWrite?: boolean;
     canPaste?: boolean;
+    /**
+     * #230 - files dragged in from the operating system land in THIS pane's
+     * folder: the explorer's own pane (main). Only then may such a drag open
+     * a folder of this pane on the way (useSpringLoad). The explorer uploads a
+     * drop of files into the folder on its screen, following that folder's
+     * encryption (FileExplorer `uploadDrop`), and the split pane is a second
+     * view, not that folder: a folder opened there would not be where the
+     * files went. Rows dragged inside filex open folders in either pane.
+     */
+    receivesUploads?: boolean;
 
     // ── the listing's own state, held by the host ─────────────────────
     selected: Set<string>;
@@ -491,6 +514,78 @@ onBeforeUnmount(() => {
   peek.leave();
 });
 
+/* ── #230: folders that open while a drag rests on them ─────────────────
+ * One countdown for this pane (composables/useSpringLoad), handed to the
+ * list, the grid, the gallery and the breadcrumb through SPRING_LOAD. The
+ * pane decides which drags may open which folders; the views only say where
+ * the drag is. The person's setting (Preferences -> "Open folders while
+ * dragging", lib/prefs `springLoad`) is read each time a folder is armed. */
+const spring = createSpringTimer(() => springDelayOf(springSettingOf(currentPrefs().springLoad)));
+/** A short sentence for a screen reader: which folder opened under the drag. */
+const springSaid = ref('');
+
+/** May this drag open a folder of this pane? */
+function springDrag(ev: DragEvent): boolean {
+  if (props.trash || paneLoading.value || props.bodyOverride) return false;
+  if (hasInternalDrag(ev)) return true;
+  return !!props.receivesUploads && isExternalFileDrag(ev);
+}
+
+/** The countdown ran out: open the folder and say so. */
+function springOpen(n: FileNode) {
+  springSaid.value = t('spring.opened', { name: visibleName(n.basename) });
+  onRowOpen(n);
+}
+
+const springHandle: SpringLoadHandle = {
+  armed: spring.armed,
+  overFolder(n, ev) {
+    if (n.type !== 'dir' || n.basename === '.trash' || !springDrag(ev)) return;
+    // The folder being dragged does not open under the pointer dragging it
+    // (a row of filex; files from the computer are never a row of this pane).
+    if (hasInternalDrag(ev) && isBeingDragged(n.path)) return;
+    spring.over(n.path, () => springOpen(n));
+  },
+  overCrumb(adapterPath, current, ev) {
+    if (current || !springDrag(ev)) return;
+    spring.over(crumbKey(adapterPath), () => onCrumbNavigate(adapterPath));
+  },
+  leave: (key) => spring.leave(key),
+};
+provide(SPRING_LOAD, springHandle);
+/* How long the "about to open" fill takes: the delay the setting asks for,
+   for `.is-springing` (base.css). Read when the drag arms a folder, like the
+   countdown itself, so the two cannot disagree. */
+const springStyle = computed(() => {
+  void spring.armed.value;
+  const ms = springDelayOf(springSettingOf(currentPrefs().springLoad));
+  return ms === null ? undefined : { '--fspring-ms': `${ms}ms` };
+});
+
+/** The drag is over (dropped, cancelled with Escape, ended outside; the
+ *  desktop app's own OS drag has no `dragend` here, and ends with the
+ *  pointer's release, as FileExplorer's `onGlobalPointerUp` reads it). */
+function springEnd() {
+  spring.cancel();
+  endSpringDrag();
+}
+const SPRING_END_EVENTS = ['dragend', 'drop', 'pointerup'] as const;
+/* A drag that ended where this window heard nothing of it (the desktop app's
+   OS drag let go over another program) leaves its rows behind; the next drag
+   to start forgets them before its own row is recorded (capture runs first). */
+onMounted(() => {
+  for (const e of SPRING_END_EVENTS) window.addEventListener(e, springEnd, true);
+  window.addEventListener('dragstart', endSpringDrag, true);
+});
+onBeforeUnmount(() => {
+  for (const e of SPRING_END_EVENTS) window.removeEventListener(e, springEnd, true);
+  window.removeEventListener('dragstart', endSpringDrag, true);
+  spring.cancel();
+});
+/* The pane moved (a folder opened, a crumb, the host navigated): whatever
+   was counting down belonged to the rows that were on screen. */
+watch(panePath, () => spring.cancel());
+
 /* #207 (audit D5) — "Filter in this folder": the server's name rule, asked
    about the names this pane holds (lib/nameFilter: debounced, the question
    typed past aborted, a decrypted name matched here and never sent). */
@@ -646,6 +741,7 @@ function onRowDragStart(n: FileNode, ev: DragEvent) {
     .filter((f) => !props.clipped?.has(f.path))
     .map((f) => ({ path: f.path, basename: f.basename, type: f.type }));
   const payload = items.length > 0 ? items : [{ path: n.path, basename: n.basename, type: n.type }];
+  beginSpringDrag(payload.map((i) => i.path)); /* #230 — never opened under its own drag */
   ev.dataTransfer.setData(FE_DND_MIME, JSON.stringify(payload));
   ev.dataTransfer.setData(FE_DND_SRC_MIME, paneWire.value);
   ev.dataTransfer.setData('text/plain', payload.map((i) => i.path).join('\n'));
@@ -786,6 +882,7 @@ watch(panePath, () => {
     }"
     :data-pane="paneId"
     :data-testid="`pane-${paneId}`"
+    :style="springStyle"
     role="region"
     :aria-label="paneId === 'split' ? t('split.pane') : t('toolbar.view_label')"
     @pointerdown.capture="emit('activate')"
@@ -1109,5 +1206,8 @@ watch(panePath, () => {
       />
     </div>
     <FolderPeek :state="peek.state.value" :src-of="peekSrc" :locale="locale" />
+    <!-- #230 — said when a folder opens under a drag (a polite status, no
+         focus moves): the address row changed without a click. -->
+    <span class="fe-sr-only" role="status" aria-live="polite" data-testid="pane-spring-said">{{ springSaid }}</span>
   </section>
 </template>

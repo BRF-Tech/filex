@@ -509,11 +509,46 @@ export function usePublicLink<
  * the thing, not for a page". Building a second download route under `/api/`
  * would be a second thing to keep working.
  */
-export function shareDownloadUrl(base: string | undefined, token: string, opts: { zip?: boolean; path?: string } = {}): string {
+export function shareDownloadUrl(base: string | undefined, token: string, opts: ShareDownloadOpts = {}): string {
   const origin = (base ?? '').replace(/\/+$/, '');
   const t = encodeURIComponent(token);
-  if (opts.path) return `${origin}/s/${t}/f/${opts.path.split('/').map(encodeURIComponent).join('/')}?download=1`;
-  return `${origin}/s/${t}?${opts.zip ? 'zip=1' : 'download=1'}`;
+  const drag = opts.drag ? '&drag=1' : '';
+  if (opts.path) return `${origin}/s/${t}/f/${opts.path.split('/').map(encodeURIComponent).join('/')}?download=1${drag}`;
+  const zip = opts.zip === 'wait' ? 'zip=wait' : opts.zip ? 'zip=1' : '';
+  return `${origin}/s/${t}?${zip || 'download=1'}${drag}`;
+}
+
+/**
+ * What `shareDownloadUrl` is asked for.
+ *
+ * - `path`: one file of a shared folder (`/s/<token>/f/<path>`);
+ * - `zip`: the shared folder as one archive. `true` is the button's address,
+ *   which shows a "preparing" page while a cold archive is built; `'wait'`
+ *   waits for the archive and answers it, which is what a drop needs;
+ * - `drag`: the address is for a drag out of the page (#240, below). The
+ *   server answers an error rather than its PIN form when the link's unlock
+ *   cookie is gone (handlers/share.go HandleDownload).
+ */
+export interface ShareDownloadOpts {
+  zip?: boolean | 'wait';
+  path?: string;
+  drag?: boolean;
+}
+
+/**
+ * #240 - the address a file is dragged out of a share link's page with
+ * (`DownloadURL`, lib/dragOut `shareDragOut`).
+ *
+ * The browser's download stack fetches it on the drop and saves whatever it is
+ * answered under the file's name, so it is an address that serves the file or
+ * fails, never a page: a folder's archive is `?zip=wait`, and `drag=1` makes a
+ * missing PIN an error instead of the PIN form. ⚠ The PIN is never in it: the
+ * page drags only once the link is open, and the drop rides the link's unlock
+ * cookie as any download from the page does. It is the same door a click
+ * downloads through, so every drop takes one off the link's download limit.
+ */
+export function shareDragUrl(base: string | undefined, token: string, opts: { zip?: boolean; path?: string } = {}): string {
+  return shareDownloadUrl(base, token, { path: opts.path, zip: opts.zip ? 'wait' : undefined, drag: true });
 }
 
 /** The no-JS page, for whatever the shell cannot draw yet (a folder walk). */
@@ -530,6 +565,8 @@ export function usePublicShare(token: string, opts: PublicLinkOptions) {
   return {
     ...link,
     downloadUrl: (o: { zip?: boolean; path?: string } = {}) => shareDownloadUrl(opts.base, token, o),
+    /** #240 - the address a file or the folder's archive is dragged out with. */
+    dragUrl: (o: { zip?: boolean; path?: string } = {}) => shareDragUrl(opts.base, token, o),
     noJsUrl: () => shareNoJsUrl(opts.base, token),
     // An app's viewer on the link, where the administrator lets one run
     // there (filex 0.63, lib/shareAppApi). One visit id for the page.

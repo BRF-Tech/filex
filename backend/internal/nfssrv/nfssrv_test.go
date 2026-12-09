@@ -550,6 +550,12 @@ func TestQuotaIsEnforcedBeforeTheBytesLand(t *testing.T) {
 	if writeErr == nil && closeErr == nil {
 		t.Fatal("an over-quota write was accepted silently")
 	}
+	// NFS3ERR_DQUOT, a client's "Disk quota exceeded"; before 0.67 the quota
+	// came back as NFS3ERR_IO, "the disk failed", which a client retries
+	// (task #429).
+	if nfsStatus(writeErr) != nfsclient.NFS3ErrDQuot && nfsStatus(closeErr) != nfsclient.NFS3ErrDQuot {
+		t.Fatalf("over-quota write answered %v / %v, want NFS3ERR_DQUOT (%d)", writeErr, closeErr, nfsclient.NFS3ErrDQuot)
+	}
 	// ⚠ The FILE may exist and must be EMPTY. NFS creates first and writes
 	// afterwards, so a CREATE that was within quota legitimately leaves a
 	// zero-byte file — which is what a real filesystem does when a write then

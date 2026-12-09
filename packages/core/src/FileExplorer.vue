@@ -285,6 +285,7 @@ import {
   hasInternalDrag,
   internalDragItems,
   internalDragOrigin,
+  isExternalFileDrag,
   mayDragOut,
   mayMintDragLink,
   sayDragProgress,
@@ -8726,42 +8727,9 @@ async function chunkedUpload(file: File, dest?: string, source?: UploadSource /*
 const dragCounter = ref(0);
 const dragOver = ref(false);
 
-/**
- * isExternalFileDrag — `true` only when the user is dragging files
- * INTO the page from the OS (file picker, finder, etc.). Filters out:
- *   - internal row drags (FE_DND_MIME present)
- *   - browser image drags (`<img draggable=true>` on this page or
- *     across pages). HTML5 `Files` type is leaky — it appears when
- *     dragging any image element even though no real file is moving;
- *     `dataTransfer.items[*].kind === 'file'` is the canonical signal
- *     for an actual OS file.
- */
-function isExternalFileDrag(ev: DragEvent): boolean {
-  const dt = ev.dataTransfer;
-  if (!dt) return false;
-  if (dt.types && dt.types.includes(FE_DND_MIME)) return false;
-  /* wiring:f1 — an OS drag we started ourselves also carries 'Files', but it
-     is NOT an upload: it would mean downloading the same bytes from the
-     server and posting them straight back (a copy instead of a move, at
-     twice the traffic). */
-  if (activeNativeDrag()) return false;
-  // Some browsers expose `items` early in the drag, others only on
-  // drop. When `items` is available we use it as the authoritative
-  // signal — `kind === 'file'` means a real OS file. When unavailable
-  // (Firefox during dragover sometimes returns 0 items), fall back to
-  // the legacy `Files` type check.
-  if (dt.items && dt.items.length > 0) {
-    let hasFile = false;
-    for (const it of Array.from(dt.items)) {
-      if (it.kind === 'file') {
-        hasFile = true;
-        break;
-      }
-    }
-    return hasFile;
-  }
-  return dt.types ? dt.types.includes('Files') : false;
-}
+/* isExternalFileDrag (lib/dragOut) — files dragged in from the operating
+   system, not a row of ours, not the desktop app's own OS drag, not a
+   browser image drag. Moved there for #230, which asks it too. */
 
 function onDragEnter(ev: DragEvent) {
   if (!isExternalFileDrag(ev)) return;
@@ -8941,8 +8909,6 @@ const clippedPaths = computed<Set<string>>(() => {
 // --------------------------------------------------------------------
 // Item drag&drop move
 // --------------------------------------------------------------------
-
-const FE_DND_MIME = 'application/x-brf-files';
 
 /**
  * pane:p1 — a drag started in one of the panes.
@@ -12304,6 +12270,7 @@ function closeRecoveryKey() {
       :extra-filters-on-server="!searchRanLocally"
       :can-write="canWriteHere && !trashActive"
       :can-paste="!!clipboard.mode"
+      receives-uploads
       :selected="selection.selected.value"
       :filters="driveFilters"
       :thumb-src="thumbs.src"

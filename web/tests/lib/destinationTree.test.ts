@@ -157,6 +157,20 @@ describe('destinationRows', () => {
     expect(rows.find((r) => r.label === 'docs2')!.blocked).toBeNull();
     expect(rows.find((r) => r.label === 'other')!.blocked).toBeNull();
   });
+
+  // Task #426: a row draws the folder the listing draws, so it carries what
+  // the tile is made from - the appearance (GitHub #157) and the encryption.
+  it("carries a folder's appearance and its encryption, and nothing for a folder without", () => {
+    const look = { color: '#3b82f6', icon: 'star', icon_url: '/api/folder-looks/emblems/star.svg?v=1' };
+    const rows = destinationRows([
+      { ...dir('main://a'), look } as FileNode,
+      { ...dir('main://e'), e2e: true } as FileNode,
+      dir('main://plain'),
+    ]);
+    expect(rows[0].look).toEqual(look);
+    expect(rows[1].e2e).toBe(true);
+    expect(rows[2]).toEqual({ path: 'main://plain', label: 'plain', writable: true, blocked: null, kind: 'dir' });
+  });
 });
 
 describe('driveRows', () => {

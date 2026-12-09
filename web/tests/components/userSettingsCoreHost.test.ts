@@ -575,6 +575,35 @@ describe('Account and This device', () => {
     t.unmount();
   });
 
+  it('the account keeps "Open folders while dragging" (#230): off or one of three waits, the middle one by default', async () => {
+    const w = await pane({}, 'preferences');
+    const field = w.find('[data-testid="user-settings-prefs-account"] [data-testid="user-settings-springload"]');
+    expect(field.exists()).toBe(true);
+    expect(field.text()).toContain(coreEn['userSettings.prefs.springLoad']);
+    expect(field.text()).toContain(coreEn['userSettings.prefs.springLoadHint']);
+    expect(field.find('select').exists()).toBe(false);
+    const seg = (o: string) => w.find(`[data-testid="user-settings-springload-${o}"]`);
+    expect(['off', 'short', 'normal', 'long'].map((o) => seg(o).text())).toEqual([
+      coreEn['userSettings.prefs.springLoad_off'],
+      coreEn['userSettings.prefs.springLoad_short'],
+      coreEn['userSettings.prefs.springLoad_normal'],
+      coreEn['userSettings.prefs.springLoad_long'],
+    ]);
+    expect(seg('normal').attributes('aria-pressed')).toBe('true');
+    await seg('off').trigger('click');
+    expect(seg('off').attributes('aria-pressed')).toBe('true');
+    expect(currentPrefs().springLoad).toBe('off');
+    await seg('long').trigger('click');
+    expect(currentPrefs().springLoad).toBe('long');
+    // The default is stored as nothing, like every other preference's.
+    await seg('normal').trigger('click');
+    expect(currentPrefs().springLoad ?? '').toBe('');
+    w.unmount();
+    const t = await pane({}, 'preferences', 'tr');
+    expect(t.find('[data-testid="user-settings-springload"]').text()).toContain('Sürüklerken klasörleri aç');
+    t.unmount();
+  });
+
   it('Edit… opens the keyboard shortcuts over the dialog; Escape closes that one first', async () => {
     const w = await pane({}, 'preferences');
     await w.find('[data-testid="user-settings-shortcuts-edit"]').trigger('click');

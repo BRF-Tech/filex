@@ -15,9 +15,9 @@
  * IS that row — so there is a single piece of markup to change when the row
  * changes.
  */
-import { computed, onBeforeUnmount, ref, watch } from 'vue'; /* wiring:c4 */
+import { computed, onBeforeUnmount, watch } from 'vue';
 import type { FileNode } from '../types/FileNode';
-import { hasInternalDrag } from '../lib/dragOut';
+import { useFolderDropTarget } from '../composables/useFolderDropTarget'; /* #230 */
 import type { LocaleCode } from '../types/ExplorerConfig';
 import { useLocale } from '../composables/useLocale';
 import { lockOf, lockWords } from '../lib/appLock';
@@ -382,31 +382,10 @@ function onItemDragStart(n: FileNode, ev: DragEvent) {
   emit('item-drag-start', n, ev);
 }
 
-/* wiring:c4 — droptarget highlight, mirrors ListView (visual layer only). */
-const dropTargetPath = ref<string | null>(null);
-
-function onItemDragOver(n: FileNode, ev: DragEvent) {
-  if (n.type !== 'dir') return;
-  if (!hasInternalDrag(ev)) return;
-  ev.preventDefault();
-  ev.stopPropagation();
-  if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
-  dropTargetPath.value = n.path; /* wiring:c4 */
-}
-
-/* wiring:c4 */
-function onItemDragLeave(n: FileNode) {
-  if (dropTargetPath.value === n.path) dropTargetPath.value = null;
-}
-
-function onItemDrop(n: FileNode, ev: DragEvent) {
-  dropTargetPath.value = null; /* wiring:c4 */
-  if (n.type !== 'dir') return;
-  if (!hasInternalDrag(ev)) return;
-  ev.preventDefault();
-  ev.stopPropagation();
-  emit('item-drop-into', n, ev);
-}
+/* wiring:c4 — droptarget highlight and #230's countdown to opening, the
+ * one copy the three views share (composables/useFolderDropTarget). */
+const drop = useFolderDropTarget((n, ev) => emit('item-drop-into', n, ev));
+const dropTargetPath = drop.dropTargetPath;
 
 /* Long press → the card's menu; a tap is reported as a tap (issue #26). */
 const touch = useRowTouch<FileNode>(
@@ -501,6 +480,7 @@ function snippetTitle(snippet: string): string {
         'is-trash': n.trashed,
         'is-clipped': clipped?.has(n.path),
         'is-droptarget': dropTargetPath === n.path /* wiring:c4 */,
+        'is-springing': drop.springing(n) /* #230 */,
       }"
       tabindex="0"
       role="option"
@@ -512,9 +492,9 @@ function snippetTitle(snippet: string): string {
       @dblclick="onDbl(n)"
       @contextmenu="onCtx(n, $event)"
       @dragstart="onItemDragStart(n, $event)"
-      @dragover="onItemDragOver(n, $event)"
-      @dragleave="onItemDragLeave(n) /* wiring:c4 */"
-      @drop="onItemDrop(n, $event)"
+      @dragover="drop.onDragOver(n, $event)"
+      @dragleave="drop.onDragLeave(n) /* wiring:c4 */"
+      @drop="drop.onDrop(n, $event)"
       @touchstart.passive="touch.onTouchStart(n, $event)"
       @touchend="touch.onTouchEnd"
       @touchmove.passive="touch.onTouchMove"

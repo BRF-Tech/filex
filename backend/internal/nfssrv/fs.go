@@ -22,6 +22,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/protoperm"
+	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/space"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storageref"
@@ -715,6 +716,15 @@ func mapErr(err error) error {
 		// client, which retries it (task #425). The driver's error stays
 		// wrapped for the server's log; NFS sends the client no text.
 		return fmt.Errorf("%w: %w", syscall.EFBIG, err)
+	case errors.Is(err, quota.ErrFileTooLarge):
+		// The account's per-file upload limit: NFS3ERR_FBIG, a client's "File
+		// too large", like a file the storage cannot take (task #429).
+		return fmt.Errorf("%w: %w", syscall.EFBIG, err)
+	case errors.Is(err, quota.ErrQuotaExceeded):
+		// The account's quota: NFS3ERR_DQUOT, a client's "Disk quota
+		// exceeded", where it was NFS3ERR_IO - "the disk failed", which a
+		// client retries (task #429).
+		return fmt.Errorf("%w: %w", syscall.EDQUOT, err)
 	default:
 		return err
 	}

@@ -25,6 +25,7 @@
  */
 
 import type { FileNode } from '../types/FileNode';
+import type { FolderLook } from './folderLook';
 
 /**
  * The browser's top level: the list of drives rather than a folder.
@@ -216,6 +217,12 @@ export interface DestinationRow {
   blocked: 'self' | 'descendant' | 'vault' | null;
   /** wiring:e2 vault — the folder is a vault (docs/E2E-VAULT-FORMAT.md). */
   vault?: boolean;
+  /** wiring:e2 — the folder is an encrypted one (the listing's `e2e`): its
+   *  tile is the padlocked folder, as in every listing (lib/fileIcons). */
+  e2e?: boolean;
+  /** The folder's appearance from the listing (GitHub #157, task #426): the
+   *  row draws it through lib/folderLook like every other view. */
+  look?: FolderLook | null;
   /**
    * Folders are walked into; a file (offered only when the picker is asked
    * for one — an app plugin's `file-chooser`) is the answer itself.
@@ -259,6 +266,8 @@ export function destinationRows(
       writable: permAllowsWrite(f.perm as string | undefined),
       blocked: blockedReason(f.path, moving),
       kind: 'dir',
+      ...(f.e2e === true ? { e2e: true } : {}),
+      ...(f.look ? { look: f.look } : {}),
     });
   }
   return out;

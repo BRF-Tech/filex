@@ -7,6 +7,124 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-09
+
+### Added
+
+- **An S3 access key can answer to a bucket name of its own** (a *virtual
+  bucket*; by @mgarmash in [PR #162](https://github.com/BRF-Tech/filex/pull/162),
+  for [GitHub #161](https://github.com/BRF-Tech/filex/issues/161); task #430).
+  An application that expects a bucket of its own, say `ratings`, can be
+  handed one folder of a shared bucket without knowing it: the key's bucket
+  and folder, rooted or not, stay as they were, and the client addresses
+  `ratings` path-style or virtual-hosted. While the name is set it is the only
+  one the key answers to: the bucket's own name, its storage uid and every
+  other bucket are NoSuchBucket, and listings, multipart answers and copy
+  sources speak the virtual name throughout. Presigned URLs work unchanged,
+  as the name is translated after the signature is verified. Without **Show
+  folder as root** the name is a pure rename. The name is chosen beside the
+  bucket under **Connections → S3**, the key list shows it with the bucket it
+  stands for, and the connection guide writes it into that key's commands. It
+  follows S3's bucket-name rule (3 to 63 lowercase letters, digits and
+  hyphens, a letter or digit at each end, no dot) so both addressing styles
+  reach it, and is never the bucket's own name or shaped like a storage uid;
+  anything else is refused as `s3_key_virtual_bucket_invalid`, in the
+  reader's language.
+  [PROTOCOLS.md](docs/PROTOCOLS.md#the-one-thing-to-understand-first-credentials),
+  the `virtual_bucket` field: [BACKEND.md](docs/BACKEND.md#getpost-apiauths3-keys-).
+- **Folders open while a dragged item is held over them**
+  ([GitHub Discussion #104](https://github.com/BRF-Tech/filex/discussions/104);
+  task #230). A file or folder dragged over a folder - a row of the list, a
+  card of the grid or the gallery, a crumb of the path above the listing -
+  opens that folder after a moment, so an item goes several folders down, or
+  back up through the path, in one drag; let go and it lands in the folder
+  that opened. Files dragged in from the computer open folders the same way
+  and are uploaded into the folder they were dropped in, with that folder's
+  encryption. A line filling along the folder's edge shows the wait; its
+  length - *Quickly*, *After a moment* (the default, 0.8 s), *Slowly* - or
+  *Off* is **User settings → Preferences → Open folders while dragging**,
+  kept on the account. A folder never opens under its own drag, the folder on
+  screen's own crumb never springs, and with reduced motion the line is drawn
+  full instead of moving; a screen reader hears which folder opened. Every
+  surface that shows the explorer has it: the web app, the desktop app and
+  the embeds. In the split pane, rows dragged inside filex open folders too;
+  files from the computer open folders in the main view only, the one their
+  upload goes to. [FEATURES.md](docs/FEATURES.md),
+  [UPLOADS.md](docs/UPLOADS.md#folders-that-open-under-a-drag).
+- **Drag a file from a share link's page to the desktop**
+  ([GitHub Discussion #112](https://github.com/BRF-Tech/filex/discussions/112);
+  task #240). On the link's page, a document's **Download** button and a
+  folder's **Download all (ZIP)** button drag straight onto the desktop or
+  into a folder on the computer, and arrive as the file (the archive as
+  `<folder>.zip`), in Chromium-based browsers; Firefox and Safari keep
+  dropping the link's address. The files inside a folder are still listed on
+  the link's plain page, where they drag as links. Each drop goes through the
+  address a click downloads from, so it takes one off the link's download
+  limit, and a spent link fails the drop instead of handing out the file. A
+  PIN link drags only once it is open, on its unlock cookie: the PIN is never
+  in the dragged address, and a drop whose unlock has run out fails (`401`)
+  instead of saving the PIN form under the file's name (`drag=1`). The archive
+  is asked for as `?zip=wait`; a reverse proxy in front of filex needs a read
+  timeout longer than a large folder takes to zip. [SHARING.md](docs/SHARING.md#dragging-a-file-from-the-links-page-to-the-desktop-067).
+
+### Fixed
+
+- **The folder chooser draws a folder's color and emblem** (task #426,
+  following [#157](https://github.com/BRF-Tech/filex/issues/157)). 0.66.0
+  drew a folder's appearance in the list, the grid, the gallery, the details
+  panel and the command palette, but the rows of the chooser behind **Move
+  to**, **Copy to**, a new document's folder, an app's file chooser and
+  save-as drew every folder as the default one, so a team that sorts its
+  folders by color lost the colors exactly where it decides where things go.
+  The rows now take the same tile as the listing behind them, in the web
+  app, the desktop app and every embed: the color, the emblem once its
+  picture is loaded, and for an encrypted folder its padlock in the folder's
+  color. [thumbnails.md → Folder appearance](docs/thumbnails.md#design-notes-066-folder-appearance).
+- **SFTP, FTPS and NFS refuse a write over the quota in their own words**
+  (task #429). An account over its quota or its per-file upload limit was
+  refused in each protocol's generic failure with the quota package's words:
+  FTPS `550 Issue during transfer: quota: exceeded`, NFS `NFS3ERR_IO` (a
+  failing disk, which a client retries), SFTP `SSH_FX_FAILURE` "quota:
+  exceeded". FTPS now answers `552`, FTP's "exceeded storage allocation"; NFS
+  `NFS3ERR_DQUOT` ("Disk quota exceeded") for the quota and `NFS3ERR_FBIG`
+  for the per-file limit; SFTP, whose version 3 has no quota status,
+  `SSH_FX_FAILURE` with *quota exceeded* or *the file is larger than your
+  per-file upload limit*. [QUOTAS.md](docs/QUOTAS.md#a-quota-and-the-storage-limit).
+- **Deleting a storage removes the apps' records on its files** (task #429).
+  The records an app keeps on a file (`state_set`) have no link to the
+  storage's row, so the catalogue and the grants went with a deleted storage
+  and the records stayed behind with nothing to point at. They now go in the
+  same transaction, the trash's too
+  ([APP-PLUGINS-API.md → Per-file state goes with its file](docs/APP-PLUGINS-API.md#per-file-state-goes-with-its-file)).
+- **Directory sync says when the groups it brings in stay empty** (task
+  #429). With `group_attr: off` (`FILEX_LDAP_GROUP_ATTR=off`) and no
+  `group_filter`, sync brings the directory's groups in but reads nobody's
+  groups, so a role or a folder given to one reaches nobody - and the sync
+  report said nothing. The last run on the provider's card now says so, in
+  the reader's language (`group_members_unread` in the report;
+  [LDAP.md → Groups from the directory](docs/LDAP.md#groups-from-the-directory)).
+
+### Security
+
+- **An FTPS reply no longer carries a storage's own error text** (task #429).
+  A failure the FTPS server did not recognize went to the client word for
+  word (`550 Issue during transfer: <error>`): an object store's bucket and
+  key, an SMB share's path, a remote server's own words. filex's own
+  refusals keep their words without what a driver wrapped around them; any
+  other failure is answered `internal error (request id <id>)` and logged in
+  full under that id, as the API and the S3 gateway have answered since
+  0.66 ([PROTOCOLS.md](docs/PROTOCOLS.md#what-every-protocol-shares)).
+- **A staged upload that fails in the background no longer shows the
+  storage's error text** (task #429). The upload's session (`GET
+  /api/files/upload/{id}`, `error`) and the `file.upload_failed`
+  notification carried the storage driver's words. The reason is now kept as
+  a code - `storage_too_large`, `storage_unavailable`, `read_only`, or the new
+  `upload_store_failed` with a request id the log carries beside the
+  driver's error - and said in each reader's language: the session answers
+  `error`, `error_code` and `error_params`, the notification's meta
+  `reason_code` and `reason_params`
+  ([UPLOADS.md → commit](docs/UPLOADS.md#commit), [API-ERRORS.md](docs/API-ERRORS.md)).
+
 ## [0.66.0] - 2026-12-08
 
 ### Added

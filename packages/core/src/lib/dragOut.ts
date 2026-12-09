@@ -91,6 +91,38 @@ export function hasInternalDrag(ev: DragEvent): boolean {
   return activeNativeDrag() !== null;
 }
 
+/**
+ * True only when files are being dragged INTO the page from the operating
+ * system (a file manager, the desktop). Filters out:
+ *   - internal row drags (FE_DND_MIME present), and an OS drag this window
+ *     started itself (the desktop app's native drag also carries 'Files',
+ *     but dropping it back is a move, not an upload of the same bytes);
+ *   - browser image drags (`<img draggable=true>` on this page or across
+ *     pages): the HTML5 `Files` type is leaky and appears when dragging any
+ *     image element even though no real file is moving, so
+ *     `dataTransfer.items[*].kind === 'file'` is the signal for an actual OS
+ *     file. Some browsers expose `items` early in the drag, others only on
+ *     drop; Firefox during dragover sometimes reports 0 items, and then the
+ *     `Files` type is all there is.
+ *
+ * Safe in `dragover` (reads `types` and `items` kinds, never data). One copy
+ * for the explorer's upload drop and the folders that open under a drag
+ * (task #230).
+ */
+export function isExternalFileDrag(ev: DragEvent): boolean {
+  const dt = ev.dataTransfer;
+  if (!dt) return false;
+  if (dt.types && Array.from(dt.types).includes(FE_DND_MIME)) return false;
+  if (activeNativeDrag()) return false; /* wiring:f1 */
+  if (dt.items && dt.items.length > 0) {
+    for (const it of Array.from(dt.items)) {
+      if (it.kind === 'file') return true;
+    }
+    return false;
+  }
+  return dt.types ? Array.from(dt.types).includes('Files') : false;
+}
+
 /** The dragged rows, from whichever of the two drag mechanisms is in play. */
 export function internalDragItems(ev: DragEvent): DragItem[] | null {
   const raw = ev.dataTransfer?.getData(FE_DND_MIME);
@@ -143,6 +175,13 @@ export function authKindOf(auth: unknown): string | undefined {
  *
  * ⚠ Absolute. A relative URL is accepted by `setData` and then fails to
  * resolve in the browser process, which is a drop that quietly does nothing.
+ *
+ * ⚠ The type is its essence only (`text/plain`, not `text/plain;
+ * charset=utf-8`, which is what a share link's file and many rows carry):
+ * Chromium cuts the value at its first two colons, and a parameter may hold
+ * one (`boundary="a:b"`), which would move the cut into the type and make the
+ * address a piece of the name. Anything that is not a plain `type/subtype` is
+ * sent as `application/octet-stream`.
  */
 export function downloadUrlPayload(item: DragItem, url: string, mime?: string): string | null {
   if (item.type !== 'file') return null;
@@ -154,7 +193,33 @@ export function downloadUrlPayload(item: DragItem, url: string, mime?: string): 
   }
   if (!/^https?:/i.test(abs)) return null;
   const name = item.basename.replace(/[:\r\n]/g, '_');
-  return `${mime && mime.trim() ? mime : 'application/octet-stream'}:${name}:${abs}`;
+  const type = (mime ?? '').split(';')[0]!.trim();
+  return `${/^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : 'application/octet-stream'}:${name}:${abs}`;
+}
+
+/**
+ * #240 - one file, or a folder's archive, dragged out of a page onto the
+ * desktop: its `DownloadURL`, set on the drag as it starts.
+ *
+ * Chromium fetches the address at the drop and saves the answer under `name`
+ * (lib/dragOut `downloadUrlPayload`); Firefox and Safari ignore the type, and
+ * their drop carries the link the element already offers (a shortcut on the
+ * desktop, or nothing), as it did before. `url` must be an address that
+ * serves the file or fails - never a page, which would be saved under the
+ * file's name (usePublicLink `shareDragUrl` says how a share link's does).
+ * Reports whether the drag now carries the file.
+ */
+export function dragOutDownload(ev: DragEvent, name: string, url: string, mime?: string): boolean {
+  const dt = ev.dataTransfer;
+  if (!dt || !name) return false;
+  const payload = downloadUrlPayload({ path: '', basename: name, type: 'file' }, url, mime);
+  if (!payload) return false;
+  try {
+    dt.setData('DownloadURL', payload);
+  } catch {
+    return false;
+  }
+  return true;
 }
 
 /** Stable key for "is the shell's prepared set still the one being dragged?" */

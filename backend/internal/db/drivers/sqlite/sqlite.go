@@ -545,9 +545,17 @@ func (s *Store) DeleteReplicationTarget(ctx context.Context, id int64) error {
 	return err
 }
 
+// DeleteStorage removes a storage's row - the catalogue, the grants and the
+// rest go with it by their foreign keys - and, in the same transaction, the
+// apps' per-file records on it, which have none (task #429).
 func (s *Store) DeleteStorage(ctx context.Context, id int64) error {
-	_, err := s.conn(ctx).ExecContext(ctx, `DELETE FROM storages WHERE id=?`, id)
-	return err
+	return s.WithTx(ctx, func(ctx context.Context) error {
+		if _, err := s.DropAppPluginStateOfStorage(ctx, id); err != nil {
+			return err
+		}
+		_, err := s.conn(ctx).ExecContext(ctx, `DELETE FROM storages WHERE id=?`, id)
+		return err
+	})
 }
 
 // ─────────────────── Nodes ───────────────────
@@ -1697,13 +1705,13 @@ func (s *Store) CreateAPIToken(ctx context.Context, t *model.APIToken) (*model.A
 
 // ─────────────────── S3 access keys (migration 00026) ───────────────────
 
-const s3KeyCols = `id, access_key_id, secret_enc, user_id, api_token_id, label, bucket, prefix, chroot, created_at, last_used_at, expires_at, disabled_at`
+const s3KeyCols = `id, access_key_id, secret_enc, user_id, api_token_id, label, bucket, prefix, chroot, virtual_bucket, created_at, last_used_at, expires_at, disabled_at`
 
 func scanS3AccessKey(r rowScanner) (*model.S3AccessKey, error) {
 	k := &model.S3AccessKey{}
 	var tokenID sql.NullInt64
 	if err := r.Scan(&k.ID, &k.AccessKeyID, &k.SecretEnc, &k.UserID, &tokenID, &k.Label,
-		&k.Bucket, &k.Prefix, &k.Chroot, &k.CreatedAt, &k.LastUsedAt, &k.ExpiresAt, &k.DisabledAt); err != nil {
+		&k.Bucket, &k.Prefix, &k.Chroot, &k.VirtualBucket, &k.CreatedAt, &k.LastUsedAt, &k.ExpiresAt, &k.DisabledAt); err != nil {
 		return nil, err
 	}
 	if tokenID.Valid {
@@ -1715,9 +1723,9 @@ func scanS3AccessKey(r rowScanner) (*model.S3AccessKey, error) {
 
 func (s *Store) CreateS3AccessKey(ctx context.Context, k *model.S3AccessKey) (*model.S3AccessKey, error) {
 	res, err := s.conn(ctx).ExecContext(ctx,
-		`INSERT INTO s3_access_keys (access_key_id, secret_enc, user_id, api_token_id, label, bucket, prefix, chroot, expires_at)
-		 VALUES (?,?,?,?,?,?,?,?,?)`,
-		k.AccessKeyID, k.SecretEnc, k.UserID, k.APITokenID, k.Label, k.Bucket, k.Prefix, k.Chroot, k.ExpiresAt)
+		`INSERT INTO s3_access_keys (access_key_id, secret_enc, user_id, api_token_id, label, bucket, prefix, chroot, virtual_bucket, expires_at)
+		 VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		k.AccessKeyID, k.SecretEnc, k.UserID, k.APITokenID, k.Label, k.Bucket, k.Prefix, k.Chroot, k.VirtualBucket, k.ExpiresAt)
 	if err != nil {
 		return nil, err
 	}

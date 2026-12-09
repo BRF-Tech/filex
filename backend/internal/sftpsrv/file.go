@@ -351,7 +351,7 @@ func (w *writer) Close() error {
 	// was meant to prevent.
 	if u := auth.UserFrom(ctx); u != nil && w.fs.srv.cfg.Quota != nil {
 		if err := w.fs.srv.cfg.Quota.CheckFile(ctx, u.ID, w.high, w.high); err != nil {
-			return err
+			return mapStorageErr(err)
 		}
 	}
 	if _, err := w.spool.Seek(0, io.SeekStart); err != nil {

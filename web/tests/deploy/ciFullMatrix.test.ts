@@ -654,6 +654,39 @@ describe('ci.yml: the full matrix', () => {
     for (const p of probes) expect(p, `"${p}" asks the socket`).toMatch(/\s-h\s+127\.0\.0\.1(\s|$)/);
   });
 
+  // #429: MySQL's image initializes with a temporary server started with
+  // --skip-networking (port 0), on the Unix socket alone. `mysqladmin ping
+  // -pfilex` asked that socket: measured on the build host (mysql:8.4.13,
+  // 2026-12-09), the ping answered the temporary server about two seconds
+  // before anything listened on 3306, where the tests connect - a ping is
+  // "alive" even when the password is refused
+  // (packaging/ci/ci-mysql-tcp-probe.patch).
+  // The two other places that start these images for the tests probe them
+  // the same way: the build host's chain and the release's engine gate.
+  it("the build host's chain and the release's engine gate wait for both databases over TCP", () => {
+    for (const rel of ['scripts/chain/run.mjs', 'scripts/release/gates/engines.mjs']) {
+      const src = fs.readFileSync(path.join(REPO, rel), 'utf8');
+      const pg = src.match(/'pg_isready'[^)]*/g) ?? [];
+      const my = src.match(/'(?:mysql|mysqladmin)',[^)]*'(?:select 1|ping)'[^)]*|'mysqladmin', 'ping'[^)]*/g) ?? [];
+      expect(pg.length, `${rel} waits for PostgreSQL`).toBeGreaterThan(0);
+      expect(my.length, `${rel} waits for MySQL`).toBeGreaterThan(0);
+      for (const p of [...pg, ...my]) expect(p, `${rel}: ${p}`).toContain("'-h', '127.0.0.1'");
+      for (const p of my) expect(p, `${rel}: ${p}`).toContain("'--protocol=tcp'");
+    }
+  });
+
+  it.runIf(!!DIR)('every MySQL service is probed over TCP, never through its socket', () => {
+    const ci = ciCode();
+    const services = ci.match(/\n\s+image: mysql:/g) ?? [];
+    const probes = ci.match(/--health-cmd "mysqladmin[^"\n]*/g) ?? [];
+    expect(services.length, 'ci.yml runs MySQL services').toBeGreaterThanOrEqual(2);
+    expect(probes.length, 'every MySQL service has a mysqladmin health check').toBe(services.length);
+    for (const p of probes) {
+      expect(p, `"${p}" asks the socket`).toMatch(/\s-h\s+127\.0\.0\.1(\s|$)/);
+      expect(p, `"${p}" may fall back to the socket`).toMatch(/\s--protocol=tcp(\s|$)/);
+    }
+  });
+
   it.runIf(!!DIR && !!bash)('migrate-roundtrip.sh is red when a down does not undo exactly one migration, or an up does not bring them all back', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'migrate-roundtrip-'));
     try {

@@ -39,6 +39,7 @@ import { usePublicText } from '../../composables/usePublicText';
 import { visibleName } from '../../lib/nameRule';
 import { pickAppViewer } from '../../lib/appViewer';
 import { labelOf } from '../../lib/pluginLabel';
+import { dragOutDownload } from '../../lib/dragOut';
 import SurfaceConversation from '../plugin/SurfaceConversation.vue';
 import SurfaceFooterButtons from '../plugin/SurfaceFooterButtons.vue';
 import type { AppFrameFile } from '../plugin/AppFrame.vue';
@@ -49,6 +50,10 @@ const AppFrame = defineAsyncComponent(() => import('../plugin/AppFrame.vue'));
 const props = defineProps<{
   link: PublicLinkStore<PublicShareInfo> & {
     downloadUrl: (o?: { zip?: boolean; path?: string }) => string;
+    /** #240 - the address a file is dragged out to the desktop with
+     *  (usePublicLink `shareDragUrl`); absent: no drag out (the
+     *  administrator's preview of the page). */
+    dragUrl?: (o?: { zip?: boolean; path?: string }) => string;
     noJsUrl: () => string;
     /** An app's viewer on the link (lib/shareAppApi); absent: none (the
      *  administrator's preview of the page). */
@@ -92,6 +97,22 @@ const parent = computed(() => {
   const i = p.lastIndexOf('/');
   return i <= 0 ? '' : p.slice(0, i);
 });
+
+/* ── #240: a file dragged out to the desktop ───────────────────────────
+ * A file of the link, the folder's archive or the one document, dragged out
+ * of the page lands on the desktop as the file (Chromium: DownloadURL,
+ * lib/dragOut `dragOutDownload`); elsewhere the drop carries the link, as
+ * before. The body is drawn only once the link is open, so the drop rides
+ * the link's unlock cookie - the PIN is never in the address - and it goes
+ * through the same door a click does: every drop takes one off the link's
+ * download limit, and a spent link fails the drop instead of saving a page. */
+function onDragOut(ev: DragEvent, name: string, o: { zip?: boolean; path?: string }, mime?: string) {
+  const url = props.link.dragUrl?.(o);
+  if (!url || info.value?.unlocked === false) return;
+  dragOutDownload(ev, name, url, mime);
+}
+/** The archive's name, as the server sends it (handlers/share.go serveZipFile). */
+const zipName = computed(() => `${node.value?.name || info.value?.subject || 'download'}.zip`);
 
 /* ── an app's viewer on the link (filex 0.63) ─────────────────────────── */
 
@@ -256,6 +277,7 @@ watch(
             class="fe-ppage__entry"
             :data-testid="`public-entry-${e.name}`"
             download
+            @dragstart="onDragOut($event, e.name, { path: e.path }, e.mime)"
           ><bdi>{{ visibleName(e.name) }}</bdi></a>
           <span v-if="!e.is_dir && e.size !== undefined" class="fe-ppage__filesize">{{ formatSize(e.size) }}</span>
           <span v-if="e.modified" class="fe-ppage__filesize">{{ formatDate(e.modified) }}</span>
@@ -272,7 +294,12 @@ watch(
       </ul>
 
       <div class="fe-ppage__actions">
-        <a class="fe-btn fe-btn--primary" :href="link.downloadUrl({ zip: true })" data-testid="public-share-zip">
+        <a
+          class="fe-btn fe-btn--primary"
+          :href="link.downloadUrl({ zip: true })"
+          data-testid="public-share-zip"
+          @dragstart="onDragOut($event, zipName, { zip: true }, 'application/zip')"
+        >
           {{ pt('folder_zip') }}
         </a>
         <a v-if="!entries.length" class="fe-btn" :href="link.noJsUrl()" data-testid="public-share-browse">
@@ -310,7 +337,12 @@ watch(
         <strong v-if="!node?.name">{{ visibleName(info?.subject ?? '') }}</strong>
         <span v-if="node?.size !== undefined" class="fe-ppage__filesize">{{ formatSize(node?.size) }}</span>
       </p>
-      <a class="fe-btn fe-btn--primary" :href="link.downloadUrl()" data-testid="public-share-download">
+      <a
+        class="fe-btn fe-btn--primary"
+        :href="link.downloadUrl()"
+        data-testid="public-share-download"
+        @dragstart="onDragOut($event, node?.name || info?.subject || '', {}, node?.mime)"
+      >
         {{ t('ctx.download') }}
       </a>
     </div>

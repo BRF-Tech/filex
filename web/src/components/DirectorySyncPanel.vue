@@ -108,6 +108,14 @@ const last = computed(() => status.value?.last ?? null);
         <li v-if="last.groups_removed" class="text-amber-700 dark:text-amber-400">{{ t('authProviders.sync.groupsRemoved', { n: last.groups_removed }, last.groups_removed) }}</li>
         <li v-if="last.groups_linked_by_hand">{{ t('authProviders.sync.groupsByHand', { n: last.groups_linked_by_hand }, last.groups_linked_by_hand) }}</li>
       </ul>
+      <p
+        v-if="last.group_members_unread"
+        class="text-xs text-amber-700 dark:text-amber-400"
+        role="status"
+        data-testid="directory-sync-members-unread"
+      >
+        {{ t('authProviders.sync.membersUnread') }}
+      </p>
       <details v-if="last.problems?.length" class="text-xs">
         <summary class="cursor-pointer text-zinc-500">{{ t('authProviders.sync.problems', { n: last.problems.length }, last.problems.length) }}</summary>
         <ul class="mt-1 space-y-0.5 tbl-mono">

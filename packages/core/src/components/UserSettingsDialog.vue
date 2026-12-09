@@ -102,6 +102,8 @@ import { deviceTimeZone, resolvedTimeZone } from '../lib/timezone';
 import { personInitial, personName } from '../lib/personName';
 import { getDensity, setDensity, type Density } from '../lib/density';
 import { remoteImagesOn, setRemoteImages } from '../lib/remoteImages';
+import { currentPrefs, savePref } from '../lib/prefs';
+import { SPRING_SETTINGS, springSettingOf, type SpringSetting } from '../composables/useSpringLoad';
 import { downscaleImageToDataURL } from '../lib/imageDownscale';
 import { DIGEST_EVENT, WEBHOOK_EVENTS, userEventKey } from '../lib/webhookEvents';
 import type {
@@ -621,6 +623,15 @@ function pickRemoteImages(on: boolean) {
   setRemoteImages(on);
 }
 
+/* 0.67 (task #230) - folders that open while a drag rests on them
+ * (composables/useSpringLoad): how long the rest is, or off. Kept on the
+ * account with the other preferences; `normal` is stored as nothing. */
+const springLoad = ref<SpringSetting>('normal');
+function pickSpringLoad(v: SpringSetting) {
+  springLoad.value = v;
+  savePref('springLoad', v === 'normal' ? '' : v);
+}
+
 // How a mouse opens a file: 'double' (single click selects, double opens) or
 // 'single' (first click opens). Touch always taps-to-open regardless. The HOST
 // owns where that lives — absent (the desktop app, whose own Settings carries
@@ -1067,6 +1078,7 @@ function sync(open: boolean) {
     theme.value = h.mode.get();
     density.value = getDensity();
     remoteImages.value = remoteImagesOn();
+    springLoad.value = springSettingOf(currentPrefs().springLoad);
     openTrigger.value = h.openTrigger?.get() ?? 'double';
     timeZone.value = h.zone.get();
     startPage.value = h.startPage?.get() ?? null;
@@ -1533,6 +1545,27 @@ const profileSaveVisible = computed(() => section.value === 'profile' && !props.
                   <span class="fx-us__label">{{ t('userSettings.prefs.remoteImages') }}</span>
                   <span class="fx-us__hint">{{ t('userSettings.prefs.remoteImagesHint') }}</span>
                 </div>
+              </div>
+
+              <!-- 0.67 (task #230): folders that open while a drag rests on
+                   them, and how soon (composables/useSpringLoad). -->
+              <div class="fx-us__field" data-testid="user-settings-springload">
+                <span class="fx-us__label">{{ t('userSettings.prefs.springLoad') }}</span>
+                <div class="fx-us__segmented" role="group" :aria-label="t('userSettings.prefs.springLoad')">
+                  <button
+                    v-for="o in SPRING_SETTINGS"
+                    :key="o"
+                    type="button"
+                    class="fx-us__seg"
+                    :class="{ 'is-active': springLoad === o }"
+                    :aria-pressed="springLoad === o"
+                    :data-testid="`user-settings-springload-${o}`"
+                    @click="pickSpringLoad(o)"
+                  >
+                    {{ t(`userSettings.prefs.springLoad_${o}`) }}
+                  </button>
+                </div>
+                <span class="fx-us__hint">{{ t('userSettings.prefs.springLoadHint') }}</span>
               </div>
 
               <!-- wiring:e2 vault - the person's idle time for a vault's write

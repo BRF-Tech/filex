@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/secretbox"
+	"github.com/brf-tech/filex/backend/internal/storageref"
 )
 
 // Errors the issuing surface distinguishes. Authentication still collapses to
@@ -33,6 +35,10 @@ var (
 	// was widened, and the person was told "an access key may narrow its
 	// parent's scope, never widen it" about a form that has no parent.
 	ErrChrootNeedsFolder = errors.New("protocolauth: showing a folder as the root needs a bucket and a folder in it")
+	// ErrInvalidVirtualBucket means the virtual bucket name a key was asked
+	// to answer to is not a name a bucket may be given — see
+	// validateVirtualBucket for what one is.
+	ErrInvalidVirtualBucket = errors.New("protocolauth: invalid virtual bucket name")
 )
 
 // accessKeyIDAlphabet is uppercase base32 without padding: what every S3 client
@@ -57,6 +63,14 @@ type IssueRequest struct {
 	// Chroot roots the key at Prefix mount-style: the client addresses
 	// objects relative to it and never sees the prefix (s3api/chroot.go).
 	Chroot bool
+	// VirtualBucket optionally names the bucket the key answers to, in place
+	// of the backing bucket's own name (s3api/virtual.go). It is a rename,
+	// not a second confinement: the backing stays Bucket/Prefix/Chroot, and
+	// while the name is set it is the ONLY one the key accepts — the backing
+	// bucket's name, its storage uid and every foreign bucket answer
+	// NoSuchBucket. Without chroot it is a pure bucket rename; with chroot
+	// the client sees exactly one bucket of exactly its own namespace.
+	VirtualBucket string
 	// ExpiresAt optionally expires the key. It is clamped to the parent
 	// token's expiry when there is one — a projection outliving its original
 	// would be a way to launder a short-lived credential into a long-lived one.
@@ -127,6 +141,13 @@ func (r *Resolver) Issue(ctx context.Context, req IssueRequest) (*IssuedKey, err
 		return nil, fmt.Errorf("%w: %q is not a plain folder path", ErrChrootNeedsFolder, prefix)
 	}
 
+	virtual := strings.TrimSpace(req.VirtualBucket)
+	if virtual != "" {
+		if err := validateVirtualBucket(virtual, bucket); err != nil {
+			return nil, err
+		}
+	}
+
 	expires := req.ExpiresAt
 	if req.Token != nil && req.Token.ExpiresAt != nil {
 		if expires == nil || expires.After(*req.Token.ExpiresAt) {
@@ -148,14 +169,15 @@ func (r *Resolver) Issue(ctx context.Context, req IssueRequest) (*IssuedKey, err
 	}
 
 	k := &model.S3AccessKey{
-		AccessKeyID: id,
-		SecretEnc:   sealed,
-		UserID:      req.User.ID,
-		Label:       strings.TrimSpace(req.Label),
-		Bucket:      bucket,
-		Prefix:      prefix,
-		Chroot:      req.Chroot,
-		ExpiresAt:   expires,
+		AccessKeyID:   id,
+		SecretEnc:     sealed,
+		UserID:        req.User.ID,
+		Label:         strings.TrimSpace(req.Label),
+		Bucket:        bucket,
+		Prefix:        prefix,
+		Chroot:        req.Chroot,
+		VirtualBucket: virtual,
+		ExpiresAt:     expires,
 	}
 	if req.Token != nil {
 		tid := req.Token.ID
@@ -250,6 +272,54 @@ func plainFolder(prefix string) bool {
 		}
 	}
 	return true
+}
+
+// virtualBucketName is the shape a virtual bucket name must have: S3's own
+// rule for a bucket name an application can address both ways - 3 to 63
+// characters of lowercase letters, digits and hyphens, a letter or digit at
+// each end, and no dot.
+//
+// ⚠ Not "one path segment of printable characters", which is what PR #162
+// first allowed (task #430). The name also travels as the first label of the
+// host in virtual-hosted addressing (`<name>.<s3 host>`), and there
+// s3api.virtualHostBucket takes exactly one label and compares it as the
+// client wrote it: `my.app` is two labels and never reached the key, and
+// `AGP` or `Kayıt` matched only a client that sent the host in that exact
+// case, which a host name does not promise (and the SDKs fall back to
+// path-style for such a bucket, or refuse it). A name the key answers to in
+// one addressing style and not the other is a key that works until the
+// client's defaults change. The rule is S3's so that whatever name passes
+// here is also one every S3 client accepts as a bucket name.
+var virtualBucketName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
+
+// validateVirtualBucket holds a virtual bucket name to what it has to
+// survive. The rules, each with its reason:
+//
+//   - it needs a backing bucket - the virtual name is a rename OF one, and
+//     with none the key would answer to a name backed by nothing;
+//   - it is a bucket name every S3 client can address, path-style and
+//     virtual-hosted alike (virtualBucketName);
+//   - it is not the backing bucket's own name, in any case - that is no
+//     rename at all;
+//   - it is not shaped like a storage uid (storageref.IsUID). filex reads
+//     that shape as a uid everywhere a storage is named, and the backing
+//     storage's own uid is the second spelling of the backing bucket the
+//     exclusive name exists to hide; refusing the shape refuses every
+//     storage's uid without asking the catalogue which ones exist.
+func validateVirtualBucket(virtual, backing string) error {
+	if backing == "" {
+		return fmt.Errorf("%w: a virtual bucket needs a backing bucket", ErrInvalidVirtualBucket)
+	}
+	if !virtualBucketName.MatchString(virtual) {
+		return fmt.Errorf("%w: %q is not 3 to 63 lowercase letters, digits and hyphens with a letter or digit at each end", ErrInvalidVirtualBucket, virtual)
+	}
+	if strings.EqualFold(virtual, backing) {
+		return fmt.Errorf("%w: the virtual bucket is the backing bucket's own name", ErrInvalidVirtualBucket)
+	}
+	if storageref.IsUID(virtual) {
+		return fmt.Errorf("%w: %q is shaped like a storage uid", ErrInvalidVirtualBucket, virtual)
+	}
+	return nil
 }
 
 // newAccessKeyID returns a 20-character uppercase id, the shape AWS uses and

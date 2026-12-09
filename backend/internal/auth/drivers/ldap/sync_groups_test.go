@@ -2,6 +2,7 @@ package ldap
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	goldap "github.com/go-ldap/ldap/v3"
@@ -184,4 +185,46 @@ func TestDirectorySyncGroups_Settings(t *testing.T) {
 	d3, _ := newLinkedDriver(t, &fakeConn{}, nil)
 	assert.Equal(t, defaultSyncGroupFilter, d3.syncGroupFilter())
 	assert.True(t, d3.importGroupsOn, "on unless switched off")
+}
+
+// Task #429: with group_attr off and no group_filter, sync brings the
+// directory's groups in but reads nobody's groups, so they stay empty; the
+// report says so (the panel draws it), where it said nothing. Reading the
+// groups (the default memberOf, or a group_filter) or not bringing groups in
+// says nothing.
+func TestDirectorySyncGroups_SaysWhenGroupsComeInEmpty(t *testing.T) {
+	ctx := context.Background()
+	entries := func() *fakeConn {
+		return &fakeConn{
+			entries: []*goldap.Entry{person("cn=ayse,dc=example,dc=com", "ayse@example.com", "cn=ops,ou=groups,dc=example,dc=com")},
+			groups:  []*goldap.Entry{dirGroup("u-ops", "ops")},
+		}
+	}
+	d, store := newLinkedDriver(t, entries(), map[string]any{"group_attr": "off"})
+	rep, err := d.SyncDirectory(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, rep.GroupsCreated, "the groups still come in")
+	assert.Contains(t, reportJSON(t, rep), `"group_members_unread":true`, "and the report says they come in empty")
+	ayse, err := store.GetUserByEmail(ctx, "ayse@example.com")
+	require.NoError(t, err)
+	assert.Empty(t, membership(t, store, ayse.ID))
+
+	for name, cfg := range map[string]map[string]any{
+		"memberOf":     nil,
+		"group_filter": {"group_attr": "off", "group_filter": "(member=%s)"},
+		"no groups":    {"group_attr": "off", "sync_groups": "false"},
+	} {
+		d, _ := newLinkedDriver(t, entries(), cfg)
+		rep, err := d.SyncDirectory(ctx)
+		require.NoError(t, err, name)
+		assert.NotContains(t, reportJSON(t, rep), `"group_members_unread"`, name)
+	}
+}
+
+// reportJSON is the report as the panel reads it (GET …/sync).
+func reportJSON(t *testing.T, rep any) string {
+	t.Helper()
+	b, err := json.Marshal(rep)
+	require.NoError(t, err)
+	return string(b)
 }

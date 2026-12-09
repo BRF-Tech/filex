@@ -96,6 +96,9 @@ type s3KeyReq struct {
 	// Chroot roots the key at the prefix mount-style: the client speaks in
 	// keys relative to it and never sees it (s3api/chroot.go).
 	Chroot bool `json:"chroot,omitempty"`
+	// VirtualBucket names the bucket the key answers to instead of the
+	// backing bucket's own name (s3api/virtual.go).
+	VirtualBucket string `json:"virtual_bucket,omitempty"`
 	// ExpiresAt is RFC3339. Clamped down to the parent token's expiry.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
@@ -163,7 +166,8 @@ func (h *S3Keys) Create(w http.ResponseWriter, r *http.Request) {
 
 	issued, err := h.Auth.Issue(r.Context(), protocolauth.IssueRequest{
 		User: u, Token: tok, Label: req.Label,
-		Bucket: req.Bucket, Prefix: req.Prefix, Chroot: req.Chroot, ExpiresAt: req.ExpiresAt,
+		Bucket: req.Bucket, Prefix: req.Prefix, Chroot: req.Chroot,
+		VirtualBucket: req.VirtualBucket, ExpiresAt: req.ExpiresAt,
 	})
 	switch {
 	case errors.Is(err, protocolauth.ErrNoSecretBox):
@@ -191,6 +195,14 @@ func (h *S3Keys) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, protocolauth.ErrWidensParent):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	case errors.Is(err, protocolauth.ErrInvalidVirtualBucket):
+		// The same shape as the chroot refusal above: a code and the
+		// reader's sentence (apierr). ⚠ PR #162 answered err.Error() here -
+		// "protocolauth: invalid virtual bucket name: ..." - English to every
+		// reader, a Go error chain for a sentence, and no `message` for the
+		// panel to print (task #430).
+		writeError(w, r, http.StatusBadRequest, "s3_key_virtual_bucket_invalid", nil)
 		return
 	case err != nil:
 		writeInternal(w, r, "Create", err)

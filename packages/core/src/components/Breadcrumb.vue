@@ -22,6 +22,7 @@
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { E2E_NAME_VIEW } from '../composables/useE2eNames';
 import { hasInternalDrag } from '../lib/dragOut';
+import { SPRING_LOAD, crumbKey } from '../composables/useSpringLoad';
 import { virtualSegmentLabel } from '../lib/listing';
 import { visibleName } from '../lib/nameRule';
 import type { LocaleCode } from '../types/ExplorerConfig';
@@ -287,6 +288,12 @@ function onHomeContext(ev: MouseEvent) {
 function onHomeDrop(ev: DragEvent) {
   if (homeCrumb.value) onCrumbDrop(ev, homeCrumb.value);
 }
+function onHomeDragOver(ev: DragEvent) {
+  onCrumbDragOver(ev, homeCrumb.value ?? undefined);
+}
+function onHomeDragLeave() {
+  if (homeCrumb.value) onCrumbDragLeave(homeCrumb.value);
+}
 
 function onContext(ev: MouseEvent, crumb: Crumb) {
   ev.preventDefault();
@@ -299,7 +306,22 @@ function onContext(ev: MouseEvent, crumb: Crumb) {
   });
 }
 
-function onCrumbDragOver(ev: DragEvent) {
+/* #230 - a crumb a drag rests on opens, as a folder row does (the pane's
+ * SPRING_LOAD handle decides which drags may; absent outside a pane). The
+ * folder on screen is never opened again. */
+const spring = inject(SPRING_LOAD, null);
+const currentCrumbPath = computed(() => crumbs.value[crumbs.value.length - 1]?.adapterPath);
+
+function crumbSpringing(crumb: Crumb): boolean {
+  return !!spring && spring.armed.value === crumbKey(crumb.adapterPath);
+}
+
+function onCrumbDragLeave(crumb: Crumb) {
+  spring?.leave(crumbKey(crumb.adapterPath));
+}
+
+function onCrumbDragOver(ev: DragEvent, crumb?: Crumb) {
+  if (crumb) spring?.overCrumb(crumb.adapterPath, crumb.adapterPath === currentCrumbPath.value, ev);
   if (!hasInternalDrag(ev)) return;
   ev.preventDefault();
   ev.stopPropagation();
@@ -433,14 +455,15 @@ function cancelEdit() {
         v-if="homeCrumb"
         type="button"
         class="fe-breadcrumb__crumb fe-breadcrumb__home"
-        :class="{ 'is-last': homeIsCurrent }"
+        :class="{ 'is-last': homeIsCurrent, 'is-springing': !!homeCrumb && crumbSpringing(homeCrumb) }"
         :aria-current="homeIsCurrent ? 'page' : undefined"
         :title="t('breadcrumb.root')"
         :aria-label="t('breadcrumb.root')"
         data-testid="breadcrumb-home"
         @click="onHomeClick"
         @contextmenu="onHomeContext"
-        @dragover="onCrumbDragOver"
+        @dragover="onHomeDragOver"
+        @dragleave="onHomeDragLeave"
         @drop="onHomeDrop"
       >
         <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/actionIcons -->
@@ -451,12 +474,13 @@ function cancelEdit() {
         v-for="(c, i) in leadCrumbs"
         :key="c.adapterPath"
         class="fe-breadcrumb__crumb"
-        :class="{ 'is-last': !collapsed && i === leadCrumbs.length - 1 }"
+        :class="{ 'is-last': !collapsed && i === leadCrumbs.length - 1, 'is-springing': crumbSpringing(c) }"
         type="button"
         :aria-current="!collapsed && i === leadCrumbs.length - 1 ? 'page' : undefined"
         @click="onClick(c)"
         @contextmenu="onContext($event, c)"
-        @dragover="onCrumbDragOver"
+        @dragover="onCrumbDragOver($event, c)"
+        @dragleave="onCrumbDragLeave(c)"
         @drop="onCrumbDrop($event, c)"
       >
         <span><bdi>{{ c.label }}</bdi></span>
@@ -488,12 +512,13 @@ function cancelEdit() {
         v-for="(c, i) in tailCrumbs"
         :key="c.adapterPath"
         class="fe-breadcrumb__crumb"
-        :class="{ 'is-last': i === tailCrumbs.length - 1 }"
+        :class="{ 'is-last': i === tailCrumbs.length - 1, 'is-springing': crumbSpringing(c) }"
         type="button"
         :aria-current="i === tailCrumbs.length - 1 ? 'page' : undefined"
         @click="onClick(c)"
         @contextmenu="onContext($event, c)"
-        @dragover="onCrumbDragOver"
+        @dragover="onCrumbDragOver($event, c)"
+        @dragleave="onCrumbDragLeave(c)"
         @drop="onCrumbDrop($event, c)"
       >
         <span><bdi>{{ c.label }}</bdi></span>

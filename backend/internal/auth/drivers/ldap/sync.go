@@ -77,6 +77,11 @@ func (d *Driver) SyncDirectory(ctx context.Context) (*auth.DirectorySyncReport, 
 		}
 	}
 	// Groups first, so the people below join the groups made for them.
+	// ⚠ With no way to read anybody's groups (group_attr off, no
+	// group_filter) they come in EMPTY, and a role or a folder given to one
+	// reaches nobody - a setting, not a failure, so the report says it
+	// rather than refusing (task #429).
+	rep.GroupMembersUnread = d.importGroupsOn && !d.readsLinks()
 	if d.importGroupsOn {
 		listed, err := d.listGroups(c)
 		if err != nil {

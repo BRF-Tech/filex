@@ -15,8 +15,8 @@
  * emit the events and let FileExplorer.vue handle them uniformly across List
  * and Grid.
  */
-import { computed, ref, watch } from 'vue';
-import { hasInternalDrag } from '../lib/dragOut';
+import { computed, watch } from 'vue';
+import { useFolderDropTarget } from '../composables/useFolderDropTarget'; /* #230 */
 import type { FileNode } from '../types/FileNode';
 import type { LocaleCode, ThemeMode } from '../types/ExplorerConfig';
 import { useLocale } from '../composables/useLocale';
@@ -301,33 +301,11 @@ function onItemDragStart(n: FileNode, ev: DragEvent) {
 }
 
 /* wiring:c4 — droptarget highlight: the folder row currently hovered by an
- * internal drag gets `.is-droptarget`. Purely visual — the accept/deny
- * decision below is untouched (files never preventDefault, so the browser
- * shows the native no-drop cursor on invalid targets). */
-const dropTargetPath = ref<string | null>(null);
-
-function onItemDragOver(n: FileNode, ev: DragEvent) {
-  if (n.type !== 'dir') return;
-  if (!hasInternalDrag(ev)) return;
-  ev.preventDefault();
-  ev.stopPropagation();
-  if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
-  dropTargetPath.value = n.path; /* wiring:c4 */
-}
-
-/* wiring:c4 */
-function onItemDragLeave(n: FileNode) {
-  if (dropTargetPath.value === n.path) dropTargetPath.value = null;
-}
-
-function onItemDrop(n: FileNode, ev: DragEvent) {
-  dropTargetPath.value = null; /* wiring:c4 */
-  if (n.type !== 'dir') return;
-  if (!hasInternalDrag(ev)) return;
-  ev.preventDefault();
-  ev.stopPropagation();
-  emit('item-drop-into', n, ev);
-}
+ * internal drag gets `.is-droptarget`; #230 — a folder a drag rests on
+ * counts down to opening (`.is-springing`). One copy for the three views:
+ * composables/useFolderDropTarget. */
+const drop = useFolderDropTarget((n, ev) => emit('item-drop-into', n, ev));
+const dropTargetPath = drop.dropTargetPath;
 
 /* Long press → the row's menu; a tap is reported as a tap (issue #26). */
 const touch = useRowTouch<FileNode>(
@@ -667,6 +645,7 @@ function rowClass(n: FileNode) {
     'is-trash': !!n.trashed,
     'is-clipped': !!props.clipped?.has(n.path),
     'is-droptarget': dropTargetPath.value === n.path /* wiring:c4 */,
+    'is-springing': drop.springing(n) /* #230 */,
   };
 }
 
@@ -848,9 +827,9 @@ const tableGroups = computed(() =>
     @row-contextmenu="onRowCtx"
     @check-click="onCheckClick"
     @row-dragstart="onItemDragStart"
-    @row-dragover="onItemDragOver"
-    @row-dragleave="onItemDragLeave"
-    @row-drop="onItemDrop"
+    @row-dragover="drop.onDragOver"
+    @row-dragleave="drop.onDragLeave"
+    @row-drop="drop.onDrop"
     @row-touchstart="(n: FileNode, ev: TouchEvent) => touch.onTouchStart(n, ev)"
     @row-touchend="(ev: TouchEvent) => touch.onTouchEnd(ev)"
     @row-touchmove="(ev: TouchEvent) => touch.onTouchMove(ev)"

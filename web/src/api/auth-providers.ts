@@ -126,6 +126,9 @@ export interface DirectorySyncReport {
   groups_restored: number;
   groups_removed: number;
   groups_linked_by_hand: number;
+  /** Groups come in, but nobody's groups are read (group_attr off and no
+   *  group_filter): they stay empty (task #429). */
+  group_members_unread?: boolean;
   problems?: string[];
   error?: string;
 }

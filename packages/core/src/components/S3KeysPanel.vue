@@ -34,8 +34,12 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  /** The key a guide should render with, and its one-time secret. */
-  (e: 'active', v: { accessKeyID: string; secret?: string; endpoint: string; pathStyle: boolean }): void;
+  /** The key a guide should render with, its one-time secret, and the bucket
+   *  name it answers to when it has one of its own (a virtual bucket). */
+  (
+    e: 'active',
+    v: { accessKeyID: string; secret?: string; endpoint: string; pathStyle: boolean; bucket?: string },
+  ): void;
 }>();
 
 const locale = computed<LocaleCode>(() => resolveLocale(props.config.locale));
@@ -72,6 +76,7 @@ const chroot = ref(false);
    box can never send `chroot` (the server would refuse it anyway,
    s3_key_chroot_needs_folder). */
 const canChroot = computed(() => !!bucket.value && !!prefix.value.trim());
+const virtualBucket = ref('');
 const busy = ref(false);
 const confirmRevoke = ref<number | null>(null);
 const copied = ref<string | null>(null);
@@ -79,6 +84,12 @@ let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
 watch(canChroot, (ok) => {
   if (!ok) chroot.value = false;
+});
+
+watch(bucket, () => {
+  /* The virtual name is a rename OF the backing bucket; with none chosen
+     there is nothing to rename, and the field would mint an invalid key. */
+  if (!bucket.value) virtualBucket.value = '';
 });
 
 /** Publish whatever the guide should render with, whenever it changes. */
@@ -92,6 +103,9 @@ function publish() {
     secret: revealed.value?.key?.id === guideKey.value?.id ? revealed.value?.secret : undefined,
     endpoint: conn.endpoint,
     pathStyle: conn.path_style,
+    // A key with a virtual bucket answers to that name alone: the guide's
+    // commands must use it, not the storage picked above (task #430).
+    bucket: guideKey.value?.virtual_bucket || undefined,
   });
 }
 
@@ -108,9 +122,11 @@ async function mint() {
       bucket: bucket.value.trim() || undefined,
       prefix: prefix.value.trim() || undefined,
       chroot: chroot.value || undefined,
+      virtual_bucket: virtualBucket.value.trim() || undefined,
     });
     label.value = '';
     chroot.value = false;
+    virtualBucket.value = '';
     publish();
   } finally {
     busy.value = false;
@@ -164,7 +180,10 @@ const columns = computed<DataColumn<S3AccessKey>[]>(() => [
     sortValue: (k) => k.access_key_id,
     title: (k) => k.access_key_id,
   },
-  { id: 'scope', label: t('conn.s3keys.col.scope'), sortable: true, width: 160, format: scopeOf },
+  /* 280, not 160: a key with a virtual bucket names both the name and the
+     backing ("ratings → Media/apps/rating") beside its rooted pill, and 160
+     cut both (task #430; e2e/shots/s3keys.mjs measures it). */
+  { id: 'scope', label: t('conn.s3keys.col.scope'), sortable: true, width: 280, format: scopeOf },
   {
     id: 'lastUsed',
     label: t('conn.s3keys.col.lastUsed'),
@@ -246,10 +265,17 @@ function shortDate(v?: string | null): string {
 }
 
 /** What a key is limited to, in one line. A rooted key says so with a pill
- *  beside it (the `cell-scope` slot), the way a storage's read-only does. */
+ *  beside it (the `cell-scope` slot), the way a storage's read-only does.
+ *
+ *  ⚠ The pill is the only place "rooted" is said. PR #162 appended
+ *  "· rooted" to this text again, so a rooted row read "rooted" twice - the
+ *  suffix #423 had replaced with the pill (task #430). */
 function scopeOf(k: S3AccessKey): string {
   if (!k.bucket) return t('conn.s3keys.scopeAll');
-  return k.prefix ? `${k.bucket}/${k.prefix}` : k.bucket;
+  const scope = k.prefix ? `${k.bucket}/${k.prefix}` : k.bucket;
+  /* A virtual bucket is what the client types; the backing is where the
+     bytes are. Both, or the row reads as a different key than was minted. */
+  return k.virtual_bucket ? `${k.virtual_bucket} → ${scope}` : scope;
 }
 </script>
 
@@ -286,6 +312,21 @@ function scopeOf(k: S3AccessKey): string {
         testid="s3-key-bucket"
         @update:model-value="(v) => (bucket = String(v))"
       />
+      <!-- The bucket's name for the client, beside the bucket it renames.
+           ⚠ PR #162 put it after the chroot box: with the box not drawn (no
+           folder yet) it fell into the box's `auto` column and the button
+           into a `1fr` one, stretched across the row (task #430). The box
+           is the form's only optional cell and now sits last before the
+           button: without it the button takes the box's `auto` column, as
+           it did before the field existed. -->
+      <input
+        v-model="virtualBucket"
+        class="fe-cfield__input"
+        :placeholder="t('conn.s3keys.virtualBucket')"
+        :disabled="!bucket"
+        :aria-label="t('conn.s3keys.virtualBucket')"
+        data-testid="s3-key-virtual-bucket"
+      />
       <input
         v-model="prefix"
         class="fe-cfield__input"
@@ -301,6 +342,12 @@ function scopeOf(k: S3AccessKey): string {
         {{ t('conn.s3keys.mint') }}
       </button>
     </div>
+    <!-- What the virtual name is and the rule it follows, said once the
+         field can be filled rather than in a hover title a touch screen never
+         shows (the chroot hint's rule, below). -->
+    <p v-if="canMint && bucket" class="fe-s3keys__hint" data-testid="s3-key-virtual-bucket-hint">
+      {{ t('conn.s3keys.virtualBucketHint') }}
+    </p>
     <!-- What the option does, said where it is chosen rather than in a hover
          title a touch screen never shows. -->
     <p v-if="canMint && canChroot" class="fe-s3keys__hint" data-testid="s3-key-chroot-hint">
@@ -406,12 +453,19 @@ function scopeOf(k: S3AccessKey): string {
 }
 .fe-s3keys__form {
   display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr auto auto;
+  /* label, bucket, its name for the client, folder, Show folder as root
+     (drawn only with a folder), the button */
+  grid-template-columns: 1.4fr 1fr 1fr 1fr auto auto;
   gap: 8px;
   align-items: center;
 }
 /* The box and its words are the shared `.fe-checkbox` (base.css); only the
    panel's smaller, quieter type is its own. */
+.fe-s3keys__form .fe-cfield__input {
+  /* A placeholder longer than its column ends in "..." instead of being
+     cut through a letter (the folder's, at a narrower window). */
+  text-overflow: ellipsis;
+}
 .fe-s3keys__check {
   color: var(--fe-text-muted);
   font-size: 12px;

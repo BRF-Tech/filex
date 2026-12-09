@@ -255,6 +255,41 @@ the app; it is woken and asks (see APP-PLUGINS-API.md → `share_state`).
 Revoking a link also ends at once any stream an app's viewer is playing on it
 ([below](#a-file-opened-in-an-app-on-the-link-063)).
 
+### Dragging a file from the link's page to the desktop (0.67)
+
+On the link's page, a document's **Download** button and a folder's
+**Download all (ZIP)** button can be dragged straight onto the desktop or into
+a folder on the computer, and arrive there as the file - the archive as
+`<folder>.zip` ([GitHub Discussion #112](https://github.com/BRF-Tech/filex/discussions/112)).
+The files inside a shared folder are listed on the link's plain page
+(**Look inside**), which runs no script: dragged from there, a file's link
+drops as a link. Click it to download it.
+
+- **Chromium-based browsers only** (Chrome, Edge, Brave, Opera, Vivaldi): the
+  page hands the drag the file's address (`DownloadURL`), which only Chromium
+  reads. **Firefox and Safari** ignore it, and the drop is what it always was:
+  the link's address (a shortcut, a `.webloc`, or nothing, depending on where
+  it lands). There, click **Download**.
+- **A drop is a download.** The browser fetches the same address a click
+  downloads from, so every drop takes one off the link's download limit, and a
+  link whose limit is spent fails the drop - the browser shows a failed
+  download - instead of handing out the file.
+- **A PIN link drags only once it is open.** The page offers its buttons
+  after the PIN, and the drop rides the link's unlock cookie (12 hours), like every
+  download from the page. **The PIN is never in the dragged address.** If the
+  unlock has run out while the page stayed open, the drop fails (`401`) rather
+  than saving the PIN form under the file's name; reload the page and enter
+  the PIN again.
+- **The archive is asked for as `?zip=wait`**, which waits until the folder's
+  archive is built and then streams it (a click shows the "preparing" page
+  instead; a drop cannot). ⚠ **Reverse proxies:** while a large folder is
+  being zipped the request carries no bytes, and a proxy that gives up first
+  fails the drop - nginx's default `proxy_read_timeout` is 60 s, Cloudflare's
+  proxy waits 100 s. Give `/s/` a longer read timeout if your shared folders
+  take longer to zip ([DEPLOYMENT.md → nginx](DEPLOYMENT.md#nginx) uses 600 s),
+  or keep them under the warmer's ceiling (`FILEX_SHAREZIP_WARM_MAX_BYTES`,
+  above) so the archive is ready before anybody asks.
+
 ### A file opened in an app on the link (0.63)
 
 The link's page shows a picture as itself and offers everything else for

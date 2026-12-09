@@ -193,7 +193,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   [plain FTP](PROTOCOLS.md#plain-ftp) until an administrator allows it (0.59);
   [large objects and long completions](PROTOCOLS.md#large-objects-and-long-completions)
   (0.66: past 5 GiB to an S3 storage in parts, a long completion kept alive,
-  one completion of an upload at a time)
+  one completion of an upload at a time); an S3 key's
+  [virtual bucket](PROTOCOLS.md#the-one-thing-to-understand-first-credentials)
+  (0.67: a bucket name of its own, the only one it answers to)
 - [WebDAV](WEBDAV.md) - mapping a drive from Windows / macOS / Linux
 - [`filex mount`](PROTOCOLS.md#filex-mount) - a remote server over ordinary
   HTTPS: a folder on Linux, a drive letter on Windows; ⚠ not a sync, and not
@@ -344,7 +346,8 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 - [Uploads](UPLOADS.md) - the staged, resumable upload path: chunked, works on
   every driver, survives a dropped connection; the server's
   [commit](UPLOADS.md#commit) counts its bytes, so a row says how fast and how
-  long is left (0.63)
+  long is left (0.63); [folders that open under a drag](UPLOADS.md#folders-that-open-under-a-drag)
+  (0.67)
 - [File names](FILE-NAMES.md) - the names filex refuses (and the one rule every
   door asks), a name too long for its storage, invisible and right-to-left
   override characters, spaces at the ends, composed and decomposed spellings,
@@ -358,14 +361,16 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   the server writes for it, and [emailing a link](SHARING.md#emailing-a-link):
   the mail written by the server from the link, never with its PIN (0.54);
   [a file opened in an app on the link](SHARING.md#a-file-opened-in-an-app-on-the-link-063)
-  (0.63: a video played on the link's page, where an administrator allows it)
+  (0.63: a video played on the link's page, where an administrator allows it);
+  [dragging a file from the link's page to the desktop](SHARING.md#dragging-a-file-from-the-links-page-to-the-desktop-067)
+  (0.67)
 - [Thumbnails](thumbnails.md) - image, SVG (a built-in engine, on every
   install), HEIC/AVIF, video, PDF, Office, text and archive previews;
   [folder previews](thumbnails.md#folder-previews); thumbnails that follow
   their file; [thumbnails drawn by apps](thumbnails.md#thumbnails-drawn-by-apps-one-chain-per-kind);
   [folder appearance](thumbnails.md#design-notes-066-folder-appearance) (0.66:
-  a folder's colour and icon, the person's own or the team's, kept by filex
-  and drawn the same in every listing);
+  a folder's color and icon, the person's own or the team's, kept by filex
+  and drawn the same in every listing and, since 0.67, in the folder chooser);
   and [Admin → Tools → Thumbnail repair](thumbnails.md#repair-catching-up-existing-files)
 - [Search](SEARCH.md) - embedded full-text index: forgiving filename
   matching (separators, several words in any order, folders, typos), VS
@@ -400,7 +405,8 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   with (for every new account and per role), what counts, when it is
   released, and how a public drop link is billed; a drive's size, which since
   0.64 is what you can open of it; [a quota and the storage limit](QUOTAS.md#a-quota-and-the-storage-limit)
-  (0.66: how each door answers a file larger than the storage takes)
+  (0.66: how each door answers a file larger than the storage takes; 0.67:
+  SFTP, FTPS and NFS refuse a write over the quota in their own words)
 - [Protection & antivirus](PROTECTION.md) - ClamAV scanning, through a local
   binary or a clamd daemon over TCP or a unix socket, plus the trash and version
   retention windows, the share-link life ceiling and how many drafts a person

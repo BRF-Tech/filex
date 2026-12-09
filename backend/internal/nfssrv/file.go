@@ -284,7 +284,7 @@ func (h *file) Close() error {
 	ctx := context.WithoutCancel(h.fs.ctx)
 	if u := auth.UserFrom(ctx); u != nil && h.fs.srv.cfg.Quota != nil {
 		if err := h.fs.srv.cfg.Quota.CheckFile(ctx, u.ID, h.size, h.size); err != nil {
-			return err
+			return mapErr(err)
 		}
 	}
 	if _, err := h.spool.Seek(0, io.SeekStart); err != nil {

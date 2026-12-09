@@ -45,6 +45,14 @@ type S3AccessKey struct {
 	// it. Without it the client must send full paths and the confinement only
 	// refuses what escapes — the documented behaviour every existing key keeps.
 	Chroot bool `json:"chroot,omitempty"`
+	// VirtualBucket is a bucket name of the key's own, answered in place of
+	// the backing storage's name (migration 00146). While it is set it is the
+	// key's whole namespace: the client addresses /virtual/key, the endpoint
+	// translates the name back to Bucket right after authentication, and the
+	// backing bucket's own name, its storage uid and every foreign bucket
+	// answer NoSuchBucket. Empty keeps the backing bucket's name, which is
+	// what every key minted before the column existed does.
+	VirtualBucket string `json:"virtual_bucket,omitempty"`
 
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
