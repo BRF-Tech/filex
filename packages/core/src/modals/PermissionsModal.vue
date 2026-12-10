@@ -1027,6 +1027,7 @@ async function nativeShare(body: SheetWords | null) {
             ><span class="fe-share__knob"></span></button>
           </div>
           <p class="fe-share__who" data-testid="share-who">{{ whoLine }}</p>
+          <p v-if="linkOn" class="fe-share__hint" data-testid="share-switch-hint">{{ t('access.ui.link_switch_hint') }}</p>
 
           <template v-if="linkOn">
             <div class="fe-share__linkrow">
@@ -1139,6 +1140,7 @@ async function nativeShare(body: SheetWords | null) {
                   />
                 </label>
               </div>
+              <p v-if="sharePwd" class="fe-share__hint" data-testid="share-pin-hint">{{ t('access.ui.pin_once_hint') }}</p>
               <p v-if="ttlHint" class="fe-share__hint" data-testid="share-ttl-hint">{{ ttlHint }}</p>
               <button
                 type="button"
@@ -1418,6 +1420,7 @@ async function nativeShare(body: SheetWords | null) {
                   />
                 </label>
               </div>
+              <p v-if="dropPwd" class="fe-share__hint" data-testid="drop-pin-hint">{{ t('access.ui.pin_once_hint') }}</p>
               <p v-if="ttlHint" class="fe-share__hint">{{ ttlHint }}</p>
               <button type="button" class="fe-share__btn fe-share__btn--primary fe-share__btn--wide" data-testid="drop-create" :disabled="dropBusy" @click="createDropLink">
                 {{ t('access.ui.create_link') }}
@@ -1538,6 +1541,7 @@ async function nativeShare(body: SheetWords | null) {
 
               <div v-if="otherDropShares.length" class="fe-share__list" data-testid="drop-other-links">
                 <h4 class="fe-share__listhead">{{ dropResult ? t('access.ui.other_links') : t('access.ui.existing_links') }}</h4>
+                <p class="fe-share__hint" data-testid="drop-revoke-hint">{{ t('access.ui.drop_revoke_hint') }}</p>
                 <div v-for="s in otherDropShares" :key="s.uuid" class="fe-share__row">
                   <span class="fe-share__url" :title="s.url">{{ s.url }}</span>
                   <button type="button" class="fe-share__copy" @click="copy(s.url, s.uuid)">

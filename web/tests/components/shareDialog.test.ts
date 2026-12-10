@@ -126,6 +126,34 @@ describe('one of everything', () => {
     w.unmount();
   });
 
+  it('states that the PIN is shown once, that off revokes, and that a received file stays', async () => {
+    const { api } = fakeApi({
+      perms: 'owner',
+      shares: [
+        { uuid: '1', url: 'https://files.example/s/1', kind: 'download' },
+        { uuid: '2', url: 'https://files.example/d/2', kind: 'drop' },
+      ],
+    });
+    const w = dialog({ api });
+    await flushPromises();
+
+    // A live link: the switch is the only way off, and off deletes it.
+    expect(w.get('[data-testid="share-switch-hint"]').text()).toBe(en['access.ui.link_switch_hint']);
+
+    await w.get('[data-testid="share-options-toggle"]').trigger('click');
+    expect(w.find('[data-testid="share-pin-hint"]').exists()).toBe(false);
+    await w.get('[data-testid="share-pin-switch"]').trigger('click');
+    expect(w.get('[data-testid="share-pin-hint"]').text()).toBe(en['access.ui.pin_once_hint']);
+
+    // Request files: a different PIN, minted the same way; revoking stops the
+    // link but does not remove what already arrived.
+    await w.get('[data-testid="share-drop-toggle"]').trigger('click');
+    await w.get('[data-testid="drop-pin-switch"]').trigger('click');
+    expect(w.get('[data-testid="drop-pin-hint"]').text()).toBe(en['access.ui.pin_once_hint']);
+    expect(w.get('[data-testid="drop-revoke-hint"]').text()).toBe(en['access.ui.drop_revoke_hint']);
+    w.unmount();
+  });
+
   it('one Copy button, one on/off control', async () => {
     const { api } = fakeApi({ perms: 'owner' });
     const w = dialog({ api });

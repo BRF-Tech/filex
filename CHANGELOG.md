@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The share dialog says the PIN is shown once, and that turning the link
+  switch off revokes the link immediately.** The PIN is minted with the link
+  and never shown again, and the switch revokes the current link at once;
+  neither was stated, so closing the dialog looked like the PIN had been lost.
+  The upload-link list also says that revoking a link leaves the files already
+  received in the folder.
+
 ## [0.67.0] - 2026-12-09
 
 ### Added
