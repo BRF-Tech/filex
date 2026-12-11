@@ -830,6 +830,36 @@ const rootPathProp = (props.config.rootPath || '').trim(); // qualified `<adapte
 const rootFloor = rootPathProp.replace('://', '/').replace(/^\/+|\/+$/g, '');
 const initialFloorPath = rootFloor || props.config.initialPath || '';
 const currentPath = ref<string>(initialFloorPath);
+
+/**
+ * How an address change reaches the browser's history. A folder the person
+ * navigated to earns a Back/Forward entry; the explorer's own corrections —
+ * the first load, a clamped root, a dead-link cleanup, and a load caused BY
+ * Back/Forward — only replace the entry they are standing on.
+ */
+type PathWriteMode = 'push' | 'replace';
+interface LoadOptions {
+  history?: PathWriteMode;
+}
+let pendingPathWrite: PathWriteMode = 'push';
+
+/**
+ * Commit the address on screen. The watch below writes it to the URL after
+ * Vue has batched the change; this variable carries the caller's reason for
+ * the change across that gap. Intermediate commits collapse in the watcher
+ * the way the watcher already collapsed the path itself.
+ */
+function commitCurrentPath(path: string, mode: PathWriteMode = 'push') {
+  if ((currentPath.value ?? '') === path) return;
+  pendingPathWrite = mode;
+  currentPath.value = path;
+}
+
+function consumePendingPathWrite(): PathWriteMode {
+  const mode = pendingPathWrite;
+  pendingPathWrite = 'push';
+  return mode;
+}
 /* ⚠⚠ One listing at a time is the one on screen: the NEWEST asked for, and
  * a reload with no path goes where the newest folder load is going
  * (lib/listingTickets - the measured case, a breadcrumb click undone by the
@@ -4050,7 +4080,7 @@ async function loadHome() {
 }
 
 /** Open one of the panel views in the main pane. */
-async function loadNavView(kind: Exclude<NavView, ''>) {
+async function loadNavView(kind: Exclude<NavView, ''>, options: LoadOptions = {}) {
   closeNavDrawer();
   // Every panel view supersedes a folder listing still out (the ticket note
   // at load()): Home and Drafts draw their own state, the others their rows.
@@ -4071,14 +4101,14 @@ async function loadNavView(kind: Exclude<NavView, ''>) {
     selection.clear();
     files.value = [];
     dirname.value = NAV_VIEW_DIRNAME.home;
-    currentPath.value = NAV_VIEW_DIRNAME.home;
+    commitCurrentPath(NAV_VIEW_DIRNAME.home, options.history);
     adapter.value = '';
     await loadHome();
     return;
   }
   if (kind === 'tag') {
     // The tag view needs a name; the panel calls loadTagView directly.
-    if (navTag.value) await loadTagView(navTag.value, navTagKind.value);
+    if (navTag.value) await loadTagView(navTag.value, navTagKind.value, options);
     return;
   }
   if (kind === 'drafts') {
@@ -4095,7 +4125,7 @@ async function loadNavView(kind: Exclude<NavView, ''>) {
     selection.clear();
     files.value = [];
     dirname.value = NAV_VIEW_DIRNAME.drafts;
-    currentPath.value = NAV_VIEW_DIRNAME.drafts;
+    commitCurrentPath(NAV_VIEW_DIRNAME.drafts, options.history);
     adapter.value = '';
     await loadDraftRows();
     return;
@@ -4103,7 +4133,7 @@ async function loadNavView(kind: Exclude<NavView, ''>) {
   if (kind === 'trash') {
     void probeTrashPolicy(); /* tablo:t1 — in parallel: the banner is above the
                                 listing and must not wait behind it */
-    await loadTrash();
+    await loadTrash(options);
     // ⚠ After loadTrash, not before: loadTrash goes through load()-adjacent
     // state and the mode has to be the last word, or the panel row for Trash
     // never lights up.
@@ -4133,7 +4163,7 @@ async function loadNavView(kind: Exclude<NavView, ''>) {
   // full runs in two). Home already sets its address first, for its own
   // reason (its note above).
   dirname.value = NAV_VIEW_DIRNAME[kind];
-  currentPath.value = NAV_VIEW_DIRNAME[kind];
+  commitCurrentPath(NAV_VIEW_DIRNAME[kind], options.history);
   navMore.value = null;
   try {
     const got = await fetchNavRows(kind);
@@ -4185,7 +4215,7 @@ async function fetchTagRows(
  * hash — goes through `virtualSegmentLabel`, so none of them can print the
  * sentinel the way the strip once printed `.shared`.
  */
-async function loadTagView(tag: string, kind: TagKind | '' = '') {
+async function loadTagView(tag: string, kind: TagKind | '' = '', options: LoadOptions = {}) {
   closeNavDrawer();
   const name = String(tag ?? '').trim();
   if (!name) return;
@@ -4205,7 +4235,7 @@ async function loadTagView(tag: string, kind: TagKind | '' = '') {
   // reload THIS tag, not the view being left (its note).
   const seg = makeTagSegment(name, kind);
   dirname.value = seg;
-  currentPath.value = seg;
+  commitCurrentPath(seg, options.history);
   navMore.value = null;
   try {
     const got = await fetchTagRows(name, kind, 0);
@@ -5053,11 +5083,11 @@ function refreshAll() {
  * (lib/listingTickets `follow`). A caller that awaits this and then reads the
  * rows or the address reads what is on screen.
  */
-function load(path?: string): Promise<void> {
-  return tickets.follow(() => loadListing(path));
+function load(path?: string, options: LoadOptions = {}): Promise<void> {
+  return tickets.follow(() => loadListing(path, options));
 }
 
-async function loadListing(path?: string) {
+async function loadListing(path?: string, options: LoadOptions = {}) {
   // Whatever an earlier search said about ITS answer, this listing has not
   // answered yet (the "more results than shown" strip reads this).
   searchTruncated.value = false;
@@ -5102,14 +5132,14 @@ async function loadListing(path?: string) {
     const reachable =
       asView.kind === 'trash' ? props.config.trashVisible !== false : sideNavEnabled.value;
     if (!reachable) {
-      // Clear it explicitly: if the fallback lands on the path we are already
-      // on, watch(currentPath) never fires and the dead hash would survive to
-      // the next reload (the same trap leaveNotFound documents).
-      writePersistedPath('');
-      return await load('');
+      // Move it to the root explicitly: if the fallback lands on the path we
+      // are already on, watch(currentPath) never fires and the dead hash would
+      // survive to the next reload (the same trap leaveNotFound documents).
+      writePersistedPath('', 'replace');
+      return await load('', { ...options, history: 'replace' });
     }
-    if (asView.kind === 'tag') await loadTagView(asView.tag, asView.tagKind);
-    else await loadNavView(asView.kind);
+    if (asView.kind === 'tag') await loadTagView(asView.tag, asView.tagKind, options);
+    else await loadNavView(asView.kind, options);
     return;
   }
   /* A different folder is a different listing, and a selection belongs to the
@@ -5164,9 +5194,9 @@ async function loadListing(path?: string) {
       // One visible storage → skip the one-row list and open it. Recursion is
       // bounded: the recursive call carries a non-empty path, so
       // virtualToWire() resolves and this branch is not re-entered.
-      if (soleStorageName.value) return await load(soleStorageName.value);
+      if (soleStorageName.value) return await load(soleStorageName.value, options);
       arriveAt('');
-      currentPath.value = '';
+      commitCurrentPath('', options.history);
       adapter.value = '';
       dirname.value = '';
       e2eRoot.value = ''; /* wiring:e2 — no lock screen at the virtual root */
@@ -5199,10 +5229,10 @@ async function loadListing(path?: string) {
         const arrivedVault = paneToUser(here);
         arriveAt(arrivedVault);
         files.value = filterListing(rowsHere ?? []);
-        currentPath.value = arrivedVault;
+        commitCurrentPath(arrivedVault, options.history);
         return;
       }
-      if (tgt !== vaultRoot) return await load(paneToUser(vaultRoot));
+      if (tgt !== vaultRoot) return await load(paneToUser(vaultRoot), options);
     }
     /* /wiring:e2 vault */
 
@@ -5238,7 +5268,7 @@ async function loadListing(path?: string) {
       const vr = resp.e2e_vault_root.replace(/\/+$/, '');
       if (String(resp.dirname ?? '').replace(/\/+$/, '') !== vr) {
         if (!isNewestLoad(ticket)) return;
-        return await load(paneToUser(vr));
+        return await load(paneToUser(vr), options);
       }
       resp.files = [];
     }
@@ -5306,7 +5336,7 @@ async function loadListing(path?: string) {
     ) {
       void hydrateTrashRowShared(files.value, resp.adapter, api);
     }
-    currentPath.value = arrived;
+    commitCurrentPath(arrived, options.history);
     // #196 - this folder's menu answers, before any menu is opened on it.
     prefetchMenuAnswers();
   } catch (err) {
@@ -5352,11 +5382,11 @@ function leaveNotFound() {
   // Cold-load on a dead deep link: currentPath is still '' (the 404 never
   // committed it), so navigating to root doesn't change it and the
   // watch(currentPath) persistence never fires — the dead hash would
-  // survive and a reload would land on the 404 again. Clear it explicitly;
-  // if load('') clamps to a confined floor path, the watch fires with the
-  // new path and rewrites the hash correctly anyway.
-  writePersistedPath('');
-  void load('');
+  // survive and a reload would land on the 404 again. Move it to the root
+  // explicitly; if load('') clamps to a confined floor path, the watch fires
+  // with the new path and rewrites the hash correctly anyway.
+  writePersistedPath('', 'replace');
+  void load('', { history: 'replace' });
 }
 
 // (hydrateTrashRow moved to lib/listing.ts — shared with SecondaryPane.)
@@ -5608,7 +5638,7 @@ function trashRowsOf(entries: TrashEntry[]): FileNode[] {
   );
 }
 
-async function loadTrash() {
+async function loadTrash(options: LoadOptions = {}) {
   const ticket = tickets.view();
   /* A reload of the trash on screen (a realtime refresh, Refresh, the end of
    * an action) keeps what the person picked, as a folder's reload does
@@ -5635,7 +5665,7 @@ async function loadTrash() {
     trashTotal.value = page.total;
     trashSummary.value = page.summary ?? '';
     dirname.value = '.trash';
-    currentPath.value = '.trash';
+    commitCurrentPath('.trash', options.history);
   } catch (err) {
     if (!isNewestLoad(ticket)) return;
     const msg = err instanceof Error ? err.message : String(err);
@@ -5825,20 +5855,31 @@ function readHashPath(): string {
   return safeDecode(h.slice(1)).replace(/^\/+|\/+$/g, '');
 }
 
+/* readPersistedPath's internal marker for a hash that is present but names
+ * the root (`#/`, or a trailing empty `#`). It cannot be `''`: the mount's
+ * empty value is what lets initialPath/localStorage choose instead. */
+const EXPLICIT_ROOT = '\u0000root';
+
+function urlHasFragment(): boolean {
+  return typeof window !== 'undefined' && window.location.href.includes('#');
+}
+
 function readPersistedPath(): string {
   if (typeof window === 'undefined') return '';
   const mode = persistMode();
   if (mode === 'none') return '';
   if (mode === 'localStorage') return readLsPath();
   const fromHash = readHashPath();
-  if (fromHash || mode === 'hash') return fromHash;
-  // hash+localStorage with an empty hash: an explicit start path
+  if (fromHash) return fromHash;
+  if (urlHasFragment()) return EXPLICIT_ROOT;
+  if (mode === 'hash') return fromHash;
+  // hash+localStorage with no hash at all: an explicit start path
   // (?storage= deep link / rootPath floor) outranks the remembered folder.
   if (initialFloorPath) return '';
   return readLsPath();
 }
 
-function writePersistedPath(path: string) {
+function writePersistedPath(path: string, historyWrite: PathWriteMode = 'push') {
   if (typeof window === 'undefined') return;
   const mode = persistMode();
   if (mode === 'none') return;
@@ -5854,11 +5895,28 @@ function writePersistedPath(path: string) {
   // Encode per segment so folder names with `%`/`#`/`?` survive the URL
   // round-trip while `/` separators stay readable. One writer, shared with the
   // links a notification opens (lib/notificationTarget encodeHashPath).
-  const encoded = encodeHashPath(path);
-  const target = encoded ? `#${encoded}` : '';
+  // The root is `#/`, not a bare empty fragment: the marker survives a
+  // remount and cannot be confused with a hashless URL, where initialPath or
+  // localStorage is deliberately the one that chooses. `#/` already decoded
+  // to the root before this (readHashPath strips the slash), so old links and
+  // the marker speak the same address.
+  const encoded = encodeHashPath(path) || '/';
+  const target = `#${encoded}`;
   if ((window.location.hash || '') === target) return;
-  // replaceState never fires `hashchange`, so onHashChange only ever sees
-  // genuine external edits (paste, back/forward) — no self-echo to suppress.
+
+  if (historyWrite === 'push') {
+    // A user navigation is an address of its own, so it goes through the
+    // browser's hash navigation rather than pushState: the browser creates a
+    // real Back/Forward entry and fires popstate, which lets a router host
+    // (the admin SPA's vue-router) keep its own history.state bookkeeping.
+    // Calling history.pushState here would silently fork that bookkeeping.
+    window.location.hash = encoded;
+    return;
+  }
+
+  // A correction replaces the entry it is standing on. replaceState never
+  // fires `hashchange`, so onHashChange only ever sees genuine external edits
+  // (paste, back/forward) — no self-echo to suppress.
   //
   // ⚠⚠ `history.state`, NEVER `null`. This mirrors the current folder into the
   // hash, and it runs inside a host that may be a router-driven SPA: the admin
@@ -5870,27 +5928,32 @@ function writePersistedPath(path: string) {
   // and the NEXT navigation — into Home, or out to the admin panel — rendered
   // a blank page. Measured 2026-09-13. Preserving the object costs nothing:
   // the explorer has no state of its own to put there, only a URL to change.
-  history.replaceState(
-    history.state,
-    '',
-    target || window.location.pathname + window.location.search,
-  );
+  history.replaceState(history.state, '', target);
 }
 
 function onHashChange() {
   if (!hashPersistEnabled()) return;
   const p = readHashPath();
-  if (p && p !== currentPath.value) {
-    void load(p);
+  // Compare the addressable form, not necessarily the pane's exact path: a
+  // folder inside a vault is intentionally persisted as its vault root, and
+  // the hashchange echo of that write must not open the root under the person.
+  if (p !== persistedPathFor(currentPath.value ?? '')) {
+    // The browser already moved to this entry. Writing it again as a push
+    // would destroy the Forward half of the very command being answered.
+    void load(p, { history: 'replace' });
   }
 }
 
-watch(currentPath, (p) => {
+function persistedPathFor(p: string): string {
   /* wiring:e2 vault — a path inside a vault exists only in this tab: the
      address kept (hash, local storage) and told to the host is the vault
      folder, so a reload never sends a path below it. */
-  const kept = vault.rootOf(qualify(p)) ? paneToUser(vault.rootOf(qualify(p))!) : p;
-  writePersistedPath(kept);
+  return vault.rootOf(qualify(p)) ? paneToUser(vault.rootOf(qualify(p))!) : p;
+}
+
+watch(currentPath, (p) => {
+  const kept = persistedPathFor(p);
+  writePersistedPath(kept, consumePendingPathWrite());
   emit('navigate', { path: kept });
   realtime.subscribe(realtimeRoom(p));
 });
@@ -5914,8 +5977,17 @@ onMounted(async () => {
   preloadEditor();
 
   const fromPersist = readPersistedPath();
+  const initialTarget = fromPersist === EXPLICIT_ROOT ? '' : fromPersist || undefined;
   try {
-    await load(fromPersist || undefined);
+    await load(initialTarget, { history: 'replace' });
+    // initialPath is already currentPath's initial value, so loading it does
+    // not fire the watcher. Canonicalise it anyway: `/home` must really carry
+    // `#.home`, because the bare entry it started from has no folder address
+    // of its own for Back to return to. A rootPath floor needs no such marker
+    // — under confinement the bare URL already means that floor.
+    if (!notFoundPath.value && hashPersistEnabled() && !readHashPath() && currentPath.value && !rootFloor) {
+      writePersistedPath(persistedPathFor(currentPath.value), 'replace');
+    }
   } finally {
     // A reveal waits for this (revealNotification); a failed first listing
     // must not leave it waiting forever.
@@ -9616,11 +9688,14 @@ function applyTabLocation(tb: TabState) {
    * is also what covers the case above, where the key never changes and the
    * watcher therefore never runs. */
   const settle = () => applyFolderView(currentFolderKey.value);
+  // A tab switch re-points this pane at an address that already exists in
+  // another tab; it is not a new step in THIS pane's folder trail. Replace the
+  // current entry, or Back would replay the tab strip rather than the folders.
   if (tb.path === '.trash') {
-    void loadTrash().then(settle, settle);
+    void loadTrash({ history: 'replace' }).then(settle, settle);
     return;
   }
-  void load(tb.path).then(settle, settle);
+  void load(tb.path, { history: 'replace' }).then(settle, settle);
 }
 function activateTab(id: string) {
   const tb = tabsApi.activate(id);
