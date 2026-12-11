@@ -19,14 +19,80 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.67.0, 9 December 2026
-Folders open under a drag, a shared file drags straight to the desktop, and an S3 key can answer to a bucket name of its own. Hold a dragged file or folder over a folder - a row, a card, a crumb of the path above the listing - and it opens after a moment, so one drag takes an item several folders down or back up; files dragged in from the computer open folders too, and the wait (Quickly, After a moment, Slowly or Off) is under User settings → Preferences (discussion #104). On a share link's page in Chrome, Edge or another Chromium browser, a file's Download button and a folder's Download all (ZIP) drag onto the desktop as the file itself; every drop counts against the link's download limit, a spent link fails the drop, and a PIN link drags only once it is open, without the PIN ever being in the dragged address (discussion #112). An S3 access key can answer to a virtual bucket - the one bucket name it then knows - so an application that expects a bucket of its own gets one folder of a shared bucket without learning which bucket it is, thanks to @mgarmash (PR #162, issue #161). The folder chooser behind Move to, Copy to and save-as now draws a folder's color and emblem, as the listing does. Fixes: SFTP, FTPS and NFS refuse a write over the quota in their own words (FTPS 552, NFS Disk quota exceeded) instead of a failure a client retries, deleting a storage removes the records apps kept on its files, and directory sync says when the groups it brings in stay empty. Security: an FTPS reply and the failure of a staged upload no longer carry a storage's own error text - a request id points to the log instead. The upgrade runs one database migration.
+::: tip Latest - v0.68.0, 11 December 2026
+Files On-Demand comes to File Explorer on Windows, and this release fixes two reported security holes. In the desktop app, App settings → Synced folders → Show in File Explorer… turns one storage of your account into a folder that File Explorer shows the way it shows OneDrive: every file and folder on the server listed with its size and date, nothing downloaded until something opens it, Always keep on this device and Free up space working, and changes going both ways, on x64 and arm64 Windows (discussion #106). Fixes: a rooted S3 key's pill is no longer cut beside a long scope, and the API keys row under Connections is as wide as it was before 0.67. Security: a file read over WebDAV or the S3 gateway, a signed address included, now opens in a browser as an inert document, like the preview, so a script someone stored does not run with the session of whoever opens it (GHSA-rm9h-v4h6-g46q); ONLYOFFICE's shared secret is no longer kept in the database in the clear - FILEX_ONLYOFFICE_JWT is read from the environment and never stored, and a secret saved on the card is sealed with FILEX_SECRET_KEY (GHSA-rc63-g4f9-wf9g); both were reported by @rostislavYurievich. Sessions are now kept by their token's digest, and with FILEX_SECRET_KEY the two-factor, OIDC, webhook and SMTP secrets are sealed as well. There is no schema migration; the first start turns the open sessions into digests without signing anybody out, and going back to 0.67 afterwards signs everybody out.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.67.0
-docker pull ghcr.io/brf-tech/filex:full-v0.67.0
+docker pull ghcr.io/brf-tech/filex:slim-v0.68.0
+docker pull ghcr.io/brf-tech/filex:full-v0.68.0
 ```
+
+## v0.68.0
+
+<span class="filex-release-date">11 December 2026</span>
+
+Files On-Demand comes to File Explorer on Windows, and this release fixes two reported security holes. In the desktop app, App settings → Synced folders → Show in File Explorer… turns one storage of your account into a folder that File Explorer shows the way it shows OneDrive: every file and folder on the server listed with its size and date, nothing downloaded until something opens it, Always keep on this device and Free up space working, and changes going both ways, on x64 and arm64 Windows (discussion #106). Fixes: a rooted S3 key's pill is no longer cut beside a long scope, and the API keys row under Connections is as wide as it was before 0.67. Security: a file read over WebDAV or the S3 gateway, a signed address included, now opens in a browser as an inert document, like the preview, so a script someone stored does not run with the session of whoever opens it (GHSA-rm9h-v4h6-g46q); ONLYOFFICE's shared secret is no longer kept in the database in the clear - FILEX_ONLYOFFICE_JWT is read from the environment and never stored, and a secret saved on the card is sealed with FILEX_SECRET_KEY (GHSA-rc63-g4f9-wf9g); both were reported by @rostislavYurievich. Sessions are now kept by their token's digest, and with FILEX_SECRET_KEY the two-factor, OIDC, webhook and SMTP secrets are sealed as well. There is no schema migration; the first start turns the open sessions into digests without signing anybody out, and going back to 0.67 afterwards signs everybody out.
+
+## What changed
+
+### Security
+
+- **A file read over WebDAV or the S3 gateway opens as an inert document in a browser** ([GHSA-rm9h-v4h6-g46q](https://github.com/BRF-Tech/filex/security/advisories/GHSA-rm9h-v4h6-g46q)). Exposure: a script in a stored file ran with the session of a signed-in person who opened its WebDAV, S3 or document-server address, an administrator included. Affected: every release through 0.67.0.
+- **ONLYOFFICE's secret is no longer kept in the database in the clear** ([GHSA-rc63-g4f9-wf9g](https://github.com/BRF-Tech/filex/security/advisories/GHSA-rc63-g4f9-wf9g)). Exposure: whoever could read the database or one of its backups held the key that signs ONLYOFFICE's download addresses and save callbacks. Affected: every release with ONLYOFFICE through 0.67.0.
+- **Secrets filex keeps in its database are no longer kept there in the clear**. Exposure: whoever could read the database or one of its backups could take over any open session, an administrator's included, and read the two-factor secrets and the credentials of mail, webhooks and tenant sign-in. Affected: every release through 0.67.0.
+
+### Added
+
+- **Files On-Demand in File Explorer (Windows)**
+  ([GitHub Discussion #106](https://github.com/BRF-Tech/filex/discussions/106);
+  tasks #431, #432, #433). One storage of an account becomes a folder of the
+  filex folder that File Explorer shows the way it shows OneDrive: every file
+  and folder on the server is listed with its size and date, and nothing is
+  downloaded until something opens it. Explorer's *Always keep on this device*
+  and *Free up space* work, and so does Windows freeing space by itself
+  (Storage Sense) for files that are on the server and not kept. A change made
+  in the folder goes to the server (a move is a move, a delete goes to the
+  trash), a change on the server appears in the listings, and a folder whose
+  share is taken away disappears. *Pause* stops uploads and server changes,
+  while a file you open still downloads and *Free up space* still frees it.
+  The desktop app turns it on under *App settings → Synced folders → Show in
+  File Explorer…*. Removing it, or uninstalling the copy that showed it,
+  keeps the files you opened as ordinary files. From a terminal it is a
+  preview behind `FILEX_ONDEMAND=1`: `filex sync add --on-demand`, hosted by
+  `filex sync run`, with `filex sync on-demand status|unregister`. Each call
+  filex makes to the Windows Cloud Files API has a time limit, so a request
+  Windows never answers ends with an error instead of hanging. Checked on
+  x64 and arm64 Windows runners, end to end, from `filex serve` to File
+  Explorer.
+  [DESKTOP.md](./DESKTOP.md#files-on-demand-in-file-explorer-windows),
+  [SYNC.md](./SYNC.md#files-on-demand-windows).
+
+### Fixed
+
+- **A rooted S3 key's pill is no longer cut beside a long scope** (task
+  #463). Under **Connections → S3 → Access keys** the scope and its
+  **rooted** pill shrank at one rate, so a scope longer than its column cut
+  both - "Media/projects/20... roo..." - in any typeface; the v0.67.0 tag's
+  screenshot run on GitHub found it with the shipped example
+  `ratings → Media/apps/rating`, set in a wider sans-serif than the published
+  pictures. The scope's words now give way first and end in "...", the whole
+  scope on hover, and the pill keeps its word, as a name beside its lock chip
+  does in the file list.
+- **The API keys row under Connections is as wide as it was before 0.67**
+  (task #444). Its label box and **Create API key** button borrow the S3
+  key form's grid, and 0.67's sixth column for the virtual bucket narrowed
+  them by a quarter (the box from about 640 to 490 px at 1440 px). The S3
+  form's sixth column is its own now.
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0680---2026-12-11), with each security fix in full.
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.68.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.68.0`
 
 ## v0.67.0
 
@@ -1904,43 +1970,13 @@ A file on a mount inside a local storage can now be deleted. The trash lives at 
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.58.2) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.58.2`
 
-## v0.58.1
-
-<span class="filex-release-date">5 November 2026</span>
-
-Mail now goes out through servers that take AUTH LOGIN and not AUTH PLAIN. filex logged in with PLAIN whatever the server offered, so such a server answered 504 and no mail left. It now reads what the server offers and logs in with PLAIN or LOGIN by itself, with nothing to configure. A wrong password is not tried twice, and the username and password still go only over an encrypted connection. Thanks to @kladiv for the report and the tests that pinned it down.
-
-## What changed
-
-### Fixed
-
-- **Mail goes out through servers that take AUTH LOGIN and not AUTH PLAIN**
-  ([GitHub #132](https://github.com/BRF-Tech/filex/issues/132), reported by
-  @kladiv). filex logged in with PLAIN whatever the server offered, so such a
-  server answered `504 5.7.4 Unrecognized authentication type` and no mail
-  left. filex now reads the mechanisms the server offers and logs in with
-  PLAIN or LOGIN accordingly, and a mechanism the server answers with 504 is
-  followed by the other one on a new connection. A wrong password is not tried
-  twice. LOGIN keeps PLAIN's rule: the username and password go only over an
-  encrypted connection, or to this machine. **Send test** now calls a 504 a
-  failed login, with the server's words below it, instead of "The mail server
-  refused the message."
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0581---2026-11-05)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.58.1) · `ghcr.io/brf-tech/filex:slim-v0.58.1`
-
 ## Earlier releases
 
-The 149 releases before v0.58.1, in brief. Full notes are on GitHub.
+The 150 releases before v0.58.2, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.58.1](https://github.com/BRF-Tech/filex/releases/tag/v0.58.1) | 5 November 2026 | Mail now goes out through servers that take AUTH LOGIN and not AUTH PLAIN. filex logged in with PLAIN whatever the server offered, so such a server answered 504 and no mail left. |
 | [v0.58.0](https://github.com/BRF-Tech/filex/releases/tag/v0.58.0) | 3 November 2026 | The forms anybody can post can now ask for a bot check: the sign-in, a demo's one-click sign-in, the PIN of a protected link and the upload into a file request, each on or off by itself on the new Admin, Bot protection page, with… |
 | [v0.57.7](https://github.com/BRF-Tech/filex/releases/tag/v0.57.7) | 30 October 2026 | A tall picture can now be read in the image viewer, thanks to @chengjie (PR #131). An image still opens fitted to the window, where a long scan or screenshot is a narrow strip; two new buttons beside the zoom controls change that. |
 | [v0.57.6](https://github.com/BRF-Tech/filex/releases/tag/v0.57.6) | 26 October 2026 | Three fixes, two of them by @chengjie. A folder shared with a group shows the group in the details panel's people list, by its name, instead of "#undefined" with a question mark (PR #129, by @chengjie). |
@@ -2093,4 +2129,4 @@ The 149 releases before v0.58.1, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-09 from 169 published releases.</small>
+<small>Last refreshed 2026-12-11 from 170 published releases.</small>

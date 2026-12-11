@@ -1,7 +1,22 @@
 {
   "repo": "BRF-Tech/filex",
-  "generatedAt": "2026-12-09",
+  "generatedAt": "2026-12-11",
   "releases": [
+    {
+      "tag": "v0.68.0",
+      "date": "2026-12-11T09:15:45Z",
+      "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.68.0",
+      "prerelease": false,
+      "headline": null,
+      "groups": [],
+      "prose": "## What changed\n\n### Security\n\n- **A file read over WebDAV or the S3 gateway opens as an inert document in a browser** ([GHSA-rm9h-v4h6-g46q](https://github.com/BRF-Tech/filex/security/advisories/GHSA-rm9h-v4h6-g46q)). Exposure: a script in a stored file ran with the session of a signed-in person who opened its WebDAV, S3 or document-server address, an administrator included. Affected: every release through 0.67.0.\n- **ONLYOFFICE's secret is no longer kept in the database in the clear** ([GHSA-rc63-g4f9-wf9g](https://github.com/BRF-Tech/filex/security/advisories/GHSA-rc63-g4f9-wf9g)). Exposure: whoever could read the database or one of its backups held the key that signs ONLYOFFICE's download addresses and save callbacks. Affected: every release with ONLYOFFICE through 0.67.0.\n- **Secrets filex keeps in its database are no longer kept there in the clear**. Exposure: whoever could read the database or one of its backups could take over any open session, an administrator's included, and read the two-factor secrets and the credentials of mail, webhooks and tenant sign-in. Affected: every release through 0.67.0.\n\n### Added\n\n- **Files On-Demand in File Explorer (Windows)**\n  ([GitHub Discussion #106](https://github.com/BRF-Tech/filex/discussions/106);\n  tasks #431, #432, #433). One storage of an account becomes a folder of the\n  filex folder that File Explorer shows the way it shows OneDrive: every file\n  and folder on the server is listed with its size and date, and nothing is\n  downloaded until something opens it. Explorer's *Always keep on this device*\n  and *Free up space* work, and so does Windows freeing space by itself\n  (Storage Sense) for files that are on the server and not kept. A change made\n  in the folder goes to the server (a move is a move, a delete goes to the\n  trash), a change on the server appears in the listings, and a folder whose\n  share is taken away disappears. *Pause* stops uploads and server changes,\n  while a file you open still downloads and *Free up space* still frees it.\n  The desktop app turns it on under *App settings → Synced folders → Show in\n  File Explorer…*. Removing it, or uninstalling the copy that showed it,\n  keeps the files you opened as ordinary files. From a terminal it is a\n  preview behind `FILEX_ONDEMAND=1`: `filex sync add --on-demand`, hosted by\n  `filex sync run`, with `filex sync on-demand status|unregister`. Each call\n  filex makes to the Windows Cloud Files API has a time limit, so a request\n  Windows never answers ends with an error instead of hanging. Checked on\n  x64 and arm64 Windows runners, end to end, from `filex serve` to File\n  Explorer.\n  [DESKTOP.md](docs/DESKTOP.md#files-on-demand-in-file-explorer-windows),\n  [SYNC.md](docs/SYNC.md#files-on-demand-windows).\n\n### Fixed\n\n- **A rooted S3 key's pill is no longer cut beside a long scope** (task\n  #463). Under **Connections → S3 → Access keys** the scope and its\n  **rooted** pill shrank at one rate, so a scope longer than its column cut\n  both - \"Media/projects/20... roo...\" - in any typeface; the v0.67.0 tag's\n  screenshot run on GitHub found it with the shipped example\n  `ratings → Media/apps/rating`, set in a wider sans-serif than the published\n  pictures. The scope's words now give way first and end in \"...\", the whole\n  scope on hover, and the pill keeps its word, as a name beside its lock chip\n  does in the file list.\n- **The API keys row under Connections is as wide as it was before 0.67**\n  (task #444). Its label box and **Create API key** button borrow the S3\n  key form's grid, and 0.67's sixth column for the virtual bucket narrowed\n  them by a quarter (the box from about 640 to 490 px at 1440 px). The S3\n  form's sixth column is its own now.\n\n[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0680---2026-12-11), with each security fix in full.\n\n- **Documentation** - <https://docs.filex.sh>\n- **Report a bug** - <https://github.com/BRF-Tech/filex/issues>\n- **Full changelog** - <https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>\n- **Every release** - <https://github.com/BRF-Tech/filex/releases>",
+      "images": [
+        "ghcr.io/brf-tech/filex:slim-v0.68.0",
+        "ghcr.io/brf-tech/filex:full-v0.68.0"
+      ],
+      "hasDesktop": true,
+      "assetCount": 37
+    },
     {
       "tag": "v0.67.0",
       "date": "2026-12-09T14:48:12Z",
