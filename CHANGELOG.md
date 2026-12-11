@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Browser Back/Forward walk the explorer's folder trail instead of leaving
+  the app**. In the hash persistence modes a folder the person opens is now a
+  browser history entry, so the browser's own Back and Forward commands move
+  between folders, virtual views and the storage picker inside the explorer.
+  The first restore, a clamped root, dead-link cleanup, a tab switch and the
+  load answering Back/Forward replace the entry they stand on rather than
+  adding noise; Home is canonicalised as `#.home`, so the view a session
+  started from has an address of its own, and the picker itself is `#/`, so it
+  remains distinct from a hashless URL on a remount. The SPA router no longer
+  mistakes a one-segment folder hash for a settings-card anchor either.
+
 ## [0.68.1] - 2026-12-11
 
 ### Fixed

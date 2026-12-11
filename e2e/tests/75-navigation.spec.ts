@@ -18,11 +18,14 @@ import { loginAs, apiLogin } from '../helpers/auth';
 import { seedLocalStorage, dropStorageByName } from '../helpers/seed';
 
 const STORAGE_NAME = `e2e-nav-${Date.now()}`;
+const STORAGE2_NAME = `${STORAGE_NAME}-other`;
 
 test.describe('Navigation — root crumb + go-up', () => {
   test.beforeAll(async ({ request }) => {
     await dropStorageByName(request, STORAGE_NAME);
+    await dropStorageByName(request, STORAGE2_NAME);
     await seedLocalStorage(request, STORAGE_NAME, `/tmp/filex-${STORAGE_NAME}`);
+    await seedLocalStorage(request, STORAGE2_NAME, `/tmp/filex-${STORAGE2_NAME}`);
     // Build a 2-level tree so the parent-dir flow has somewhere to go.
     // The newfolder endpoint requires auth — apiLogin sets cookies on
     // this request context for the rest of the hook.
@@ -39,6 +42,7 @@ test.describe('Navigation — root crumb + go-up', () => {
 
   test.afterAll(async ({ request }) => {
     await dropStorageByName(request, STORAGE_NAME);
+    await dropStorageByName(request, STORAGE2_NAME);
   });
 
   test('the storage crumb is named after the adapter (not "Kök/Root")', async ({ page }) => {
@@ -163,5 +167,102 @@ test.describe('Navigation — root crumb + go-up', () => {
     await expect(page.locator('.fe-breadcrumb__crumb').last()).toContainText('example');
     await page.keyboard.press('Alt+ArrowUp');
     await expect(page.locator('.fe-breadcrumb__crumb')).toHaveCount(1, { timeout: 5_000 });
+  });
+
+  test('browser Back and Forward walk the folder history', async ({ page }) => {
+    // One continuous trail, twice over (Back and then Forward) plus a host-route
+    // round trip; the 30 s default is tight for that many real listings.
+    test.setTimeout(60_000);
+    await page.addInitScript(() => {
+      localStorage.setItem('filex.tourDone', '1');
+      localStorage.removeItem('brf-file-explorer:path');
+      localStorage.removeItem('filex.tabs');
+      localStorage.setItem('filex.openTrigger', 'double');
+    });
+    const row = (path: string) => page.locator(`[data-fe-path="${path}"]`).first();
+    const hash = () => page.evaluate(() => window.location.hash).catch(() => '<navigating>');
+    const crumbs = () => page.locator('.fe-breadcrumb__crumb').allInnerTexts();
+
+    await loginAs(page);
+    // Sign-in lands on Home, which is the first address in the trail. It is
+    // canonicalised into its sentinel hash, so it is a destination of its own
+    // rather than a bare URL whose meaning depends on how the explorer opens.
+    await expect.poll(hash).toBe('#.home');
+    await expect(page.getByTestId('home-view')).toBeVisible({ timeout: 10_000 });
+
+    // Every folder the explorer arrives in is an address of its own. The
+    // browser's Back/Forward commands are therefore folder navigation too:
+    // they must walk the trail the person just walked, not leave the explorer
+    // for whatever page was open before it.
+    const storageCard = page.locator(`[data-testid="home-storage-card"][data-storage="${STORAGE_NAME}"]`);
+    await expect(storageCard).toBeVisible({ timeout: 10_000 });
+    await storageCard.click();
+    await expect.poll(hash).toBe(`#${STORAGE_NAME}`);
+
+    await expect(row(`${STORAGE_NAME}://aa`)).toBeVisible({ timeout: 10_000 });
+    await row(`${STORAGE_NAME}://aa`).dblclick();
+    await expect.poll(hash).toBe(`#${STORAGE_NAME}/aa`);
+
+    await expect(row(`${STORAGE_NAME}://aa/bb`)).toBeVisible({ timeout: 10_000 });
+    // FilePane swallows an open within 500 ms of the previous one on purpose:
+    // that second click is usually the tail of a double-click landing in the
+    // folder the first click opened. On this throwaway local storage the next
+    // listing arrives faster than that, so the walk waits the guard out.
+    await page.waitForTimeout(600);
+    await row(`${STORAGE_NAME}://aa/bb`).dblclick();
+    await expect.poll(hash).toBe(`#${STORAGE_NAME}/aa/bb`);
+
+    // The storage picker itself is also an address. Clicking the root crumb
+    // is a user navigation, so it belongs in the same trail rather than being
+    // silently folded into the folder it was clicked from.
+    await page.getByTestId('breadcrumb-home').click();
+    await expect.poll(hash).toBe('#/');
+    await expect(row(STORAGE_NAME)).toBeVisible({ timeout: 10_000 });
+
+    await page.goBack();
+    await expect.poll(hash).toBe(`#${STORAGE_NAME}/aa/bb`);
+    await expect.poll(async () => (await crumbs()).join('›')).toContain('bb');
+
+    await page.goBack();
+    await expect.poll(hash).toBe(`#${STORAGE_NAME}/aa`);
+    await expect.poll(async () => (await crumbs()).join('›')).toContain('aa');
+
+    await page.goBack();
+    await expect.poll(hash).toBe(`#${STORAGE_NAME}`);
+    await expect.poll(async () => (await crumbs()).join('›')).not.toContain('aa');
+
+    await page.goBack();
+    await expect.poll(hash).toBe('#.home');
+    await expect(page.getByTestId('home-view')).toBeVisible({ timeout: 10_000 });
+
+    await page.goForward();
+    await expect.poll(hash).toBe(`#${STORAGE_NAME}`);
+    await expect(row(`${STORAGE_NAME}://aa`)).toBeVisible({ timeout: 10_000 });
+
+    await page.goForward();
+    await expect.poll(hash).toBe(`#${STORAGE_NAME}/aa`);
+    await expect(row(`${STORAGE_NAME}://aa/bb`)).toBeVisible({ timeout: 10_000 });
+
+    await page.goForward();
+    await expect.poll(hash).toBe(`#${STORAGE_NAME}/aa/bb`);
+    await expect.poll(async () => (await crumbs()).join('›')).toContain('bb');
+
+    await page.goForward();
+    await expect.poll(hash).toBe('#/');
+    await expect(row(STORAGE_NAME)).toBeVisible({ timeout: 10_000 });
+
+    // Folder hashes live inside a vue-router SPA. The router keeps its own
+    // bookkeeping in history.state, so after those entries are written a
+    // router-owned page still has to navigate and render normally.
+    await page.getByTestId('sidenav-my-shares').click();
+    await expect(page).toHaveURL(/\/admin\/my-shares([?#]|$)/);
+    await expect(page.getByTestId('my-shares-title')).toBeVisible({ timeout: 10_000 });
+
+    // And the way back is equally ordinary: the router returns to the same
+    // explorer entry rather than to a blank page or a reset folder.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/admin\/home([?#]|$)/);
+    await expect.poll(hash).toBe('#/');
+    await expect(row(STORAGE_NAME)).toBeVisible({ timeout: 10_000 });
   });
 });

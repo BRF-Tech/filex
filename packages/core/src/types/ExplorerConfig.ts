@@ -802,6 +802,13 @@ export interface ExplorerConfig {
    *                         localStorage remembers it for hash-less visits.
    *                         Read priority: hash → `initialPath` → localStorage.
    *   'none'              — don't persist. Embedder controls path externally.
+   *
+   * In the hash modes a folder the person opens is a browser history entry,
+   * so Back/Forward walk the folder trail inside the explorer. The first
+   * restore and the explorer's own corrections replace the entry they land on
+   * instead of adding noise to that trail. The root is written as `#/`, so it
+   * stays distinct from a hashless URL, where `initialPath` or localStorage
+   * still chooses the opening folder.
    */
   pathPersist?: 'hash' | 'localStorage' | 'hash+localStorage' | 'none';
 
