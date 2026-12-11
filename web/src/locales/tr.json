@@ -1066,6 +1066,7 @@
       "internalUrlHint": "filex servise yukarıdaki adresten ulaşıyorsa boş bırakın. Başka bir yerden ulaşıyorsa doldurun: TLS'i sonlandıran bir ters vekilin arkasında, http://my-service:8080 gibi konteynerin kendi adresi. Tarayıcı her zaman yukarıdaki adresi kullanır.",
       "jwtSecret": "JWT secret",
       "jwtSecretHint": "Boş bırakırsanız mevcut gizli anahtar korunur",
+      "jwtSecretEnvHint": "{env} değişkeninden geliyor: filex onu ortamdan okur ve saklamaz. Değiştirmek için orada değiştirip filex'i yeniden başlatın.",
       "callbackUrl": "Geri dönüş adresi (doküman sunucusunun filex'e ulaştığı adres)",
       "callbackUrlHint": "Boş bırakılırsa filex'in genel adresi kullanılır. Doküman sunucusu o adresi çözemiyorsa burayı doldurun - http://filex:5212 gibi bir konteyner adı buraya yazılır, genel adrese asla: paylaşım bağlantıları da ondan üretiliyor.",
       "editorLang": "Editör dili",

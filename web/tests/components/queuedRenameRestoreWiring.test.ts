@@ -42,7 +42,7 @@ describe('queued rename and restore wiring', () => {
   });
 
   it('says how a queued rename or restore ended', () => {
-    const settled = explorer.match(/onSettled: \(op: PendingOp\) => \{[\s\S]*?\n  \},\n\}\);/)?.[0] ?? '';
+    const settled = explorer.match(/onSettled: \(op: PendingOp\) => \{[\s\S]*?\n {2}\},\n\}\);/)?.[0] ?? '';
     expect(settled, 'the onSettled handler was not found').not.toBe('');
     expect(settled).toMatch(/op\.op_type === 'rename'/);
     expect(settled).toMatch(/op\.op_type === 'restore'/);

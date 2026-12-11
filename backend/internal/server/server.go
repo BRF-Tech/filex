@@ -66,6 +66,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/quotastore"
 	"github.com/brf-tech/filex/backend/internal/replica"
 	"github.com/brf-tech/filex/backend/internal/returnto"
+	"github.com/brf-tech/filex/backend/internal/sealstore"
 	"github.com/brf-tech/filex/backend/internal/search"
 	"github.com/brf-tech/filex/backend/internal/secretbox"
 	"github.com/brf-tech/filex/backend/internal/sftpsrv"
@@ -233,7 +234,24 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	// fixes: quota.AddUsage and SetNodeOwner had no callers in the tree at
 	// all, so usage_bytes was never incremented, GetNodeOwner always returned
 	// nil, and the SubUsage at trash-purge could never fire either.
-	accounting := quotastore.New(dbDrv.NewStore(sqlDB))
+	//
+	// ⚠⚠ And innermost of all, the store that keeps the secrets filex reads
+	// back sealed when there is a key (internal/sealstore), so every reader
+	// and writer above it - the handlers, the mailer, the notifier, the
+	// thumbnail signer, the tenant OIDC drivers - goes through it. Before it
+	// sees a row, the start's pass makes the database hold what it keeps from
+	// now on: session tokens and recovery codes as their digests, whatever
+	// the key; the rest sealed, with the key (SealAtRest).
+	atRestBox, err := secretbox.New(cfg.SecretKey)
+	if err != nil {
+		return nil, fmt.Errorf("secret key: %w", err)
+	}
+	if done, err := sealstore.SealAtRest(ctx, sqlDB, dbDrv.Dialect(), atRestBox); err != nil {
+		slog.Warn("secrets at rest: the start's pass", slog.String("err", err.Error()))
+	} else if len(done) > 0 {
+		slog.Info("secrets at rest: kept as digests or sealed", slog.Any("rows", map[string]int(done)))
+	}
+	accounting := quotastore.New(sealstore.New(dbDrv.NewStore(sqlDB), atRestBox))
 	accounting.AttachMetrics(quotaMetrics{})
 	// The identity wrapper goes OUTSIDE the accounting one so it sees every
 	// CreateUser, including those made by the JIT provisioning in the OIDC,
@@ -873,7 +891,12 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	// External services (OnlyOffice, drawio, converter) resolve from the
 	// `external_services` table on every use, so what the admin UI saves is
 	// what the running process does.
-	extResolver := external.New(store)
+	// Their secrets are stored sealed with FILEX_SECRET_KEY (external/secret.go).
+	extSecrets, err := external.NewSecrets(cfg.SecretKey)
+	if err != nil {
+		return nil, fmt.Errorf("external services secret box: %w", err)
+	}
+	extResolver := external.New(store).UseSecrets(extSecrets).UseEnvSecrets(external.EnvSecrets(cfg))
 
 	// OnlyOffice integration.
 	//
@@ -1889,6 +1912,14 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	// service the environment configures is re-asserted, one it says nothing
 	// about belongs to the admin UI), then seed settings (SMTP/branding/trash)
 	// and an initial storage from env — those remain only-if-absent.
+	// No secret left in the clear that need not be (external/secret.go): a
+	// stored copy of the environment's secret goes, any other is sealed when
+	// the key is there.
+	if done, err := external.TidyStoredSecrets(ctx, store, extSecrets, external.EnvSecrets(cfg)); err != nil {
+		slog.Warn("external services: tidying the stored secrets", slog.String("err", err.Error()))
+	} else if len(done.Sealed) > 0 {
+		slog.Info("external services: stored secrets sealed with FILEX_SECRET_KEY", slog.Any("names", done.Sealed))
+	}
 	seedExternalDefaults(ctx, store, cfg)
 	extResolver.Invalidate()
 	seedFromEnv(ctx, store, cfg)
@@ -1937,8 +1968,10 @@ func migrateShareZipDir(legacy, dst string) {
 // #258, package dbsetting): a SEED, never an override.
 //
 //   - A service with no address stored yet (no row, or a row nothing was
-//     configured in) takes the environment's address, secret, callback
-//     address and editor language, switched on when an address is given.
+//     configured in) takes the environment's address, callback address and
+//     editor language, switched on when an address is given. Its secret
+//     (FILEX_ONLYOFFICE_JWT) is not written at all since 0.68: the running
+//     process reads it from the configuration (external/secret.go).
 //   - A service with an address stored is the admin page's: the environment
 //     is not written over it, and a value that differs is said once in the
 //     log, naming the way to write it anyway (`filex settings reseed
@@ -1977,6 +2010,10 @@ func applyExternalFromConfig(ctx context.Context, store db.Store, cfg config.Con
 	if strings.TrimSpace(os.Getenv("FILEX_CONVERT_URL")) != "" {
 		slog.Warn("FILEX_CONVERT_URL is no longer used: the iframe converter was removed; install the Convert app (Admin → Plugins → Apps) - docs/APP-PLUGINS.md")
 	}
+	// ⚠ The environment's secret (FILEX_ONLYOFFICE_JWT) is never written
+	// here: the running process reads it from the configuration
+	// (external/secret.go). On request (force) a secret stored on the page is
+	// cleared, so the environment's is the one in force again.
 	var wrote []string
 	for _, d := range defaults {
 		cur, _ := store.GetExternalService(ctx, d.name)
@@ -2007,8 +2044,9 @@ func applyExternalFromConfig(ctx context.Context, store db.Store, cfg config.Con
 			wrote = append(wrote, d.name)
 			continue
 		}
-		matches := cur != nil && cur.Enabled == (d.url != "") && cur.URL == d.url && (d.secret == "" || cur.SecretEnc == d.secret) &&
-			(d.callback == "" || external.CallbackURLFromOptions(cur.OptionsJSON) == d.callback)
+		matches := cur != nil && cur.Enabled == (d.url != "") && cur.URL == d.url &&
+			(d.callback == "" || external.CallbackURLFromOptions(cur.OptionsJSON) == d.callback) &&
+			(!force || d.secret == "" || cur.SecretEnc == "")
 		if matches {
 			continue // already what the environment says; nothing to write or say
 		}
@@ -2024,12 +2062,13 @@ func applyExternalFromConfig(ctx context.Context, store db.Store, cfg config.Con
 			continue
 		}
 		options := "{}"
-		secret := d.secret
+		secret := ""
 		if cur != nil {
 			options = cur.OptionsJSON
-			if secret == "" {
-				secret = cur.SecretEnc
-			}
+			secret = cur.SecretEnc
+		}
+		if d.secret != "" && force {
+			secret = ""
 		}
 		if d.callback != "" {
 			merged, err := external.WithCallbackURL(options, d.callback)

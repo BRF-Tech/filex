@@ -1032,6 +1032,62 @@ shows up in it).
 > ([why](SYNC.md#one-engine-per-folder-on-this-computer)). The engine's rules
 > below apply unchanged: the first pass deletes nothing.
 
+### Files On-Demand in File Explorer (Windows)
+
+On Windows, *App settings → Synced folders* has one more card, **Files
+On-Demand in File Explorer**. **Show in File Explorer…** turns one storage of
+the account into a folder of your filex folder (`<filex folder>\<storage>`)
+that File Explorer shows the way it shows OneDrive: every file and folder on
+the server is listed, with its size and date, and nothing is downloaded until
+something opens it.
+
+- **Opening a file downloads it**, with Explorer's progress. After that it is an
+  ordinary file on the disk until you free its space.
+- Explorer's own right-click commands work: **Always keep on this device**
+  downloads a file or a whole folder and keeps it here; **Free up space**
+  removes the local copy (the file stays on the server and in the listing).
+- Windows may free up space by itself, as it does for OneDrive: when the disk
+  runs low, Storage Sense can turn files you have not opened for a while back
+  into online-only files. Files marked *Always keep on this device*, and files
+  with changes not yet on the server, are never freed.
+- **A change made here goes to the server** - a new file, an edit, a rename or a
+  move (moved on the server, not uploaded again), a delete (to the server's
+  trash). A file changed here and on the server keeps both, under the names
+  [folder sync](SYNC.md#a-conflict-compares-the-bytes-first) uses.
+- **A change on the server** appears in the folders Explorer has already
+  listed; the others are listed afresh when you open them. When what the
+  account may see changes - a share taken away - the listings are asked again,
+  so a file you no longer have access to disappears instead of failing to
+  open.
+- With several storages the app asks which one; one storage per account. Kept
+  folders of the other storages in the same filex folder keep syncing as
+  before, and the on-demand folder leaves them alone.
+- **filex has to be running for a file to open.** With the app closed, Explorer
+  says the cloud file provider is not running; *Start when I sign in* and *Keep
+  running in the background* are on by default for this reason.
+- **Pause** stops uploads and server changes; a file you open still downloads,
+  and *Free up space* still frees it, because you asked for it now. The
+  folder's line then reads *Paused: files you open still download*.
+- While a file you opened is downloading, the app does not install an update
+  (that would stop the download) and the computer does not fall asleep on its
+  own.
+- End-to-end encrypted folders are not shown in File Explorer; open them in the
+  window.
+- **Remove from File Explorer** asks first, then keeps the files you opened or
+  kept as ordinary files and removes those that are only on the server (the
+  server keeps them). Uninstalling an installer copy of the app does the same
+  for the folders that copy showed, and says so first: *Cancel* there stops the
+  uninstall, so you can mark files *Always keep on this device* before you
+  uninstall again.
+- The portable copy does not offer it: it writes nothing to the computer, and
+  File Explorer's cloud folders are registered on the computer.
+- Two copies of filex on one computer (the Store app and the installer, say)
+  never show the same folder twice: the copy that showed it first keeps it, and
+  the other says *Another copy of filex on this computer shows this folder in
+  File Explorer* until that copy's registration is gone, then takes it over.
+
+From a terminal: [Files On-Demand in SYNC.md](SYNC.md#files-on-demand-windows).
+
 ---
 
 ## Syncing folders by hand

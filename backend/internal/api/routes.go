@@ -392,7 +392,20 @@ func BuildRouter(d *Deps) http.Handler {
 		thumbSigner = thumb.NewSigner(d.Store, d.Cfg.Thumbs.URLTTL)
 	}
 	if d.External == nil {
-		d.External = external.New(d.Store)
+		// Built the way server.New builds it: the secrets sealed with the
+		// instance's key (external/secret.go).
+		extSecrets, err := external.NewSecrets(d.Cfg.SecretKey)
+		if err != nil {
+			slog.Warn("external services: the secret box", slog.String("err", err.Error()))
+		}
+		d.External = external.New(d.Store).UseSecrets(extSecrets)
+	}
+	// The secrets the environment gives (FILEX_ONLYOFFICE_JWT): read while
+	// filex runs, never stored, by the resolver and the capability probe
+	// alike (external/secret.go).
+	d.External.UseEnvSecrets(external.EnvSecrets(d.Cfg))
+	if d.Caps != nil {
+		d.Caps.SetEnvSecrets(external.EnvSecrets(d.Cfg))
 	}
 	d.Space = space.Ensure(d.Space, d.StorageResolver, d.Quota)
 	if d.LoginGuard == nil && d.Store != nil {

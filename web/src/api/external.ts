@@ -41,6 +41,8 @@ interface BackendExternal {
   editor_lang?: string;
   editor_languages?: Array<{ code: string; name: string }> | null;
   editor_lang_env_managed?: boolean;
+  secret_env_managed?: boolean;
+  secret_env_var?: string;
 }
 interface ListResponse {
   entries: BackendExternal[] | null;
@@ -97,6 +99,9 @@ function toExternal(b: BackendExternal): ExternalService {
     last_state: mapState(rawState),
     last_error: null,
     env_managed: b.env_managed === true,
+    ...(b.secret_env_managed === true
+      ? { secret_env_managed: true, secret_env_var: b.secret_env_var || 'FILEX_ONLYOFFICE_JWT' }
+      : {}),
     advisories: b.advisories ?? [],
     callback_url: b.callback_url ?? '',
     internal_url: b.internal_url ?? '',

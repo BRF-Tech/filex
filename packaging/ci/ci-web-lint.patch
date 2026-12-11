@@ -1,0 +1,23 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index a5effe52..4d455549 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -431,6 +431,18 @@ jobs:
+       - name: The e2e suite
+         working-directory: e2e
+         run: pnpm exec tsc -p tsconfig.json
++      # The admin app's ESLint (#473): web's `pnpm run lint`, the command
++      # CONTRIBUTING asks a contributor to run and the build host's chain runs
++      # (#471). An error fails it; a warning does not (about 5100 of them),
++      # because the lint script has no --max-warnings. A pull request runs it
++      # too, with no secret. Until then no CI ran ESLint, and four errors sat
++      # on main until the first outside contributor who linted found them
++      # (#468). `!cancelled()`: a red typecheck above still shows the lint's
++      # own answer.
++      - name: The admin app's lint (ESLint errors fail, warnings do not)
++        if: ${{ !cancelled() }}
++        working-directory: web
++        run: pnpm run lint
+ 
+   desktop:
+     name: Desktop unit tests

@@ -25,6 +25,15 @@ test('busy = some running watcher is working on a pair right now', () => {
   assert.equal(syncBusy([dead]), false);
 });
 
+test('a file opened in File Explorer that is still downloading keeps sync busy', () => {
+  // Files On-Demand (#433): no pass runs, yet the engine is serving a file a
+  // program is waiting for. Swapping the binary now fails that open.
+  const opening = { running: true, active: null, fetching: ['pair-1'] };
+  assert.equal(syncBusy([idle, opening]), true);
+  assert.equal(syncBusy([{ ...opening, fetching: [] }]), false);
+  assert.equal(syncBusy([{ ...opening, running: false }]), false);
+});
+
 function fakeBlocker() {
   const calls: string[] = [];
   let next = 41;

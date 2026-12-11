@@ -1,0 +1,105 @@
+# Files On-Demand end to end with the whole filex backend (filex Roadmap
+# #432), on GitHub's Windows runners.
+#
+# This file is .github/workflows/e2e.yml of the public lab repository
+# BRF-Tech/filex-windows-lab. backend/ there is filex's backend source,
+# assembled by packaging/windows-lab/assemble.sh in filex's private tree.
+# No secrets: the server, its accounts and their passwords are made up by
+# e2e.ps1 for the job and die with the runner.
+#
+#   gh workflow run e2e.yml -R BRF-Tech/filex-windows-lab
+name: Files On-Demand e2e
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: e2e ${{ matrix.os }} auto-dehydration=${{ matrix.auto }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+        auto: ["1", "0"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: build filex and cfspike
+        shell: pwsh
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          New-Item -ItemType Directory -Force bin, backend/embed/admin, backend/embed/web | Out-Null
+          Set-Content backend/embed/admin/.keep '' ; Set-Content backend/embed/web/.keep ''
+          Push-Location backend
+          go build -trimpath -o ../bin/filex.exe ./cmd/filex
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
+          go build -trimpath -o bin/cfspike.exe ./cloudfiles/cfspike
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: e2e checks
+        shell: pwsh
+        # Below the job's 40: a check that hangs ends here, and what was
+        # written so far is still kept.
+        timeout-minutes: 25
+        run: ./e2e.ps1 -Filex "$env:GITHUB_WORKSPACE\bin\filex.exe" -Cfspike "$env:GITHUB_WORKSPACE\bin\cfspike.exe" -Auto ${{ matrix.auto }}
+      - name: the engine's unit tests on Windows
+        if: always()
+        shell: pwsh
+        env:
+          CGO_ENABLED: "0"
+        working-directory: backend
+        run: go test -count=1 ./internal/ondemand/ ./internal/cloudfiles/ ./internal/filesync/ ; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: keep logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-${{ matrix.os }}-auto${{ matrix.auto }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 30
+
+  msix:
+    name: msix ${{ matrix.os }} sideload, register from the package, uninstall
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: build filex
+        shell: pwsh
+        env:
+          CGO_ENABLED: "0"
+        working-directory: backend
+        run: |
+          go build -trimpath -o ../bin/filex.exe ./cmd/filex
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: msix checks
+        shell: pwsh
+        timeout-minutes: 15
+        run: ./msix.ps1 -Filex "$env:GITHUB_WORKSPACE\bin\filex.exe"
+      - name: keep logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: msix-${{ matrix.os }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 30

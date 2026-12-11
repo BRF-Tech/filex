@@ -45,6 +45,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2epolicy"
 	"github.com/brf-tech/filex/backend/internal/filebody"
+	"github.com/brf-tech/filex/backend/internal/httpx"
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/loginguard"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -253,7 +254,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 	}
-	dh.ServeHTTP(&refusalWriter{ResponseWriter: w, note: note}, r)
+	dh.ServeHTTP(&refusalWriter{ResponseWriter: servedFile(w, r), note: note}, r)
+}
+
+// servedFile is the writer a request's answer goes through. A GET or a HEAD
+// of a file is answered with the file's bytes, and the library picks their
+// Content-Type itself (http.ServeContent: the name's extension, else the
+// first bytes): a /dav address opened in a browser is a page of filex's
+// origin, so that answer carries the headers every file body filex serves
+// carries, and an active kind (HTML, SVG, XML) renders as an inert document
+// (httpx.ProtectServedResponse). The type the library chose is kept, so a
+// WebDAV client sees what it always saw. Every other method answers with
+// the library's own XML or with nothing, and passes through.
+func servedFile(w http.ResponseWriter, r *http.Request) http.ResponseWriter {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		return httpx.ProtectServedResponse(w)
+	}
+	return w
 }
 
 // ───────────────────────────── authentication ─────────────────────────────

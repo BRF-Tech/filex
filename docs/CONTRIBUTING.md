@@ -69,6 +69,8 @@ pnpm run dev
 1. **Fork** + create a feature branch off `main`.
 2. **Code** + write tests.
 3. **Lint locally**: `pnpm run lint` and `cd backend && go vet ./... && staticcheck ./...`.
+   CI runs the same `pnpm run lint` on your pull request: an ESLint error
+   fails it, a warning does not.
 4. **Test locally**: `pnpm run test` and `cd backend && go test -race -timeout 30m ./...`.
 5. **Open MR** against `main`. CI runs lint + test + build.
 6. **Address review** + squash if asked.
@@ -474,8 +476,9 @@ by side:
   `e2e/test-results/shard-i-of-N` and `e2e/.artifacts/shard-i-of-N`, and
   every line has a port of its own (`CHAIN_E2E_PORT` plus its place in the
   list) for the Document Server to call back on;
-- **the pool**: vitest, vue-tsc and the desktop checks; the docs gates; the
-  e2e typecheck; `shards-check`, which is `node scripts/test-shards.mjs check`
+- **the pool**: vitest, vue-tsc, web's `pnpm run lint` (an ESLint error
+  turns the web job red, warnings do not) and the desktop checks; the docs
+  gates; the e2e typecheck; `shards-check`, which is `node scripts/test-shards.mjs check`
   (a test the shards leave out turns the run red); the Go shards next to
   PostgreSQL, MySQL, Redis and Samba; the migrations up, down three steps and
   up again on SQLite, PostgreSQL and MySQL through the real CLI; and the
@@ -3945,6 +3948,20 @@ ones not yet published apply on top of one another in this order:
     the root password late in its init, but it asks the same server. The
     build host's chain and the release's engine gate probe over TCP too,
     and `ciFullMatrix.test.ts` holds all three.
+27. `ci-web-lint.patch` (#473, after 0.67), on top of 26: the last step of
+    `ci.yml`'s `typecheck` part (`Typechecks (core, desktop, e2e)`) runs web's
+    `pnpm run lint` - the command [Workflow](#workflow) asks a contributor to
+    run, and the one the build host's chain runs (#471). An ESLint error
+    fails the part, a warning does not (the lint script has no
+    `--max-warnings`); the step runs `!cancelled()`, so a red typecheck above
+    it still shows the lint's answer. The part runs on every push and on a
+    pull request (`pull_request`, a read-only token, no secret), so an
+    outside contributor sees a lint error on their own pull request. Until
+    then no CI ran ESLint: four errors sat on `main`, and the first outside
+    contributor who linted found them (#468). `ciFullMatrix.test.ts` holds
+    it; its guard runs in the export gate and on a public `ci.yml` that has
+    the step, so the nights between the merge and the release that lands it
+    stay green.
 
 Apply them in the public checkout **after** the first preflight of
 `pnpm release X.Y.Z` passed (it wants that checkout in step with GitHub) and

@@ -39,12 +39,20 @@
 // address, seeded by FILEX_ONLYOFFICE_INTERNAL_URL and
 // FILEX_DRAWIO_INTERNAL_URL); every request the filex process makes goes to
 // Settings.ServerURL().
+//
+// # The secret (secret.go)
+//
+// Settings.Secret is the secret itself: one stored on the admin page, sealed
+// with FILEX_SECRET_KEY and opened here (a value stored in the clear before
+// 0.68 is read as it is), else the environment's (FILEX_ONLYOFFICE_JWT), read
+// from the configuration and never stored.
 package external
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -218,18 +226,94 @@ func withOption(optionsJSON, key, value string) (string, error) {
 // a second is a far smaller problem than one that needs a restart — which is
 // the bug this package exists to remove.
 type Resolver struct {
-	store db.Store
-	ttl   time.Duration
+	store   db.Store
+	ttl     time.Duration
+	secrets *Secrets
 
 	mu     sync.RWMutex
 	cache  map[string]Settings
 	loaded time.Time
+	// unreadable is the stored secret each service's last warning was about,
+	// so a secret that cannot be opened is said once, not at every reload.
+	unreadable map[string]string
+	// env are the secrets the environment gives (EnvSecrets), by service.
+	env map[string]string
 }
 
 // New constructs a Resolver. A nil store yields a Resolver that reports
 // everything unconfigured, which is what tests and the no-DB paths want.
 func New(store db.Store) *Resolver {
-	return &Resolver{store: store, ttl: time.Second, cache: map[string]Settings{}}
+	return &Resolver{store: store, ttl: time.Second, cache: map[string]Settings{}, unreadable: map[string]string{}}
+}
+
+// UseSecrets gives the Resolver the instance's Secrets (FILEX_SECRET_KEY),
+// which open the stored secrets; without them only a secret stored in the
+// clear can be read. It answers r.
+func (r *Resolver) UseSecrets(s *Secrets) *Resolver {
+	if r != nil {
+		r.secrets = s
+	}
+	return r
+}
+
+// Secrets are the Secrets a secret is written and read with (nil: none).
+func (r *Resolver) Secrets() *Secrets {
+	if r == nil {
+		return nil
+	}
+	return r.secrets
+}
+
+// UseEnvSecrets gives the Resolver the secrets the environment gives
+// (EnvSecrets): read while filex runs, never stored. It answers r.
+func (r *Resolver) UseEnvSecrets(env map[string]string) *Resolver {
+	if r == nil {
+		return r
+	}
+	m := make(map[string]string, len(env))
+	for k, v := range env {
+		if v != "" {
+			m[k] = v
+		}
+	}
+	r.mu.Lock()
+	r.env = m
+	r.loaded = time.Time{}
+	r.mu.Unlock()
+	return r
+}
+
+// EnvSecret is the environment's secret for the service name ("" for none).
+func (r *Resolver) EnvSecret(name string) string {
+	if r == nil {
+		return ""
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.env[name]
+}
+
+// SecretFromEnv reports whether the secret the service name runs with is
+// the environment's: the environment gives one, and the row (stored) holds
+// none of its own - nothing, or a copy of that same secret.
+func (r *Resolver) SecretFromEnv(name, stored string) bool {
+	env := r.EnvSecret(name)
+	return env != "" && (stored == "" || r.Secrets().Holds(name, stored, env))
+}
+
+// SecretInForce is the secret the service name runs with, given its row's
+// stored value: the stored one opened (it stands over the environment's),
+// else the environment's. A stored one that cannot be opened counts as none.
+func (r *Resolver) SecretInForce(name, stored string) string {
+	secret, err := r.Secrets().Open(name, stored)
+	if err != nil {
+		r.sayUnreadable(name, stored, err)
+		secret = ""
+	}
+	if secret == "" {
+		secret = r.EnvSecret(name)
+	}
+	return secret
 }
 
 // Invalidate drops the cache so the next Get re-reads the table. Called by the
@@ -277,9 +361,12 @@ func (r *Resolver) Get(ctx context.Context, name string) Settings {
 		}
 		url := strings.TrimRight(strings.TrimSpace(row.URL), "/")
 		next[row.Name] = Settings{
-			Enabled:     row.Enabled && url != "",
-			URL:         url,
-			Secret:      row.SecretEnc,
+			Enabled: row.Enabled && url != "",
+			URL:     url,
+			// The stored secret opened, else the environment's. One that
+			// cannot be opened (no key, another key) is none: never the
+			// sealed text itself.
+			Secret:      r.SecretInForce(row.Name, row.SecretEnc),
 			CallbackURL: CallbackURLFromOptions(row.OptionsJSON),
 			InternalURL: InternalURLFromOptions(row.OptionsJSON),
 			EditorLang:  EditorLangFromOptions(row.OptionsJSON),
@@ -290,6 +377,23 @@ func (r *Resolver) Get(ctx context.Context, name string) Settings {
 	r.loaded = time.Now()
 	r.mu.Unlock()
 	return next[name]
+}
+
+// sayUnreadable logs, once per stored value, that a service's secret cannot
+// be opened, naming the service and why (never the value).
+func (r *Resolver) sayUnreadable(name, stored string, err error) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	said := r.unreadable[name] == stored
+	r.unreadable[name] = stored
+	r.mu.Unlock()
+	if said {
+		return
+	}
+	slog.Warn("external service: its stored secret cannot be opened, so the service reads as unconfigured; set the FILEX_SECRET_KEY it was sealed with, or enter the secret again on External services",
+		slog.String("name", name), slog.String("err", err.Error()))
 }
 
 // URL is the convenience form for the services that need nothing but the base

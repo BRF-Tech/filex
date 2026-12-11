@@ -320,6 +320,10 @@ const WORKFLOW_GUARDS = [
   // #429: MySQL's the same way - its image initializes with a temporary
   // server on the socket alone (packaging/ci/ci-mysql-tcp-probe.patch).
   'every MySQL service is probed over TCP, never through its socket',
+  // #473: the typecheck part runs web's ESLint on every push and pull
+  // request; an error fails it, a warning does not
+  // (packaging/ci/ci-web-lint.patch).
+  'lints the admin app in the typecheck part, on a pull request too and with no secret: an ESLint error fails it, a warning does not',
   // #181: the browser parts' preparation is the script CircleCI calls too
   // (packaging/ci/ci-browser-prep.patch).
   'every browser part is prepared by the script CircleCI calls too, and runs e2e/run.mjs',

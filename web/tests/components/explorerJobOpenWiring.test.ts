@@ -22,7 +22,7 @@ function fn(name: string): string {
 }
 
 describe("the explorer follows a finished job's open", () => {
-  const settled = explorer.match(/onSettled: \(op: PendingOp\) => \{[\s\S]*?\n  \},\n\}\);/)?.[0] ?? '';
+  const settled = explorer.match(/onSettled: \(op: PendingOp\) => \{[\s\S]*?\n {2}\},\n\}\);/)?.[0] ?? '';
 
   it('asks lib/jobOpen, not a copy of its rule, and never over an open screen', () => {
     expect(settled, 'the onSettled handler was not found').not.toBe('');

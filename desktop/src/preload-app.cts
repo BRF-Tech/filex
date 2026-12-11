@@ -60,6 +60,8 @@ contextBridge.exposeInMainWorld('filexApp', {
     ipcRenderer.invoke('remote:browse', accountId, remotePath),
   addSync: (remotePath: string) => ipcRenderer.invoke('sync:add', remotePath),
   removeSync: (id: string) => ipcRenderer.invoke('sync:remove', id),
+  /** Files On-Demand (Windows): the active account's filex folder in File Explorer. */
+  onDemandOn: () => ipcRenderer.invoke('sync:onDemandOn'),
   /** Items the engine holds for a decision: send them, or delete them from
    *  this computer (the main process asks first). */
   syncHoldUpload: (pairId: string) => ipcRenderer.invoke('sync:holdUpload', pairId),

@@ -61,11 +61,16 @@ async function documentServer(api: APIRequestContext): Promise<boolean> {
   return caps.external?.onlyoffice?.state === 'ok';
 }
 
-/** Back to how the run started (as 116 leaves it). */
+/** Back to how the run started (as 116 leaves it). The secret is not sent:
+ *  since 0.68 filex reads FILEX_ONLYOFFICE_JWT and never stores it, and the
+ *  page refuses another one (409 external_secret_env_managed), which would
+ *  leave ONLYOFFICE switched off for the specs after this one. */
 async function restoreOnlyOffice(api: APIRequestContext) {
   const url = process.env.FILEX_ONLYOFFICE_URL ?? '';
   const secret = process.env.FILEX_ONLYOFFICE_JWT ?? '';
-  if (url && secret) await api.patch('/api/admin/external/onlyoffice', { data: { enabled: true, url, secret } });
+  if (!url || !secret) return;
+  const res = await api.patch('/api/admin/external/onlyoffice', { data: { enabled: true, url } });
+  expect(res.ok(), await res.text()).toBe(true);
 }
 
 test.describe.serial('a .csv opens in ONLYOFFICE', () => {

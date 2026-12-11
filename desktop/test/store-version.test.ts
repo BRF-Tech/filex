@@ -88,7 +88,9 @@ test('the manifest gets the Store version, the namespaces and the Windows range'
   assert.doesNotMatch(out, /Version="0\.43\.1\.0"/);
   assert.match(out, /xmlns:uap3="http:\/\/schemas\.microsoft\.com\/appx\/manifest\/uap\/windows10\/3"/);
   assert.match(out, /xmlns:uap10="http:\/\/schemas\.microsoft\.com\/appx\/manifest\/uap\/windows10\/10"/);
-  assert.match(out, /IgnorableNamespaces="uap3 uap10"/);
+  // desktop3: the Files On-Demand cloud files extension (build/appx-extensions.xml).
+  assert.match(out, /xmlns:desktop3="http:\/\/schemas\.microsoft\.com\/appx\/manifest\/desktop\/windows10\/3"/);
+  assert.match(out, /IgnorableNamespaces="uap3 uap10 desktop3"/);
   assert.match(out, /MinVersion="10\.0\.19041\.0"/);
   assert.match(out, /MaxVersionTested="10\.0\.26100\.0"/);
   // The XML declaration's own version="1.0" is not a package version.

@@ -24,6 +24,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/loginguard"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/returnto"
+	"github.com/brf-tech/filex/backend/internal/sealstore"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 	"github.com/brf-tech/filex/backend/internal/tenant"
 	"github.com/brf-tech/filex/backend/internal/tenanturl"
@@ -294,7 +295,7 @@ func (h *Auth) Login(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		if !verifyTOTP(user.TOTPSecret, req.TOTP) {
+		if !verifyTOTP(sealstore.OpenTOTP(h.Store, user.TOTPSecret), req.TOTP) {
 			_ = h.Store.DeleteSession(r.Context(), token)
 			slog.Debug("login refused",
 				slog.String("reason", "invalid two-factor code"),

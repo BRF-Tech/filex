@@ -603,6 +603,13 @@ export interface ExternalService {
   editor_languages?: Array<{ code: string; name: string }>;
   /** FILEX_ONLYOFFICE_LANG pins `editor_lang`: a change here lasts until filex restarts. */
   editor_lang_env_managed?: boolean;
+  /**
+   * The secret in force comes from the environment (`secret_env_var`,
+   * FILEX_ONLYOFFICE_JWT): filex reads it from there and never stores it, so
+   * this page shows it as set and does not take another one.
+   */
+  secret_env_managed?: boolean;
+  secret_env_var?: string;
 }
 
 export interface AuthProvider {

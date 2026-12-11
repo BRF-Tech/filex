@@ -63,7 +63,9 @@ func TestExternalAdmin_TestNowTestsTheFormWithoutSavingIt(t *testing.T) {
 	row, err := h.Store.GetExternalService(context.Background(), "onlyoffice")
 	require.NoError(t, err)
 	require.Equal(t, unreachableDocServer, row.URL)
-	require.Equal(t, "saved", row.SecretEnc)
+	saved, err := extSecrets(t).Open("onlyoffice", row.SecretEnc)
+	require.NoError(t, err)
+	require.Equal(t, "saved", saved)
 	require.NotEqual(t, "ok", row.LastState, "the row's verdict stays about the row")
 
 	resp := h.Get(t, "/api/files/onlyoffice/config?id="+itoa(nodeID)+"&mode=view")

@@ -83,10 +83,38 @@ type pairLocks struct {
 	st   *filesync.Store
 	mu   sync.Mutex
 	held map[string]*filesync.PairLock
+	// pinned are the locks the on-demand host holds (hold): retain keeps
+	// them, because a paused on-demand pair stays connected.
+	pinned map[string]bool
 }
 
 func newPairLocks(st *filesync.Store) *pairLocks {
-	return &pairLocks{st: st, held: map[string]*filesync.PairLock{}}
+	return &pairLocks{st: st, held: map[string]*filesync.PairLock{}, pinned: map[string]bool{}}
+}
+
+// hold takes id's lock and keeps it until unhold, whatever retain says.
+func (pl *pairLocks) hold(id string) error {
+	if err := pl.take(id); err != nil {
+		return err
+	}
+	pl.mu.Lock()
+	pl.pinned[id] = true
+	pl.mu.Unlock()
+	return nil
+}
+
+// unhold gives back a lock hold took.
+func (pl *pairLocks) unhold(id string) {
+	pl.mu.Lock()
+	defer pl.mu.Unlock()
+	if !pl.pinned[id] {
+		return
+	}
+	delete(pl.pinned, id)
+	if lk := pl.held[id]; lk != nil {
+		lk.Release()
+		delete(pl.held, id)
+	}
 }
 
 func (pl *pairLocks) take(id string) error {
@@ -117,7 +145,7 @@ func (pl *pairLocks) retain(keep map[string]bool) {
 	pl.mu.Lock()
 	defer pl.mu.Unlock()
 	for id, lk := range pl.held {
-		if !keep[id] {
+		if !keep[id] && !pl.pinned[id] {
 			lk.Release()
 			delete(pl.held, id)
 		}

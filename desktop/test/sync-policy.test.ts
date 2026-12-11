@@ -16,6 +16,7 @@ import {
   answerHold,
   discardDetail,
   discardOutcome,
+  engineCopy,
   normLimit,
   engineLangTag,
   storedWindow,
@@ -513,4 +514,28 @@ test('discardDetail: one sentence a line, the rest counted', () => {
     discardDetail(o, 1, (n) => `…ve ${n} tane daha`),
     'b.txt: burada kalıyor; sunucuda birebir aynı kopyası yok\n…ve 1 tane daha',
   );
+});
+
+// Files On-Demand: a sync root has one owner among the copies of filex on a
+// computer, and the engine learns which copy it serves from FILEX_COPY.
+test('the engine is told which copy of filex it belongs to', () => {
+  assert.equal(engineCopy('win32', 'msstore', false), 'msstore');
+  assert.equal(engineCopy('win32', null, false), 'nsis');
+  assert.equal(engineCopy('win32', null, true), null, 'a portable copy offers no Files On-Demand');
+  assert.equal(engineCopy('linux', 'snap', false), null);
+  assert.equal(engineCopy('darwin', null, false), null);
+});
+
+// Files On-Demand: paused, an account with an on-demand folder keeps its
+// watcher (started with --paused) so a file opened in Explorer still
+// downloads; every other account stops as before.
+test('paused: only an account with a Files On-Demand folder keeps a watcher, told it is paused', () => {
+  const gate = { paused: true, onDemand: new Set(['b']) };
+  assert.deepEqual(watcherAccounts([A, B], gate), [B]);
+  assert.deepEqual(watcherAccounts([A, B], { paused: false, onDemand: new Set(['b']) }), [A, B]);
+  assert.deepEqual(watcherAccounts([A, { id: 'b', signedOut: 'revoked' }], gate), [], 'signed out stays out');
+  assert.deepEqual(watcherAccounts([A, B], { ...gate, moving: new Set(['b']) }), [], 'moving stays out');
+  assert.ok(watchArgs('b', { paused: true }, '30s').includes('--paused'));
+  assert.ok(!watchArgs('b', {}, '30s').includes('--paused'));
+  assert.notEqual(watchPrefsKey({ paused: true }), watchPrefsKey({}), 'pausing restarts the watcher with the flag');
 });

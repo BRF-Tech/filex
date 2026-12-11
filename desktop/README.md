@@ -38,7 +38,12 @@ app adds the five things a browser tab cannot do:
    count; transfer progress in bytes with an estimate on each folder's line;
    and the computer **kept awake while sync moves files** (the screen still
    locks). The unread notification count shows on the dock icon where the
-   system has one.
+   system has one. On Windows (0.68) the same engine can also show one storage
+   in **File Explorer** the way OneDrive does - every file listed, downloaded
+   when something opens it, *Always keep on this device* and *Free up space*
+   working - through the Windows Cloud Files API from Go, with no native
+   module (`src/sync.ts`, [docs/DESKTOP.md → Files On-Demand in File
+   Explorer](../docs/DESKTOP.md#files-on-demand-in-file-explorer-windows)).
 4. **It keeps itself up to date, quietly.** See *Updates* below.
 5. **It can be the app that opens a document.** Double-click a `.docx` on the
    disk and it opens in the server's office editor, with the edits written

@@ -19,14 +19,131 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.66.0, 8 December 2026
-Folders get colours, new accounts get a quota, and the Helm chart gets every sign-in setting. A folder can now wear a colour and an icon - one of filex's sixteen emblems or an SVG of your own - just for you or for everyone who sees it (issue #157): filex keeps it in its own catalogue, never in the folder, keeps it through a rename or a move, and draws it the same in the list, the grid and the gallery, in the web app, the desktop app and every embed. Choosing one is an app's work, through the new folders:look permission and two new field types for an app's screens. New accounts start with a storage quota (issue #152): one for everyone and one per role, under Admin → Settings → General → New accounts, also filled in on Add user; Unlimited is a choice of its own, and existing accounts keep theirs. An S3 access key limited to a folder can show that folder as its whole bucket, thanks to @mgarmash (PR #156, issue #155), and an object past 5 GiB uploaded through the S3 gateway now lands on an S3 storage, also thanks to @mgarmash (PR #158, issue #159). A file too large for the storage is answered in each protocol's own words - 400 EntityTooLarge on S3, 413 on WebDAV and the web - instead of a fault the client retries for ever, and a long multipart completion keeps its connection alive. The chart's bundled PostgreSQL is ready only once it accepts connections and keeps its password in a Secret, thanks to @factoryhub (PR #153, issue #147), any password character works there and in the full Compose stack (FILEX_DB_PASSWORD), and the chart now passes every OIDC, LDAP and header-proxy setting filex reads, reported by @factoryhub (issue #160). Changed: an LDAP set up from the environment, config.yaml or Helm reads people's groups from memberOf when no attribute is named, as the admin page always did, so groups synced from the directory fill and the roles given to them reach their members - set group_attr to off to keep the old behaviour. An app's records on a file now go where the file goes. Security: a fault of the server's own no longer puts its error text, which could name paths on the server, in the answer - a request id points to the log instead - and the chart's protocolLogin: false is no longer dropped. The upgrade runs three database migrations.
+::: tip Latest - v0.67.0, 9 December 2026
+Folders open under a drag, a shared file drags straight to the desktop, and an S3 key can answer to a bucket name of its own. Hold a dragged file or folder over a folder - a row, a card, a crumb of the path above the listing - and it opens after a moment, so one drag takes an item several folders down or back up; files dragged in from the computer open folders too, and the wait (Quickly, After a moment, Slowly or Off) is under User settings → Preferences (discussion #104). On a share link's page in Chrome, Edge or another Chromium browser, a file's Download button and a folder's Download all (ZIP) drag onto the desktop as the file itself; every drop counts against the link's download limit, a spent link fails the drop, and a PIN link drags only once it is open, without the PIN ever being in the dragged address (discussion #112). An S3 access key can answer to a virtual bucket - the one bucket name it then knows - so an application that expects a bucket of its own gets one folder of a shared bucket without learning which bucket it is, thanks to @mgarmash (PR #162, issue #161). The folder chooser behind Move to, Copy to and save-as now draws a folder's color and emblem, as the listing does. Fixes: SFTP, FTPS and NFS refuse a write over the quota in their own words (FTPS 552, NFS Disk quota exceeded) instead of a failure a client retries, deleting a storage removes the records apps kept on its files, and directory sync says when the groups it brings in stay empty. Security: an FTPS reply and the failure of a staged upload no longer carry a storage's own error text - a request id points to the log instead. The upgrade runs one database migration.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.66.0
-docker pull ghcr.io/brf-tech/filex:full-v0.66.0
+docker pull ghcr.io/brf-tech/filex:slim-v0.67.0
+docker pull ghcr.io/brf-tech/filex:full-v0.67.0
 ```
+
+## v0.67.0
+
+<span class="filex-release-date">9 December 2026</span>
+
+Folders open under a drag, a shared file drags straight to the desktop, and an S3 key can answer to a bucket name of its own. Hold a dragged file or folder over a folder - a row, a card, a crumb of the path above the listing - and it opens after a moment, so one drag takes an item several folders down or back up; files dragged in from the computer open folders too, and the wait (Quickly, After a moment, Slowly or Off) is under User settings → Preferences (discussion #104). On a share link's page in Chrome, Edge or another Chromium browser, a file's Download button and a folder's Download all (ZIP) drag onto the desktop as the file itself; every drop counts against the link's download limit, a spent link fails the drop, and a PIN link drags only once it is open, without the PIN ever being in the dragged address (discussion #112). An S3 access key can answer to a virtual bucket - the one bucket name it then knows - so an application that expects a bucket of its own gets one folder of a shared bucket without learning which bucket it is, thanks to @mgarmash (PR #162, issue #161). The folder chooser behind Move to, Copy to and save-as now draws a folder's color and emblem, as the listing does. Fixes: SFTP, FTPS and NFS refuse a write over the quota in their own words (FTPS 552, NFS Disk quota exceeded) instead of a failure a client retries, deleting a storage removes the records apps kept on its files, and directory sync says when the groups it brings in stay empty. Security: an FTPS reply and the failure of a staged upload no longer carry a storage's own error text - a request id points to the log instead. The upgrade runs one database migration.
+
+## What changed
+
+### Security
+
+- **An FTPS reply no longer carries a storage's own error text**.
+- **A staged upload that fails in the background no longer shows the storage's error text**.
+
+### Added
+
+- **An S3 access key can answer to a bucket name of its own** (a *virtual
+  bucket*; by @mgarmash in [PR #162](https://github.com/BRF-Tech/filex/pull/162),
+  for [GitHub #161](https://github.com/BRF-Tech/filex/issues/161); task #430).
+  An application that expects a bucket of its own, say `ratings`, can be
+  handed one folder of a shared bucket without knowing it: the key's bucket
+  and folder, rooted or not, stay as they were, and the client addresses
+  `ratings` path-style or virtual-hosted. While the name is set it is the only
+  one the key answers to: the bucket's own name, its storage uid and every
+  other bucket are NoSuchBucket, and listings, multipart answers and copy
+  sources speak the virtual name throughout. Presigned URLs work unchanged,
+  as the name is translated after the signature is verified. Without **Show
+  folder as root** the name is a pure rename. The name is chosen beside the
+  bucket under **Connections → S3**, the key list shows it with the bucket it
+  stands for, and the connection guide writes it into that key's commands. It
+  follows S3's bucket-name rule (3 to 63 lowercase letters, digits and
+  hyphens, a letter or digit at each end, no dot) so both addressing styles
+  reach it, and is never the bucket's own name or shaped like a storage uid;
+  anything else is refused as `s3_key_virtual_bucket_invalid`, in the
+  reader's language.
+  [PROTOCOLS.md](./PROTOCOLS.md#the-one-thing-to-understand-first-credentials),
+  the `virtual_bucket` field: [BACKEND.md](./BACKEND.md#getpost-apiauths3-keys-).
+- **Folders open while a dragged item is held over them**
+  ([GitHub Discussion #104](https://github.com/BRF-Tech/filex/discussions/104);
+  task #230). A file or folder dragged over a folder - a row of the list, a
+  card of the grid or the gallery, a crumb of the path above the listing -
+  opens that folder after a moment, so an item goes several folders down, or
+  back up through the path, in one drag; let go and it lands in the folder
+  that opened. Files dragged in from the computer open folders the same way
+  and are uploaded into the folder they were dropped in, with that folder's
+  encryption. A line filling along the folder's edge shows the wait; its
+  length - *Quickly*, *After a moment* (the default, 0.8 s), *Slowly* - or
+  *Off* is **User settings → Preferences → Open folders while dragging**,
+  kept on the account. A folder never opens under its own drag, the folder on
+  screen's own crumb never springs, and with reduced motion the line is drawn
+  full instead of moving; a screen reader hears which folder opened. Every
+  surface that shows the explorer has it: the web app, the desktop app and
+  the embeds. In the split pane, rows dragged inside filex open folders too;
+  files from the computer open folders in the main view only, the one their
+  upload goes to. [FEATURES.md](./FEATURES.md),
+  [UPLOADS.md](./UPLOADS.md#folders-that-open-under-a-drag).
+- **Drag a file from a share link's page to the desktop**
+  ([GitHub Discussion #112](https://github.com/BRF-Tech/filex/discussions/112);
+  task #240). On the link's page, a document's **Download** button and a
+  folder's **Download all (ZIP)** button drag straight onto the desktop or
+  into a folder on the computer, and arrive as the file (the archive as
+  `<folder>.zip`), in Chromium-based browsers; Firefox and Safari keep
+  dropping the link's address. The files inside a folder are still listed on
+  the link's plain page, where they drag as links. Each drop goes through the
+  address a click downloads from, so it takes one off the link's download
+  limit, and a spent link fails the drop instead of handing out the file. A
+  PIN link drags only once it is open, on its unlock cookie: the PIN is never
+  in the dragged address, and a drop whose unlock has run out fails (`401`)
+  instead of saving the PIN form under the file's name (`drag=1`). The archive
+  is asked for as `?zip=wait`; a reverse proxy in front of filex needs a read
+  timeout longer than a large folder takes to zip. [SHARING.md](./SHARING.md#dragging-a-file-from-the-links-page-to-the-desktop-067).
+
+### Fixed
+
+- **The folder chooser draws a folder's color and emblem** (task #426,
+  following [#157](https://github.com/BRF-Tech/filex/issues/157)). 0.66.0
+  drew a folder's appearance in the list, the grid, the gallery, the details
+  panel and the command palette, but the rows of the chooser behind **Move
+  to**, **Copy to**, a new document's folder, an app's file chooser and
+  save-as drew every folder as the default one, so a team that sorts its
+  folders by color lost the colors exactly where it decides where things go.
+  The rows now take the same tile as the listing behind them, in the web
+  app, the desktop app and every embed: the color, the emblem once its
+  picture is loaded, and for an encrypted folder its padlock in the folder's
+  color. [thumbnails.md → Folder appearance](./thumbnails.md#design-notes-066-folder-appearance).
+- **SFTP, FTPS and NFS refuse a write over the quota in their own words**
+  (task #429). An account over its quota or its per-file upload limit was
+  refused in each protocol's generic failure with the quota package's words:
+  FTPS `550 Issue during transfer: quota: exceeded`, NFS `NFS3ERR_IO` (a
+  failing disk, which a client retries), SFTP `SSH_FX_FAILURE` "quota:
+  exceeded". FTPS now answers `552`, FTP's "exceeded storage allocation"; NFS
+  `NFS3ERR_DQUOT` ("Disk quota exceeded") for the quota and `NFS3ERR_FBIG`
+  for the per-file limit; SFTP, whose version 3 has no quota status,
+  `SSH_FX_FAILURE` with *quota exceeded* or *the file is larger than your
+  per-file upload limit*. [QUOTAS.md](./QUOTAS.md#a-quota-and-the-storage-limit).
+- **Deleting a storage removes the apps' records on its files** (task #429).
+  The records an app keeps on a file (`state_set`) have no link to the
+  storage's row, so the catalogue and the grants went with a deleted storage
+  and the records stayed behind with nothing to point at. They now go in the
+  same transaction, the trash's too
+  ([APP-PLUGINS-API.md → Per-file state goes with its file](./APP-PLUGINS-API.md#per-file-state-goes-with-its-file)).
+- **Directory sync says when the groups it brings in stay empty** (task
+  #429). With `group_attr: off` (`FILEX_LDAP_GROUP_ATTR=off`) and no
+  `group_filter`, sync brings the directory's groups in but reads nobody's
+  groups, so a role or a folder given to one reaches nobody - and the sync
+  report said nothing. The last run on the provider's card now says so, in
+  the reader's language (`group_members_unread` in the report;
+  [LDAP.md → Groups from the directory](./LDAP.md#groups-from-the-directory)).
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0670---2026-12-09), with each security fix in full.
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.67.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.67.0`
 
 ## v0.66.0
 
@@ -1818,72 +1935,13 @@ Mail now goes out through servers that take AUTH LOGIN and not AUTH PLAIN. filex
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.58.1) · `ghcr.io/brf-tech/filex:slim-v0.58.1`
 
-## v0.58.0
-
-<span class="filex-release-date">3 November 2026</span>
-
-The forms anybody can post can now ask for a bot check: the sign-in, a demo's one-click sign-in, the PIN of a protected link and the upload into a file request, each on or off by itself on the new Admin, Bot protection page, with Cloudflare Turnstile or Google reCAPTCHA. It is off until you turn it on. When the provider cannot be reached, or its keys cannot work, the form is neither left open nor shut: the browser does a short proof of work instead and the administrators are told. The keys can also come from CAPTCHA_* environment variables, which - unlike filex's other settings - are read live whenever the page leaves a field empty.
-
-## What changed
-
-### Added
-
-- **Bot protection on the forms anybody can post.** The sign-in, a demo's
-  one-click sign-in, the PIN of a protected link (a share, an app's page, a
-  file request) and the upload into a file request can now ask for a bot
-  check: [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/)
-  (free, cookieless, invisible to most people) or Google reCAPTCHA v2. It is
-  set on the new **Admin → Bot protection** page: the provider,
-  the site key, the secret (stored sealed with `FILEX_SECRET_KEY`, never shown
-  again), the forms one by one, and **Test the keys**, which asks the provider with the
-  keys on the page. It is **off** until you turn it on. The check runs before
-  anything else: a refused check is not a wrong password and spends none of a
-  PIN's attempts. The widget is one shared component: the sign-in page (the
-  desktop app signs in on it too) and the public link pages show the same one.
-  [Bot protection](./BOT-PROTECTION.md).
-- **When the provider cannot be reached, the form neither opens nor shuts.**
-  No connection, no answer in four seconds (asked twice), a server error, an
-  answer that is not the provider's, or keys that cannot work (no site key, no
-  secret, a secret the provider refuses or that no longer opens): the browser
-  does a short proof of work instead - one to three seconds on a desktop - and
-  sends the form again by itself, and the administrators are told
-  (`captcha_fallback`, `captcha_misconfigured`; `filex_captcha_fallback_total`
-  on `/metrics`). The proof of work is accepted only while the provider is
-  down, so a bot cannot skip the widget with it, and a refusal from the
-  provider - a 429 included - is a refusal, never an outage. Several instances
-  share the outage and the once-only marks through the database.
-- **The environment can set it too**: `CAPTCHA_PROVIDER`, `CAPTCHA_SITE_KEY`,
-  `CAPTCHA_SECRET`, `CAPTCHA_FORMS` (and `CAPTCHA_FALLBACK`,
-  `CAPTCHA_VERIFY_TIMEOUT_MS`). ⚠ Unlike filex's other database settings,
-  these are **read live, not seeded**: each field is the page's when the page
-  holds one, else the variable's, else off, and a field cleared on the page is
-  the variable's again ([Configuration](./CONFIGURATION.md#bot-protection-captcha)).
-
-### Changed
-
-- **While a link's PIN or a file request's upload is protected, the pages
-  without JavaScript cannot answer it.** The bot check runs in the browser, so
-  the no-JavaScript PIN form, the classic upload page and a PIN in the address
-  (`?pin=`, `X-Filex-Pin`) answer *JavaScript needed* (422) instead of a form
-  that cannot succeed; nothing changes while those forms are not protected.
-  `filex client login` with a password on a protected sign-in says to use an
-  API key (`FILEX_TOKEN`) instead.
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0580---2026-11-03)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.58.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.58.0`
-
 ## Earlier releases
 
-The 148 releases before v0.58.0, in brief. Full notes are on GitHub.
+The 149 releases before v0.58.1, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.58.0](https://github.com/BRF-Tech/filex/releases/tag/v0.58.0) | 3 November 2026 | The forms anybody can post can now ask for a bot check: the sign-in, a demo's one-click sign-in, the PIN of a protected link and the upload into a file request, each on or off by itself on the new Admin, Bot protection page, with… |
 | [v0.57.7](https://github.com/BRF-Tech/filex/releases/tag/v0.57.7) | 30 October 2026 | A tall picture can now be read in the image viewer, thanks to @chengjie (PR #131). An image still opens fitted to the window, where a long scan or screenshot is a narrow strip; two new buttons beside the zoom controls change that. |
 | [v0.57.6](https://github.com/BRF-Tech/filex/releases/tag/v0.57.6) | 26 October 2026 | Three fixes, two of them by @chengjie. A folder shared with a group shows the group in the details panel's people list, by its name, instead of "#undefined" with a question mark (PR #129, by @chengjie). |
 | [v0.57.5](https://github.com/BRF-Tech/filex/releases/tag/v0.57.5) | 21 October 2026 | Two fixes reported by @chengjie. An upload from Safari no longer stops for good after its first chunk: Safari could get the server's whole answer to a chunk sent straight from a file on disk and still never finish the request… |
@@ -2035,4 +2093,4 @@ The 148 releases before v0.58.0, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-08 from 168 published releases.</small>
+<small>Last refreshed 2026-12-09 from 169 published releases.</small>

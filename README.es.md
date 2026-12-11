@@ -288,7 +288,7 @@ Todas las funciones del explorador, en detalle: [docs/FEATURES.md → The explor
 <tr>
 <td width="50%" valign="top">
 
-![La página de inicio de sesión con el tema del operador](https://filex.sh/shots/appearance/themed-signin-1440.15a269ec6964.png)
+![La página de inicio de sesión con el tema del operador](https://filex.sh/shots/appearance/themed-signin-1440.83b15c77459c.png)
 
 <sub>…y la página de inicio de sesión, antes de que nadie haya iniciado sesión</sub>
 
@@ -343,7 +343,7 @@ Todas las funciones del explorador, en detalle: [docs/FEATURES.md → The explor
 
 Todas las funciones de almacenamiento y protocolos, en detalle: [docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols).
 
-<p align="center"><img src="https://filex.sh/shots/sidenav/connect-1440.84cf7044ceb1.png" alt="Cómo conectarse" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/sidenav/connect-1440.70f5479ce74e.png" alt="Cómo conectarse" width="860"></p>
 
 <details>
 <summary><b>Capturas de pantalla de almacenamiento y protocolos</b> - las guías de conexión, las claves de API, un complemento de almacenamiento y filex-watch</summary>
@@ -352,14 +352,14 @@ Todas las funciones de almacenamiento y protocolos, en detalle: [docs/FEATURES.m
 <tr>
 <td width="50%" valign="top">
 
-![Cómo conectarse](https://filex.sh/shots/sidenav/connect-1440.84cf7044ceb1.png)
+![Cómo conectarse](https://filex.sh/shots/sidenav/connect-1440.70f5479ce74e.png)
 
 <sub>Cómo conectarse - las guías, generadas a partir de *su* despliegue</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Claves de API](https://filex.sh/shots/sidenav/apikeys-minted-1440.41148438e6cc.png)
+![Claves de API](https://filex.sh/shots/sidenav/apikeys-minted-1440.ce7c871115a0.png)
 
 <sub>Claves de API - cree las suyas, en el explorador o en una integración (la sesión o el token de una persona; una integración servida a través de un proxy con un único token compartido de tipo *app* no recibe esta entrada)</sub>
 
@@ -433,7 +433,7 @@ Todas las funciones de uso compartido y protección, en detalle: [docs/FEATURES.
 <tr>
 <td width="50%" valign="top">
 
-![Cuadro de diálogo Compartir](https://filex.sh/shots/share-modal.db0c20038be1.png)
+![Cuadro de diálogo Compartir](https://filex.sh/shots/share-modal.866b319ae4e2.png)
 
 <sub>Uso compartido - PIN, caducidad, límite de descargas, `curl` de una línea</sub>
 
@@ -465,7 +465,7 @@ Todas las funciones de uso compartido y protección, en detalle: [docs/FEATURES.
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Enlaces compartidos, con el menú Acciones de una fila abierto](https://filex.sh/shots/signing/admin-table-actions-1440.8574b5eb007e.png)
+![Admin → Enlaces compartidos, con el menú Acciones de una fila abierto](https://filex.sh/shots/signing/admin-table-actions-1440.058ef4bd5786.png)
 
 <sub>Cada tabla de administración - un único menú **Acciones** fijado por fila, el mismo menú que abre el ⋮ del explorador</sub>
 
@@ -556,14 +556,14 @@ Todas las funciones de personas y acceso, en detalle: [docs/FEATURES.md → Peop
 <tr>
 <td width="50%" valign="top">
 
-![El formulario de inicio de sesión de una cuenta bloqueada](https://filex.sh/shots/loginsecurity/login-locked-1440.1642cd42a11d.png)
+![El formulario de inicio de sesión de una cuenta bloqueada](https://filex.sh/shots/loginsecurity/login-locked-1440.4a78972ad0ae.png)
 
 <sub>…y lo que dice el formulario de inicio de sesión de una cuenta bloqueada, con el tiempo restante del bloqueo en su botón</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Panel principal de administración](https://filex.sh/shots/admin-dashboard.3becd8ffe998.png)
+![Panel principal de administración](https://filex.sh/shots/admin-dashboard.233358b87c3e.png)
 
 <sub>Panel de administración</sub>
 
@@ -579,7 +579,7 @@ Todas las funciones de personas y acceso, en detalle: [docs/FEATURES.md → Peop
 </td>
 <td width="50%" valign="top">
 
-![El formulario de inicio de sesión con la verificación sobre su botón](https://filex.sh/shots/botprotection/login-captcha-dark-1440.61c76f52b9f4.png)
+![El formulario de inicio de sesión con la verificación sobre su botón](https://filex.sh/shots/botprotection/login-captcha-dark-1440.3c47d509b6f2.png)
 
 <sub>…y el formulario de inicio de sesión, con la verificación sobre su botón</sub>
 
@@ -588,7 +588,7 @@ Todas las funciones de personas y acceso, en detalle: [docs/FEATURES.md → Peop
 <tr>
 <td width="50%" valign="top">
 
-![Página de inicio de la demo](https://filex.sh/shots/demo-landing.ae614c9e3367.png)
+![Página de inicio de la demo](https://filex.sh/shots/demo-landing.35ae40c905d3.png)
 
 <sub>Página de inicio de la demo</sub>
 
@@ -841,7 +841,7 @@ la genera filex, y el enlace que recibe el socio es un enlace compartido corrien
 <tr>
 <td width="50%" valign="top">
 
-![El documento bloqueado, con su panel Firmas abierto](https://filex.sh/shots/signing/sign-status-1440.1244b8a9e2d9.png)
+![El documento bloqueado, con su panel Firmas abierto](https://filex.sh/shots/signing/sign-status-1440.49addfa2f76b.png)
 
 <sub>Mientras está en curso - el documento congelado para todos y, en sus detalles, quién ha firmado</sub>
 
@@ -905,7 +905,7 @@ la genera filex, y el enlace que recibe el socio es un enlace compartido corrien
 <tr>
 <td width="50%" valign="top">
 
-![La lista Aplicaciones, con un paquete de idioma entre las aplicaciones](https://filex.sh/shots/langpack/apps-list-1440.e6484f82c108.png)
+![La lista Aplicaciones, con un paquete de idioma entre las aplicaciones](https://filex.sh/shots/langpack/apps-list-1440.99086f591d07.png)
 
 <sub>Todas las aplicaciones de la instancia, y un **paquete de idioma** entre ellas - un manifiesto sin nada que se ejecute, que dice cuánto de este filex traduce y cuyo idioma se va con él</sub>
 

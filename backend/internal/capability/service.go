@@ -67,6 +67,36 @@ type Service struct {
 	// office engine comes and goes with the document server's configuration
 	// (0.50), which an administrator changes without a restart.
 	appPluginEngines func(context.Context) map[string]bool
+	// envSecrets are the services whose secret the environment gives
+	// (external.EnvSecrets): configured with no secret stored.
+	envSecrets map[string]bool
+}
+
+// SetEnvSecrets records the secrets the environment gives, by service name
+// (external.EnvSecrets): such a service has its secret though its row stores
+// none, since 0.68 never stores the environment's.
+func (s *Service) SetEnvSecrets(env map[string]string) {
+	m := map[string]bool{}
+	for k, v := range env {
+		if v != "" {
+			m[k] = true
+		}
+	}
+	s.mu.Lock()
+	s.envSecrets = m
+	s.cached = nil
+	s.mu.Unlock()
+}
+
+// hasSecret reports whether the service name has a secret: one stored on its
+// row, or one the environment gives.
+func (s *Service) hasSecret(name, stored string) bool {
+	if stored != "" {
+		return true
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.envSecrets[name]
 }
 
 // New constructs a Service.
@@ -182,7 +212,7 @@ func (s *Service) ProbeExternal(ctx context.Context, name string) (*model.Extern
 	if err != nil {
 		return nil, err
 	}
-	st := externalState(name, es.Enabled, es.URL, external.ServerAddress(es.URL, es.OptionsJSON), es.SecretEnc)
+	st := externalState(name, es.Enabled, es.URL, external.ServerAddress(es.URL, es.OptionsJSON), s.hasSecret(name, es.SecretEnc))
 	_ = s.store.UpdateExternalServiceState(ctx, name, *st.LastCheck, st.State)
 	s.Invalidate()
 	return st, nil
@@ -200,13 +230,13 @@ func (s *Service) ProbeExternalValues(name string, enabled bool, url, internal, 
 	if probe == "" {
 		probe = url
 	}
-	return externalState(name, enabled, url, probe, secret)
+	return externalState(name, enabled, url, probe, secret != "")
 }
 
 // externalState is the one verdict both probes give. url is the service's
 // configured (browser) address, which the state reports; probe is where the
 // health check goes - the internal address when one is set (GitHub #143).
-func externalState(name string, enabled bool, url, probe, secret string) *model.ExternalServiceState {
+func externalState(name string, enabled bool, url, probe string, hasSecret bool) *model.ExternalServiceState {
 	now := time.Now()
 	st := &model.ExternalServiceState{
 		Enabled:   enabled,
@@ -218,7 +248,7 @@ func externalState(name string, enabled bool, url, probe, secret string) *model.
 		st.State = "disabled"
 	case url == "":
 		st.State = "unconfigured"
-	case missingSecret(name, secret):
+	case missingSecret(name, hasSecret):
 		// ⚠ Reachable is not the same as configured. A Document Server with no
 		// JWT secret on filex's side answers /healthcheck perfectly happily and
 		// then refuses every editor session, which is how a green Test button
@@ -347,7 +377,7 @@ func (s *Service) refresh(ctx context.Context) (*model.Capabilities, error) {
 				State:     es.LastState,
 				LastCheck: es.LastCheck,
 			}
-			if es.Enabled && es.URL != "" && missingSecret(es.Name, es.SecretEnc) {
+			if es.Enabled && es.URL != "" && missingSecret(es.Name, s.hasSecret(es.Name, es.SecretEnc)) {
 				// Configured by halves — see ProbeExternal.
 				st.State = "unconfigured"
 				_ = s.store.UpdateExternalServiceState(ctx, es.Name, time.Now(), "unconfigured")
@@ -370,7 +400,7 @@ func (s *Service) refresh(ctx context.Context) (*model.Capabilities, error) {
 			// URL and a secret). Reachable or not is the card's "state"; a
 			// server that is down for a while is retried, not unconfigured.
 			if es.Name == "onlyoffice" {
-				caps.Thumbs.Office = es.Enabled && es.URL != "" && !missingSecret(es.Name, es.SecretEnc)
+				caps.Thumbs.Office = es.Enabled && es.URL != "" && !missingSecret(es.Name, s.hasSecret(es.Name, es.SecretEnc))
 			}
 		}
 	}
@@ -451,8 +481,8 @@ func has(bin string) bool {
 // configured, however reachable the Document Server is.
 var externalSecretRequired = map[string]bool{"onlyoffice": true}
 
-func missingSecret(name, secret string) bool {
-	return externalSecretRequired[name] && secret == ""
+func missingSecret(name string, hasSecret bool) bool {
+	return externalSecretRequired[name] && !hasSecret
 }
 
 // externalHealthPaths maps external service names to their dedicated

@@ -74,6 +74,11 @@ var syncEventCodes = []string{
 	// deleted or left, then the summary.
 	"discard.deleted", "discard.kept_no_copy", "discard.kept_changed", "discard.kept_unchecked",
 	"discard.kept_failed", "discard.kept_synced", "discard.done", "discard.not_holding",
+	// Files On-Demand pairs (Windows; syncondemand.go).
+	"ondemand.connected", "ondemand.unavailable", "ondemand.uploaded", "ondemand.kept", "ondemand.freed", "ondemand.removed_here",
+	"ondemand.kept_edit", "ondemand.kept_folder", "ondemand.conflict", "ondemand.changed_on_server", "ondemand.name_skipped", "ondemand.storage_adopted",
+	"ondemand.beside_storages", "ondemand.server_done", "ondemand.server_refused", "ondemand.server_retry", "ondemand.failed",
+	"ondemand.other_copy", "ondemand.fetching", "ondemand.fetched",
 }
 
 // syncEvent is one line of the stream.

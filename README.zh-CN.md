@@ -262,7 +262,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![套用了运维人员主题的登录页](https://filex.sh/shots/appearance/themed-signin-1440.15a269ec6964.png)
+![套用了运维人员主题的登录页](https://filex.sh/shots/appearance/themed-signin-1440.83b15c77459c.png)
 
 <sub>…登录页也是，这时还没有任何人登录</sub>
 
@@ -308,7 +308,7 @@ docker run -p 5212:5212 \
 
 存储与协议的全部功能：[docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols)。
 
-<p align="center"><img src="https://filex.sh/shots/sidenav/connect-1440.84cf7044ceb1.png" alt="How to connect（如何连接）" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/sidenav/connect-1440.70f5479ce74e.png" alt="How to connect（如何连接）" width="860"></p>
 
 <details>
 <summary><b>存储与协议截图</b> - 连接指南、API 密钥、一个存储插件和 filex-watch</summary>
@@ -317,14 +317,14 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![How to connect](https://filex.sh/shots/sidenav/connect-1440.84cf7044ceb1.png)
+![How to connect](https://filex.sh/shots/sidenav/connect-1440.70f5479ce74e.png)
 
 <sub>How to connect（如何连接）：各份指南，都根据*你的*部署生成</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.41148438e6cc.png)
+![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.ce7c871115a0.png)
 
 <sub>API keys（API 密钥）：在资源管理器或嵌入端里签发你自己的密钥（凭某个人的会话或令牌；用一个共享的*应用*令牌做代理的嵌入端没有这个条目）</sub>
 
@@ -388,7 +388,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![共享对话框](https://filex.sh/shots/share-modal.db0c20038be1.png)
+![共享对话框](https://filex.sh/shots/share-modal.866b319ae4e2.png)
 
 <sub>共享：PIN、过期时间、下载次数上限、单行 `curl` 命令</sub>
 
@@ -420,7 +420,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Shares，其中一行的 Actions 菜单已打开](https://filex.sh/shots/signing/admin-table-actions-1440.8574b5eb007e.png)
+![Admin → Shares，其中一行的 Actions 菜单已打开](https://filex.sh/shots/signing/admin-table-actions-1440.058ef4bd5786.png)
 
 <sub>管理面板里的每张表格：每行一个固定的 **Actions**（操作）菜单，与资源管理器的 ⋮ 打开的是同一个菜单</sub>
 
@@ -500,14 +500,14 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![账户被锁定时的登录表单](https://filex.sh/shots/loginsecurity/login-locked-1440.1642cd42a11d.png)
+![账户被锁定时的登录表单](https://filex.sh/shots/loginsecurity/login-locked-1440.4a78972ad0ae.png)
 
 <sub>…以及账户被锁定时登录表单显示的内容，锁定的倒计时就在按钮上</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![管理仪表盘](https://filex.sh/shots/admin-dashboard.3becd8ffe998.png)
+![管理仪表盘](https://filex.sh/shots/admin-dashboard.233358b87c3e.png)
 
 <sub>管理面板</sub>
 
@@ -523,7 +523,7 @@ docker run -p 5212:5212 \
 </td>
 <td width="50%" valign="top">
 
-![按钮上方带机器人校验的登录表单](https://filex.sh/shots/botprotection/login-captcha-dark-1440.61c76f52b9f4.png)
+![按钮上方带机器人校验的登录表单](https://filex.sh/shots/botprotection/login-captcha-dark-1440.3c47d509b6f2.png)
 
 <sub>……以及登录表单，按钮上方是机器人校验</sub>
 
@@ -532,7 +532,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![演示首页](https://filex.sh/shots/demo-landing.ae614c9e3367.png)
+![演示首页](https://filex.sh/shots/demo-landing.35ae40c905d3.png)
 
 <sub>演示首页</sub>
 
@@ -732,7 +732,7 @@ Dana 请同一个 filex 上的一位同事和 filex 之外的一位合作伙伴�
 <tr>
 <td width="50%" valign="top">
 
-![文档已锁定，Signatures 面板已打开](https://filex.sh/shots/signing/sign-status-1440.1244b8a9e2d9.png)
+![文档已锁定，Signatures 面板已打开](https://filex.sh/shots/signing/sign-status-1440.49addfa2f76b.png)
 
 <sub>等待签署期间：文档对每个人都是冻结的，谁已签署，在文档的详细信息里可以看到</sub>
 
@@ -796,7 +796,7 @@ Dana 请同一个 filex 上的一位同事和 filex 之外的一位合作伙伴�
 <tr>
 <td width="50%" valign="top">
 
-![Apps 列表，其中有一个语言包](https://filex.sh/shots/langpack/apps-list-1440.e6484f82c108.png)
+![Apps 列表，其中有一个语言包](https://filex.sh/shots/langpack/apps-list-1440.99086f591d07.png)
 
 <sub>实例上的每个应用，其中有一个**语言包**：一份没有任何可运行内容的清单，会说明自己翻译了这个 filex 的多少内容；语言包一走，它的语言也跟着走</sub>
 

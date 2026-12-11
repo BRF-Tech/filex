@@ -467,3 +467,26 @@ func TestSyncWatch_WithoutAChangeLogItBacksOff(t *testing.T) {
 	require.Greater(t, got, int64(2), "it still walks")
 	require.Less(t, got, int64(14), "but not on every tick: got %d listings", got)
 }
+
+// The desktop app's Pause (`--paused`): no folder is synced, not even
+// once; only Files On-Demand folders stay connected (Windows), so a file
+// opened in Explorer still downloads. Without it a paused account's watcher
+// was simply not started, which also left its on-demand folder unable to
+// open anything.
+func TestSyncRun_PausedSyncsNothing(t *testing.T) {
+	dir, st := syncEnv(t)
+	srv, hits := countingServer(t)
+	_, err := st.AddPair(filesync.Pair{Local: filepath.Join(dir, "mirror"), Remote: "docs://work"})
+	require.NoError(t, err)
+
+	err, _, _ = runSync(t, context.Background(), "run", "--url", srv.URL, "--token", "t", "--paused")
+	require.NoError(t, err)
+	mu := *hits
+	require.Zero(t, mu, "a paused run asked the server for nothing")
+	_, statErr := os.Stat(filepath.Join(dir, "mirror"))
+	require.True(t, os.IsNotExist(statErr), "and made no mirror")
+
+	err, _, _ = runSync(t, context.Background(), "run", "--url", srv.URL, "--token", "t")
+	require.NoError(t, err)
+	require.NotZero(t, *hits, "without it the same run syncs")
+}

@@ -34,7 +34,8 @@ import {
   takeHolds,
   type SyncStatus,
 } from './syncstatus.js';
-import { restartAgain, restartDelay, watchArgs, watchersWanted, type WatchPrefs } from './sync-policy.js';
+import { engineCopy, restartAgain, restartDelay, watchArgs, watchersWanted, type WatchPrefs } from './sync-policy.js';
+import { CURRENT_CHANNEL } from './channel.js';
 import { log } from './log.js';
 
 export type { SyncActivity, SyncStatus, LiveState, PairHealth, LocalNote } from './syncstatus.js';
@@ -52,6 +53,11 @@ export interface Pair {
   hold_new?: boolean;
   /** How many items the pair holds. */
   held?: number;
+  /** A Files On-Demand folder (Windows): the account's filex folder shown in
+   *  File Explorer, files downloading when opened (backend internal/ondemand). */
+  on_demand?: boolean;
+  /** Which copy of filex registered it with Explorer (engineCopy). */
+  on_demand_by?: string;
 }
 
 /**
@@ -102,9 +108,11 @@ export function cliPath(): string | null {
  */
 function engineEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const p = portableMode();
+  const copy = engineCopy(process.platform, CURRENT_CHANNEL, p.portable);
   return {
     ...process.env,
     ...(p.portable && p.dataDir ? { FILEX_SYNC_DIR: p.syncDir } : {}),
+    ...(copy ? { FILEX_COPY: copy } : {}),
     ...extra,
   };
 }
@@ -149,6 +157,16 @@ export async function addPair(
   const args = ['sync', 'add', local, remote, '--account', accountId];
   if (isFile) args.push('--file');
   await run(args);
+}
+
+/**
+ * Files On-Demand (Windows): the account's filex folder becomes a cloud
+ * folder in File Explorer showing `storage`, files downloading when opened
+ * (`filex sync add --on-demand`). FILEX_ONDEMAND=1 is the engine's preview
+ * gate for the command line; the app's switch is the way in here.
+ */
+export async function addOnDemandPair(root: string, storage: string, accountId: string): Promise<void> {
+  await run(['sync', 'add', '--on-demand', root, `${storage}://`, '--account', accountId], { FILEX_ONDEMAND: '1' });
 }
 
 export async function removePair(id: string): Promise<void> {

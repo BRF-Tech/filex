@@ -1,0 +1,92 @@
+# Files On-Demand spike on GitHub's Windows runners (filex Roadmap #431).
+#
+# This file is .github/workflows/spike.yml of the public lab repository
+# BRF-Tech/filex-windows-lab, which holds only filex's cloudfiles package (a
+# copy, assembled by packaging/windows-lab/assemble.sh in filex's private
+# tree) and this harness. No secrets: nothing here talks to a filex server.
+#
+#   gh workflow run spike.yml -R BRF-Tech/filex-windows-lab
+#
+# Each job registers a sync root under the job's workspace, serves a local
+# "server" folder into it with cfspike, and checks from other processes what
+# a user would do in Explorer (packaging/windows-lab/spike.ps1). The job
+# summary has one line per check; the screenshots and logs are artifacts.
+name: Files On-Demand spike
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: go vet + go test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - name: vet and test
+        shell: pwsh
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go vet ./...
+          go test -count=1 -v ./...
+
+  spike:
+    name: spike ${{ matrix.os }} populate=${{ matrix.populate }} register=${{ matrix.register }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+        populate: [one, batch, create]
+        register: [winrt]
+        include:
+          - os: windows-latest
+            populate: one
+            register: low
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - name: build cfspike
+        shell: pwsh
+        env:
+          CGO_ENABLED: "0"
+        run: go build -trimpath -o cfspike.exe ./cloudfiles/cfspike
+      - name: the runner's session, for the record
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          whoami /user
+          # query user exits 1 even when it prints the session: for the record only.
+          query user 2>&1 | Out-String
+          Get-Process explorer -ErrorAction SilentlyContinue | Select-Object Id, SessionId, MainWindowTitle | Format-Table | Out-String
+          exit 0
+      - name: spike checks
+        shell: pwsh
+        # Below the job's 30: a check that hangs ends here, and the logs,
+        # the screenshots and the results written so far are still kept.
+        timeout-minutes: 22
+        run: ./spike.ps1 -Exe "$env:GITHUB_WORKSPACE\cfspike.exe" -Populate ${{ matrix.populate }} -Register ${{ matrix.register }}
+      - name: keep logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: spike-${{ matrix.os }}-${{ matrix.populate }}-${{ matrix.register }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 30

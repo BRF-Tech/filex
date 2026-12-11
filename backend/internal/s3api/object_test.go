@@ -6,13 +6,16 @@ import (
 	"encoding/hex"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/brf-tech/filex/backend/internal/httpx"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
+	"github.com/brf-tech/filex/backend/internal/s3api"
 )
 
 // Reading an object. The cases here are the ones a real client hits on its
@@ -281,4 +284,93 @@ func TestETagIsStableAndQuoted(t *testing.T) {
 		t.Fatalf("ETag did not change after the object did: %s", after)
 	}
 	_ = context.Background
+}
+
+// An object is answered with the type recorded for it, and an active kind
+// (HTML, SVG, XML) with the inert policy every file filex serves carries: a
+// signed GET opened in a browser is a page of filex's origin. GET and HEAD
+// answer alike, on the gateway's own host and under /s3.
+func TestGetObject_AnActiveKindIsServedInert(t *testing.T) {
+	hz := newHarness(t, false)
+	u := hz.user(t, "s3@example.com", model.RoleUser)
+	st := hz.storage(t, "main")
+	key := hz.key(t, u, protocolauth.IssueRequest{Label: "k"})
+	cases := []struct {
+		name, body, wantType string
+		inert                bool
+	}{
+		{"page.html", "<!doctype html><script>document.title='x'</script>", "text/html; charset=utf-8", true},
+		{"feed.xml", "<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"/>", "text/xml; charset=utf-8", true},
+		{"doc.pdf", "%PDF-1.4\n%%EOF\n", "application/pdf", false},
+		{"shot.png", "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", "image/png", false},
+		{"notes.txt", "hello", "text/plain; charset=utf-8", false},
+	}
+	for _, c := range cases {
+		hz.writeFile(t, st, "in/"+c.name, []byte(c.body))
+	}
+	under := baseRouter(hz, "")
+	for _, c := range cases {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			for where, rec := range map[string]*httptest.ResponseRecorder{
+				"the S3 host": hz.do(t, key, method, "https://s3.filex.test/main/in/"+c.name),
+				"/s3":         serveSigned(under, signed(t, key, method, "https://app.filex.test/s3/main/in/"+c.name, hz.at)),
+			} {
+				what := method + " " + c.name + " on " + where
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%s = %d: %s", what, rec.Code, rec.Body.String())
+				}
+				h := rec.Header()
+				if got := h.Get("Content-Type"); got != c.wantType {
+					t.Errorf("%s: Content-Type = %q, want %q (the type recorded for it)", what, got, c.wantType)
+				}
+				if h.Get("X-Content-Type-Options") != "nosniff" {
+					t.Errorf("%s: no nosniff", what)
+				}
+				csp := h.Get("Content-Security-Policy")
+				if c.inert && (!strings.Contains(csp, "sandbox") || !strings.Contains(csp, "default-src 'none'") || strings.Contains(csp, "allow-scripts")) {
+					t.Errorf("%s: Content-Security-Policy = %q, want the inert policy", what, csp)
+				}
+				if !c.inert && csp != "" {
+					t.Errorf("%s: Content-Security-Policy = %q, want none (shown as itself)", what, csp)
+				}
+				if method == http.MethodGet && rec.Body.String() != c.body {
+					t.Errorf("%s: body changed", what)
+				}
+			}
+		}
+	}
+}
+
+// The type an S3 client recorded is the type it reads back, whatever it is;
+// only an object with none recorded is named from its key, never left for
+// net/http to guess from the bytes.
+func TestObjectHeaders_TheRecordedTypeIsKept(t *testing.T) {
+	for _, c := range []struct {
+		mime, key, wantType string
+		inert               bool
+	}{
+		{"application/x-restic-pack", "data/ab/abcdef", "application/x-restic-pack", true},
+		{"binary/octet-stream", "backup.tar", "binary/octet-stream", true},
+		{"text/html", "page.bin", "text/html", true},
+		{"image/svg+xml", "logo.png", "image/svg+xml", true},
+		{"application/pdf", "doc.html", "application/pdf", false},
+		{"image/jpeg", "photo.jpg", "image/jpeg", false},
+		{"", "page.html", "text/html; charset=utf-8", true},
+		{"", "photo.png", "image/png", false},
+		{"", "no-extension", "application/octet-stream", true},
+	} {
+		h := s3api.ObjectHeaders(c.mime, c.key)
+		if got := h.Get("Content-Type"); got != c.wantType {
+			t.Errorf("recorded %q at %q: Content-Type = %q, want %q", c.mime, c.key, got, c.wantType)
+		}
+		if h.Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("recorded %q at %q: no nosniff", c.mime, c.key)
+		}
+		if got := h.Get("Content-Security-Policy"); (got == httpx.InertCSP) != c.inert {
+			t.Errorf("recorded %q at %q: Content-Security-Policy = %q, inert want %v", c.mime, c.key, got, c.inert)
+		}
+		if h.Get("Content-Length") != "1" || h.Get("Accept-Ranges") != "bytes" {
+			t.Errorf("recorded %q at %q: the S3 headers changed: %v", c.mime, c.key, h)
+		}
+	}
 }

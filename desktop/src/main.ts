@@ -191,6 +191,7 @@ import {
 import { clearSpools, contentSize, disposeSpool, writeContent, type Content, type Spooled } from './spool.js';
 import {
   SyncSupervisor,
+  addOnDemandPair,
   addPair,
   checkWindow,
   cliPath,
@@ -207,6 +208,7 @@ import {
   answerHold,
   discardDetail,
   discardOutcome,
+  engineCopy,
   heldItems,
   normLimit,
   storedWindow,
@@ -1738,6 +1740,11 @@ function publicState() {
       remotePath: p.remote,
       localPath: p.local,
       enabled: !p.paused,
+      // A Files On-Demand folder (Windows): the account's filex folder shown
+      // in File Explorer. Another copy of filex on this computer may own it
+      // (engineCopy): then this one only shows it.
+      onDemand: p.on_demand === true,
+      onDemandOther: p.on_demand === true && !!p.on_demand_by && p.on_demand_by !== engineCopy(process.platform, CURRENT_CHANNEL, portableMode().portable),
       // Items the engine is holding for a decision (0 = nothing to decide).
       held: heldItems(p),
       // What to say under this folder — decided in src/sync-policy.ts, so
@@ -1752,6 +1759,8 @@ function publicState() {
       }),
     })),
     syncStatuses: supervisor?.statuses() ?? [],
+    // Files On-Demand (Windows only; null elsewhere): offered, or why not.
+    onDemand: onDemandOffer(),
     // Bandwidth limits and the sync window, with the presets Settings offers
     // (one list, here, rather than a copy in the page).
     limitDownKiB: normLimit(state.limitDownKiB),
@@ -1846,7 +1855,11 @@ async function refreshPairs(): Promise<void> {
   // Paused hands the supervisor no accounts: every watcher stops and none
   // starts — at launch too. See watcherAccounts().
   await supervisor?.reconcile(
-    watcherAccounts(state.accounts, { paused: state.syncPaused === true, moving: rootMoves }),
+    watcherAccounts(state.accounts, {
+      paused: state.syncPaused === true,
+      moving: rootMoves,
+      onDemand: new Set(knownPairs.filter((p) => p.on_demand).map((p) => p.account ?? '')),
+    }),
     (id) => state.accounts.find((a) => a.id === id)?.token ?? null,
   );
 }
@@ -1863,7 +1876,12 @@ async function refreshPairs(): Promise<void> {
  * (applyAccountLocale).
  */
 function currentWatchPrefs(): WatchPrefs {
-  return { limitDownKiB: state.limitDownKiB, limitUpKiB: state.limitUpKiB, syncWindow: state.syncWindow };
+  return {
+    limitDownKiB: state.limitDownKiB,
+    limitUpKiB: state.limitUpKiB,
+    syncWindow: state.syncWindow,
+    paused: state.syncPaused === true,
+  };
 }
 
 /**
@@ -1910,7 +1928,10 @@ async function setSyncPaused(paused: boolean): Promise<void> {
   saveState(state);
   log('sync', paused ? 'paused by the user' : 'resumed by the user');
   refreshTray();
-  await refreshPairs();
+  // A restart, not a reconcile: an account with a Files On-Demand folder
+  // keeps its watcher while paused, and that watcher must start again with
+  // (or without) `--paused` (sync-policy.ts watcherAccounts).
+  await restartWatchers();
 }
 
 // ─────────────────────────── selective sync ───────────────────────────
@@ -1982,6 +2003,23 @@ const SYNC_STRINGS: Bilingual = {
     "The server no longer accepts this computer's sign-in, so sync for this account has stopped. Open filex and choose Reconnect.",
     "Sunucu bu bilgisayarın oturumunu artık kabul etmiyor; bu hesabın eşitlemesi durdu. filex'i açıp Yeniden bağlan'ı seç.",
   ],
+  odTitle: ['Files On-Demand', 'İsteğe bağlı dosyalar'],
+  odUnavailable: [
+    'Files On-Demand is not available in this copy of filex.',
+    'İsteğe bağlı dosyalar filex\'in bu kopyasında kullanılamıyor.',
+  ],
+  odNoStorage: ['This account sees no storage on the server.', 'Bu hesap sunucuda hiçbir depolama görmüyor.'],
+  odWhich: ['Which storage should File Explorer show?', 'Dosya Gezgini hangi depolamayı göstersin?'],
+  odWhichDetail: [
+    'It appears as a folder in your filex folder; its files download when you open them.',
+    'filex klasöründe bir klasör olarak görünür; dosyaları açtığında iner.',
+  ],
+  odOffMessage: ['Remove filex from File Explorer?', 'filex Dosya Gezgini\'nden kaldırılsın mı?'],
+  odOffDetail: [
+    'Files you opened or kept stay in {local} as ordinary files. Files that are only on the server go from this computer; the server keeps them.',
+    'Açtığın ya da tuttuğun dosyalar {local} içinde sıradan dosyalar olarak kalır. Yalnızca sunucuda olan dosyalar bu bilgisayardan gider; sunucu onları tutar.',
+  ],
+  odOffButton: ['Remove from File Explorer', 'Dosya Gezgini\'nden kaldır'],
   dragFailedTitle: ['Drag out failed', 'Dışarı sürükleme başarısız'],
   dragFailedBody: [
     'The files were dropped in {dir} but could not be downloaded there: {err}',
@@ -2189,6 +2227,78 @@ function accountPairs(accountId: string): Pair[] {
  * syncing a pair that was already gone from pairs.json — visibly listing the
  * server every 30 s until someone killed it by hand. Measured, not theorised.
  */
+// ─────────────────────────── Files On-Demand (Windows) ───────────────────────────
+//
+// The account's filex folder shown in File Explorer as a cloud folder: files
+// download when opened, "Always keep on this device" and "Free up space" are
+// Explorer's own (docs/handovers/2026-12-09-files-on-demand-design.md). The
+// engine does the work (`filex sync add --on-demand`, hosted by the account's
+// watcher); this is the switch. A Windows exception by nature (the platform
+// feature exists nowhere else); every string and rule beyond the switch is
+// the engine's.
+
+/** What Settings offers: null off Windows, else whether it can be turned on. */
+function onDemandOffer(): { available: boolean; reason: '' | 'portable' | 'engine' } | null {
+  if (process.platform !== 'win32') return null;
+  // The portable copy promises nothing is installed and nothing written to
+  // the registry; a sync root is a registry entry that outlives the stick.
+  if (portableMode().portable) return { available: false, reason: 'portable' };
+  if (!cliPath()) return { available: false, reason: 'engine' };
+  return { available: true, reason: '' };
+}
+
+/** Turns Files On-Demand on for the active account: its filex folder (asked
+ *  the first time, as for "Keep on this computer") shows one storage. */
+async function turnOnDemandOn(): Promise<void> {
+  const offer = onDemandOffer();
+  if (!offer?.available) throw new Error(syncText('odUnavailable'));
+  const acc = activeAccount(state);
+  if (!acc || acc.signedOut) throw new Error('no active account');
+  if (knownPairs.some((p) => p.on_demand && p.account === acc.id)) return;
+  const storages = await listStorages(remoteCtx(acc));
+  if (!storages.length) throw new Error(syncText('odNoStorage'));
+  let storage = storages[0];
+  if (storages.length > 1) {
+    const win = BrowserWindow.getFocusedWindow();
+    const opts = {
+      type: 'question' as const,
+      title: syncText('odTitle'),
+      message: syncText('odWhich'),
+      detail: syncText('odWhichDetail'),
+      buttons: [...storages, syncText('cancel')],
+      cancelId: storages.length,
+      noLink: true,
+    };
+    const { response } = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+    if (response >= storages.length) return;
+    storage = storages[response];
+  }
+  const root = await ensureSyncRoot(acc);
+  if (!root) return;
+  await addOnDemandPair(root, storage, acc.id);
+  log('sync', 'files on demand turned on', { account: acc.id, storage });
+  await refreshPairs();
+}
+
+/** Asks before a Files On-Demand folder leaves File Explorer: what was
+ *  downloaded stays as ordinary files, what was only on the server goes from
+ *  this computer (the server keeps it). True = go ahead. */
+async function confirmOnDemandOff(p: Pair): Promise<boolean> {
+  const win = BrowserWindow.getFocusedWindow();
+  const opts = {
+    type: 'warning' as const,
+    title: syncText('odTitle'),
+    message: syncText('odOffMessage'),
+    detail: syncText('odOffDetail', { local: p.local }),
+    buttons: [syncText('odOffButton'), syncText('cancel')],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  };
+  const { response } = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+  return response === 0;
+}
+
 async function removeSyncedFolder(pairId: string): Promise<void> {
   const account = knownPairs.find((p) => p.id === pairId)?.account;
   await removeFolder({
@@ -5386,7 +5496,14 @@ function wireIpc(): void {
   });
 
   ipcMain.handle('sync:remove', async (_e, id: string) => {
+    const p = knownPairs.find((x) => x.id === String(id));
+    if (p?.on_demand && !(await confirmOnDemandOff(p))) return publicState();
     await removeSyncedFolder(String(id));
+    return publicState();
+  });
+
+  ipcMain.handle('sync:onDemandOn', async () => {
+    await turnOnDemandOn();
     return publicState();
   });
 

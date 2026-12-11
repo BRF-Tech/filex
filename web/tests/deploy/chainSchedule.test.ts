@@ -15,6 +15,7 @@
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -1017,5 +1018,98 @@ describe('the docker shim of the S3 run', () => {
     const e2e = fs.readFileSync(path.join(CHAIN, 'job', 'e2e.sh'), 'utf8');
     expect(e2e).toMatch(/chmod 755 \/tmp\/chain-shim\/docker/);
     expect(e2e).not.toMatch(/PATH="\/w\/chain\/shim/);
+  });
+});
+
+describe('the web job lints web: an error turns it red, warnings do not (#471)', () => {
+  // ⚠ #468 (2026-12-10): four ESLint errors sat on main because no gate ran
+  // ESLint - vitest passed them - and the first outside contributor who ran
+  // `pnpm run lint` found them. About 5100 warnings stand beside them, which
+  // must not turn the job red.
+  const webSh = fs.readFileSync(path.join(CHAIN, 'job', 'web.sh'), 'utf8').replace(/\r\n/g, '\n');
+  const bash = findBash();
+  const WARNINGS = [
+    '',
+    '/w/src/web/src/views/Users.vue',
+    "  12:9  warning  'x' is assigned a value but never used  @typescript-eslint/no-unused-vars",
+    '  40:1  warning  Unexpected any. Specify a different type   @typescript-eslint/no-explicit-any',
+    '',
+    '✖ 2 problems (0 errors, 2 warnings)',
+    '',
+  ].join('\n');
+  const AN_ERROR = [
+    '',
+    '/w/src/web/src/views/Users.vue',
+    "  12:9  warning  'x' is assigned a value but never used  @typescript-eslint/no-unused-vars",
+    '',
+    '/w/src/web/tests/components/a.test.ts',
+    '  25:7  error  Spaces are hard to count. Use {2}  no-regex-spaces',
+    '',
+    '✖ 2 problems (1 error, 1 warning)',
+    '',
+  ].join('\n');
+
+  // web.sh after `use_pnpm`, in a scratch tree, with pnpm a stand-in that
+  // prints the ESLint output given (from a file: byte for byte, the tally's
+  // mark too) and exits LINT_RC for `pnpm run lint`, and passes everything
+  // else (vitest, the builds, vue-tsc, the desktop checks).
+  function runWebJob(lintOut: string, lintRc: number) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'filex-chain-web-'));
+    try {
+      for (const d of ['web', 'packages/core', 'desktop', 'out']) fs.mkdirSync(path.join(dir, d), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'lint.txt'), lintOut);
+      const body = webSh.slice(webSh.indexOf('\nuse_pnpm\n') + '\nuse_pnpm\n'.length);
+      const script = [
+        'set -u',
+        'set -f',
+        'OUT="$PWD/out"',
+        'FIXTURE="$PWD/lint.txt"',
+        'summary() { echo "SUMMARY $*"; }',
+        'pnpm() { if [ "$*" = "run lint" ]; then cat "$FIXTURE"; return "$LINT_RC"; fi; return 0; }',
+        body,
+      ].join('\n');
+      const r = spawnSync(bash!, ['-c', script], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, LINT_RC: String(lintRc) },
+        windowsHide: true,
+      });
+      const stdout = (r.stdout ?? '').replace(/\r\n/g, '\n');
+      const lintFile = fs.readFileSync(path.join(dir, 'out', 'web-lint.out'), 'utf8');
+      return { status: r.status, stdout, stderr: r.stderr, lintFile, summary: stdout.split('\n').find((l) => l.startsWith('SUMMARY ')) };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("runs web's own lint script, the one CONTRIBUTING asks for, and it has no --max-warnings", () => {
+    expect(webSh).toContain('(cd web && pnpm run lint > "$OUT/web-lint.out" 2>&1); weblint=$?');
+    const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'web', 'package.json'), 'utf8'));
+    expect(pkg.scripts.lint).toBe('eslint .');
+    expect(fs.readFileSync(path.join(REPO, 'docs', 'CONTRIBUTING.md'), 'utf8')).toContain('`pnpm run lint`');
+  });
+
+  it('stays green on warnings alone and says how many there were', () => {
+    const r = runWebJob(WARNINGS, 0);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.lintFile).toBe(WARNINGS);
+    expect(r.summary).toBe('SUMMARY vitest=0 () core-build=0 core-vue-tsc=0 web-vue-tsc=0 web-lint=0 (0 errors, 2 warnings) desktop-tsc=0 desktop-test=0');
+    expect(r.stdout).toContain('eslint: exit 0 (0 errors, 2 warnings)');
+    expect(r.stdout).not.toContain('Users.vue');
+  });
+
+  it('turns red on an error and shows it under its file, without the warnings', () => {
+    const r = runWebJob(AN_ERROR, 1);
+    expect(r.status).toBe(1);
+    expect(r.summary).toBe('SUMMARY vitest=0 () core-build=0 core-vue-tsc=0 web-vue-tsc=0 web-lint=1 (1 error, 1 warning) desktop-tsc=0 desktop-test=0');
+    expect(r.stdout).toContain('/w/src/web/tests/components/a.test.ts\n  25:7  error  Spaces are hard to count. Use {2}  no-regex-spaces\n');
+    expect(r.stdout).not.toContain('Users.vue');
+  });
+
+  it('turns red when ESLint itself fails, with no tally to show', () => {
+    const r = runWebJob('Oops! Something went wrong! :(\n', 2);
+    expect(r.status).toBe(1);
+    expect(r.summary).toBe('SUMMARY vitest=0 () core-build=0 core-vue-tsc=0 web-vue-tsc=0 web-lint=2 desktop-tsc=0 desktop-test=0');
+    expect(r.stdout).toContain('eslint: exit 2\n');
   });
 });

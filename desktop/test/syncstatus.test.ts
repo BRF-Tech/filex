@@ -417,6 +417,31 @@ test('an engine that stopped on its own says so as a code, and its pairs are to 
   assert.equal(stopped.exited ?? null, null, 'a stop the app asked for is not a crash');
 });
 
+// Files On-Demand (Windows, #433): the engine's sentence goes under the
+// folder, and a file someone opened in File Explorer that is still
+// downloading keeps the account busy (no update swaps the engine under it,
+// the computer stays awake) until the engine says the last one ended.
+test('an on-demand folder shows the engine\'s sentence, and a download in progress is tracked', () => {
+  const st = newStatus('acc');
+  feed(st, { event: 'ondemand', pair: 'pair-1', code: 'ondemand.connected', message: 'Shown in File Explorer' });
+  assert.equal(pairView(st, 'pair-1').line, 'Shown in File Explorer');
+  assert.deepEqual(st.fetching ?? [], []);
+  feed(st, { event: 'ondemand', pair: 'pair-1', code: 'ondemand.fetching', params: { path: 'C:\\x\\a.txt' }, message: 'Downloading a.txt' });
+  feed(st, { event: 'ondemand', pair: 'pair-2', code: 'ondemand.fetching', message: 'Downloading b.txt' });
+  assert.deepEqual(st.fetching, ['pair-1', 'pair-2']);
+  assert.equal(pairView(st, 'pair-1').line, 'Downloading a.txt');
+  feed(st, { event: 'ondemand', pair: 'pair-1', code: 'ondemand.fetched', message: 'Done' });
+  assert.deepEqual(st.fetching, ['pair-2']);
+  feed(st, { event: 'ondemand', pair: 'pair-2', code: 'ondemand.fetching', message: 'again' });
+  assert.deepEqual(st.fetching, ['pair-2'], 'a pair is listed once');
+
+  retainPairs(st, new Set(['pair-1']));
+  assert.deepEqual(st.fetching, [], 'an unpaired folder is not downloading for this app');
+  feed(st, { event: 'ondemand', pair: 'pair-1', code: 'ondemand.fetching', message: 'x' });
+  markExited(st, 1, false);
+  assert.deepEqual(st.fetching, [], 'an engine that is gone downloads nothing');
+});
+
 test('absorbEvent counts what the engine said', () => {
   const st = newStatus('acc');
   absorbEvent(st, ev({ event: 'note', pair: 'pair-1' }));

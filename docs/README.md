@@ -30,7 +30,11 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   [waiting for the database](CONFIGURATION.md#waiting-for-the-database) (0.64:
   `FILEX_DB_WAIT`, how long a start waits for a database that is still
   starting), [the database password apart from the DSN](CONFIGURATION.md#the-password-apart-from-the-dsn)
-  (0.66: `FILEX_DB_PASSWORD`, written into the DSN by filex), [new accounts and open registration](CONFIGURATION.md#new-accounts-and-open-registration)
+  (0.66: `FILEX_DB_PASSWORD`, written into the DSN by filex),
+  [the secret key](CONFIGURATION.md#the-secret-key) (0.68: what it seals - the
+  ONLYOFFICE secret saved on its card, two-factor, OIDC, webhook and SMTP
+  secrets - and the session tokens and recovery codes kept as digests
+  whatever the key), [new accounts and open registration](CONFIGURATION.md#new-accounts-and-open-registration)
   (0.64) and the [public URL](CONFIGURATION.md#public-url), which since 0.64 can be
   set on the admin panel
 - [Features](FEATURES.md) - every feature as its own entry: how it behaves, its
@@ -195,7 +199,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   (0.66: past 5 GiB to an S3 storage in parts, a long completion kept alive,
   one completion of an upload at a time); an S3 key's
   [virtual bucket](PROTOCOLS.md#the-one-thing-to-understand-first-credentials)
-  (0.67: a bucket name of its own, the only one it answers to)
+  (0.67: a bucket name of its own, the only one it answers to); a file read
+  over WebDAV or the S3 gateway [opens inert in a browser](PROTOCOLS.md#what-every-protocol-shares),
+  like the preview (0.68)
 - [WebDAV](WEBDAV.md) - mapping a drive from Windows / macOS / Linux
 - [`filex mount`](PROTOCOLS.md#filex-mount) - a remote server over ordinary
   HTTPS: a folder on Linux, a drive letter on Windows; ⚠ not a sync, and not
@@ -288,7 +294,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   document, and [drafts](ONLYOFFICE.md#drafts-nothing-is-in-the-folder-until-you-save):
   nothing is in the folder until you save; the three addresses that must work,
   the **Test** that fetches through a document's own door and warns when JWT is
-  off, and [what "Download failed" was](ONLYOFFICE.md#failure-editor-shows-download-failed)
+  off, [the shared secret](ONLYOFFICE.md#2-point-filex-at-it) (0.68:
+  `FILEX_ONLYOFFICE_JWT` read from the environment and never stored, one saved
+  on the card sealed with the secret key), and [what "Download failed" was](ONLYOFFICE.md#failure-editor-shows-download-failed)
   (the editor says which of its two failures it was), and
   [CSV files](ONLYOFFICE.md#csv-files): a `.csv` opens in ONLYOFFICE's
   spreadsheet and is saved back as the same kind of CSV - its delimiter,
@@ -328,10 +336,14 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   relies on [its strict confinement instead](DESKTOP.md#the-snap-and-the-sandbox),
   and is built on `core24` since 0.55);
   [updates](DESKTOP.md#updates), each release first installed over the previous
-  one on Windows and Ubuntu, x64 and arm64 (0.55)
+  one on Windows and Ubuntu, x64 and arm64 (0.55);
+  [Files On-Demand in File Explorer](DESKTOP.md#files-on-demand-in-file-explorer-windows)
+  on Windows: every file listed, downloaded when it is opened (0.68)
 - [Folder sync](SYNC.md) - how a folder on your PC is kept in step with the server;
   [the engine's event stream](SYNC.md#the-event-stream---json) a program (the desktop
-  app) reads instead of its lines, and [`filex sync window`](SYNC.md#filex-sync-window)
+  app) reads instead of its lines, [`filex sync window`](SYNC.md#filex-sync-window),
+  and [Files On-Demand](SYNC.md#files-on-demand-windows) from the command line
+  (Windows: placeholders in File Explorer, what stays when a folder leaves it; 0.68)
 - [Uploaders](UPLOADERS.md) - a key for one program - ShareX (a one-file
   `.sxcu` made for you, or a template for any filex server), curl, a phone
   shortcut, a script - that puts files into one folder and answers each with a

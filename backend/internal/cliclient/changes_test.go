@@ -77,6 +77,7 @@ func newStreamServer(t *testing.T) *streamServer {
 				_ = c.Write(ctx, websocket.MessageText, ack)
 				frame := []byte(`{"type":"tree_change","root":"docs://proj","dirs":["a/b"],"action":"upload","name":"x.txt"}`)
 				_ = c.Write(ctx, websocket.MessageText, frame)
+				_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"access.changed","scope":"all"}`))
 				if s.dropAfter > 0 {
 					time.Sleep(s.dropAfter)
 					return
@@ -95,6 +96,7 @@ type streamRec struct {
 	states    []StreamState
 	changes   []TreeChange
 	connected int
+	access    []bool // access.changed frames: true = scope all
 }
 
 func (r *streamRec) stream(c *Client) *ChangeStream {
@@ -113,6 +115,11 @@ func (r *streamRec) stream(c *Client) *ChangeStream {
 		OnConnected: func() {
 			r.mu.Lock()
 			r.connected++
+			r.mu.Unlock()
+		},
+		OnAccessChanged: func(all bool) {
+			r.mu.Lock()
+			r.access = append(r.access, all)
 			r.mu.Unlock()
 		},
 		AckTimeout:       200 * time.Millisecond,
@@ -158,6 +165,11 @@ func TestChangeStreamSubscribesAndDelivers(t *testing.T) {
 	require.Equal(t, 1, connected)
 	require.Equal(t, "docs://proj", changes[0].Root)
 	require.Equal(t, []string{"a/b"}, changes[0].Dirs)
+	// access.changed (#196) reaches its own callback, with its scope.
+	eventually(t, "an access.changed frame", func() bool { rec.mu.Lock(); defer rec.mu.Unlock(); return len(rec.access) == 1 })
+	rec.mu.Lock()
+	require.Equal(t, []bool{true}, rec.access)
+	rec.mu.Unlock()
 	s.mu.Lock()
 	require.Equal(t, "Bearer tok", s.bearer[0], "the ticket must be minted with the client's own token")
 	require.Equal(t, [][]string{{"docs://proj"}}, s.watched)

@@ -20,6 +20,9 @@ package handlers_test
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -72,8 +75,19 @@ func (h *extHarness) Patch(t *testing.T, path string, body map[string]any) *http
 func liveExternalServer(t *testing.T, cfgMutate func(*config.Config)) (*extHarness, int64) {
 	t.Helper()
 	var nodeID int64
-	srv, client, store := testutil.NewTestServerWith(t, cfgMutate, func(d *api.Deps) {
-		d.External = external.New(d.Store)
+	srv, client, store := testutil.NewTestServerWith(t, func(c *config.Config) {
+		// The instance's key, which a service's secret is stored sealed with
+		// (external/secret.go): an install that connects ONLYOFFICE has one.
+		// A test of the install without it clears it in cfgMutate.
+		c.SecretKey = extTestSecretKey
+		if cfgMutate != nil {
+			cfgMutate(c)
+		}
+	}, func(d *api.Deps) {
+		// Mirrors server.New: the resolver opens the sealed secrets.
+		secrets, err := external.NewSecrets(d.Cfg.SecretKey)
+		require.NoError(t, err)
+		d.External = external.New(d.Store).UseSecrets(secrets)
 		oo := onlyoffice.New(d.Store, nil, d.Cfg.ExternalServices.OnlyOffice.URL,
 			d.Cfg.ExternalServices.OnlyOffice.JWTSecret, d.Cfg.PublicURL, 0)
 		oo.Live = func(ctx context.Context) (string, string) {
@@ -112,6 +126,256 @@ func liveExternalServer(t *testing.T, cfgMutate func(*config.Config)) (*extHarne
 	email, pw := testutil.SeedAdmin(t, store)
 	testutil.LoginAs(t, srv, client, email, pw)
 	return &extHarness{srv: srv, client: client, Store: store}, nodeID
+}
+
+// extTestSecretKey is the FILEX_SECRET_KEY of liveExternalServer.
+const extTestSecretKey = "external-services-test-key"
+
+// extSecrets opens what liveExternalServer stored.
+func extSecrets(t *testing.T) *external.Secrets {
+	t.Helper()
+	s, err := external.NewSecrets(extTestSecretKey)
+	require.NoError(t, err)
+	return s
+}
+
+// hs256Signed reports whether the JWT tok is signed with secret.
+func hs256Signed(tok, secret string) bool {
+	parts := strings.Split(tok, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(parts[0] + "." + parts[1]))
+	return hmac.Equal([]byte(base64.RawURLEncoding.EncodeToString(mac.Sum(nil))), []byte(parts[2]))
+}
+
+// The secret saved on External services is stored sealed with the
+// instance's key and bound to its row: the database holds no secret that
+// works, and the editor's descriptor is still signed with the secret itself.
+// A row written before 0.68 (the secret in the clear, or a backup of then)
+// keeps working as it is.
+func TestExternalAdmin_TheSecretIsStoredSealed(t *testing.T) {
+	h, nodeID := liveExternalServer(t, nil)
+	ctx := context.Background()
+
+	resp := h.Patch(t, "/api/admin/external/onlyoffice", map[string]any{
+		"enabled": true, "url": "https://docs.example", "secret": "s3cr3t",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	resp.Body.Close()
+	row, err := h.Store.GetExternalService(ctx, "onlyoffice")
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(row.SecretEnc, "enc:v1:"), "stored sealed: %q", row.SecretEnc)
+	require.NotContains(t, row.SecretEnc, "s3cr3t")
+	got, err := extSecrets(t).Open("onlyoffice", row.SecretEnc)
+	require.NoError(t, err)
+	require.Equal(t, "s3cr3t", got)
+	require.True(t, hs256Signed(configToken(t, h, nodeID), "s3cr3t"), "the descriptor is signed with the secret itself")
+
+	// Bound to its row: the sealed value copied onto another service does
+	// not open there.
+	_, err = extSecrets(t).Open("drawio", row.SecretEnc)
+	require.Error(t, err)
+
+	// The redaction sent back keeps the sealed value as it is.
+	resp = h.Patch(t, "/api/admin/external/onlyoffice", map[string]any{"url": "https://docs.example", "secret": "***"})
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	resp.Body.Close()
+	again, err := h.Store.GetExternalService(ctx, "onlyoffice")
+	require.NoError(t, err)
+	require.Equal(t, row.SecretEnc, again.SecretEnc)
+
+	// A row of before 0.68: the secret in the clear works as it is.
+	require.NoError(t, h.Store.UpsertExternalService(ctx, "onlyoffice", true, "https://docs.example", "legacy-plain", "{}", time.Time{}, "unknown"))
+	require.True(t, hs256Signed(configToken(t, h, nodeID), "legacy-plain"), "a secret stored in the clear is read as it is")
+
+	// The start seals it in place, once; the next start leaves it.
+	done, err := external.TidyStoredSecrets(ctx, h.Store, extSecrets(t), nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"onlyoffice"}, done.Sealed)
+	sealed, err := h.Store.GetExternalService(ctx, "onlyoffice")
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(sealed.SecretEnc, "enc:v1:"))
+	done, err = external.TidyStoredSecrets(ctx, h.Store, extSecrets(t), nil)
+	require.NoError(t, err)
+	require.Empty(t, done.Sealed)
+	again, err = h.Store.GetExternalService(ctx, "onlyoffice")
+	require.NoError(t, err)
+	require.Equal(t, sealed.SecretEnc, again.SecretEnc, "a sealed row is not sealed again")
+	require.True(t, hs256Signed(configToken(t, h, nodeID), "legacy-plain"))
+
+	// Clearing it stores nothing.
+	resp = h.Patch(t, "/api/admin/external/onlyoffice", map[string]any{"secret": ""})
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	resp.Body.Close()
+	cleared, err := h.Store.GetExternalService(ctx, "onlyoffice")
+	require.NoError(t, err)
+	require.Empty(t, cleared.SecretEnc)
+}
+
+// Without FILEX_SECRET_KEY a new secret is refused - never kept in the clear
+// - and said so in the reader's language; a secret stored before keeps
+// working, and so does a save that does not touch it.
+func TestExternalAdmin_WithoutTheKeyANewSecretIsRefused(t *testing.T) {
+	h, nodeID := liveExternalServer(t, func(c *config.Config) { c.SecretKey = "" })
+	ctx := context.Background()
+
+	raw, _ := json.Marshal(map[string]any{"enabled": true, "url": "https://docs.example", "secret": "s3cr3t"})
+	req, err := http.NewRequest(http.MethodPatch, h.srv.URL+"/api/admin/external/onlyoffice", bytes.NewReader(raw))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept-Language", "tr")
+	resp, err := h.client.Do(req)
+	require.NoError(t, err)
+	var out map[string]any
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+	resp.Body.Close()
+	require.Equal(t, http.StatusConflict, resp.StatusCode, "%v", out)
+	require.Equal(t, "external_no_secret_key", out["error"], "%v", out)
+	require.Contains(t, out["message"], "FILEX_SECRET_KEY", "%v", out)
+	row, err := h.Store.GetExternalService(ctx, "onlyoffice")
+	if err == nil && row != nil {
+		require.NotContains(t, row.SecretEnc, "s3cr3t", "nothing stored in the clear")
+	}
+
+	// A secret stored before 0.68 keeps working, and a save of the address
+	// alone keeps it.
+	require.NoError(t, h.Store.UpsertExternalService(ctx, "onlyoffice", true, "https://docs.example", "legacy-plain", "{}", time.Time{}, "unknown"))
+	resp = h.Patch(t, "/api/admin/external/onlyoffice", map[string]any{"url": "https://docs2.example"})
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	resp.Body.Close()
+	require.True(t, hs256Signed(configToken(t, h, nodeID), "legacy-plain"))
+	done, err := external.TidyStoredSecrets(ctx, h.Store, nil, nil)
+	require.NoError(t, err)
+	require.Empty(t, done.Sealed, "nothing to seal it with")
+	require.Empty(t, done.Cleared)
+}
+
+// patchAs sends a PATCH in the reader's language and answers the status
+// and the body.
+func (h *extHarness) patchAs(t *testing.T, lang, path string, body map[string]any) (int, map[string]any) {
+	t.Helper()
+	raw, _ := json.Marshal(body)
+	req, err := http.NewRequest(http.MethodPatch, h.srv.URL+path, bytes.NewReader(raw))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept-Language", lang)
+	resp, err := h.client.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	out := map[string]any{}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+// onlyOfficeEntry is the ONLYOFFICE row of GET /api/admin/external.
+func onlyOfficeEntry(t *testing.T, h *extHarness) map[string]any {
+	t.Helper()
+	resp := h.Get(t, "/api/admin/external")
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var out struct {
+		Entries []map[string]any `json:"entries"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+	resp.Body.Close()
+	for _, e := range out.Entries {
+		if e["Name"] == "onlyoffice" {
+			return e
+		}
+	}
+	t.Fatal("no onlyoffice row")
+	return nil
+}
+
+// FILEX_ONLYOFFICE_JWT is read from the environment while filex runs and is
+// never written to the database - with FILEX_SECRET_KEY and without it, so a
+// quick install with no key (the root compose file, the Helm chart) gets a
+// working ONLYOFFICE. The page shows the secret as set and coming from the
+// environment, and does not take another one; capabilities count it. A
+// stored copy of it (what a release before 0.68 wrote) is removed at the
+// start, and the service keeps running with the same secret. A secret the
+// page stored before stands over it until it is cleared.
+func TestExternalAdmin_TheEnvironmentsSecretIsReadNotStored(t *testing.T) {
+	for _, key := range []string{extTestSecretKey, ""} {
+		t.Run("key "+map[bool]string{true: "set", false: "unset"}[key != ""], func(t *testing.T) {
+			h, nodeID := liveExternalServer(t, func(c *config.Config) {
+				c.SecretKey = key
+				c.ExternalServices.OnlyOffice.JWTSecret = "env-s3cret"
+			})
+			ctx := context.Background()
+			ds := docServerStub(t)
+			status, out := h.patchAs(t, "en", "/api/admin/external/onlyoffice", map[string]any{"enabled": true, "url": ds})
+			require.Equal(t, http.StatusOK, status, "%v", out)
+
+			row, err := h.Store.GetExternalService(ctx, "onlyoffice")
+			require.NoError(t, err)
+			require.Empty(t, row.SecretEnc, "never stored")
+			require.True(t, hs256Signed(configToken(t, h, nodeID), "env-s3cret"), "the editor is signed with the environment's secret")
+
+			e := onlyOfficeEntry(t, h)
+			require.Equal(t, "***", e["SecretEnc"], "shown as set")
+			require.Equal(t, true, e["secret_env_managed"])
+			require.Equal(t, "FILEX_ONLYOFFICE_JWT", e["secret_env_var"])
+
+			// Capabilities count it: configured, and office thumbnails on.
+			resp := h.Get(t, "/api/files/capabilities")
+			var caps struct {
+				External map[string]struct {
+					State string `json:"state"`
+				} `json:"external"`
+				Thumbs struct {
+					Office bool `json:"office"`
+				} `json:"thumbs"`
+			}
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&caps))
+			resp.Body.Close()
+			require.NotEqual(t, "unconfigured", caps.External["onlyoffice"].State)
+			require.True(t, caps.Thumbs.Office)
+
+			// Not changed here: another secret, or none, is refused with the
+			// variable named; the redaction sent back is not a change.
+			for _, secret := range []string{"other", ""} {
+				status, out = h.patchAs(t, "en", "/api/admin/external/onlyoffice", map[string]any{"secret": secret})
+				require.Equal(t, http.StatusConflict, status, "%q: %v", secret, out)
+				require.Equal(t, "external_secret_env_managed", out["error"], "%v", out)
+				require.Contains(t, out["message"], "FILEX_ONLYOFFICE_JWT")
+				require.Contains(t, out["message"], "does not store it")
+			}
+			status, _ = h.patchAs(t, "en", "/api/admin/external/onlyoffice", map[string]any{"secret": "***", "url": ds})
+			require.Equal(t, http.StatusOK, status)
+			row, err = h.Store.GetExternalService(ctx, "onlyoffice")
+			require.NoError(t, err)
+			require.Empty(t, row.SecretEnc)
+
+			// A copy left by a release before 0.68 goes at the start.
+			require.NoError(t, h.Store.UpsertExternalService(ctx, "onlyoffice", true, ds, "env-s3cret", "{}", time.Time{}, "ok"))
+			secrets, err := external.NewSecrets(key)
+			require.NoError(t, err)
+			done, err := external.TidyStoredSecrets(ctx, h.Store, secrets, map[string]string{"onlyoffice": "env-s3cret"})
+			require.NoError(t, err)
+			require.Equal(t, []string{"onlyoffice"}, done.Cleared)
+			row, err = h.Store.GetExternalService(ctx, "onlyoffice")
+			require.NoError(t, err)
+			require.Empty(t, row.SecretEnc)
+			require.True(t, hs256Signed(configToken(t, h, nodeID), "env-s3cret"))
+
+			// A secret the page stored before stands over the environment's
+			// and stays the page's; cleared there, the environment's is back.
+			require.NoError(t, h.Store.UpsertExternalService(ctx, "onlyoffice", true, ds, "panel-secret", "{}", time.Time{}, "ok"))
+			// A save of the address alone: the running configuration is read
+			// again (the resolver caches it for a second), the secret kept.
+			status, _ = h.patchAs(t, "en", "/api/admin/external/onlyoffice", map[string]any{"url": ds})
+			require.Equal(t, http.StatusOK, status)
+			require.True(t, hs256Signed(configToken(t, h, nodeID), "panel-secret"))
+			e = onlyOfficeEntry(t, h)
+			require.Equal(t, false, e["secret_env_managed"])
+			status, out = h.patchAs(t, "en", "/api/admin/external/onlyoffice", map[string]any{"secret": ""})
+			require.Equal(t, http.StatusOK, status, "%v", out)
+			require.True(t, hs256Signed(configToken(t, h, nodeID), "env-s3cret"))
+			require.Equal(t, true, onlyOfficeEntry(t, h)["secret_env_managed"])
+		})
+	}
 }
 
 // The regression itself: save in the admin API, open a document, no restart.

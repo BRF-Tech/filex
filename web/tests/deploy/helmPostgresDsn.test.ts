@@ -81,6 +81,7 @@ function parseHost(host: string): string {
 
 /** url.Parse, for an absolute URL with an authority. Throws where Go returns an error, with Go's message. */
 function goURL(rawURL: string) {
+  // eslint-disable-next-line no-control-regex -- Go's url.Parse refuses exactly these bytes (stringContainsCTLByte)
   if (/[\x00-\x1f\x7f]/.test(rawURL)) throw new Error('net/url: invalid control character in URL');
   const hash = rawURL.indexOf('#');
   const u = hash >= 0 ? rawURL.slice(0, hash) : rawURL;

@@ -1,7 +1,7 @@
         <!--
           Microsoft Store (MSIX) registrations. electron-builder pastes this file
-          inside <Application><Extensions> (appx.customExtensionsPath); the uap3
-          and uap10 namespaces are added by scripts/appx-manifest.cjs.
+          inside <Application><Extensions> (appx.customExtensionsPath); the uap3,
+          uap10 and desktop3 namespaces are added by scripts/appx-manifest.cjs.
 
           An MSIX package cannot register anything at runtime: HKCU writes land in
           the package's private hive, where no other app looks. So the three
@@ -139,6 +139,18 @@
              main.ts.
              ⚠ No double hyphen anywhere inside an XML comment, the flag's own
              name included: makeappx rejects the whole manifest ("'>' expected"). -->
+        <!-- Files On-Demand (Windows): the engine registers each account's
+             filex folder as a sync root while it runs. Declaring the cloud
+             files extension is what makes Windows remove those registrations
+             when the package is uninstalled; without it registration still
+             works and the folder is left behind in Explorer (Microsoft Q&A,
+             2025). No shell handlers: Explorer's own status icons, "Always
+             keep on this device" and "Free up space" need none. The NSIS build
+             unregisters from its uninstaller instead (build/installer.nsh). -->
+        <desktop3:Extension Category="windows.cloudFiles">
+          <desktop3:CloudFiles IconResource="assets\Square44x44Logo.png" />
+        </desktop3:Extension>
+
         <desktop:Extension Category="windows.startupTask" Executable="app\filex.exe" EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--hidden">
           <desktop:StartupTask TaskId="filexStartup" Enabled="false" DisplayName="filex" />
         </desktop:Extension>

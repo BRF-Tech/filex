@@ -7,6 +7,124 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-11
+
+### Added
+
+- **Files On-Demand in File Explorer (Windows)**
+  ([GitHub Discussion #106](https://github.com/BRF-Tech/filex/discussions/106);
+  tasks #431, #432, #433). One storage of an account becomes a folder of the
+  filex folder that File Explorer shows the way it shows OneDrive: every file
+  and folder on the server is listed with its size and date, and nothing is
+  downloaded until something opens it. Explorer's *Always keep on this device*
+  and *Free up space* work, and so does Windows freeing space by itself
+  (Storage Sense) for files that are on the server and not kept. A change made
+  in the folder goes to the server (a move is a move, a delete goes to the
+  trash), a change on the server appears in the listings, and a folder whose
+  share is taken away disappears. *Pause* stops uploads and server changes,
+  while a file you open still downloads and *Free up space* still frees it.
+  The desktop app turns it on under *App settings → Synced folders → Show in
+  File Explorer…*. Removing it, or uninstalling the copy that showed it,
+  keeps the files you opened as ordinary files. From a terminal it is a
+  preview behind `FILEX_ONDEMAND=1`: `filex sync add --on-demand`, hosted by
+  `filex sync run`, with `filex sync on-demand status|unregister`. Each call
+  filex makes to the Windows Cloud Files API has a time limit, so a request
+  Windows never answers ends with an error instead of hanging. Checked on
+  x64 and arm64 Windows runners, end to end, from `filex serve` to File
+  Explorer.
+  [DESKTOP.md](docs/DESKTOP.md#files-on-demand-in-file-explorer-windows),
+  [SYNC.md](docs/SYNC.md#files-on-demand-windows).
+
+### Fixed
+
+- **A rooted S3 key's pill is no longer cut beside a long scope** (task
+  #463). Under **Connections → S3 → Access keys** the scope and its
+  **rooted** pill shrank at one rate, so a scope longer than its column cut
+  both - "Media/projects/20... roo..." - in any typeface; the v0.67.0 tag's
+  screenshot run on GitHub found it with the shipped example
+  `ratings → Media/apps/rating`, set in a wider sans-serif than the published
+  pictures. The scope's words now give way first and end in "...", the whole
+  scope on hover, and the pill keeps its word, as a name beside its lock chip
+  does in the file list.
+- **The API keys row under Connections is as wide as it was before 0.67**
+  (task #444). Its label box and **Create API key** button borrow the S3
+  key form's grid, and 0.67's sixth column for the virtual bucket narrowed
+  them by a quarter (the box from about 640 to 490 px at 1440 px). The S3
+  form's sixth column is its own now.
+
+### Security
+
+- **A file read over WebDAV or the S3 gateway opens as an inert document in
+  a browser**
+  ([GHSA-rm9h-v4h6-g46q](https://github.com/BRF-Tech/filex/security/advisories/GHSA-rm9h-v4h6-g46q)).
+  A `GET` of a file over WebDAV (`/dav`) or of an object over the S3 gateway
+  (`/s3`, a signed address included) came back from filex's own address with
+  the file's type and without the headers filex's other file addresses send,
+  so an HTML or SVG file someone had stored opened as a page of filex for
+  whoever followed the address while signed in. Both now answer like the
+  preview and a share's `?inline=1`: the type stays the one the client
+  recorded (S3) or the one the name implies (WebDAV), with `nosniff` and, for
+  HTML, SVG, XML and anything unknown, `Content-Security-Policy: sandbox`;
+  WebDAV and S3 clients read the bytes and the type as before. The same holds
+  on a dedicated `FILEX_S3_DOMAIN`, for the document server's download
+  address (`/api/files/onlyoffice/fetch`), which the editor's settings hand
+  to the browser, and on every file address for a recorded type that names
+  several values (`image/png, text/html`)
+  ([PROTOCOLS.md](docs/PROTOCOLS.md#what-every-protocol-shares)).
+  Exposure: a script in a stored file ran with the session of a signed-in
+  person who opened its WebDAV, S3 or document-server address, an
+  administrator included. Affected: every release through 0.67.0. Fixed in
+  0.68.0. Reported by @rostislavYurievich.
+- **ONLYOFFICE's secret is no longer kept in the database in the clear**
+  ([GHSA-rc63-g4f9-wf9g](https://github.com/BRF-Tech/filex/security/advisories/GHSA-rc63-g4f9-wf9g)).
+  The shared JWT secret given by `FILEX_ONLYOFFICE_JWT` or saved on
+  **External services** was kept in the database as it was
+  (`external_services.secret_enc`), unlike every other secret filex reads
+  back. A secret from `FILEX_ONLYOFFICE_JWT` is now read from the
+  environment while filex runs and never stored, with or without
+  [`FILEX_SECRET_KEY`](docs/CONFIGURATION.md#the-secret-key); the card shows
+  it as set and coming from the environment, and does not take another one
+  (`409 external_secret_env_managed`). A secret saved on the card is sealed
+  with `FILEX_SECRET_KEY` and bound to its row; without the key a new one is
+  refused (`409 external_no_secret_key`). ⚠ Upgrading: at the first start
+  the copy of `FILEX_ONLYOFFICE_JWT` that earlier releases stored is
+  removed, since the environment gives the same value, and a secret saved
+  on the card before is sealed when the key is set (without the key it
+  keeps working, unsealed, and the log says so); a secret saved on the card
+  that differs from `FILEX_ONLYOFFICE_JWT` still stands over it, as it did.
+  Going back to 0.67 or earlier afterwards: enter the secret on External
+  services there, or run `filex settings reseed --external` when
+  `FILEX_ONLYOFFICE_JWT` gives it
+  ([ONLYOFFICE.md](docs/ONLYOFFICE.md#2-point-filex-at-it)). Exposure:
+  whoever could read the database or one of its backups held the key that
+  signs ONLYOFFICE's download addresses and save callbacks. Affected: every
+  release with ONLYOFFICE through 0.67.0. Fixed in 0.68.0. Reported by
+  @rostislavYurievich.
+- **Secrets filex keeps in its database are no longer kept there in the
+  clear** (task #472). A session is now kept by its token's digest, whatever
+  the key, and the first start turns the sessions already open into digests
+  without signing anybody out; two-factor recovery codes are kept as their
+  digests too. With [`FILEX_SECRET_KEY`](docs/CONFIGURATION.md#the-secret-key)
+  a two-factor secret, a tenant's OIDC client secret, a webhook's signing
+  secret, the SMTP password, the key of the sign-up links and the key of the
+  thumbnail addresses are sealed, and so is a secret of the identity
+  providers, the bot check or the assistant written through the general
+  settings API (`/api/admin/settings`, the agent tool), the way its own page
+  seals it; the first start with the key seals what is stored in the clear.
+  Without the key they stay as they are and keep working: two-factor
+  sign-in, mail, webhooks and tenant sign-in work as before. Left as they
+  are, on purpose: the credentials in a storage's and a replication target's
+  settings (the storage drivers read them as their configuration; sealing
+  them is a migration of its own), a share link's token (its owner is shown
+  the address again), the identity provider's ID token kept for signing out,
+  and the keys of a browser's push subscription. ⚠ Upgrading: going back to
+  0.67 or earlier after the first start signs everybody out (the database
+  holds digests), and with the key the sealed secrets have to be entered
+  again there. Exposure: whoever could read the database or one of its
+  backups could take over any open session, an administrator's included,
+  and read the two-factor secrets and the credentials of mail, webhooks and
+  tenant sign-in. Affected: every release through 0.67.0. Fixed in 0.68.0.
+
 ## [0.67.0] - 2026-12-09
 
 ### Added

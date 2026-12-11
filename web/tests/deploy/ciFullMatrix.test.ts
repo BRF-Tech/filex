@@ -54,6 +54,12 @@ const DIR = [process.env.FILEX_WORKFLOWS_DIR, path.join(REPO, '.github', 'workfl
 const bash = findBash();
 const hasJq = !spawnSync('jq', ['--version'], { encoding: 'utf8' }).error;
 
+/** The typecheck part's ESLint step (#473, packaging/ci/ci-web-lint.patch), line by line, trimmed. */
+const LINT_STEP = "The admin app's lint (ESLint errors fail, warnings do not)";
+const LINT_STEP_LINES = [`- name: ${LINT_STEP}`, 'if: ${{ !cancelled() }}', 'working-directory: web', 'run: pnpm run lint'];
+/** Whether the public ci.yml has that step yet (it lands with a release's workflow commits). */
+const lintLanded = () => fs.readFileSync(path.join(DIR!, 'ci.yml'), 'utf8').includes(`- name: ${LINT_STEP}`);
+
 /** The matrix jobs of ci.yml, and the plan output each one reads its rows from. */
 const MATRIX_JOBS: Record<string, string> = { go: 'go', race: 'race', frontend: 'frontend', playwright: 'playwright', 'playwright-ds': 'ds', 'playwright-extra': 'extra' };
 
@@ -685,6 +691,60 @@ describe('ci.yml: the full matrix', () => {
       expect(p, `"${p}" asks the socket`).toMatch(/\s-h\s+127\.0\.0\.1(\s|$)/);
       expect(p, `"${p}" may fall back to the socket`).toMatch(/\s--protocol=tcp(\s|$)/);
     }
+  });
+
+  // #473: the admin app's ESLint, in the typecheck part
+  // (packaging/ci/ci-web-lint.patch). #468: four ESLint errors sat on main
+  // because no CI ran ESLint, and the first outside contributor who ran
+  // `pnpm run lint` found them in his own pull request.
+  // ⚠ The step reaches the public ci.yml with the release that lands the
+  // patch, while this file reaches GitHub every night with the nightly
+  // export: until then the nightly's run reads a ci.yml without the step. So
+  // this guard runs where the release tool points it (FILEX_WORKFLOWS_DIR, the
+  // export gate, where a skip is red) and wherever the step already is, and
+  // a night between the merge and that release stays green.
+  it.runIf(!!DIR && (!!process.env.FILEX_WORKFLOWS_DIR || lintLanded()))(
+    'lints the admin app in the typecheck part, on a pull request too and with no secret: an ESLint error fails it, a warning does not',
+    () => {
+      const ci = ciCode();
+      const tc = job(ci, 'typecheck');
+      const lines = tc.split('\n');
+      const at = lines.findIndex((l) => l.trim() === `- name: ${LINT_STEP}`);
+      expect(at, `the typecheck part has the step "${LINT_STEP}"`).toBeGreaterThan(0);
+      const indent = lines[at].indexOf('-');
+      const end = lines.findIndex((l, i) => i > at && !!l.trim() && l.length - l.trimStart().length <= indent);
+      // web's own lint script, as it is: no --max-warnings (a warning would
+      // fail it), no continue-on-error (an error would not), no env.
+      expect(lines.slice(at, end < 0 ? undefined : end).map((l) => l.trim()).filter(Boolean)).toEqual(LINT_STEP_LINES);
+      expect(JSON.parse(fs.readFileSync(path.join(REPO, 'web', 'package.json'), 'utf8')).scripts.lint).toBe('eslint .');
+      // Every event runs the part, a pull request included, and the verdict
+      // waits for it on both profiles.
+      expect(ifOf(tc), 'the typecheck part can be switched off').toBe('');
+      const all = job(ci, 'all');
+      expect(needsOf(all)).toContain('typecheck');
+      expect([...all.matchAll(/\.key == "([\w-]+)"/g)].map((m) => m[1]), 'a pull request may skip it').not.toContain('typecheck');
+      const on = ci.slice(ci.indexOf('\non:'), ci.indexOf('\npermissions:'));
+      expect(on).toMatch(/\n {2}pull_request:/);
+      // A fork's pull request: `pull_request`, never `pull_request_target`, a
+      // read-only token, and no secret or environment in the part.
+      expect(on).not.toMatch(/pull_request_target/);
+      expect(ci.slice(ci.indexOf('\npermissions:'), ci.indexOf('\nconcurrency:'))).toMatch(/\n {2}contents: read\n/);
+      expect(tc).not.toMatch(/secrets\./);
+      expect(tc).not.toMatch(/\n {4}environment:/);
+    },
+  );
+
+  it('the patch that lands the lint step carries that very step, after the last typecheck', () => {
+    const patch = fs.readFileSync(path.join(REPO, 'packaging', 'ci', 'ci-web-lint.patch'), 'utf8').replace(/\r\n/g, '\n');
+    expect(patch.startsWith('diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n')).toBe(true);
+    const added = patch
+      .split('\n')
+      .filter((l) => l.startsWith('+') && !l.startsWith('+++'))
+      .map((l) => l.slice(1).trim())
+      .filter((l) => l && !l.startsWith('#'));
+    expect(added).toEqual(LINT_STEP_LINES);
+    expect(patch.split('\n').filter((l) => l.startsWith('-') && !l.startsWith('---')), 'it removes nothing').toEqual([]);
+    expect(patch).toMatch(/\n {9}working-directory: e2e\n {9}run: pnpm exec tsc -p tsconfig\.json\n\+/);
   });
 
   it.runIf(!!DIR && !!bash)('migrate-roundtrip.sh is red when a down does not undo exactly one migration, or an up does not bring them all back', () => {

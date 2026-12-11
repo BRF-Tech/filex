@@ -361,3 +361,56 @@ func TestLiveNoWatcherIsReportedPerPair(t *testing.T) {
 		}
 	}
 }
+
+// An on-demand pair (syncondemand.go): a change made here is a pass with an
+// empty, non-nil folder list ("look at what changed here"), never skipped
+// for want of a baseline and never asking localChanged; a server
+// announcement still names its folders.
+func TestLiveOnDemandLocalChangeIsAScanPass(t *testing.T) {
+	od := filesync.Pair{ID: "od", Local: "/tmp/od", Remote: "docs://", OnDemand: true}
+	r := newLoopRig(t, []filesync.Pair{od}, time.Hour)
+	asked := false
+	r.set(func() {
+		r.local = func(filesync.Pair, string) bool { asked = true; return false }
+	})
+	r.start()
+	r.next(time.Second)
+
+	r.loop.noteLocal("od", "")
+	p := r.next(time.Second)
+	if p.dirs == nil || len(p.dirs) != 0 {
+		t.Fatalf("want a targeted pass with no folders, got %+v", p)
+	}
+	r.loop.noteRemote(cliclient.TreeChange{Root: "docs://", Dirs: []string{"a"}})
+	p = r.next(time.Second)
+	if strings.Join(p.dirs, ",") != "a" {
+		t.Fatalf("want a pass of a, got %+v", p)
+	}
+	r.set(func() {
+		if asked {
+			t.Error("localChanged was asked about an on-demand pair: it has no baseline")
+		}
+	})
+}
+
+// access.changed (#196): what the account may see may have changed. An
+// on-demand pair's placeholders are the server's listings, so it gets one
+// full pass (every listed folder asked again); a folder pair gets none.
+func TestLiveAccessChangeRelistsOnDemandFolders(t *testing.T) {
+	od := filesync.Pair{ID: "od", Local: "/tmp/od", Remote: "docs://", OnDemand: true}
+	r := newLoopRig(t, []filesync.Pair{folderPair, od}, time.Hour)
+	r.start()
+	seen := map[string]bool{}
+	seen[r.next(time.Second).pair] = true
+	seen[r.next(time.Second).pair] = true
+	if !seen["p1"] || !seen["od"] {
+		t.Fatalf("startup passes: %v", seen)
+	}
+
+	r.loop.noteAccess()
+	p := r.next(time.Second)
+	if p.pair != "od" || p.dirs != nil {
+		t.Fatalf("want a full pass of the on-demand pair, got %+v", p)
+	}
+	r.none(150 * time.Millisecond)
+}

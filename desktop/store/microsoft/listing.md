@@ -43,6 +43,7 @@ Kubernetes - see filex.sh.
 
 - Two-way folder sync with your filex server, running in the background
 - Choose which server folders are kept on this computer
+- Files On-Demand: a storage in File Explorer with every file listed, downloaded when you open it, and Always keep on this device and Free up space as for OneDrive
 - Browser sign-in, including your organisation's single sign-on
 - Several accounts and servers side by side
 - Drag files and folders out onto the desktop or into Explorer
@@ -92,6 +93,7 @@ tek bir programdır - ayrıntılar filex.sh'ta.
 
 - filex sunucunuzla iki yönlü, arka planda çalışan klasör senkronu
 - Hangi sunucu klasörlerinin bu bilgisayarda tutulacağını seçme
+- İsteğe bağlı dosyalar: bir depo Dosya Gezgini'nde, her dosyası listelenmiş, açınca iner; OneDrive'daki gibi dosyayı cihazda hep tutma ya da yerini boşaltma
 - Tarayıcıyla giriş; kurumunuzun tek oturum açma sistemi dahil
 - Birden çok hesap ve sunucu yan yana
 - Dosya ve klasörleri masaüstüne ya da Dosya Gezgini'ne sürükleyip bırakma

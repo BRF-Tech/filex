@@ -223,9 +223,12 @@ export function parseArgs(argv) {
  * app fixture the app-plugin tests need. `changed` are the files the merge
  * changed against the release branch; a change it cannot place (go.mod, a
  * file at the module root) tests the whole module. null when the branch is
- * not embargoed or changed no Go file.
+ * not embargoed or changed no Go file. `toolchain` is this machine's Go
+ * (goToolchain); a test names one, so what it reads does not hang on whether
+ * the machine running it has Go (#471: the build host's web job runs in an
+ * image without Go, and these tests were red there on every run).
  */
-export function embargoGoGate({ branch, changed, wt, bash, hasGoFiles }) {
+export function embargoGoGate({ branch, changed, wt, bash, hasGoFiles, toolchain }) {
   if (!isEmbargoed(branch)) return null;
   const r = goPackageDirs(changed, hasGoFiles);
   if (!r.all && !r.dirs.length) return null;
@@ -238,6 +241,7 @@ export function embargoGoGate({ branch, changed, wt, bash, hasGoFiles }) {
       script: 'FILEX_BACKEND_DIR="$PWD" bash "$FILEX_CHECKOUT/scripts/build-wasm-fixture.sh" >/dev/null && bash "$FILEX_CHECKOUT/scripts/release/gates/go-targeted.sh"',
       more: ` FILEX_GO_DIRS=${shq(dirs)}`,
       bash: bash ?? 'bash',
+      ...(toolchain ? { toolchain } : {}),
     }),
   };
 }

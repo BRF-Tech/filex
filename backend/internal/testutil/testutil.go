@@ -38,6 +38,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/identitystore"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
+	"github.com/brf-tech/filex/backend/internal/sealstore"
 	"github.com/brf-tech/filex/backend/internal/secretbox"
 	"github.com/brf-tech/filex/backend/internal/share"
 	"github.com/brf-tech/filex/backend/internal/storage"
@@ -159,7 +160,10 @@ func NewTestServerWith(t *testing.T, cfgMutate func(*config.Config), depsMutate 
 	// a handler test exercises the same node-write behaviour the running
 	// product has (owner stamped, usage_bytes moved). A harness that quietly
 	// differs from production is how a suite goes green over a broken feature.
-	accounting := quotastore.New(raw)
+	// The secrets-at-rest store innermost, as internal/server.New wraps it;
+	// its key is the configuration's, given once the configuration is read.
+	sealed := sealstore.New(raw, nil)
+	accounting := quotastore.New(sealed)
 	// …and the IDENTITY wrapper too, for the same reason: a fixture that
 	// creates accounts nobody named would let a dual-side-login test pass
 	// against a store production does not have (migration 00025).
@@ -240,6 +244,7 @@ func NewTestServerWith(t *testing.T, cfgMutate func(*config.Config), depsMutate 
 	if err != nil {
 		t.Fatalf("testutil: secret box: %v", err)
 	}
+	sealed.UseBox(box)
 	live, err := authsetup.New(context.Background(), authsetup.Options{
 		Store: store, Box: box, MultiTenant: cfg.MultiTenant,
 		RecoveryLogin: cfg.Auth.RecoveryLogin, PublicURL: cfg.PublicURL,

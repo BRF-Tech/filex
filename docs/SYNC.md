@@ -286,15 +286,19 @@ server, to write outside the folder the user chose.
 
 ```
 filex sync add <local-folder> <storage://path> [--account <label>] [--file]
+filex sync add --on-demand <filex-folder> <storage://> [--account <label>]   # Windows, see below
 filex sync list [--json]
 filex sync move <pair-id> <new-local-path>
 filex sync remove <pair-id>
-filex sync run [--pair <id>] [--account <label>] [--watch <interval>] [--live=false] [--dry-run] [--quiet] [--transfers <n>]
+filex sync run [--pair <id>] [--account <label>] [--watch <interval>] [--live=false] [--dry-run] [--quiet] [--transfers <n>] [--paused]
                [--limit-down <KiB/s>] [--limit-up <KiB/s>] [--window HH:MM-HH:MM]
                [--watch-max <duration>] [--full-every <duration>] [--json] [--lang <tag>]
 filex sync window [HH:MM-HH:MM] [--json] [--lang <tag>]
 filex sync confirm <pair-id>
 filex sync discard <pair-id> [--json] [--lang <tag>]
+filex sync on-demand status [--json]
+filex sync on-demand unregister <pair-id> | --all [--by msstore|nsis|cli] [--dry-run]
+filex sync pin <path> | unpin <path>
 ```
 
 `move` repoints a pair at a folder (or file) that you have **already moved** on
@@ -361,7 +365,83 @@ watcher per account alive for days and does not restart it for a new pair.
 poll - the behaviour before v0.43.
 
 Removing a pair stops the syncing and **leaves every file where it is**, on both
-sides. Unpairing is not deleting.
+sides. Unpairing is not deleting. (An on-demand pair is the exception, because
+most of its files were never here: [below](#files-on-demand-windows).)
+
+`--paused` syncs nothing: no pass starts, nothing is uploaded or downloaded in
+the background. It is the desktop app's *Pause*. A watcher started with it still
+hosts its [on-demand folders](#files-on-demand-windows), so a file opened in
+File Explorer still downloads and *Free up space* still frees one; the changes
+made there wait in the folder's queue until a run without `--paused`.
+
+## Files On-Demand (Windows)
+
+On Windows a pair can show a storage in File Explorer **without downloading
+it**: every file and folder on the server is listed there with its size and
+date, and a file downloads when something opens it - Explorer, an editor, a
+script. Explorer's *Always keep on this device* and *Free up space* work as
+they do for OneDrive. It needs Windows 10 1709 or later and an NTFS volume.
+The desktop app turns it on with one switch
+([DESKTOP.md](DESKTOP.md#files-on-demand-in-file-explorer-windows)); from a
+terminal it is a preview, behind `FILEX_ONDEMAND=1`:
+
+```
+set FILEX_ONDEMAND=1
+filex sync add --on-demand %USERPROFILE%\filex\my-server docs://
+filex sync run --watch 30s
+```
+
+- The folder is the sync root, and the storage is a folder in it,
+  `<folder>\<storage>` - the same layout the desktop app's filex folder has, so
+  a kept (ordinary) pair of another storage in the same folder keeps syncing
+  and the on-demand engine leaves it alone. One registration per folder.
+- **Files appear only while a `filex sync run` hosts the folder.** Without one,
+  Explorer says the cloud file provider is not running; files already here open
+  as usual. *Free up space* asked for meanwhile is done when a run hosts the
+  folder again. A program that frees a file itself (`CfDehydratePlaceholder`)
+  gets the same "not running" error at once, rather than waiting.
+- What `sync run` does for it: answers Explorer's requests (a listing, the bytes
+  of a file, a delete, a rename), sends changes made here to the server (new
+  files, edits, a rename or a move as a server move, a delete to the server's
+  trash), and refreshes what the server changed in the folders Explorer has
+  listed. A folder nobody has opened is not listed here, and the engine never
+  lists it on its own. An `access.changed` from the server (a share taken
+  away) has every listed folder asked again.
+- The rules of folder sync hold: an edit made here and on the server keeps both
+  ([the naming](#a-conflict-compares-the-bytes-first)); a server delete of a
+  file changed here sends your version back; a name this computer cannot hold
+  is shown under a [safe name](#names-your-computer-cannot-hold).
+- End-to-end encrypted folders are not shown; a read-only folder's files are
+  read-only here.
+- `filex sync pin <path>` / `unpin <path>` are *Always keep* and *Free up
+  space*; the running `sync run` downloads or frees the files.
+- `filex sync on-demand status` lists the on-demand folders, whether Explorer
+  has them registered and how many changes are waiting for the server; with
+  `--json` each also has its registration id (`root_id`, the key under
+  `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager`).
+
+**Taking a folder out of File Explorer.** `filex sync remove <pair-id>` (or
+`filex sync on-demand unregister <pair-id>`) refuses while a `sync run` hosts
+the folder (stop it first: a run still connected would send the removal of
+the placeholders to the server as deletes), then:
+
+- a file that was downloaded becomes an ordinary file and stays;
+- a file changed here and not yet on the server stays (it is not synced any
+  more: copy it somewhere first, or let a run send it before removing);
+- a file that is only on the server - never opened, or its space freed - goes
+  from this computer; the server keeps it;
+- a folder becomes an ordinary folder, and goes if nothing is left in it;
+- anything made here that never became a server item is not touched.
+
+`--dry-run` lists what would happen and changes nothing. `--all` takes every
+on-demand folder out; `--by nsis` limits it to the folders one copy of filex
+registered (what the desktop app's uninstaller runs).
+
+**Two copies of filex on one computer** (the Store app and the installer, or
+the app and a CLI) never host one folder twice: each pair records which copy
+registered it (`FILEX_COPY`; `cli` when it is unset), the other copies report
+`ondemand.other_copy` once and leave it, and take it over only when that
+registration is gone.
 
 ## The event stream (`--json`)
 
@@ -406,6 +486,9 @@ and the engine's errors reached a Turkish window in English.
 | `live` | `live.connected`, `live.polling`, `live.offline`, `live.off` | `state` (connected, polling, offline), `detail`, `interval_seconds` |
 | `window` | `window.waiting`, `window.closed`, `window.outside` | `window`, `start`, `end`, `opens_at` (RFC 3339: when it opens next) |
 | `fatal` | `signed_out`, `pairs_busy`, `no_pairs`, `pairs_unreadable`, `window.bad`, `window.empty`, `fatal` | `exit`, `error`, and `pairs` / `input` for the codes that have them |
+| `ondemand` | `ondemand.connected`, `ondemand.uploaded`, `ondemand.kept`, `ondemand.freed`, `ondemand.removed_here`, `ondemand.kept_edit`, `ondemand.kept_folder`, `ondemand.conflict`, `ondemand.changed_on_server`, `ondemand.name_skipped`, `ondemand.storage_adopted`, `ondemand.beside_storages`, `ondemand.server_done`, `ondemand.other_copy` | `path` (the file or folder here), `error`, and the facts of each code - one per thing an [on-demand folder](#files-on-demand-windows) did |
+| `ondemand` | `ondemand.fetching`, `ondemand.fetched` | `path` on `ondemand.fetching` (the first file of the span). A program opened a file and it is downloading; `fetched` comes when the last download running at the same time has ended, failed ones included. One pair per span, however many files overlap. The desktop app installs no update and keeps the computer awake in between |
+| `error` | `ondemand.unavailable`, `ondemand.failed`, `ondemand.server_retry`, `ondemand.server_refused` | `path`, `error`; `step` on `ondemand.failed` (the engine step that failed) |
 | `discard` | `discard.deleted`, `discard.kept_no_copy`, `discard.kept_changed`, `discard.kept_unchecked`, `discard.kept_failed`, `discard.kept_synced`, `discard.done`, `discard.not_holding` (`filex sync discard --json`, 0.57) | `path`, `where` (a deleted file's copy on the server), `reason`, `error`; on `discard.done` `deleted`, `kept`, `still_held` |
 
 **The language of `message`.** `--lang <tag>` (or `$FILEX_LANG`); without one,

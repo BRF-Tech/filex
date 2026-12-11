@@ -73,6 +73,12 @@ type ChangeStream struct {
 	// every reconnect. Changes made while the stream was down were not
 	// announced to anybody; the caller answers this by asking what changed.
 	OnConnected func()
+	// OnAccessChanged receives every `access.changed` frame (#196: a grant,
+	// role, group or rule changed for this account; all = everybody it can
+	// concern was told, so the client should spread its questions over a
+	// moment). The frame carries nothing else. Called from the reader
+	// goroutine; it must not block.
+	OnAccessChanged func(all bool)
 	// OnUnauthorized is told when the server refuses the client's token
 	// (HTTP 401 on the ticket). The stream stops for good: retrying a
 	// revoked token only fills the server's log.
@@ -241,6 +247,7 @@ func (s *ChangeStream) session(ctx context.Context, onLive func()) error {
 				Overflow bool     `json:"overflow"`
 				Action   string   `json:"action"`
 				Name     string   `json:"name"`
+				Scope    string   `json:"scope"`
 			}
 			if json.Unmarshal(data, &f) != nil {
 				continue
@@ -254,6 +261,10 @@ func (s *ChangeStream) session(ctx context.Context, onLive func()) error {
 			case "tree_change":
 				if s.OnChange != nil {
 					s.OnChange(TreeChange{Root: f.Root, Dirs: f.Dirs, Overflow: f.Overflow, Action: f.Action, Name: f.Name})
+				}
+			case "access.changed":
+				if s.OnAccessChanged != nil {
+					s.OnAccessChanged(f.Scope == "all")
 				}
 			}
 		}

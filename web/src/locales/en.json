@@ -1066,6 +1066,7 @@
       "internalUrlHint": "Leave empty when filex reaches the service at the URL above. Fill it in when filex reaches it somewhere else - behind a reverse proxy that ends TLS, the container's own address such as http://my-service:8080. The browser always uses the URL above.",
       "jwtSecret": "JWT secret",
       "jwtSecretHint": "Leave blank to keep the current secret",
+      "jwtSecretEnvHint": "Set by {env}: filex reads it from the environment and does not store it. Change it there and restart filex.",
       "callbackUrl": "Callback URL (the address the document server reaches filex at)",
       "callbackUrlHint": "Leave empty to use filex's public URL. Fill it in when the document server cannot resolve that address - a container name such as http://filex:5212 belongs here, never in the public URL, which also builds every share link.",
       "editorLang": "Editor language",

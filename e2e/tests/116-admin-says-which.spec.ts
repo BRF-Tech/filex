@@ -89,10 +89,13 @@ test.describe('the admin panel says which thing, in words', () => {
     // ⚠ Always "off" switched the document server off for every spec after
     // this one on a run that had it (0.50 test phase: 195's drawing half and
     // 91's ONLYOFFICE cases skipped as "not reachable").
+    // Since 0.68 the environment's secret is read, never stored, and the
+    // page refuses another one (409 external_secret_env_managed): with it set,
+    // only the switch and the address go back.
     const url = process.env.FILEX_ONLYOFFICE_URL ?? '';
     const secret = process.env.FILEX_ONLYOFFICE_JWT ?? '';
     await request.patch('/api/admin/external/onlyoffice', {
-      data: url && secret ? { enabled: true, url, secret } : { enabled: false, url: '', secret: '' },
+      data: url && secret ? { enabled: true, url } : { enabled: false, url: '', secret: '' },
     });
   });
 
@@ -163,6 +166,10 @@ test.describe('the admin panel says which thing, in words', () => {
   });
 
   test('ONLYOFFICE without a JWT secret: a red warning that stays until a secret is set', async ({ page, request }) => {
+    // A run with FILEX_ONLYOFFICE_JWT (the Document Server's lines) has its
+    // secret from the environment, which filex reads and never stores (0.68):
+    // the page cannot take it away, so there is no "without a secret" here.
+    test.skip(!!process.env.FILEX_ONLYOFFICE_JWT, 'the secret comes from FILEX_ONLYOFFICE_JWT on this run');
     await apiLogin(request);
     await onlyoffice(request, { enabled: true, url: 'http://127.0.0.1:9', secret: '' });
     await signIn(page);

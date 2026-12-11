@@ -92,6 +92,46 @@
 !macroend
 
 !macro customUnInstall
+  ; Files On-Demand: an app that is not packaged must unregister its sync
+  ; roots when it is uninstalled (Microsoft's StorageProviderSyncRootManager
+  ; .Unregister page). The engine does it before its own file goes: what was
+  ; downloaded stays in the folder as ordinary files, what was only on the
+  ; server goes from this computer (the server keeps it). `--by nsis`: only
+  ; the folders THIS copy registered; a Store copy's are Windows' to remove
+  ; with that package. Not on an update: the new copy keeps serving them.
+  ; The app and its engine were closed by the running-app check above.
+  ;
+  ; First, when this copy shows a folder in File Explorer (the dry run lists
+  ; something) and somebody is watching: say what stays and what goes, and
+  ; let them stop to keep files first. Cancel stops before anything is
+  ; removed. `$LANGUAGE`, not LangString: a LangString must exist in every
+  ; language the installer bundles, or -WX fails the build.
+  ${ifNot} ${isUpdated}
+    Push $R8
+    Push $R9
+    ${ifNot} ${Silent}
+      nsExec::ExecToStack '"$INSTDIR\resources\bin\filex.exe" sync on-demand unregister --all --by nsis --dry-run'
+      Pop $R9
+      Pop $R8
+      ${if} $R9 == 0
+      ${andIf} $R8 != ""
+        ${if} $LANGUAGE == 1055
+          MessageBox MB_OKCANCEL|MB_ICONINFORMATION "filex, filex klasörünüzü Dosya Gezgini'nde gösteriyor; dosyalar açılınca iniyor.$\r$\n$\r$\nfilex kaldırılınca:$\r$\n- açtığınız ya da bu cihazda tuttuğunuz dosyalar klasörde sıradan dosya olarak kalır;$\r$\n- yalnız sunucuda olan dosyalar bu bilgisayardan kalkar (sunucuda durur).$\r$\n$\r$\nBir dosyayı burada tutmak için İptal'e basın, dosyaya sağ tıklayıp $\"Her zaman bu cihazda tut$\" seçin ve sonra yeniden kaldırın." /SD IDOK IDOK filexOdGo
+        ${else}
+          MessageBox MB_OKCANCEL|MB_ICONINFORMATION "filex shows your filex folder in File Explorer, where files download when they are opened.$\r$\n$\r$\nWhen filex is removed:$\r$\n- files you opened or kept on this device stay in the folder as ordinary files;$\r$\n- files that were only on the server go from this computer (the server keeps them).$\r$\n$\r$\nTo keep a file here, choose Cancel, right-click the file, choose $\"Always keep on this device$\", then uninstall again." /SD IDOK IDOK filexOdGo
+        ${endIf}
+        Pop $R9
+        Pop $R8
+        Abort
+        filexOdGo:
+      ${endIf}
+    ${endIf}
+    nsExec::Exec '"$INSTDIR\resources\bin\filex.exe" sync on-demand unregister --all --by nsis'
+    Pop $R9
+    Pop $R9
+    Pop $R8
+  ${endIf}
+
   !insertmacro filexReleaseExt ".docx"
   !insertmacro filexReleaseExt ".doc"
   !insertmacro filexReleaseExt ".xlsx"

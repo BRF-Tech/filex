@@ -298,7 +298,10 @@ function scopeOf(k: S3AccessKey): string {
     <p v-if="error && errorHint" class="fe-s3keys__hint" data-testid="s3keys-admin-hint">{{ errorHint }}</p>
 
     <!-- ── mint ─────────────────────────────────────────────────── -->
-    <div v-if="canMint" class="fe-s3keys__form">
+    <!-- `--s3`: this form's six tracks are its own. TokensPanel's short form
+         shares `.fe-s3keys__form` and was narrowed when 0.67 gave the base
+         class a sixth column (task #444). -->
+    <div v-if="canMint" class="fe-s3keys__form fe-s3keys__form--s3">
       <input
         v-model="label"
         class="fe-cfield__input"
@@ -453,11 +456,20 @@ function scopeOf(k: S3AccessKey): string {
 }
 .fe-s3keys__form {
   display: grid;
+  /* The tracks this form had until 0.67, and still has for the panels that
+     borrow it: TokensPanel's short form (a label and its button) sits in the
+     first two, at the widths it was drawn and published at through 0.66.
+     ⚠ 0.67 (task #430) gave THIS rule the S3 form's sixth column, and the
+     API keys row in Connections lost a quarter of its width (task #444):
+     the S3 form's own tracks are its modifier's, below. */
+  grid-template-columns: 1.4fr 1fr 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+}
+.fe-s3keys__form--s3 {
   /* label, bucket, its name for the client, folder, Show folder as root
      (drawn only with a folder), the button */
   grid-template-columns: 1.4fr 1fr 1fr 1fr auto auto;
-  gap: 8px;
-  align-items: center;
 }
 /* The box and its words are the shared `.fe-checkbox` (base.css); only the
    panel's smaller, quieter type is its own. */
@@ -481,8 +493,20 @@ function scopeOf(k: S3AccessKey): string {
   min-width: 0;
   max-width: 100%;
 }
+/* A scope longer than its column: the words give way first and end in "...",
+   the whole scope in their title, and the pill keeps its word - the order of
+   the explorer's Name cell and its lock chip (base.css, `.fe-list__name-wrap`,
+   the same lopsided factor and the same reason it is not 1000).
+   ⚠ Both used to shrink at one rate, so a long scope cut "rooted" to "roo..."
+   beside it at any width: the v0.67.0 tag's screenshot run (48325583881) set
+   the page in a wider sans-serif than the build host's chain and found
+   "ratings -> Media/apps/rating" and its pill both cut (task #463). */
+.fe-s3keys__scope > .fe-list__cell-text {
+  flex-shrink: 100000;
+}
 @media (max-width: 640px) {
-  .fe-s3keys__form {
+  .fe-s3keys__form,
+  .fe-s3keys__form--s3 {
     grid-template-columns: 1fr;
   }
 }

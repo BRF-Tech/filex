@@ -17,6 +17,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2e" /* wiring:e2 */
 	"github.com/brf-tech/filex/backend/internal/filebody"
+	"github.com/brf-tech/filex/backend/internal/httpx"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/onlyoffice"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
@@ -653,7 +654,12 @@ func (h *OnlyOffice) serveToDocumentServer(ctx context.Context, w http.ResponseW
 	// in the JWT config - refine on the way out so existing demos
 	// don't need a full rescan after the deploy.
 	mime = storage.RefineOfficeMime(mime, node.Name)
-	w.Header().Set("Content-Type", mime)
+	// The address is signed, not secret to the person it was minted for: the
+	// editor's descriptor hands it to the browser that opens the document. So
+	// the answer carries the headers every file body filex serves carries, and
+	// an active kind renders as an inert document if a browser opens it. The
+	// document server reads the type and ignores the rest.
+	httpx.ProtectServedFile(w.Header(), mime)
 	declareBodyLength(ctx, w, src, node)
 }
 

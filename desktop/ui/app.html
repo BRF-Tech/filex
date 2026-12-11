@@ -1010,6 +1010,21 @@
         'set.sync_root_none':   ['Not chosen yet - you will be asked at the first "Keep on this computer".',
                                  'Henüz seçilmedi - ilk "Bilgisayarda tut" dediğinde sorulur.'],
         'set.sync_root_change': ['Change…', 'Değiştir…'],
+        // Files On-Demand (Windows only; docs/handovers/2026-12-09-files-on-demand-design.md).
+        'od.title':             ['Files On-Demand in File Explorer', 'Dosya Gezgini\'nde isteğe bağlı dosyalar'],
+        'od.sub':               ['Your filex folder shows a storage in File Explorer: every file is there, and downloads when you open it. "Always keep on this device" and "Free up space" are in Explorer\'s right-click menu.',
+                                 'filex klasörün bir depolamayı Dosya Gezgini\'nde gösterir: her dosya oradadır ve açtığında iner. Bir dosyayı hep bu cihazda tutmak ya da yerini boşaltmak Gezgin\'in sağ tık menüsündedir.'],
+        'od.note':              ['filex has to be running for a file to open: keep "Start when I sign in" and "Keep running in the background" on. Pause stops uploads and server changes; a file you open still downloads.',
+                                 'Bir dosyanın açılması için filex çalışıyor olmalı: "Oturum açtığımda başlat" ve "Arka planda çalışmaya devam et" açık kalsın. Duraklatma yüklemeleri ve sunucudaki değişiklikleri durdurur; açtığın dosya yine iner.'],
+        'od.on':                ['Show in File Explorer…', 'Dosya Gezgini\'nde göster…'],
+        'od.portable':          ['Not in the portable copy: it writes nothing to this computer, and File Explorer\'s cloud folders are registered on the computer.',
+                                 'Taşınabilir kopyada yok: bu bilgisayara hiçbir şey yazmaz, Dosya Gezgini\'nin bulut klasörleri ise bilgisayara kaydedilir.'],
+        'od.engine':            ['The sync engine is missing from this build.', 'Bu sürümde eşitleme motoru yok.'],
+        'od.folder':            ['{storage} in File Explorer (on demand)', 'Dosya Gezgini\'nde {storage} (isteğe bağlı)'],
+        'od.remove':            ['Remove from File Explorer', 'Dosya Gezgini\'nden kaldır'],
+        'od.paused':            ['Paused: files you open still download', 'Duraklatıldı: açtığın dosyalar yine iner'],
+        'od.other':             ['Another copy of filex on this computer shows this folder in File Explorer.',
+                                 'Bu bilgisayardaki başka bir filex kopyası bu klasörü Dosya Gezgini\'nde gösteriyor.'],
         // ⚠ task #259: no "Removed by sync" any more. The engine keeps no
         // local copy of what it deletes - that copy, moved into a hidden folder
         // of the profile, is what an antivirus took for ransomware - and the
@@ -1968,7 +1983,7 @@
           const v = f.view || { kind: 'starting' };
           let line = T('sync.waiting'), cls = 'muted';
           switch (v.kind) {
-            case 'paused': line = T('sync.paused'); break;
+            case 'paused': line = T(f.onDemand ? 'od.paused' : 'sync.paused'); break;
             case 'signed-out': line = T('sync.signed_out'); cls = 'err'; break;
             case 'active': line = v.message || T('sync.waiting'); cls = 'ok'; break;
             case 'busy': line = v.message; break;
@@ -2008,16 +2023,19 @@
           return `
           <div class="card" data-pair="${esc(f.id)}"><div class="between">
             <div style="min-width:0">
-              <div><code>${esc(f.remotePath)}</code></div>
+              <div>${f.onDemand
+                ? esc(T('od.folder', { storage: String(f.remotePath).replace(/:\/\/.*$/, '') }))
+                : `<code>${esc(f.remotePath)}</code>`}</div>
               <div class="muted" style="overflow-wrap:anywhere">↔ ${esc(f.localPath)}</div>
               <div class="muted">${esc(acc ? acc.email : T('set.unknown_account'))}</div>
               <div class="muted ${cls}" data-line${v.kind === 'busy' ? ` data-busy title="${esc(v.detail)}"` : ''}>${esc(line)}</div>
+              ${f.onDemandOther ? `<div class="muted" data-od-other>${esc(T('od.other'))}</div>` : ''}
               ${live ? `<div class="muted" data-live="${esc(st.live)}">${esc(live)}</div>` : ''}
               ${localNote ? `<div class="muted" data-local="${esc(h.local.code)}" title="${esc(h.local.detail || '')}">${esc(localNote)}</div>` : ''}
             </div>
             <div class="row">
               <button data-openlocal="${esc(f.localPath)}">${esc(T('set.open_folder'))}</button>
-              <button class="danger" data-rmsync="${f.id}">${esc(T('set.stop_sync'))}</button>
+              <button class="danger" data-rmsync="${f.id}">${esc(T(f.onDemand ? 'od.remove' : 'set.stop_sync'))}</button>
             </div>
           </div>${renamed.length ? `
             <div class="hold info" data-renamed role="status">
@@ -2112,6 +2130,7 @@
                 : `<button id="sync-root-change">${esc(T('set.sync_root_change'))}</button>`}
             </div>
           </div></div>` : ''}
+          ${onDemandCard()}
           ${pairs}
           <div class="row" style="margin-top:6px">
             <button class="primary" id="add-sync" ${active ? '' : 'disabled'}>${esc(T('set.add_sync'))}</button>
@@ -2183,6 +2202,26 @@
       function activeDriveMount() {
         if (!driveState || !state.activeId) return null;
         return (driveState.mounts || []).find((m) => m.accountId === state.activeId && !m.storage) || null;
+      }
+
+      // Files On-Demand (Windows): offered while the active account has no
+      // on-demand folder; once it has, the folder is in the list below with
+      // its own line and its "Remove from File Explorer".
+      function onDemandCard() {
+        const od = state.onDemand;
+        const active = state.accounts.find((a) => a.id === state.activeId);
+        if (!od || !active) return '';
+        if (state.syncFolders.some((f) => f.onDemand && f.accountId === active.id)) return '';
+        const why = od.available ? '' : T(od.reason === 'portable' ? 'od.portable' : 'od.engine');
+        return `
+          <div class="card" data-od><div class="between">
+            <div style="min-width:0">
+              <div class="label">${esc(T('od.title'))}</div>
+              <div class="muted">${esc(T('od.sub'))}</div>
+              <div class="muted">${esc(why || T('od.note'))}</div>
+            </div>
+            ${od.available && !active.signedOut ? `<button class="primary" id="od-on">${esc(T('od.on'))}</button>` : ''}
+          </div></div>`;
       }
 
       function driveCard() {
@@ -2445,6 +2484,14 @@
         });
         const addSync = $('#add-sync', el);
         if (addSync) addSync.addEventListener('click', () => openPicker());
+        const odOn = $('#od-on', el);
+        if (odOn) odOn.addEventListener('click', async () => {
+          if (odOn.disabled) return;
+          odOn.disabled = true;
+          try { state = await window.filexApp.onDemandOn(); }
+          catch (e) { alert(String(e.message || e)); }
+          render(); renderSettings();
+        });
         const rootChange = $('#sync-root-change', el);
         // ⚠ One move at a time: moving to another drive copies for hours, and
         // a second press started a second move of the same folders. The main

@@ -25,3 +25,24 @@ More: [DEPLOYMENT.md → Keeping links open behind an authenticating proxy](DEPL
 (what each path is for) · [Sharing](SHARING.md) ·
 [Bot protection](BOT-PROTECTION.md) ·
 [GitHub discussion #154](https://github.com/BRF-Tech/filex/discussions/154)
+
+## Can File Explorer show my files without downloading them all, like OneDrive?
+
+On Windows, yes, since 0.68. In the desktop app, *App settings → Synced
+folders → Files On-Demand in File Explorer → Show in File Explorer…* puts a
+storage in your filex folder: every file and folder on the server is listed
+with its size and date, and a file downloads when you open it. Explorer's
+*Always keep on this device* and *Free up space* work as they do for OneDrive,
+and what you change there goes to the server.
+
+- filex has to be running for a file to open (it starts when you sign in by
+  default).
+- *Pause* stops uploads and server changes; a file you open still downloads.
+- Not in the portable copy, and not on macOS or Linux: there the app keeps the
+  folders you choose in step as ordinary files
+  ([Keep on this computer](DESKTOP.md#keeping-folders-on-this-computer)).
+
+More: [DESKTOP.md → Files On-Demand in File Explorer](DESKTOP.md#files-on-demand-in-file-explorer-windows)
+· [SYNC.md → Files On-Demand](SYNC.md#files-on-demand-windows) (the command
+line, and what stays when a folder leaves File Explorer) ·
+[GitHub discussion #106](https://github.com/BRF-Tech/filex/discussions/106)

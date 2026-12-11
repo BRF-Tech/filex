@@ -44,6 +44,11 @@ export interface WatchGate {
    *  stopped for the move and must not be started again before it ends: one
    *  reading half-moved mirrors sees a mass local delete. */
   moving?: ReadonlySet<string>;
+  /** Accounts with a Files On-Demand folder (Windows). Paused, their watcher
+   *  still runs, with `--paused` (watchArgs): nothing syncs in the
+   *  background, but a file opened in Explorer still downloads (design
+   *  decision 4); a stopped engine would leave every placeholder unopenable. */
+  onDemand?: ReadonlySet<string>;
 }
 
 /**
@@ -57,8 +62,9 @@ export interface WatchGate {
  * again — every 30 seconds, and after every reboot.
  */
 export function watcherAccounts<A extends PolicyAccount>(accounts: readonly A[], gate: WatchGate): A[] {
-  if (gate.paused) return [];
-  return accounts.filter((a) => !a.signedOut && !gate.moving?.has(a.id));
+  const open = accounts.filter((a) => !a.signedOut && !gate.moving?.has(a.id));
+  if (gate.paused) return open.filter((a) => gate.onDemand?.has(a.id));
+  return open;
 }
 
 // ── bandwidth limits and the sync window ────────────────────────────────
@@ -96,6 +102,9 @@ export interface WatchPrefs {
    *  it asks the server for (main.ts currentWatchPrefs). Kept for a caller
    *  that names one (the engine's own flag, verbatim). */
   lang?: string;
+  /** Pause sync: only an account with a Files On-Demand folder has a
+   *  watcher then (watcherAccounts), started with `--paused`. */
+  paused?: boolean;
 }
 
 /** A whole, non-negative KiB/s; anything else (including a string) is 0 —
@@ -141,6 +150,7 @@ export function watchArgs(accountId: string, prefs: WatchPrefs, interval: string
   if (down > 0) args.push('--limit-down', String(down));
   if (up > 0) args.push('--limit-up', String(up));
   if (win) args.push('--window', win);
+  if (prefs.paused) args.push('--paused');
   return args;
 }
 
@@ -148,7 +158,7 @@ export function watchArgs(accountId: string, prefs: WatchPrefs, interval: string
  *  is what restarts the watchers (a new language too: the engine says its
  *  messages in the one it was started with). */
 export function watchPrefsKey(prefs: WatchPrefs): string {
-  return `${normLimit(prefs.limitDownKiB)}/${normLimit(prefs.limitUpKiB)}/${storedWindow(prefs.syncWindow)}/${engineLangTag(prefs.lang)}`;
+  return `${normLimit(prefs.limitDownKiB)}/${normLimit(prefs.limitUpKiB)}/${storedWindow(prefs.syncWindow)}/${engineLangTag(prefs.lang)}/${prefs.paused ? 'paused' : ''}`;
 }
 
 // ── the line under each folder in Settings ──────────────────────────────
@@ -464,4 +474,19 @@ export function discardDetail(o: DiscardOutcome, max: number, more: (n: number) 
   const lines = o.kept.slice(0, max).map((k) => k.message || k.path);
   if (o.kept.length > max) lines.push(more(o.kept.length - max));
   return lines.join('\n');
+}
+
+/**
+ * Which copy of filex the engine belongs to (FILEX_COPY): the engine records
+ * it on each Files On-Demand folder it registers with Explorer, because the
+ * engine state is shared by every copy on the computer and a sync root has
+ * one owner (docs/handovers/2026-12-09-files-on-demand-design.md 6.4). The
+ * other copy leaves the folder alone, and the installer's uninstaller
+ * removes only its own copy's folders (`--by nsis`, build/installer.nsh).
+ * A portable copy names none: it keeps its own engine state next to the .exe
+ * and offers no Files On-Demand.
+ */
+export function engineCopy(platform: string, channel: string | null, portable: boolean): 'msstore' | 'nsis' | null {
+  if (platform !== 'win32' || portable) return null;
+  return channel === 'msstore' ? 'msstore' : 'nsis';
 }

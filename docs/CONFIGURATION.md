@@ -110,6 +110,13 @@ not rotate it casually.
 | The session keys of [editing together](#editing-together) in an ordinary folder | Such a file answers `503 coedit_no_secret_key` and the app edits alone | Sessions open at that moment are unreadable: their members join again and their unsaved changes are lost |
 | Client secrets and bind passwords saved on **Admin → Identity providers**, and an app's settings marked secret | Saving such a field is refused | - |
 | A share link's PIN, so **My shares** can show it again | A PIN cannot be shown again (the link works) | The PINs sealed under the old key cannot be shown again (the links work) |
+| The [ONLYOFFICE](ONLYOFFICE.md) JWT secret saved on **External services** (since 0.68; `FILEX_ONLYOFFICE_JWT` is read from the environment and never stored, key or not) | Saving one on the card is refused (`409 external_no_secret_key`): give it through `FILEX_ONLYOFFICE_JWT`; one saved before 0.68 keeps working, unsealed, until the key is set | The document server's signatures stop matching and ONLYOFFICE reads as unconfigured: enter the secret again |
+| A two-factor secret, a tenant's OIDC client secret, a webhook's signing secret, the SMTP password, the keys of the sign-up links and of the thumbnail addresses (since 0.68; what is stored in the clear is sealed at the first start with the key) | Kept as before, in the clear, and working: nothing is refused | They cannot be read: two-factor codes, mail, webhooks and tenant sign-in fail until they are entered again (a two-factor secret: turn it off and on again) |
+
+Kept as digests whatever the key, because they are only ever compared: the
+session tokens (a database or a backup holds no session anyone can sign in
+with; the first start of 0.68 turns the open sessions into digests and
+nobody is signed out) and the two-factor recovery codes.
 
 ## Variables that seed a stored setting
 
@@ -780,9 +787,9 @@ next). Nothing to switch on: it is on by default.
 | **What counts** | A wrong password, and a wrong second-factor code. Not: the form asking for the code, a right password on a disabled account, an API token (not a password). |
 | **What resets** | A success resets the *account's* counter - never the address's, so one valid login between guesses cannot launder a spray. A protocol's cached credential and an API token do not reset it either (a busy client would wipe the counter with every request). |
 
-![The sign-in form after a wrong password: how many tries are left](https://filex.sh/shots/loginsecurity/login-remaining-1440.ef27c02f3450.png)
+![The sign-in form after a wrong password: how many tries are left](https://filex.sh/shots/loginsecurity/login-remaining-1440.021da1fbbacc.png)
 
-![The sign-in form on a locked account: the lock counted down on its button](https://filex.sh/shots/loginsecurity/login-locked-1440.1642cd42a11d.png)
+![The sign-in form on a locked account: the lock counted down on its button](https://filex.sh/shots/loginsecurity/login-locked-1440.4a78972ad0ae.png)
 
 **The IP allow-list** (`login.ip_allowlist`) is the way back in. An address on it is
 exempt from the per-address limit, and may sign in to **any** locked account (the
@@ -1009,9 +1016,12 @@ read on every request, so an admin-UI change applies without a restart. Env and
 `config.yaml` are a [seed](#variables-that-seed-a-stored-setting) for that
 table, like every other setting a variable gives a first value to: a service
 nothing was configured in yet (no address stored) takes the environment's
-address, secret, callback address and editor language on the next start, and
+address, callback address and editor language on the next start, and
 from then on the row is the admin page's - an edit there, switching the service
-off included, stands across restarts. `GET /api/admin/external` returns
+off included, stands across restarts. The secret is the exception: since 0.68
+`FILEX_ONLYOFFICE_JWT` is read from the environment at every start and never
+stored, and a secret saved on the card stands over it
+([The secret key](#the-secret-key)). `GET /api/admin/external` returns
 `env_managed: true` for a service the environment names, and the page says
 which variable gave its first value. To make the environment take over again,
 run `filex settings reseed --external` and restart
@@ -1028,7 +1038,7 @@ run `filex settings reseed --external` and restart
 | Env var | Description |
 |---|---|
 | `FILEX_ONLYOFFICE_URL` | ONLYOFFICE Document Server URL - optional: the [Office editor app](ONLYOFFICE.md#the-office-editor-app) edits office documents without one (see [ONLYOFFICE.md](ONLYOFFICE.md)) |
-| `FILEX_ONLYOFFICE_JWT` | Shared JWT secret - must match the Document Server |
+| `FILEX_ONLYOFFICE_JWT` | Shared JWT secret - must match the Document Server. Read at every start and never stored (since 0.68); a secret saved on *External services* stands over it ([ONLYOFFICE.md](ONLYOFFICE.md#2-point-filex-at-it)) |
 | `FILEX_ONLYOFFICE_CALLBACK_URL` | Address the Document Server uses to reach filex; empty means `FILEX_PUBLIC_URL`. Only needed when the browser's address and the container's address differ |
 | `FILEX_ONLYOFFICE_INTERNAL_URL` | The other direction: the address **filex** uses to reach the Document Server, when the browser's (`FILEX_ONLYOFFICE_URL`) is another - behind a reverse proxy that ends TLS, `https://office.example.com` for the browser and `http://onlyoffice` for the filex container. The health check, the Test, conversions, office thumbnails and the download of a saved document go there; the editor's `api.js`, the CSP and the capabilities keep the Document Server URL. Empty means the Document Server URL. Seeds the row's *Internal address* like the URL (an admin-page value stands; `filex settings reseed --external` writes the variable's again); a value that is not an absolute http(s) address is logged and not used. YAML: `external_services.onlyoffice.internal_url`, Helm: `onlyoffice.internalUrl` ([ONLYOFFICE.md → When filex needs a different address for the Document Server](ONLYOFFICE.md#when-filex-needs-a-different-address-for-the-document-server)) |
 | `FILEX_ONLYOFFICE_FRAME_ORIGIN` | The Document Server's own origin (`https://docs.example.com`), whose reverse proxy sends `/filex-frame/*` to filex: the editor's `api.js` then runs in a frame there instead of in filex's page ([ONLYOFFICE.md → The editor in a frame of its own](ONLYOFFICE.md#the-editor-in-a-frame-of-its-own)). The same site as filex is fine. On that host filex answers `/filex-frame/editor` and nothing else. Read at start (not on the admin page); a value that is not an origin, filex's own or `FILEX_APP_UI_ORIGIN` stops the server. YAML: `external_services.onlyoffice.frame_origin` |

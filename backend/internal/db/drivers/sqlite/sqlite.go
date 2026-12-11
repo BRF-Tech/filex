@@ -1616,9 +1616,10 @@ func (s *Store) DeleteUserWithLinks(ctx context.Context, id int64) (int64, error
 // ─────────────────── Sessions ───────────────────
 
 func (s *Store) CreateSession(ctx context.Context, userID int64, token string, expiresAt time.Time, ip, ua string) (*model.Session, error) {
+	// The token's digest, never the token (db.SessionDigest).
 	res, err := s.conn(ctx).ExecContext(ctx,
 		`INSERT INTO sessions (user_id, token, expires_at, ip, user_agent) VALUES (?,?,?,?,?)`,
-		userID, token, expiresAt, ip, ua)
+		userID, db.SessionDigest(token), expiresAt, ip, ua)
 	if err != nil {
 		return nil, err
 	}
@@ -1627,24 +1628,28 @@ func (s *Store) CreateSession(ctx context.Context, userID int64, token string, e
 }
 
 func (s *Store) GetSessionByToken(ctx context.Context, token string) (*model.Session, error) {
+	digest, legacy := db.SessionKeys(token)
 	row := s.conn(ctx).QueryRowContext(ctx,
-		`SELECT id, user_id, token, expires_at, COALESCE(ip,''), COALESCE(user_agent,''), created_at FROM sessions WHERE token=? AND expires_at > CURRENT_TIMESTAMP`,
-		token)
+		`SELECT id, user_id, token, expires_at, COALESCE(ip,''), COALESCE(user_agent,''), created_at FROM sessions WHERE token IN (?,?) AND expires_at > CURRENT_TIMESTAMP`,
+		digest, legacy)
 	out := &model.Session{}
 	if err := row.Scan(&out.ID, &out.UserID, &out.Token, &out.ExpiresAt, &out.IP, &out.UserAgent, &out.CreatedAt); err != nil {
 		return nil, err
 	}
+	out.Token = token
 	return out, nil
 }
 
 func (s *Store) DeleteSession(ctx context.Context, token string) error {
-	_, err := s.conn(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE token=?`, token)
+	digest, legacy := db.SessionKeys(token)
+	_, err := s.conn(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE token IN (?,?)`, digest, legacy)
 	return err
 }
 
 // SetSessionIDToken implements db.Store (migration 00057).
 func (s *Store) SetSessionIDToken(ctx context.Context, token, idToken string) error {
-	_, err := s.conn(ctx).ExecContext(ctx, `UPDATE sessions SET id_token=? WHERE token=?`, idToken, token)
+	digest, legacy := db.SessionKeys(token)
+	_, err := s.conn(ctx).ExecContext(ctx, `UPDATE sessions SET id_token=? WHERE token IN (?,?)`, idToken, digest, legacy)
 	return err
 }
 
@@ -1653,7 +1658,8 @@ func (s *Store) SetSessionIDToken(ctx context.Context, token, idToken string) er
 // expired id_token as a hint, and sign-out is exactly when it has expired.
 func (s *Store) GetSessionIDToken(ctx context.Context, token string) (string, error) {
 	var idToken sql.NullString
-	err := s.conn(ctx).QueryRowContext(ctx, `SELECT id_token FROM sessions WHERE token=?`, token).Scan(&idToken)
+	digest, legacy := db.SessionKeys(token)
+	err := s.conn(ctx).QueryRowContext(ctx, `SELECT id_token FROM sessions WHERE token IN (?,?)`, digest, legacy).Scan(&idToken)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -1668,7 +1674,8 @@ func (s *Store) DeleteSessionsForUser(ctx context.Context, userID int64, exceptT
 		_, err := s.conn(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE user_id=?`, userID)
 		return err
 	}
-	_, err := s.conn(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE user_id=? AND token<>?`, userID, exceptToken)
+	digest, legacy := db.SessionKeys(exceptToken)
+	_, err := s.conn(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE user_id=? AND token NOT IN (?,?)`, userID, digest, legacy)
 	return err
 }
 

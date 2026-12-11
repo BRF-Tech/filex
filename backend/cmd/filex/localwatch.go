@@ -104,7 +104,9 @@ func newLocalWatcher(storeDir string, onChange func(pairID, dir string), onPairs
 func (lw *localWatcher) Sync(pairs []filesync.Pair) {
 	want := map[string]watchedPair{}
 	for _, p := range pairs {
-		if p.Paused {
+		if p.Paused || p.OnDemand {
+			// An on-demand root is watched by its host, never walked
+			// (syncondemand.go).
 			continue
 		}
 		wp := watchedPair{id: p.ID, root: filepath.Clean(p.Local)}

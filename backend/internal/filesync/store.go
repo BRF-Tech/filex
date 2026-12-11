@@ -132,6 +132,14 @@ func (s *Store) AddPair(p Pair) (Pair, error) {
 			return p, fmt.Errorf("remote path may not contain a %q segment: %q", "..", p.Remote)
 		}
 	}
+	if p.OnDemand {
+		if p.File {
+			return p, errors.New("an on-demand pair is a folder")
+		}
+		if rel := strings.Trim(p.Remote[strings.Index(p.Remote, "://")+3:], "/"); rel != "" {
+			return p, fmt.Errorf("an on-demand pair shows a whole storage (adapter://), not %q", p.Remote)
+		}
+	}
 	if p.File {
 		rel := strings.Trim(p.Remote[strings.Index(p.Remote, "://")+3:], "/")
 		if rel == "" {
@@ -149,7 +157,10 @@ func (s *Store) AddPair(p Pair) (Pair, error) {
 		return p, err
 	}
 	for _, ex := range pairs {
-		if overlaps(ex.Local, p.Local) {
+		if ex.OnDemand && !p.OnDemand && within(p.Local, ex.Local) {
+			return p, fmt.Errorf("%w: %s (pair %s) - mark the folder \"Always keep on this device\" there instead", ErrInsideOnDemand, ex.Local, ex.ID)
+		}
+		if overlaps(ex.Local, p.Local) && !(p.OnDemand && !ex.OnDemand && within(ex.Local, p.Local)) {
 			return p, fmt.Errorf("folder overlaps the existing pair %s (%s)", ex.ID, ex.Local)
 		}
 		if ex.Remote == p.Remote {
@@ -193,12 +204,18 @@ func (s *Store) MovePairLocal(id, newLocal string) (Pair, error) {
 			idx = i
 			continue
 		}
+		if p.OnDemand && within(abs, p.Local) {
+			return Pair{}, fmt.Errorf("%w: %s (pair %s)", ErrInsideOnDemand, p.Local, p.ID)
+		}
 		if overlaps(p.Local, abs) {
 			return Pair{}, fmt.Errorf("new path overlaps the existing pair %s (%s)", p.ID, p.Local)
 		}
 	}
 	if idx < 0 {
 		return Pair{}, fmt.Errorf("no such pair: %s", id)
+	}
+	if pairs[idx].OnDemand {
+		return Pair{}, errors.New("an on-demand folder cannot be moved yet: remove it from Explorer (filex sync on-demand unregister), move the folder, add it again")
 	}
 	if pairs[idx].File && filepath.Base(abs) != filepath.Base(pairs[idx].Local) {
 		return Pair{}, fmt.Errorf("a file pair keeps its name: %q vs %q",
@@ -212,6 +229,26 @@ func (s *Store) MovePairLocal(id, newLocal string) (Pair, error) {
 	}
 	pairs[idx].Local = abs
 	return pairs[idx], s.SavePairs(pairs)
+}
+
+// SetOnDemandBy records which copy of filex registered an on-demand pair's
+// folder with Explorer (Pair.OnDemandBy).
+func (s *Store) SetOnDemandBy(id, by string) (Pair, error) {
+	pairs, err := s.LoadPairs()
+	if err != nil {
+		return Pair{}, err
+	}
+	for i := range pairs {
+		if pairs[i].ID != id {
+			continue
+		}
+		if !pairs[i].OnDemand {
+			return Pair{}, fmt.Errorf("%s is not an on-demand pair", id)
+		}
+		pairs[i].OnDemandBy = by
+		return pairs[i], s.SavePairs(pairs)
+	}
+	return Pair{}, fmt.Errorf("no such pair: %s", id)
 }
 
 // RemovePair forgets a mapping. Files on either side are left exactly where
@@ -381,6 +418,22 @@ func (s *Store) ConfirmHeld(pairID string) (int, error) {
 		return 0, err
 	}
 	return len(h.Items), s.saveHold(pairID, holdFile{})
+}
+
+// ErrInsideOnDemand is a kept folder asked for inside a Files On-Demand
+// folder: there, keeping is "Always keep on this device".
+var ErrInsideOnDemand = errors.New("the folder is inside a Files On-Demand folder")
+
+// Within reports whether inner is outer or below it (names compared
+// without case, as overlaps does).
+func Within(inner, outer string) bool { return within(inner, outer) }
+
+func within(inner, outer string) bool {
+	inner, outer = filepath.Clean(inner), filepath.Clean(outer)
+	if strings.EqualFold(inner, outer) {
+		return true
+	}
+	return len(inner) > len(outer) && strings.EqualFold(inner[:len(outer)+1], outer+string(os.PathSeparator))
 }
 
 func overlaps(a, b string) bool {

@@ -72,6 +72,8 @@ The codes the server says with a catalogue sentence (`server.error.<code>` in
 | `captcha_fallback` | The bot check's provider cannot be reached (409): `challenge` is the [local proof of work](BOT-PROTECTION.md#when-the-provider-is-down); solve it and send the same request with `captcha_local`. |
 | `captcha_unavailable` | The provider cannot be reached and the fallback is off (503; tests only). |
 | `captcha_bad_value`, `captcha_out_of_bounds`, `captcha_no_secret_key` | Admin → Bot protection refused a value (`params.field`; the bounds as `min`/`max`), or there is no `FILEX_SECRET_KEY` to store the secret with (409). |
+| `external_no_secret_key` | Admin → External services: there is no `FILEX_SECRET_KEY` to seal a service's secret (ONLYOFFICE's JWT secret) with, so a new one is not stored (409; [The secret key](CONFIGURATION.md#the-secret-key)). |
+| `external_secret_env_managed` | Admin → External services: the service's secret comes from the environment (`params.env`, `FILEX_ONLYOFFICE_JWT`), which filex reads and never stores; it is changed there, not on the card (409). |
 | `e2e_policy_undecided` | The encryption policy could not be checked (500). |
 | `kind_mismatch`, `not_requestable`, `path_missing`, `too_many_pending` | An encryption request that no longer fits the folder ([BACKEND.md → Encryption policy](BACKEND.md#encryption-policy)). `not_requestable` with a `reason` says the rule's own sentence. |
 | `folder_held` | A permanent delete of a deleted folder that items which are not deleted are still under (409, `code: HELD`; a queued purge's row keeps it too). Nothing was deleted; Admin → Trash lists the folder with the way out ([TRASH-VERSIONING.md](TRASH-VERSIONING.md#deleted-folders-the-trash-cannot-empty)). |

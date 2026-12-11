@@ -285,6 +285,17 @@ WebDAV, SFTP, FTPS, NFS and the S3 gateway serve the storage driver directly and
 never read that mark: a client of theirs meets whatever the storage itself
 answers for the path.
 
+**A file read over WebDAV or the S3 gateway** (`GET`, `HEAD`) carries the headers
+every file filex serves from its own address carries: the type it is answered
+with (over S3 the one recorded for the object, over WebDAV the one its name
+implies), `X-Content-Type-Options: nosniff`, and for a kind a browser would run
+as a page (HTML, SVG, XML, a type with several values, anything unknown)
+`Content-Security-Policy: sandbox; default-src 'none'…`. A `/dav` address or a
+signed S3 address opened in a browser therefore shows such a file as an inert
+document, never as a page of filex; clients of the protocols read the bytes and
+the type and ignore the policy. This holds on `/s3` and on a dedicated
+`FILEX_S3_DOMAIN` alike.
+
 Every one of them addresses a storage the same way - the first path segment, or the
 bucket over S3 - and every one accepts either the storage's **name** or its immutable
 **uid**. Give a machine the uid and the mount survives a rename; the rule is one function

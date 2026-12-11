@@ -1392,7 +1392,7 @@ func (s *Store) CreateSession(ctx context.Context, userID int64, token string, e
 	var id int64
 	err := s.conn(ctx).QueryRowContext(ctx,
 		`INSERT INTO sessions (user_id, token, expires_at, ip, user_agent) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-		userID, token, expiresAt, ip, ua).Scan(&id)
+		userID, db.SessionDigest(token), expiresAt, ip, ua).Scan(&id)
 	if err != nil {
 		return nil, err
 	}
@@ -1401,30 +1401,35 @@ func (s *Store) CreateSession(ctx context.Context, userID int64, token string, e
 
 func (s *Store) GetSessionByToken(ctx context.Context, token string) (*model.Session, error) {
 	out := &model.Session{}
+	digest, legacy := db.SessionKeys(token)
 	err := s.conn(ctx).QueryRowContext(ctx,
-		`SELECT id, user_id, token, expires_at, COALESCE(ip,''), COALESCE(user_agent,''), created_at FROM sessions WHERE token=$1 AND expires_at > NOW()`,
-		token).Scan(&out.ID, &out.UserID, &out.Token, &out.ExpiresAt, &out.IP, &out.UserAgent, &out.CreatedAt)
+		`SELECT id, user_id, token, expires_at, COALESCE(ip,''), COALESCE(user_agent,''), created_at FROM sessions WHERE token IN ($1,$2) AND expires_at > NOW()`,
+		digest, legacy).Scan(&out.ID, &out.UserID, &out.Token, &out.ExpiresAt, &out.IP, &out.UserAgent, &out.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
+	out.Token = token
 	return out, nil
 }
 
 func (s *Store) DeleteSession(ctx context.Context, token string) error {
-	_, err := s.conn(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE token=$1`, token)
+	digest, legacy := db.SessionKeys(token)
+	_, err := s.conn(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE token IN ($1,$2)`, digest, legacy)
 	return err
 }
 
 // SetSessionIDToken implements db.Store (migration 00057).
 func (s *Store) SetSessionIDToken(ctx context.Context, token, idToken string) error {
-	_, err := s.conn(ctx).ExecContext(ctx, `UPDATE sessions SET id_token=$1 WHERE token=$2`, idToken, token)
+	digest, legacy := db.SessionKeys(token)
+	_, err := s.conn(ctx).ExecContext(ctx, `UPDATE sessions SET id_token=$1 WHERE token IN ($2,$3)`, idToken, digest, legacy)
 	return err
 }
 
 // GetSessionIDToken implements db.Store — see the SQLite store for the rules.
 func (s *Store) GetSessionIDToken(ctx context.Context, token string) (string, error) {
 	var idToken sql.NullString
-	err := s.conn(ctx).QueryRowContext(ctx, `SELECT id_token FROM sessions WHERE token=$1`, token).Scan(&idToken)
+	digest, legacy := db.SessionKeys(token)
+	err := s.conn(ctx).QueryRowContext(ctx, `SELECT id_token FROM sessions WHERE token IN ($1,$2)`, digest, legacy).Scan(&idToken)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -2967,7 +2972,8 @@ func (s *Store) DeleteSessionsForUser(ctx context.Context, userID int64, exceptT
 		_, err := s.conn(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE user_id=$1`, userID)
 		return err
 	}
-	_, err := s.conn(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE user_id=$1 AND token<>$2`, userID, exceptToken)
+	digest, legacy := db.SessionKeys(exceptToken)
+	_, err := s.conn(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE user_id=$1 AND token NOT IN ($2,$3)`, userID, digest, legacy)
 	return err
 }
 

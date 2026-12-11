@@ -60,7 +60,7 @@ OIDC, LDAP / Active Directory or the Windows and Linux accounts of the server. R
 
 **💻 A desktop app with live folder sync**
 
-Windows, Linux and macOS (Apple Silicon): an edit on either side arrives in about a second.
+Windows, Linux and macOS (Apple Silicon): an edit on either side arrives in about a second. On Windows, a storage can show in File Explorer with every file listed and downloaded when you open it.
 
 [Desktop app & CLI →](#desktop-app--cli)
 
@@ -298,7 +298,7 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 <tr>
 <td width="50%" valign="top">
 
-![The sign-in page wearing the operator's theme](https://filex.sh/shots/appearance/themed-signin-1440.15a269ec6964.png)
+![The sign-in page wearing the operator's theme](https://filex.sh/shots/appearance/themed-signin-1440.83b15c77459c.png)
 
 <sub>…and the sign-in page, before anybody has signed in</sub>
 
@@ -356,7 +356,7 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 
 Every storage and protocol feature in full: [docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols).
 
-<p align="center"><img src="https://filex.sh/shots/sidenav/connect-1440.84cf7044ceb1.png" alt="Connections: the guides" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/sidenav/connect-1440.70f5479ce74e.png" alt="Connections: the guides" width="860"></p>
 
 <details>
 <summary><b>Screenshots of storage and protocols</b> - the connection guides, API keys, a storage plugin and filex-watch</summary>
@@ -365,14 +365,14 @@ Every storage and protocol feature in full: [docs/FEATURES.md → Storage and pr
 <tr>
 <td width="50%" valign="top">
 
-![Connections: the guides](https://filex.sh/shots/sidenav/connect-1440.84cf7044ceb1.png)
+![Connections: the guides](https://filex.sh/shots/sidenav/connect-1440.70f5479ce74e.png)
 
 <sub>Connections - the guides, built from *your* deployment</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.41148438e6cc.png)
+![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.ce7c871115a0.png)
 
 <sub>API keys - mint your own, in the explorer or in an embed (a person's session or token; an embed proxied with one shared *app* token does not get this entry)</sub>
 
@@ -445,7 +445,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 <tr>
 <td width="50%" valign="top">
 
-![Share modal](https://filex.sh/shots/share-modal.db0c20038be1.png)
+![Share modal](https://filex.sh/shots/share-modal.866b319ae4e2.png)
 
 <sub>Sharing - PIN, expiry, download limit, one-line `curl`</sub>
 
@@ -477,7 +477,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Shares, a row's Actions menu open](https://filex.sh/shots/signing/admin-table-actions-1440.8574b5eb007e.png)
+![Admin → Shares, a row's Actions menu open](https://filex.sh/shots/signing/admin-table-actions-1440.058ef4bd5786.png)
 
 <sub>Every admin table - one pinned **Actions** menu per row, the same menu the explorer's ⋮ opens</sub>
 
@@ -500,7 +500,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 </td>
 <td width="50%" valign="top">
 
-![An uploader's key, shown once, with Download ShareX settings and the curl line](https://filex.sh/shots/uploaders/uploaders-key-dark-1440.ff614393764d.png)
+![An uploader's key, shown once, with Download ShareX settings and the curl line](https://filex.sh/shots/uploaders/uploaders-key-dark-1440.9e5abefa56cd.png)
 
 <sub>Uploaders - a key for ShareX, curl or a script, shown once: ShareX's settings file is made for you, and every upload answers with a public or a private link and a deletion link ([docs/UPLOADERS.md](docs/UPLOADERS.md))</sub>
 
@@ -581,14 +581,14 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 <tr>
 <td width="50%" valign="top">
 
-![The sign-in form on a locked account](https://filex.sh/shots/loginsecurity/login-locked-1440.1642cd42a11d.png)
+![The sign-in form on a locked account](https://filex.sh/shots/loginsecurity/login-locked-1440.4a78972ad0ae.png)
 
 <sub>…and what a locked account's sign-in form says, counting the lock down on its button</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin dashboard](https://filex.sh/shots/admin-dashboard.3becd8ffe998.png)
+![Admin dashboard](https://filex.sh/shots/admin-dashboard.233358b87c3e.png)
 
 <sub>Admin panel</sub>
 
@@ -604,7 +604,7 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 </td>
 <td width="50%" valign="top">
 
-![The sign-in form with the bot check above its button](https://filex.sh/shots/botprotection/login-captcha-dark-1440.61c76f52b9f4.png)
+![The sign-in form with the bot check above its button](https://filex.sh/shots/botprotection/login-captcha-dark-1440.3c47d509b6f2.png)
 
 <sub>…and the sign-in form, the bot check above its button</sub>
 
@@ -613,7 +613,7 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 <tr>
 <td width="50%" valign="top">
 
-![Demo landing](https://filex.sh/shots/demo-landing.ae614c9e3367.png)
+![Demo landing](https://filex.sh/shots/demo-landing.35ae40c905d3.png)
 
 <sub>Demo landing</sub>
 
@@ -640,6 +640,9 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
   accounts or tenants side by side.
 - Right-click a folder → **Keep on this computer** and it stays in step with the server in
   both directions, in about a second. Everything else stays online-only in the window.
+- On Windows, **Files On-Demand**: a storage shows in File Explorer with every file listed and
+  none downloaded until you open it; *Always keep on this device* and *Free up space* work as
+  they do for OneDrive ([how](docs/DESKTOP.md#files-on-demand-in-file-explorer-windows)).
 - It signs in through your browser, so SSO and MFA behave as they do on the web, and it opens
   Office documents from your own disk in the editor your server runs - and any kind of file an
   app on one of your servers opens.
@@ -866,7 +869,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![The document locked, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.1244b8a9e2d9.png)
+![The document locked, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.49addfa2f76b.png)
 
 <sub>While it is out - the document frozen for everybody, who has signed in its details</sub>
 
@@ -930,7 +933,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![The Apps list, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.e6484f82c108.png)
+![The Apps list, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.99086f591d07.png)
 
 <sub>Every app on the instance, and a **language pack** among them - a manifest with nothing that runs, which says how much of this filex it translates and leaves with it</sub>
 
@@ -985,7 +988,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 </td>
 <td width="50%" valign="top">
 
-![The share dialog after Get short link: the short address leads, the full link one copy away](https://filex.sh/shots/shortlinks/share-short-dark-1440.6732f2007fc2.png)
+![The share dialog after Get short link: the short address leads, the full link one copy away](https://filex.sh/shots/shortlinks/share-short-dark-1440.c408631dc179.png)
 
 <sub>Short links - an app holding the link-shortener role puts **Get short link** in the share dialog, file requests, My shares and uploaders ([Short links](docs/APP-PLUGINS.md#short-links))</sub>
 
@@ -1048,9 +1051,10 @@ be coming from (File Browser among them):
 - **An Android or iOS app.** On a phone filex is the web app, which offers itself to be
   installed like one ([On a phone or a tablet](docs/DESKTOP.md#on-a-phone-or-a-tablet-the-web-app))
   but needs a connection to show files; with it closed, notifications arrive as Web Push once you turn them on for the device.
-- **Placeholder files in Finder or Explorer.** The desktop app copies the folders you keep on
-  the computer, and everything else stays online in its own window
-  ([docs/DESKTOP.md](docs/DESKTOP.md#keeping-folders-on-this-computer)).
+- **Placeholder files in Finder.** On macOS (and Linux) the desktop app copies the folders you
+  keep on the computer, and everything else stays online in its own window
+  ([docs/DESKTOP.md](docs/DESKTOP.md#keeping-folders-on-this-computer)); File Explorer on
+  Windows has them ([Files On-Demand](docs/DESKTOP.md#files-on-demand-in-file-explorer-windows)).
 - **An office editor built into the binary.** Office documents are edited - alone or
   together - by the office editor app you install
   ([`filex-office-editor`](https://github.com/BRF-Tech/filex-office-editor), ONLYOFFICE's
@@ -1144,7 +1148,7 @@ Cloudflare Access.
 | **Viewers and editors** | Images, video, audio, PDF, Markdown, code (Monaco), Office documents in the office editor app or through ONLYOFFICE, draw.io diagrams, Mermaid diagrams drawn and edited as text, 3D models, and archives in ZIP, 7z and TAR; a video the browser cannot play says so and opens in the video player app, which converts it on the server ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archives](docs/ARCHIVES.md), [GPU installation](docs/INSTALLATION.md#gpu-installation-for-videos)) |
 | **Search and thumbnails** | Embedded full-text search that respects permissions, and thumbnails for images, video, PDF, folders and Office documents - drawn on the server by the office editor app's engine or a connected ONLYOFFICE ([Search](docs/SEARCH.md), [Thumbnails](docs/thumbnails.md)) |
 | **Real-time** | Presence and live file updates over WebSocket, and editing a file together in an app, through filex's relay ([Realtime](docs/REALTIME.md), [Editing together](docs/APP-PLUGINS-API.md#editing-together-coedit-056)) |
-| **Clients** | A desktop app with folder sync, a web app a phone installs under your instance's name and logo, a CLI, Vue / React / web component embeds, a REST API and an MCP server ([Desktop](docs/DESKTOP.md), [Sync](docs/SYNC.md), [CLI](docs/CLI.md), [Integration](docs/INTEGRATION.md), [MCP](docs/MCP.md)) |
+| **Clients** | A desktop app with folder sync and, on Windows, Files On-Demand in File Explorer, a web app a phone installs under your instance's name and logo, a CLI, Vue / React / web component embeds, a REST API and an MCP server ([Desktop](docs/DESKTOP.md), [Sync](docs/SYNC.md), [Files On-Demand](docs/DESKTOP.md#files-on-demand-in-file-explorer-windows), [CLI](docs/CLI.md), [Integration](docs/INTEGRATION.md), [MCP](docs/MCP.md)) |
 | **AI assistant** | An assistant in the explorer, off until you set it up, against Anthropic, OpenAI or an OpenAI-compatible server, or a local Ollama; it works as the person who asks, with Undo for changes, approval cards for what cannot be undone, and never sends an encrypted folder to a model ([AI assistant](docs/AI-ASSISTANT.md)) |
 | **Apps and languages** | Sandboxed apps (e-Signature, Convert, the office editor, filextext, draw.io, the video player, folder colors) that print through filex, edit a file together through its relay and open a file of an encrypted folder only when you allow it, decrypted in your browser; stream a video converted on the server while it plays, and open a shared file on its link page where you allow it; an app set up once in a wizard, with data and public addresses of its own; language packs and a right-to-left layout ([Apps](docs/APP-PLUGINS.md), [Setting an app up](docs/APP-PLUGINS.md#setting-an-app-up), [A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063), [Editing in an app](docs/E2E-ENCRYPTION.md#editing-in-an-app), [RTL](docs/RTL.md)) |
 | **Running it** | One binary or one container; SQLite, PostgreSQL or MySQL; an admin panel with one search for every page, setting and record; webhooks, an in-app bell and Web Push to phones and browsers, with an optional digest; a usage and cost view (Backblaze B2 today); update checks, with patch releases that install themselves once you allow it ([Databases](docs/DATABASES.md), [Admin panel](docs/ADMIN-PANEL.md), [Notifications](docs/NOTIFICATIONS.md), [Usage](docs/USAGE.md), [Updates](docs/UPDATES.md)) |

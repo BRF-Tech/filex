@@ -2044,7 +2044,9 @@ RFC 6266 filename. Behind the same PIN gate. An active kind (HTML, SVG, XML,
 unknown) carries `Content-Security-Policy: sandbox; default-src 'none'…`, as
 every file body filex serves from its own origin does (`httpx.ProtectServedFile`:
 the preview, `/api/files/read`, a share's `?inline=1`, a shared folder's
-entries).
+entries, the document server's download `/api/files/onlyoffice/fetch`, and a
+`GET` or `HEAD` of WebDAV and the S3 gateway). A recorded type that names
+several values, or one that does not parse, is answered inert too.
 
 ### `GET /api/public/d/{token}` ![public](https://img.shields.io/badge/-public-lightgrey)
 
@@ -3838,6 +3840,16 @@ next start.
 ⚠ A `secret` of exactly `"***"` is **ignored**, because that is what `GET`
 returns in place of a stored secret and a UI that re-sends what it was shown
 would otherwise overwrite the real one.
+
+A `secret` is stored sealed with `FILEX_SECRET_KEY`, bound to its row (since
+0.68; `""` clears it). Without the key a new one is
+`409 { "error": "external_no_secret_key", "message" }` and nothing is stored
+([CONFIGURATION.md → The secret key](CONFIGURATION.md#the-secret-key)). A
+secret the environment gives (`FILEX_ONLYOFFICE_JWT`) is read from there and
+never stored: while it is the one in force (the row stores none of its own)
+`GET` lists the row with `"secret_env_managed": true` and `"secret_env_var"`,
+and a `secret` other than `"***"` (`""` included) is
+`409 { "error": "external_secret_env_managed", "params": { "env": … } }`.
 
 **Response 200** - `{ "ok": true, "env_managed": false }`. When `env_managed`
 is true it also carries `env_var` (`FILEX_ONLYOFFICE_URL`, `FILEX_DRAWIO_URL`)

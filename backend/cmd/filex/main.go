@@ -36,6 +36,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/observability"
 	"github.com/brf-tech/filex/backend/internal/plugin"
+	"github.com/brf-tech/filex/backend/internal/sealstore"
 	"github.com/brf-tech/filex/backend/internal/server"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/version"
@@ -279,7 +280,7 @@ func resetPassword(email, password, label string) error {
 		return err
 	}
 	defer conn.Close()
-	store := drv.NewStore(conn)
+	store := sealstore.Wrap(drv.NewStore(conn), cfg.SecretKey)
 	user, err := store.GetUserByEmail(context.Background(), strings.ToLower(email))
 	if err != nil {
 		// auto-create as admin if user did not exist.
@@ -362,7 +363,7 @@ func storageScanCollisions(only, root string) error {
 		return err
 	}
 	defer conn.Close()
-	store := dbDrv.NewStore(conn)
+	store := sealstore.Wrap(dbDrv.NewStore(conn), cfg.SecretKey)
 
 	list, err := store.ListEnabledStorages(ctx)
 	if err != nil {
@@ -429,7 +430,7 @@ func storageList() error {
 		return err
 	}
 	defer conn.Close()
-	store := drv.NewStore(conn)
+	store := sealstore.Wrap(drv.NewStore(conn), cfg.SecretKey)
 	list, err := store.ListStorages(context.Background())
 	if err != nil {
 		return err
@@ -573,7 +574,7 @@ func storageAddCmd() *cobra.Command {
 				return err
 			}
 			defer conn.Close()
-			store := drv.NewStore(conn)
+			store := sealstore.Wrap(drv.NewStore(conn), cfg.SecretKey)
 			var saidRBAC *bool
 			if cmd.Flags().Changed("rbac") {
 				saidRBAC = &rbac
@@ -635,7 +636,7 @@ func storageRemoveCmd() *cobra.Command {
 				return err
 			}
 			defer conn.Close()
-			store := drv.NewStore(conn)
+			store := sealstore.Wrap(drv.NewStore(conn), cfg.SecretKey)
 			st, err := store.GetStorageByName(context.Background(), name)
 			if err != nil {
 				return err

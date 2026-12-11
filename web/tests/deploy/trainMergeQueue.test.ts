@@ -650,7 +650,9 @@ describe('an embargoed branch, tested by the queue', () => {
   it('runs the tests of the Go packages an embargoed branch changed, and their importers', () => {
     expect(isEmbargoed('sec/hole')).toBe(true);
     expect(isEmbargoed('fix/sec-thing')).toBe(false);
-    const g = embargoGoGate({ branch: 'sec/hole', changed: ['backend/internal/perm/upgrade.go', 'CHANGELOG.md'], wt, bash: 'bash', hasGoFiles: has(['internal/perm']) })!;
+    // A toolchain named, not this machine's: the build host's web job runs in
+    // an image without Go, where goShellArgv answers "no Go toolchain" (#471).
+    const g = embargoGoGate({ branch: 'sec/hole', changed: ['backend/internal/perm/upgrade.go', 'CHANGELOG.md'], wt, bash: 'bash', hasGoFiles: has(['internal/perm']), toolchain: 'native' })!;
     expect(g.name).toMatch(/^go: test the packages sec\/hole changed and their importers/);
     const line = g.cmd.join(' ');
     expect(line).toContain(`FILEX_GO_DIRS=${shq('./internal/perm')}`);
@@ -660,7 +662,7 @@ describe('an embargoed branch, tested by the queue', () => {
   });
 
   it('tests the whole module for a change it cannot place, and nothing for a branch that is not embargoed or changed no Go', () => {
-    const all = embargoGoGate({ branch: 'sec/hole', changed: ['backend/go.mod'], wt, bash: 'bash', hasGoFiles: has([]) })!;
+    const all = embargoGoGate({ branch: 'sec/hole', changed: ['backend/go.mod'], wt, bash: 'bash', hasGoFiles: has([]), toolchain: 'native' })!;
     expect(all.cmd.join(' ')).toContain(`FILEX_GO_DIRS=${shq('./...')}`);
     expect(embargoGoGate({ branch: 'fix/thing', changed: ['backend/internal/perm/upgrade.go'], wt, bash: 'bash', hasGoFiles: has(['internal/perm']) })).toBeNull();
     expect(embargoGoGate({ branch: 'sec/docs', changed: ['docs/SECURITY.md'], wt, bash: 'bash', hasGoFiles: has([]) })).toBeNull();

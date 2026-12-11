@@ -272,8 +272,7 @@ describe('the public shell — one frame for every link', () => {
     expect(w.find('[data-testid="public-request-limits"]').text()).toContain('2 more files');
 
     const file = new File(['x'], 'invoice.pdf', { type: 'application/pdf' });
-    await (w.findComponent({ name: 'PublicRequestBody' }) as never as { vm: unknown }) &&
-      w.findComponent({ name: 'PublicRequestBody' }).vm.$emit('files', [file]);
+    w.findComponent({ name: 'PublicRequestBody' }).vm.$emit('files', [file]);
     await vi.waitFor(() => expect(w.find('[data-testid="public-request-uploads"]').exists()).toBe(true));
     expect(sent[0]).toEqual({ method: 'POST', url: '/api/public/d/tok123/upload' });
     expect(w.find('[data-testid="public-request-uploads"]').text()).toContain('invoice.pdf');

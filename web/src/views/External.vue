@@ -589,13 +589,24 @@ function envVarOf(id: string): string {
           :data-testid="`external-internal-url-${s.id}`"
         />
 
+        <!-- A secret the environment gives is read from there and never
+             stored: shown as set, and not taken here (the server refuses
+             it, 409 external_secret_env_managed). -->
         <Input
           v-model="ensureDraft(s).jwt_secret"
           type="password"
           :label="t('external.fields.jwtSecret')"
           autocomplete="off"
           monospace
-          :hint="s.jwt_secret_set ? t('external.fields.jwtSecretHint') : undefined"
+          :disabled="s.secret_env_managed === true"
+          :hint="
+            s.secret_env_managed
+              ? t('external.fields.jwtSecretEnvHint', { env: s.secret_env_var || 'FILEX_ONLYOFFICE_JWT' })
+              : s.jwt_secret_set
+                ? t('external.fields.jwtSecretHint')
+                : undefined
+          "
+          :data-testid="`external-jwt-secret-${s.id}`"
         />
         <Input
           v-if="callsBack(s)"

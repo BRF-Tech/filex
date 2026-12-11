@@ -80,7 +80,61 @@ func TestSeedExternalDefaults_AnUnconfiguredServiceTakesTheEnvironment(t *testin
 	require.NoError(t, err)
 	assert.True(t, oo.Enabled)
 	assert.Equal(t, "http://ds", oo.URL)
-	assert.Equal(t, "s3cret", oo.SecretEnc)
+	assert.Empty(t, oo.SecretEnc, "the environment's secret is read, never stored (external/secret.go)")
+	live := external.New(store).UseEnvSecrets(external.EnvSecrets(cfg))
+	assert.Equal(t, "s3cret", live.Get(ctx, external.OnlyOffice).Secret, "and the service runs with it, without FILEX_SECRET_KEY")
+}
+
+// FILEX_ONLYOFFICE_JWT is never written to the database, with the key or
+// without it: the running process reads it from the configuration. A start
+// leaves a secret the admin page stored as it is (it stands over the
+// environment's); `filex settings reseed --external` clears it, so the
+// environment's is the one in force again.
+func TestSeedExternalDefaults_TheEnvironmentsSecretIsReadNotStored(t *testing.T) {
+	ctx := context.Background()
+	for _, key := range []string{"seed-test-key", ""} {
+		t.Run("key "+key, func(t *testing.T) {
+			_, store := dbtest.NewTestDB(t)
+			var cfg config.Config
+			cfg.SecretKey = key
+			cfg.ExternalServices.OnlyOffice.URL = "http://ds"
+			cfg.ExternalServices.OnlyOffice.JWTSecret = "env-s3cret"
+			seedExternalDefaults(ctx, store, cfg)
+			seedExternalDefaults(ctx, store, cfg)
+			oo, err := store.GetExternalService(ctx, "onlyoffice")
+			require.NoError(t, err)
+			assert.Equal(t, "http://ds", oo.URL)
+			assert.True(t, oo.Enabled)
+			assert.Empty(t, oo.SecretEnc, "not stored")
+			secrets, err := external.NewSecrets(key)
+			require.NoError(t, err)
+			live := external.New(store).UseSecrets(secrets).UseEnvSecrets(external.EnvSecrets(cfg))
+			assert.Equal(t, "env-s3cret", live.Get(ctx, external.OnlyOffice).Secret)
+
+			// A secret the page stored stands across starts...
+			stored := "panel-secret"
+			if secrets.Enabled() {
+				stored, err = secrets.Seal("onlyoffice", "panel-secret")
+				require.NoError(t, err)
+			}
+			require.NoError(t, store.UpsertExternalService(ctx, "onlyoffice", true, "http://ds", stored, "{}", time.Time{}, "unknown"))
+			seedExternalDefaults(ctx, store, cfg)
+			oo, err = store.GetExternalService(ctx, "onlyoffice")
+			require.NoError(t, err)
+			assert.Equal(t, stored, oo.SecretEnc)
+			live.Invalidate()
+			assert.Equal(t, "panel-secret", live.Get(ctx, external.OnlyOffice).Secret)
+
+			// ...and --external hands the service back to the environment.
+			assert.Equal(t, []string{"onlyoffice"}, applyExternalFromConfig(ctx, store, cfg, true))
+			oo, err = store.GetExternalService(ctx, "onlyoffice")
+			require.NoError(t, err)
+			assert.Empty(t, oo.SecretEnc)
+			live.Invalidate()
+			assert.Equal(t, "env-s3cret", live.Get(ctx, external.OnlyOffice).Secret)
+			assert.Empty(t, applyExternalFromConfig(ctx, store, cfg, true), "nothing left to write")
+		})
+	}
 }
 
 // FILEX_ONLYOFFICE_LANG (GitHub Discussion #93) gives the editor's language a

@@ -112,17 +112,22 @@ async function main() {
     await keys.getByText(SAMPLE_VIRTUAL_KEY).waitFor({ timeout: 20_000 });
     // ⚠ What PR #162 got wrong, measured on the drawn page and said all at
     // once (task #430): the row says "rooted" once, the pill, and not a
-    // "· rooted" suffix as well; neither the scope nor its pill is cut at
-    // the column's shipped width; and the Create key button keeps its own
-    // width while the chroot box is not drawn (no folder yet), where the
-    // PR's grid put it in a 1fr column, wider than the name's own field.
+    // "· rooted" suffix as well; the pill is never cut; and the Create key
+    // button keeps its own width while the chroot box is not drawn (no
+    // folder yet), where the PR's grid put it in a 1fr column, wider than
+    // the name's own field.
+    // ⚠ The scope's words are held to what every cell promises, not to a
+    // typeface (task #463): whole, or ending in "..." with the whole scope in
+    // their title. The chain sets the page in Liberation Sans and the
+    // example fits there, as published; the v0.67.0 tag's run on GitHub
+    // (48325583881) set it in the runner's own sans-serif, wider, and found
+    // the words AND the pill cut - the panel let both shrink at one rate,
+    // which any scope longer than its column did in any typeface. The words
+    // give way first now, and the pill keeps its word.
     const wrong = [];
     const row = keys.locator('.fe-list__row', { hasText: SAMPLE_VIRTUAL_KEY });
     const rowText = (await row.innerText()).replace(/\s+/g, ' ');
     if ((rowText.match(/rooted/g) ?? []).length !== 1 || rowText.includes('·')) wrong.push(`the row does not say "rooted" once: "${rowText}"`);
-    for (const el of [row.locator('.fe-s3keys__scope .fe-list__cell-text'), row.getByTestId('s3-key-rooted')]) {
-      if (await el.evaluate((e) => e.scrollWidth > e.clientWidth + 1)) wrong.push(`the scope is cut: "${rowText}"`);
-    }
     // A new key being made with a name of its own, beside the bucket it
     // renames.
     await keys.getByTestId('s3-key-label').fill('Invoices app');
@@ -131,7 +136,6 @@ async function main() {
     const mint = await keys.getByTestId('s3-key-mint').boundingBox();
     const named = await keys.getByTestId('s3-key-virtual-bucket').boundingBox();
     if (!mint || !named || mint.width >= named.width) wrong.push(`the Create key button is stretched: ${JSON.stringify({ mint, named })}`);
-    if (wrong.length) throw new Error(`the virtual key's panel:\n  ${wrong.join('\n  ')}`);
     await keys.getByTestId('s3-key-prefix').fill('apps/invoices');
     // Its rule is said under the form, not in a hover title.
     await keys.getByTestId('s3-key-virtual-bucket-hint').waitFor();
@@ -139,6 +143,19 @@ async function main() {
     await keys.scrollIntoViewIfNeeded();
     await page.mouse.move(4, 4);
     await sleep(500);
+    // ⚠ Measured on the page as it is photographed, not when the row first
+    // appears: in DejaVu Sans the words read 182 px in 182 right after the
+    // reload and 182 in 173 at the shutter, so a reading taken early said
+    // "whole" over a picture that ends them in "..." (task #463).
+    const fit = (e) => ({ cut: e.scrollWidth > e.clientWidth + 1, scroll: e.scrollWidth, client: e.clientWidth, title: e.getAttribute('title') ?? '' });
+    const words = await row.locator('.fe-s3keys__scope .fe-list__cell-text').evaluate(fit);
+    const pill = await row.getByTestId('s3-key-rooted').evaluate(fit);
+    if (pill.cut) wrong.push(`the rooted pill is cut (${pill.scroll} px in ${pill.client}): "${rowText}"`);
+    if (words.cut && words.title !== 'ratings → Media/apps/rating') {
+      wrong.push(`the scope is cut and its title does not name it whole: "${rowText}", title "${words.title}"`);
+    }
+    log(`the scope's words: ${words.scroll} px in ${words.client}${words.cut ? ', cut, the whole scope in their title' : ', whole'}; the pill: ${pill.scroll} px in ${pill.client}`);
+    if (wrong.length) throw new Error(`the virtual key's panel:\n  ${wrong.join('\n  ')}`);
     await shot(keys, SET, 's3-key-virtual-1440.png');
     await ctx.close();
     log('S3 keys: a rooted key listed, and Show folder as root chosen for a new one; a key with a virtual bucket listed, and one being made');

@@ -247,7 +247,9 @@ async function main() {
       await shot(page, SET, 'csv-menu-no-onlyoffice.png');
       await page.keyboard.press('Escape');
     } finally {
-      await admin.patch('/api/admin/external/onlyoffice', { enabled: true, url: ds.url, secret: ds.jwt });
+      // The secret stays out: FILEX_ONLYOFFICE_JWT gives it, and since 0.68
+      // filex reads it from there and refuses another on the page (409).
+      await admin.patch('/api/admin/external/onlyoffice', { enabled: true, url: ds.url });
     }
     await ctx.close();
     log('a .csv in ONLYOFFICE: the look, the editor, the menu, Choose an app, Default apps, switched off');

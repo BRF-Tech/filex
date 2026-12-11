@@ -347,6 +347,52 @@ test.describe('storage connections', () => {
     await expect(keys.locator('.fe-list__row', { hasText: akid })).toHaveCount(0);
   });
 
+  /**
+   * A rooted key whose scope is longer than its column (task #463): the words
+   * end in "..." with the whole scope in their title, and the pill keeps its
+   * word, as a name beside its lock chip does in the explorer. The two used to
+   * shrink at one rate, so any long scope cut "rooted" to "roo..." beside it,
+   * in any typeface; the v0.67.0 tag's screenshot run found it on GitHub with
+   * the shipped example. The key is minted and revoked through the API, and
+   * revoked even when the test fails: the test above expects a panel with
+   * no key, on a retry too.
+   */
+  test('a long scope gives way before its rooted pill, and names itself whole in its title', async ({
+    page,
+    playwright,
+    baseURL,
+  }) => {
+    const prefix = 'projects/2026/client-deliverables/final-renders';
+    const admin = await newAuthedRequest(playwright, baseURL ?? '');
+    const made = await admin.post('/api/auth/s3-keys', {
+      data: { label: 'e2e long scope', bucket: STORAGE_NAME, prefix, chroot: true },
+    });
+    expect(made.ok(), `could not mint the key: ${made.status()} ${await made.text()}`).toBeTruthy();
+    const { key } = (await made.json()) as { key: { id: number; access_key_id: string } };
+    try {
+      await loginAs(page);
+      await page.goto('/admin/connections');
+      await dismissInstallBanner(page);
+      await expect(page.getByTestId('connections-panel')).toBeVisible();
+      await pickOption(page.getByTestId('guide-protocol'), 's3');
+      const row = page.getByTestId('s3-keys').locator('.fe-list__row', { hasText: key.access_key_id });
+      await expect(row).toBeVisible();
+      const fit = (e: Element) => ({
+        cut: e.scrollWidth > e.clientWidth + 1,
+        title: e.getAttribute('title') ?? '',
+        text: (e.textContent ?? '').trim(),
+      });
+      const words = await row.locator('.fe-s3keys__scope .fe-list__cell-text').evaluate(fit);
+      const pill = await row.getByTestId('s3-key-rooted').evaluate(fit);
+      expect(words.cut, `the scope was meant to be longer than its column: ${JSON.stringify(words)}`).toBe(true);
+      expect(words.title).toBe(`${STORAGE_NAME}/${prefix}`);
+      expect(pill, 'the rooted pill is cut beside the scope').toMatchObject({ cut: false, text: 'rooted' });
+    } finally {
+      await admin.delete(`/api/auth/s3-keys/${key.id}`);
+      await admin.dispose();
+    }
+  });
+
 
   /**
    * The SFTP half: register a key and watch the commands name this deployment.

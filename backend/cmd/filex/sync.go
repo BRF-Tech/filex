@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"os/signal"
@@ -151,14 +152,18 @@ func syncCmd() *cobra.Command {
 		syncConfirmCmd(),
 		syncDiscardCmd(opts, &lang),
 		syncWindowCmd(&lang),
+		syncPinCmd(true),
+		syncPinCmd(false),
+		syncOnDemandCmd(),
 	)
 	return c
 }
 
 func syncAddCmd() *cobra.Command {
 	var (
-		account string
-		isFile  bool
+		account  string
+		isFile   bool
+		onDemand bool
 	)
 	c := &cobra.Command{
 		Use:   "add <local-folder> <adapter://remote/path>",
@@ -168,6 +173,9 @@ func syncAddCmd() *cobra.Command {
 			st, err := syncStore()
 			if err != nil {
 				return err
+			}
+			if onDemand {
+				return addOnDemand(cmd, st, filesync.Pair{Local: args[0], Remote: args[1], Account: account, OnDemand: true})
 			}
 			p, err := st.AddPair(filesync.Pair{Local: args[0], Remote: args[1], Account: account, File: isFile})
 			if err != nil {
@@ -180,6 +188,7 @@ func syncAddCmd() *cobra.Command {
 	}
 	c.Flags().StringVar(&account, "account", "", "label recording which signed-in server this pair belongs to")
 	c.Flags().BoolVar(&isFile, "file", false, "pair a single file instead of a folder")
+	c.Flags().BoolVar(&onDemand, "on-demand", false, "Windows: show the storage (adapter://) in File Explorer under <local-folder>, every file downloading when it is opened (Files On-Demand; needs "+onDemandEnv+"=1 for now)")
 	return quiet(c)
 }
 
@@ -222,6 +231,9 @@ func syncListCmd() *cobra.Command {
 				if p.HoldNew {
 					state = fmt.Sprintf("holding %d item(s)", p.Held)
 				}
+				if p.OnDemand {
+					state = "on demand (File Explorer)"
+				}
 				fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", p.ID, p.Local, p.Remote, state)
 			}
 			return w.Flush()
@@ -262,6 +274,9 @@ func syncRemoveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if p, err := findPair(st, args[0]); err == nil && p.OnDemand {
+				return removeOnDemand(cmd, st, p, false)
+			}
 			if err := st.RemovePair(args[0]); err != nil {
 				return err
 			}
@@ -289,6 +304,7 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 		windowArg string
 		watchMax  time.Duration
 		fullEvery time.Duration
+		pausedAll bool
 	)
 	c := &cobra.Command{
 		Use:   "run",
@@ -354,7 +370,7 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 			selected := func(all []filesync.Pair) []filesync.Pair {
 				var out []filesync.Pair
 				for _, p := range all {
-					if p.Paused || (pairID != "" && p.ID != pairID) || (account != "" && p.Account != account) {
+					if pausedAll || p.Paused || (pairID != "" && p.ID != pairID) || (account != "" && p.Account != account) {
 						continue
 					}
 					out = append(out, p)
@@ -383,6 +399,10 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 			// The pair locks --watch holds (synclock.go). A one-shot run holds
 			// none here: each pass takes its own pair's lock.
 			locks := newPairLocks(st)
+			// The on-demand pairs' connections (syncondemand.go).
+			odHost := newOnDemandHost(st, api, rep, locks)
+			defer odHost.closeAll()
+			odHost.setAll(pairs)
 			engineFor := func(p filesync.Pair) *filesync.Engine {
 				eng := &filesync.Engine{Pair: p, API: apiAdapter{api}, Store: st, Transfers: transfers,
 					StopOn: cliclient.IsUnauthorized, Lock: locks.get(p.ID)}
@@ -403,6 +423,15 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 			// runPass is one engine pass; dirs == nil is a full pass.
 			reporter := newPassReporterFor(rep)
 			runPass := func(ctx context.Context, p filesync.Pair, dirs []string) (filesync.Result, error) {
+				if p.OnDemand {
+					res, err := odHost.pass(ctx, p, dirs)
+					if err != nil && ctx.Err() != nil && !cliclient.IsUnauthorized(err) {
+						reporter.pass(p, dirs != nil, res, nil)
+						return res, err
+					}
+					reporter.pass(p, dirs != nil, res, err)
+					return res, err
+				}
 				eng := engineFor(p)
 				var res filesync.Result
 				var err error
@@ -423,6 +452,10 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 
 			if dryRun {
 				for _, p := range selected(pairs) {
+					if p.OnDemand {
+						fmt.Fprintf(cmd.OutOrStdout(), "%s  %s (on demand): nothing is planned ahead; files download when opened\n", p.ID, p.Local)
+						continue
+					}
 					if err := printPlan(ctx, cmd, api, st, p); err != nil {
 						if so := signedOut(err); so != nil {
 							return so
@@ -466,11 +499,20 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 			}
 			return runLive(ctx, cmd, rep, st, api, locks, selected, runPass, watchSettings{
 				interval: watch, watchMax: watchMax, fullEvery: fullEvery, window: win, live: live,
+			}, odHost, func(all []filesync.Pair) []filesync.Pair {
+				var out []filesync.Pair
+				for _, p := range all {
+					if p.OnDemand && (pairID == "" || p.ID == pairID) && (account == "" || p.Account == account) {
+						out = append(out, p)
+					}
+				}
+				return out
 			})
 		},
 	}
 	c.Flags().BoolVar(&asJSON, "json", false, "print one JSON event per line on stdout instead of the plain lines (for programs: the desktop app)")
 	c.Flags().StringVar(&pairID, "pair", "", "sync only this pair")
+	c.Flags().BoolVar(&pausedAll, "paused", false, "sync nothing in the background (the desktop app's Pause); Files On-Demand folders stay connected, so a file opened in File Explorer still downloads")
 	c.Flags().StringVar(&account, "account", "", "sync only pairs recorded against this account")
 	c.Flags().BoolVar(&dryRun, "dry-run", false, "show what would happen without changing anything")
 	c.Flags().DurationVar(&watch, "watch", 0, "keep running; the safety-net check of every pair runs at this interval (e.g. 30s)")
@@ -512,7 +554,7 @@ func runLive(ctx context.Context, cmd *cobra.Command, rep *syncReporter, st *fil
 	locks *pairLocks,
 	selected func([]filesync.Pair) []filesync.Pair,
 	runPass func(context.Context, filesync.Pair, []string) (filesync.Result, error),
-	ws watchSettings) error {
+	ws watchSettings, odHost *onDemandHost, onDemandOf func([]filesync.Pair) []filesync.Pair) error {
 	out := cmd.OutOrStdout()
 	loop := &liveLoop{
 		rep:    rep,
@@ -523,6 +565,10 @@ func runLive(ctx context.Context, cmd *cobra.Command, rep *syncReporter, st *fil
 			if err != nil {
 				return nil, err
 			}
+			// On-demand roots stay connected while paused: opening a file
+			// still downloads it (design decision 4).
+			odHost.setAll(all)
+			odHost.apply(onDemandOf(all))
 			return selected(all), nil
 		},
 		runPass: runPass,
@@ -533,7 +579,13 @@ func runLive(ctx context.Context, cmd *cobra.Command, rep *syncReporter, st *fil
 		changes: func(ctx context.Context, p filesync.Pair, since string) (string, bool, error) {
 			return api.Changes(ctx, p.WatchRoot(), since)
 		},
-		localFP:  filesync.LocalFingerprint,
+		localFP: func(p filesync.Pair) (string, error) {
+			if p.OnDemand {
+				// ⚠ Never a walk: see syncondemand.go.
+				return "", nil
+			}
+			return filesync.LocalFingerprint(p)
+		},
 		planner:  newWatchPlanner(ws.interval, ws.watchMax, ws.fullEvery),
 		window:   ws.window,
 		clock:    nowFunc,
@@ -547,8 +599,18 @@ func runLive(ctx context.Context, cmd *cobra.Command, rep *syncReporter, st *fil
 			OnState:        loop.streamState,
 			OnConnected:    loop.checkAll,
 			OnUnauthorized: func(err error) { loop.signedOut(err) },
+			OnAccessChanged: func(all bool) {
+				if !all {
+					loop.noteAccess()
+					return
+				}
+				// Everybody it can concern was told: spread the listings
+				// over a moment instead of every client asking at once.
+				time.AfterFunc(time.Duration(rand.Int64N(int64(15*time.Second))), loop.noteAccess)
+			},
 		}
 		applyWatchBudgetEnv(os.Getenv)
+		odHost.noteLocal = loop.noteLocal
 		if lw, err := newLocalWatcher(st.Dir, loop.noteLocal, loop.notePairsFile, loop.localState); err == nil {
 			loop.local = lw
 		} else {

@@ -73,6 +73,18 @@ type Pair struct {
 	// carries them.
 	HoldNew bool `json:"hold_new,omitempty"`
 	Held    int  `json:"held,omitempty"`
+	// OnDemand marks a Files On-Demand root (Windows, internal/ondemand):
+	// Local is the account's filex folder, shown in Explorer as a cloud
+	// folder whose files download when opened, holding one folder per
+	// storage; Remote is the storage it shows (adapter://). The engine never
+	// runs such a pair: `filex sync run` hosts it. Kept (classic) pairs that
+	// were inside the folder before stay as they are and are skipped.
+	OnDemand bool `json:"on_demand,omitempty"`
+	// OnDemandBy is the copy of filex that registered the folder with
+	// Explorer and serves it: "msstore", "nsis" or "cli". The engine state
+	// is shared by every copy on the computer, a sync root has one owner:
+	// the others leave it alone, and an uninstaller unregisters only its own.
+	OnDemandBy string `json:"on_demand_by,omitempty"`
 }
 
 // WatchRoot is the server folder whose changes concern this pair: the pair's

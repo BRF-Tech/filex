@@ -291,6 +291,31 @@ func (l *liveLoop) noteRemote(tc cliclient.TreeChange) {
 	l.wake()
 }
 
+// noteAccess answers an `access.changed` frame: what this account may see
+// may have changed. A Files On-Demand folder shows the server's listings as
+// placeholders, so each of them gets a full refresh (every folder listed
+// here asked again): a revoked grant makes its placeholders go rather than
+// fail when opened. A folder pair is unaffected: its next pass meets the
+// server's answer anyway.
+func (l *liveLoop) noteAccess() {
+	l.mu.Lock()
+	now := l.now()
+	hit := false
+	for _, p := range l.pairs {
+		if !p.OnDemand {
+			continue
+		}
+		w := l.work(p.ID)
+		w.remote.note(now, l.remoteQuiet, l.maxWait)
+		w.remote.full = true
+		hit = true
+	}
+	l.mu.Unlock()
+	if hit {
+		l.wake()
+	}
+}
+
 // noteLocal records a file-system change in one pair's folder.
 func (l *liveLoop) noteLocal(pairID, dir string) {
 	l.mu.Lock()
@@ -639,15 +664,26 @@ func (l *liveLoop) execute(ctx context.Context, r readyWork) {
 		for d := range r.remote {
 			dirs = append(dirs, d)
 		}
+		localOnly := false
 		for d := range r.local {
+			if p.OnDemand {
+				// An on-demand pass looks at every change made here itself
+				// (and has no baseline to compare a folder with): an empty,
+				// non-nil dirs asks for just that.
+				localOnly = true
+				continue
+			}
 			// ⚠ The engine's own writes raise file-system events; a folder the
 			// disk shows unchanged against the baseline costs no request.
 			if !r.remote[d] && l.localChanged(p, d) {
 				dirs = append(dirs, d)
 			}
 		}
-		if len(dirs) == 0 {
+		if len(dirs) == 0 && !localOnly {
 			return
+		}
+		if dirs == nil {
+			dirs = []string{}
 		}
 		sort.Strings(dirs)
 	}

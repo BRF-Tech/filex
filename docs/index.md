@@ -57,7 +57,7 @@ features:
     linkText: Roles and access
   - icon: 🖥️
     title: Desktop app
-    details: The same explorer in its own window on Windows, Linux and macOS - several accounts at once, right-click a folder or file to keep it on the computer, sync that keeps running when the window is closed, and double-click an Office document on your own disk to edit it without Office installed - or any kind of file an app on one of your servers opens. Not allowed to install software? Every platform also has a copy that runs from wherever you put it, and the Windows portable one keeps all its files in one folder beside the .exe. Get it from the Microsoft Store, the Snap Store or Homebrew.
+    details: The same explorer in its own window on Windows, Linux and macOS - several accounts at once, right-click a folder or file to keep it on the computer, sync that keeps running when the window is closed, on Windows a storage in File Explorer with every file listed and downloaded when it is opened, and double-click an Office document on your own disk to edit it without Office installed - or any kind of file an app on one of your servers opens. Not allowed to install software? Every platform also has a copy that runs from wherever you put it, and the Windows portable one keeps all its files in one folder beside the .exe. Get it from the Microsoft Store, the Snap Store or Homebrew.
     link: /DESKTOP
     linkText: Desktop docs
   - icon: 🪄

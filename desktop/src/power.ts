@@ -12,15 +12,18 @@
 export interface BusyStatus {
   running: boolean;
   active: unknown;
+  /** Pairs serving a file a program opened in File Explorer (Windows). */
+  fetching?: readonly string[];
 }
 
 /**
  * Some watcher is working on a pair right now — listing, planning,
- * transferring or settling. Between rounds (the 30 s wait) nothing is busy,
+ * transferring or settling, or downloading a file a program opened in File
+ * Explorer (Files On-Demand, Windows). Between rounds (the 30 s wait) nothing is busy,
  * and a watcher that is gone is not busy whatever it last said.
  */
 export function syncBusy(statuses: readonly BusyStatus[]): boolean {
-  return statuses.some((s) => s.running && s.active != null);
+  return statuses.some((s) => s.running && (s.active != null || (s.fetching?.length ?? 0) > 0));
 }
 
 /** Electron's powerSaveBlocker, as far as this module uses it. */

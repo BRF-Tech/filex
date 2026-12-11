@@ -29,6 +29,7 @@ import (
 	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/identity"
+	"github.com/brf-tech/filex/backend/internal/sealstore"
 	"github.com/brf-tech/filex/backend/internal/tenant"
 )
 
@@ -343,7 +344,7 @@ func (h *AuthSelf) TotpVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no pending TOTP enrollment"})
 		return
 	}
-	if !verifyTOTP(cur.TOTPPendingSecret, req.Code) {
+	if !verifyTOTP(sealstore.OpenTOTP(h.Store, cur.TOTPPendingSecret), req.Code) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid code"})
 		return
 	}
@@ -380,7 +381,7 @@ func (h *AuthSelf) TotpDisable(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "password incorrect"})
 		return
 	}
-	if !cur.TOTPEnabled || !verifyTOTP(cur.TOTPSecret, req.Code) {
+	if !cur.TOTPEnabled || !verifyTOTP(sealstore.OpenTOTP(h.Store, cur.TOTPSecret), req.Code) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid code"})
 		return
 	}

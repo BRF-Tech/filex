@@ -15,7 +15,9 @@
 //      uap3 (for `Parameters`, so the link or the document arrives in argv
 //      exactly as filex already reads it) and the startup task needs uap10
 //      (for `uap10:Parameters="--hidden"` — the same flag the NSIS build's
-//      Run entry carries, so a sign-in launch stays in the tray).
+//      Run entry carries, so a sign-in launch stays in the tray), and the
+//      Files On-Demand cloud files extension needs desktop3 (Windows 10
+//      1709).
 //   3. The target Windows VERSIONS: hard-coded to 10.0.14316.0 for both
 //      MinVersion and MaxVersionTested. uap10 needs Windows 10 2004
 //      (10.0.19041.0); Electron 31 does not run on anything older anyway.
@@ -45,6 +47,7 @@ const TILE_NAME = 'filex';
 const NAMESPACES = {
   uap3: 'http://schemas.microsoft.com/appx/manifest/uap/windows10/3',
   uap10: 'http://schemas.microsoft.com/appx/manifest/uap/windows10/10',
+  desktop3: 'http://schemas.microsoft.com/appx/manifest/desktop/windows10/3',
 };
 
 /**
@@ -109,7 +112,7 @@ function patchManifest(xml, version) {
       if (!new RegExp(`xmlns:${prefix}=`).test(a)) a += `\n   xmlns:${prefix}="${uri}"`;
     }
     const ignorable = new Set((/IgnorableNamespaces="([^"]*)"/.exec(a)?.[1] ?? '').split(/\s+/).filter(Boolean));
-    for (const p of ['uap3', 'uap10']) ignorable.add(p);
+    for (const p of Object.keys(NAMESPACES)) ignorable.add(p);
     a = a.replace(/\s*IgnorableNamespaces="[^"]*"/, '');
     a += `\n   IgnorableNamespaces="${[...ignorable].join(' ')}"`;
     return `<Package${a}>`;

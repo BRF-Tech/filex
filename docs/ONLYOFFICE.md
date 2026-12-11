@@ -218,6 +218,24 @@ FILEX_ONLYOFFICE_JWT=a-long-random-shared-secret  # MUST match JWT_SECRET above
 Both are required: filex treats OnlyOffice as **enabled only when both are
 set**.
 
+⚠ **The secret is never kept in the database in the clear** (since 0.68).
+`FILEX_ONLYOFFICE_JWT` is read from the environment while filex runs and is
+not stored at all, with or without
+[`FILEX_SECRET_KEY`](CONFIGURATION.md#the-secret-key): the card shows the
+secret as set and *coming from the environment*, and does not take another
+one (`409 external_secret_env_managed`); change the variable and restart
+filex. A secret typed on the card is stored sealed with `FILEX_SECRET_KEY`;
+without that key a new one is refused (`external_no_secret_key`), so give it
+through `FILEX_ONLYOFFICE_JWT` or set the key. Upgrading from 0.67 or
+earlier: the first start removes the stored copy of `FILEX_ONLYOFFICE_JWT`
+those releases wrote (nothing changes for the running service), seals a
+secret saved on the card when the key is set (without it the secret keeps
+working, unsealed, and the log says so), and a secret saved on the card that
+differs from the variable keeps standing over it - clear it on the card, or
+run `filex settings reseed --external`, to use the variable's. ⚠ Going back
+to a release before 0.68 afterwards: enter the secret on the card there, or
+run `filex settings reseed --external` when `FILEX_ONLYOFFICE_JWT` gives it.
+
 ⚠ **The environment gives the first value; the admin page keeps it.** A
 service configured through env or `config.yaml` is written onto its stored row
 on a start where nothing is configured in it yet, and from then on the row is
@@ -225,9 +243,11 @@ the admin page's: an edit there - switching OnlyOffice off included, which
 turns the Document Server off for the editor, the office thumbnails and the
 apps' office conversions alike (the Office editor app's engine, where there
 is one, goes on) - stands across restarts, and the card is labelled **"First set by the
-environment"**. After changing `FILEX_ONLYOFFICE_URL` or
-`FILEX_ONLYOFFICE_JWT` on an install that already has the service, run
+environment"**. After changing `FILEX_ONLYOFFICE_URL` on an install that
+already has the service, run
 [`filex settings reseed --external`](CONFIGURATION.md#writing-the-environment-again-filex-settings-reseed) and restart filex (or make the same change on the card).
+The secret is the exception (since 0.68): `FILEX_ONLYOFFICE_JWT` is read at
+every start, so a changed one only needs the restart.
 
 ### 3. Make sure all three addresses work
 
@@ -433,9 +453,9 @@ Three pieces cooperate, all signed with one shared secret (HS256 / HMAC-SHA256):
    only, and only on a document key it made for that document - see
    [What a save callback is trusted for](#what-a-save-callback-is-trusted-for).
 
-The shared secret configured in filex - on *Settings → External services*, or
-seeded from `FILEX_ONLYOFFICE_JWT` - **must equal** the Document Server's JWT
-secret. That is the entire trust relationship.
+The shared secret configured in filex - saved on *Settings → External
+services*, or read from `FILEX_ONLYOFFICE_JWT` - **must equal** the Document
+Server's JWT secret. That is the entire trust relationship.
 
 ### Thumbnails
 
@@ -1572,10 +1592,11 @@ You can add a Document Server later at any time - it's purely additive.
 Only one (or neither) of URL and secret is set. Set **both** - in *Settings →
 External services*, which takes effect immediately, or as
 `FILEX_ONLYOFFICE_URL` + `FILEX_ONLYOFFICE_JWT` followed by a restart. Since
-0.57 the variables only [seed](CONFIGURATION.md#external-services) a service
+0.57 the URL only [seeds](CONFIGURATION.md#external-services) a service
 nothing is stored for yet: with an address already saved, run
-`filex settings reseed --external` before the restart, or set the secret on
-the page.
+`filex settings reseed --external` before the restart, or set it on the
+page. The secret from `FILEX_ONLYOFFICE_JWT` is read at every start (since
+0.68) unless a secret saved on the card stands over it.
 
 ⚠ A **URL with no secret** is the usual cause, and it is easy to miss: the Test
 button probes `/healthcheck` and answers "reachable" for a Document Server that
@@ -1763,8 +1784,10 @@ row, whatever put it there - **must** equal the Document Server's `JWT_SECRET`;
 a mismatch makes the Document Server reject the config (or filex reject the
 callback) with a token error. ⚠ Correct it on whichever side is wrong: an edit
 in *Admin → Settings → External services* takes effect on the next request with
-no filex restart; a changed `FILEX_ONLYOFFICE_JWT` reaches a stored row only
-through [`filex settings reseed --external`](CONFIGURATION.md#writing-the-environment-again-filex-settings-reseed) and a restart. The Document Server needs a restart either
+no filex restart; a changed `FILEX_ONLYOFFICE_JWT` takes effect when filex
+restarts (since 0.68 it is read from the environment, never stored), unless a
+secret saved on the card stands over it - clear that one, or run
+[`filex settings reseed --external`](CONFIGURATION.md#writing-the-environment-again-filex-settings-reseed). The Document Server needs a restart either
 way.
 
 A save callback that carries **no** token is refused as long as filex holds a

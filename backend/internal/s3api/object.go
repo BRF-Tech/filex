@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/httpx"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
@@ -88,7 +89,7 @@ func (h *Handler) getObject(w http.ResponseWriter, r *http.Request, p *protocola
 		return
 	}
 
-	setObjectHeaders(w, stat, etag)
+	setObjectHeaders(w, stat, etag, key)
 
 	if !bodyWanted {
 		w.WriteHeader(http.StatusOK)
@@ -176,7 +177,7 @@ func (h *Handler) readable(p *protocolauth.Principal, set *acl.Set, key string) 
 	return set.Effective(key) >= acl.LevelViewer
 }
 
-func setObjectHeaders(w http.ResponseWriter, stat storage.Object, etag string) {
+func setObjectHeaders(w http.ResponseWriter, stat storage.Object, etag, key string) {
 	// ⚠⚠ Content-Length, on HEAD as well as GET. A HEAD carries no body, so Go
 	// answers `Content-Length: 0` unless the handler sets one — and the size is
 	// the whole reason a client sends a HEAD. Without it rclone uploaded a file
@@ -187,9 +188,14 @@ func setObjectHeaders(w http.ResponseWriter, stat storage.Object, etag string) {
 	if etag != "" {
 		w.Header().Set("ETag", etag)
 	}
-	if stat.Mime != "" {
-		w.Header().Set("Content-Type", stat.Mime)
-	}
+	// The type recorded for the object, else the one its name implies - never
+	// left for net/http to guess from the bytes, so a HEAD and the GET after
+	// it agree - with the headers every file body filex serves carries: an
+	// address of this gateway opened in a browser is a page of filex's origin
+	// (/s3 shares the app's host), and an active kind (HTML, SVG, XML) must
+	// render there as an inert document, never as one of filex's own pages
+	// (httpx.ProtectServedFile). S3 clients read the type and ignore the rest.
+	httpx.ProtectServedFile(w.Header(), httpx.ServedType(stat.Mime, key))
 	if !stat.Mtime.IsZero() {
 		w.Header().Set("Last-Modified", stat.Mtime.UTC().Format(http.TimeFormat))
 	}

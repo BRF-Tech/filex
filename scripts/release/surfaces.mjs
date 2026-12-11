@@ -46,7 +46,7 @@ export const SERVER_COMMANDS = ['main.go', 'settings.go', 'office_engine.go'];
 /**
  * The CLI's packages: every backend package the CLI's commands in
  * backend/cmd/filex (every file there but the server's own, SERVER_COMMANDS)
- * reach, directly or through another - client, sync, mount, vault,
+ * reach, directly or through another - client, sync (Files On-Demand too), mount, vault,
  * decrypt, plugin validation, self-update, and what those stand on (the
  * model, the path and name rules, the storage and database layers plugin
  * validation opens). A change in one of them reaches the CLI and the desktop
@@ -68,6 +68,9 @@ export const CLI_PACKAGES = [
   'auth',
   'cliclient',
   'clientip',
+  'cloudfiles',
+  'cloudfiles/internal/winrt/storage',
+  'cloudfiles/internal/winrt/storage/provider',
   'compat',
   'dailycheck',
   'db',
@@ -87,6 +90,7 @@ export const CLI_PACKAGES = [
   'mountfs',
   'namefold',
   'netguard',
+  'ondemand',
   'pathkey',
   'perm',
   'plugin',

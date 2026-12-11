@@ -19,6 +19,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/capability"
 	"github.com/brf-tech/filex/backend/internal/db"
@@ -161,7 +162,7 @@ func (h *ExternalAdmin) List(w http.ResponseWriter, r *http.Request) {
 	out := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		secret := row.SecretEnc
-		if secret != "" {
+		if secret != "" || h.Live.EnvSecret(row.Name) != "" {
 			secret = redactedSecret
 		}
 		entry := map[string]any{
@@ -183,11 +184,18 @@ func (h *ExternalAdmin) List(w http.ResponseWriter, r *http.Request) {
 			"LastCheck":    row.LastCheck,
 			"LastState":    row.LastState,
 			"env_managed":  h.EnvManaged[row.Name],
+			// The secret in force is the environment's (FILEX_ONLYOFFICE_JWT):
+			// read from the configuration, never stored, and not changed here
+			// (external/secret.go). secret_env_var names the variable.
+			"secret_env_managed": h.Live.SecretFromEnv(row.Name, row.SecretEnc),
 			// ⚠ Advisories ride on List, not only on Test. The whole defect
 			// was a badge that looked settled without anyone pressing
 			// anything; an operator must be able to see a browser-unreachable
 			// address the moment the page paints.
 			"advisories": h.advisories(r.Context(), row.Name, row.URL, external.CallbackURLFromOptions(row.OptionsJSON), nil),
+		}
+		if h.Live.SecretFromEnv(row.Name, row.SecretEnc) {
+			entry["secret_env_var"] = external.EnvSecretVar[row.Name]
 		}
 		if row.Name == external.OnlyOffice {
 			for k, v := range h.editorLangFields(row.OptionsJSON) {
@@ -205,7 +213,7 @@ func (h *ExternalAdmin) List(w http.ResponseWriter, r *http.Request) {
 type extPatchReq struct {
 	Enabled     *bool   `json:"enabled,omitempty"`
 	URL         *string `json:"url,omitempty"`
-	Secret      *string `json:"secret,omitempty"`       // plaintext from UI; will be encrypted server-side
+	Secret      *string `json:"secret,omitempty"`       // plaintext from the page; stored sealed (external.Secrets)
 	OptionsJSON *string `json:"options_json,omitempty"` // raw JSON blob
 	// CallbackURL is the address the SERVICE reaches filex at. Sent as its own
 	// field rather than as a hand-assembled options blob so a client cannot
@@ -269,9 +277,6 @@ func (h *ExternalAdmin) Update(w http.ResponseWriter, r *http.Request) {
 	if req.URL != nil {
 		url = *req.URL
 	}
-	if req.Secret != nil && *req.Secret != redactedSecret {
-		secret = *req.Secret // TODO: encrypt with master key
-	}
 	if req.OptionsJSON != nil {
 		options = *req.OptionsJSON
 	}
@@ -323,6 +328,31 @@ func (h *ExternalAdmin) Update(w http.ResponseWriter, r *http.Request) {
 		}
 		options = merged
 		auth.AddAuditDetail(r.Context(), "editor_lang", lang)
+	}
+	if req.Secret != nil && *req.Secret != redactedSecret {
+		// The environment's secret is not changed here: it is read from the
+		// configuration and never stored (external/secret.go).
+		stored := ""
+		if cur != nil {
+			stored = cur.SecretEnc
+		}
+		if h.Live.SecretFromEnv(name, stored) {
+			writeError(w, r, http.StatusConflict, "external_secret_env_managed", apierr.Params{"env": external.EnvSecretVar[name]})
+			return
+		}
+		// Stored sealed with the instance's key, bound to this row, like
+		// every secret filex reads back; "" clears it. Without
+		// FILEX_SECRET_KEY a new secret is refused, never kept in the clear.
+		sealed, err := h.Live.Secrets().Seal(name, *req.Secret)
+		if errors.Is(err, external.ErrNoSecretKey) {
+			writeError(w, r, http.StatusConflict, "external_no_secret_key", nil)
+			return
+		}
+		if err != nil {
+			writeInternal(w, r, "external.seal", err)
+			return
+		}
+		secret = sealed
 	}
 	if err := h.Store.UpsertExternalService(r.Context(), name, enabled, url, secret, options, nowOrZero(), "unknown"); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -410,7 +440,7 @@ func (h *ExternalAdmin) Test(w http.ResponseWriter, r *http.Request) {
 		unsaved bool
 	)
 	if cur, err := h.Store.GetExternalService(r.Context(), name); err == nil && cur != nil {
-		vals, unsaved = testValuesOf(cur, draft)
+		vals, unsaved = testValuesOf(cur, h.Live, draft)
 	}
 	if unsaved && (!httpAddress(vals.url) || !httpAddress(vals.callback) || !httpAddress(vals.internal)) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
@@ -557,12 +587,14 @@ func serverURLOf(url, internal string) string {
 
 // testValuesOf lays a Test's body over the saved row. unsaved reports whether
 // anything differs from the row. A secret that is empty (the form keeps the
-// stored one) or the "***" placeholder List returns is not a change.
-func testValuesOf(cur *db.ExternalService, d extPatchReq) (testValues, bool) {
+// stored one) or the "***" placeholder List returns is not a change. The
+// saved secret is the one in force: the row's, opened (a sealed value is not
+// the secret), else the environment's.
+func testValuesOf(cur *db.ExternalService, live *external.Resolver, d extPatchReq) (testValues, bool) {
 	saved := testValues{
 		enabled:  cur.Enabled,
 		url:      cur.URL,
-		secret:   cur.SecretEnc,
+		secret:   live.SecretInForce(cur.Name, cur.SecretEnc),
 		callback: external.CallbackURLFromOptions(cur.OptionsJSON),
 		internal: external.InternalURLFromOptions(cur.OptionsJSON),
 	}

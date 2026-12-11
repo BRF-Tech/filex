@@ -243,6 +243,10 @@ export interface SyncStatus {
   events?: number;
   /** Set by markExited for exactly that engine (see events). */
   noStream?: boolean;
+  /** Files On-Demand (Windows): the pairs serving a file some program opened
+   *  in File Explorer right now (ondemand.fetching until ondemand.fetched).
+   *  No pass runs, yet stopping the engine would fail that open. */
+  fetching?: string[];
 }
 
 /** `filex sync run` exits with this status when the server answers 401, and
@@ -317,6 +321,10 @@ export function retainPairs(st: SyncStatus, ids: ReadonlySet<string>): boolean {
       changed = true;
     }
   }
+  if (st.fetching?.some((id) => !ids.has(id))) {
+    st.fetching = st.fetching.filter((id) => ids.has(id));
+    changed = true;
+  }
   return changed;
 }
 
@@ -329,6 +337,7 @@ export function retainPairs(st: SyncStatus, ids: ReadonlySet<string>): boolean {
 export function markExited(st: SyncStatus, code: number | null, stopping: boolean, signal?: string | null): void {
   st.running = false;
   st.active = null;
+  st.fetching = [];
   st.live = null;
   st.liveMessage = null;
   // A pair this engine was waiting for is not being waited for any more, and
@@ -500,6 +509,15 @@ export function absorbEvent(st: SyncStatus, ev: EngineEvent, now = new Date()): 
       // pass (`full: false`) only adds to it.
       if (ev.params.full !== false) h.renamed = [];
       return;
+    case 'ondemand': {
+      // Files On-Demand (Windows): the engine's sentence goes under the
+      // folder; a download in progress keeps the account busy (power.ts).
+      const others = (st.fetching ?? []).filter((p) => p !== id);
+      if (ev.code === 'ondemand.fetching') st.fetching = [...others, id];
+      else if (ev.code === 'ondemand.fetched') st.fetching = others;
+      h.line = ev.message;
+      return;
+    }
     case 'note':
       if (ev.code === 'pass.name.synced_as') {
         const item = { name: str(ev.params.name), local: str(ev.params.local), message: ev.message };
