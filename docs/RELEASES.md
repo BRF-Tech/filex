@@ -19,14 +19,42 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.68.0, 11 December 2026
-Files On-Demand comes to File Explorer on Windows, and this release fixes two reported security holes. In the desktop app, App settings → Synced folders → Show in File Explorer… turns one storage of your account into a folder that File Explorer shows the way it shows OneDrive: every file and folder on the server listed with its size and date, nothing downloaded until something opens it, Always keep on this device and Free up space working, and changes going both ways, on x64 and arm64 Windows (discussion #106). Fixes: a rooted S3 key's pill is no longer cut beside a long scope, and the API keys row under Connections is as wide as it was before 0.67. Security: a file read over WebDAV or the S3 gateway, a signed address included, now opens in a browser as an inert document, like the preview, so a script someone stored does not run with the session of whoever opens it (GHSA-rm9h-v4h6-g46q); ONLYOFFICE's shared secret is no longer kept in the database in the clear - FILEX_ONLYOFFICE_JWT is read from the environment and never stored, and a secret saved on the card is sealed with FILEX_SECRET_KEY (GHSA-rc63-g4f9-wf9g); both were reported by @rostislavYurievich. Sessions are now kept by their token's digest, and with FILEX_SECRET_KEY the two-factor, OIDC, webhook and SMTP secrets are sealed as well. There is no schema migration; the first start turns the open sessions into digests without signing anybody out, and going back to 0.67 afterwards signs everybody out.
+::: tip Latest - v0.68.1, 11 December 2026
+A patch for the share dialog, by @amr8t (pull request #165). The dialog now says what it used to do without a word: the PIN it prints after a link is made is shown there only once, so save it then (My shares → Copy PIN reads it back on a server with a secret key); turning Link sharing off revokes the link at once, and turning it on makes a new one; and under Request files, revoking an upload link stops it but leaves the files already received in the folder. Nothing else changes, and there is no migration.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.68.0
-docker pull ghcr.io/brf-tech/filex:full-v0.68.0
+docker pull ghcr.io/brf-tech/filex:slim-v0.68.1
+docker pull ghcr.io/brf-tech/filex:full-v0.68.1
 ```
+
+## v0.68.1
+
+<span class="filex-release-date">11 December 2026</span>
+
+A patch for the share dialog, by @amr8t (pull request #165). The dialog now says what it used to do without a word: the PIN it prints after a link is made is shown there only once, so save it then (My shares → Copy PIN reads it back on a server with a secret key); turning Link sharing off revokes the link at once, and turning it on makes a new one; and under Request files, revoking an upload link stops it but leaves the files already received in the folder. Nothing else changes, and there is no migration.
+
+## What changed
+
+### Fixed
+
+- **The share dialog says the PIN is shown once, and that turning the link
+  switch off revokes the link immediately** (by @amr8t in
+  [PR #165](https://github.com/BRF-Tech/filex/pull/165); task #475). The PIN is
+  minted with the link and the dialog does not show it again (**My shares** →
+  **Copy PIN** reads it back on a server with a secret key), and the switch
+  revokes the current link at once; neither was stated, so closing the dialog
+  looked like the PIN had been lost. The upload-link list also says that
+  revoking a link leaves the files already received in the folder.
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0681---2026-12-11)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.68.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.68.1`
 
 ## v0.68.0
 
@@ -1925,57 +1953,13 @@ The certificate check is now each connection's own: every S3, WebDAV and FTPS st
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.59.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.59.0`
 
-## v0.58.2
-
-<span class="filex-release-date">6 November 2026</span>
-
-A file on a mount inside a local storage can now be deleted. The trash lives at the storage root, so a delete from an rclone mount, an NFS share or a second disk under that root was a rename across filesystems, which the operating system refuses, and the error said "not a directory" about a file that was plainly there. A delete, a move or a restore across such a boundary now copies and then removes the source, only once all of it has arrived. On a cloud mount that means the bytes travel to the trash; adding the mount as a storage of its own keeps a delete there a rename. Thanks to @juan11perez for the report and the notes that pinned it down. S3, WebDAV and FTPS storages can also reach a server with a self-signed certificate now: FILEX_STORAGE_TLS_SKIP_VERIFY=true turns the check off, and the docs show the safer way that keeps it on. Thanks to @kladiv for asking.
-
-## What changed
-
-### Added
-
-- **S3, WebDAV and FTPS storages can reach a server with a private or
-  self-signed certificate**
-  ([GitHub #134](https://github.com/BRF-Tech/filex/issues/134), reported by
-  @kladiv). `FILEX_STORAGE_TLS_SKIP_VERIFY=true` turns the certificate check off
-  for those storages, and the log says so at startup. It is insecure:
-  [STORAGE.md](./STORAGE.md#private-and-self-signed-certificates) has what
-  that exposes, and the way that keeps the check on by trusting the certificate
-  with one read-only mount.
-
-### Fixed
-
-- **A file on a mount inside a local storage can be deleted**
-  ([GitHub #133](https://github.com/BRF-Tech/filex/issues/133), reported by
-  @juan11perez). The trash lives at the storage root, so deleting from an rclone
-  mount, an NFS share or a second disk under that root was a rename across
-  filesystems, which the operating system refuses. A move or a restore across
-  such a boundary failed the same way. The local driver now copies and then
-  deletes: the source is removed only once all of it has arrived, a link
-  travels as a link, and a file that lands in a folder while it is being moved
-  stays where it landed.
-  [STORAGE.md](./STORAGE.md#a-mount-inside-a-local-storage) has what that
-  costs on a cloud mount, and how to avoid it.
-- **A delete that fails says why.** A file on a local storage whose move into
-  the trash failed reported `open …: not a directory`, whatever the reason was,
-  because the fallback for object-store folders answered in its place.
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0582---2026-11-06)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.58.2) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.58.2`
-
 ## Earlier releases
 
-The 150 releases before v0.58.2, in brief. Full notes are on GitHub.
+The 151 releases before v0.59.0, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.58.2](https://github.com/BRF-Tech/filex/releases/tag/v0.58.2) | 6 November 2026 | A file on a mount inside a local storage can now be deleted. The trash lives at the storage root, so a delete from an rclone mount, an NFS share or a second disk under that root was a rename across filesystems, which the… |
 | [v0.58.1](https://github.com/BRF-Tech/filex/releases/tag/v0.58.1) | 5 November 2026 | Mail now goes out through servers that take AUTH LOGIN and not AUTH PLAIN. filex logged in with PLAIN whatever the server offered, so such a server answered 504 and no mail left. |
 | [v0.58.0](https://github.com/BRF-Tech/filex/releases/tag/v0.58.0) | 3 November 2026 | The forms anybody can post can now ask for a bot check: the sign-in, a demo's one-click sign-in, the PIN of a protected link and the upload into a file request, each on or off by itself on the new Admin, Bot protection page, with… |
 | [v0.57.7](https://github.com/BRF-Tech/filex/releases/tag/v0.57.7) | 30 October 2026 | A tall picture can now be read in the image viewer, thanks to @chengjie (PR #131). An image still opens fitted to the window, where a long scan or screenshot is a narrow strip; two new buttons beside the zoom controls change that. |
@@ -2129,4 +2113,4 @@ The 150 releases before v0.58.2, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-11 from 170 published releases.</small>
+<small>Last refreshed 2026-12-11 from 171 published releases.</small>
