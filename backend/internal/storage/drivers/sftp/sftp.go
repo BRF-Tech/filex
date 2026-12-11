@@ -474,7 +474,9 @@ func (d *Driver) Copy(ctx context.Context, src, dst string) error {
 			return err
 		}
 		defer in.Close()
-		out, err := cl.Create(d.join(dst))
+		abs := d.join(dst)
+		_ = cl.MkdirAll(path.Dir(abs))
+		out, err := cl.Create(abs)
 		if err != nil {
 			return err
 		}
