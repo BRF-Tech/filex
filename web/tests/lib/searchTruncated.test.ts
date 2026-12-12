@@ -58,7 +58,7 @@ describe('FileExplorer says when a search was cut', () => {
   });
 
   it('every load starts un-cut, and a search takes the answer’s word for it', () => {
-    const body = EXPLORER.match(/async function loadListing\(path\?: string\) \{([\s\S]*?)\n\}\n/);
+    const body = EXPLORER.match(/async function loadListing\([^)]*\) \{([\s\S]*?)\n\}\n/);
     expect(body, 'loadListing() is gone').not.toBeNull();
     // First statement: an earlier search's verdict must not outlive it.
     expect(body![1]).toMatch(/^\s*(\/\*[\s\S]*?\*\/\s*|\/\/[^\n]*\n\s*)*searchTruncated\.value = false;/);

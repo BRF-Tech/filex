@@ -338,11 +338,14 @@ func outsideWindow(t *testing.T) {
 	t.Cleanup(func() { nowFunc = old })
 }
 
+// A pair synced before: outside the window it waits. (A new pair's first sync
+// does not: syncwindow_first_test.go.)
 func TestSyncRun_OutsideTheWindowDoesNothing(t *testing.T) {
 	dir, st := syncEnv(t)
 	srv, hits := countingServer(t)
-	_, err := st.AddPair(filesync.Pair{Local: filepath.Join(dir, "mirror"), Remote: "docs://work"})
+	p, err := st.AddPair(filesync.Pair{Local: filepath.Join(dir, "mirror"), Remote: "docs://work"})
 	require.NoError(t, err)
+	syncedBefore(t, st, p.ID)
 	outsideWindow(t)
 
 	err, out, _ := runSync(t, context.Background(), "run", "--url", srv.URL, "--token", "t", "--window", "22:00-07:00")
@@ -354,8 +357,9 @@ func TestSyncRun_OutsideTheWindowDoesNothing(t *testing.T) {
 func TestSyncRun_TheWatcherWaitsForTheWindow(t *testing.T) {
 	dir, st := syncEnv(t)
 	srv, hits := countingServer(t)
-	_, err := st.AddPair(filesync.Pair{Local: filepath.Join(dir, "mirror"), Remote: "docs://work"})
+	p, err := st.AddPair(filesync.Pair{Local: filepath.Join(dir, "mirror"), Remote: "docs://work"})
 	require.NoError(t, err)
+	syncedBefore(t, st, p.ID)
 	outsideWindow(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)

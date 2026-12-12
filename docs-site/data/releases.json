@@ -3,6 +3,21 @@
   "generatedAt": "2026-12-11",
   "releases": [
     {
+      "tag": "v0.68.1",
+      "date": "2026-12-11T12:35:19Z",
+      "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.68.1",
+      "prerelease": false,
+      "headline": null,
+      "groups": [],
+      "prose": "## What changed\n\n### Fixed\n\n- **The share dialog says the PIN is shown once, and that turning the link\n  switch off revokes the link immediately** (by @amr8t in\n  [PR #165](https://github.com/BRF-Tech/filex/pull/165); task #475). The PIN is\n  minted with the link and the dialog does not show it again (**My shares** →\n  **Copy PIN** reads it back on a server with a secret key), and the switch\n  revokes the current link at once; neither was stated, so closing the dialog\n  looked like the PIN had been lost. The upload-link list also says that\n  revoking a link leaves the files already received in the folder.\n\n[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0681---2026-12-11)\n\n- **Documentation** - <https://docs.filex.sh>\n- **Report a bug** - <https://github.com/BRF-Tech/filex/issues>\n- **Full changelog** - <https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>\n- **Every release** - <https://github.com/BRF-Tech/filex/releases>",
+      "images": [
+        "ghcr.io/brf-tech/filex:slim-v0.68.1",
+        "ghcr.io/brf-tech/filex:full-v0.68.1"
+      ],
+      "hasDesktop": true,
+      "assetCount": 37
+    },
+    {
       "tag": "v0.68.0",
       "date": "2026-12-11T09:15:45Z",
       "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.68.0",

@@ -1427,7 +1427,7 @@
   "server.sync.live.off": "Yoklama - canlı değişiklikler kapalı; {seconds} sn’de bir kontrol ediliyor",
   "server.sync.window.waiting": "eşitleme saatleri bekleniyor, {window}",
   "server.sync.window.closed": "{window} eşitleme saatleri sona erdi; kalanı saatler yeniden başlayınca sürer",
-  "server.sync.window.outside": "{window} eşitleme saatlerinin dışında; hiçbir şey yapılmadı",
+  "server.sync.window.outside": "{window} eşitleme saatlerinin dışında; daha önce eşitlenen klasörler saatleri bekliyor",
   "server.sync.window.any": "Her zaman eşitlenir",
   "server.sync.window.ok": "{start} ile {end} arasında eşitlenir",
   "server.sync.window.bad": "{input} bir eşitleme saati aralığı değil: SS:DD-SS:DD biçiminde olmalı, örneğin 22:00-07:00",

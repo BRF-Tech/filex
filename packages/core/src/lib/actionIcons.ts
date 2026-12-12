@@ -139,6 +139,10 @@ const GLYPHS: Record<string, string> = {
   refresh: '<path d="M20.5 12a8.5 8.5 0 1 1-2.49-6.01"/><path d="M18 1.5V6h-4.5"/>',
   /* ── desktop sync ("keep on this device") ────────────────────────────── */
   'keep-local': PIN,
+  /* #481 — two arrows chasing each other: kept in step, both ways. */
+  'sync-to':
+    '<path d="M4.5 10.5a7.5 7.5 0 0 1 13-4.2L19.5 8.5"/><path d="M19.5 3.5v5h-5"/>' +
+    '<path d="M19.5 13.5a7.5 7.5 0 0 1-13 4.2L4.5 15.5"/><path d="M4.5 20.5v-5h5"/>',
   'keep-online':
     '<path d="M7 18.5h10a3.5 3.5 0 0 0 0-7 5 5 0 0 0-9.6-1.2A4.2 4.2 0 0 0 7 18.5z"/>',
   /* Kept because a parent folder is kept — the pin, with the branch it came

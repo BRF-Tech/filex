@@ -1510,7 +1510,7 @@
   "server.sync.live.off": "Polling - live changes are switched off; checked every {seconds} s",
   "server.sync.window.waiting": "waiting for the sync window, {window}",
   "server.sync.window.closed": "The sync window {window} closed; the rest continues when it opens",
-  "server.sync.window.outside": "Outside the sync window {window}; nothing was done",
+  "server.sync.window.outside": "Outside the sync window {window}; folders synced before wait for it",
   "server.sync.window.any": "Syncs at any time",
   "server.sync.window.ok": "Syncs between {start} and {end}",
   "server.sync.window.bad": "{input} is not a sync window: write it as HH:MM-HH:MM, for example 22:00-07:00",

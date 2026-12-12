@@ -176,8 +176,9 @@ that documents it. The [README](../README.md) is the short tour, with pictures;
   works) on by default, limited per network and guarded by the bot check
   ([docs/RBAC.md](RBAC.md#what-a-new-account-starts-with)). The same setting can give each
   new account a folder of its own, named after the account's uid and held as its owner,
-  which the explorer shows to the owner as **My folder**
-  ([A folder of its own](RBAC.md#a-folder-of-its-own)), and a storage quota: one for
+  which the explorer shows to the owner as **My folder** and a synced copy names after its
+  owner ([A folder of its own](RBAC.md#a-folder-of-its-own),
+  [on a computer](SYNC.md#accounts-own-folders)), and a storage quota: one for
   every new account (unlimited by default) and a value of its own for any role. The quota
   reaches every new account, the ones an administrator makes on **Users** too, where the
   form fills it in and it can be changed; accounts that exist keep theirs
@@ -256,7 +257,9 @@ the web UI and the embeds render, not a separate half-copy. Install it from
   under one filex folder on the machine (one per account, movable from App settings);
   everything else stays online-only, and every row says which it is (✓ ◐ ⟳ ☁). "Keep online only" hands the
   local copy back to the Trash, or leaves it
-  ([docs/DESKTOP.md](DESKTOP.md#keeping-folders-on-this-computer)).
+  ([docs/DESKTOP.md](DESKTOP.md#keeping-folders-on-this-computer)). **Sync this folder…**
+  on the same menu syncs a folder into one you pick anywhere on the disk
+  ([docs/DESKTOP.md](DESKTOP.md#syncing-folders-by-hand)).
 - **Files On-Demand in File Explorer (Windows)** - one switch shows a storage in File
   Explorer the way OneDrive does: every file listed with its size and date, downloaded
   when something opens it, *Always keep on this device* and *Free up space* in the

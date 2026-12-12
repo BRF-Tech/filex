@@ -5479,9 +5479,12 @@ function wireIpc(): void {
     return publicState();
   });
 
-  ipcMain.handle('sync:add', async (_e, remotePath: string) => {
-    const acc = activeAccount(state);
-    if (!acc) throw new Error('no active account');
+  // App settings' "Sync a folder…" (the active account) and the explorer's
+  // "Sync this folder…" (#481: the account its window was mounted for, as
+  // the keep hooks do, so a rail switch cannot pair it with another one).
+  ipcMain.handle('sync:add', async (_e, remotePath: string, accountId?: string) => {
+    const acc = accountId ? state.accounts.find((a) => a.id === String(accountId)) : activeAccount(state);
+    if (!acc) throw new Error(accountId ? 'unknown account' : 'no active account');
     const remote = String(remotePath || '').trim();
     // The remote side must name a storage. A bare path is ambiguous the moment
     // a server hosts more than one, and guessing would pair the wrong folder.

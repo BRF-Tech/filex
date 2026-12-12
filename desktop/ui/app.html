@@ -993,8 +993,10 @@
         'set.limit_mb':         ['{n} MB/s', '{n} MB/sn'],
         'set.limit_custom':     ['Currently {n} KB/s', 'Şu an {n} KB/sn'],
         'set.window':           ['When to sync', 'Ne zaman eşitlensin'],
-        'set.window_sub':       ['Evenings & nights is 19:00-08:00, nights 22:00-07:00, local time. Outside those hours no new sync round starts; one still running when they end stops and carries on next time.',
-                                 'Akşam ve gece 19:00-08:00, gece 22:00-07:00 arasıdır (yerel saat). Bu saatlerin dışında yeni eşitleme turu başlamaz; saat dolduğunda süren tur durur ve bir sonrakinde devam eder.'],
+        // #481 (GitHub #163): a folder added outside the hours used to wait
+        // for them with nothing on the computer; its first sync runs at once.
+        'set.window_sub':       ['Evenings & nights is 19:00-08:00, nights 22:00-07:00, local time. Outside those hours no new sync round starts; one still running when they end stops and carries on next time. A folder you add has its first sync at once, at any hour.',
+                                 'Akşam ve gece 19:00-08:00, gece 22:00-07:00 arasıdır (yerel saat). Bu saatlerin dışında yeni eşitleme turu başlamaz; saat dolduğunda süren tur durur ve bir sonrakinde devam eder. Yeni eklenen bir klasörün ilk eşitlemesi saat ne olursa olsun hemen yapılır.'],
         'set.window_any':       ['Any time', 'Her zaman'],
         'set.window_19:00-08:00': ['Evenings & nights', 'Akşam ve gece'],
         'set.window_22:00-07:00': ['Nights', 'Gece'],
@@ -1586,6 +1588,9 @@
             keep: (remote, kind) => window.filexApp.syncKeep(account.id, remote, kind === 'file'),
             unkeep: (remote) => window.filexApp.syncUnkeep(account.id, remote),
             reveal: (remote) => window.filexApp.syncReveal(account.id, remote),
+            // #481 - "Sync this folder…": App settings' Sync a folder…, with
+            // the server folder given; the app asks where on this computer.
+            syncTo: (remote) => window.filexApp.addSync(remote, account.id),
             status: () => window.filexApp.syncStatus(account.id),
             // One subscriber — the mounted explorer. A rail switch remounts
             // and overwrites it, so a stale component never gets poked.

@@ -279,6 +279,8 @@ type onDemandHost struct {
 	api   *cliclient.Client
 	rep   *syncReporter
 	locks *pairLocks
+	// homes names the accounts' own folders (synchomenames.go); nil: by uid.
+	homes *homeNamer
 	// noteLocal, set by the live loop, is told when something changed under
 	// a root (one pass follows, debounced by the loop).
 	noteLocal func(pairID, dir string)
@@ -442,7 +444,7 @@ func (h *onDemandHost) connect(p filesync.Pair) (*odRoot, error) {
 	}
 	r := &odRoot{pair: p}
 	r.prov = &ondemand.Provider{Root: p.Local, Storages: []string{rp.Adapter}, R: odRemote{h.api}, P: ondemand.System{},
-		Queue: q, Skip: h.skipFor(p.ID), Report: func(e ondemand.Event) {
+		Queue: q, Skip: h.skipFor(p.ID), HomeNames: h.homes.cached, Report: func(e ondemand.Event) {
 			r.mu.Lock()
 			if r.counts != nil {
 				r.counts[e.Code]++
@@ -490,6 +492,7 @@ func (h *onDemandHost) connect(p filesync.Pair) (*odRoot, error) {
 // what changed here".
 func (h *onDemandHost) pass(ctx context.Context, p filesync.Pair, dirs []string) (filesync.Result, error) {
 	started := time.Now()
+	h.homes.get(ctx) // fresh names for the placeholders this pass makes
 	r, err := h.ensure(p)
 	if err != nil {
 		return filesync.Result{}, err

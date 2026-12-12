@@ -95,6 +95,10 @@ func Fit(name, goos string) string {
 	return fitStem(strings.TrimSuffix(name, ext), ext, goos)
 }
 
+// Tailed is stem+tail with the stem shortened until it fits on goos: the tail
+// (an account's mark, " (1a2b3c4d)") is never the part that is cut.
+func Tailed(stem, tail, goos string) string { return fitStem(stem, tail, goos) }
+
 // fitStem is stem+tail with the stem shortened until it fits.
 func fitStem(stem, tail, goos string) string {
 	for stem != "" && tooLong(stem+tail, goos) {

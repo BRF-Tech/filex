@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/brf-tech/filex/backend/internal/homename"
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/localname"
 )
@@ -45,7 +46,11 @@ import (
 //     `CON` → `_CON`, the second of two twins → `rapor (2).docx`), downloaded
 //     under it and REPORTED ("synced to this computer as …");
 //   - nothing at all when the alias is already the name of a file here that
-//     is not this item: it is not downloaded, and that is reported.
+//     is not this item: it is not downloaded, and that is reported;
+//   - an account's own folder (stored under the account's uid, task #400) new
+//     to this computer: its owner's name, as the server tells it
+//     (Engine.HomeNames, internal/homename; GitHub #163). Not reported: it
+//     is the name the folder is meant to have here.
 //
 // The pairing (server name → name here) is kept in the pair's state
 // (names/<pair-id>.json) and is the same on every pass. Everything after the
@@ -92,6 +97,15 @@ type NameReport struct {
 	Other string `json:"other,omitempty"`
 	// Why is ReasonSyncedAs's cause: a localname code or WhyTwin.
 	Why string `json:"why,omitempty"`
+}
+
+// homeLabel is the owner's label of the server item r when it is an
+// account's own folder the server named (Engine.HomeNames), else "".
+func (e *Engine) homeLabel(r string, n Node) string {
+	if len(e.HomeNames) == 0 || !n.IsDir || !homename.IsUID(path.Base(r)) {
+		return ""
+	}
+	return e.HomeNames.Label(joinRemote(e.Pair.Remote, r))
 }
 
 // goos is the operating system whose names the local folder follows:
@@ -182,6 +196,31 @@ func (m *nameMap) covers(rel string) bool {
 	return false
 }
 
+// sides tells the server's path and the path here of a folder rel that lies
+// in an aliased item (covers), when rel can be read as one side's only: a rel
+// both pairings could have written is not guessed at.
+func (m *nameMap) sides(rel string) (server, here string, ok bool) {
+	if m == nil {
+		return "", "", false
+	}
+	inServer, inHere := false, false
+	for p := rel; p != ""; p = parentDir(p) {
+		if _, ok := m.toLocal[p]; ok {
+			inServer = true
+		}
+		if _, ok := m.toRemote[p]; ok {
+			inHere = true
+		}
+	}
+	switch {
+	case inServer && !inHere:
+		return rel, translate(m.toLocal, rel), true
+	case inHere && !inServer:
+		return translate(m.toRemote, rel), rel, true
+	}
+	return "", "", false
+}
+
 // remotePath is the server's `adapter://path` for an item here.
 func (e *Engine) remotePath(rel string) string {
 	return joinRemote(e.Pair.Remote, e.names.remoteRel(rel))
@@ -195,7 +234,11 @@ func (e *Engine) loadNames() {
 	e.names = newNameMap(saved)
 }
 
-// saveNames writes the pairings back when the pass changed them.
+// saveNames writes the pairings back when the pass changed them. A pass calls
+// it right after mapNames, BEFORE anything is carried out, and again at its
+// end: the ledger is checkpointed during a pass, and a row it writes under a
+// name here whose pairing was not written would, after a stop, read as an item
+// deleted on the server and fetched again under another name.
 func (e *Engine) saveNames() error {
 	if e.names == nil || !e.names.dirty {
 		return nil
@@ -312,6 +355,11 @@ func (e *Engine) mapNames(local, remote Snapshot, base Baseline, full bool) (Sna
 			if localname.Key(path.Base(l), goos) == localname.Key(name, goos) {
 				return
 			}
+			// An own folder under its owner's name (step 2b) is not a name
+			// this computer could not use: nothing to tell.
+			if homename.IsUID(name) && localname.Problem(name, goos) == "" {
+				return
+			}
 			why := localname.Problem(name, goos)
 			if why == "" {
 				why = WhyTwin
@@ -345,9 +393,14 @@ func (e *Engine) mapNames(local, remote Snapshot, base Baseline, full bool) (Sna
 		}
 		sort.SliceStable(rest, func(i, j int) bool { return rank(rest[i]) < rank(rest[j]) })
 		var deferred []string
+		var homes []string // own folders new here (2b)
 		for _, r := range rest {
 			name := path.Base(r)
 			k := localname.Key(name, goos)
+			if e.homeLabel(r, remote[r]) != "" && rank(r) == 2 && here[k] == "" {
+				homes = append(homes, r)
+				continue
+			}
 			if claimed[k] {
 				deferred = append(deferred, r)
 				continue
@@ -365,6 +418,64 @@ func (e *Engine) mapNames(local, remote Snapshot, base Baseline, full bool) (Sna
 				continue
 			}
 			deferred = append(deferred, r)
+		}
+		// 2b. An account's own folder new to this computer: its owner's name
+		// (internal/homename). After every other item has its own name, so a
+		// real item of that name keeps it; marked with the uid when it is
+		// taken or two owners share it; the uid when even that is taken.
+		if len(homes) > 0 {
+			taken := map[string]bool{} // what the items left for 3 will want
+			for _, r := range deferred {
+				taken[localname.Key(localname.Alias(path.Base(r), goos), goos)] = true
+			}
+			wants := map[string]int{}
+			for _, r := range homes {
+				if n := homename.Local(e.homeLabel(r, remote[r]), goos); n != "" {
+					wants[localname.Key(n, goos)]++
+				}
+			}
+			// pick is the rel here an own folder takes under name, if it can:
+			// a name no server item has or will want, free here or held by a
+			// folder that nothing else is - this one, from an earlier pairing
+			// of this folder (a pair added again over its old mirror, a kept
+			// folder taken in by its parent). That folder is compared, not
+			// copied, as any folder of the same name is on a first sync.
+			pick := func(name string) (string, bool) {
+				if name == "" {
+					return "", false
+				}
+				k := localname.Key(name, goos)
+				if claimed[k] || taken[k] {
+					return "", false
+				}
+				lr, isHere := here[k]
+				if !isHere {
+					return join(name), true
+				}
+				if _, known := base[lr]; known || claimedLocal[lr] || !local[lr].IsDir {
+					return "", false
+				}
+				return lr, true
+			}
+			for _, r := range homes {
+				uid, label := path.Base(r), e.homeLabel(r, remote[r])
+				if name := homename.Local(label, goos); wants[localname.Key(name, goos)] < 2 {
+					if l, ok := pick(name); ok {
+						assign(r, l)
+						continue
+					}
+				}
+				if l, ok := pick(homename.Marked(label, uid, goos)); ok {
+					assign(r, l)
+					continue
+				}
+				// No name to give: the uid, as any other item.
+				if k := localname.Key(uid, goos); !claimed[k] && localname.Problem(uid, goos) == "" {
+					assign(r, join(uid))
+					continue
+				}
+				deferred = append(deferred, r)
+			}
 		}
 		// 3. An alias for what is left.
 		for _, r := range deferred {

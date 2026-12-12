@@ -193,7 +193,7 @@ describe('FileExplorer goes through the tickets', () => {
 
   it('load() hands its listing to tickets.follow', () => {
     expect(src).toMatch(
-      /function load\(path\?: string\): Promise<void> \{\s*return tickets\.follow\(\(\) => loadListing\(path\)\);\s*\}/,
+      /function load\(path\?: string, options: LoadOptions = \{\}\): Promise<void> \{\s*return tickets\.follow\(\(\) => loadListing\(path, options\)\);\s*\}/,
     );
   });
 
@@ -203,7 +203,9 @@ describe('FileExplorer goes through the tickets', () => {
     expect(load).toMatch(/tickets\.going\(want\);/);
     const guard = load.indexOf('if (!isNewestLoad(ticket)) return;');
     const commit = load.indexOf('files.value = filterListing(resp.files);');
-    const address = load.indexOf('currentPath.value = arrived;');
+    // The address is committed through commitCurrentPath, which carries
+    // whether the move is a browser history entry (PR #169).
+    const address = load.indexOf('commitCurrentPath(arrived, options.history);');
     expect(guard, 'the guard').toBeGreaterThan(-1);
     expect(commit, 'the rows').toBeGreaterThan(guard);
     expect(address, 'the address').toBeGreaterThan(guard);

@@ -7,6 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.68.2] - 2026-12-12
+
+### Added
+
+- **Right-click a folder → Sync this folder…** in the desktop app (reported by
+  @factoryhub in [GitHub #163](https://github.com/BRF-Tech/filex/issues/163);
+  task #481). It is *App settings → Sync a folder…* with the server folder
+  already chosen: the app asks only where on this computer to sync it.
+  Before, that flow was reachable from App settings alone, and the folder's
+  own menu offered only *Keep on this computer*, which mirrors under the
+  filex folder. It is offered beside *Keep on this computer* on a folder
+  nothing synced covers yet; the explorer shows it where the host says it can
+  sync (the desktop app), so the web app and the embeds are unchanged.
+- **Accounts' own folders are named after their owners on this computer**
+  (reported by @factoryhub in
+  [GitHub #163](https://github.com/BRF-Tech/filex/issues/163); task #481).
+  The server stores each account's own folder under the account's uid, and a
+  synced copy carried that uid onto the disk, so an administrator keeping the
+  storage saw a row of `1a2b3c4d-…` folders and no way to tell whose they
+  were. The desktop app, `filex sync` and Files On-Demand now give such a
+  folder its owner's name (the one the explorer shows: display name, then
+  username, then address), `Ali (1a2b3c4d)` when two owners share a name or a
+  real item has it. Only on the computer: the server keeps the uid, changes
+  go both ways through the engine's name pairing, and nothing on the server
+  is uploaded, made, renamed or deleted because of it. The name is given once
+  and kept, so an owner renamed later renames nothing. A copy made before
+  0.68.2 keeps its uid folders (renaming them under a running mirror is not
+  safe); folders new to it take the names. *Keep on this computer* on *My
+  folder* itself still mirrors it under its uid
+  ([docs/SYNC.md](docs/SYNC.md#accounts-own-folders)). Along with it, a
+  change the server announces inside a folder synced under another name (an
+  own folder, or a [safe name](docs/SYNC.md#names-your-computer-cannot-hold))
+  is carried by that folder's own pass; it used to wait for the next full
+  pass. The name pairing is now written before anything of a pass is carried
+  out, so a pass stopped half-way cannot leave files whose pairing is lost.
+
+### Fixed
+
+- **A folder's first sync no longer waits for the sync window** (reported by
+  @factoryhub in [GitHub #163](https://github.com/BRF-Tech/filex/issues/163);
+  task #481). With *When to sync* set to *Evenings & nights* or *Nights*, a
+  folder added during the day stayed empty on the computer until the window
+  opened, and nothing said why. A pair that has never finished a round now
+  syncs at once, at any hour, and that round is not stopped when the window
+  closes; the window holds the pair from its second round on. A watcher also
+  reads the pair list while the window is closed, so a folder added then is
+  picked up straight away, and `filex sync run --window` outside the window
+  runs the first sync of new pairs and leaves the others
+  (`sync: outside the sync window …; folders synced before wait for it`).
+- **Browser Back/Forward walk the explorer's folder trail instead of leaving
+  the app** (by @mgarmash in
+  [PR #169](https://github.com/BRF-Tech/filex/pull/169); GitHub #168,
+  task #480). In the hash persistence modes a folder the person opens is now a
+  browser history entry, so the browser's own Back and Forward commands move
+  between folders, virtual views and the storage picker inside the explorer.
+  The first restore, a clamped root, dead-link cleanup, a tab switch and the
+  load answering Back/Forward replace the entry they stand on rather than
+  adding noise; Home is canonicalised as `#.home`, so the view a session
+  started from has an address of its own, and the picker itself is `#/`, so it
+  remains distinct from a hashless URL on a remount. The SPA router no longer
+  mistakes a one-segment folder hash for a settings-card anchor either.
+- **Replacing a file on an SFTP storage with overwrite versioning on
+  works** (by @mgarmash in
+  [PR #167](https://github.com/BRF-Tech/filex/pull/167); GitHub #166,
+  task #477). The copy kept before the overwrite goes to
+  `.versions/<node>/`, a folder that does not exist before a file's first
+  version; the SFTP driver's copy did not create it, as its upload and move
+  already did, so the copy failed with `storage: not found` and the server
+  refused the overwrite (HTTP 503) rather than lose the old bytes, whether
+  the file was replaced from the web, the desktop app or `filex sync`.
+
 ## [0.68.1] - 2026-12-11
 
 ### Fixed

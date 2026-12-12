@@ -62,6 +62,7 @@ import { fetchVisibleStorages, type VisibleStorage } from '@/lib/visibleStorages
 // that owns both shapes (core lib/notificationTarget: `qualifiedFromHash`,
 // imported above), never by slicing a string here. See its note.
 import { signOut } from '@/lib/signOut';
+import { notificationArrivals } from '@/lib/notificationNav';
 import { useSettingsDeepLink } from '@/composables/useSettingsDeepLink';
 // Live collaboration (WebSocket + presence) now lives INSIDE @brftech/filex-core's
 // FileExplorer, so every consumer (this panel + the embedded webcomponent) gets
@@ -567,16 +568,17 @@ async function revealSelection(qualified: string): Promise<boolean> {
 }
 
 // A click from the bell while ALREADY on this page changes the route without
-// remounting anything, so the reveal has to be driven by the route as well as
-// by mount.
-watch(
-  () => [route.hash, selectFromQuery.value, JSON.stringify(appFromQuery.value)] as const,
-  () => {
-    // ⚠ `?app=` alone is enough. It used to need `?select=` as well, which
-    // silently discarded every deep link whose target was a FOLDER.
-    if (selectFromQuery.value || appFromQuery.value) void revealAndOpen();
-  },
-);
+// remounting anything, so the reveal is driven by that arrival as well as by
+// mount (lib/notificationNav notificationArrivals).
+// ⚠⚠ Never by `route.hash`: the explorer moves it itself, with every folder
+// opened and every Back/Forward (PR #169), and a reveal on each of those
+// selected the linked row again and asked for the app's action again
+// (notificationArrivals' note).
+watch(notificationArrivals, () => {
+  // ⚠ `?app=` alone is enough. It used to need `?select=` as well, which
+  // silently discarded every deep link whose target was a FOLDER.
+  if (selectFromQuery.value || appFromQuery.value) void revealAndOpen();
+});
 
 // `?storage=` deep links: `/admin/explore?storage=s3-test` →
 // initialPath becomes `s3-test://`. Without one the explorer opens

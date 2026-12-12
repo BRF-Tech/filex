@@ -237,7 +237,9 @@ Nothing below changes when the desktop app drives the engine - but you rarely
 type any of it there. Right-click a folder, a single file, or a whole storage in the window →
 **Keep on this computer**, and the app makes the pair for you: one root folder
 per account, chosen once (and movable later from Settings), with every kept item
-mirrored under it as `<root>/<storage>/<path…>`. Every row then carries a badge
+mirrored under it as `<root>/<storage>/<path…>`. **Sync this folder…**, beside it
+on a folder's menu, makes the pair with a local folder you pick instead - the
+same `filex sync add` as Settings' *Sync a folder…*. Every row then carries a badge
 saying where it lives - ✓ here, ◐ holding kept items below, ⟳ syncing now,
 ☁ online-only. Keeping a parent absorbs kept children into a single
 pair; **Keep online only** removes the pair and asks whether the local copy
@@ -330,7 +332,19 @@ dead-connection pings are never delayed by it.
 may wrap midnight). A round still busy when the window closes is stopped the
 way Ctrl-C stops it - its checkpoint written - and carries on in the next
 window. Outside the window a watcher says `sync: waiting for the sync window …`
-once and waits; a one-off `sync run` does nothing and says so.
+once and waits; a one-off `sync run` leaves the pairs synced before and says so
+(`sync: outside the sync window …; folders synced before wait for it`).
+
+A pair's **first** sync is not held to the window. A pair that has never
+finished a round (it has no baseline yet) syncs at once, outside the window
+too, and that round is not stopped when the window closes; the window holds the
+pair from its second round on. So a folder added at noon with *Evenings &
+nights* chosen is on the computer at once, not at 19:00 (before 0.68.2 it
+waited, and nothing on the computer said why). A watcher reads the pair list
+while the window is closed as well, so a pair added then gets its first round
+straight away. A first round stopped part-way - the app quit, the computer shut
+down - has left a checkpoint, and the rest of it waits for the window like any
+other round.
 
 The `transfer:` progress line carries bytes and, after the first few seconds,
 an estimate: `transfer: 120/11704 (1.2 GiB of 52.6 GiB, about 8h 10m left)`.
@@ -410,7 +424,8 @@ filex sync run --watch 30s
 - The rules of folder sync hold: an edit made here and on the server keeps both
   ([the naming](#a-conflict-compares-the-bytes-first)); a server delete of a
   file changed here sends your version back; a name this computer cannot hold
-  is shown under a [safe name](#names-your-computer-cannot-hold).
+  is shown under a [safe name](#names-your-computer-cannot-hold), and an
+  account's own folder under its [owner's name](#accounts-own-folders).
 - End-to-end encrypted folders are not shown; a read-only folder's files are
   read-only here.
 - `filex sync pin <path>` / `unpin <path>` are *Always keep* and *Free up
@@ -699,6 +714,53 @@ A copy an older version wrote under another name (`report` for the server's
 `report.`) is taken as that file when it is the same kind; a folder an older
 version made out of a name (`back` for the server's `back\slash.txt`) stays
 here, unsynced, and is reported (`pass.name.image`).
+
+## Accounts' own folders
+
+With the *own folder* of [New accounts](RBAC.md#a-folder-of-its-own) on, the
+server stores each account's folder under the account's uid
+(`docs/users/1a2b3c4d-…`): a username can change or be given to someone
+else, a uid cannot. On this computer that folder is named after its owner
+instead (since 0.68.2):
+
+- **The name is the one the server tells.** Your own folder and the folders
+  of others you can see (an administrator keeping the storage's root sees
+  everyone's) take the owner's name: display name, then username, then
+  address, the same name the explorer shows. The engine asks the server once
+  every five minutes (`GET /api/files/capabilities` for which folders are
+  whose, `GET /api/auth/me` for your own name).
+- **Only on this computer.** On the server the folder keeps its uid: a change
+  you make in `Ali Veli/` goes to `users/1a2b3c4d-…/`, and a change there
+  comes down to `Ali Veli/`. The pairing is kept with the engine's state
+  (`names/<pair-id>.json`), as for a [safe name](#names-your-computer-cannot-hold).
+  Nothing on the server is uploaded, made, renamed or deleted because of it.
+- **Given once, then kept.** The name is chosen when the folder first comes to
+  this computer. An owner who changes their name later, an account deleted, or
+  a server that stops telling, renames nothing here: the folder keeps the
+  name it was given.
+- **Told apart when two would meet.** Two owners of one name in a folder, or a
+  real file or folder of that name beside it on the server, give the own
+  folder the first eight characters of its uid: `Ali (1a2b3c4d)`. When even
+  that is taken, it keeps the uid.
+- **A folder of that name already here** that no other server item is (a pair
+  added again over its old copy, or a kept folder taken in by its parent) is
+  taken as that own folder: compared like any first sync, not copied again.
+- **A copy made before 0.68.2 keeps its uid folders.** Renaming a folder on
+  the disk under a running mirror is not safe (an open file, or a stop between
+  the folder and the engine's record, would read as a delete), so it is not
+  done. A folder that comes to that copy later (a new account) takes its
+  owner's name. To have the names in an older copy, stop syncing the folder
+  and add it again into an empty folder.
+- **A server that tells nothing of own folders** (older than 0.64, which
+  started telling the explorer) leaves every folder under its uid, as before.
+- **Not yet for a pair whose server folder IS an own folder** (or lies inside
+  one): *Keep on this computer* on *My folder* itself still mirrors it under
+  `<root>/<storage>/<parent>/<uid>`. Keep the storage or the parent instead,
+  or use *Sync this folder…* and name the local folder yourself.
+
+[Files On-Demand](#files-on-demand-windows) follows the same rules: the
+placeholder of an own folder is named after its owner, its identity keeps the
+uid, and a placeholder made before 0.68.2 keeps its name.
 
 ---
 

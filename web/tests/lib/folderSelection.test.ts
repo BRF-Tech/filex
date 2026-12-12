@@ -35,7 +35,7 @@ function body(signature: string): string {
 describe('load() settles the selection when the folder changes', () => {
   // The listing itself is loadListing; load() follows the newest of them
   // (lib/listingTickets `follow`, tests/lib/listingTickets.test.ts).
-  const load = body('async function loadListing(path?: string) {');
+  const load = body('async function loadListing(');
 
   it('clears BOTH the selection and the rows it resolves against', () => {
     const helper = load.match(/const arriveAt = \(to: string\) => \{([\s\S]*?)\n {2}\};/);
@@ -52,11 +52,16 @@ describe('load() settles the selection when the folder changes', () => {
 
   it('every commit of a folder goes through it — the listing, the drive root and a dead link', () => {
     // Everything after the virtual-view early return is a real folder load.
+    // A folder is committed through commitCurrentPath (PR #169: it carries
+    // whether the move is a browser history entry or a correction), never by
+    // writing currentPath here directly - a direct write would be a commit
+    // this count does not see.
     const real = load.slice(load.indexOf('const leaving'));
-    const commits = [...real.matchAll(/currentPath\.value = /g)].length;
+    expect(real).not.toMatch(/currentPath\.value = /);
+    const commits = [...real.matchAll(/\bcommitCurrentPath\(/g)].length;
     const arrivals = [...real.matchAll(/\barriveAt\(/g)].length;
     expect(commits).toBeGreaterThanOrEqual(2);
-    // one arrival per currentPath commit, plus the not-found state
+    // one arrival per commit, plus the not-found state
     expect(arrivals).toBe(commits + 1);
     expect(real).toMatch(/notFoundPath\.value = String\(requested\);\s*\n\s*arriveAt\(String\(requested\)\);/);
     // …and before the new rows land, so no frame shows the old selection over them

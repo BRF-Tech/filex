@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/cloudfiles"
+	"github.com/brf-tech/filex/backend/internal/homename"
 	"github.com/brf-tech/filex/backend/internal/localname"
 )
 
@@ -44,6 +45,11 @@ type Provider struct {
 	// Skip, when set, names local paths inside the root that belong to
 	// something else (a kept pair): they are never uploaded or touched.
 	Skip func(path string) bool
+	// HomeNames, when set, names the accounts' own folders the server told
+	// of (wire path → owner's label): a placeholder made for one is named
+	// after its owner instead of its uid (internal/homename, GitHub #163).
+	// Called inside Windows' callbacks: it must answer without waiting.
+	HomeNames func() homename.Names
 
 	mu sync.Mutex
 	// changed holds local folders that turned out stale; the next Refresh
@@ -278,20 +284,30 @@ func (p *Provider) FetchPlaceholders(ctx context.Context, req *cloudfiles.Reques
 		p.report(Event{Code: "ondemand.list_failed", Path: req.Path, Params: map[string]any{"error": err.Error()}})
 		return nil, err
 	}
-	return p.placeholders(req.Path, l, map[string]bool{}), nil
+	return p.placeholders(req.Path, remote, l, map[string]bool{}), nil
 }
 
-// placeholders turns a listing into the placeholders to create in dir,
-// leaving out what is there already (taken holds the keys of the local
-// names) and what the MVP does not show. Two server names that are one name
-// here (case, or the same safe form) get numbered local names.
-func (p *Provider) placeholders(dir string, l *Listing, taken map[string]bool) []cloudfiles.Placeholder {
+// placeholders turns a listing of the server folder remote into the
+// placeholders to create in dir, leaving out what is there already (taken
+// holds the keys of the local names) and what the MVP does not show. Two
+// server names that are one name here (case, or the same safe form) get
+// numbered local names. An account's own folder gets its owner's name
+// (homeNamed).
+func (p *Provider) placeholders(dir, remote string, l *Listing, taken map[string]bool) []cloudfiles.Placeholder {
 	goos := p.goos()
 	added := map[string]bool{}
+	homes := p.homesIn(remote, l, taken)
 	var out []cloudfiles.Placeholder
 	for _, e := range l.Entries {
 		if e.E2E {
 			continue
+		}
+		if name := homes.name(e, added, taken); name != "" {
+			if ph, err := placeholderFor(name, e, l.ReadOnly); err == nil {
+				added[localname.Key(name, goos)] = true
+				out = append(out, ph)
+				continue
+			}
 		}
 		safe := localname.Safe(e.Name, goos)
 		name, key, skip := safe, "", false
@@ -323,6 +339,73 @@ func (p *Provider) placeholders(dir string, l *Listing, taken map[string]bool) [
 		out = append(out, ph)
 	}
 	return out
+}
+
+// homeNamed holds, for one listing, the accounts' own folders it holds and
+// the names the rest of it takes (the rules: internal/homename).
+type homeNamed struct {
+	goos   string
+	labels map[string]string // server name → owner's label
+	wants  map[string]int    // key of a label's name → own folders wanting it
+	listed map[string]bool   // keys of the other entries' own names
+}
+
+// homesIn reads which entries of l (the server folder remote) are accounts'
+// own folders new to dir: one whose uid is a name here already (a placeholder
+// made before 0.68.2) keeps it.
+func (p *Provider) homesIn(remote string, l *Listing, taken map[string]bool) *homeNamed {
+	if p.HomeNames == nil {
+		return nil
+	}
+	names := p.HomeNames()
+	if len(names) == 0 {
+		return nil
+	}
+	goos := p.goos()
+	h := &homeNamed{goos: goos, labels: map[string]string{}, wants: map[string]int{}, listed: map[string]bool{}}
+	for _, e := range l.Entries {
+		label := ""
+		if e.Dir && !e.E2E && homename.IsUID(e.Name) && !taken[localname.Key(localname.Safe(e.Name, goos), goos)] {
+			label = names.Label(joinRemote(remote, e.Name))
+		}
+		if label == "" {
+			h.listed[localname.Key(localname.Safe(e.Name, goos), goos)] = true
+			continue
+		}
+		h.labels[e.Name] = label
+		if n := homename.Local(label, goos); n != "" {
+			h.wants[localname.Key(n, goos)]++
+		}
+	}
+	if len(h.labels) == 0 {
+		return nil
+	}
+	return h
+}
+
+// name is the local name of the own folder e, "" when e is not one or no
+// name of its owner is free: its owner's name, or that name marked with the
+// uid when two own folders want it or anything here or in the listing has
+// it.
+func (h *homeNamed) name(e Entry, added, taken map[string]bool) string {
+	if h == nil {
+		return ""
+	}
+	label, ok := h.labels[e.Name]
+	if !ok {
+		return ""
+	}
+	free := func(n string) bool {
+		k := localname.Key(n, h.goos)
+		return n != "" && !added[k] && !taken[k] && !h.listed[k]
+	}
+	if n := homename.Local(label, h.goos); h.wants[localname.Key(n, h.goos)] < 2 && free(n) {
+		return n
+	}
+	if n := homename.Marked(label, e.Name, h.goos); free(n) {
+		return n
+	}
+	return ""
 }
 
 // shows reports whether the local item at path already stands for e: a

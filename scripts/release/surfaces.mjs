@@ -79,6 +79,7 @@ export const CLI_PACKAGES = [
   'e2edecrypt',
   'filesync',
   'group',
+  'homename',
   'httpx',
   'identity',
   'leafname',

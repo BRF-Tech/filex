@@ -223,7 +223,7 @@ func (p *Provider) refreshDir(ctx context.Context, dir string) error {
 		}
 		p.goneOnServer(ctx, lc)
 	}
-	for _, ph := range p.placeholders(dir, &Listing{Entries: fresh, ReadOnly: l.ReadOnly}, taken) {
+	for _, ph := range p.placeholders(dir, remote, &Listing{Entries: fresh, ReadOnly: l.ReadOnly}, taken) {
 		if err := p.P.CreatePlaceholder(dir, ph); err != nil {
 			p.report(Event{Code: "ondemand.create_failed", Path: filepath.Join(dir, ph.Name), Params: map[string]any{"error": err.Error()}})
 			continue
@@ -601,7 +601,7 @@ func (p *Provider) Populate(ctx context.Context, dir string) error {
 	for _, lc := range locals {
 		taken[localname.Key(lc.name, p.goos())] = true
 	}
-	for _, ph := range p.placeholders(dir, l, taken) {
+	for _, ph := range p.placeholders(dir, remote, l, taken) {
 		if err := p.P.CreatePlaceholder(dir, ph); err != nil {
 			return fmt.Errorf("ondemand: %s: %w", filepath.Join(dir, ph.Name), err)
 		}

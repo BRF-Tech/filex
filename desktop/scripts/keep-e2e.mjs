@@ -11,7 +11,9 @@
 // root, the watcher picks that pair up WITHOUT a restart (the pair list is
 // re-read between rounds), files actually land on disk, a kept parent absorbs
 // a kept child, a server path that climbs out of the root is refused, and
-// unkeeping can leave the local copy alone.
+// unkeeping can leave the local copy alone. And "Sync this folder…" (#481)
+// pairs a folder with one picked OUTSIDE the account root, through the same
+// IPC as App settings' "Sync a folder…".
 //
 // Run: node scripts/keep-e2e.mjs
 // Env: FILEX_SERVER, FILEX_EMAIL, FILEX_PASSWORD, FILEX_STORAGE
@@ -28,6 +30,9 @@ const SUB = `${REMOTE}/sub`;
 // proves an untouched folder stays online-only.
 const OTHER = 'keep-e2e-other';
 const OTHER_REMOTE = `${STORAGE}://${OTHER}`;
+// #481 - synced through "Sync this folder…" into a folder the person picks.
+const PICK = 'keep-e2e-pick';
+const PICK_REMOTE = `${STORAGE}://${PICK}`;
 
 // Where the app will mirror. Handed over as the answer to the root picker, so
 // the first keep does not stop at a dialog.
@@ -41,6 +46,9 @@ const root2 = fs.mkdtempSync(path.join(process.env.FILEX_TEST_ROOT2_BASE || os.t
 // A third answer for the picker: a folder INSIDE the new root, which the move
 // must refuse rather than half-apply.
 const nestedRoot = path.join(root2, 'nested');
+// The fourth answer: where "Sync this folder…" is told to sync, anywhere on
+// the computer (outside the account root on purpose).
+const pickedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'filex-picked-'));
 const UNKEEP_CHOICE = process.env.FILEX_TEST_DIALOG_CHOICE ?? '1';
 
 const cli = path.join(DESKTOP, 'build', 'bin', process.platform === 'win32' ? 'filex.exe' : 'filex');
@@ -51,7 +59,7 @@ if (!fs.existsSync(cli)) {
 
 const { app } = await launchApp({
   env: {
-    FILEX_TEST_PICK_DIR: [root, root2, nestedRoot].join(path.delimiter),
+    FILEX_TEST_PICK_DIR: [root, root2, nestedRoot, pickedDir].join(path.delimiter),
     // The unkeep question: 0 = move the local copy to the Trash, 1 = leave it.
     // Both branches matter, so the run takes the answer from the environment
     // and asserts whichever one it was given.
@@ -108,7 +116,12 @@ try {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ items: [{ path: OTHER_REMOTE, type: 'dir' }] }),
   }, token).catch(() => {});
-  for (const [parent, name] of [[`${STORAGE}://`, DIR], [REMOTE, 'sub'], [`${STORAGE}://`, OTHER]]) {
+  await api('/api/files/manager?action=delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items: [{ path: PICK_REMOTE, type: 'dir' }] }),
+  }, token).catch(() => {});
+  for (const [parent, name] of [[`${STORAGE}://`, DIR], [REMOTE, 'sub'], [`${STORAGE}://`, OTHER], [`${STORAGE}://`, PICK]]) {
     const mk = await api('/api/files/manager?action=newfolder', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -121,6 +134,7 @@ try {
     [SUB, 'deep.txt', 'inside\n'],
     [OTHER_REMOTE, 'solo.txt', 'just me\n'],
     [OTHER_REMOTE, 'ignored.txt', 'not kept\n'],
+    [PICK_REMOTE, 'picked.txt', 'synced where I chose\n'],
   ]) {
     const form = new FormData();
     form.append('path', `${dir}/`);
@@ -269,6 +283,40 @@ try {
     !fs.existsSync(path.join(root, STORAGE)) && fs.existsSync(root),
     `${fs.existsSync(path.join(root, STORAGE))} ${fs.existsSync(root)}`);
 
+  // ── "Sync this folder…": a folder synced where the person picks (#481) ──
+  await win.evaluate(() => window.location.reload());
+  await win.waitForLoadState('domcontentloaded');
+  await win.waitForTimeout(2500);
+  await skipTour(win);
+  await openMenuOn(win, DIR);
+  labels = await menuLabels(win);
+  check('a folder synced already is not offered "Sync this folder…"',
+    !labels.includes('Sync this folder…'), labels.join(' | '));
+  await openMenuOn(win, OTHER);
+  labels = await menuLabels(win);
+  check('nor a folder with something synced inside it',
+    !labels.includes('Sync this folder…'), labels.join(' | '));
+  await openMenuOn(win, PICK);
+  labels = await menuLabels(win);
+  check('a folder nothing synced covers offers "Sync this folder…" beside Keep',
+    labels.includes('Sync this folder…') && labels.includes('Keep on this computer'), labels.join(' | '));
+  check('the entry opens the add-a-synced-folder flow', await clickMenuItem(win, 'Sync this folder…'));
+  await win.waitForTimeout(1200);
+  st = await win.evaluate(() => window.filexApp.getState());
+  check('the folder is paired with the one picked on this computer, not under the account root',
+    st.syncFolders.some((p) => p.remotePath === PICK_REMOTE && p.localPath === pickedDir), pairsOf(st).join(' | '));
+  const pickedFile = path.join(pickedDir, 'picked.txt');
+  waited = 0;
+  while (waited < 90_000 && !fs.existsSync(pickedFile)) {
+    await sleep(2000);
+    waited += 2000;
+  }
+  check('its files land in the picked folder', fs.existsSync(pickedFile), `${Math.round(waited / 1000)}s`);
+  await openMenuOn(win, PICK);
+  labels = await menuLabels(win);
+  check('synced, it offers the way back like a kept folder',
+    !labels.includes('Sync this folder…') && labels.includes('Keep online only'), labels.join(' | '));
+
   // ── unkeep, choosing to leave the local copy ─────────────────────
   // Back to the parent listing. A reload rather than history.back(): the
   // shell mounts the explorer fresh, which is also one more proof that the
@@ -305,12 +353,13 @@ try {
     await api('/api/files/manager?action=delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: [{ path: REMOTE, type: 'dir' }, { path: OTHER_REMOTE, type: 'dir' }] }),
+      body: JSON.stringify({ items: [{ path: REMOTE, type: 'dir' }, { path: OTHER_REMOTE, type: 'dir' }, { path: PICK_REMOTE, type: 'dir' }] }),
     }, token).catch(() => {});
   }
   await app.close().catch(() => {});
   fs.rmSync(root, { recursive: true, force: true });
   fs.rmSync(root2, { recursive: true, force: true });
+  fs.rmSync(pickedDir, { recursive: true, force: true });
 }
 
 finish();

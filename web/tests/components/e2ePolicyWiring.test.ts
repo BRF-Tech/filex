@@ -96,7 +96,7 @@ describe('the explorer asks before it offers encryption', () => {
     // access.changed frame (a new era); without a live socket every read is
     // one. The rows' answers are asked once the listing is on screen, and the
     // menu shows the remembered ones meanwhile instead of none.
-    expect(fn('load')).toMatch(/tickets\.follow\(\(\) => loadListing\(path\)\)/);
+    expect(fn('load')).toMatch(/tickets\.follow\(\(\) => loadListing\(path, options\)\)/);
     const listing = fn('loadListing');
     expect(listing).not.toMatch(/forgetE2eAnswers\(\);/);
     expect(listing).toMatch(/if \(!realtime\.connected\.value\) menuAnswers\.stale\(\);/);

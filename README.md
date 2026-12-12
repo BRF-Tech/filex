@@ -639,7 +639,8 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 - A Windows, Linux and macOS (Apple Silicon) app: the same explorer in a window, with several
   accounts or tenants side by side.
 - Right-click a folder → **Keep on this computer** and it stays in step with the server in
-  both directions, in about a second. Everything else stays online-only in the window.
+  both directions, in about a second; **Sync this folder…** does the same into a folder you
+  pick. Everything else stays online-only in the window.
 - On Windows, **Files On-Demand**: a storage shows in File Explorer with every file listed and
   none downloaded until you open it; *Always keep on this device* and *Free up space* work as
   they do for OneDrive ([how](docs/DESKTOP.md#files-on-demand-in-file-explorer-windows)).

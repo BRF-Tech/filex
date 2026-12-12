@@ -793,7 +793,13 @@ const router = createRouter({
     // page being left is still fading out above it, so the card is held in
     // place for a few seconds (lib/anchorHold) - and the scroll is a jump, as
     // a smooth one would be overtaken by the page moving under it (e2e 256).
-    if (to.hash && /^#[A-Za-z][\w-]*$/.test(to.hash)) {
+    //
+    // ⚠ Not on the explorer routes: their hash is a folder address, not a
+    // card id. A one-segment storage name otherwise satisfies the anchor
+    // shape, so opening a storage would wait three seconds for an element
+    // that does not exist and then yank a scrolled listing back to the top.
+    const explorerOwnsHash = to.name === 'home' || to.name === 'explore';
+    if (!explorerOwnsHash && to.hash && /^#[A-Za-z][\w-]*$/.test(to.hash)) {
       for (let i = 0; i < 30; i++) {
         if (document.querySelector(to.hash)) {
           const top = anchorTop();

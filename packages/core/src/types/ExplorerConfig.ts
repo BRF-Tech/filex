@@ -802,6 +802,13 @@ export interface ExplorerConfig {
    *                         localStorage remembers it for hash-less visits.
    *                         Read priority: hash → `initialPath` → localStorage.
    *   'none'              — don't persist. Embedder controls path externally.
+   *
+   * In the hash modes a folder the person opens is a browser history entry,
+   * so Back/Forward walk the folder trail inside the explorer. The first
+   * restore and the explorer's own corrections replace the entry they land on
+   * instead of adding noise to that trail. The root is written as `#/`, so it
+   * stays distinct from a hashless URL, where `initialPath` or localStorage
+   * still chooses the opening folder.
    */
   pathPersist?: 'hash' | 'localStorage' | 'hash+localStorage' | 'none';
 
@@ -981,7 +988,8 @@ export interface ExplorerConfig {
    *
    * Present only when the explorer runs inside the filex desktop app; the
    * shell passes functions that talk to its sync engine, and the explorer
-   * grows "Keep on this computer" / "Online only" entries on folder menus.
+   * grows "Keep on this computer" / "Sync this folder…" / "Online only"
+   * entries on folder menus.
    * Absent (web admin, embeds): nothing about it renders.
    *
    * Folders only, by design: the sync engine pairs directories, and a file
@@ -999,6 +1007,15 @@ export interface ExplorerConfig {
     unkeep: (remote: string) => Promise<void>;
     /** Open the folder's local mirror in the OS file manager. */
     reveal: (remote: string) => Promise<void>;
+    /**
+     * #481 — sync a folder with a folder the PERSON picks on this computer:
+     * the host's own "Sync a folder…" flow, with the server folder already
+     * chosen. Given: folder menus offer "Sync this folder…" beside "Keep on
+     * this computer" (lib/keepMenu). Resolves once the pair is registered or
+     * the person cancelled the host's folder dialog — re-read `kept`.
+     * Optional: a host without it offers Keep only.
+     */
+    syncTo?: (remote: string) => Promise<void>;
     /** Live engine state, for the row badges and the bottom progress strip.
      *  `active` is the folder being worked on right now — the engine walks
      *  its pairs one at a time — or null between runs. */

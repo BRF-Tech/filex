@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/brf-tech/filex/backend/internal/homename"
 	"github.com/brf-tech/filex/backend/internal/localname"
 	"github.com/brf-tech/filex/backend/internal/regfile"
 )
@@ -184,6 +185,11 @@ type Engine struct {
 	// ("windows", "darwin", "linux"; empty: the one this runs on). A test sets
 	// it to hold the Windows and macOS rules on a Linux machine.
 	GOOS string
+	// HomeNames names the accounts' own folders the server told of (wire
+	// path → owner's label; capabilities home_folder / home_folders): one new
+	// to this computer is synced under that name instead of its uid (#163,
+	// localnames.go). nil: every folder keeps its server name.
+	HomeNames homename.Names
 	// Lock is the pair's lock (Store.LockPair) when the caller holds it
 	// across passes — `filex sync run --watch` does, for as long as it syncs
 	// the pair. nil: each pass takes the lock itself and gives it back when
@@ -342,6 +348,9 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 	var named []NameReport
 	local, remote, base, named = e.mapNames(local, remote, base, true)
 	res.Names = named
+	if err := e.saveNames(); err != nil {
+		return res, err
+	}
 
 	led := e.newLedger(base)
 	actions := Plan(local, remote, base, Options{FirstRun: res.FirstRun, Now: e.now()})

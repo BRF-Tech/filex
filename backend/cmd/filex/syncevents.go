@@ -439,10 +439,11 @@ func (r *syncReporter) liveOff(interval time.Duration) {
 		vars: srvtext.Vars{"seconds": itoa(secs)}})
 }
 
-// window is a --window report: window.waiting (outside it, nothing runs),
-// window.closed (a pass it cut short) or window.outside (a one-shot run that
-// did nothing). opens_at is the window's next opening, so a reader knows
-// when the wait is over without reading the window itself (B17).
+// window is a --window report: window.waiting (outside it, nothing runs but
+// a new pair's first sync), window.closed (a pass it cut short) or
+// window.outside (a one-shot run that left pairs synced before for it).
+// opens_at is the window's next opening, so a reader knows when the wait is
+// over without reading the window itself (B17).
 func (r *syncReporter) window(code string, w *syncWindow, now time.Time) {
 	var plain string
 	switch code {
@@ -452,7 +453,7 @@ func (r *syncReporter) window(code string, w *syncWindow, now time.Time) {
 		plain = fmt.Sprintf("sync: the sync window %s closed; the rest continues when it opens", w)
 	default:
 		code = "window.outside"
-		plain = fmt.Sprintf("sync: outside the sync window %s; nothing was done", w)
+		plain = fmt.Sprintf("sync: outside the sync window %s; folders synced before wait for it", w)
 	}
 	r.emit(false, plain, syncEvent{Event: "window", Code: code,
 		Params: map[string]any{

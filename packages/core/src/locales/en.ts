@@ -25,6 +25,7 @@ export const en: Record<string, string> = {
   'ctx.show_hidden': 'Show hidden files',
   'ctx.hide_hidden': 'Hide hidden files',
   'ctx.keep_local': 'Keep on this computer',
+  'ctx.sync_to': 'Sync this folder…',
   'ctx.keep_online': 'Keep online only',
   'ctx.keep_reveal': 'Open local folder',
   'ctx.keep_inherited': 'Kept on this computer with its parent',

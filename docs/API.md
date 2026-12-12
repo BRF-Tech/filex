@@ -620,7 +620,9 @@ export interface ExplorerConfig {
     sortOrder?: number | null;
   }>;
 
-  /** Where to persist the current path across reloads. */
+  /** Where to persist the current path across reloads. In the hash modes,
+   *  opening a folder also creates a browser history entry, so Back/Forward
+   *  walk the folder trail inside the explorer; the root is written as `#/`. */
   pathPersist?: 'hash' | 'localStorage' | 'hash+localStorage' | 'none';
 }
 ```

@@ -72,7 +72,11 @@ pnpm run dev
    CI runs the same `pnpm run lint` on your pull request: an ESLint error
    fails it, a warning does not.
 4. **Test locally**: `pnpm run test` and `cd backend && go test -race -timeout 30m ./...`.
-5. **Open MR** against `main`. CI runs lint + test + build.
+5. **Open a pull request** against `main`. CI runs lint + test + build on it
+   (`ci.yml`'s pull request profile). GitHub may hold that run until a
+   maintainer approves it - on a first contribution it always does - so
+   until a maintainer has looked at the change, the pull request says a
+   workflow awaits approval instead of showing checks.
 6. **Address review** + squash if asked.
 7. **Merge** - the maintainers take your commits into their tree with your
    authorship kept, and the change reaches `main` with the next release: its
@@ -3266,6 +3270,31 @@ waits for it (`scripts/train/when-done.mjs`) instead of being watched.
    own commits are on GitHub already (`refs/pull/N/head`), so the gate counts
    them as public and does not scan them again.
 
+   **An outside pull request's own CI run is approved when it is first
+   read, not at the land.** On a pull request from a fork GitHub may hold
+   `ci.yml`'s run until a maintainer approves it; the repository's fork
+   policy decides who waits (Settings, Actions, General; read it with
+   `gh api repos/BRF-Tech/filex/actions/permissions/fork-pr-contributor-approval`),
+   and a first contribution always does. A run still waiting when its pull
+   request closes - the land merging it, or its author closing it - is
+   ended `failure`, with no job and one annotation, "This workflow run
+   required approval but was not approved before it expired". `gh run view`
+   and the run's summary call that "This run likely failed because of a
+   workflow file issue"; nothing is wrong with the workflow (#476: from
+   2026-10-06, when the policy became "all external contributors", to
+   #165 on 2026-12-11 every outside pull request's run ended so, and the
+   only two green ones, 40833149607 and 43912132506, were runs a maintainer
+   started again). So when an outside pull request is first answered, look
+   at what it changes under `.github/` and in `scripts/ci-parts.mjs` - a
+   fork's pull request runs its own copy of the workflow, with a read-only
+   token and no secret, on GitHub's runners and in the organisation's 20
+   jobs - then approve the run where the pull request says it awaits
+   approval, or start it again as yourself:
+   `gh run rerun <run id> -R BRF-Tech/filex`. What waits:
+   `gh run list -R BRF-Tech/filex --workflow ci.yml --event pull_request --status action_required`.
+   Approved at the land instead, its jobs queue in front of the push run the
+   gate waits for.
+
    **The test is the push run: `ci.yml`'s full matrix** (#173). Every heavy
    suite is a set of jobs that run side by side on GitHub's runners, each part
    named by `scripts/ci-parts.mjs`: the Go suite in the shards of
@@ -3956,12 +3985,13 @@ ones not yet published apply on top of one another in this order:
     `--max-warnings`); the step runs `!cancelled()`, so a red typecheck above
     it still shows the lint's answer. The part runs on every push and on a
     pull request (`pull_request`, a read-only token, no secret), so an
-    outside contributor sees a lint error on their own pull request. Until
-    then no CI ran ESLint: four errors sat on `main`, and the first outside
-    contributor who linted found them (#468). `ciFullMatrix.test.ts` holds
-    it; its guard runs in the export gate and on a public `ci.yml` that has
-    the step, so the nights between the merge and the release that lands it
-    stay green.
+    outside contributor sees a lint error on their own pull request once
+    its run is approved (step 7, an outside pull request's own CI run).
+    Before this patch no CI ran ESLint: four errors sat on `main`, and the
+    first outside contributor who linted found them (#468).
+    `ciFullMatrix.test.ts` holds it; its guard runs in the export gate and on
+    a public `ci.yml` that has the step, so the nights between the merge and
+    the release that lands it stay green.
 
 Apply them in the public checkout **after** the first preflight of
 `pnpm release X.Y.Z` passed (it wants that checkout in step with GitHub) and

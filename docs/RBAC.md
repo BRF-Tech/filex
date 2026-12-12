@@ -273,6 +273,10 @@ itself then gets `<storage>/<made in>/<uid>`, given to it as **owner**
   there.
 - **Everybody else** is told nothing: not the owner's name, not that the
   folder exists.
+- **On a computer that syncs it** (the desktop app, `filex sync`, Files
+  On-Demand) the copy carries the owner's name too: `Ali Veli/` on the disk,
+  the uid on the server. The name is given once, when the folder first comes
+  to that computer, and kept ([SYNC.md](SYNC.md#accounts-own-folders)).
 
 It is the same in every view of the explorer: the row, the breadcrumb, a tab,
 the details panel and its path, the **Location** column (search results,

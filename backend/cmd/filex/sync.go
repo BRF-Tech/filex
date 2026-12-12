@@ -400,7 +400,10 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 			// none here: each pass takes its own pair's lock.
 			locks := newPairLocks(st)
 			// The on-demand pairs' connections (syncondemand.go).
+			// The accounts' own folders, named on this computer (#163).
+			homes := newHomeNamer(api)
 			odHost := newOnDemandHost(st, api, rep, locks)
+			odHost.homes = homes
 			defer odHost.closeAll()
 			odHost.setAll(pairs)
 			engineFor := func(p filesync.Pair) *filesync.Engine {
@@ -433,6 +436,7 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 					return res, err
 				}
 				eng := engineFor(p)
+				eng.HomeNames = homes.get(ctx)
 				var res filesync.Result
 				var err error
 				if dirs == nil {
@@ -466,18 +470,28 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 				return nil
 			}
 			if watch <= 0 {
-				if win != nil && !win.contains(nowFunc()) {
-					rep.window("window.outside", win, nowFunc())
-					return nil
-				}
+				// Outside the window only a pair's first pass runs (firstPassOwed),
+				// and only a pass that is not one is cut when the window closes.
+				open := win == nil || win.contains(nowFunc())
 				rctx, cancel := context.WithCancel(ctx)
-				if win != nil {
+				if win != nil && open {
 					rctx, cancel = context.WithDeadline(ctx, win.closesAfter(nowFunc()))
 				}
 				defer cancel()
+				owesFirst := firstPassOwed(st)
 				var busy []string
+				held := false // a pair the window left for later
 				for _, p := range selected(pairs) {
-					if _, err := runPass(rctx, p, nil); err != nil {
+					first := win != nil && owesFirst(p)
+					if !first && (!open || rctx.Err() != nil) {
+						held = true
+						continue
+					}
+					pctx := rctx
+					if first {
+						pctx = ctx
+					}
+					if _, err := runPass(pctx, p, nil); err != nil {
 						if so := signedOut(err); so != nil {
 							return so
 						}
@@ -485,12 +499,19 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 							busy = append(busy, p.ID)
 						}
 					}
-					if rctx.Err() != nil {
+					if ctx.Err() != nil {
 						break
 					}
+					if !first && rctx.Err() != nil {
+						held = true
+					}
 				}
-				if win != nil && ctx.Err() == nil && rctx.Err() != nil {
+				switch {
+				case win == nil || ctx.Err() != nil || !held:
+				case open:
 					rep.window("window.closed", win, nowFunc())
+				default:
+					rep.window("window.outside", win, nowFunc())
 				}
 				if len(busy) > 0 {
 					return &exitError{code: exitPairBusy, err: errPairsBusy(busy)}
@@ -521,10 +542,21 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 	c.Flags().IntVar(&transfers, "transfers", 0, "concurrent uploads/downloads per pair (0 = default 4, 1 = fully serial)")
 	c.Flags().Int64Var(&limitDown, "limit-down", 0, "cap downloads at this many KiB/s, all transfers together (0 = no limit)")
 	c.Flags().Int64Var(&limitUp, "limit-up", 0, "cap uploads at this many KiB/s, all transfers together (0 = no limit)")
-	c.Flags().StringVar(&windowArg, "window", "", "only sync between these local times, e.g. 22:00-07:00 (may wrap midnight)")
+	c.Flags().StringVar(&windowArg, "window", "", "only sync between these local times, e.g. 22:00-07:00 (may wrap midnight); a newly added pair's first sync runs at once")
 	c.Flags().DurationVar(&watchMax, "watch-max", 5*time.Minute, "with --watch, the longest wait between walks of a quiet pair on a server that cannot report changes")
 	c.Flags().DurationVar(&fullEvery, "full-every", 30*time.Minute, "with --watch, walk every pair at least this often even when nothing seems to change (0 = never)")
 	return quiet(c)
+}
+
+// firstPassOwed reports, for --window, whether a pair's first sync is still
+// to come: it has no baseline yet. That pass is not held to the window - it
+// runs outside it and is not cut when it closes - and the window applies from
+// the pair's second pass on (task #481, GitHub #163: a folder added at noon
+// with "Evenings & nights" chosen stayed empty on the computer until 19:00,
+// and the person was left asking where the files were). A Files On-Demand
+// pair has no first sync to run.
+func firstPassOwed(st *filesync.Store) func(filesync.Pair) bool {
+	return func(p filesync.Pair) bool { return !p.OnDemand && !st.HasBaseline(p.ID) }
 }
 
 // maxKiBPerSecond keeps a --limit-* value from overflowing when it is turned
@@ -586,18 +618,19 @@ func runLive(ctx context.Context, cmd *cobra.Command, rep *syncReporter, st *fil
 			}
 			return filesync.LocalFingerprint(p)
 		},
-		planner:  newWatchPlanner(ws.interval, ws.watchMax, ws.fullEvery),
-		window:   ws.window,
-		clock:    nowFunc,
-		interval: ws.interval,
-		out:      out,
+		planner:   newWatchPlanner(ws.interval, ws.watchMax, ws.fullEvery),
+		window:    ws.window,
+		firstOwed: firstPassOwed(st),
+		clock:     nowFunc,
+		interval:  ws.interval,
+		out:       out,
 	}
 	if ws.live {
 		loop.stream = &cliclient.ChangeStream{
 			Client:         api,
 			OnChange:       loop.noteRemote,
 			OnState:        loop.streamState,
-			OnConnected:    loop.checkAll,
+			OnConnected:    loop.streamConnected,
 			OnUnauthorized: func(err error) { loop.signedOut(err) },
 			OnAccessChanged: func(all bool) {
 				if !all {

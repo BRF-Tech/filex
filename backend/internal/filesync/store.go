@@ -482,6 +482,15 @@ func (s *Store) LoadBaseline(pairID string) (Baseline, bool, error) {
 	return b, true, nil
 }
 
+// HasBaseline reports whether the pair has a baseline file at all - whether
+// its first run got anywhere. A stat, not a read: the sync window asks it of
+// every pair on every lap while the window is closed (`sync run --window`,
+// a first sync is not held to it), and a baseline can be megabytes.
+func (s *Store) HasBaseline(pairID string) bool {
+	_, err := os.Stat(s.path("baseline", pairID+".json"))
+	return err == nil
+}
+
 func (s *Store) SaveBaseline(pairID string, b Baseline) error {
 	if err := os.MkdirAll(s.path("baseline"), 0o700); err != nil {
 		return err

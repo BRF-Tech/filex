@@ -871,7 +871,11 @@ is one right-click away:
   default is `~/filex/<server>`; anywhere else works too, and the answer is
   remembered per account (signing in again does not ask again).
 - Every kept folder mirrors under that root as `<root>/<storage>/<path…>`, so
-  the disk reads exactly like the server does.
+  the disk reads exactly like the server does. One exception: an account's
+  own folder (stored under the account's uid) is named after its owner here,
+  `Ali Veli` rather than `1a2b3c4d-…`, inside a kept storage or parent
+  ([SYNC.md](SYNC.md#accounts-own-folders)). Keeping *My folder* itself still
+  mirrors it under its uid; keep its parent, or use *Sync this folder…*.
 - A whole **storage** can be kept - right-click it on the drives screen. That is
   the "sync everything" shape, and it stays one pair.
 - Keeping a **parent** absorbs folders already kept inside it: one pair, nothing
@@ -880,6 +884,9 @@ is one right-click away:
 - **A single file** can be kept as well - right-click the file. It mirrors to
   the same place its folder would (`<root>/<storage>/<path>`), syncs both ways,
   and *Open local folder* shows it among its neighbours rather than opening it.
+- **Somewhere else on the disk?** *Sync this folder…*, next to *Keep on this
+  computer*, asks where instead of using the filex folder
+  ([Syncing folders by hand](#syncing-folders-by-hand)).
 - Kept folders offer **📂 Open local folder** and **☁ Keep online only**. Online
   only asks whether the local copy moves to the Trash or stays where it is,
   naming the folder it means; Cancel cancels. When the copy goes to the Trash,
@@ -989,6 +996,9 @@ name is taken here by another file, or the server does not accept a name you
 gave a file here - stays listed under the folder until it is renamed. **Open
 with filex** on a file kept under a safe name opens the server's file. The
 rules: [Names your computer cannot hold](SYNC.md#names-your-computer-cannot-hold).
+An account's own folder, stored under the account's uid, is named after its
+owner here and is not listed there: it is the name it is meant to have
+([Accounts' own folders](SYNC.md#accounts-own-folders)).
 
 ### Bandwidth and hours
 
@@ -1003,7 +1013,10 @@ A first sync of a large store can fill the server's line for hours.
   (22:00-07:00), in this computer's local time. Outside those hours no new round
   starts and the folder reads *waiting for the sync window*; a round still
   running when they end stops the way Ctrl-C stops it - what it finished is
-  recorded - and carries on in the next window. The hours are read by the
+  recorded - and carries on in the next window. A folder you add is the
+  exception: its first sync runs at once, at any hour, and is not stopped when
+  the hours end, so its files are on the computer straight away; the hours
+  apply from its next round. The hours are read by the
   engine alone ([`filex sync window`](SYNC.md#filex-sync-window)): the app
   stores the engine's answer, and a stored window the engine refuses is cleared
   at start, with the engine's reason under the row.
@@ -1096,6 +1109,13 @@ From a terminal: [Files On-Demand in SYNC.md](SYNC.md#files-on-demand-windows).
 asks which folder on this computer to keep it in step with. Use it when the
 local folder already exists somewhere else - a photo library, a project checkout -
 and should stay there instead of moving under the filex root.
+
+The same flow is on the folder's own menu: **right-click a folder → Sync this
+folder…** skips the browsing - the folder you clicked is the server side - and
+asks only where on this computer. It is offered on a folder nothing synced
+covers yet (not inside a kept or synced folder, not above one), and a folder
+synced this way then reads like a kept one: ✓, *Open local folder*, *Keep
+online only*.
 
 The engine is the same one `filex sync` uses from a terminal - one
 implementation, one list of pairs - so the app and the CLI can never disagree

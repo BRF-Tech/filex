@@ -100,7 +100,7 @@ describe('the answers are asked before any menu opens (#196)', () => {
   it('a listing asks every row, once it is on screen, instead of forgetting what it knew', () => {
     const listing = fn('loadListing');
     expect(listing, 'the answers are not thrown away at every read any more').not.toMatch(/forgetE2eAnswers\(\);/);
-    expect(listing).toMatch(/currentPath\.value = arrived;\s*\/\/ #196[^\n]*\n\s*prefetchMenuAnswers\(\);/);
+    expect(listing).toMatch(/commitCurrentPath\(arrived, options\.history\);\s*\/\/ #196[^\n]*\n\s*prefetchMenuAnswers\(\);/);
     // Without a live socket nothing would say they went stale: every read
     // starts a new era.
     expect(listing).toMatch(/if \(!realtime\.connected\.value\) menuAnswers\.stale\(\);/);

@@ -104,7 +104,22 @@ func (e *Engine) passFolder(ctx context.Context, led *ledger, dir string, res *R
 		// spelling, or that is (or lies in) an item synced under another
 		// name, is reconciled from its parent: one listing could not tell
 		// the two sides' names apart (localSpelled, nameMap.covers).
-		if dir != "" && (!localSpelled(e.Pair.Local, dir, e.goos()) || e.names.covers(dir)) {
+		if dir != "" && e.names.covers(dir) {
+			// A folder inside an item synced under another name (an own
+			// folder under its owner's name, a safe name) is passed whole
+			// in its two names, when the two sides can be told apart: its
+			// parent's listing alone would see the folder, not what changed
+			// in it.
+			if sd, ld, ok := e.names.sides(dir); ok && localSpelled(e.Pair.Local, ld, e.goos()) {
+				done, err := e.passSubtreeAt(ctx, led, sd, ld, res)
+				if done || err != nil {
+					return &dir, err
+				}
+			}
+			dir = parentDir(dir)
+			continue
+		}
+		if dir != "" && !localSpelled(e.Pair.Local, dir, e.goos()) {
 			dir = parentDir(dir)
 			continue
 		}
@@ -132,6 +147,9 @@ func (e *Engine) passFolder(ctx context.Context, led *ledger, dir string, res *R
 		base := led.flatRows(dir)
 		var named []NameReport
 		local, remote, base, named = e.mapNames(local, remote, base, false)
+		if err := e.saveNames(); err != nil {
+			return nil, err
+		}
 		actions := Plan(local, remote, base, Options{Now: e.now()})
 		if !touchesFolders(actions) {
 			var refused []NameReport
@@ -167,10 +185,43 @@ func (e *Engine) passSubtree(ctx context.Context, led *ledger, dir string, res *
 	if err != nil {
 		return err
 	}
-	local, remote = prefixed(local, dir), prefixed(remote, dir)
-	base := led.subtreeRows(dir)
+	return e.passWalked(ctx, led, prefixed(local, dir), prefixed(remote, dir), led.subtreeRows(dir), res)
+}
+
+// passSubtreeAt is passSubtree for a folder inside an item synced under
+// another name: sd is its server path, ld its path here (nameMap.sides). done
+// is false, with nothing done, when the folder is missing on either side or
+// cannot be listed: its parent's pass is where that shows.
+func (e *Engine) passSubtreeAt(ctx context.Context, led *ledger, sd, ld string, res *Result) (bool, error) {
+	localRoot, err := localPathOf(e.Pair.Local, ld)
+	if err != nil {
+		return false, nil
+	}
+	if info, err := os.Lstat(localRoot); err != nil || !info.IsDir() {
+		return false, nil
+	}
+	remote, err := WalkRemote(ctx, e.API, joinRemote(e.Pair.Remote, sd), nil)
+	if err != nil {
+		// Gone, or not a folder there: the parent's pass (which reports a
+		// listing that fails for another reason).
+		return false, nil
+	}
+	local, skipped, err := WalkLocal(localRoot)
+	if err != nil {
+		return false, err
+	}
+	res.Skipped = append(res.Skipped, skipped...)
+	return true, e.passWalked(ctx, led, prefixed(local, ld), prefixed(remote, sd), led.subtreeRows(ld), res)
+}
+
+// passWalked plans and carries out one subtree's pass from its two walks
+// (pair-relative, each side in its own names) and its baseline rows.
+func (e *Engine) passWalked(ctx context.Context, led *ledger, local, remote Snapshot, base Baseline, res *Result) error {
 	var named []NameReport
 	local, remote, base, named = e.mapNames(local, remote, base, false)
+	if err := e.saveNames(); err != nil {
+		return err
+	}
 	res.Names = append(res.Names, named...)
 	actions := Plan(local, remote, base, Options{Now: e.now()})
 	actions, named = e.serverRefused(actions)

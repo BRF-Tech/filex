@@ -58,7 +58,11 @@ contextBridge.exposeInMainWorld('filexApp', {
   // sync
   browse: (accountId: string, remotePath: string) =>
     ipcRenderer.invoke('remote:browse', accountId, remotePath),
-  addSync: (remotePath: string) => ipcRenderer.invoke('sync:add', remotePath),
+  /** Sync a server folder with one the person picks here. accountId: the
+   *  explorer's "Sync this folder…" names its own account (#481); App
+   *  settings leaves it out and means the active one. */
+  addSync: (remotePath: string, accountId?: string) =>
+    ipcRenderer.invoke('sync:add', remotePath, accountId),
   removeSync: (id: string) => ipcRenderer.invoke('sync:remove', id),
   /** Files On-Demand (Windows): the active account's filex folder in File Explorer. */
   onDemandOn: () => ipcRenderer.invoke('sync:onDemandOn'),

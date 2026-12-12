@@ -146,6 +146,13 @@ type liveLoop struct {
 	// clock is the time of day it is judged against (nowFunc in production).
 	window *syncWindow
 	clock  func() time.Time
+	// firstOwed reports whether a pair's first full pass is still owed (it
+	// has no baseline yet). That pass is not held to the window: it runs
+	// while the window is closed and is not cut when it closes; the window
+	// holds the pair from its second pass on (task #481, GitHub #163 - a
+	// folder added at noon under "Evenings & nights" showed nothing until
+	// 19:00). nil = every pair keeps to the window.
+	firstOwed func(p filesync.Pair) bool
 	// stream and local are optional (nil = pure polling).
 	stream   liveStream
 	local    localSource
@@ -184,8 +191,11 @@ type liveLoop struct {
 	pollOnly   map[string]bool // pairs the file-system watcher cannot cover
 	fatal      error           // the token was refused: the loop stops with this
 	kick       chan struct{}
-	connected  chan struct{} // closed on the stream's first answer (live or not)
+	connected  chan struct{} // closed on the stream's first answer: a state that is not live, or a live one once it has asked (streamConnected)
 	firstOnce  sync.Once
+	// firstRetry is when a first pass that failed outside the window may be
+	// tried again (an interval later). Only touched by the loop's goroutine.
+	firstRetry map[string]time.Time
 }
 
 // liveStream is the part of cliclient.ChangeStream the loop drives.
@@ -235,6 +245,7 @@ func (l *liveLoop) init() {
 	l.pend = map[string]*pendingWork{}
 	l.raceCount = map[string]int{}
 	l.pollOnly = map[string]bool{}
+	l.firstRetry = map[string]time.Time{}
 	l.kick = make(chan struct{}, 1)
 	l.connected = make(chan struct{})
 }
@@ -369,10 +380,38 @@ func (l *liveLoop) noteAll() {
 // stream does: whatever changed while it was down was announced to nobody,
 // and the change log says which pairs that was.
 func (l *liveLoop) checkAll() {
+	if l.planner == nil {
+		// No planner to ask: every pair owes a full pass, which is what tick
+		// would decide - asked for now, so that it joins a full pass already
+		// waiting (the startup's) instead of following it.
+		l.noteAll()
+		return
+	}
 	l.mu.Lock()
 	l.check = true
 	l.mu.Unlock()
 	l.wake()
+}
+
+// streamConnected is the stream's OnConnected, run after every successful
+// subscribe: it asks about every pair (checkAll), and only then lets the
+// startup go.
+//
+// ⚠ In that order. The startup waits for the stream's first answer so that
+// what the stream asks for and the startup's own full pass are one pass.
+// When the first answer was the "connected" state, reported just BEFORE
+// OnConnected, a loaded machine started the startup pass between the two,
+// and the stream's request came after it as a second pass
+// (TestLiveStartupIsOneFullPass: "unexpected pass" on a pull request's CI
+// run, task #478).
+func (l *liveLoop) streamConnected() {
+	l.checkAll()
+	l.answered()
+}
+
+// answered lets the startup go: the stream has said what it had to say.
+func (l *liveLoop) answered() {
+	l.firstOnce.Do(func() { close(l.connected) })
 }
 
 // notePairsFile schedules a re-read of pairs.json.
@@ -398,7 +437,12 @@ func (l *liveLoop) streamState(st cliclient.StreamState, detail string) {
 	l.mu.Lock()
 	l.streamLive = st == cliclient.StreamLive
 	l.mu.Unlock()
-	l.firstOnce.Do(func() { close(l.connected) })
+	if st != cliclient.StreamLive {
+		// Polling or offline asks for nothing: the startup need not wait any
+		// longer. A live stream lets it go from streamConnected, once it has
+		// asked for what it wants.
+		l.answered()
+	}
 }
 
 // localState reports, per pair, whether changes made on this computer are
@@ -779,14 +823,55 @@ func (l *liveLoop) windowOpen() bool {
 	return l.window == nil || l.window.contains(l.clock())
 }
 
-// passCtx is the context one pass runs in: it ends when the sync window does,
-// so a pass still busy then stops like a Ctrl-C (its ledger written) and
-// carries on in the next window.
-func (l *liveLoop) passCtx(ctx context.Context) (context.Context, context.CancelFunc) {
-	if l.window == nil {
+// passCtx is the context one pass of p runs in: it ends when the sync window
+// does, so a pass still busy then stops like a Ctrl-C (its ledger written) and
+// carries on in the next window. A pair's first pass is the exception
+// (firstOwed): cut, it would leave a baseline behind and the rest of the
+// first sync would wait for the next window after all.
+func (l *liveLoop) passCtx(ctx context.Context, p filesync.Pair) (context.Context, context.CancelFunc) {
+	if l.window == nil || l.owesFirst(p) {
 		return context.WithCancel(ctx)
 	}
 	return context.WithDeadline(ctx, l.window.closesAfter(l.clock()))
+}
+
+// owesFirst reports whether p's first full pass is still owed (firstOwed).
+func (l *liveLoop) owesFirst(p filesync.Pair) bool {
+	return l.firstOwed != nil && l.firstOwed(p)
+}
+
+// firstPasses runs, while the window is closed, the first full pass of every
+// pair that still owes one and is not waiting to retry a failed one. It
+// reports whether it ran any. The pair's queued work goes with it: the full
+// pass covers it. A first pass that leaves the pair still owing one failed,
+// and is tried again an interval later, not on every lap.
+func (l *liveLoop) firstPasses(ctx context.Context) bool {
+	if l.firstOwed == nil {
+		return false
+	}
+	l.mu.Lock()
+	pairs := append([]filesync.Pair(nil), l.pairs...)
+	l.mu.Unlock()
+	ran := false
+	for _, p := range pairs {
+		if ctx.Err() != nil || l.fatalErr() != nil {
+			break
+		}
+		if !l.owesFirst(p) || l.now().Before(l.firstRetry[p.ID]) {
+			continue
+		}
+		l.mu.Lock()
+		delete(l.pend, p.ID)
+		l.mu.Unlock()
+		l.execute(ctx, readyWork{pair: p, full: true})
+		ran = true
+		if l.owesFirst(p) {
+			l.firstRetry[p.ID] = l.now().Add(l.interval)
+		} else {
+			delete(l.firstRetry, p.ID)
+		}
+	}
+	return ran
 }
 
 // Run drives everything until ctx ends.
@@ -823,7 +908,10 @@ func (l *liveLoop) Run(ctx context.Context) error {
 			stopStream()
 		}
 	}()
-	waiting := false
+	// waiting: the loop has been outside the window since it last ran inside
+	// it (the stream is down). saidWaiting: "waiting for the sync window" was
+	// said since - once, not every lap, unless a first pass ran in between.
+	waiting, saidWaiting := false, false
 	if l.windowOpen() {
 		startStream()
 		if l.stream != nil {
@@ -850,13 +938,34 @@ func (l *liveLoop) Run(ctx context.Context) error {
 		if !l.windowOpen() {
 			// Changes keep arriving from the local file system and wait; the
 			// stream is down until the window opens.
-			if !waiting {
-				l.say().window("window.waiting", l.window, l.clock())
-				waiting = true
-			}
 			if stopStream != nil {
 				stopStream()
 				stopStream = nil
+			}
+			// ⚠ pairs.json is read here too, and a pair that has never
+			// finished a pass gets its first one now (firstPasses): before
+			// #481 a folder added while the window was closed was not even
+			// read until it opened.
+			l.mu.Lock()
+			reload := l.reload
+			l.reload = false
+			l.mu.Unlock()
+			if reload || !l.now().Before(nextPoll) {
+				if err := l.reloadPairs(); err != nil {
+					return err
+				}
+				nextPoll = l.now().Add(l.interval)
+			}
+			waiting = true
+			if l.firstPasses(ctx) {
+				// Its progress read, to the desktop app, as a window that had
+				// opened: say again that the rest waits.
+				saidWaiting = false
+				continue
+			}
+			if !saidWaiting {
+				l.say().window("window.waiting", l.window, l.clock())
+				saidWaiting = true
 			}
 			wait := l.window.opensAfter(l.clock()).Sub(l.clock())
 			if wait > l.interval || wait <= 0 {
@@ -867,12 +976,14 @@ func (l *liveLoop) Run(ctx context.Context) error {
 			case <-ctx.Done():
 				timer.Stop()
 				return nil
+			case <-l.kick:
+				timer.Stop()
 			case <-timer.C:
 			}
 			continue
 		}
 		if waiting {
-			waiting = false
+			waiting, saidWaiting = false, false
 			startStream()
 			l.checkAll()
 		}
@@ -882,7 +993,7 @@ func (l *liveLoop) Run(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return nil
 			}
-			pctx, cancel := l.passCtx(ctx)
+			pctx, cancel := l.passCtx(ctx, r.pair)
 			l.execute(pctx, r)
 			cut := pctx.Err() != nil && ctx.Err() == nil
 			cancel()
