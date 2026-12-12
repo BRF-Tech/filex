@@ -116,6 +116,14 @@ creator and an administrator can read it back - see
   app plugin's page; a PIN on a `/s/` link could be walked through at the
   speed of HTTP.)
 
+**Check a folder link before sending it.** Open the exact link you plan to send
+in a signed-out browser profile. Choose **Download all (ZIP)** and open the
+archive to check that the files you intend to share are present, including any
+nested folders. For a public address, you can repeat the check from a
+[separate Chrome desktop](https://cloudbrowser.tv/browser-in-browser#browser-profiles)
+outside your own network. If you set a download limit, use a trial link for
+the check so that the recipient's link keeps its full allowance.
+
 **Options.**
 
 | Option | Meaning |
