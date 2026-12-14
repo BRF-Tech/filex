@@ -47,6 +47,26 @@ spec:
   storageClassName: {{ .Values.persistence.storageClass }}
   {{- end }}
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "filex.fullname" . }}-versitygw-config
+  labels:
+    {{- include "filex.labels" . | nindent 4 }}
+data:
+  ROOT_ACCESS_KEY: {{ .Values.versitygw.accessKey | quote }}
+  S3_BUCKET: {{ .Values.versitygw.bucket | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "filex.fullname" . }}-versitygw-secret
+  labels:
+    {{- include "filex.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  ROOT_SECRET_KEY: {{ .Values.versitygw.secretKey | quote }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -74,13 +94,12 @@ spec:
           # A bucket is a directory of the posix root: the default one is made
           # before the gateway starts, so an s3 default storage seeds cleanly.
           command: ["/bin/sh", "-c", "mkdir -p \"/data/root/$S3_BUCKET\" /data/versions && exec /usr/local/bin/docker-entrypoint.sh"]
+          envFrom:
+            - configMapRef:
+                name: {{ include "filex.fullname" . }}-versitygw-config
+            - secretRef:
+                name: {{ include "filex.fullname" . }}-versitygw-secret
           env:
-            - name: ROOT_ACCESS_KEY
-              value: {{ .Values.versitygw.accessKey | quote }}
-            - name: ROOT_SECRET_KEY
-              value: {{ .Values.versitygw.secretKey | quote }}
-            - name: S3_BUCKET
-              value: {{ .Values.versitygw.bucket | quote }}
             - name: VGW_BACKEND
               value: posix
             - name: VGW_BACKEND_ARG
