@@ -214,6 +214,10 @@ filex's connection string. Set it before the first install
 (`--set postgresql.password=$(openssl rand -hex 24)`). PostgreSQL takes it
 only when it creates its database, so changing it on a later upgrade changes
 filex's side alone and filex can no longer sign in.
+The chart allows PostgreSQL up to 15 minutes for startup and crash recovery by
+default (`postgresql.startupFailureThreshold=90`, with a 10-second check
+interval). For slow storage, increase that value or adjust
+`postgresql.startupProbeTimeoutSeconds` when needed.
 
 An ONLYOFFICE Document Server you run (pin `onlyoffice/documentserver:9.4.0.1`,
 JWT on) is wired with `--set onlyoffice.enabled=true`,

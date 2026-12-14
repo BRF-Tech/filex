@@ -93,6 +93,8 @@ postgresql:
   pullPolicy: IfNotPresent
   password: change-me-postgres
   storage: 8Gi
+  startupProbeTimeoutSeconds: 5
+  startupFailureThreshold: 90  # 90 x 10 seconds gives 15 minutes for recovery
 
 # Queue. `sqlite` (the default) sets nothing, and filex's queue then follows the
 # database — sqlite, postgres or mysql, on the same connection. Name another
