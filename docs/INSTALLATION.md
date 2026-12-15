@@ -192,6 +192,17 @@ helm install filex oci://ghcr.io/brf-tech/charts/filex \
   --set ingress.host=files.example.com
 ```
 
+**Rolling updates.** The filex Deployment uses `RollingUpdate` by default,
+with `maxUnavailable: 0` and `maxSurge: 1`. Kubernetes creates the replacement
+pod and waits for its readiness probe before removing the old pod. The chart
+also adds a startup probe so a slow application start does not count against
+the liveness probe.
+
+When a deployment cannot safely attach its RWO PVC to two pods, set
+`updateStrategy.type=Recreate`. This restores the previous replacement
+behavior and avoids simultaneous PVC mounts. If `updateStrategy` is omitted,
+the chart defaults to the rolling settings above.
+
 **Full stack.** `values-full.yaml`, shipped inside the chart, turns on the
 bundled dependencies:
 

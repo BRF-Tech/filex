@@ -7,8 +7,23 @@ metadata:
     {{- include "filex.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
+  {{- $updateType := "RollingUpdate" }}
+  {{- $maxUnavailable := 0 }}
+  {{- $maxSurge := 1 }}
+  {{- with .Values.updateStrategy }}
+    {{- if hasKey . "type" }}{{- $updateType = .type }}{{- end }}
+    {{- with .rollingUpdate }}
+      {{- if hasKey . "maxUnavailable" }}{{- $maxUnavailable = .maxUnavailable }}{{- end }}
+      {{- if hasKey . "maxSurge" }}{{- $maxSurge = .maxSurge }}{{- end }}
+    {{- end }}
+  {{- end }}
   strategy:
-    type: Recreate            # single PVC (RWO) — avoid two pods mounting it
+    type: {{ $updateType }}
+    {{- if eq $updateType "RollingUpdate" }}
+    rollingUpdate:
+      maxUnavailable: {{ $maxUnavailable }}
+      maxSurge: {{ $maxSurge }}
+    {{- end }}
   selector:
     matchLabels:
       {{- include "filex.selectorLabels" . | nindent 6 }}
@@ -37,10 +52,19 @@ spec:
             httpGet: { path: /healthz, port: http }
             initialDelaySeconds: 10
             periodSeconds: 15
+            timeoutSeconds: 5
           readinessProbe:
             httpGet: { path: /healthz, port: http }
             initialDelaySeconds: 5
             periodSeconds: 10
+            timeoutSeconds: 5
+            successThreshold: 1
+            failureThreshold: 3
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 30
           resources:
             {{- include "filex.resources" . | nindent 12 }}
           volumeMounts:

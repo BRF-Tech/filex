@@ -50,6 +50,15 @@ trustedProxies: ""
 
 replicaCount: 1
 
+# Rolling updates create the replacement pod and wait until it passes the
+# readiness probe before terminating the old pod. Set type to Recreate for
+# deployments that cannot safely mount the same PVC from two pods at once.
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 0
+    maxSurge: 1
+
 service:
   type: ClusterIP
   port: 5212
