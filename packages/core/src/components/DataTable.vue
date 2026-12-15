@@ -71,6 +71,7 @@ import { clampAlongInline, dirOfElement, inlineKeyStep, inlineSign, inlineStartX
 import ItemCheck from './ItemCheck.vue';
 import RowActions from './RowActions.vue';
 import type { ContextAction } from './ContextMenu.vue';
+import { useVirtualWindow, VIRTUAL_MIN_ITEMS } from '../composables/useVirtualWindow';
 
 /** One column of a table. */
 export interface DataColumn<Row = any> {
@@ -740,6 +741,51 @@ const spanCols = computed(() => visibleCols.value.length + 2 + (props.selectable
 
 const rowCount = computed(() => segments.value.reduce((s, g) => s + g.items.length, 0));
 
+// ── windowed rendering ────────────────────────────────────────────────
+//
+// A folder of ten thousand files is a ten-thousand-row answer, and drawing
+// every row is what froze the tab (the DOM, not the fetch). Past
+// VIRTUAL_MIN_ITEMS the body renders only the units near the viewport; two
+// spacers hold the scrollbar's truth. Below it nothing changes — same items,
+// same markup, no measurement pass.
+//
+// The unit list is FLAT — group headers and rows in paint order — because a
+// window is a slice of one sequence, not of nested groups.
+
+type FlatItem =
+  | { kind: 'group'; key: string; label: string }
+  | { kind: 'row'; key: string; row: any; ord: number };
+
+const flatItems = computed<FlatItem[]>(() => {
+  const out: FlatItem[] = [];
+  let ord = 0;
+  for (const seg of segments.value) {
+    if (seg.label) out.push({ kind: 'group', key: `g:${seg.id}`, label: seg.label });
+    for (const row of seg.items) {
+      out.push({ kind: 'row', key: `r:${keyOf(row, ord)}`, row, ord });
+      ord++;
+    }
+  }
+  return out;
+});
+
+const virtual = computed(() => flatItems.value.length >= VIRTUAL_MIN_ITEMS);
+
+const vw = useVirtualWindow({
+  scroll: listEl,
+  count: () => flatItems.value.length,
+  keyOf: (i) => flatItems.value[i]?.key ?? String(i),
+  /* A group heading is one line of small text; a row is the body's own
+     line plus its border — the first measurement replaces both anyway. */
+  estimate: (i) => (flatItems.value[i]?.kind === 'group' ? 30 : 42),
+});
+
+const shownItems = computed(() =>
+  virtual.value ? flatItems.value.slice(vw.range.value.start, vw.range.value.end) : flatItems.value,
+);
+const padTopPx = computed(() => (virtual.value ? vw.padTop.value : 0));
+const padBottomPx = computed(() => (virtual.value ? vw.padBottom.value : 0));
+
 // ── rows ──────────────────────────────────────────────────────────────
 
 function keyOf(row: any, i: number): string | number {
@@ -1279,6 +1325,7 @@ defineExpose({ store, layout, pinLead, stacked });
       :style="rootStyle"
       role="grid"
       :aria-label="ariaLabel"
+      :aria-rowcount="virtual ? rowCount + 1 : undefined"
       :aria-busy="loading ? 'true' : undefined"
       :data-table-id="tableId"
       @scroll.passive="onListScroll"
@@ -1401,24 +1448,40 @@ defineExpose({ store, layout, pinLead, stacked });
         </div>
       </div>
       <div class="fe-list__body" :role="bodyHasContent ? 'rowgroup' : 'presentation'" @pointerover="onBodyPointerOver">
-        <template v-for="seg in segments" :key="seg.id">
-          <div v-if="seg.label" class="fe-list__group" role="presentation">{{ seg.label }}</div>
+        <!-- Windowed past VIRTUAL_MIN_ITEMS: the two spacers are the units
+             that are not drawn; everything between them is the same row
+             markup the small table always had. -->
+        <div
+          v-if="padTopPx"
+          class="fe-list__vspacer"
+          role="presentation"
+          aria-hidden="true"
+          :style="{ height: padTopPx + 'px' }"
+        ></div>
+        <template v-for="item in shownItems" :key="item.key">
           <div
-            v-for="(row, ri) in seg.items"
-            :key="keyOf(row, ri)"
-            :class="rowClasses(row, ri)"
+            v-if="item.kind === 'group'"
+            class="fe-list__group"
+            role="presentation"
+            :ref="(el) => vw.bind(el, item.key)"
+          >{{ item.label }}</div>
+          <div
+            v-else
+            :ref="(el) => vw.bind(el, item.key)"
+            :class="rowClasses(item.row, item.ord)"
             role="row"
             :style="tableStyle"
-            :aria-selected="selectable ? (selected(row) ? 'true' : 'false') : undefined"
-            v-bind="rowAttrs ? rowAttrs(row) : {}"
-            @click="onRowClick(row, $event)"
-            @dblclick="emit('row-dblclick', row, $event)"
-            @contextmenu="emit('row-contextmenu', row, $event)"
-            @dragstart="emit('row-dragstart', row, $event)"
-            @dragover="emit('row-dragover', row, $event)"
-            @dragleave="emit('row-dragleave', row, $event)"
-            @drop="emit('row-drop', row, $event)"
-            @touchstart.passive="emit('row-touchstart', row, $event)"
+            :aria-selected="selectable ? (selected(item.row) ? 'true' : 'false') : undefined"
+            :aria-rowindex="virtual ? item.ord + 2 : undefined"
+            v-bind="rowAttrs ? rowAttrs(item.row) : {}"
+            @click="onRowClick(item.row, $event)"
+            @dblclick="emit('row-dblclick', item.row, $event)"
+            @contextmenu="emit('row-contextmenu', item.row, $event)"
+            @dragstart="emit('row-dragstart', item.row, $event)"
+            @dragover="emit('row-dragover', item.row, $event)"
+            @dragleave="emit('row-dragleave', item.row, $event)"
+            @drop="emit('row-drop', item.row, $event)"
+            @touchstart.passive="emit('row-touchstart', item.row, $event)"
             @touchend="emit('row-touchend', $event)"
             @touchmove.passive="emit('row-touchmove', $event)"
           >
@@ -1430,14 +1493,14 @@ defineExpose({ store, layout, pinLead, stacked });
               class="fe-list__col fe-list__col--check"
               role="gridcell"
               data-fe-control
-              @click.stop="emit('check-click', row, $event)"
+              @click.stop="emit('check-click', item.row, $event)"
               @dblclick.stop
             >
-              <ItemCheck :on="selected(row)" :label="cellText(row, store.lead)" />
+              <ItemCheck :on="selected(item.row)" :label="cellText(item.row, store.lead)" />
             </div>
-            <div :class="colClass(store.lead)" role="gridcell" :style="colStyle(store.lead)" :title="$slots[`cell-${store.lead}`] ? undefined : cellTitle(row, store.lead)">
-              <slot :name="`cell-${store.lead}`" :row="row" :value="cellValue(row, store.lead)">
-                <span class="fe-list__cell-text"><bdi>{{ cellText(row, store.lead) }}</bdi></span>
+            <div :class="colClass(store.lead)" role="gridcell" :style="colStyle(store.lead)" :title="$slots[`cell-${store.lead}`] ? undefined : cellTitle(item.row, store.lead)">
+              <slot :name="`cell-${store.lead}`" :row="item.row" :value="cellValue(item.row, store.lead)">
+                <span class="fe-list__cell-text"><bdi>{{ cellText(item.row, store.lead) }}</bdi></span>
               </slot>
             </div>
             <!-- Stacked (`is-stacked`), a cell is one fact on the line after
@@ -1459,13 +1522,13 @@ defineExpose({ store, layout, pinLead, stacked });
               :style="colStyle(id)"
               :data-col="id"
               :data-label="stackFact(id) ? label(id) : undefined"
-              :title="$slots[`cell-${id}`] ? undefined : cellTitle(row, id)"
+              :title="$slots[`cell-${id}`] ? undefined : cellTitle(item.row, id)"
             >
               <StackValue :on="stackFact(id)">
                 <!-- A control column (`isControl`) has no "no value" dash: a
                      slot of its that draws nothing leaves the cell empty. -->
-                <slot :name="`cell-${id}`" :row="row" :value="cellValue(row, id)">
-                  <span v-if="!isControl(id)" class="fe-list__cell-text"><bdi>{{ cellText(row, id) }}</bdi></span>
+                <slot :name="`cell-${id}`" :row="item.row" :value="cellValue(item.row, id)">
+                  <span v-if="!isControl(id)" class="fe-list__cell-text"><bdi>{{ cellText(item.row, id) }}</bdi></span>
                 </slot>
               </StackValue>
             </div>
@@ -1478,23 +1541,30 @@ defineExpose({ store, layout, pinLead, stacked });
               @click.stop
               @dblclick.stop
             >
-              <slot name="actions" :row="row">
+              <slot name="actions" :row="item.row">
                 <!-- A row with NO verbs at all draws no control (a disabled
                      "Actions" over nothing is a promise the row cannot keep);
                      a row whose verbs are all unavailable right now draws it
                      greyed, with each verb's reason — RowActions' own rule. -->
                 <RowActions
-                  v-if="rowActions && rowActions(row).length"
+                  v-if="rowActions && rowActions(item.row).length"
                   :locale="lang"
                   :theme="mode"
-                  :actions="rowActions(row)"
-                  :testid="rowActionsTestId?.(row)"
-                  @select="(key: string, action: ContextAction) => onRowAction(key, row, action)"
+                  :actions="rowActions(item.row)"
+                  :testid="rowActionsTestId?.(item.row)"
+                  @select="(key: string, action: ContextAction) => onRowAction(key, item.row, action)"
                 />
               </slot>
             </div>
           </div>
         </template>
+        <div
+          v-if="padBottomPx"
+          class="fe-list__vspacer"
+          role="presentation"
+          aria-hidden="true"
+          :style="{ height: padBottomPx + 'px' }"
+        ></div>
         <!-- ⚠ A rowgroup holds ROWS (axe aria-required-children): the loading
              and empty notices are a row with one cell spanning the table. -->
         <div v-if="loading && rowCount === 0" class="fe-list__empty fe-list__empty--loading" role="row">

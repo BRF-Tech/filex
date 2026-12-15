@@ -8,8 +8,9 @@
  * square tiles: thumbnail (or SVG file-type icon fallback) with the name
  * below and size+date revealed on hover/focus. GridView itself is untouched.
  */
-import { computed, onBeforeUnmount } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useFolderDropTarget } from '../composables/useFolderDropTarget'; /* #230 */
+import { useVirtualWindow, VIRTUAL_MIN_ITEMS, findScrollParent } from '../composables/useVirtualWindow';
 import type { FileNode } from '../types/FileNode';
 import type { LocaleCode } from '../types/ExplorerConfig';
 import { useLocale } from '../composables/useLocale';
@@ -278,10 +279,161 @@ function metaFor(n: FileNode): string {
   const size = n.type === 'dir' ? '' : formatSize(n.size);
   return [size, date].filter((s) => !!s).join(' · ');
 }
+
+// ── windowed rendering ────────────────────────────────────────────────
+//
+// Same contract as GridView's (see its comment): past VIRTUAL_MIN_ITEMS the
+// gallery draws only the visual rows near the viewport. A visual row is what
+// `.fe-gal`'s auto-fill would make of the tiles — up to `cols` cards, or a
+// date heading alone — and each rendered unit keeps its place with explicit
+// grid-row/grid-column while two spacers hold the scroll height.
+
+type GalUnit =
+  | { kind: 'heading'; key: string; label: string }
+  | { kind: 'card'; key: string; n: FileNode };
+
+type PlacedUnit = GalUnit & { pos?: { gridRow: number; gridColumn: number | string } };
+
+interface GalRow {
+  key: string;
+  heading: boolean;
+  units: PlacedUnit[];
+}
+
+const galUnits = computed<GalUnit[]>(() => {
+  const out: GalUnit[] = [];
+  for (const n of props.files) {
+    const h = grouped.value.headingBefore(n);
+    if (h) out.push({ kind: 'heading', key: `h:${n.path}`, label: h });
+    out.push({ kind: 'card', key: `c:${n.path}`, n });
+  }
+  return out;
+});
+
+const galEl = ref<HTMLElement | null>(null);
+const scrollEl = ref<HTMLElement | null>(null);
+const colCount = ref(1);
+const gapPx = ref(12);
+const trackPx = ref(190);
+const measured = ref(false);
+let galRO: ResizeObserver | null = null;
+
+/** Resolved tracks, same reasoning as GridView.measureGrid: count what the
+ *  stylesheet's auto-fill produced rather than recomputing the formula, so
+ *  the .fe--narrow / .fe--density-compact variants cannot drift from it. */
+function measureGal() {
+  const el = galEl.value;
+  if (!el) return;
+  const cs = getComputedStyle(el);
+  const tracks = (cs.gridTemplateColumns || '').trim().split(/\s+/).filter(Boolean);
+  const gap = parseFloat(cs.columnGap) || parseFloat(cs.gap) || 12;
+  gapPx.value = gap;
+  if (tracks.length > 0 && tracks[0] !== 'none') {
+    colCount.value = tracks.length;
+    const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    trackPx.value = Math.max(84, (el.clientWidth - padX - gap * (tracks.length - 1)) / tracks.length);
+  } else {
+    colCount.value = Math.max(1, Math.floor((el.clientWidth - gap * 2 + gap) / (190 + gap)));
+    trackPx.value = 190;
+  }
+  measured.value = true;
+}
+
+watch(
+  galEl,
+  (el) => {
+    galRO?.disconnect();
+    galRO = null;
+    scrollEl.value = findScrollParent(el);
+    if (el && typeof ResizeObserver !== 'undefined') {
+      galRO = new ResizeObserver(() => {
+        measureGal();
+        vw.refresh();
+      });
+      galRO.observe(el);
+    }
+    measureGal();
+  },
+  { flush: 'post' },
+);
+
+onBeforeUnmount(() => {
+  galRO?.disconnect();
+  galRO = null;
+});
+
+const virtual = computed(() => galUnits.value.length >= VIRTUAL_MIN_ITEMS);
+
+const rows = computed<GalRow[]>(() => {
+  const usePos = virtual.value && measured.value;
+  const cols = Math.max(1, colCount.value);
+  const out: GalRow[] = [];
+  let cards: PlacedUnit[] = [];
+  const flush = () => {
+    if (!cards.length) return;
+    const r = out.length + 1;
+    if (usePos) cards.forEach((u, i) => { u.pos = { gridRow: r, gridColumn: i + 1 }; });
+    out.push({ key: `r${out.length}`, heading: false, units: cards });
+    cards = [];
+  };
+  for (const it of galUnits.value) {
+    if (it.kind === 'heading') {
+      flush();
+      const r = out.length + 1;
+      const u: PlacedUnit = { ...it };
+      if (usePos) u.pos = { gridRow: r, gridColumn: '1 / -1' };
+      out.push({ key: `h${out.length}`, heading: true, units: [u] });
+    } else {
+      cards.push({ ...it });
+      if (cards.length >= cols) flush();
+    }
+  }
+  flush();
+  return out;
+});
+
+/** A tile is its square thumb plus the name line (and the hover meta the
+ *  tile reserves); the estimate reads the measured track so it is close
+ *  before the first ResizeObserver pass lands. */
+function unitEstimate(u: PlacedUnit): number {
+  if (u.kind === 'heading') return 34;
+  return trackPx.value + 64;
+}
+
+const vw = useVirtualWindow({
+  scroll: scrollEl,
+  count: () => rows.value.length,
+  keyOf: (i) => rows.value[i]?.key ?? String(i),
+  estimate: (i) => {
+    const row = rows.value[i];
+    if (!row) return trackPx.value + 64;
+    if (row.heading) return vw.heights.get(row.units[0].key) ?? 34;
+    let h = 0;
+    for (const u of row.units) {
+      const uh = vw.heights.get(u.key) ?? unitEstimate(u);
+      if (uh > h) h = uh;
+    }
+    return h || trackPx.value + 64;
+  },
+});
+
+const shownUnits = computed<PlacedUnit[]>(() => {
+  if (!virtual.value) return rows.value.flatMap((r) => r.units);
+  if (!measured.value) return [];
+  const { start, end } = vw.range.value;
+  return rows.value.slice(start, end).flatMap((r) => r.units);
+});
+
+const padBottomPx = computed(() =>
+  virtual.value ? Math.max(0, vw.padBottom.value - gapPx.value) : 0,
+);
+const padTopPx = computed(() => (virtual.value ? vw.padTop.value : 0));
+const lastRowIndex = computed(() => rows.value.length + 1);
 </script>
 
 <template>
   <div
+    ref="galEl"
     class="fe-gal"
     :class="{ 'is-loading': loading, 'has-selection': selectable && selected.size > 0 }"
     role="listbox"
@@ -289,47 +441,57 @@ function metaFor(n: FileNode): string {
     :aria-label="t('gallery.aria')"
     :aria-busy="loading ? 'true' : undefined"
   >
-    <template v-for="n in files" :key="n.path">
+    <div
+      v-if="virtual && padTopPx > 0"
+      class="fe-gal__vspacer"
+      role="presentation"
+      aria-hidden="true"
+      :style="{ gridRow: 1, gridColumn: '1 / -1', height: padTopPx + 'px' }"
+    ></div>
+    <template v-for="u in shownUnits" :key="u.key">
     <!-- gruplama — the date label: a grid item spanning every column, so the
          tiles keep flowing under it. The cards keep `role="option"`; the
          heading is aria-hidden and the day it names is already in each
          card's own hover text. -->
-    <p v-if="grouped.headingBefore(n)" class="fe-gal__heading" aria-hidden="true">{{ grouped.headingBefore(n) }}</p>
+    <p v-if="u.kind === 'heading'" class="fe-gal__heading" aria-hidden="true" :style="u.pos" :ref="(el) => vw.bind(el, u.key)">{{ u.label }}</p>
     <div
+      v-else
+      :ref="(el) => vw.bind(el, u.key)"
+      :style="u.pos"
       class="fe-gal__card"
       :class="{
-        'is-selected': isSelected(n),
-        'is-dir': n.type === 'dir',
-        'is-trash': n.trashed,
-        'is-clipped': clipped?.has(n.path),
-        'is-droptarget': dropTargetPath === n.path,
-        'is-springing': drop.springing(n) /* #230 */,
+        'is-selected': isSelected(u.n),
+        'is-dir': u.n.type === 'dir',
+        'is-trash': u.n.trashed,
+        'is-clipped': clipped?.has(u.n.path),
+        'is-droptarget': dropTargetPath === u.n.path,
+        'is-springing': drop.springing(u.n) /* #230 */,
       }"
       tabindex="0"
       role="option"
-      :aria-selected="isSelected(n) ? 'true' : 'false'"
-      :aria-label="nodeDisplayName(n)"
-      :data-fe-path="n.path /* wiring:d1 - middle-click new-tab delegation */"
+      :aria-selected="isSelected(u.n) ? 'true' : 'false'"
+      :aria-label="nodeDisplayName(u.n)"
+      :data-fe-path="u.n.path /* wiring:d1 - middle-click new-tab delegation */"
       draggable="true"
-      @click="onClick(n, $event)"
-      @dblclick="onDbl(n)"
-      @contextmenu="onCtx(n, $event)"
-      @dragstart="onItemDragStart(n, $event)"
-      @dragover="drop.onDragOver(n, $event)"
-      @dragleave="drop.onDragLeave(n)"
-      @drop="drop.onDrop(n, $event)"
-      @touchstart.passive="touch.onTouchStart(n, $event)"
+      @click="onClick(u.n, $event)"
+      @dblclick="onDbl(u.n)"
+      @contextmenu="onCtx(u.n, $event)"
+      @dragstart="onItemDragStart(u.n, $event)"
+      @dragover="drop.onDragOver(u.n, $event)"
+      @dragleave="drop.onDragLeave(u.n)"
+      @drop="drop.onDrop(u.n, $event)"
+      @touchstart.passive="touch.onTouchStart(u.n, $event)"
       @touchend="touch.onTouchEnd"
       @touchmove.passive="touch.onTouchMove"
     >
-      <div class="fe-gal__thumb" :ref="(el) => bindPreview(el, n)">
+      <div class="fe-gal__thumb" :ref="(el) => bindPreview(el, u.n)">
         <!-- gorunum:v1-preview — a text-readable file shows its own first
              lines; it never reaches the <img> branch, so no generic
              placeholder thumbnail is fetched for it either. -->
-        <template v-if="previewKind(n)">
+        <template v-if="previewKind(u.n)">
           <!-- ⚠ Interpolated, never v-html: this is somebody's file content. -->
           <div
-            v-for="p in previewFor(n)"
+            v-for="p in previewFor(u.n)"
             :key="'fprev'"
             class="fe-fprev"
             :dir="contentDir(p.kind)"
@@ -358,9 +520,9 @@ function metaFor(n: FileNode): string {
           </div>
           <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/fileIcons -->
           <span
-            v-if="previewFor(n).length === 0"
+            v-if="previewFor(u.n).length === 0"
             class="fe-gal__icon fe-gal__icon--svg"
-            :style="lookOf(n)" v-html="fileIconTile(n)"
+            :style="lookOf(u.n)" v-html="fileIconTile(u.n)"
           ></span>
         </template>
         <!-- ⚠⚠ Through ThumbTile, as in GridView: read in this template, each
@@ -372,32 +534,32 @@ function metaFor(n: FileNode): string {
              (FolderMosaic, the gallery's shape); once any folder here has
              files to show, every folder is drawn so, an empty one empty. -->
         <FolderMosaic
-          v-else-if="n.type === 'dir' && folderPreviews && !isEncryptedFolder(n)"
+          v-else-if="u.n.type === 'dir' && folderPreviews && !isEncryptedFolder(u.n)"
           shape="fan"
-          :node="n"
+          :node="u.n"
           :src-of="thumbOf"
         />
         <ThumbTile
           v-else
-          :node="n"
+          :node="u.n"
           :src-of="thumbOf"
-          :video-badge="drawsAsVideo(n)"
-          :note="thumbNoteOf(n)"
-          :alt="n.basename"
-          :class="{ 'fe-thumb--page': drawsAsPage(n) /* gorunum:v1-preview — crop a page from its TOP */ }"
+          :video-badge="drawsAsVideo(u.n)"
+          :note="thumbNoteOf(u.n)"
+          :alt="u.n.basename"
+          :class="{ 'fe-thumb--page': drawsAsPage(u.n) /* gorunum:v1-preview — crop a page from its TOP */ }"
         >
           <!-- ikon:emoji — see GridView: the folder shape survives, the padlock
                is cut out of it, and the name the 🔒 never had is on the span. -->
           <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/fileIcons -->
           <span
-            v-if="isEncryptedFolder(n)"
+            v-if="isEncryptedFolder(u.n)"
             class="fe-gal__icon fe-gal__icon--svg"
             role="img"
             :aria-label="t('e2e.badge')"
-            :style="lookOf(n)" v-html="encryptedFolderTile(n)"
+            :style="lookOf(u.n)" v-html="encryptedFolderTile(u.n)"
           ></span>
           <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/fileIcons -->
-          <span v-else class="fe-gal__icon fe-gal__icon--svg" :style="lookOf(n)" v-html="fileIconTile(n)"></span>
+          <span v-else class="fe-gal__icon fe-gal__icon--svg" :style="lookOf(u.n)" v-html="fileIconTile(u.n)"></span>
         </ThumbTile>
         <!-- Same star chip as the grid, same component, same rule: painted
              when starred, on hover/focus otherwise. It sits above .fe-gal__meta
@@ -409,73 +571,80 @@ function metaFor(n: FileNode): string {
           v-if="selectable"
           class="fe-item-check fe-gal__check"
           data-fe-control
-          @click.stop="onCheckClick(n, $event)"
+          @click.stop="onCheckClick(u.n, $event)"
           @dblclick.stop
         >
-          <ItemCheck :on="isSelected(n)" :label="nodeDisplayName(n)" />
+          <ItemCheck :on="isSelected(u.n)" :label="nodeDisplayName(u.n)" />
         </span>
-        <div v-if="canStar(n)" class="fe-gal__star" @click.stop @dblclick.stop>
+        <div v-if="canStar(u.n)" class="fe-gal__star" @click.stop @dblclick.stop>
           <StarButton
-            :starred="!!starredIds?.has(n.id!)"
-            :node-id="n.id!"
+            :starred="!!starredIds?.has(u.n.id!)"
+            :node-id="u.n.id!"
             :api-base="apiBase"
             :auth-headers="authHeaders"
             :auth-credentials="authCredentials"
             :locale="locale"
             compact
             card
-            @change="(val: boolean) => emit('star-change', n, val)"
+            @change="(val: boolean) => emit('star-change', u.n, val)"
           />
         </div>
         <div class="fe-gal__meta" aria-hidden="true">
-          <span v-if="metaFor(n)" class="fe-gal__meta-line">{{ metaFor(n) }}</span>
+          <span v-if="metaFor(u.n)" class="fe-gal__meta-line">{{ metaFor(u.n) }}</span>
           <span
-            v-if="showParentPath && parentDirName(n)"
+            v-if="showParentPath && parentDirName(u.n)"
             class="fe-gal__meta-line fe-gal__meta-line--path"
-            :title="parentDirName(n)"
-          ><bdi>{{ parentDirName(n) }}</bdi></span>
+            :title="parentDirName(u.n)"
+          ><bdi>{{ parentDirName(u.n) }}</bdi></span>
         </div>
       </div>
-      <div class="fe-gal__label" :title="nodeDisplayName(n)">
-        <bdi>{{ nodeDisplayName(n) }}</bdi>
+      <div class="fe-gal__label" :title="nodeDisplayName(u.n)">
+        <bdi>{{ nodeDisplayName(u.n) }}</bdi>
       </div>
       <!-- issue #34 — a symlink the server will not follow. Its own line: a
            gallery card has no caption row to hang it off, and a badge that
            only appeared in two of the three views is how the same fix reaches
            some people and not others. -->
-      <div v-if="linkOf(n)" class="fe-gal__meta-line">
+      <div v-if="linkOf(u.n)" class="fe-gal__meta-line">
         <span
         class="fe-symlink"
-        :class="'fe-symlink--' + linkOf(n)!.state"
+        :class="'fe-symlink--' + linkOf(u.n)!.state"
         role="img"
-        :title="linkOf(n)!.why"
-        :aria-label="linkOf(n)!.why"
+        :title="linkOf(u.n)!.why"
+        :aria-label="linkOf(u.n)!.why"
         data-testid="symlink-badge"
-        :data-link-state="linkOf(n)!.state"
-        ><span class="fe-symlink__glyph" aria-hidden="true">&#128279;</span>{{ linkOf(n)!.badge }}</span>
+        :data-link-state="linkOf(u.n)!.state"
+        ><span class="fe-symlink__glyph" aria-hidden="true">&#128279;</span>{{ linkOf(u.n)!.badge }}</span>
       </div>
       <!-- issue #104 - an entry the storage could not answer for. -->
-      <div v-if="unavailableOf(n)" class="fe-gal__meta-line">
+      <div v-if="unavailableOf(u.n)" class="fe-gal__meta-line">
         <span
         class="fe-unavailable"
         role="img"
-        :title="unavailableOf(n)!.full"
-        :aria-label="unavailableOf(n)!.full"
+        :title="unavailableOf(u.n)!.full"
+        :aria-label="unavailableOf(u.n)!.full"
         data-testid="unavailable-badge"
-        >{{ unavailableOf(n)!.badge }}</span>
+        >{{ unavailableOf(u.n)!.badge }}</span>
       </div>
-      <div v-if="lockTitleOf(n)" class="fe-gal__meta-line">
+      <div v-if="lockTitleOf(u.n)" class="fe-gal__meta-line">
         <span
-        v-if="lockTitleOf(n)"
+        v-if="lockTitleOf(u.n)"
         class="fe-applock"
         role="img"
-        :title="lockTitleOf(n)"
-        :aria-label="lockTitleOf(n)"
+        :title="lockTitleOf(u.n)"
+        :aria-label="lockTitleOf(u.n)"
         data-testid="lock-badge"
             ><span class="fe-applock__glyph" aria-hidden="true">&#128274;</span>{{ t('applock.badge') }}</span>
       </div>
     </div>
     </template>
+    <div
+      v-if="virtual && padBottomPx > 0"
+      class="fe-gal__vspacer"
+      role="presentation"
+      aria-hidden="true"
+      :style="{ gridRow: lastRowIndex, gridColumn: '1 / -1', height: padBottomPx + 'px' }"
+    ></div>
     <div v-if="!loading && files.length === 0" class="fe-gal__empty">
       {{ t('empty.folder') }}
     </div>
