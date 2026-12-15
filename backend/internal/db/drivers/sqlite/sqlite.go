@@ -327,6 +327,9 @@ func (s *Store) CreateStorage(ctx context.Context, st *model.Storage) (*model.St
 	if err := model.ValidateSyncMode(st.SyncMode); err != nil {
 		return nil, err
 	}
+	if err := model.ValidatePublicAccess(st.PublicAccess); err != nil {
+		return nil, err
+	}
 	cfg := st.ConfigJSON
 	if len(cfg) == 0 {
 		cfg = []byte("{}")
@@ -341,9 +344,9 @@ func (s *Store) CreateStorage(ctx context.Context, st *model.Storage) (*model.St
 	// /api/ai/admin twins, with replica_target_id) otherwise came back
 	// unlinked, and nothing written to it ever reached the target (#186).
 	res, err := s.conn(ctx).ExecContext(ctx,
-		`INSERT INTO storages (name, driver, mount_path, config_json, sync_mode, sync_interval_s, enabled, read_only, rbac_enabled, uid, replica_target_id)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-		st.Name, st.Driver, st.MountPath, string(cfg), st.SyncMode, st.SyncIntervalS, btoi(st.Enabled), btoi(st.ReadOnly), btoi(st.RBACEnabled), st.UID, st.ReplicaTargetID)
+		`INSERT INTO storages (name, driver, mount_path, config_json, sync_mode, sync_interval_s, enabled, read_only, public_access, rbac_enabled, uid, replica_target_id)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		st.Name, st.Driver, st.MountPath, string(cfg), st.SyncMode, st.SyncIntervalS, btoi(st.Enabled), btoi(st.ReadOnly), st.PublicAccess, btoi(st.RBACEnabled), st.UID, st.ReplicaTargetID)
 	if err != nil {
 		return nil, err
 	}
@@ -358,7 +361,7 @@ func (s *Store) CreateStorage(ctx context.Context, st *model.Storage) (*model.St
 // ⚠ COALESCE on uid: the column is nullable so its UNIQUE index tolerates a
 // row that somehow arrives unfilled, and an empty string is what the rest of
 // the code treats as "not addressable by uid yet".
-const storageCols = `id, name, driver, mount_path, config_json, sync_mode, sync_interval_s, last_sync_at, COALESCE(last_sync_token,''), enabled, read_only, created_at, COALESCE(role,'primary'), replica_of_id, COALESCE(replica_mode,'async'), replica_target_id, rbac_enabled, COALESCE(uid,''), sort_order`
+const storageCols = `id, name, driver, mount_path, config_json, sync_mode, sync_interval_s, last_sync_at, COALESCE(last_sync_token,''), enabled, read_only, public_access, created_at, COALESCE(role,'primary'), replica_of_id, COALESCE(replica_mode,'async'), replica_target_id, rbac_enabled, COALESCE(uid,''), sort_order`
 
 // storageOrder is the order every storage listing follows (issue #57): the
 // storages the admin placed, by position, then the rest by id. The CASE puts
@@ -433,6 +436,9 @@ func (s *Store) UpdateStorage(ctx context.Context, st *model.Storage) error {
 			return err
 		}
 	}
+	if err := model.ValidatePublicAccess(st.PublicAccess); err != nil {
+		return err
+	}
 	cfg := st.ConfigJSON
 	if len(cfg) == 0 {
 		cfg = []byte("{}")
@@ -446,9 +452,9 @@ func (s *Store) UpdateStorage(ctx context.Context, st *model.Storage) error {
 		repMode = "async"
 	}
 	_, err := s.conn(ctx).ExecContext(ctx,
-		`UPDATE storages SET name=?, driver=?, mount_path=?, config_json=?, sync_mode=?, sync_interval_s=?, enabled=?, read_only=?, rbac_enabled=?, role=?, replica_of_id=?, replica_mode=?, replica_target_id=? WHERE id=?`,
+		`UPDATE storages SET name=?, driver=?, mount_path=?, config_json=?, sync_mode=?, sync_interval_s=?, enabled=?, read_only=?, public_access=?, rbac_enabled=?, role=?, replica_of_id=?, replica_mode=?, replica_target_id=? WHERE id=?`,
 		st.Name, st.Driver, st.MountPath, string(cfg), st.SyncMode, st.SyncIntervalS,
-		btoi(st.Enabled), btoi(st.ReadOnly), btoi(st.RBACEnabled),
+		btoi(st.Enabled), btoi(st.ReadOnly), st.PublicAccess, btoi(st.RBACEnabled),
 		role, st.ReplicaOfID, repMode, st.ReplicaTargetID,
 		st.ID)
 	return err
@@ -3235,7 +3241,7 @@ func scanStorage(r rowScanner) (*model.Storage, error) {
 	err := r.Scan(
 		&st.ID, &st.Name, &st.Driver, &st.MountPath, &cfg,
 		&st.SyncMode, &st.SyncIntervalS, &st.LastSyncAt, &st.LastSyncToken,
-		&st.Enabled, &st.ReadOnly, &st.CreatedAt,
+		&st.Enabled, &st.ReadOnly, &st.PublicAccess, &st.CreatedAt,
 		&role, &replicaOf, &replicaMode, &replicaTarget,
 		&st.RBACEnabled, &st.UID, &sortOrder,
 	)

@@ -463,6 +463,8 @@
       "name": "Görünen ad",
       "namePlaceholder": "Kişisel fotoğraflar",
       "readOnly": "Salt okunur mount",
+      "publicRead": "Herkese açık salt okunur (S3)",
+      "publicReadHint": "Yalnızca nesneler için anonim S3 GET/HEAD. Listeleme, yükleme ve silme kapalı kalır; imzalı erişim anahtarları kendi izinlerini korur.",
       "syncInterval": "Tarama aralığı (dakika)",
       "syncIntervalHint": "Periyodik tarama: filex, dışarıda yapılan değişiklikler için deponun tamamını ne sıklıkla dolaşsın; aralığını aşan bir tarama ikinci kez başlatılmaz. Canlı izleme: kimsenin açık tutmadığı bir klasör yeniden okunmadan önce ne kadar eskiyebilir. Sunucu varsayılanı (15 dakika) için boş bırakın.",
       "rbac": "Öğe bazlı erişim denetimi (RBAC)",

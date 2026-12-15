@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Public read-only S3 buckets.** A storage can now carry
+  `public_access: "read"` (Admin → Storages, **Public read-only (S3)**), which
+  lets unsigned clients `GET`/`HEAD` its objects by path-style or
+  virtual-hosted address, with `Range` and the usual headers. Listing,
+  `HeadBucket`, sub-resources, multipart and every write or delete stay
+  refused; signed keys keep their existing permissions; requests with a bad
+  signature never fall back to anonymous access. The policy is single-tenant
+  only and is off by default. See
+  [PROTOCOLS.md](docs/PROTOCOLS.md#public-read-only-bucket).
+
 ## [0.68.2] - 2026-12-12
 
 ### Added

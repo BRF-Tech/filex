@@ -47,7 +47,15 @@ func (h *Handler) getObject(w http.ResponseWriter, r *http.Request, p *protocola
 		h.objectError(w, r, bodyWanted, http.StatusForbidden, "AccessDenied", "permission denied: your account lacks the files.download permission")
 		return
 	}
+	h.serveObject(w, r, st, key, bodyWanted)
+}
 
+// serveObject answers the headers and bytes of one object after the caller
+// has been authorized. Both the signed path and a public bucket's anonymous
+// GET/HEAD go through here, so Range, ETag, Last-Modified and the inert
+// content policy stay identical on every S3 read.
+func (h *Handler) serveObject(w http.ResponseWriter, r *http.Request, st *model.Storage, key string, bodyWanted bool) {
+	ctx := r.Context()
 	drv, err := h.cfg.Resolver(st.ID)
 	if err != nil {
 		h.objectError(w, r, bodyWanted, http.StatusInternalServerError, "InternalError", "storage unavailable")

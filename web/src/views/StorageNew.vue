@@ -31,6 +31,7 @@ const drivers = useStorageDriversStore();
 const driver = ref<StorageDriver>('local');
 const name = ref('');
 const readOnly = ref(false);
+const publicRead = ref(false);
 /** Per-item access control (task #381). It starts from the server's default
  *  for a new storage (`default_rbac_enabled`: on), never a value of the
  *  form's own, and is always sent, so what the switch shows is what is made. */
@@ -115,6 +116,7 @@ async function submit() {
       driver: driver.value,
       config: config.value,
       read_only: readOnly.value,
+      public_access: publicRead.value ? 'read' : '',
       rbac_enabled: rbacEnabled.value,
       sync_interval_s: secondsFromMinutes(syncIntervalMin.value),
       sync_mode: syncMode.value,
@@ -220,6 +222,7 @@ async function createDiscovered() {
           driver: driver.value,
           config: { ...config.value, [rootKey.value]: c.root },
           read_only: readOnly.value,
+          public_access: publicRead.value ? 'read' : '',
           rbac_enabled: rbacEnabled.value,
           sync_interval_s: secondsFromMinutes(syncIntervalMin.value),
           sync_mode: syncMode.value,
@@ -292,6 +295,12 @@ async function createDiscovered() {
       <Toggle
         v-model="readOnly"
         :label="t('storages.fields.readOnly')"
+      />
+      <Toggle
+        v-model="publicRead"
+        :label="t('storages.fields.publicRead')"
+        :description="t('storages.fields.publicReadHint')"
+        data-testid="storage-new-public-read"
       />
       <Toggle
         v-model="rbacEnabled"

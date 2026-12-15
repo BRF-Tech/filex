@@ -291,6 +291,9 @@ func (s *Store) CreateStorage(ctx context.Context, st *model.Storage) (*model.St
 	if err := model.ValidateSyncMode(st.SyncMode); err != nil {
 		return nil, err
 	}
+	if err := model.ValidatePublicAccess(st.PublicAccess); err != nil {
+		return nil, err
+	}
 	cfg := st.ConfigJSON
 	if len(cfg) == 0 {
 		cfg = []byte("{}")
@@ -300,16 +303,16 @@ func (s *Store) CreateStorage(ctx context.Context, st *model.Storage) (*model.St
 	}
 	// replica_target_id too: see the same note in the sqlite driver (#186).
 	row := s.conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO storages (name, driver, mount_path, config_json, sync_mode, sync_interval_s, enabled, read_only, rbac_enabled, uid, replica_target_id)
-		 VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11) RETURNING `+storageCols,
-		st.Name, st.Driver, st.MountPath, string(cfg), st.SyncMode, st.SyncIntervalS, st.Enabled, st.ReadOnly, st.RBACEnabled, st.UID, st.ReplicaTargetID)
+		`INSERT INTO storages (name, driver, mount_path, config_json, sync_mode, sync_interval_s, enabled, read_only, public_access, rbac_enabled, uid, replica_target_id)
+		 VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING `+storageCols,
+		st.Name, st.Driver, st.MountPath, string(cfg), st.SyncMode, st.SyncIntervalS, st.Enabled, st.ReadOnly, st.PublicAccess, st.RBACEnabled, st.UID, st.ReplicaTargetID)
 	return scanStorage(row)
 }
 
 // storageCols is the one place the storage projection is spelled out; see the
 // same constant in the sqlite driver. COALESCE on uid because the column is
 // nullable so its UNIQUE index tolerates an unfilled row.
-const storageCols = `id, name, driver, mount_path, config_json::text, sync_mode, sync_interval_s, last_sync_at, COALESCE(last_sync_token,''), enabled, read_only, created_at, COALESCE(role,'primary'), replica_of_id, COALESCE(replica_mode,'async'), replica_target_id, rbac_enabled, COALESCE(uid,''), sort_order`
+const storageCols = `id, name, driver, mount_path, config_json::text, sync_mode, sync_interval_s, last_sync_at, COALESCE(last_sync_token,''), enabled, read_only, public_access, created_at, COALESCE(role,'primary'), replica_of_id, COALESCE(replica_mode,'async'), replica_target_id, rbac_enabled, COALESCE(uid,''), sort_order`
 
 // storageOrder: the admin's order, then the rest by id (issue #57). See the
 // same constant in the sqlite driver; PostgreSQL sorts NULL last on its own,
@@ -380,6 +383,9 @@ func (s *Store) UpdateStorage(ctx context.Context, st *model.Storage) error {
 			return err
 		}
 	}
+	if err := model.ValidatePublicAccess(st.PublicAccess); err != nil {
+		return err
+	}
 	cfg := st.ConfigJSON
 	if len(cfg) == 0 {
 		cfg = []byte("{}")
@@ -393,9 +399,9 @@ func (s *Store) UpdateStorage(ctx context.Context, st *model.Storage) error {
 		repMode = "async"
 	}
 	_, err := s.conn(ctx).ExecContext(ctx,
-		`UPDATE storages SET name=$1, driver=$2, mount_path=$3, config_json=$4::jsonb, sync_mode=$5, sync_interval_s=$6, enabled=$7, read_only=$8, rbac_enabled=$9, role=$10, replica_of_id=$11, replica_mode=$12, replica_target_id=$13 WHERE id=$14`,
+		`UPDATE storages SET name=$1, driver=$2, mount_path=$3, config_json=$4::jsonb, sync_mode=$5, sync_interval_s=$6, enabled=$7, read_only=$8, public_access=$9, rbac_enabled=$10, role=$11, replica_of_id=$12, replica_mode=$13, replica_target_id=$14 WHERE id=$15`,
 		st.Name, st.Driver, st.MountPath, string(cfg), st.SyncMode, st.SyncIntervalS,
-		st.Enabled, st.ReadOnly, st.RBACEnabled,
+		st.Enabled, st.ReadOnly, st.PublicAccess, st.RBACEnabled,
 		role, st.ReplicaOfID, repMode, st.ReplicaTargetID,
 		st.ID)
 	return err
@@ -2643,7 +2649,7 @@ func scanStorage(r rowScanner) (*model.Storage, error) {
 	err := r.Scan(
 		&st.ID, &st.Name, &st.Driver, &st.MountPath, &cfg,
 		&st.SyncMode, &st.SyncIntervalS, &st.LastSyncAt, &st.LastSyncToken,
-		&st.Enabled, &st.ReadOnly, &st.CreatedAt,
+		&st.Enabled, &st.ReadOnly, &st.PublicAccess, &st.CreatedAt,
 		&role, &replicaOf, &replicaMode, &replicaTarget,
 		&st.RBACEnabled, &st.UID, &sortOrder,
 	)

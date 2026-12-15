@@ -56,6 +56,7 @@ const fileCount = computed(() => item.value?.stats?.file_count ?? item.value?.fi
 const name = ref('');
 const enabled = ref(true);
 const readOnly = ref(false);
+const publicRead = ref(false);
 const rbacEnabled = ref(false);
 /** Poll cadence in minutes; '' = the server default. Seconds on the wire. */
 const syncIntervalMin = ref<number | ''>('');
@@ -120,6 +121,7 @@ async function load() {
     name.value = s.name;
     enabled.value = s.enabled;
     readOnly.value = s.read_only;
+    publicRead.value = s.public_access === 'read';
     rbacEnabled.value = s.rbac_enabled ?? false;
     syncIntervalMin.value = minutesFromSeconds(s.sync_interval_s);
     syncMode.value = s.sync_mode ?? '';
@@ -200,6 +202,7 @@ async function save() {
       name: name.value.trim(),
       enabled: enabled.value,
       read_only: readOnly.value,
+      public_access: publicRead.value ? 'read' : '',
       rbac_enabled: rbacEnabled.value,
       sync_interval_s: secondsFromMinutes(syncIntervalMin.value),
       // A legacy `push` row keeps what it has: the server refuses to write it.
@@ -456,6 +459,13 @@ onMounted(load);
           v-model="readOnly"
           :label="t('storages.fields.readOnly')"
         />
+        <Toggle
+          v-model="publicRead"
+          :label="t('storages.fields.publicRead')"
+        />
+        <p class="text-xs text-zinc-500 dark:text-zinc-400 -mt-1">
+          {{ t('storages.fields.publicReadHint') }}
+        </p>
         <Toggle
           v-model="rbacEnabled"
           :label="t('storages.fields.rbac')"

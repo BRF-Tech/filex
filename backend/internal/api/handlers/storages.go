@@ -419,6 +419,10 @@ func (h *Storages) Create(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name and driver required"})
 		return
 	}
+	if err := model.ValidatePublicAccess(st.PublicAccess); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 	// A mask with nothing stored behind it is not a password.
 	st.ConfigJSON, _ = storage.KeepSecrets(st.Driver, st.ConfigJSON, "", nil)
 	if err := validateStorageRootPath(&st); err != nil {
@@ -525,6 +529,10 @@ func (h *Storages) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	cur.ID = id
 	cur.SortOrder = place
+	if err := model.ValidatePublicAccess(cur.PublicAccess); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 	// The form shows credentials masked and sends them back as shown: those
 	// are the stored ones - while they still go where they were saved.
 	kept, err := storage.KeepSecrets(cur.Driver, cur.ConfigJSON, before.Driver, before.ConfigJSON)

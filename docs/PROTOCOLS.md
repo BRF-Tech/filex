@@ -374,6 +374,22 @@ the client sees it: `aws s3 ls s3://main/` lists the folder's contents, and
 nothing names the folder (see
 [credentials](#the-one-thing-to-understand-first-credentials)).
 
+### Public read-only bucket
+
+A storage can be made anonymously readable over S3 with **Public read-only
+(S3)** on its storage settings page, or `"public_access": "read"` in
+`PATCH /api/admin/storages/{id}`. Unsigned clients may `GET` or `HEAD` an
+object in that bucket by path-style or virtual-hosted address, with the same
+`Range`, `ETag`, `Last-Modified` and inert-content headers as a signed read.
+Nothing else is opened: bucket listing and `HeadBucket`, sub-resources,
+multipart, uploads, copies and deletes all answer `AccessDenied`. A request
+that carries signing material but fails verification is never treated as
+anonymous. The policy is off by default, applies only to a whole storage (use
+a dedicated storage for a public bucket), and is unavailable on multi-tenant
+installs because an unsigned request has no tenant to resolve a bucket in.
+Signed access keys keep their normal permissions, so an application can still
+write into a public bucket with its own key.
+
 > ⚠ A bucket you cannot reach answers **NoSuchBucket**, never AccessDenied - the same
 > thing S3 does cross-account, because the alternative is an existence oracle. A *write*
 > you are not allowed answers **AccessDenied**, because a client told "no such key" would

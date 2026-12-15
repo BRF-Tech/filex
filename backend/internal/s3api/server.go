@@ -2,6 +2,7 @@ package s3api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -129,6 +130,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	principal, err := h.auth.Authenticate(r)
 	if err != nil {
+		// An unsigned request may read an object from a storage with
+		// public_access=read. A request that carried signing material but
+		// failed verification never falls back to anonymous access.
+		if errors.Is(err, ErrNoCredentials) && unsignedRequest(r) {
+			h.servePublic(w, r)
+			return
+		}
 		code, status := ErrorCode(err)
 		if status >= http.StatusInternalServerError {
 			// The sign-in itself failed (its store did not answer): not a

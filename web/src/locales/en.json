@@ -463,6 +463,8 @@
       "name": "Display name",
       "namePlaceholder": "Personal photos",
       "readOnly": "Read-only mount",
+      "publicRead": "Public read-only (S3)",
+      "publicReadHint": "Anonymous S3 GET/HEAD of objects only. Listing, uploads and deletes stay closed; signed access keys keep their permissions.",
       "syncInterval": "Scan every (minutes)",
       "syncIntervalHint": "Periodic poll: how often filex walks the whole storage for changes made outside it; a scan that outlasts its interval is not started twice. Live watching: how old a folder nobody has open may get before it is read again. Leave empty for the server default (15 minutes).",
       "rbac": "Per-item access control (RBAC)",
