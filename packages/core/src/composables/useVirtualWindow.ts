@@ -267,15 +267,19 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
     totalHeight.value = n > 0 ? offs[n] - gap : 0;
 
     const el = o.scroll.value;
-    // No scroller (none found: the page itself scrolls): everything is drawn,
-    // as before windowing.
+    // Before the scroller mounts (e.g. cold URL load), slice a small initial
+    // window instead of mounting all `n` units at once.
     const s =
-      !el || n === 0
-        ? { start: 0, end: n, padTop: 0, padBottom: 0 }
-        : (() => {
-            const at = el.scrollTop - originPx();
-            return windowSlice(offs, at - overscan, at + el.clientHeight + overscan, gap);
-          })();
+      n === 0
+        ? { start: 0, end: 0, padTop: 0, padBottom: 0 }
+        : !el
+          ? isOn()
+            ? windowSlice(offs, 0, overscan, gap)
+            : { start: 0, end: n, padTop: 0, padBottom: 0 }
+          : (() => {
+              const at = el.scrollTop - originPx();
+              return windowSlice(offs, at - overscan, at + el.clientHeight + overscan, gap);
+            })();
     const cur = range.value;
     // A new range object re-renders the slice: only when the slice moved.
     if (cur.start !== s.start || cur.end !== s.end) range.value = { start: s.start, end: s.end };
