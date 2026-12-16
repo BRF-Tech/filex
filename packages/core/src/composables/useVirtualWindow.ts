@@ -213,6 +213,7 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
    *  yet seen the watcher attach to it) must not be windowed as if it had
    *  none — with none, everything is drawn. */
   let scrollEl: HTMLElement | null = null;
+  let prevOverflowAnchor = '';
   let ro: ResizeObserver | null = null;
   let raf = 0;
 
@@ -351,7 +352,10 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
    * The enabled watcher below attaches when the threshold is crossed.
    */
   function attach(el: HTMLElement | null) {
-    scrollEl?.removeEventListener('scroll', onScroll);
+    if (scrollEl) {
+      scrollEl.removeEventListener('scroll', onScroll);
+      scrollEl.style.overflowAnchor = prevOverflowAnchor;
+    }
     scrollEl = null;
     ready.value = !!el;
     if (ro) {
@@ -359,6 +363,8 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
       ro = null;
     }
     if (el && isOn()) {
+      prevOverflowAnchor = el.style.overflowAnchor;
+      el.style.overflowAnchor = 'none';
       scrollEl = el;
       el.addEventListener('scroll', onScroll, { passive: true });
       if (typeof ResizeObserver !== 'undefined') {
@@ -408,7 +414,10 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
   onBeforeUnmount(() => {
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
-    scrollEl?.removeEventListener('scroll', onScroll);
+    if (scrollEl) {
+      scrollEl.removeEventListener('scroll', onScroll);
+      scrollEl.style.overflowAnchor = prevOverflowAnchor;
+    }
     scrollEl = null;
     ro?.disconnect();
     ro = null;
