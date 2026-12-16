@@ -43,6 +43,10 @@ export interface VirtualWindowOptions {
   estimate: (index: number) => number;
   /** Extra px rendered past each edge of the viewport. Default 800. */
   overscan?: number;
+  /** Row gap px between adjacent units (e.g. CSS grid row-gap). Default 0. */
+  gap?: MaybeRefOrGetter<number>;
+  /** When false, windowing is disabled: no observer, no scroll listener, full range. */
+  enabled?: MaybeRefOrGetter<boolean>;
 }
 
 export interface VirtualWindow {
@@ -61,8 +65,46 @@ export interface VirtualWindow {
   ready: Ref<boolean>;
   /** Template-ref sink: `:ref="(el) => vw.bind(el, key)"` on each unit root. */
   bind: (el: unknown, key: string) => void;
+  /** Scroll to unit `index` so it enters the rendered window. */
+  scrollToIndex: (index: number) => boolean;
   /** Recompute now (the caller changed the list without changing its size). */
   refresh: () => void;
+}
+
+export interface GridRow<U> {
+  key: string;
+  heading: boolean;
+  units: U[];
+}
+
+/** Chunk a flat list of heading/card units into visual CSS-grid rows. */
+export function chunkGridRows<
+  U extends { kind: string; pos?: { gridRow: number; gridColumn: number | string } },
+>(units: readonly U[], colCount: number, usePos: boolean): GridRow<U>[] {
+  const cols = Math.max(1, colCount);
+  const out: GridRow<U>[] = [];
+  let cards: U[] = [];
+  const flush = () => {
+    if (!cards.length) return;
+    const r = out.length + 1;
+    if (usePos) cards.forEach((u, i) => { u.pos = { gridRow: r, gridColumn: i + 1 }; });
+    out.push({ key: `r${out.length}`, heading: false, units: cards });
+    cards = [];
+  };
+  for (const it of units) {
+    if (it.kind === 'heading') {
+      flush();
+      const r = out.length + 1;
+      const u = { ...it };
+      if (usePos) u.pos = { gridRow: r, gridColumn: '1 / -1' };
+      out.push({ key: `h${out.length}`, heading: true, units: [u] });
+    } else {
+      cards.push({ ...it });
+      if (cards.length >= cols) flush();
+    }
+  }
+  flush();
+  return out;
 }
 
 /** The first ancestor that actually scrolls vertically, or null. */
@@ -94,6 +136,10 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
   let raf = 0;
   let dirty = true;
 
+  function isEnabled(): boolean {
+    return toValue(o.enabled) ?? true;
+  }
+
   function count(): number {
     return Math.max(0, Math.floor(toValue(o.count)));
   }
@@ -121,16 +167,18 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
 
   function recompute() {
     const n = count();
+    const gapPx = Math.max(0, toValue(o.gap) ?? 0);
     const offs = new Array<number>(n + 1);
     offs[0] = 0;
     for (let i = 0; i < n; i++) {
-      offs[i + 1] = offs[i] + (heights.get(o.keyOf(i)) ?? o.estimate(i));
+      const g = i < n - 1 ? gapPx : 0;
+      offs[i + 1] = offs[i] + (heights.get(o.keyOf(i)) ?? o.estimate(i)) + g;
     }
     offsets.value = offs;
     totalHeight.value = offs[n];
 
     const el = scrollEl;
-    if (!el || n === 0) {
+    if (!isEnabled() || !el || el.clientHeight === 0 || n === 0) {
       range.value = { start: 0, end: n };
       padTop.value = 0;
       padBottom.value = 0;
@@ -148,8 +196,8 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
     if (end > n) end = n;
 
     range.value = { start, end };
-    padTop.value = offs[start] ?? 0;
-    padBottom.value = Math.max(0, offs[n] - offs[end]);
+    padTop.value = start > 0 ? Math.max(0, (offs[start] ?? 0) - gapPx) : 0;
+    padBottom.value = end < n ? Math.max(0, offs[n] - offs[end] - gapPx) : 0;
   }
 
   function schedule() {
@@ -188,17 +236,21 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
   }
 
   function attach(el: HTMLElement | null) {
-    scrollEl = el;
-    ready.value = !!el;
+    if (scrollEl && scrollEl !== el) {
+      scrollEl.removeEventListener('scroll', onScroll);
+    }
+    const active = isEnabled() ? el : null;
+    scrollEl = active;
+    ready.value = !!active;
     if (ro) {
       ro.disconnect();
       ro = null;
     }
-    if (el) {
-      el.addEventListener('scroll', onScroll, { passive: true });
+    if (active) {
+      active.addEventListener('scroll', onScroll, { passive: true });
       if (typeof ResizeObserver !== 'undefined') {
         ro = new ResizeObserver(onMeasure);
-        ro.observe(el);
+        ro.observe(active);
         for (const unit of els.values()) ro.observe(unit);
       }
     }
@@ -206,8 +258,8 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
   }
 
   watch(
-    () => o.scroll.value,
-    (el) => attach(el),
+    [() => o.scroll.value, () => isEnabled()],
+    ([el]) => attach(el),
     { immediate: true, flush: 'post' },
   );
 
@@ -227,6 +279,7 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
   });
 
   function bind(el: unknown, key: string) {
+    if (!isEnabled()) return;
     const prev = els.get(key);
     if (prev && prev !== el) {
       elKey.delete(prev);
@@ -247,6 +300,15 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
     }
   }
 
+  function scrollToIndex(index: number): boolean {
+    const n = count();
+    if (index < 0 || index >= n || !scrollEl) return false;
+    if (offsets.value.length !== n + 1) recompute();
+    scrollEl.scrollTop = offsets.value[index] ?? 0;
+    recompute();
+    return true;
+  }
+
   return {
     range,
     padTop,
@@ -255,6 +317,7 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
     heights,
     ready,
     bind,
+    scrollToIndex,
     refresh: schedule,
   };
 }

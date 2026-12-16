@@ -18,7 +18,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import type { FileNode } from '../types/FileNode';
 import { useFolderDropTarget } from '../composables/useFolderDropTarget'; /* #230 */
-import { useVirtualWindow, VIRTUAL_MIN_ITEMS, findScrollParent } from '../composables/useVirtualWindow';
+import { chunkGridRows, useVirtualWindow, VIRTUAL_MIN_ITEMS, findScrollParent } from '../composables/useVirtualWindow';
 import type { LocaleCode } from '../types/ExplorerConfig';
 import { useLocale } from '../composables/useLocale';
 import { lockOf, lockWords } from '../lib/appLock';
@@ -534,33 +534,9 @@ const virtual = computed(() => gridUnits.value.length >= VIRTUAL_MIN_ITEMS);
 /** The units chunked into visual rows. `pos` is filled only while windowing
  *  AND the grid has been measured — an unmeasured column count would place
  *  cards in columns that do not exist. */
-const rows = computed<GridRow[]>(() => {
-  const usePos = virtual.value && measured.value;
-  const cols = Math.max(1, colCount.value);
-  const out: GridRow[] = [];
-  let cards: PlacedUnit[] = [];
-  const flush = () => {
-    if (!cards.length) return;
-    const r = out.length + 1;
-    if (usePos) cards.forEach((u, i) => { u.pos = { gridRow: r, gridColumn: i + 1 }; });
-    out.push({ key: `r${out.length}`, heading: false, units: cards });
-    cards = [];
-  };
-  for (const it of gridUnits.value) {
-    if (it.kind === 'heading') {
-      flush();
-      const r = out.length + 1;
-      const u: PlacedUnit = { ...it };
-      if (usePos) u.pos = { gridRow: r, gridColumn: '1 / -1' };
-      out.push({ key: `h${out.length}`, heading: true, units: [u] });
-    } else {
-      cards.push({ ...it });
-      if (cards.length >= cols) flush();
-    }
-  }
-  flush();
-  return out;
-});
+const rows = computed<GridRow[]>(() =>
+  chunkGridRows(gridUnits.value, colCount.value, virtual.value && measured.value),
+);
 
 /** A card's height before it is measured: a folder card is one 56px row (or
  *  the file card's 166 when folder previews are on); a file card is the
@@ -575,6 +551,8 @@ const vw = useVirtualWindow({
   scroll: scrollEl,
   count: () => rows.value.length,
   keyOf: (i) => rows.value[i]?.key ?? String(i),
+  gap: gapPx,
+  enabled: virtual,
   /* A visual row is as tall as its tallest unit — which is why the units,
    * not the rows, are what `bind` measures. */
   estimate: (i) => {
@@ -604,11 +582,18 @@ const shownUnits = computed<PlacedUnit[]>(() => {
 
 /* The bottom spacer gives back the one row-gap the window's extra implicit
  * row adds (see useVirtualWindow's header for the arithmetic). */
-const padBottomPx = computed(() =>
-  virtual.value ? Math.max(0, vw.padBottom.value - gapPx.value) : 0,
-);
+const padBottomPx = computed(() => (virtual.value ? vw.padBottom.value : 0));
 const padTopPx = computed(() => (virtual.value ? vw.padTop.value : 0));
 const lastRowIndex = computed(() => rows.value.length + 1);
+
+function scrollToKey(path: string): boolean {
+  const idx = rows.value.findIndex(
+    (r) => !r.heading && r.units.some((u) => u.kind !== 'heading' && u.key === path),
+  );
+  if (idx < 0) return false;
+  return vw.scrollToIndex(idx);
+}
+defineExpose({ scrollToKey });
 
 </script>
 

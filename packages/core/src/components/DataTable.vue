@@ -778,7 +778,16 @@ const vw = useVirtualWindow({
   /* A group heading is one line of small text; a row is the body's own
      line plus its border — the first measurement replaces both anyway. */
   estimate: (i) => (flatItems.value[i]?.kind === 'group' ? 30 : 42),
+  enabled: virtual,
 });
+
+function scrollToKey(key: string): boolean {
+  const idx = flatItems.value.findIndex(
+    (item) => item.kind === 'row' && (item.key === key || item.key === `r:${key}`),
+  );
+  if (idx < 0) return false;
+  return vw.scrollToIndex(idx);
+}
 
 const shownItems = computed(() =>
   virtual.value ? flatItems.value.slice(vw.range.value.start, vw.range.value.end) : flatItems.value,
@@ -1288,7 +1297,7 @@ function onRowAction(key: string, row: any, action: ContextAction) {
   emit('row-action', key, row, action);
 }
 
-defineExpose({ store, layout, pinLead, stacked });
+defineExpose({ store, layout, pinLead, stacked, scrollToKey });
 </script>
 
 <template>
