@@ -24,7 +24,9 @@
  *   6. the scroller's scroll anchoring is off while it windows, and a jump
  *      to a point of the folder stays there: anchored to the units and pads
  *      that change under it, a long scrollbar drag ran on to the bottom
- *      (PR #186).
+ *      (PR #186). WebKit has no scroll anchoring (no `overflow-anchor` at
+ *      all): there is nothing to turn off there, and the jump is all it checks;
+ *      Chromium and Firefox must have the property, and have it at `none`.
  */
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import fs from 'node:fs';
@@ -107,7 +109,7 @@ async function scrollTo(page: Page, unit: string, frac: number) {
   return page.evaluate(
     async ({ unit, frac }) => {
       const first = document.querySelector(unit) as HTMLElement | null;
-      if (!first) return { drawn: 0, onScreen: 0, scroller: '', target: 0, landed: 0, view: 0, anchor: '' };
+      if (!first) return { drawn: 0, onScreen: 0, scroller: '', target: 0, landed: 0, view: 0, anchorable: false, anchor: '' };
       let sc: HTMLElement | null = first.parentElement;
       while (sc) {
         const oy = getComputedStyle(sc).overflowY;
@@ -115,7 +117,7 @@ async function scrollTo(page: Page, unit: string, frac: number) {
         sc = sc.parentElement;
       }
       if (!sc) {
-        return { drawn: document.querySelectorAll(unit).length, onScreen: -1, scroller: 'none', target: 0, landed: 0, view: 0, anchor: '' };
+        return { drawn: document.querySelectorAll(unit).length, onScreen: -1, scroller: 'none', target: 0, landed: 0, view: 0, anchorable: false, anchor: '' };
       }
       const target = Math.round((sc.scrollHeight - sc.clientHeight) * frac);
       sc.scrollTop = target;
@@ -134,7 +136,8 @@ async function scrollTo(page: Page, unit: string, frac: number) {
         target,
         landed: sc.scrollTop,
         view: sc.clientHeight,
-        anchor: getComputedStyle(sc).overflowAnchor,
+        anchorable: CSS.supports('overflow-anchor', 'none'),
+        anchor: getComputedStyle(sc).getPropertyValue('overflow-anchor'),
       };
     },
     { unit, frac },
@@ -165,7 +168,7 @@ test.describe('A folder of a thousand files', () => {
   });
 
   for (const view of ['list', 'grid', 'gallery'] as const) {
-    test(`the ${view} view draws a window, and the viewport is never empty`, async ({ page }) => {
+    test(`the ${view} view draws a window, and the viewport is never empty`, async ({ page, browserName }) => {
       await open(page, view);
       const unit = UNIT[view];
       const drawn = await page.locator(unit).count();
@@ -176,7 +179,10 @@ test.describe('A folder of a thousand files', () => {
       for (const frac of [0.25, 0.5, 0.75, 1]) {
         const at = await scrollTo(page, unit, frac);
         expect(at.scroller, 'the units have a scroller of their own').not.toBe('none');
-        expect(at.anchor, 'scroll anchoring on the windowed scroller').toBe('none');
+        // WebKit has no scroll anchoring (GitHub run 49768016557, webkit 4/4:
+        // `overflowAnchor` read back undefined): nothing there to turn off.
+        if (browserName !== 'webkit') expect(at.anchorable, 'this engine has scroll anchoring').toBe(true);
+        if (at.anchorable) expect(at.anchor, 'scroll anchoring on the windowed scroller').toBe('none');
         expect(at.drawn, `drawn at ${frac}`).toBeLessThan(FILES / 2);
         expect(at.onScreen, `units on screen at ${frac} of the folder`).toBeGreaterThan(0);
         // The end of the folder may settle a little as its rows are measured;
