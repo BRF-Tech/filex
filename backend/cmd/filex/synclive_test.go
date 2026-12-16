@@ -81,10 +81,16 @@ func newLoopRig(t *testing.T, pairs []filesync.Pair, interval time.Duration) *lo
 			return append([]filesync.Pair(nil), r.pairs...), nil
 		},
 		runPass: func(_ context.Context, p filesync.Pair, dirs []string) (filesync.Result, error) {
-			r.passes <- passRec{pair: p.ID, dirs: dirs, at: time.Now()}
+			// ⚠ Whether the pass races is read BEFORE the test can see the
+			// pass: a test that takes it (next) and then sets raced must not
+			// race the pass it already took. Read after the send, a loaded
+			// machine (-race on CI) let the startup's pass read the new
+			// raced, and its follow-up full pass swallowed the next change
+			// (TestLiveRacedPassIsFollowedUpButNotForever, 0.69.0's gate).
 			r.mu.Lock()
 			f := r.raced
 			r.mu.Unlock()
+			r.passes <- passRec{pair: p.ID, dirs: dirs, at: time.Now()}
 			var res filesync.Result
 			if f(p) {
 				res.Raced = []string{"download x: changed on this computer while it was being synced"}
