@@ -284,4 +284,78 @@ describe('useVirtualWindow', () => {
     expect(vw().padTop.value).toBe(0);
     expect(vw().padBottom.value).toBe(0);
   });
+
+  // PR #186: "no scroller" also means "the caller has not mounted yet", and
+  // drawing everything then mounted the whole folder at once. Those are told
+  // apart by the content element: not there yet, nothing is known; there and
+  // no scroller found, the page scrolls itself and everything is drawn (the
+  // contributor's first cut windowed that case too: the grid and the gallery
+  // drew their first rows and never any after them).
+  it('before its caller mounts, draws a first window rather than the whole list', async () => {
+    const scroll = ref<HTMLElement | null>(null);
+    const content = ref<HTMLElement | null>(null);
+    const n = 10_000;
+    const { vw } = rig({ scroll, content, count: n });
+    await nextTick();
+    vw().refresh();
+    const offs = unitOffsets(n, () => 40);
+    const first = windowSlice(offs, 0, 800);
+    expect(vw().range.value).toEqual({ start: 0, end: first.end });
+    expect(first.end).toBeLessThan(100);
+    expect(vw().padBottom.value).toBe(offs[n] - offs[first.end]);
+
+    // It mounts, scroller and all: the window is the scroller's from then on.
+    content.value = document.createElement('div');
+    scroll.value = scroller(500);
+    await nextTick();
+    expect(vw().range.value).toEqual({ start: 0, end: windowSlice(offs, -800, 500 + 800).end });
+  });
+
+  it('once its caller has mounted and found no scroller, draws everything', async () => {
+    const { vw } = rig({ scroll: ref(null), content: ref(document.createElement('div')), count: 400 });
+    await nextTick();
+    vw().refresh();
+    expect(vw().range.value).toEqual({ start: 0, end: 400 });
+    expect(vw().padBottom.value).toBe(0);
+  });
+
+  // PR #186: the browser's scroll anchoring re-anchored the scroller to the
+  // pads and units that change under it on every slice, and a long scrollbar
+  // drag ran on to the bottom of the folder.
+  it('turns scroll anchoring off on the scroller it windows, and gives the old value back', async () => {
+    const a = scroller(500);
+    const b = scroller(500);
+    a.style.overflowAnchor = 'auto';
+    const sc = ref<HTMLElement | null>(a);
+    const { w } = rig({ scroll: sc });
+    await nextTick();
+    expect(a.style.overflowAnchor).toBe('none');
+
+    sc.value = b;
+    await nextTick();
+    expect(a.style.overflowAnchor, 'the scroller it let go of').toBe('auto');
+    expect(b.style.overflowAnchor).toBe('none');
+
+    w.unmount();
+    expect(b.style.overflowAnchor, 'after the unmount').toBe('');
+  });
+
+  it('leaves anchoring alone below the threshold, and follows the threshold both ways', async () => {
+    const el = scroller(500);
+    const on = ref(false);
+    const count = ref(100);
+    rig({ scroll: ref(el), enabled: on, count });
+    await nextTick();
+    expect(el.style.overflowAnchor, 'below the threshold').toBe('');
+
+    count.value = 1000;
+    on.value = true;
+    await nextTick();
+    expect(el.style.overflowAnchor, 'past the threshold').toBe('none');
+
+    count.value = 100;
+    on.value = false;
+    await nextTick();
+    expect(el.style.overflowAnchor, 'back below it').toBe('');
+  });
 });

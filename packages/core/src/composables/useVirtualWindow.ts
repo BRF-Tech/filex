@@ -213,6 +213,12 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
    *  yet seen the watcher attach to it) must not be windowed as if it had
    *  none — with none, everything is drawn. */
   let scrollEl: HTMLElement | null = null;
+  /** The scroller's own `overflow-anchor`, given back when it is let go.
+   *  While it windows, the browser's scroll anchoring is off on it: the pads
+   *  and the drawn units change under the viewport on every slice, and an
+   *  anchored scroller re-anchored to them and pushed a long scrollbar drag
+   *  to the bottom of the folder (PR #186). */
+  let prevOverflowAnchor = '';
   let ro: ResizeObserver | null = null;
   let raf = 0;
 
@@ -242,6 +248,13 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
     );
   }
 
+  /** The caller names a content element and it is not there yet: whether
+   *  there will be a scroller is not known (see `recompute`). A caller with
+   *  no content element is taken at its word: no scroller is none. */
+  function notMountedYet(): boolean {
+    return o.content !== undefined && !o.content.value;
+  }
+
   /** Px from the top of the scroller's content to unit 0's top. */
   function originPx(): number {
     const sc = o.scroll.value;
@@ -266,15 +279,23 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
     totalHeight.value = n > 0 ? offs[n] - gap : 0;
 
     const el = o.scroll.value;
-    // No scroller (none found: the page itself scrolls): everything is drawn,
-    // as before windowing.
+    // No scroller has two meanings. Before the caller has mounted (its
+    // content element is not there yet), it is not known: a first window from
+    // the top is drawn instead of all `n` units at once, until the scroller
+    // comes (PR #186). Once the caller has mounted, none was found and the
+    // page itself scrolls: everything is drawn, as before windowing — a
+    // window there would draw the first rows and never any after them.
     const s =
-      !el || n === 0
-        ? { start: 0, end: n, padTop: 0, padBottom: 0 }
-        : (() => {
-            const at = el.scrollTop - originPx();
-            return windowSlice(offs, at - overscan, at + el.clientHeight + overscan, gap);
-          })();
+      n === 0
+        ? { start: 0, end: 0, padTop: 0, padBottom: 0 }
+        : el
+          ? (() => {
+              const at = el.scrollTop - originPx();
+              return windowSlice(offs, at - overscan, at + el.clientHeight + overscan, gap);
+            })()
+          : notMountedYet()
+            ? windowSlice(offs, 0, overscan, gap)
+            : { start: 0, end: n, padTop: 0, padBottom: 0 };
     const cur = range.value;
     // A new range object re-renders the slice: only when the slice moved.
     if (cur.start !== s.start || cur.end !== s.end) range.value = { start: s.start, end: s.end };
@@ -351,7 +372,10 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
    * The enabled watcher below attaches when the threshold is crossed.
    */
   function attach(el: HTMLElement | null) {
-    scrollEl?.removeEventListener('scroll', onScroll);
+    if (scrollEl) {
+      scrollEl.removeEventListener('scroll', onScroll);
+      scrollEl.style.overflowAnchor = prevOverflowAnchor;
+    }
     scrollEl = null;
     ready.value = !!el;
     if (ro) {
@@ -359,6 +383,8 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
       ro = null;
     }
     if (el && isOn()) {
+      prevOverflowAnchor = el.style.overflowAnchor;
+      el.style.overflowAnchor = 'none';
       scrollEl = el;
       el.addEventListener('scroll', onScroll, { passive: true });
       if (typeof ResizeObserver !== 'undefined') {
@@ -408,7 +434,10 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
   onBeforeUnmount(() => {
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
-    scrollEl?.removeEventListener('scroll', onScroll);
+    if (scrollEl) {
+      scrollEl.removeEventListener('scroll', onScroll);
+      scrollEl.style.overflowAnchor = prevOverflowAnchor;
+    }
     scrollEl = null;
     ro?.disconnect();
     ro = null;

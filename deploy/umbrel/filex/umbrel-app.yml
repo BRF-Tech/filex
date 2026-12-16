@@ -18,7 +18,7 @@ environment:
       The address share links, upload links and emails point to. By default it's this Umbrel's local address. Set it, for example to https://files.example.com, if people open filex through another address.
 category: files
 name: filex
-version: "0.69.0"
+version: "0.69.1"
 tagline: Self-hosted file manager for all your storages
 description: >-
   Sign in with the username and password Umbrel shows for the app. filex opens on a Files folder that is ready for uploads, and you can add more storages from its admin panel.
@@ -41,12 +41,8 @@ description: >-
 
   - Word, Excel and PowerPoint files edited in the browser once you install the office editor app from filex's own app store
 releaseNotes: |-
-  filex v0.69.0 - 2026-12-16
-  • Run ClamAV with the Helm release: clamav.enabled=true deploys clamd from the official image and seeds filex's antivirus in daemon mode at its Service.
-  • Saved searches follow your account
-  • Scanned PDFs are searchable
-  • Pause, resume and retry a copy or move between storages
-  • Drag a folder or a selection out of the browser as one ZIP
+  filex v0.69.1 - 2026-12-16
+  • A big folder opened from its address no longer draws every row first, and a long scrollbar drag stays where it is dropped
   Full changelog: https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md
 
 developer: BRF-Tech

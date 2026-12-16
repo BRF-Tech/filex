@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.1] - 2026-12-16
+
+### Fixed
+
+- **A big folder opened from its address no longer draws every row first,
+  and a long scrollbar drag stays where it is dropped** (by @KarmaRich in
+  [PR #186](https://github.com/BRF-Tech/filex/pull/186)). In 0.69.0 a folder
+  of more than 300 files opened straight from its address mounted every row
+  of the list view for a moment before the window took over (all 1,200 rows
+  of a 1,200-file folder, measured); it now draws the rows near the top until
+  the list has its scroller. While the list, the grid or the gallery draws
+  only the rows near the viewport, the browser's scroll anchoring is off on
+  it: anchored to the rows and spacers that change under the viewport, a long
+  drag of the scrollbar could run on to the bottom of the folder. A view with
+  no scroller of its own, on a page that scrolls itself, still draws every row.
+
 ## [0.69.0] - 2026-12-16
 
 ### Added

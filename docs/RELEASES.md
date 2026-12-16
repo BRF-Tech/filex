@@ -19,14 +19,186 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.68.2, 12 December 2026
-A patch for synced folders, the browser's Back button and SFTP storages, with three requests from @factoryhub (issue #163). In the desktop app, a folder added while When to sync keeps to Evenings & nights or Nights no longer stays empty until the window opens: its first sync runs at once, and the window holds it from its second round on. A folder's right-click offers Sync this folder… beside Keep on this computer, which is App settings → Sync a folder… with the server folder already chosen. And the accounts' own folders, which a synced copy carried onto the disk under their owners' ids, are now named after their owners on the computer, in the desktop app, filex sync and Files On-Demand alike; the server keeps the ids, and a copy made before 0.68.2 keeps the folders it already has. In the web app, and in an embed that keeps its folder in the address, the browser's Back and Forward now move between the folders you opened instead of leaving filex, thanks to @mgarmash (pull request #169, issue #168). Replacing a file on an SFTP storage with overwrite versioning on now works - the copy of the old version went to a folder the SFTP driver did not create, and the server refused the overwrite rather than lose it - also thanks to @mgarmash (pull request #167, issue #166). There is no migration.
+::: tip Latest - v0.69.0, 16 December 2026
+Saved searches follow your account, scanned PDFs become searchable, and a copy or move between storages can be paused, resumed and retried. Save search in Advanced search keeps a query and its filters on your account, and the navigation panel lists it on every device; opening it shows what matches now, as you. With content search on, a PDF whose pages have no text layer is read by OCR in a queue job of its own, where Poppler's pdftoppm and Tesseract are installed (the full image ships pdftoppm). In the operations center a transfer between storages pauses at a file boundary, resumes where it stopped and, after a failure or a cancel, carries on without sending again what already arrived; a move of several sources removes the ones that arrived and names the ones that stayed. Very large folders open at once: the list, the grid and the gallery draw only the rows in view, thanks to @KarmaRich (pull request #184, issue #180). An administrator can make a storage public, so its files can be read over the S3 gateway without a key, behind a confirmation and a warning, thanks to @mgarmash (pull request #185). In Chrome or Edge, a folder or a selection dragged out of the web explorer arrives as one ZIP. In multi-tenant mode a tenant can have a storage quota for all its accounts together. Admin → Diagnostics and filex doctor check the staging disk, migrations, storages and the update feed and leave nothing behind. A file uploaded in chunks (above 8 MiB by default) records a SHA-256 checksum the inspector shows. In the desktop app, Keep on this computer names an account's own folder after its owner (issue #163), and a server on a private address can be used over plain HTTP after a warning, as @PrasadRD asked (issue #173). The Helm chart's bundled S3 gateway reads its settings from a ConfigMap and its credentials from a Secret, and the chart can run ClamAV next to filex, gives the bundled PostgreSQL time to start, and keeps Recreate as the default with RollingUpdate as an opt-in for installs that can take it, thanks to @factoryhub (pull requests #175, #177 and #179, issues #174 and #181). Copies between storages now count against the quota, and finished operations are removed after 30 days. The upgrade runs two database migrations.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.68.2
-docker pull ghcr.io/brf-tech/filex:full-v0.68.2
+docker pull ghcr.io/brf-tech/filex:slim-v0.69.0
+docker pull ghcr.io/brf-tech/filex:full-v0.69.0
 ```
+
+## v0.69.0
+
+<span class="filex-release-date">16 December 2026</span>
+
+Saved searches follow your account, scanned PDFs become searchable, and a copy or move between storages can be paused, resumed and retried. Save search in Advanced search keeps a query and its filters on your account, and the navigation panel lists it on every device; opening it shows what matches now, as you. With content search on, a PDF whose pages have no text layer is read by OCR in a queue job of its own, where Poppler's pdftoppm and Tesseract are installed (the full image ships pdftoppm). In the operations center a transfer between storages pauses at a file boundary, resumes where it stopped and, after a failure or a cancel, carries on without sending again what already arrived; a move of several sources removes the ones that arrived and names the ones that stayed. Very large folders open at once: the list, the grid and the gallery draw only the rows in view, thanks to @KarmaRich (pull request #184, issue #180). An administrator can make a storage public, so its files can be read over the S3 gateway without a key, behind a confirmation and a warning, thanks to @mgarmash (pull request #185). In Chrome or Edge, a folder or a selection dragged out of the web explorer arrives as one ZIP. In multi-tenant mode a tenant can have a storage quota for all its accounts together. Admin → Diagnostics and filex doctor check the staging disk, migrations, storages and the update feed and leave nothing behind. A file uploaded in chunks (above 8 MiB by default) records a SHA-256 checksum the inspector shows. In the desktop app, Keep on this computer names an account's own folder after its owner (issue #163), and a server on a private address can be used over plain HTTP after a warning, as @PrasadRD asked (issue #173). The Helm chart's bundled S3 gateway reads its settings from a ConfigMap and its credentials from a Secret, and the chart can run ClamAV next to filex, gives the bundled PostgreSQL time to start, and keeps Recreate as the default with RollingUpdate as an opt-in for installs that can take it, thanks to @factoryhub (pull requests #175, #177 and #179, issues #174 and #181). Copies between storages now count against the quota, and finished operations are removed after 30 days. The upgrade runs two database migrations.
+
+## What changed
+
+### Added
+
+- Run ClamAV with the Helm release: `clamav.enabled=true` deploys clamd from the official image and seeds filex's antivirus in daemon mode at its Service. The antivirus values stay first-boot seeds, so a change made on the Protection page survives `helm upgrade`; where a mode or an address is already stored, run `filex settings reseed antivirus.mode antivirus.clamd_addr` in the pod and restart it to apply the chart's (thanks @factoryhub, #181).
+- **Saved searches follow your account** (task #224). In **Advanced search**,
+  **Save search** keeps the query and its filters on your account under a name
+  you give it, and the navigation panel lists it under **Saved searches** on
+  every device signed in to that account: the web app, the desktop app and the
+  embeds. Opening one runs it again as you, so it shows what matches now and
+  only what you may still see; its name is on its tab and in the breadcrumb,
+  and a search that was deleted says so instead of showing an empty list. An
+  account keeps up to 100. The command palette offers once to import the
+  searches a browser saved before 0.69, and names the account they would go
+  to. An app's API key and a session confined to one folder have no saved
+  searches (`saved_searches: false` in `GET /api/files/capabilities`): there
+  the explorer asks the server nothing and keeps the browser's own list
+  ([SEARCH.md](./SEARCH.md#saved-searches)).
+- **Scanned PDFs are searchable** (task #221). With content search on, a PDF
+  whose first 30 pages include pages without a text layer is read by OCR:
+  Poppler's `pdftoppm` draws those pages and Tesseract reads them, in a queue
+  job of its own (`content_ocr`, one PDF at a time per process), so the other
+  files keep being indexed while a scan waits. The setting (**Admin →
+  Settings → General → Search settings**, `search.pdf_ocr`,
+  `FILEX_SEARCH_PDF_OCR`) is on by default and works where both tools are
+  installed: the full image ships `pdftoppm`, and Tesseract is installed where
+  filex runs. The tools run under the extraction's memory ceiling, with a
+  trimmed environment and one thread. The content size limit still bounds
+  every text layer; only a PDF with no text layer at all is recognised up to
+  50 MiB. To read scans that were indexed before, rebuild the index with
+  content re-extraction ([SEARCH.md](./SEARCH.md#scanned-pdf-indexing)).
+- **Pause, resume and retry a copy or move between storages** (tasks #234,
+  #236). In the operations center a copy or move between two storages pauses
+  at a file boundary (*Pausing…* until the files in flight are written),
+  resumes where it stopped, and after a failure, a cancel or a partial run,
+  **Retry** carries on without sending again what already arrived: each file's
+  step is journaled, a file the job began is written again, and a file it
+  verified that neither side changed since is kept without being read again.
+  Only a destination changed by someone else stops it as "destination
+  changed". A move of several sources decides each one alone: the sources
+  that arrived are removed, the ones that failed stay where they were and are
+  named. Anybody who sees a job may pause it; resuming and retrying are for the
+  person who started it, and the buttons follow what the server says each
+  person may do. The same controls are
+  `POST /api/files/ops/{id}/pause`, `.../resume` and `.../retry`
+  ([BACKEND.md](./BACKEND.md#transfer-controls)).
+- **Drag a folder or a selection out of the browser as one ZIP** (task #235).
+  In a Chromium browser (Chrome, Edge) the web explorer hands a dragged
+  folder, or several rows, to the desktop or another app as one ZIP. The link
+  is asked for when the mouse button goes down on the rows (never on a hover,
+  a selection or a key), works once within a minute, and the server checks the
+  person's access again when it is downloaded. A selection larger than the
+  server's limit (`drag_zip.max_paths` in the capabilities) is not offered as
+  a ZIP. A single file drags out as itself, as before
+  ([DESKTOP.md](./DESKTOP.md#dragging-files-out)).
+- **A storage quota per tenant** (task #228). In multi-tenant mode the
+  platform administrator sets a ceiling for all of a tenant's accounts
+  together: **Tenant storage quota** in the tenant editor,
+  `PATCH /api/admin/providers/{id}` (`quota_bytes`) or the MCP tool
+  `admin_tenants_update`. It counts the bytes the tenant's accounts own, the
+  trash included, plus uploads still being staged; a write must fit both the
+  person's quota and the tenant's, and the tenant's refusal is
+  `TENANT_QUOTA_EXCEEDED`. The quota panel shows the tenant's total under
+  your own, and only in multi-tenant mode; a public drop link that runs into a full
+  tenant answers like a full account, so the uploader learns nothing about the
+  owner's tenant ([QUOTAS.md](./QUOTAS.md)).
+- **Diagnostics: `filex doctor` and Admin → Diagnostics** (task #237).
+  `filex doctor` on the server, or **Admin → Maintenance & records →
+  Diagnostics** for a platform administrator, checks the staging disk, pending
+  migrations, settings that override the configuration, app errors, the
+  enabled storages and the update feed; the page lists what it found worst
+  first.
+  Each writable storage gets a tiny object in its trash folder that is read
+  back and removed, so a run leaves nothing behind; the checks have two
+  minutes, and a storage they did not reach is reported as skipped. It never
+  migrates or updates. The page runs it with `POST /api/admin/doctor` (one run
+  at a time) and the Audit log records it as *Diagnostics: run*; `--json` and
+  `--fail-on` make the command usable from a script or a health check
+  ([CLI.md](./CLI.md#filex-doctor---check-a-local-installation)).
+- **The desktop app connects to a server on a private address over plain
+  HTTP, once you say yes** (requested by @PrasadRD in
+  [GitHub #173](https://github.com/BRF-Tech/filex/issues/173)). Typing
+  `http://` with a private IPv4 address (`10.0.0.0/8`, `172.16.0.0/12`,
+  `192.168.0.0/16`, or the shared `100.64.0.0/10` Tailscale uses) asks first,
+  in a dialog over the window, and connects only after you accept that plain
+  HTTP encrypts neither your files nor your sign-in. A name, or any other
+  address, still has to be `https://`; `localhost` is accepted as before
+  ([DESKTOP.md](./DESKTOP.md#signing-in)).
+- **A SHA-256 checksum for files uploaded in chunks** (task #283). A file
+  that comes in through the staged upload (anything above the chunk size,
+  8 MiB by default, from the explorer, the CLI and sync, a drop link or an
+  uploader) records its SHA-256 as its chunks arrive, so committing a large
+  upload does not read it again; the inspector shows it and copies the full
+  value. A version kept on an overwrite carries
+  one when its source did not change during the copy. Files stored before are
+  not hashed again ([UPLOADS.md](./UPLOADS.md#commit)).
+- **A storage can be public: anybody reads its files over S3 without an
+  access key** (by @mgarmash in
+  [PR #185](https://github.com/BRF-Tech/filex/pull/185); task #487). Turn on
+  **Public (read-only over S3)** on the storage page (`public_access: "read"`)
+  and unsigned clients may `GET`/`HEAD` its objects by path-style or
+  virtual-hosted address, with `Range` and the usual headers; the storage's
+  access rules (RBAC) no longer protect reading there. Listing, `HeadBucket`,
+  sub-resources, multipart and every write or delete stay refused to them,
+  signed keys keep their own permissions, and a request with a bad signature
+  never falls back to anonymous access. Only the top administrator may change
+  it: an install's administrators, and on a multi-tenant install a tenant's
+  administrator only on the tenant's own storage (linked to no other tenant).
+  Turning it on asks first, the storage page keeps a large warning while it
+  is on, the storage list marks it **Public**, and every change is on the
+  Audit page with the value before and after. Off by default; see
+  [PROTOCOLS.md](./PROTOCOLS.md#public-read-only-bucket).
+
+### Changed
+
+- The Helm chart's filex Deployment takes `updateStrategy`. `Recreate` stays the default; `RollingUpdate` keeps the old pod serving until the new one is ready, and the chart accepts it only with PostgreSQL or MySQL and a `/data` two pods can use, refusing other combinations when it renders. filex also gets a five-minute startup probe before the liveness probe counts (thanks @factoryhub, #178, PR #179).
+- The Helm chart's bundled PostgreSQL gets 15 minutes to start and recover by default, set with `postgresql.startupFailureThreshold` and `postgresql.startupProbeTimeoutSeconds` (thanks @factoryhub, #176, PR #177).
+- **The operations center shows only what needs you** (task #236). Its badge
+  is lit while a job runs or an error waits to be dismissed, and goes out
+  when there is neither; jobs that ended in the last five minutes come back
+  after a reload. Desktop sync and a drag out of the app report there too, a
+  failed attempt and a failed **Retry** each get a row of their own, and the
+  command palette's **Operations** opens the center at any time.
+- **A copy between storages counts against the quota** (task #234). A copy
+  whose size the catalogue knows is refused when it is queued (`413`,
+  `QUOTA_EXCEEDED` or `TENANT_QUOTA_EXCEEDED`) before a byte travels;
+  otherwise each file is asked as it is written. Moving your own files adds
+  nothing and is not refused, and the per-file upload limit does not apply to
+  bytes the server already stores ([QUOTAS.md](./QUOTAS.md#where-it-is-enforced)).
+- **Jobs wait for each other across lanes** (task #234). A copy or move does
+  not start while a job on overlapping paths of the same storage, one of them
+  writing, is running or was queued before it; a paused transfer holds
+  nothing back.
+- **Finished operations are removed after 30 days** (task #236), at start and
+  once a day, with their transfer steps. A failed, partial or cancelled
+  transfer keeps its steps for **Retry** while its row is kept.
+- **Keep on this computer names an account's own folder after its owner**
+  (reported by @factoryhub in
+  [GitHub #163](https://github.com/BRF-Tech/filex/issues/163); task #483).
+  Since 0.68.2 the sync engine and Files On-Demand gave such a folder its
+  owner's name; *Keep on this computer* on the folder itself now does too, by
+  the same choice, instead of using the account's uid. *Keep online only*
+  and then *Keep* again goes back into the same folder and downloads nothing
+  twice, and a Keep overtaken by another change says so. A folder kept before 0.69 keeps its
+  path ([SYNC.md](./SYNC.md#accounts-own-folders)).
+- **The bundled VersityGW in the Helm chart reads its settings from a
+  ConfigMap and its credentials from a Secret** (by @factoryhub in
+  [PR #175](https://github.com/BRF-Tech/filex/pull/175); GitHub #174). The
+  chart's values stay the same; the gateway's pods roll when either changes,
+  through a checksum of what the chart rendered.
+
+### Fixed
+
+- **A folder of thousands of files no longer freezes the tab** (by @KarmaRich in [PR #184](https://github.com/BRF-Tech/filex/pull/184); GitHub #180). Past 300 rows the list, the grid and the gallery draw only the rows near the viewport, and every table in the product (the explorer's list and the admin tables) does the same; a smaller folder keeps exactly the markup it had. The grid and the gallery count the space between their rows, so the viewport stays filled however far a folder is scrolled. Opening a file from a notification or link scrolls to its row even when that row is not drawn yet, and Shift-click ranges and Select all still cover the whole folder.
+
+- **Desktop: the New document dialog and other explorer buttons no longer take the desktop page's button style.** The desktop app's own stylesheet styled every `button`, `h2`, `code` and text input on the page, and the explorer and its dialogs live on that page, so the New document type tiles were squeezed to 32px with the type name cut off and dialog titles turned into small grey capitals. Those rules now apply only to the desktop's own title bar, account rail, start screen, Settings and folder picker. The explorer's own tile and list-row buttons (New document types, folder picker rows, two-line choice buttons) and dialog titles also state the layout they depend on, so an embedding page's bare `button` or `h2` rule cannot take it over either.
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0690---2026-12-16)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.69.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.69.0`
 
 ## v0.68.2
 
@@ -1877,42 +2049,13 @@ Uploaders, mail and page templates, and short links through an app. An uploader 
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.60.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.60.0`
 
-## v0.59.1
-
-<span class="filex-release-date">9 November 2026</span>
-
-Reviewing an app update no longer waits for the whole app to download. The permission review of an app from a repository or an address - an install, an update, a store link, a plugin request - downloaded the module, the interface and the office engine before it answered; for the Office editor that is 140 MB from GitHub, and Review update answered 504 from a reverse proxy or came minutes later. The review now reads the app's filex-app.json alone, for every version an app has published: its permissions, and the SHA-256 it pins for each file. Install and Upgrade then download the files and refuse any that does not match what was reviewed.
-
-## What changed
-
-### Fixed
-
-- **"Review update" no longer waits for the whole app to download.** The
-  permission review of an app from a repository or an address (an install, an
-  update, a store link, a plugin request) downloaded the module, the interface
-  bundle and the office engine before it answered. For the Office editor that
-  is 140 MB from GitHub, and the review answered 504 from a reverse proxy or
-  came minutes later. The review now reads the source's `filex-app.json` alone,
-  for every version an app has published: the permissions, and the SHA-256 the
-  manifest pins for each file. **Install** and **Upgrade** download the files
-  and refuse any that does not match what was reviewed (`from_manifest` in the
-  dry run's answer: [APP-PLUGINS-API.md](./APP-PLUGINS-API.md)).
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0591---2026-11-09)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.59.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.59.1`
-
 ## Earlier releases
 
-The 152 releases before v0.59.1, in brief. Full notes are on GitHub.
+The 153 releases before v0.60.0, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.59.1](https://github.com/BRF-Tech/filex/releases/tag/v0.59.1) | 9 November 2026 | Reviewing an app update no longer waits for the whole app to download. The permission review of an app from a repository or an address - an install, an update, a store link, a plugin request - downloaded the module, the interface… |
 | [v0.59.0](https://github.com/BRF-Tech/filex/releases/tag/v0.59.0) | 6 November 2026 | The certificate check is now each connection's own: every S3, WebDAV and FTPS storage and every replication target has its own Skip certificate verification switch in its advanced settings, so a NAS with a self-signed certificate… |
 | [v0.58.2](https://github.com/BRF-Tech/filex/releases/tag/v0.58.2) | 6 November 2026 | A file on a mount inside a local storage can now be deleted. The trash lives at the storage root, so a delete from an rclone mount, an NFS share or a second disk under that root was a rename across filesystems, which the… |
 | [v0.58.1](https://github.com/BRF-Tech/filex/releases/tag/v0.58.1) | 5 November 2026 | Mail now goes out through servers that take AUTH LOGIN and not AUTH PLAIN. filex logged in with PLAIN whatever the server offered, so such a server answered 504 and no mail left. |
@@ -2068,4 +2211,4 @@ The 152 releases before v0.59.1, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-12 from 172 published releases.</small>
+<small>Last refreshed 2026-12-16 from 173 published releases.</small>

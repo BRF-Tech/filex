@@ -16,7 +16,15 @@
  *      one gap, and a few dozen rows down the viewport went blank;
  *   3. the last file is reachable at the bottom (the bottom spacer is right);
  *   4. a Shift-click range and Select all reach rows that are not drawn — the
- *      selection is the listing's, not the DOM's.
+ *      selection is the listing's, not the DOM's;
+ *   5. opening the folder straight from its address mounts a window, never
+ *      the whole folder for a moment first: every unit element the page ever
+ *      inserted is counted, so a full render undone a microtask later still
+ *      shows (PR #186);
+ *   6. the scroller's scroll anchoring is off while it windows, and a jump
+ *      to a point of the folder stays there: anchored to the units and pads
+ *      that change under it, a long scrollbar drag ran on to the bottom
+ *      (PR #186).
  */
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import fs from 'node:fs';
@@ -59,11 +67,30 @@ const UNIT: Record<ViewMode, string> = {
 async function open(page: Page, view: ViewMode) {
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.addInitScript(
-    ({ key, view }) => {
+    ({ key, view, unit }) => {
       localStorage.setItem('filex.tourDone', '1');
       localStorage.setItem(key, view);
+      // Every unit element ever inserted, counted once: the records keep a
+      // node that was added and taken out again before the observer ran.
+      const seen = new WeakSet<Element>();
+      const w = window as unknown as { __feUnitsInserted: number };
+      w.__feUnitsInserted = 0;
+      const note = (el: Element) => {
+        if (seen.has(el)) return;
+        seen.add(el);
+        w.__feUnitsInserted++;
+      };
+      new MutationObserver((records) => {
+        for (const r of records) {
+          for (const node of Array.from(r.addedNodes)) {
+            if (!(node instanceof Element)) continue;
+            if (node.matches(unit)) note(node);
+            node.querySelectorAll(unit).forEach(note);
+          }
+        }
+      }).observe(document, { childList: true, subtree: true });
     },
-    { key: VIEW_MODE_LS_KEY, view },
+    { key: VIEW_MODE_LS_KEY, view, unit: UNIT[view] },
   );
   await loginAs(page);
   await setAccountViewMode(page.request, view);
@@ -80,15 +107,18 @@ async function scrollTo(page: Page, unit: string, frac: number) {
   return page.evaluate(
     async ({ unit, frac }) => {
       const first = document.querySelector(unit) as HTMLElement | null;
-      if (!first) return { drawn: 0, onScreen: 0, scroller: '' };
+      if (!first) return { drawn: 0, onScreen: 0, scroller: '', target: 0, landed: 0, view: 0, anchor: '' };
       let sc: HTMLElement | null = first.parentElement;
       while (sc) {
         const oy = getComputedStyle(sc).overflowY;
         if ((oy === 'auto' || oy === 'scroll') && sc.scrollHeight > sc.clientHeight) break;
         sc = sc.parentElement;
       }
-      if (!sc) return { drawn: document.querySelectorAll(unit).length, onScreen: -1, scroller: 'none' };
-      sc.scrollTop = Math.round((sc.scrollHeight - sc.clientHeight) * frac);
+      if (!sc) {
+        return { drawn: document.querySelectorAll(unit).length, onScreen: -1, scroller: 'none', target: 0, landed: 0, view: 0, anchor: '' };
+      }
+      const target = Math.round((sc.scrollHeight - sc.clientHeight) * frac);
+      sc.scrollTop = target;
       const raf = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
       for (let i = 0; i < 6; i++) await raf();
       const box = sc.getBoundingClientRect();
@@ -97,7 +127,15 @@ async function scrollTo(page: Page, unit: string, frac: number) {
         const r = u.getBoundingClientRect();
         return r.bottom > box.top && r.top < box.bottom;
       }).length;
-      return { drawn: units.length, onScreen, scroller: sc.className };
+      return {
+        drawn: units.length,
+        onScreen,
+        scroller: sc.className,
+        target,
+        landed: sc.scrollTop,
+        view: sc.clientHeight,
+        anchor: getComputedStyle(sc).overflowAnchor,
+      };
     },
     { unit, frac },
   );
@@ -132,12 +170,18 @@ test.describe('A folder of a thousand files', () => {
       const unit = UNIT[view];
       const drawn = await page.locator(unit).count();
       expect(drawn, 'drawn units at the top of the folder').toBeLessThan(FILES / 2);
+      const inserted = await page.evaluate(() => (window as unknown as { __feUnitsInserted: number }).__feUnitsInserted);
+      expect(inserted, 'unit elements ever inserted while the folder opened from its address').toBeLessThan(FILES / 2);
 
       for (const frac of [0.25, 0.5, 0.75, 1]) {
         const at = await scrollTo(page, unit, frac);
         expect(at.scroller, 'the units have a scroller of their own').not.toBe('none');
+        expect(at.anchor, 'scroll anchoring on the windowed scroller').toBe('none');
         expect(at.drawn, `drawn at ${frac}`).toBeLessThan(FILES / 2);
         expect(at.onScreen, `units on screen at ${frac} of the folder`).toBeGreaterThan(0);
+        // The end of the folder may settle a little as its rows are measured;
+        // a jump anywhere before it stays within a viewport of where it went.
+        if (frac < 1) expect(Math.abs(at.landed - at.target), `scrollTop after a jump to ${frac}`).toBeLessThan(at.view);
       }
 
       // The end of the folder is drawn, inside the viewport.
