@@ -214,6 +214,7 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
    *  none — with none, everything is drawn. */
   let scrollEl: HTMLElement | null = null;
   let prevOverflowAnchor = '';
+  let mounted = false;
   let ro: ResizeObserver | null = null;
   let raf = 0;
 
@@ -267,13 +268,14 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
     totalHeight.value = n > 0 ? offs[n] - gap : 0;
 
     const el = o.scroll.value;
-    // Before the scroller mounts (e.g. cold URL load), slice a small initial
-    // window instead of mounting all `n` units at once.
+    // Before mount, slice a small initial window so a cold URL load into a
+    // huge folder doesn't mount all `n` nodes before `attach` finds the scroller.
+    // After mount, no scroller means the page itself scrolls: draw everything.
     const s =
       n === 0
         ? { start: 0, end: 0, padTop: 0, padBottom: 0 }
         : !el
-          ? isOn()
+          ? !mounted && isOn()
             ? windowSlice(offs, 0, overscan, gap)
             : { start: 0, end: n, padTop: 0, padBottom: 0 }
           : (() => {
@@ -413,7 +415,10 @@ export function useVirtualWindow(o: VirtualWindowOptions): VirtualWindow {
     },
   );
 
-  onMounted(schedule);
+  onMounted(() => {
+    mounted = true;
+    schedule();
+  });
 
   onBeforeUnmount(() => {
     if (raf) cancelAnimationFrame(raf);
