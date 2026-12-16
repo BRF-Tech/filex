@@ -117,6 +117,7 @@ type Server struct {
 	queue           queue.Driver
 	qpool           *queue.Pool
 	contentPool     *queue.Pool // the content_index job alone (queue.ContentIndexWorkers)
+	ocrPool         *queue.Pool // the content_ocr job alone (queue.ContentOCRWorkers)
 	notify          notify.Service
 	replicaSvc      *replica.Service
 	replicaCron     *replica.CronScheduler
@@ -274,6 +275,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	// #258, internal/instancesettings): the configuration seeds a row on a
 	// start that has none, and the row's value is written into cfg here,
 	// before the first consumer below is built from it.
+	doctorCfg := cfg
 	instancesettings.Boot(ctx, store, &cfg)
 	// The trusted return addresses (internal/returnto) in force, replaced at
 	// once when the Identity providers page saves the list: the SSO start's
@@ -1171,6 +1173,13 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		srvObj.contentPool = queue.NewPool(srvObj.queue, queue.ContentIndexWorkers,
 			queue.WithPollInterval(queue.ContentIndexPoll))
 		srvObj.contentPool.Register(queue.TypeContentIndex, contentIdx.Handle)
+		// Scanned pages are recognised by a job of its own, in a pool of its
+		// own: a recognition that takes minutes never holds a content_index
+		// worker (task #221).
+		contentIdx.AttachOCR(srvObj.queue)
+		srvObj.ocrPool = queue.NewPool(srvObj.queue, queue.ContentOCRWorkers,
+			queue.WithPollInterval(queue.ContentIndexPoll))
+		srvObj.ocrPool.Register(queue.TypeContentOCR, contentIdx.HandleOCR)
 		qd := srvObj.queue
 		idx.SetContentHook(func(ctx context.Context, n *model.Node) {
 			// WithoutCancel: a client disconnect right after a write must
@@ -1388,6 +1397,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	// same tables.
 	quotaSvc := accounting.Quota()
 	srvObj.quota = quotaSvc
+	opsSvc.SetTransferQuota(quotaSvc.CheckWriteOn)
 	// Seed the process gauge from the DB so a restart does not report zero
 	// usage until the next upload. One pass over the users table at boot;
 	// after this the accounting wrapper moves the gauge by the same deltas it
@@ -1652,6 +1662,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		Share:                    shareSvc,
 		OnlyOffice:               ooSvc,
 		Ops:                      opsSvc,
+		Doctor:                   newDoctorHandler(doctorCfg, dbDrv, sqlDB, store),
 		Trash:                    trashSvc,
 		Quota:                    quotaSvc,
 		Space:                    space.New(resolver, quotaSvc),
@@ -2326,6 +2337,9 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.contentPool != nil {
 		s.contentPool.Start(ctx)
 	}
+	if s.ocrPool != nil {
+		s.ocrPool.Start(ctx)
+	}
 	if s.zipWarmer != nil {
 		s.zipWarmer.Start(ctx)
 	}
@@ -2488,6 +2502,9 @@ func (s *Server) Start(ctx context.Context) error {
 		}
 		if s.contentPool != nil {
 			s.contentPool.Stop()
+		}
+		if s.ocrPool != nil {
+			s.ocrPool.Stop()
 		}
 		if s.queue != nil {
 			_ = s.queue.Close()

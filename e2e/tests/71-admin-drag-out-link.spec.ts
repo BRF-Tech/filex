@@ -19,13 +19,16 @@
  *     bytes — once;
  *   · the mint's round trip on this machine, and that a drag whose link has
  *     not arrived yet goes without one rather than waiting;
- *   · a folder asks for nothing, and a cookie session (an embed) keeps its
- *     plain download URL and costs no request on hover.
+ *   · a folder (or several rows) asks for one lazy ZIP on the press that
+ *     starts the drag, never on a hover, a selection or a key (#235), and a
+ *     cookie session (an embed) keeps its plain download URL and costs no
+ *     request on hover.
  */
 import { test, expect, request as pwRequest, type Page, type Locator } from '@playwright/test';
 import { loginAs, apiLogin } from '../helpers/auth';
 import { seedLocalStorage, dropStorageByName } from '../helpers/seed';
 import { BASE_PATH } from '../helpers/base';
+import { setAccountViewMode, VIEW_MODE_LS_KEY } from '../helpers/prefs';
 
 const STORAGE = `e2e-dragout71-${Date.now()}`;
 const MOUNT = `/tmp/filex-${STORAGE}`;
@@ -43,10 +46,22 @@ async function upload(request: import('@playwright/test').APIRequestContext, dir
 }
 
 async function openExplorer(page: Page) {
-  await page.addInitScript(() => localStorage.setItem('filex.tourDone', '1'));
+  await page.addInitScript((key) => {
+    localStorage.setItem('filex.tourDone', '1');
+    localStorage.setItem(key, 'list');
+  }, VIEW_MODE_LS_KEY);
   await loginAs(page);
   // The session this spec is about: the admin SPA's own bearer.
   expect(await page.evaluate(() => !!sessionStorage.getItem('filex.bearer')), 'a bearer session').toBe(true);
+  // The listing rows this spec drags (their checkboxes, their keys) are the
+  // list's. The view mode lives on the shared admin account, and a spec
+  // before this one may have left it on the grid (425 does).
+  await setAccountViewMode(page.request, 'list');
+  // Park the pointer off the listing. The sign-in click left it mid-page, and
+  // a row the listing then draws under a resting pointer gets its link warmed
+  // (the browser reports the pointer over it): that is the product's rule, but
+  // a row warmed before the hovers below would cost no request when hovered.
+  await page.mouse.move(0, 0);
   await page.goto(`/admin/explore?storage=${encodeURIComponent(STORAGE)}`);
   await page.getByTestId(`sidenav-storage-${STORAGE}`).click();
   await expect(page.locator(`[data-fe-path="${STORAGE}://${FILE.name}"]`).first()).toBeVisible();
@@ -116,6 +131,7 @@ test.describe('Admin SPA — dragging a file out rides a minted link (#71)', () 
     for (const o of OTHERS) await upload(request, '', o.name, o.body);
     const mk = await request.post('/api/files/manager?action=newfolder', { data: { path: `${STORAGE}://`, name: FOLDER } });
     if (!mk.ok()) throw new Error(`newfolder: ${mk.status()} ${await mk.text()}`);
+    await upload(request, FOLDER, 'inside.txt', 'inside');
     await expect
       .poll(
         async () => {
@@ -246,18 +262,70 @@ test.describe('Admin SPA — dragging a file out rides a minted link (#71)', () 
     }, { timeout: 10_000 }).toMatch(new RegExp(`:https?://[^/]+${BASE_PATH}/z/`));
   });
 
-  test('a folder asks for no link', async ({ page }) => {
-    await openExplorer(page);
-    await probeDrags(page);
-    const mints: string[] = [];
-    page.on('request', (r) => {
-      if (MINT.test(new URL(r.url()).pathname)) mints.push(r.postData() ?? '');
+  // #235 — a folder (or several rows) leaves as ONE streaming ZIP behind a
+  // link the server mints for 60 s and one use. The link is asked for on the
+  // PRESS that may start the drag: a hover, a selection made with the
+  // checkboxes and the arrow keys cost no request (0.69's first cut minted on
+  // every one of them).
+  for (const multi of [false, true]) {
+    test(`#235 — ${multi ? 'multiple files' : 'folder'} drag as one streaming ZIP, asked for on the press`, async ({ page }) => {
+      await openExplorer(page);
+      await probeDrags(page);
+      const zipMints: string[][] = [];
+      page.on('request', (r) => {
+        if (!MINT.test(new URL(r.url()).pathname) || r.method() !== 'POST') return;
+        const body = r.postDataJSON() as { mode?: string; paths?: string[] } | null;
+        if (body?.mode === 'drag-zip') zipMints.push(body.paths ?? []);
+      });
+      const row = (name: string) => page.locator(`[data-fe-path="${STORAGE}://${name}"]`).first();
+      const from = row(multi ? FILE.name : FOLDER);
+      if (multi) {
+        // A row click opens the editor even with Ctrl. Select via the checkboxes.
+        for (const item of [from, row(OTHERS[0].name)]) {
+          await item.locator('.fe-list__check').first().click();
+          await expect(item).toHaveAttribute('aria-selected', 'true');
+        }
+      } else {
+        // Walking the listing with the keys: whatever row they land on, a
+        // folder among them, no request (one per folder before).
+        for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+      }
+      await from.hover();
+      await page.waitForTimeout(600);
+      expect(zipMints, 'no ZIP link for a hover, a selection or a key').toEqual([]);
+
+      const minted = page.waitForResponse((r) =>
+        MINT.test(new URL(r.url()).pathname) && r.request().method() === 'POST' &&
+        r.request().postDataJSON()?.mode === 'drag-zip' && r.request().postDataJSON().paths.length === (multi ? 2 : 1),
+      );
+      // The press, on the row itself (not its checkbox): the link is asked
+      // for now, and the drag that follows carries it.
+      const box = (await from.boundingBox())!;
+      const x = box.x + Math.min(80, box.width / 2);
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      const ticket = await (await minted).json();
+      expect(ticket.mode).toBe('drag-zip');
+      await page.mouse.move(x + 12, y + 2, { steps: 4 });
+      await page.mouse.move(x + 24, y + 1, { steps: 4 });
+      await page.mouse.up();
+      expect(zipMints, 'one request for the one drag').toHaveLength(1);
+      const [drag] = await drags(page);
+      expect(drag.types).toContain('application/x-brf-files');
+      const { mime, name, url } = parsePayload(drag.url);
+      expect(mime).toBe('application/zip');
+      expect(name).toBe(multi ? 'filex-2-items.zip' : `${FOLDER}.zip`);
+      expect(new URL(url).pathname).toBe(`${BASE_PATH}/z/${ticket.ticket}`);
+      const res = await fetchAnonymously(url);
+      expect(res.status).toBe(200);
+      expect(res.body.subarray(0, 2).toString()).toBe('PK');
+      for (const entry of multi ? [FILE.name, OTHERS[0].name] : [`${FOLDER}/inside.txt`]) {
+        expect(res.body.includes(Buffer.from(entry))).toBe(true);
+      }
+      expect((await fetchAnonymously(url)).status).toBe(404);
     });
-    const folder = page.locator(`[data-fe-path="${STORAGE}://${FOLDER}"]`).first();
-    await folder.hover();
-    await page.waitForTimeout(500);
-    expect(mints, 'hovering a folder costs nothing').toEqual([]);
-  });
+  }
 
   test('a cookie session (an embed) keeps its plain download URL and costs no request on hover', async ({ page }) => {
     await page.addInitScript(() => sessionStorage.removeItem('filex.bearer'));

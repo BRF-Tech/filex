@@ -90,3 +90,14 @@ describe('the details panel’s Node ID row', () => {
     w.unmount();
   });
 });
+
+it('shows the full SHA-256 in the title only when the server knows it', () => {
+  const sha256 = 'a1'.repeat(32);
+  const w = panel({ nodes: [{ ...NODE, sha256 }] });
+  expect(w.text()).toContain('SHA-256');
+  expect(w.find(`[title="${sha256}"]`).exists()).toBe(true);
+  w.unmount();
+  const stale = panel();
+  expect(stale.text()).not.toContain('SHA-256');
+  stale.unmount();
+});

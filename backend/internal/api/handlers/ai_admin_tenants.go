@@ -30,6 +30,7 @@ type tenantFieldsIn struct {
 	OIDCRedirectURL  *string `json:"oidc_redirect_url,omitempty" jsonschema:"empty = https://<host>/api/auth/oidc/callback"`
 	RoleClaim        *string `json:"role_claim,omitempty"`
 	AdminGroup       *string `json:"admin_group,omitempty"`
+	QuotaBytes       *int64  `json:"quota_bytes,omitempty" jsonschema:"Tenant storage ceiling in bytes; zero means unlimited"`
 	Enabled          *bool   `json:"enabled,omitempty" jsonschema:"false suspends the tenant (its people's sign-ins, sessions, keys and sockets stop; nothing is deleted), true resumes it. Changing it needs an administrator signed in to the panel: a key is refused session_required"`
 	OIDCTrustEmail   *bool   `json:"oidc_trust_email,omitempty" jsonschema:"trust every email address the tenant's own OIDC sends as verified, email_verified or not (default off). Off, an address it does not mark verified signs in to no account not yet bound to the person's SSO identity, and opens a new account switched off"`
 }
@@ -45,6 +46,9 @@ func (f tenantFieldsIn) body() map[string]any {
 		if v != nil {
 			b[k] = *v
 		}
+	}
+	if f.QuotaBytes != nil {
+		b["quota_bytes"] = *f.QuotaBytes
 	}
 	if f.Enabled != nil {
 		b["enabled"] = *f.Enabled

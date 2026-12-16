@@ -52,6 +52,7 @@ The codes the server says with a catalogue sentence (`server.error.<code>` in
 |------|------|
 | `read_only` | A write to a storage marked read-only. (The manager's verbs answer 403, the app and public doors 409, as before.) |
 | `quota_exceeded` | A write over the owner's quota (413 with `code: QUOTA_EXCEEDED`, 507 on the app doors). |
+| `tenant_quota_exceeded` | A write that fits the owner's own quota but not their tenant's (the [tenant storage quota](QUOTAS.md), since 0.69): 413 with `code: TENANT_QUOTA_EXCEEDED`, 507 on the app doors and an upload ticket. A public drop link answers `quota_exceeded` instead, so the person uploading learns nothing about the owner's tenant. |
 | `name_taken` | Something already has the name (a rename, a restore). |
 | `name_not_allowed` | A new name no door accepts: empty or only spaces, holding `/`, `\`, NUL or another control character, or only dots and spaces with at least one dot (`.`, `..`, `. .`) ([File names](FILE-NAMES.md#the-names-filex-refuses)); 400, `code: NAME_NOT_ALLOWED`, `reason` (`empty`, `separator`, `nul`, `control`, `dots`). |
 | `name_too_long` | The storage cannot hold a name that long (a local disk: 255 bytes of UTF-8 in one name); 400, `code: NAME_TOO_LONG`. |

@@ -277,6 +277,7 @@ type Deps struct {
 	// binary) applies them. Nil = the feature is off; the admin endpoints then
 	// report a "disabled" status instead of disappearing. See docs/UPDATES.md.
 	Updater *update.Service
+	Doctor  http.Handler
 	// Staging is the on-disk staging area for resumable uploads. Constructed
 	// in BuildRouter from Cfg.Upload.StagingDir when nil.
 	Staging *staging.Area
@@ -2019,6 +2020,10 @@ func BuildRouter(d *Deps) http.Handler {
 			// GET is provided for the SPA's `?q=` polling form.
 			r.Post("/search", sxh.Search)
 			r.Get("/search", sxh.Search)
+			r.Get("/saved-searches", sxh.SavedSearches)
+			r.Post("/saved-searches", sxh.SavedSearches)
+			r.Put("/saved-searches/{id}", sxh.SavedSearches)
+			r.Delete("/saved-searches/{id}", sxh.SavedSearches)
 			// The explorer's "Filter in this folder" box asks the search's own
 			// name rule which of the rows it holds answer the typed words
 			// (filex 0.54, task #207): one matcher, on the server.
@@ -2033,6 +2038,9 @@ func BuildRouter(d *Deps) http.Handler {
 			r.Post("/ops", oh.Submit)
 			r.Get("/ops/{id}", oh.Status)
 			r.With(write).Post("/ops/{id}/cancel", oh.Cancel)
+			r.With(write).Post("/ops/{id}/pause", oh.Pause)
+			r.With(write).Post("/ops/{id}/resume", oh.Resume)
+			r.With(write).Post("/ops/{id}/retry", oh.Retry)
 
 			// "Get short link" (handlers/short_links.go): the shortener app
 			// answers; the link must be one the caller may mail.
@@ -2857,6 +2865,12 @@ func BuildRouter(d *Deps) http.Handler {
 				// the network), /check forces a fetch, /apply installs.
 				updateH := handlers.NewUpdate(d.Updater)
 				r.Get("/update", updateH.Status)
+				// POST: a run writes and deletes a probe object on every
+				// writable storage, so no prefetch, crawler or cache may
+				// start one (#237).
+				if d.Doctor != nil {
+					r.Post("/doctor", d.Doctor.ServeHTTP)
+				}
 				r.Post("/update/check", updateH.Check)
 				r.Post("/update/apply", updateH.Apply)
 

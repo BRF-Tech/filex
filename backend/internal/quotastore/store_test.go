@@ -20,6 +20,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
 	"github.com/brf-tech/filex/backend/internal/testutil"
 )
@@ -513,4 +514,32 @@ func TestActorFrom_FallsBackToTheNamedOwner(t *testing.T) {
 		"an anonymous drop has an owner but no actor")
 	assert.EqualValues(t, 7, quotastore.OwnerFrom(quotastore.WithExternalOrigin(ctx)),
 		"…and the owner is untouched by that")
+}
+
+func TestTenantQuotaCountsOwnersAndReservationsOnce(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	q := e.acct.Quota()
+	p, err := e.store.GetSupertenant(ctx)
+	require.NoError(t, err)
+	p.QuotaBytes = 100
+	require.NoError(t, e.store.UpdateProvider(ctx, p))
+	require.NoError(t, e.store.LinkProviderStorage(ctx, p.ID, e.storageID))
+	e.file(t, asUser(e.alice), "alice", 55)
+	e.file(t, ctx, "ownerless", 500)
+	require.NoError(t, e.store.CreateStagedUpload(ctx, &model.StagedUpload{ID: "pending", StorageID: e.storageID, StorageKey: "part", UserID: e.alice, ChunkSize: 4096, TotalSize: 40, State: model.StagedUploadStaging, ExpiresAt: time.Now().Add(time.Hour)}))
+	check := func(add int64) error { return q.CheckWriteOn(ctx, e.bob, e.storageID, add) }
+	require.NoError(t, check(5))
+	require.ErrorIs(t, check(6), quota.ErrTenantQuotaExceeded)
+	require.ErrorIs(t, check(6), quota.ErrQuotaExceeded)
+	n := e.file(t, asUser(e.alice), "part", 40)
+	require.NoError(t, e.store.AttachStagedUploadTarget(ctx, "pending", n.ID, 0))
+	require.NoError(t, check(5))
+	other, err := e.store.CreateProvider(ctx, &model.Provider{Slug: "other", Name: "Other", Enabled: true})
+	require.NoError(t, err)
+	require.NoError(t, e.store.LinkProviderStorage(ctx, other.ID, e.storageID))
+	require.NoError(t, check(500))
+	require.NoError(t, q.CheckCanWrite(ctx, e.bob, 100))
+	require.NoError(t, e.store.SetUserQuota(ctx, e.bob, 20))
+	require.ErrorIs(t, check(21), quota.ErrQuotaExceeded)
 }

@@ -22,6 +22,8 @@ package handlers
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -57,12 +59,8 @@ func (h *StagedUpload) ingestQuota(ctx context.Context, storageID int64, storage
 	if owner <= 0 {
 		return nil
 	}
-	pending, err := h.Store.SumOpenStagedUploadBytes(ctx, owner)
-	if err != nil {
-		return fmt.Errorf("quota: %w", err)
-	}
-	add := size - catalogedFileSize(ctx, h.Store, storageID, storageKey) + pending
-	return h.Quota.CheckFile(ctx, owner, size, add)
+	add := size - catalogedFileSize(ctx, h.Store, storageID, storageKey)
+	return h.Quota.CheckFileOn(ctx, owner, storageID, size, add)
 }
 
 // StagedThreshold is the size above which a whole-body upload is staged rather
@@ -164,6 +162,8 @@ func (h *StagedUpload) IngestStream(
 		}
 		return nil, err
 	}
+	digest := sha256.New()
+	src = io.TeeReader(src, digest)
 	for n := 1; n <= m.PartCount(); n++ {
 		want := m.ExpectedPartSize(n)
 		// io.LimitReader, never io.MultiReader: the body is consumed straight
@@ -180,6 +180,18 @@ func (h *StagedUpload) IngestStream(
 		return fail(fmt.Errorf("staged ingest: %d of %d bytes received", m.Offset(), m.TotalSize))
 	}
 
+	// Another writer may have reserved space while this body was streaming.
+	if owner := quotastore.OwnerFrom(ctx); owner > 0 && h.Quota != nil {
+		unlock, err := h.lockReservation(ctx, owner)
+		if err != nil {
+			return fail(err)
+		}
+		defer unlock()
+		if err := h.ingestQuota(ctx, storageID, storageKey, size); err != nil {
+			return fail(err)
+		}
+		userID = owner
+	}
 	row := &model.StagedUpload{
 		ID:         id,
 		StorageID:  storageID,
@@ -205,7 +217,7 @@ func (h *StagedUpload) IngestStream(
 	if sniffed := h.sniffMime(row); sniffed != "" {
 		mime = sniffed
 	}
-	node, err := h.publishStagedNode(ctx, row, mime, m)
+	node, err := h.publishStagedNode(ctx, row, mime, m, hex.EncodeToString(digest.Sum(nil)))
 	if err != nil {
 		return remove(fmt.Errorf("node: %w", err))
 	}

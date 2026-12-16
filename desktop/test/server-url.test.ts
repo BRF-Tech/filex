@@ -84,3 +84,46 @@ test('the sign-in field keeps a sub-path server\'s address and drops the page', 
   assert.throws(() => normalizeServerUrl('http://example.com/filex'), /https/);
   assert.equal(normalizeServerUrl('http://localhost:5212/filex/'), 'http://localhost:5212/filex');
 });
+
+
+test('HTTP requires consent for the exact local server, not a network-wide switch', async () => {
+  const { normalizeServerUrl } = await import('../src/server-url.ts');
+  for (const host of ['10.0.0.0', '10.255.255.255', '172.16.0.0', '172.31.255.255', '192.168.1.1',
+    '100.64.0.0', '100.127.255.255']) {
+    const server = `http://${host}:8080/filex`;
+    assert.equal(normalizeServerUrl(host), `https://${host}`);
+    assert.throws(() => normalizeServerUrl(server), /https/);
+    const approve = (url: string) => url === server;
+    assert.equal(normalizeServerUrl(`${server}/admin/login`, approve), server);
+    assert.throws(() => normalizeServerUrl(`${server}/other`, approve), /https/);
+    assert.throws(() => normalizeServerUrl(`http://${host}:8081/filex`, approve), /https/);
+  }
+});
+
+test('HTTP never prompts for public, DNS or non-literal hosts; loopback needs no consent', async () => {
+  const { normalizeServerUrl } = await import('../src/server-url.ts');
+  const unexpected = () => { throw new Error('unexpected prompt'); };
+  for (const host of ['172.15.255.255', '172.32.0.0', '100.63.255.255', '100.128.0.0', '192.169.0.1',
+    '169.254.1.1', '8.8.8.8', 'nas.local', '10.0.0.1.example.org', '10.1', '010.1.1.1', '0x0a000001',
+    '167772161', '10.0.0.1.', '%31%30.0.0.1', 'user@10.0.0.1', '[::ffff:10.0.0.1]', '[::1]']) {
+    assert.throws(() => normalizeServerUrl(`http://${host}`, unexpected), /https/);
+  }
+  for (const host of ['localhost', '127.0.0.1']) {
+    assert.equal(normalizeServerUrl(`http://${host}:5212`, unexpected), `http://${host}:5212`);
+  }
+});
+
+test('serverAddress says which addresses need the HTTP question, so the caller can ask it asynchronously', async () => {
+  const { serverAddress, normalizeServerUrl, HTTP_NOT_APPROVED } = await import('../src/server-url.ts');
+  assert.deepEqual(serverAddress('http://192.168.1.20:8080/filex/admin/'), { server: 'http://192.168.1.20:8080/filex', askHttp: true });
+  assert.deepEqual(serverAddress('files.example.org'), { server: 'https://files.example.org', askHttp: false });
+  assert.deepEqual(serverAddress('http://127.0.0.1:5212'), { server: 'http://127.0.0.1:5212', askHttp: false });
+  assert.throws(() => serverAddress('http://8.8.8.8'), (e: Error) => e.message === HTTP_NOT_APPROVED);
+  assert.throws(() => serverAddress('http://nas.local'), /https/);
+  // normalizeServerUrl is the same rule with the answer given up front.
+  for (const input of ['http://192.168.1.20:8080', 'http://10.0.0.5', 'https://files.example.org', 'http://localhost:5212']) {
+    const { server, askHttp } = serverAddress(input);
+    assert.equal(normalizeServerUrl(input, (url) => url === server), server);
+    if (askHttp) assert.throws(() => normalizeServerUrl(input), (e: Error) => e.message === HTTP_NOT_APPROVED);
+  }
+});

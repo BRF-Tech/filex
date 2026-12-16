@@ -145,6 +145,7 @@ func syncCmd() *cobra.Command {
 
 	c.AddCommand(
 		syncAddCmd(),
+		syncKeepCmd(opts),
 		syncListCmd(),
 		syncMoveCmd(),
 		syncRemoveCmd(),

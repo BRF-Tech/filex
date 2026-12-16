@@ -139,7 +139,7 @@ The tables below mark each such variable as a **seed**: the ClamAV family
 (except `FILEX_CLAMAV_BIN`), `FILEX_SHARE_MAX_TTL`, `FILEX_DRAFTS_LIMIT`,
 `FILEX_APPS_E2E_PLAINTEXT`, the `FILEX_THUMBS_SVG_*`, `FILEX_THUMBS_OFFICE_*`
 and `FILEX_THUMBS_FOLDER_PREVIEWS` thumbnail settings, the `FILEX_USAGE_*`
-family, `FILEX_SEARCH_CONTENT`, `FILEX_SEARCH_CONTENT_MAX`,
+family, `FILEX_SEARCH_CONTENT`, `FILEX_SEARCH_PDF_OCR`, `FILEX_SEARCH_CONTENT_MAX`,
 `FILEX_SEARCH_MEMORY_PERCENT`, `FILEX_SEARCH_AUTO_REBUILD`, `FILEX_FTPS_ALLOW_PLAIN` and
 `FILEX_SEARCH_EXTRACT_MEMORY_MB` (edited on
 **Admin → Settings → General**), and the server defaults edited on the admin
@@ -787,9 +787,9 @@ next). Nothing to switch on: it is on by default.
 | **What counts** | A wrong password, and a wrong second-factor code. Not: the form asking for the code, a right password on a disabled account, an API token (not a password). |
 | **What resets** | A success resets the *account's* counter - never the address's, so one valid login between guesses cannot launder a spray. A protocol's cached credential and an API token do not reset it either (a busy client would wipe the counter with every request). |
 
-![The sign-in form after a wrong password: how many tries are left](https://filex.sh/shots/loginsecurity/login-remaining-1440.021da1fbbacc.png)
+![The sign-in form after a wrong password: how many tries are left](https://filex.sh/shots/loginsecurity/login-remaining-1440.b7833fd2a320.png)
 
-![The sign-in form on a locked account: the lock counted down on its button](https://filex.sh/shots/loginsecurity/login-locked-1440.4a78972ad0ae.png)
+![The sign-in form on a locked account: the lock counted down on its button](https://filex.sh/shots/loginsecurity/login-locked-1440.7d1debdc2d95.png)
 
 **The IP allow-list** (`login.ip_allowlist`) is the way back in. An address on it is
 exempt from the per-address limit, and may sign in to **any** locked account (the
@@ -1277,15 +1277,21 @@ work on every driver. See [UPLOADS.md](UPLOADS.md).
 ## File operations (copy · move · delete)
 
 Copy, move and delete from the explorer (`POST /api/files/copy`, `/move`,
-`/delete`, `/api/files/ops`) are queued jobs, run one at a time in the order
-they were submitted.
+`/delete`, `/api/files/ops`) are queued jobs. Copies and moves between two
+storages run in a lane of their own, one job at a time and four files at once,
+so a large transfer does not hold the rest of the queue back; copies, moves
+and deletes within one storage run one at a time in the order they were
+submitted (archives, renames and restores have lanes of their own). Jobs on the same paths
+keep their order across the lanes, so a delete queued behind a move of the
+same folder still waits for it. Since 0.69 a transfer can be paused, resumed
+and retried, and ended jobs are kept for 30 days
+([Transfer controls](BACKEND.md#transfer-controls)).
 
 | Env var | Default | Description |
 |---|---|---|
 | `FILEX_OPS_DELETE_WORKERS` | `4` | How many items of **one delete job** are put in the trash at the same time. Below 1 means the default. |
 
-Only the items inside a delete job overlap; jobs still run one after another,
-so a paste queued behind a delete still waits for it - it just waits less. On an
+This setting controls concurrency within a delete job. On an
 object store every trashed file is several round trips, so a delete is almost
 all waiting on the network. Raise the value when the backend takes it; lower it
 (`1` = one item at a time) when it answers with throttling errors. An item
@@ -1754,11 +1760,12 @@ resource limits are taken from filex's file, which comes first.
 |---|---|---|
 | `FILEX_SEARCH_ENABLED` | `true` | Embedded Bleve full-text index. |
 | `FILEX_SEARCH_CONTENT` | `true` | **Seed** of `search.content` (Admin → Settings → General → Search settings, "Search inside files"): extract text from files into the index (content search). `0` stops reading file text; text already indexed keeps matching. |
-| `FILEX_SEARCH_CONTENT_MAX` | `5242880` | **Seed** of `search.content_max_mb`: source files larger than this are never content-extracted. In BYTES here, stored in MB (rounded up, 1-1024). |
+| `FILEX_SEARCH_PDF_OCR` | `true` | **Seed** of `search.pdf_ocr`. Enable [scanned PDF indexing](SEARCH.md#scanned-pdf-indexing) with Poppler and Tesseract. |
+| `FILEX_SEARCH_CONTENT_MAX` | `5242880` | **Seed** of `search.content_max_mb`. Ordinary source size limit: no text layer is read above it; only a PDF with no text layer at all may still be recognised by OCR, up to 50 MiB. In BYTES here, stored in MB (rounded up, 1-1024). |
 | `FILEX_SEARCH_MEMORY_PERCENT` | `25` | **Seed** of `search.memory_percent`: share, in percent (1-50), of the memory filex was given - the container's limit, or the machine's RAM - that indexing may take. Over it, content extraction and a rebuild wait for the index to give memory back. |
-| `FILEX_SEARCH_EXTRACT_MEMORY_MB` | `0` (automatic) | **Seed** of `search.extract_memory_mb`: the memory, in MB (0-16384), one extraction process may reach. PDF and office files are read in a process of their own; one that passes this is stopped, the file is found by its name only, and filex goes on. `0` takes it from the indexing budget above, shared by the extractions that run at once (between 256 MB and 1 GB; 512 MB when the memory filex was given cannot be read). A value under 64 counts as 64. |
+| `FILEX_SEARCH_EXTRACT_MEMORY_MB` | `0` (automatic) | **Seed** of `search.extract_memory_mb`: the memory, in MB (0-16384), one extraction process may reach. PDF and office files are read in a process of their own, and the OCR tools (`pdftoppm`, `tesseract`) run under the same ceiling; one that passes this is stopped, the file is found by its name only, and filex goes on. `0` takes it from the indexing budget above, shared by the extractions that run at once (between 256 MB and 1 GB; 512 MB when the memory filex was given cannot be read). A value under 64 counts as 64. |
 | `FILEX_SEARCH_AUTO_REBUILD` | `true` | **Seed** of `search.auto_rebuild`: rebuild the index in the background at startup when it was written by an older document schema. The replacement is built alongside the live index and swapped in, so search never goes dark. Off leaves the index alone and reports `needs_rebuild` instead. |
-| `FILEX_TESSERACT_BIN` | unset (`tesseract` on `$PATH`) | Path to the `tesseract` binary used to OCR images (png/jpg/webp/tiff) into the content index. **When set it is authoritative:** a value that does not resolve turns OCR *off* rather than falling back to `$PATH`. Unset, filex looks for `tesseract` on `$PATH`; if there is none, images are skipped silently and the capabilities endpoint reports `ocr: false`. |
+| `FILEX_TESSERACT_BIN` | unset (`tesseract` on `$PATH`) | Path to the `tesseract` binary used to OCR images (png/jpg/webp/tiff) and [scanned PDF pages](SEARCH.md#scanned-pdf-indexing) into the content index. **When set it is authoritative:** a value that does not resolve turns OCR *off* rather than falling back to `$PATH`. Unset, filex looks for `tesseract` on `$PATH`; if there is none, images are skipped silently and the capabilities endpoint reports `ocr: false`. |
 
 Index path is `config.yaml` only (`search.index_path`, default
 `<data_dir>/search.bleve`). See [SEARCH.md](SEARCH.md).

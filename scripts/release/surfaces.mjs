@@ -38,10 +38,10 @@ export const ALL_SURFACES = Object.keys(SURFACES);
  * The files of backend/cmd/filex that are the server's own commands, not the
  * CLI's: main.go starts the server, settings.go is `filex settings reseed` on
  * the server's own configuration and database (#258), office_engine.go is the
- * process the server starts for an app's office engine (#268). What only they
- * reach is the server's.
+ * process the server starts for an app's office engine (#268), and doctor.go
+ * probes the local server installation (#237).
  */
-export const SERVER_COMMANDS = ['main.go', 'settings.go', 'office_engine.go'];
+export const SERVER_COMMANDS = ['main.go', 'settings.go', 'office_engine.go', 'doctor.go'];
 
 /**
  * The CLI's packages: every backend package the CLI's commands in

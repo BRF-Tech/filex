@@ -11,15 +11,16 @@
 //
 // The flat forms — /api/admin/quota/{user_id} and
 // /api/admin/quota/{user_id}/recompute — are the original spelling and are
-// still served. Note both take a USER id: there is no per-provider quota
-// (see docs/MULTI-TENANCY.md, "Not yet").
+// still served. Both take a USER id; provider ceilings are set via Providers.
 package handlers
 
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -27,7 +28,9 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/memcache"
+	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/quota"
+	"github.com/brf-tech/filex/backend/internal/tenant"
 )
 
 // Quota wires quota HTTP routes.
@@ -47,6 +50,8 @@ type Quota struct {
 	// storage. The part of a drive a person can open is cached by the ACL
 	// resolver (acl.Resolver.OpenableUnder), which the explorer asks too.
 	usage *memcache.Cache[int64, storageUsage]
+	// tenants memoises a tenant's total for Me (tenantUsageTTL).
+	tenants *memcache.Cache[tenantUsageKey, quota.TenantSnapshot]
 	// Lazy says when a storage's catalogue — and so its usage figure — covers
 	// only part of it (docs/LAZY-CATALOGUE.md). nil: a figure is a figure.
 	Lazy LazyCatalogue
@@ -57,7 +62,24 @@ func (h *Quota) AttachLazy(l LazyCatalogue) { h.Lazy = l }
 
 // NewQuota constructs the handler.
 func NewQuota(svc *quota.Service, store db.Store) *Quota {
-	return &Quota{Service: svc, Store: store, usage: newStorageUsageCache(storageUsageTTL)}
+	return &Quota{
+		Service: svc, Store: store,
+		usage:   newStorageUsageCache(storageUsageTTL),
+		tenants: memcache.New[tenantUsageKey, quota.TenantSnapshot](memcache.Options{TTL: tenantUsageTTL}),
+	}
+}
+
+// tenantUsageTTL is how long Me reuses a tenant's total. Summing every
+// account of a tenant is the expensive part of the answer, the quota bar
+// asks on every page, and it does not need the figure to the second. Writes
+// are held to the live figure (quota.Service), never to this one.
+const tenantUsageTTL = 30 * time.Second
+
+// tenantUsageKey is a tenant's total as one kind of caller reads it: an
+// administrator also sees a tenant without a ceiling.
+type tenantUsageKey struct {
+	provider int64
+	admin    bool
 }
 
 // quotaUserID reads the target user id from whichever route mounted the
@@ -95,10 +117,45 @@ func (h *Quota) Me(w http.ResponseWriter, r *http.Request) {
 	}
 	snap, err := h.Service.Get(r.Context(), u.ID)
 	if err != nil {
-		writeJSON(w, quotaErrStatus(err), map[string]string{"error": err.Error()})
+		if errors.Is(err, quota.ErrUserNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
+			return
+		}
+		writeInternal(w, r, "quota me", err)
 		return
 	}
+	// The tenant's total only in multi-tenant mode (the tenant scope is on
+	// the request then): switched off, no screen shows a tenant.
+	if _, multi := tenant.FromContext(r.Context()); multi && u.ProviderID != nil {
+		if t, ok := h.tenantUsage(r, u); ok && (t.QuotaBytes > 0 || u.IsAdmin()) {
+			snap.Tenant = &t
+		}
+	}
 	writeJSON(w, http.StatusOK, snap)
+}
+
+// tenantUsage is the caller's tenant's total, from the cache when it is
+// fresh. A total that cannot be read is logged and left out: the caller's own
+// figure is still the answer.
+func (h *Quota) tenantUsage(r *http.Request, u *model.User) (quota.TenantSnapshot, bool) {
+	key := tenantUsageKey{provider: *u.ProviderID, admin: u.IsAdmin()}
+	if h.tenants != nil {
+		if t, ok := h.tenants.Get(key); ok {
+			return t, true
+		}
+	}
+	var t quota.TenantSnapshot
+	var err error
+	t.UsedBytes, t.PendingBytes, t.QuotaBytes, err = h.Service.Store.TenantUsage(r.Context(), u.ID, 0, u.IsAdmin())
+	if err != nil {
+		slog.Warn("quota me: tenant usage left out",
+			slog.Int64("user", u.ID), slog.Int64("tenant", key.provider), slog.String("err", err.Error()))
+		return t, false
+	}
+	if h.tenants != nil {
+		h.tenants.Put(key, t)
+	}
+	return t, true
 }
 
 type setQuotaReq struct {

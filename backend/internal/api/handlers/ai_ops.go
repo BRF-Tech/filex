@@ -246,6 +246,7 @@ func valueOr0(n *int64) int64 {
 
 // aiEntry is the JSON-shaped directory/file row returned to AI callers.
 type aiEntry struct {
+	SHA256       string `json:"sha256,omitempty"`
 	Path         string `json:"path"`           // adapter://rel
 	Name         string `json:"name"`           // basename
 	Type         string `json:"type"`           // "file" | "dir"
@@ -616,7 +617,15 @@ func (a *aiOps) Info(ctx context.Context, p string) (*aiEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	o, err := drv.Stat(ctx, rel)
+	var node *model.Node
+	if a.store != nil {
+		node, _ = a.store.GetNodeByPath(ctx, s.ID, pathkey.Hash(s.ID, rel))
+	}
+	source, err := a.body.Resolve(ctx, drv, s.ID, rel, node)
+	if err != nil {
+		return nil, err
+	}
+	o, err := source.Stat(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -629,6 +638,9 @@ func (a *aiOps) Info(ctx context.Context, p string) (*aiEntry, error) {
 	}
 	if !o.Mtime.IsZero() {
 		e.LastModified = o.Mtime.UnixMilli()
+	}
+	if e.Type == "file" && node.MatchesContent(o.Size, o.Etag, o.Mtime) {
+		e.SHA256 = node.SHA256
 	}
 	markE2e(ctx, newE2eRoots(a.store), s, rel, e)
 	return e, nil
@@ -776,7 +788,7 @@ func (a *aiOps) WriteStreamOn(ctx context.Context, storageID int64, p string, sr
 	// The per-file limit and the account's ceiling, before a byte of src is
 	// read: one question for every surface this funnel serves, billed to
 	// quotastore.OwnerFrom (an upload ticket's minter, else the caller).
-	if err := checkWriteQuota(ctx, a.store, size, catalogedFileSize(ctx, a.store, s.ID, rel)); err != nil {
+	if err := checkWriteQuota(ctx, a.store, s.ID, size, catalogedFileSize(ctx, a.store, s.ID, rel)); err != nil {
 		return nil, err
 	}
 	name := path.Base(rel)

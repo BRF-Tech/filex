@@ -962,6 +962,22 @@ watch(
                 </button>
               </dd>
             </div>
+            <div v-if="single.sha256" class="fe-inspector__row">
+              <dt>SHA-256</dt>
+              <dd class="fe-inspector__pathcell">
+                <span class="fe-inspector__path" :title="single.sha256">{{ shortHash(single.sha256) }}</span>
+                <button
+                  type="button"
+                  class="fe-inspector__copy"
+                  :title="t('inspector.copy')"
+                  :aria-label="t('inspector.copy')"
+                  @click="copyText(single.sha256)"
+                >
+                  <!-- eslint-disable-next-line vue/no-v-html -- static markup from lib/actionIcons -->
+                  <span aria-hidden="true" v-html="actionIconSvg('copy')"></span>
+                </button>
+              </dd>
+            </div>
             <div v-if="etag" class="fe-inspector__row">
               <dt>{{ t('inspector.etag') }}</dt>
               <dd class="fe-inspector__pathcell">

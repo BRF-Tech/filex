@@ -374,10 +374,53 @@ the client sees it: `aws s3 ls s3://main/` lists the folder's contents, and
 nothing names the folder (see
 [credentials](#the-one-thing-to-understand-first-credentials)).
 
+### Public read-only bucket
+
+A storage can be made public: **Public (read-only over S3)** on its storage
+page, or `"public_access": "read"` in `PATCH /api/admin/storages/{id}`
+(`""` makes it private again; nothing else is accepted). Then anybody, with no
+access key, may `GET` or `HEAD` an object in it by path-style or
+virtual-hosted address, with the same `Range`, `ETag`, `Last-Modified` and
+inert-content headers as a signed read. **The storage's access rules
+([RBAC](RBAC.md)) no longer protect reading there**: an unsigned read asks no
+grant, and a person refused a file by RBAC can read it by leaving the
+signature off. Keep only files meant for everybody in a public storage.
+
+Nothing else is opened: bucket listing and `HeadBucket`, sub-resources,
+multipart, uploads, copies and deletes all answer `AccessDenied` to an unsigned
+request. filex's own bookkeeping trees (below) stay unreadable. A request that
+carries signing material but fails verification is never treated as
+anonymous. Signed access keys keep their normal permissions, so an
+application can still write into a public storage with its own key, and a
+signed read is still judged by the key's account. The setting is off by
+default and applies to a whole storage: use a dedicated storage for a public
+bucket.
+
+Who may change it - the server decides, the switch only shows its answer
+(`can_set_public_access` on `GET /api/admin/storages/{id}`):
+
+- the install's administrators (account role **admin**); an account with
+  delegated admin permissions (`admin.users`, `admin.grants`, ...) may not;
+- on a [multi-tenant](MULTI-TENANCY.md) install, an administrator of the
+  platform's own tenant on every storage, and a tenant's administrator only on
+  the tenant's own storage - one linked to that tenant and to no other. A
+  storage shared with another tenant answers `403 public_access_shared`, one
+  being created or not linked yet `403 public_access_unlinked`.
+
+Each change is on the Audit page, on the storage's `storage.create` /
+`storage.update` row: who, which storage, and `public_access` before and
+after (`private` / `public`). An unsigned request resolves the bucket by the
+storage's name or uid, both unique across the install, so it works the same on
+a multi-tenant install.
+
 > ⚠ A bucket you cannot reach answers **NoSuchBucket**, never AccessDenied - the same
 > thing S3 does cross-account, because the alternative is an existence oracle. A *write*
 > you are not allowed answers **AccessDenied**, because a client told "no such key" would
 > retry forever against a permission problem.
+>
+> An unsigned request is the exception: every bucket that is not public answers it
+> **AccessDenied** - an unknown name, a disabled storage and a private one alike - so it
+> is no existence oracle either.
 
 filex's own bookkeeping trees - `.versions/`, `.thumbs/`, `.filex-trash/`,
 the desktop app's open-with working area `.filex-open/` and the people's

@@ -357,6 +357,69 @@ print(f'  {len(switches)} bool values written "false" when false; {len(env)} var
 sys.exit(1 if problems else 0)
 PY
 
+# 0.69 (GitHub #178/#179, #181): the filex Deployment is Recreate unless
+# updateStrategy asks for RollingUpdate where two pods can run side by side,
+# and a combination where they cannot (SQLite, a ReadWriteOnce /data) stops the
+# render. clamav.enabled runs clamd and seeds daemon mode at its Service.
+# web/tests/deploy/helmUpdateStrategy.test.ts holds the same, in more cases.
+echo "== 8. Recreate by default; RollingUpdate only where two pods can run; the bundled ClamAV"
+"$PY" - "$CHART" <<'PY' || fail=1
+import json, subprocess, sys, yaml
+chart = sys.argv[1]
+problems = []
+
+def render(name, v):
+    r = subprocess.run(['helm', 'template', 't', chart, '-f', '-'], input=json.dumps(v),
+                       capture_output=True, text=True, encoding='utf-8')
+    if r.returncode != 0:
+        return None, r.stderr
+    return [d for d in yaml.safe_load_all(r.stdout) if d], ''
+
+def strategy(docs):
+    for d in docs:
+        if d.get('kind') == 'Deployment' and d['metadata']['name'] == 't-filex':
+            return d['spec'].get('strategy')
+    return None
+
+ok = {'updateStrategy': {'type': 'RollingUpdate'}, 'postgresql': {'enabled': True},
+      'persistence': {'enabled': False}, 'storage': {'type': 's3'}}
+docs, err = render('defaults', {})
+if docs is None or strategy(docs) != {'type': 'Recreate'}:
+    problems.append(f'defaults: strategy is {strategy(docs) if docs else err.strip()}, not Recreate')
+docs, err = render('rolling', ok)
+want = {'type': 'RollingUpdate', 'rollingUpdate': {'maxUnavailable': 0, 'maxSurge': 1}}
+if docs is None or strategy(docs) != want:
+    problems.append(f'PostgreSQL + own /data: strategy is {strategy(docs) if docs else err.strip()}, not {want}')
+for name, v, needle in [
+    ('sqlite', dict(ok, postgresql={'enabled': False}), 'needs PostgreSQL or MySQL'),
+    ('rwo', dict(ok, persistence={'enabled': True, 'accessMode': 'ReadWriteOnce'}), 'ReadWriteMany'),
+    ('rwx-search', dict(ok, persistence={'enabled': True, 'accessMode': 'ReadWriteMany'}), 'search index off'),
+]:
+    docs, err = render(name, v)
+    if docs is not None:
+        problems.append(f'{name}: RollingUpdate rendered, and must be refused')
+    elif needle not in err:
+        problems.append(f'{name}: refused without saying why ({err.strip()[:160]})')
+docs, err = render('clamav', {'clamav': {'enabled': True}})
+if docs is None:
+    problems.append(f'clamav.enabled: helm template FAILED: {err.strip()}')
+else:
+    names = {(d['kind'], d['metadata']['name']) for d in docs}
+    for k in [('Service', 't-filex-clamav'), ('Deployment', 't-filex-clamav')]:
+        if k not in names:
+            problems.append(f'clamav.enabled: no {k[0]} {k[1]}')
+    env = {}
+    for d in docs:
+        if d.get('kind') == 'Secret' and d['metadata']['name'] == 't-filex-env':
+            env = d.get('stringData') or {}
+    if env.get('FILEX_CLAMAV_MODE') != 'daemon' or env.get('FILEX_CLAMAV_ADDR') != 't-filex-clamav:3310':
+        problems.append('clamav.enabled: filex is not seeded with daemon mode at t-filex-clamav:3310')
+for p in problems:
+    print('  ' + p)
+print('  update strategy: Recreate by default, RollingUpdate taken and refused where it should be; the bundled ClamAV wired' if not problems else '  update strategy / ClamAV: RED')
+sys.exit(1 if problems else 0)
+PY
+
 rm -f "$OUT/lint.txt" "$OUT/defaults.yaml" "$OUT/defaults.err" "$OUT/all-on.yaml" "$OUT/all-on.err"
 rmdir "$OUT" 2>/dev/null
 if [ "$fail" = 0 ]; then echo "YAML GATE GREEN"; exit 0; else echo "YAML GATE RED"; exit 1; fi

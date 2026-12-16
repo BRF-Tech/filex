@@ -224,11 +224,13 @@
       "about": "Version and build",
       "aiAssistant": "The assistant in the explorer: provider, model, limits",
       "botProtection": "A captcha on sign-in, PINs and drop boxes",
-      "templates": "The HTML of every mail and public page"
+      "templates": "The HTML of every mail and public page",
+      "doctor": "Check server and storage health"
     },
     "aiAssistant": "AI assistant",
     "botProtection": "Bot protection",
-    "templates": "Templates"
+    "templates": "Templates",
+    "doctor": "Diagnostics"
   },
   "login": {
     "title": "Sign in",
@@ -665,6 +667,17 @@
       "apply": "Use {interval}",
       "memoryContainer": "During the last scan filex used {peak} of memory, {pct}% of the {limit} its container may use. If it runs out, the system stops filex. Give the container more memory, or exclude large folders from scanning.",
       "memoryHost": "During the last scan filex used {peak} of memory, {pct}% of this machine's {limit}. If it runs out, the system stops filex. Add memory, or exclude large folders from scanning."
+    },
+    "publicAccess": {
+      "label": "Public (read-only over S3)",
+      "hint": "Anybody who knows a file's address can read it over S3 without signing in. Listing, uploads and deletes stay closed to them.",
+      "badge": "Public",
+      "warningTitle": "Every file in this storage is public",
+      "warningBody": "Anybody, signed in or not, can read every file in this storage over S3. The storage's access rules (RBAC) no longer protect reading here; uploads, changes and deletes still need permission.",
+      "confirmTitle": "Make this storage public?",
+      "confirmBody": "Keep only files meant for everybody here. You can make the storage private again at any time, but a file someone has already downloaded stays with them.",
+      "confirmAction": "Make public",
+      "locked": "Only the platform operator can make this storage public or private."
     },
     "openFirstSignIn": {
       "title": "Open to every new account",
@@ -1665,6 +1678,12 @@
       "autoRebuild": {
         "label": "Repair an outdated index at startup",
         "desc": "After an upgrade that changes what the index holds, rebuild it in the background, beside the index that keeps answering searches. Applies at the next start."
+      },
+      "pdfOCR": {
+        "label": "Read scanned PDFs with OCR",
+        "desc": "Rebuild the content index to include existing scans.",
+        "missing": "OCR requires pdftoppm and Tesseract.",
+        "disabled": "Content search or OCR is disabled."
       }
     }
   },
@@ -2036,6 +2055,7 @@
     },
     "type": {
       "content_index": "Content indexing",
+      "content_ocr": "Text recognition (OCR)",
       "antivirus_scan": "Virus scan",
       "thumb": "Thumbnail",
       "copy": "Copy",
@@ -4469,7 +4489,8 @@
       "oidcRedirectUrlHint": "Empty: https://<address>/api/auth/oidc/callback.",
       "roleClaim": "Role claim",
       "adminGroup": "Administrator group",
-      "adminGroupHint": "People whose sign-in carries this group are the tenant's administrators."
+      "adminGroupHint": "People whose sign-in carries this group are the tenant's administrators.",
+      "quota": "Tenant storage quota"
     },
     "errors": {
       "slug_taken": "Another tenant already has this slug.",
@@ -4990,5 +5011,18 @@
       "page_delete_confirm": "Deletion link: confirm",
       "page_delete_done": "Deletion link: done"
     }
+  },
+  "doctor": {
+    "check": "Check",
+    "status": "Status",
+    "title": "Diagnostics",
+    "hint": "Writes, reads and deletes a small test object in each enabled writable storage. Charges may apply.",
+    "run": "Run checks",
+    "failed": "Could not run diagnostics",
+    "busy": "Diagnostics are already running (another tab or another administrator). Wait for that run to finish, then try again.",
+    "ok": "OK",
+    "warning": "Warning",
+    "error": "Error",
+    "offline": "Skip update check"
   }
 }

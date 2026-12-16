@@ -1273,6 +1273,12 @@ filex-explorer {
   font-size: 16px;
   font-weight: 600;
   margin: 0;
+  /* An <h2>: a host page's own `h2` rule (small grey capitals on the desktop
+     app's settings page) must not restyle every dialog title. `inherit` is
+     what the title had before such a rule existed. */
+  color: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
 }
 .fe-modal__close {
   background: transparent;
@@ -3073,6 +3079,10 @@ filex-explorer {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  /* Host-proof, like .fe-newdoc__type: two lines, from the top. */
+  justify-content: flex-start;
+  height: auto;
+  white-space: inherit;
   gap: 2px;
   border: none;
   background: none;
@@ -11080,6 +11090,13 @@ filex-explorer {
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* A host page's bare `button` rule (the desktop app's settings page had
+     one: 32px, centred, nowrap) must not reach this layout: the properties
+     it depends on are stated here, not left to the defaults. `inherit`
+     keeps exactly what the explorer's own page gives it. */
+  justify-content: flex-start;
+  height: auto;
+  white-space: inherit;
   gap: var(--fe-gap-xs);
   padding: var(--fe-gap) var(--fe-gap-sm);
   border: 1px solid var(--fe-border);
@@ -11917,6 +11934,9 @@ filex-explorer {
 .fe-destpick__row {
   display: flex;
   align-items: center;
+  /* Host-proof, like .fe-newdoc__type: a list row starts at its start. */
+  justify-content: flex-start;
+  height: auto;
   gap: var(--fe-gap-sm);
   width: 100%;
   padding: 6px 8px;
@@ -14573,6 +14593,10 @@ filex-explorer {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  /* Host-proof, like .fe-newdoc__type: two lines, from the top. */
+  justify-content: flex-start;
+  height: auto;
+  white-space: inherit;
   gap: 2px;
   min-width: 0;
   font: inherit;

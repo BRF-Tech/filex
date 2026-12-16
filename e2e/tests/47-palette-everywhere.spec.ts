@@ -222,7 +222,7 @@ test.describe('⌘K Everywhere — hit verbs and permissions (#47)', () => {
     expect(zip.includes(Buffer.from('ic.txt')), 'the folder’s file is inside').toBe(true);
   });
 
-  test('bearer session (the admin SPA): a file hit drags out, a folder does not — like a listing row', async ({ page }) => {
+  test('bearer session (the admin SPA): files and folders drag out — like a listing row', async ({ page }) => {
     // The admin SPA signs its calls with a bearer (web/src/lib/explorerConfig
     // explorerAuth), which the browser's download stack cannot carry. Until
     // #71 that meant no drag-out at all here; since #71 a file's drag rides a
@@ -235,11 +235,10 @@ test.describe('⌘K Everywhere — hit verbs and permissions (#47)', () => {
     await expect(rows.filter({ hasText: SECRET.name })).toHaveAttribute('draggable', 'true');
     // Download is not a drag: it is still offered.
     await expect(rows.filter({ hasText: SECRET.name }).getByTestId('palette-hit-download')).toHaveCount(1);
-    // A folder cannot ride a single-file download, in any session.
-    await expect(rows.filter({ has: page.locator('.fe-cmdp__label', { hasText: FOLDER.name }) })).toHaveAttribute('draggable', 'false');
+    await expect(rows.filter({ has: page.locator('.fe-cmdp__label', { hasText: FOLDER.name }) })).toHaveAttribute('draggable', 'true');
   });
 
-  test('cookie session (an embed): a file hit drags out as the browser’s own download; a folder does not', async ({ page }) => {
+  test('cookie session (an embed): a file hit drags out as the browser’s own download; a folder offers a ZIP', async ({ page }) => {
     // How an embed such as work.example.com's Files tab runs: the session cookie,
     // no bearer in the page. Same explorer, same palette.
     await page.addInitScript(() => sessionStorage.removeItem('filex.bearer'));
@@ -257,8 +256,7 @@ test.describe('⌘K Everywhere — hit verbs and permissions (#47)', () => {
     // …and that address really is the file, with this session.
     const body = await page.evaluate(async (url) => (await fetch(url, { credentials: 'include' })).text(), m![3]);
     expect(body).toBe(SECRET.body);
-    // A folder cannot ride a single-file download: not offered.
-    await expect(rows.filter({ has: page.locator('.fe-cmdp__label', { hasText: FOLDER.name }) })).toHaveAttribute('draggable', 'false');
+    await expect(rows.filter({ has: page.locator('.fe-cmdp__label', { hasText: FOLDER.name }) })).toHaveAttribute('draggable', 'true');
     // The same rule as the listing: its file row carries the same kind of drag.
     expect(await plainRowDownloadUrl(page), 'a listing row under a cookie session').toMatch(new RegExp(`:${PLAIN.name}:https?:`));
   });

@@ -1070,6 +1070,29 @@ server, since the database knows only the recorded ones (GitHub #149). Before 0.
 time: the explorer asked for the newest 50 or 200 and could not say there were
 more.
 
+### Saved searches
+
+The [saved search](SEARCH.md#saved-searches) endpoints operate on the
+caller's account. App identities and clients confined to a folder cannot
+use them (`403`); `GET /api/files/capabilities` says which a caller is
+(`saved_searches`: `true` or `false`), so a client need not ask to find out.
+They are personal state, like stars and view preferences: a person's own
+API token needs only `read` to save, rename or remove one.
+Send a name, query and optional scope (`name`, `content` or `all`),
+target and filters. Only the query and its settings are saved, never a result.
+
+A body the server will not keep (an empty name or query, a name over 255
+characters, an unknown scope or filter) is `400 {"error":"invalid_saved_search"}`;
+an id that is not one of the caller's own is `404 {"error":"not_found"}`, and
+the 101st search `409 {"error":"saved_search_limit"}`.
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/api/files/saved-searches` | `200` with a `searches` array |
+| POST | `/api/files/saved-searches` | `201` with the new search, or `409` at 100 entries |
+| PUT | `/api/files/saved-searches/{id}` | `200` with the replacement |
+| DELETE | `/api/files/saved-searches/{id}` | `204` with no body |
+
 ### `POST /api/files/search/match` ![user](https://img.shields.io/badge/-user-blue)
 
 Which of the given names answer the words, by the search's own name rule -
@@ -2409,7 +2432,13 @@ Like `/api/ws`, a proxy must pass the upgrade on this path.
 Copy / extract / archive create kick off background ops.
 
 ### `GET /api/files/ops` ![user](https://img.shields.io/badge/-user-blue)
-List the caller's ops, newest first (at most 200). `?status=running` filters.
+List the caller's ops (at most 200): the ones still under way first
+(`pending`, `running`, `pausing`, `paused`, `cancelling`), then the rest, each
+group newest first (since 0.69; before, newest first only, so a paused job
+could drop off the list). `?status=running` filters, newest first. A finished
+op stays listed for 30 days: the server deletes ended rows older than that at
+start and once a day (since 0.69). Trash empties and thumbnail repairs are
+kept: their admin pages read the latest one back as the last run.
 
 Whose ops that is: an administrator's view covers every op in reach (a
 tenant's administrator the tenant's storages, the supertenant and a
@@ -2449,6 +2478,17 @@ cancel, all of them.
 }
 ```
 
+- `transfer`, `can_pause`, `can_resume`, `can_retry` (since 0.69) say what
+  this caller may do with the row from here, on every answer that carries an
+  op (the list, `GET /api/files/ops/{id}`, a submission, a cancel, a pause, a
+  resume, a retry). `transfer` is `true` for a copy or a move between two
+  storages, the only jobs that pause, resume and retry. `can_pause` follows
+  Cancel's rule, anyone who sees the row; `can_resume` and `can_retry` are
+  the person who queued it only, because a replay runs as them and bills their
+  account. The three `can_` fields are `false` for a token without the write
+  verb. A client
+  draws its controls from these rather than working them out
+  ([Transfer controls](#transfer-controls)).
 - `total` / `done` / `failed` count **sources** - the items that were selected,
   not the files inside them. Moving one large file or one folder is `0` of `1`
   until it ends.
@@ -2515,13 +2555,68 @@ plus `error` when it failed. The same ops as the list: the caller's own, or
 any in reach for an administrator. Anything else answers `404`, as an id that
 does not exist does, so walking the sequential ids counts nothing.
 
-`status` is one of `pending | running | ok | failed | partial | cancelled` -
+`status` is one of `pending | running | pausing | paused | ok | failed | partial | cancelling | cancelled` -
 `partial` when some sources failed and others did not, `cancelled` when
 somebody stopped it.
 
+### Transfer controls
+
+Since 0.69. For a copy or move between storages, send a POST to one of these
+paths with write access. A successful request returns `200` with the updated
+`op`. An incompatible state (not a transfer, already ended, not paused for a
+resume) returns `409 {"code":"FINISHED"}`, and an op the caller cannot see
+`404`, as on cancel.
+
+| Path | Effect |
+|---|---|
+| `/api/files/ops/{id}/pause` | Pause a pending transfer immediately (`paused`). A running one goes to `pausing`: the files being written are finished, no new one is started, then `paused`. Anyone who sees the row may pause it. |
+| `/api/files/ops/{id}/resume` | Continue a paused transfer. |
+| `/api/files/ops/{id}/retry` | Run a failed, partially completed or cancelled transfer again. |
+
+Only the person who queued a transfer can resume or retry it (`403`
+otherwise): the replay runs as them and bills their account. Either is checked
+like a new submission (access, the confining folder, policy, locks and the
+quota) before the row goes back in the queue, under the same id.
+
+A transfer keeps a journal of its files, so a resume or a retry carries on
+instead of starting again. Each file is marked as begun before its first byte
+and as verified (both sides' size, modification time and etag) once it is
+checked:
+
+- a verified file neither side changed since is kept without being read again;
+- a file the job began and did not finish (a stop, a Cancel, a failure) is the
+  job's own, and is written again;
+- a destination file the job never touched, or one changed by somebody else
+  after it was verified, is kept only if it holds the source's bytes;
+  otherwise that file fails with `destination changed` rather than being
+  overwritten.
+
+A write that fails removes its half-written file; a server shutdown leaves it
+for the next run to finish. The first file that fails ends the job, and the
+writes under way with it. A move decides each source alone: the sources
+carried whole are removed, the ones that failed stay where they were and are
+named in the error (`kept at the source: …`), and a removal that stopped part
+of the way is finished by the Retry. The journal of a failed, partial or
+cancelled transfer is kept with its row (30 days) so the Retry can use it.
+
+A copy between storages whose size the catalogue knows is refused when it is
+queued if it would put the person over their quota or their tenant's (`413`
+`QUOTA_EXCEEDED` / `TENANT_QUOTA_EXCEEDED`); otherwise each file is asked as it
+is written. Moving one's own files is not refused, and the per-file upload
+limit does not apply to a transfer ([QUOTAS.md](QUOTAS.md#where-it-is-enforced)).
+
+Transfers run in a lane of their own, one job at a time, up to four files at
+once, so a large one does not hold back the rest of the queue. Jobs on the
+same paths keep the order they were queued in across the lanes: a delete or
+rename of a folder queued behind a transfer of it waits for the transfer, and
+the other way round. Two paths meet when they are on the same storage, one is
+the other or inside it, and at least one of the two jobs changes it; a paused
+transfer holds nothing back.
+
 ### `POST /api/files/ops/:id/cancel` ![user](https://img.shields.io/badge/-user-blue)
-Stops an op: a pending one never runs, a running one stops at its next item
-(an item already under way is finished). `200` with the op; `409
+Stops an op: a pending one never runs, a paused transfer ends where it
+stopped, a running one stops at its next item (an item already under way is
+finished). `200` with the op; `409
 { "code": "FINISHED" }` when it has already ended; `409 { "code":
 "NOT_CANCELLABLE" }` for a rename, a restore or a purge that has started -
 those run to their end (the row's `cancellable` is `false`), and the result is
@@ -3632,7 +3727,7 @@ Multi-tenant installs. A tenant is a provider row, managed at
 | `GET /api/admin/providers/{id}` | one tenant |
 | `GET /api/admin/providers/realm-suggestion?slug=` | the realm the tenant screen offers for a slug: marks dropped, the first free variant ([TENANT-ADMIN.md](TENANT-ADMIN.md#the-tenant-screen)) |
 | `POST /api/admin/providers` | create a tenant - the provider row only |
-| `PATCH /api/admin/providers/{id}` | edit one; `is_supertenant: true` moves the platform flag to it; `oidc_trust_email` is its own OIDC's "trust this provider's email addresses" ([SSO.md](SSO.md#trust-this-providers-email-addresses)), audited when it changes; the answer's `oidc_trust_email_by_upgrade` says the value is the one the upgrade to 0.50 set. A new `oidc_issuer` with `oidc_client_secret` empty or absent: **400** `SECRET_NEEDED`, nothing saved (a new `oidc_redirect_url` asks for nothing: no secret goes there). Changing `enabled` - suspending or resuming the tenant - needs an administrator signed in to the panel: an API key gets `403 session_required` and nothing of the request is written ([MULTI-TENANCY.md](MULTI-TENANCY.md#11-tenant-lifecycle)) |
+| `PATCH /api/admin/providers/{id}` | edit one; `is_supertenant: true` moves the platform flag to it; `quota_bytes` is the [tenant storage quota](QUOTAS.md) (since 0.69; `0` none, negative `400` with `field: quota_bytes`); `oidc_trust_email` is its own OIDC's "trust this provider's email addresses" ([SSO.md](SSO.md#trust-this-providers-email-addresses)), audited when it changes; the answer's `oidc_trust_email_by_upgrade` says the value is the one the upgrade to 0.50 set. A new `oidc_issuer` with `oidc_client_secret` empty or absent: **400** `SECRET_NEEDED`, nothing saved (a new `oidc_redirect_url` asks for nothing: no secret goes there). Changing `enabled` - suspending or resuming the tenant - needs an administrator signed in to the panel: an API key gets `403 session_required` and nothing of the request is written ([MULTI-TENANCY.md](MULTI-TENANCY.md#11-tenant-lifecycle)) |
 | `DELETE /api/admin/providers/{id}` | `409` while it has users, unless `?force=1`, which deletes its users too and needs an administrator signed in to the panel (an API key: `403 session_required`, nothing deleted). Storages are unlinked, never deleted |
 | `POST /api/admin/providers/{id}/storages` · `DELETE …/storages/{storageID}` | link a storage (`{"storage_id": 4}`), unlink one |
 
@@ -3673,15 +3768,17 @@ admin-scoped key where its page says so.
 | `GET` · `HEAD /_appui/_onlyoffice/editor` | the same page on `FILEX_APP_UI_ORIGIN`, only on that host, when there is no frame origin. The editor config (`POST /api/files/onlyoffice/config`) names the one in use in `frame` | [ONLYOFFICE.md](ONLYOFFICE.md#the-editor-in-a-frame-of-its-own) |
 | `GET` · `HEAD /_appui/_media/{app}/{token}` | a stream session an app opened with `media_stream_open` (`media:stream`, 0.63): the file as it is with byte ranges (`direct`), or ffmpeg's fragmented MP4 from `?start=` seconds (`transcode`; a seek is a new request, a browser that leaves stops the run). The token in the path is the only credential: never a cookie or a bearer, bound to the person, the app and the file, `no-store`, `Referrer-Policy: no-referrer`, kept out of the access log; anything that is not an open session of that app is a `404`, and the person's access is asked again every 30 seconds. ffmpeg reads the file from a second listener on `127.0.0.1` (a random port, never routed, its own token per session) | [APP-PLUGINS-API.md](APP-PLUGINS-API.md#streaming-media-mediastream-063), [CONFIGURATION.md](CONFIGURATION.md#streaming-media) |
 | `GET` · `HEAD /_print/` | the page filex prints an app's PDF from (`ui.print`, 0.55): the same for everybody, credential-free, reading nothing on the server; its policy frames only the `blob:` PDF it made from the bytes its parent posted (`frame-src blob:`), and only filex, the desktop app (`app://filex`) and the origins of `FILEX_FRAME_ANCESTORS` may frame it (a page any site could frame would let any site open the print dialog on a PDF of its own under filex's address). It prints only on the person's click on its own button (a trusted click while the browser reports their activation on the page), never by itself. filex's pages may frame it by path | [APP-PLUGINS-API.md](APP-PLUGINS-API.md#printing-a-pdf-uiprint-055) |
+| `POST /api/admin/doctor` (`?offline=true` skips the update feed) | **Admin → Diagnostics** (0.69): the checks `filex doctor` runs, from the running server, in the reader's language - `{level, version, checks: [{code, level, subject?, name?, message}]}`. A `POST`, because a run writes, reads back and removes a small probe object in the soft-delete bin of every writable storage and leaves nothing behind; one run at a time (`429` while one is going), at most two minutes for the checks (a storage left unchecked then is reported as skipped), the update feed on a wait of its own. Platform operator only; audited as `doctor.run` | [CLI.md](CLI.md#filex-doctor---check-a-local-installation) |
 | `GET /api/admin/panel-search?q=&kinds=&limit=`, `GET` · `POST` · `DELETE /api/admin/panel-search/recent`, `DELETE …/recent/{id}` | the admin panel's search: the people, groups, API keys (by name), apps and their actions, storages and shares that match, each read through the list its page reads and behind that page's permission - a kind the caller may not open is left out of `searched`; the caller's own recent searches (the newest 20, never in the audit log). An administrator, or a signed-in session holding a delegated `admin.*` permission | [ADMIN-PANEL.md](ADMIN-PANEL.md#search) |
 
 ---
 
 ## Admin: quota
 
-Quota is **per user**. There is no per-provider (tenant) quota - see
-[MULTI-TENANCY.md](MULTI-TENANCY.md). Every id in this section is a **user
-id**; passing a provider id answers `404`.
+This section is the **per-user** quota. Every id in it is a **user id**;
+passing a provider id answers `404`. A tenant's own ceiling (since 0.69) is
+`quota_bytes` on the tenant, written with `PATCH /api/admin/providers/{id}`
+([QUOTAS.md](QUOTAS.md), [MULTI-TENANCY.md](MULTI-TENANCY.md#12-per-tenant-settings--branding)).
 
 Two spellings, same handlers:
 
@@ -3709,7 +3806,19 @@ Rebuilds `used_bytes` from the summed size of the nodes the user owns.
 Worth running after bulk imports, or after deleting a user whose files were
 left behind (their bytes stop being attributed to anyone).
 
-The caller's own snapshot is at `GET /api/files/quota/me`.
+The caller's own snapshot is at `GET /api/files/quota/me`, the same shape.
+In multi-tenant mode it adds a `tenant` block (since 0.69) when the caller's
+tenant has a ceiling, or always for an administrator:
+
+```json
+{ "used_bytes": 1234, "quota_bytes": 5368709120, "percent_used": 0.00002, "unlimited": false,
+  "tenant": { "used_bytes": 734003200, "pending_bytes": 0, "quota_bytes": 107374182400 } }
+```
+
+`pending_bytes` is the tenant's open staged uploads. The tenant's figures are
+up to 30 seconds old (a write is always held to the live ones), and when they
+cannot be read the answer comes without the block and the server log says why.
+Switched off, multi-tenant mode adds no block.
 
 ### `GET /api/files/quota/storages` ![user](https://img.shields.io/badge/-user-blue)
 
@@ -4367,7 +4476,7 @@ dashboard's `recent_activity` rows as `user_name`, and permission grants as
 `action` values are produced by exactly one place,
 `internal/auth/audit_middleware.go`, and this is the whole set:
 
-`auth_provider.test` · `auth_provider.update` · `external.test` ·
+`auth_provider.test` · `auth_provider.update` · `doctor.run` · `external.test` ·
 `external.update` · `file.archive_add` · `file.archive_extract` ·
 `file.delete` · `file.restore` · `file.star` · `file.tags_set` ·
 `profile.password_change` ·

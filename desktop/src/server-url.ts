@@ -56,6 +56,9 @@ export function serverBasePath(pathname: string): string {
   return own.length ? `/${own.join('/')}` : '';
 }
 
+/** Why an address on plain HTTP was refused: the person did not approve it. */
+export const HTTP_NOT_APPROVED = 'server must be https unless local HTTP is approved';
+
 /**
  * Normalizes what a human types: "fm.example.com", "https://fm.example.com/", "…/admin".
  *
@@ -64,15 +67,39 @@ export function serverBasePath(pathname: string): string {
  * app at the host's root. Only the part that names one of filex's pages
  * (`/admin/login`, `/drive/explore`, …) goes — see serverBasePath.
  */
-export function normalizeServerUrl(input: string): string {
+export function normalizeServerUrl(input: string, confirmHttp?: (server: string) => boolean): string {
+  const { server, askHttp } = serverAddress(input);
+  if (askHttp && !confirmHttp?.(server)) throw new Error(HTTP_NOT_APPROVED);
+  return server;
+}
+
+/**
+ * The server address in what a person typed (normalizeServerUrl's rules), and
+ * whether connecting to it needs their yes to plain HTTP first (#173): a
+ * literal private IPv4 address on http. The question itself is the caller's
+ * (main.ts asks it with an async dialog over the window that asked), so this
+ * stays pure. Throws for an address that can never be a server.
+ */
+export function serverAddress(input: string): { server: string; askHttp: boolean } {
   let s = (input || '').trim();
   if (!s) throw new Error('server address required');
   if (!/^https?:\/\//i.test(s)) s = `https://${s}`;
   const u = new URL(s);
   // Defaulting to https matters: a bare host typed into a desktop app must not
   // silently become a cleartext session carrying a durable token.
-  if (u.protocol !== 'https:' && u.hostname !== 'localhost' && u.hostname !== '127.0.0.1') {
-    throw new Error('server must be https (localhost excepted)');
+  const server = `${u.protocol}//${u.host}${serverBasePath(u.pathname)}`;
+  if (u.protocol === 'https:') return { server, askHttp: false };
+  // WHATWG also parses integers, octal, hex, short addresses and escaped
+  // digits as IPv4. Only the literal the person typed qualifies, never DNS.
+  const literal = /^http:\/\/([^:/?#\\]+)(?::\d+)?(?:[/?#]|$)/i.exec(s)?.[1];
+  if (literal?.toLowerCase() !== u.hostname) {
+    throw new Error('server must be https or a literal local address');
   }
-  return `${u.protocol}//${u.host}${serverBasePath(u.pathname)}`;
+  if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') return { server, askHttp: false };
+  const [a, b = -1] = u.hostname.split('.').map(Number);
+  const privateIP = /^\d+\.\d+\.\d+\.\d+$/.test(u.hostname) &&
+    (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127));
+  if (!privateIP) throw new Error(HTTP_NOT_APPROVED);
+  return { server, askHttp: true };
 }

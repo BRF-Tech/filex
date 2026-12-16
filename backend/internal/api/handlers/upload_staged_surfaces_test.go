@@ -176,6 +176,7 @@ func TestAIUpload_LargeMultipart_GoesThroughStaging(t *testing.T) {
 
 	node := f.nodeAt(t, "/agent.bin")
 	require.NotNil(t, node, "a staged agent upload must be listed immediately")
+	require.Equal(t, sha256Hex(payload), node.SHA256)
 	assert.EqualValues(t, len(payload), node.Size)
 
 	waitForStored(t, f, "agent.bin", len(payload))

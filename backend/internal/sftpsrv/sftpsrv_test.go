@@ -809,13 +809,35 @@ func (hz *harness) token(t *testing.T, u *model.User, scopes string) string {
 }
 
 func TestQuotaIsEnforcedBeforeTheBytesLand(t *testing.T) {
+	t.Run("person", func(t *testing.T) { checkQuotaWrite(t, false) })
+	t.Run("tenant", func(t *testing.T) { checkQuotaWrite(t, true) })
+}
+
+func checkQuotaWrite(t *testing.T, tenant bool) {
 	hz := newHarness(t)
+	hz.res.MultiTenant = tenant
 	u := hz.user(t, "sftp@example.com")
 	st := hz.storage(t, "main")
-	if err := quota.New(hz.store).SetQuota(context.Background(), u.ID, 64); err != nil {
-		t.Fatalf("set quota: %v", err)
+	login := "sftp@example.com"
+	if tenant {
+		login = "quota/" + login
+		ctx := context.Background()
+		p, err := hz.store.CreateProvider(ctx, &model.Provider{Slug: "quota", Name: "Quota", Enabled: true, QuotaBytes: 64})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := hz.store.SetUserProvider(ctx, u.ID, p.ID, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := hz.store.LinkProviderStorage(ctx, p.ID, st.ID); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		if err := quota.New(hz.store).SetQuota(context.Background(), u.ID, 64); err != nil {
+			t.Fatalf("set quota: %v", err)
+		}
 	}
-	cl := hz.mustDial(t, "sftp@example.com", testPassword)
+	cl := hz.mustDial(t, login, testPassword)
 
 	w, err := cl.Create("/main/too-big.bin")
 	if err != nil {

@@ -19,14 +19,100 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.68.1, 11 December 2026
-A patch for the share dialog, by @amr8t (pull request #165). The dialog now says what it used to do without a word: the PIN it prints after a link is made is shown there only once, so save it then (My shares → Copy PIN reads it back on a server with a secret key); turning Link sharing off revokes the link at once, and turning it on makes a new one; and under Request files, revoking an upload link stops it but leaves the files already received in the folder. Nothing else changes, and there is no migration.
+::: tip Latest - v0.68.2, 12 December 2026
+A patch for synced folders, the browser's Back button and SFTP storages, with three requests from @factoryhub (issue #163). In the desktop app, a folder added while When to sync keeps to Evenings & nights or Nights no longer stays empty until the window opens: its first sync runs at once, and the window holds it from its second round on. A folder's right-click offers Sync this folder… beside Keep on this computer, which is App settings → Sync a folder… with the server folder already chosen. And the accounts' own folders, which a synced copy carried onto the disk under their owners' ids, are now named after their owners on the computer, in the desktop app, filex sync and Files On-Demand alike; the server keeps the ids, and a copy made before 0.68.2 keeps the folders it already has. In the web app, and in an embed that keeps its folder in the address, the browser's Back and Forward now move between the folders you opened instead of leaving filex, thanks to @mgarmash (pull request #169, issue #168). Replacing a file on an SFTP storage with overwrite versioning on now works - the copy of the old version went to a folder the SFTP driver did not create, and the server refused the overwrite rather than lose it - also thanks to @mgarmash (pull request #167, issue #166). There is no migration.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.68.1
-docker pull ghcr.io/brf-tech/filex:full-v0.68.1
+docker pull ghcr.io/brf-tech/filex:slim-v0.68.2
+docker pull ghcr.io/brf-tech/filex:full-v0.68.2
 ```
+
+## v0.68.2
+
+<span class="filex-release-date">12 December 2026</span>
+
+A patch for synced folders, the browser's Back button and SFTP storages, with three requests from @factoryhub (issue #163). In the desktop app, a folder added while When to sync keeps to Evenings & nights or Nights no longer stays empty until the window opens: its first sync runs at once, and the window holds it from its second round on. A folder's right-click offers Sync this folder… beside Keep on this computer, which is App settings → Sync a folder… with the server folder already chosen. And the accounts' own folders, which a synced copy carried onto the disk under their owners' ids, are now named after their owners on the computer, in the desktop app, filex sync and Files On-Demand alike; the server keeps the ids, and a copy made before 0.68.2 keeps the folders it already has. In the web app, and in an embed that keeps its folder in the address, the browser's Back and Forward now move between the folders you opened instead of leaving filex, thanks to @mgarmash (pull request #169, issue #168). Replacing a file on an SFTP storage with overwrite versioning on now works - the copy of the old version went to a folder the SFTP driver did not create, and the server refused the overwrite rather than lose it - also thanks to @mgarmash (pull request #167, issue #166). There is no migration.
+
+## What changed
+
+### Added
+
+- **Right-click a folder → Sync this folder…** in the desktop app (reported by
+  @factoryhub in [GitHub #163](https://github.com/BRF-Tech/filex/issues/163);
+  task #481). It is *App settings → Sync a folder…* with the server folder
+  already chosen: the app asks only where on this computer to sync it.
+  Before, that flow was reachable from App settings alone, and the folder's
+  own menu offered only *Keep on this computer*, which mirrors under the
+  filex folder. It is offered beside *Keep on this computer* on a folder
+  nothing synced covers yet; the explorer shows it where the host says it can
+  sync (the desktop app), so the web app and the embeds are unchanged.
+- **Accounts' own folders are named after their owners on this computer**
+  (reported by @factoryhub in
+  [GitHub #163](https://github.com/BRF-Tech/filex/issues/163); task #481).
+  The server stores each account's own folder under the account's uid, and a
+  synced copy carried that uid onto the disk, so an administrator keeping the
+  storage saw a row of `1a2b3c4d-…` folders and no way to tell whose they
+  were. The desktop app, `filex sync` and Files On-Demand now give such a
+  folder its owner's name (the one the explorer shows: display name, then
+  username, then address), `Ali (1a2b3c4d)` when two owners share a name or a
+  real item has it. Only on the computer: the server keeps the uid, changes
+  go both ways through the engine's name pairing, and nothing on the server
+  is uploaded, made, renamed or deleted because of it. The name is given once
+  and kept, so an owner renamed later renames nothing. A copy made before
+  0.68.2 keeps its uid folders (renaming them under a running mirror is not
+  safe); folders new to it take the names. *Keep on this computer* on *My
+  folder* itself still mirrors it under its uid
+  ([docs/SYNC.md](./SYNC.md#accounts-own-folders)). Along with it, a
+  change the server announces inside a folder synced under another name (an
+  own folder, or a [safe name](./SYNC.md#names-your-computer-cannot-hold))
+  is carried by that folder's own pass; it used to wait for the next full
+  pass. The name pairing is now written before anything of a pass is carried
+  out, so a pass stopped half-way cannot leave files whose pairing is lost.
+
+### Fixed
+
+- **A folder's first sync no longer waits for the sync window** (reported by
+  @factoryhub in [GitHub #163](https://github.com/BRF-Tech/filex/issues/163);
+  task #481). With *When to sync* set to *Evenings & nights* or *Nights*, a
+  folder added during the day stayed empty on the computer until the window
+  opened, and nothing said why. A pair that has never finished a round now
+  syncs at once, at any hour, and that round is not stopped when the window
+  closes; the window holds the pair from its second round on. A watcher also
+  reads the pair list while the window is closed, so a folder added then is
+  picked up straight away, and `filex sync run --window` outside the window
+  runs the first sync of new pairs and leaves the others
+  (`sync: outside the sync window …; folders synced before wait for it`).
+- **Browser Back/Forward walk the explorer's folder trail instead of leaving
+  the app** (by @mgarmash in
+  [PR #169](https://github.com/BRF-Tech/filex/pull/169); GitHub #168,
+  task #480). In the hash persistence modes a folder the person opens is now a
+  browser history entry, so the browser's own Back and Forward commands move
+  between folders, virtual views and the storage picker inside the explorer.
+  The first restore, a clamped root, dead-link cleanup, a tab switch and the
+  load answering Back/Forward replace the entry they stand on rather than
+  adding noise; Home is canonicalised as `#.home`, so the view a session
+  started from has an address of its own, and the picker itself is `#/`, so it
+  remains distinct from a hashless URL on a remount. The SPA router no longer
+  mistakes a one-segment folder hash for a settings-card anchor either.
+- **Replacing a file on an SFTP storage with overwrite versioning on
+  works** (by @mgarmash in
+  [PR #167](https://github.com/BRF-Tech/filex/pull/167); GitHub #166,
+  task #477). The copy kept before the overwrite goes to
+  `.versions/<node>/`, a folder that does not exist before a file's first
+  version; the SFTP driver's copy did not create it, as its upload and move
+  already did, so the copy failed with `storage: not found` and the server
+  refused the overwrite (HTTP 503) rather than lose the old bytes, whether
+  the file was replaced from the web, the desktop app or `filex sync`.
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0682---2026-12-12)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.68.2) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.68.2`
 
 ## v0.68.1
 
@@ -1821,144 +1907,13 @@ Reviewing an app update no longer waits for the whole app to download. The permi
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.59.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.59.1`
 
-## v0.59.0
-
-<span class="filex-release-date">6 November 2026</span>
-
-The certificate check is now each connection's own: every S3, WebDAV and FTPS storage and every replication target has its own Skip certificate verification switch in its advanced settings, so a NAS with a self-signed certificate no longer takes the check away from the bucket beside it (GitHub #134, thanks to @kladiv). The 0.58.2 variable FILEX_STORAGE_TLS_SKIP_VERIFY writes the switch on to the storages and targets that exist at the first start and is not read again, so nothing stops connecting across the upgrade. The CLI (filex client login --insecure-skip-tls-verify, kept with that one address) and the desktop app (Advanced at sign-in, or the account in App settings) reach a filex server with a self-signed certificate too. The FTPS endpoint can permit plain FTP for a scanner that cannot do TLS, off by default, on Login security, and every setting that turns a protection off now carries the same warning under it. A saved password, key or client secret is no longer sent to a new address or over a weaker connection: a new SMTP host, identity provider address or storage endpoint, or a certificate check, host-key check or encryption turned off, needs it typed again. Security fixes, both reported by @mappygrid: switching an account off now stops its API tokens on every route, its open sockets and its links, and suspending a tenant stops what its people already hold and takes a person signed in, not an API key (GHSA-58wc-42xh-89v8); and what a tenant's people made on a storage - an upload ticket, a link, a queued job, an editor's save - stops when the platform operator moves that storage to another tenant (GHSA-fxm3-597v-wpgj). Upgrading is recommended.
-
-## What changed
-
-### Added
-
-- **The certificate switch is each connection's own**
-  ([GitHub #134](https://github.com/BRF-Tech/filex/issues/134), reported by
-  @kladiv). Every S3, WebDAV
-  and FTPS storage has **Skip certificate verification (insecure)** in its advanced
-  settings (`insecure_skip_tls_verify`), and a replication target has its own: a
-  self-signed NAS no longer takes the check away from the bucket beside it.
-  `FILEX_STORAGE_TLS_SKIP_VERIFY` becomes a one-time seed: the first start writes
-  the switch on to every such storage and target, says which in the log, and never
-  reads the variable again, so nobody loses a storage across the upgrade.
-  Turning the switch on for a saved connection needs its password or key typed
-  again: a saved credential does not go to a server that is no longer checked.
-  [STORAGE.md](./STORAGE.md#private-and-self-signed-certificates) has it.
-- **The CLI and the desktop app reach a filex server with a self-signed
-  certificate.** `filex client login --insecure-skip-tls-verify` saves the switch
-  with the address, for `filex sync`, `filex mount` and the vault commands too; it
-  goes to no other address ([CLI.md](./CLI.md#a-server-with-a-self-signed-certificate)).
-  The desktop app has the switch under **Advanced** at sign-in and on every account
-  in App settings, for the window and the sync engine
-  ([DESKTOP.md](./DESKTOP.md#signing-in)).
-- **A server may permit plain FTP.** **Allow plain FTP on the FTPS endpoint**
-  (`ftps.allow_plain`, first value from `FILEX_FTPS_ALLOW_PLAIN`), off by default,
-  for the scanner that cannot do TLS. A client that asks for TLS stays on it on both
-  channels, and the connection guide says what the server does
-  ([PROTOCOLS.md](./PROTOCOLS.md#ftps)).
-- **A warning under every setting that turns a protection off.** One sentence (not
-  safe, not recommended, apply it only if you know what you are doing) and what that
-  setting exposes, on the storage and replication forms, the provider forms, Login
-  security, SMTP and the tenant pages
-  ([ADMIN-PANEL.md](./ADMIN-PANEL.md#settings-that-turn-a-protection-off)).
-
-### Security
-
-- **A saved password goes only to the address it was saved for, on every page
-  that keeps one.** A new SMTP host, a new identity provider address (an LDAP
-  `url`, an OIDC `issuer`) or a new issuer on a tenant's OIDC needs the saved
-  password or client secret typed again; before, the SMTP test, a provider's save
-  or **Test now**, and a sign-in sent the saved one to the new address (measured).
-  The OIDC redirect address is not one of them: the browser comes back there with
-  the sign-in code and no secret goes to it, so changing it asks for nothing.
-- **A saved password does not go over a connection less protected than the one it
-  was saved for.** SMTP encryption changed to None, LDAP StartTLS turned off on an
-  `ldap://` address, a new LDAP CA (`ca_pem`, `ca_file`), the SFTP host-key check
-  turned off or another pinned key or `known_hosts` file, and FTP without TLS need
-  the saved password typed again, on the save and on every test (the SMTP test,
-  **Test now**, **Test connection**), for a tenant's own providers too. Before, each
-  sent the saved password over the weakened connection, the plain ones in the clear
-  (measured; SMTP without encryption already sent a password only to this machine).
-  Turning a protection back on, or editing another field, asks for nothing.
-- **What a tenant's member made on a storage stops when the storage moves to
-  another tenant**
-  ([GHSA-fxm3-597v-wpgj](https://github.com/BRF-Tech/filex/security/advisories/GHSA-fxm3-597v-wpgj)).
-  The credential-free `/u/` upload ticket resolved its storage by the name
-  saved at the mint, with no tenant scope and a copy of the minting account:
-  when the platform operator moved that storage to another tenant, or deleted
-  it and created one of the same name for another tenant, while the ticket
-  lived, its one write landed in the other tenant's file. A ticket now names
-  the storage by its id, in the minter's tenant, and the upload asks again as
-  the minter - account, the API token it was minted with, tenant, storage -
-  and answers like a used ticket when any of them no longer stands. The same
-  question is now asked by everything else that was made on a storage and
-  used later: a share link, a file request and an app's page stop answering
-  (`404`, as if they did not exist) while their storage is in another tenant,
-  and answer again when it is back; a queued operation, an app job's result,
-  an ONLYOFFICE save over the document, the editor's fetch URL, a signed
-  thumbnail and an editing-together membership are refused for a storage the
-  person's tenant no longer has; a resumable upload takes no chunk or commit
-  for it; an app job's chosen output folder is held to its storage by id. A
-  storage renamed in its own tenant keeps its tickets, which used to fail. A
-  link made on a storage that was in no tenant, or in the platform's own,
-  keeps answering when the storage is given to a tenant.
-  [MULTI-TENANCY.md](./MULTI-TENANCY.md#168-a-storage-moved-to-another-tenant-what-was-made-on-it-before---closed-059)
-  has what was measured and what each door asks. Reported by @mappygrid.
-- **Switching an account off stops what it holds, its API tokens on every
-  route first**
-  ([GHSA-58wc-42xh-89v8](https://github.com/BRF-Tech/filex/security/advisories/GHSA-58wc-42xh-89v8)).
-  The agent API and its MCP server (`/api/ai`) and the ShareX upload
-  (`/api/sharex`) checked a token with a copy of their own that never asked
-  whether the token's account was still on: a disabled account's token went
-  on reading and writing its files, running MCP tools and minting public links,
-  and an administrator's admin token kept the admin surface, from which it
-  could switch its own account back on. Every route a token opens now asks one
-  shared check and answers a disabled account as a session is answered,
-  `403` with `reason: account_disabled`. A live-updates or editing-together
-  socket ticket the account took before it was switched off no longer opens
-  either, and a live-updates socket it has open is closed within about half a
-  minute. Its share links, file requests and upload tickets answer like ones
-  that do not exist and take nothing - until now a link kept serving the files
-  and a file request kept writing into the account's folder - an ONLYOFFICE
-  editor it left open no longer saves over the document, and an
-  editing-together member leaves the session at its next touch. Switched back
-  on, the same tokens, links and PINs work again
-  ([SHARING.md](./SHARING.md#a-link-follows-its-creator)). Reported by
-  @mappygrid.
-- **Only a person signed in to the panel switches an administrator's account
-  on or off.** An admin-scoped API key, on `/api/admin`, `/api/ai/admin` or as
-  the `admin_users_update` MCP tool, now gets `403 session_required` for it,
-  as it already did for promoting an account or setting an administrator's
-  password - another administrator's account and the key's own alike.
-  Ordinary accounts are still a key's to switch.
-- **Suspending a tenant stops what its people already hold.** Suspension
-  refused a new sign-in only: a session that was open, and every API key the
-  tenant's people held, kept working on every route until it ran out or was
-  revoked. Both now answer as the sign-in does, `403` with
-  `reason: tenant_suspended`; a socket ticket no longer opens and an open
-  live-updates socket is closed, and its people's links, file requests, upload
-  tickets and open editors pause as a switched-off account's do. Resuming the
-  tenant gives all of it back.
-  Suspending and resuming a tenant now need an administrator signed in to the
-  panel: an API key gets `403 session_required` for them on
-  `/api/admin/providers`, `/api/ai/admin/providers` and `admin_tenants_update`,
-  and so does deleting a tenant together with its accounts (`?force=1`,
-  `admin_tenants_delete` with `force`).
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0590---2026-11-06)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.59.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.59.0`
-
 ## Earlier releases
 
-The 151 releases before v0.59.0, in brief. Full notes are on GitHub.
+The 152 releases before v0.59.1, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.59.0](https://github.com/BRF-Tech/filex/releases/tag/v0.59.0) | 6 November 2026 | The certificate check is now each connection's own: every S3, WebDAV and FTPS storage and every replication target has its own Skip certificate verification switch in its advanced settings, so a NAS with a self-signed certificate… |
 | [v0.58.2](https://github.com/BRF-Tech/filex/releases/tag/v0.58.2) | 6 November 2026 | A file on a mount inside a local storage can now be deleted. The trash lives at the storage root, so a delete from an rclone mount, an NFS share or a second disk under that root was a rename across filesystems, which the… |
 | [v0.58.1](https://github.com/BRF-Tech/filex/releases/tag/v0.58.1) | 5 November 2026 | Mail now goes out through servers that take AUTH LOGIN and not AUTH PLAIN. filex logged in with PLAIN whatever the server offered, so such a server answered 504 and no mail left. |
 | [v0.58.0](https://github.com/BRF-Tech/filex/releases/tag/v0.58.0) | 3 November 2026 | The forms anybody can post can now ask for a bot check: the sign-in, a demo's one-click sign-in, the PIN of a protected link and the upload into a file request, each on or off by itself on the new Admin, Bot protection page, with… |
@@ -2113,4 +2068,4 @@ The 151 releases before v0.59.0, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-11 from 171 published releases.</small>
+<small>Last refreshed 2026-12-12 from 172 published releases.</small>

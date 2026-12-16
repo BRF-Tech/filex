@@ -395,12 +395,12 @@ func (h *Manager) planNewDoc(w http.ResponseWriter, r *http.Request, body vfNewF
 	// ceiling: a quota that the New-document button can step over is not a
 	// quota. Same status + code as the upload path so one client branch
 	// handles both.
-	if err := h.checkQuota(r.Context(), size, size); err != nil {
+	if err := h.checkQuota(r.Context(), current.ID, size, size); err != nil {
 		if errors.Is(err, quota.ErrQuotaExceeded) {
 			slog.Info("newfile refused: quota",
 				slog.Int64("user", quotastore.OwnerFrom(r.Context())),
 				slog.Int64("size", size))
-			writeQuotaExceeded(w, r)
+			writeQuotaExceeded(w, r, err)
 			return nil, false
 		}
 		writeInternal(w, r, "planNewDoc", err)

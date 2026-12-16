@@ -7,6 +7,7 @@ import { api } from './client';
  * tenant is refused (403 supertenant_only).
  */
 export interface Tenant {
+  quota_bytes?: number;
   id: number;
   slug: string;
   /** The tenant's sign-in name. Given at creation, never changed; "" for the
@@ -37,6 +38,7 @@ export interface Tenant {
 
 /** The fields a tenant is created or changed with; absent = unchanged. */
 export interface TenantInput {
+  quota_bytes?: number;
   slug?: string;
   /** Read on creation only: a different one on an update is refused. */
   realm?: string;

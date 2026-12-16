@@ -20,7 +20,10 @@
  *     flash) then move to `history` (session-only, capped);
  *   - error rows are STICKY: they stay in `active` until the user
  *     dismisses or retries them — even after the source list swept them
- *     (usePendingOps drops terminal ops after its RETAIN window).
+ *     (usePendingOps drops terminal ops after its RETAIN window);
+ *   - rows restored from the server on page open (`restore`) go straight to
+ *     `history`; those that ended inside RECENT_WINDOW_MS are also `recent`
+ *     until they leave it or the person closes the panel (#236).
  *
  * Speed and time left (GitHub #144): every `sync` is a reading of each running
  * row's byte count, measured by lib/transferRate (the one rule, shared with the
@@ -34,7 +37,7 @@ import { combineEstimates, createRateBook, type RateEstimate, type TotalEstimate
 /** `plugin` — an app-plugin job (docs/APP-PLUGINS-API.md); also what any
  *  queue kind this package has no drawing for is shown as. */
 export type OperationKind =
-  | 'upload' | 'copy' | 'move' | 'delete' | 'rename' | 'restore' | 'purge' | 'convert'
+  | 'sync' | 'drag-out' | 'upload' | 'copy' | 'move' | 'delete' | 'rename' | 'restore' | 'purge' | 'convert'
   | 'archive' | 'archive-create' | 'archive-extract' | 'plugin' | 'trash' | 'thumbs';
 export type OperationStatus = 'running' | 'done' | 'error' | 'aborted';
 
@@ -55,6 +58,11 @@ export interface OperationInput {
   errorDetail?: string | null;
   /** Queue op accepted but not started yet ("Queued"). */
   queued?: boolean;
+  /** Where a pausable job stands: paused, or on its way there. */
+  pauseState?: 'paused' | 'pausing';
+  /** The server offers THIS caller Pause / Resume on the row (#236). */
+  pausable?: boolean;
+  resumable?: boolean;
   /** Why a queued op has not started, in the server's words (`wait_text`):
    *  shown instead of "Queued" when the server says. */
   waitText?: string | null;
@@ -85,6 +93,13 @@ export interface OperationInput {
   /** Files a finished job produced (adapter-qualified paths); the row offers "Open". */
   outputs?: string[];
   /**
+   * When a row that has ended ended (ms since the epoch), if its publisher
+   * knows: a queue job's `finished_at`. A row restored from the server
+   * (`restore`) floats the badge while this is inside RECENT_WINDOW_MS (#236);
+   * a row without it stays in the panel's history only.
+   */
+  settledAt?: number | null;
+  /**
    * An app-plugin job's output mode — `sibling` (a new file beside the
    * original) or `version` (the same file, a new version of it).
    *
@@ -97,6 +112,7 @@ export interface OperationInput {
 }
 
 export interface OperationActions {
+  togglePause?: () => void;
   cancel?: () => void;
   /** Clean the row out of the OWNING source list (called on retire/dismiss). */
   dismiss?: () => void;
@@ -115,6 +131,7 @@ export interface Operation {
   error: string | null;
   errorDetail: string | null;
   queued: boolean;
+  pauseState?: OperationInput['pauseState'];
   waitText: string | null;
   cancelling: boolean;
   doneCount: number | null;
@@ -126,6 +143,8 @@ export interface Operation {
   phase: 'saving' | null;
   cancellable: boolean;
   retryable: boolean;
+  pausable: boolean;
+  resumable: boolean;
   message: string | null;
   outputs: string[];
   outputMode: string | null;
@@ -155,6 +174,14 @@ export interface UseOperationsOptions {
 const DONE_LINGER_MS = 4000;
 const HISTORY_CAP = 50;
 
+/**
+ * How long after it ended a job restored from the server on page open still
+ * floats the badge (#236: after a reload the recent jobs are where they
+ * were). Five minutes, the recent-history window usePendingOps' first poll is
+ * read for. Older history stays in the panel and raises nothing.
+ */
+export const RECENT_WINDOW_MS = 5 * 60_000;
+
 function toOperation(key: string, input: OperationInput, now: number, prev?: Operation): Operation {
   const terminal = input.status !== 'running';
   return {
@@ -165,6 +192,7 @@ function toOperation(key: string, input: OperationInput, now: number, prev?: Ope
     status: input.status,
     error: input.error ?? null,
     errorDetail: input.errorDetail ?? null,
+    pauseState: input.pauseState,
     queued: input.queued ?? false,
     waitText: input.waitText ?? null,
     cancelling: input.cancelling ?? false,
@@ -177,17 +205,19 @@ function toOperation(key: string, input: OperationInput, now: number, prev?: Ope
     phase: input.phase ?? null,
     cancellable: input.cancellable ?? false,
     retryable: input.retryable ?? false,
+    pausable: input.pausable ?? false,
+    resumable: input.resumable ?? false,
     message: input.message ?? null,
     outputs: input.outputs ?? [],
     outputMode: input.outputMode ?? null,
     startedAt: prev?.startedAt ?? now,
-    settledAt: prev?.settledAt ?? (terminal ? now : null),
+    settledAt: terminal ? (prev?.settledAt ?? input.settledAt ?? now) : null,
   };
 }
 
 /** A running row's byte count is a reading worth measuring. */
-function carriesBytes(o: Pick<Operation, 'status' | 'queued' | 'uploadedBytes' | 'totalBytes'>): boolean {
-  return o.status === 'running' && !o.queued && ((o.totalBytes ?? 0) > 0 || (o.uploadedBytes ?? 0) > 0);
+function carriesBytes(o: Pick<Operation, 'status' | 'queued' | 'pauseState' | 'uploadedBytes' | 'totalBytes'>): boolean {
+  return o.status === 'running' && !o.queued && o.pauseState !== 'paused' && ((o.totalBytes ?? 0) > 0 || (o.uploadedBytes ?? 0) > 0);
 }
 
 export function useOperations(opts: UseOperationsOptions = {}) {
@@ -261,6 +291,11 @@ export function useOperations(opts: UseOperationsOptions = {}) {
       const key = `${group}:${item.input.id}`;
       present.add(key);
       if (item.actions) actions.set(key, item.actions);
+      if (group === 'ops' && (item.input.status === 'running' || !retired.has(key)) && (retired.has(key) || history.value.some((o) => o.key === key))) {
+        retired.delete(key);
+        history.value = history.value.filter((o) => o.key !== key);
+      }
+      if (item.input.status === 'running') clearTimer(key);
       if (retired.has(key)) continue; // already history — don't resurrect
       const idx = next.findIndex((o) => o.key === key);
       const op = toOperation(key, item.input, now(), idx === -1 ? undefined : next[idx]);
@@ -302,7 +337,7 @@ export function useOperations(opts: UseOperationsOptions = {}) {
         // keep actions for rows still on screen (sticky errors) and for
         // history rows that can still be opened (a finished job's outputs)
         if (next.some((o) => o.key === key)) continue;
-        if (history.value.some((o) => o.key === key && o.outputs.length > 0)) continue;
+        if (history.value.some((o) => o.key === key && (o.outputs.length > 0 || o.retryable))) continue;
         actions.delete(key);
       }
     }
@@ -319,6 +354,63 @@ export function useOperations(opts: UseOperationsOptions = {}) {
    * its average and how long it has run, read now. null for a row that counts
    * no bytes, or is not running.
    */
+  // Server history is a snapshot, not an event stream: never run linger,
+  // notification, Undo or auto-open callbacks for a job from an earlier tab.
+  // A restored job that ended inside RECENT_WINDOW_MS is `recent` (#236): it
+  // floats the badge until it leaves the window or the person closes the
+  // panel on it (`acknowledgeRecent`).
+  function restore(group: string, rows: Array<{ input: OperationInput; actions: OperationActions }>) {
+    const known = new Set([...active.value, ...history.value].map((o) => o.key));
+    const restored: Operation[] = [];
+    const fresh: string[] = [];
+    const at = now();
+    for (const { input, actions: handlers } of rows) {
+      const key = `${group}:${input.id}`;
+      if (input.status === 'running' || known.has(key)) continue;
+      known.add(key);
+      restored.push(toOperation(key, input, at));
+      if (input.retryable || input.outputs?.length) actions.set(key, handlers);
+      // A server clock ahead of this one must not stretch the window.
+      const left = typeof input.settledAt === 'number' ? RECENT_WINDOW_MS - (at - Math.min(input.settledAt, at)) : 0;
+      if (left > 0) {
+        fresh.push(key);
+        clearRecentTimer(key);
+        recentTimers.set(key, setTimeout(() => forgetRecent(key), left));
+      }
+    }
+    history.value = [...history.value, ...restored].slice(0, HISTORY_CAP);
+    if (fresh.length > 0) recentKeys.value = [...recentKeys.value.filter((k) => !fresh.includes(k)), ...fresh];
+  }
+
+  /** The restored rows still `recent` (see restore). */
+  const recentKeys = ref<string[]>([]);
+  const recentTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  function clearRecentTimer(key: string) {
+    const tm = recentTimers.get(key);
+    if (tm !== undefined) {
+      clearTimeout(tm);
+      recentTimers.delete(key);
+    }
+  }
+
+  /** A restored row has left the window. */
+  function forgetRecent(key: string) {
+    clearRecentTimer(key);
+    if (recentKeys.value.includes(key)) recentKeys.value = recentKeys.value.filter((k) => k !== key);
+  }
+
+  /** The person closed the panel on the restored rows: they float no more. */
+  function acknowledgeRecent() {
+    for (const tm of recentTimers.values()) clearTimeout(tm);
+    recentTimers.clear();
+    if (recentKeys.value.length > 0) recentKeys.value = [];
+  }
+
+  /** History rows restored from the server that ended inside the window and
+   *  have not been closed on (#236). A row retried or cleared leaves it. */
+  const recent = computed(() => history.value.filter((o) => recentKeys.value.includes(o.key)));
+
   function rateOf(key: string): RateEstimate | null {
     const row = active.value.find((o) => o.key === key);
     if (!row || !carriesBytes(row)) return null;
@@ -370,6 +462,10 @@ export function useOperations(opts: UseOperationsOptions = {}) {
 
   function retry(key: string) {
     const acts = actions.get(key);
+    if (key.startsWith('ops:')) {
+      acts?.retry?.(); // same id: wait for a successful response before changing the row
+      return;
+    }
     retire(key); // failed attempt goes to history; retry publishes a fresh row
     acts?.dismiss?.();
     acts?.retry?.();
@@ -390,6 +486,7 @@ export function useOperations(opts: UseOperationsOptions = {}) {
 
   function clearHistory() {
     history.value = [];
+    acknowledgeRecent();
   }
 
   /**
@@ -400,7 +497,8 @@ export function useOperations(opts: UseOperationsOptions = {}) {
    * that on screen reads as a click that did nothing. Measured in production
    * (2026-09-25): an archive of 175 files ran for two minutes, and the person
    * who started it saw no sign of it at all. Not for work nobody is waiting on
-   * (a background sync, somebody else's job).
+   * (a background sync, somebody else's job). The command palette's
+   * "Operations" bumps it too (#236): there the person asked for the panel.
    */
   const revealRequests = ref(0);
   function reveal() {
@@ -408,7 +506,7 @@ export function useOperations(opts: UseOperationsOptions = {}) {
   }
 
   const runningCount = computed(
-    () => active.value.filter((o) => o.status === 'running').length,
+    () => active.value.filter((o) => o.status === 'running' && o.pauseState !== 'paused').length,
   );
   const errorCount = computed(() => active.value.filter((o) => o.status === 'error').length);
   const hasError = computed(() => errorCount.value > 0);
@@ -427,7 +525,7 @@ export function useOperations(opts: UseOperationsOptions = {}) {
    * has no percent either while the server writes it to the storage.
    */
   const overallPercent = computed<number | null>(() => {
-    const running = active.value.filter((o) => o.status === 'running');
+    const running = active.value.filter((o) => o.status === 'running' && o.pauseState !== 'paused');
     let sum = 0;
     let n = 0;
     for (const o of running) {
@@ -443,6 +541,7 @@ export function useOperations(opts: UseOperationsOptions = {}) {
     onScopeDispose(() => {
       for (const tm of lingerTimers.values()) clearTimeout(tm);
       lingerTimers.clear();
+      acknowledgeRecent();
     });
   }
 
@@ -458,6 +557,10 @@ export function useOperations(opts: UseOperationsOptions = {}) {
     backlog,
     setBacklog,
     sync,
+    restore,
+    recent,
+    acknowledgeRecent,
+    togglePause: (key: string) => actions.get(key)?.togglePause?.(),
     cancel,
     retry,
     dismiss,

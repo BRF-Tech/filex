@@ -523,6 +523,14 @@ var readLevelMutations = map[string]bool{
 	"POST /api/files/manager/star/":      true,
 	"POST /api/files/manager/recent/":    true,
 	"PUT /api/files/manager/view-prefs/": true,
+	// Saved searches (0.69, search_saved.go): a person's own queries, kept
+	// like stars and view preferences - no file, share or account setting
+	// changes, and running one is a search, which `read` already allows. A
+	// person's `read` key keeps them (TestSavedSearches_AReadKeyKeepsThem);
+	// an app key or a key confined to a folder is refused whatever its verbs.
+	"POST /api/files/saved-searches":        true,
+	"PUT /api/files/saved-searches/{id}":    true,
+	"DELETE /api/files/saved-searches/{id}": true,
 	// #259: whether entries of the caller's own trash listing hold the bytes
 	// of a sha256 - a question in a body, like the listing it judges by
 	// (GET /manager/trash); nothing changes and nothing of an entry comes back.

@@ -264,7 +264,7 @@ func (h *AppPlugins) uiSaveOver(w http.ResponseWriter, r *http.Request, p *wasmp
 		}
 		body, size = bytes.NewReader(out), int64(len(out))
 	}
-	if !h.roomFor(w, r, size) {
+	if !h.roomFor(w, r, storageID, size) {
 		return
 	}
 	actor := uid
@@ -334,7 +334,7 @@ func (h *AppPlugins) uiSaveNew(w http.ResponseWriter, r *http.Request, p *wasmpl
 		}
 		body = checked
 	}
-	if !h.roomFor(w, r, size) {
+	if !h.roomFor(w, r, folder.storage.ID, size) {
 		return
 	}
 	actor := uid
@@ -373,11 +373,15 @@ func viewSaves(w http.ResponseWriter, r *http.Request, v *wire.View, name, mimeT
 // roomFor refuses a save that would put the person over their quota, before
 // a byte is written (security review UI-7) — the same ceiling, the same
 // answer (507 quota_exceeded) as an upload.
-func (h *AppPlugins) roomFor(w http.ResponseWriter, r *http.Request, size int64) bool {
+func (h *AppPlugins) roomFor(w http.ResponseWriter, r *http.Request, storageID, size int64) bool {
 	if h.Quota == nil {
 		return true
 	}
-	if err := h.Quota.CheckCanWrite(r.Context(), quotastore.OwnerFrom(r.Context()), size); err != nil {
+	if err := h.Quota.CheckWriteOn(r.Context(), quotastore.OwnerFrom(r.Context()), storageID, size); err != nil {
+		if errors.Is(err, quota.ErrTenantQuotaExceeded) {
+			writeError(w, r, http.StatusInsufficientStorage, "tenant_quota_exceeded", nil, "code", "TENANT_QUOTA_EXCEEDED")
+			return false
+		}
 		if errors.Is(err, quota.ErrQuotaExceeded) {
 			writeError(w, r, http.StatusInsufficientStorage, "quota_exceeded", nil)
 			return false
@@ -402,6 +406,10 @@ func writeSaveFailure(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	if strings.HasPrefix(err.Error(), "read_only") {
 		writeReadOnly(w, r, http.StatusConflict)
+		return
+	}
+	if errors.Is(err, quota.ErrTenantQuotaExceeded) {
+		writeError(w, r, http.StatusInsufficientStorage, "tenant_quota_exceeded", nil, "code", "TENANT_QUOTA_EXCEEDED")
 		return
 	}
 	if errors.Is(err, quota.ErrQuotaExceeded) {

@@ -34,8 +34,19 @@ export interface PendingOpOutput {
 export interface PendingOp {
   id: number;
   op_type: PendingOpType;
+  /**
+   * What the server lets THIS caller do with the row (#236), decided in Go
+   * per caller: a cross-storage transfer (`transfer`), and whether Pause,
+   * Resume and Retry are offered to them. An administrator sees other
+   * people's jobs and may not steer them, so none of these is worked out
+   * here from the row's kind or storages. Absent (an older server): false.
+   */
+  transfer?: boolean;
+  can_pause?: boolean;
+  can_resume?: boolean;
+  can_retry?: boolean;
   /** `cancelled` — somebody stopped it (POST /ops/{id}/cancel). */
-  status: 'pending' | 'running' | 'cancelling' | 'done' | 'error' | 'cancelled';
+  status: 'pending' | 'paused' | 'pausing' | 'running' | 'cancelling' | 'done' | 'error' | 'cancelled';
   progress_total: number;
   progress_done: number;
   /** Running cross-storage transfer's bytes (issue #27); absent otherwise. */
@@ -94,7 +105,19 @@ export interface PendingOp {
 }
 
 const POLL_MS = 2000;
+/**
+ * The pace while every job left is paused: nothing moves until somebody
+ * resumes one, so the list is read this rarely instead of every POLL_MS
+ * forever (#236). A job queued or steered here, or the window coming back
+ * into focus, reads it at once and returns to POLL_MS.
+ */
+const PAUSED_POLL_MS = 30_000;
 const RETAIN_MS = 8000;
+
+/** A row that has not ended: queued, running, stopping, pausing or paused. */
+function unfinished(op: Pick<PendingOp, 'status'>): boolean {
+  return op.status === 'paused' || op.status === 'pausing' || op.status === 'pending' || op.status === 'running' || op.status === 'cancelling';
+}
 
 /**
  * normalizeOp maps the backend ops row (`{kind,total,done,failed,error,dest,
@@ -126,8 +149,8 @@ export function normalizeOp(raw: Record<string, unknown>): PendingOp {
           ? 'cancelled'
           : rawStatus === 'cancelling'
             ? 'cancelling'
-            : rawStatus === 'running'
-              ? 'running'
+            : rawStatus === 'running' || rawStatus === 'paused' || rawStatus === 'pausing'
+              ? rawStatus
               : 'pending';
   const sources = Array.isArray(raw.sources) ? raw.sources : [];
   // ⚠ Unknown kinds pass through. This used to fold everything that was not
@@ -152,6 +175,10 @@ export function normalizeOp(raw: Record<string, unknown>): PendingOp {
   }
   return {
     id: num(raw.id),
+    transfer: raw.transfer === true,
+    can_pause: raw.can_pause === true,
+    can_resume: raw.can_resume === true,
+    can_retry: raw.can_retry === true,
     op_type: opType === 'plugin-action' ? 'plugin' : opType,
     status,
     progress_total: num(raw.progress_total, raw.total, sources.length),
@@ -202,6 +229,7 @@ export function usePendingOps(
 ) {
   void config; // kept for future per-instance config knobs
   const ops = ref<PendingOp[]>([]);
+  const recent = ref<PendingOp[]>([]);
   const announced = new Set<number>();
   /** The jobs registered here, still to be announced when they end. */
   const mine = new Set<number>();
@@ -209,21 +237,30 @@ export function usePendingOps(
   // First poll after mount returns the server's recent-history window
   // (last 5 min of done/error rows). They are marked announced silently —
   // none was registered here (`mine`), so no toast fires twice on F5 — and
-  // kept out of the tray.
+  // restored only to history.
   let firstPollDone = false;
 
-  const hasActive = computed(() =>
-    ops.value.some((o) => o.status === 'pending' || o.status === 'running' || o.status === 'cancelling'),
-  );
+  const hasActive = computed(() => ops.value.some(unfinished));
 
   let timer: ReturnType<typeof setInterval> | undefined;
+  /** The interval `timer` runs at: POLL_MS, or PAUSED_POLL_MS. */
+  let pace = 0;
 
-  function startPolling() {
-    if (timer) return;
-    if (!api.endpoints.opsList) return;
+  function schedule(ms: number) {
+    if (timer && pace === ms) return;
+    if (timer) clearInterval(timer);
+    pace = ms;
     timer = setInterval(() => {
       void poll();
-    }, POLL_MS);
+    }, ms);
+  }
+
+  /** Read the list now and keep reading it every POLL_MS - also out of the
+   *  slow pace a list of paused jobs is read at. */
+  function startPolling() {
+    if (!api.endpoints.opsList) return;
+    if (timer && pace === POLL_MS) return;
+    schedule(POLL_MS);
     // Kick a poll right away.
     void poll();
   }
@@ -233,7 +270,14 @@ export function usePendingOps(
       clearInterval(timer);
       timer = undefined;
     }
+    pace = 0;
   }
+
+  /** Back to the window: a job resumed elsewhere shows now, not in 30 s. */
+  function onFocus() {
+    if (timer && pace === PAUSED_POLL_MS) startPolling();
+  }
+  if (typeof window !== 'undefined') window.addEventListener('focus', onFocus);
 
   async function poll(): Promise<void> {
     if (!api.endpoints.opsList) return;
@@ -258,8 +302,12 @@ export function usePendingOps(
       // Filter incoming: pending/running always; settled only if user
       // is currently seeing them in the local tray.
       const localIds = new Set(ops.value.map((o) => o.id));
+      if (!firstPollDone) {
+        recent.value = incoming.filter((op) => !localIds.has(op.id) &&
+          ['done', 'error', 'cancelled'].includes(op.status)).slice(0, 50);
+      }
       const visibleIncoming = incoming.filter((op) => {
-        if (op.status === 'pending' || op.status === 'running' || op.status === 'cancelling') return true;
+        if (unfinished(op)) return true;
         if (!firstPollDone) return false;
         return localIds.has(op.id);
       });
@@ -273,7 +321,7 @@ export function usePendingOps(
       // Sweep: drop terminal ops past RETAIN_MS.
       const now = Date.now();
       const after = merged.filter((o) => {
-        if (o.status === 'pending' || o.status === 'running' || o.status === 'cancelling') return true;
+        if (unfinished(o)) return true;
         const at = settledAt.get(o.id);
         return at !== undefined && now - at < RETAIN_MS;
       });
@@ -281,6 +329,9 @@ export function usePendingOps(
 
       if (!hasActive.value && after.length === 0) {
         stopPolling();
+      } else if (timer) {
+        // Only paused jobs left (no ending one still on show): slow down.
+        schedule(after.length > 0 && after.every((o) => o.status === 'paused') ? PAUSED_POLL_MS : POLL_MS);
       }
     } catch (err) {
       // eslint-disable-next-line no-console
@@ -298,6 +349,22 @@ export function usePendingOps(
     startPolling();
   }
 
+  async function control(id: number, action: 'pause' | 'resume' | 'retry') {
+    const base = api.endpoints.opsList;
+    if (!base) throw new Error('opsList endpoint not configured');
+    const url = base.replace(/\/?(?=[?#]|$)/, `/${id}/${action}`);
+    const res = await api.jsonFetch<{ op: Record<string, unknown> }>(api.withScreenLang(url), { method: 'POST' });
+    const op = normalizeOp(res.op);
+    if (action === 'retry') {
+      announced.delete(id);
+      settledAt.delete(id);
+      mine.add(id);
+      recent.value = recent.value.filter((o) => o.id !== id);
+    }
+    ops.value = [op, ...ops.value.filter((o) => o.id !== id)];
+    startPolling();
+  }
+
   function dismiss(id: number): void {
     ops.value = ops.value.filter((o) => o.id !== id);
     settledAt.delete(id);
@@ -305,10 +372,13 @@ export function usePendingOps(
 
   onBeforeUnmount(() => {
     stopPolling();
+    if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
   });
 
   return {
     ops,
+    recent,
+    control,
     hasActive,
     register,
     dismiss,

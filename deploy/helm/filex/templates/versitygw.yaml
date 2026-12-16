@@ -47,6 +47,10 @@ spec:
   storageClassName: {{ .Values.persistence.storageClass }}
   {{- end }}
 ---
+{{ include "filex.versitygw.config" . }}
+---
+{{ include "filex.versitygw.secret" . }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -63,6 +67,11 @@ spec:
       app.kubernetes.io/component: versitygw
   template:
     metadata:
+      annotations:
+        # The hash of the two manifests the gateway reads its environment
+        # from, as rendered (the way deployment.yaml's checksum/env hashes
+        # secret.yaml): a change to either rolls the pod, nothing else does.
+        checksum/versitygw-env: {{ printf "%s\n%s" (include "filex.versitygw.config" .) (include "filex.versitygw.secret" .) | sha256sum | quote }}
       labels:
         app.kubernetes.io/instance: {{ .Release.Name }}
         app.kubernetes.io/component: versitygw
@@ -74,13 +83,12 @@ spec:
           # A bucket is a directory of the posix root: the default one is made
           # before the gateway starts, so an s3 default storage seeds cleanly.
           command: ["/bin/sh", "-c", "mkdir -p \"/data/root/$S3_BUCKET\" /data/versions && exec /usr/local/bin/docker-entrypoint.sh"]
+          envFrom:
+            - configMapRef:
+                name: {{ include "filex.fullname" . }}-versitygw-config
+            - secretRef:
+                name: {{ include "filex.fullname" . }}-versitygw-secret
           env:
-            - name: ROOT_ACCESS_KEY
-              value: {{ .Values.versitygw.accessKey | quote }}
-            - name: ROOT_SECRET_KEY
-              value: {{ .Values.versitygw.secretKey | quote }}
-            - name: S3_BUCKET
-              value: {{ .Values.versitygw.bucket | quote }}
             - name: VGW_BACKEND
               value: posix
             - name: VGW_BACKEND_ARG

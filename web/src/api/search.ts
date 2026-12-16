@@ -58,6 +58,8 @@ export interface SearchIndexStats {
  * server.
  */
 export interface SearchSettings {
+  pdf_ocr?: boolean;
+  pdf_ocr_available?: boolean;
   /** Extract file text into the index. Live. */
   content: boolean;
   /** Larger source files are not extracted. Live. */
@@ -90,7 +92,7 @@ export interface SearchSettings {
 }
 
 export type SearchSettingsPatch = Partial<
-  Pick<SearchSettings, 'content' | 'content_max_mb' | 'memory_percent' | 'auto_rebuild' | 'extract_memory_mb'>
+  Pick<SearchSettings, 'pdf_ocr' | 'content' | 'content_max_mb' | 'memory_percent' | 'auto_rebuild' | 'extract_memory_mb'>
 >;
 
 export const SearchApi = {

@@ -109,6 +109,7 @@ describe('every admin page has one place in the menu', () => {
       queue: '/queue',
       tools: '/tools',
       audit: '/audit',
+      doctor: '/doctor',
       updates: '/updates',
       about: '/about',
     });
@@ -141,7 +142,7 @@ describe('the owner’s grouping', () => {
           ['integrations', ['archives', 'plugins', 'external', 'webhooks', 'notifications', 'api-mcp', 'ai-assistant']],
         ],
       ],
-      ['maintenance', [['maintenance', ['queue', 'tools', 'audit', 'updates', 'about']]]],
+      ['maintenance', [['maintenance', ['queue', 'tools', 'audit', 'doctor', 'updates', 'about']]]],
     ]);
   });
 
@@ -224,7 +225,7 @@ function drawn(entries: MegaMenuEntry[]): Record<string, string[]> {
 
 /** The pages about the instance (`only: 'platform'`, task #258). */
 const PLATFORM_PAGES = [
-  'search', 'replica', 'usage', 'queue', 'updates', 'settings', 'appearance', 'tenancy',
+  'search', 'replica', 'usage', 'queue', 'doctor', 'updates', 'settings', 'appearance', 'tenancy',
   'auth-providers', 'login-security', 'protection', 'archives', 'plugins', 'external', 'webhooks',
   // The AI assistant (task #269): the instance's provider and key.
   'ai-assistant',
@@ -241,7 +242,7 @@ describe('who sees what - the router guard’s rule, per page', () => {
     expect(all).toContain('tenancy');
     expect(all).not.toContain('tenants');
     expect(all).not.toContain('tenant-self');
-    expect(all).toHaveLength(1 + 40 - 2); // dashboard link + 40 pages (the AI assistant's since #269, Bot protection since #294, Templates since #314) - the two tenant pages
+    expect(all).toHaveLength(1 + 41 - 2); // dashboard link + 41 pages (the AI assistant's since #269, Bot protection since #294, Templates since #314) - the two tenant pages
   });
 
   it('Multi-tenant mode to whoever may configure the instance (#167), under Settings → General', () => {

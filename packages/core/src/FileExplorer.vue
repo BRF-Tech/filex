@@ -102,6 +102,8 @@ import {
 } from './lib/fileFilters' /* surucu:d1 */;
 import ContextMenu, { type ContextAction } from './components/ContextMenu.vue';
 import UploadProgress from './components/UploadProgress.vue';
+import { provideSavedSearches, savedSearchNamer, type SavedSearch } from './composables/useSavedSearches';
+import { createTransferPublisher } from './composables/transferPublisher';
 import PendingOpsTray from './components/PendingOpsTray.vue';
 import InspectorPanel from './components/InspectorPanel.vue'; /* koru:k1 */
 import AssistantPanel from './components/AssistantPanel.vue';
@@ -245,6 +247,7 @@ import {
   filterListing,
   virtualSegmentLabel,
   isVirtualViewPath,
+  savedSearchId,
   makeTagSegment,
   tagOfPath,
   tagKindOfPath,
@@ -270,13 +273,14 @@ import { setNodeStarred } from './lib/star';
 import { emptyTrashAndFollow, TrashEmptyBusy, type TrashEmptyStatus } from './lib/trashEmpty';
 import { fetchAllTags, fetchTaggedPage, onTagsChanged, type TagItem, type TagKind } from './lib/tags';
 import { resolveTransfer, type TransferIntent } from './lib/transfer';
-import { downloadArchive, requestFileLink } from './lib/downloadSelection'; /* tasi:m1, #71 */
+import { downloadArchive, requestArchiveDragLink, requestFileLink } from './lib/downloadSelection'; /* tasi:m1, #71 */
 import { hitItem, hitRelPath, hitStorageName, hitToNode, type HitDriveContext } from './lib/searchHit'; /* #47 */
 import { labelOfWire } from './lib/destinationTree'; /* tasi:m1 */
 import {
   activeNativeDrag,
   beginNativeDrag,
   canDownloadUrlDrag,
+  createArchiveDragLinks,
   createDragLinks,
   dragItemOf,
   dragKey,
@@ -382,6 +386,7 @@ import {
   type AccountPerson,
   type ExplorerMenuRow,
 } from './lib/accountMenu';
+import { personName } from './lib/personName';
 import { newId } from './lib/uid';
 import { lazySurface } from './lib/lazySurface';
 
@@ -987,7 +992,7 @@ const trashActive = computed(() => trashMode.value);
  * pattern is trashMode's, generalised — including the part that matters most,
  * that load() clears the mode, or the view sticks and every later navigation
  * renders under the wrong heading. */
-type NavView = '' | 'home' | 'recent' | 'starred' | 'shared' | 'drafts' | 'trash' | 'tag';
+type NavView = '' | 'search' | 'home' | 'recent' | 'starred' | 'shared' | 'drafts' | 'trash' | 'tag';
 const navView = ref<NavView>('');
 /** Where the view was entered from, so "up" goes back there. */
 const navViewOrigin = ref<string>('');
@@ -1014,6 +1019,9 @@ const crossFolderView = computed(
  * Before 0.54 the pane re-sorted them, and Recent was seeded "modified ↓":
  * the files' modification order, which is not "what I opened last".
  */
+// ⚠ A saved search (#224) is NOT one of them: the search endpoints take no
+// `sort`, so a header click there sorted nothing and ran the whole query
+// again. Its rows are a smart folder's, sorted here like a folder's.
 const serverOrderedView = computed(
   () => navView.value === 'recent' || navView.value === 'starred' || navView.value === 'shared' || navView.value === 'tag',
 );
@@ -1222,6 +1230,7 @@ const navTagKind = ref<TagKind | ''>('');
 const NAV_VIEW_DIRNAME: Record<Exclude<NavView, '' | 'trash' | 'tag'>, string> = {
   home: '.home',
   recent: '.recent',
+  search: '.search',
   starred: '.starred',
   shared: '.shared',
   drafts: '.drafts',
@@ -1245,6 +1254,7 @@ function virtualViewOf(
      what the panel needs on top: WHICH view. */
   if (!isVirtualViewPath(path)) return null;
   const clean = String(path ?? '').replace(/^\/+|\/+$/g, '');
+  if (savedSearchId(clean)) return { kind: 'search', tag: '', tagKind: '' };
   const tag = tagOfPath(clean);
   if (tag) return { kind: 'tag', tag, tagKind: tagKindOfPath(clean) };
   const kind = clean.slice(1) as Exclude<NavView, '' | 'tag'>;
@@ -1653,6 +1663,10 @@ async function revealNotification(dest: NotificationDestination): Promise<boolea
     const node = files.value.find((f) => sameRowPath(f.path, pick));
     if (node) {
       selection.click(node.path);
+      // A big folder draws only the rows near the viewport (useVirtualWindow):
+      // the pane scrolls to the row's computed place first, so the element
+      // looked up below exists however far down the folder it is.
+      await mainPaneRef.value?.revealPath(node.path);
       await nextTick();
       const row = Array.from(rootEl.value?.querySelectorAll<HTMLElement>('[data-fe-path]') ?? []).find((el) =>
         sameRowPath(el.getAttribute('data-fe-path'), pick),
@@ -4080,6 +4094,61 @@ async function loadHome() {
   }
 }
 
+/* === #224 — saved searches ==============================================
+ * Kept on the account when the server says it keeps them for THIS caller
+ * (`capabilities.saved_searches`). Told false — an app token, an explorer
+ * confined to a folder, an older server — the server is never asked and the
+ * palette keeps the browser's own list, as it did before (CommandPalette
+ * bul:s3). Until capabilities answers: neither (`null`). When it never
+ * answers: the browser's list. The rule is the capability, never the host. */
+const capabilitiesAnswered = ref(false);
+/** The account in words, for the one-time offer to take the browser's list. */
+const savedSearchAccount = ref('');
+const savedFolders = provideSavedSearches(api, advTarget, (row: SavedSearch) => {
+  savedFolders.activeId.value = row.id;
+  void loadNavView('search');
+}, {
+  maySave: () => !e2eActive.value,
+  available: () => {
+    if (capabilitiesData.value) return capabilitiesData.value.saved_searches === true;
+    return capabilitiesAnswered.value ? false : null;
+  },
+  account: () => savedSearchAccount.value,
+});
+/** A saved search's own name, wherever a path segment is named. */
+const savedSearchName = savedSearchNamer(savedFolders);
+/** A saved search the address names that cannot be shown: gone, somebody
+ *  else's, or a list that could not be read. Said over the empty listing. */
+const savedSearchProblem = ref<'' | 'missing' | 'failed'>('');
+onMounted(() => {
+  void loadCapabilities().finally(() => {
+    capabilitiesAnswered.value = true;
+  });
+});
+watch(
+  () => savedFolders.home.value === 'account' && savedFolders.legacy.value.length > 0 && !savedSearchAccount.value,
+  (need) => {
+    if (!need) return;
+    const said = accountWords(props.config.account?.person ?? accountPerson.value);
+    if (said) {
+      savedSearchAccount.value = said;
+      return;
+    }
+    fetchMeOnce()
+      .then((body) => {
+        savedSearchAccount.value = accountWords(body?.user);
+      })
+      .catch(() => {
+        /* the offer then names no account: "this account" */
+      });
+  },
+  { immediate: true },
+);
+/** Which account, unmistakably: the address before the display name. */
+function accountWords(p: AccountPerson | null | undefined): string {
+  return (p?.email || p?.username || personName(p) || '').trim();
+}
+
 /** Open one of the panel views in the main pane. */
 async function loadNavView(kind: Exclude<NavView, ''>, options: LoadOptions = {}) {
   closeNavDrawer();
@@ -4163,10 +4232,34 @@ async function loadNavView(kind: Exclude<NavView, ''>, options: LoadOptions = {}
   // click was undone (Starred → Recent, v0.47.0 release gate, spec 106, two
   // full runs in two). Home already sets its address first, for its own
   // reason (its note above).
-  dirname.value = NAV_VIEW_DIRNAME[kind];
-  commitCurrentPath(NAV_VIEW_DIRNAME[kind], options.history);
+  const address = kind === 'search' ? `.search~${savedFolders.activeId.value}` : NAV_VIEW_DIRNAME[kind];
+  dirname.value = address;
+  commitCurrentPath(address, options.history);
   navMore.value = null;
   try {
+    if (kind === 'search') {
+      files.value = [];
+      searchTruncated.value = false;
+      savedSearchProblem.value = '';
+      // A reload on `#.search~<id>` can arrive before capabilities: whether
+      // the account keeps a list for this caller is its answer.
+      await loadCapabilities();
+      if (!savedFolders.ready.value) await savedFolders.refresh();
+      if (!isNewestLoad(ticket)) return;
+      const row = savedFolders.rows.value.find(item => item.id === savedFolders.activeId.value);
+      if (!row) {
+        // Gone, somebody else's, or a list this caller has none of: said,
+        // never an empty listing that looks like a search with no results.
+        savedSearchProblem.value = savedFolders.home.value === 'account' && !savedFolders.ready.value ? 'failed' : 'missing';
+        return;
+      }
+      const result = await advFetchRows(row.scope, row.query, row.target, searchNarrow(row.filters));
+      if (!isNewestLoad(ticket)) return;
+      files.value = result.rows;
+      searchTruncated.value = result.truncated;
+      adapter.value = '';
+      return;
+    }
     const got = await fetchNavRows(kind);
     if (!isNewestLoad(ticket)) return;
     files.value = got.rows;
@@ -4353,7 +4446,7 @@ function folderLabelOf(path: string): string {
   /* etiket:t1 — a THIRD surface that renders a path segment, and it had the
      same hole the tab strip did: in a virtual view the details panel headed
      itself ".starred". Same shared resolver, so it cannot drift again. */
-  const virtual = virtualSegmentLabel(seg, t);
+  const virtual = virtualSegmentLabel(seg, t, savedSearchName);
   if (virtual) return virtual;
   /* wiring:e2 names — the plaintext of an encrypted folder's subfolder. */
   const e2eLabel = e2eNames.segmentLabel(qualify(p));
@@ -5139,6 +5232,7 @@ async function loadListing(path?: string, options: LoadOptions = {}) {
       writePersistedPath('', 'replace');
       return await load('', { ...options, history: 'replace' });
     }
+    if (asView.kind === 'search') savedFolders.activeId.value = savedSearchId(want.replace(/^[/]+|[/]+$/g, ''));
     if (asView.kind === 'tag') await loadTagView(asView.tag, asView.tagKind, options);
     else await loadNavView(asView.kind, options);
     return;
@@ -6202,22 +6296,25 @@ function paletteHitCan(hit: GlobalSearchHit, action: 'download' | 'drag'): boole
     return action === 'download' ? !!hook?.download : !!hook?.dragStart;
   }
   if (action === 'download') return true;
-  // The shell carries anything; the browser's own path carries ONE file — on
-  // the plain download URL where the session is a cookie, on a minted link
-  // where it is a bearer (#71, lib/dragOut createDragLinks), and not at all
-  // against a server too old to mint one.
+  // The shell carries real folders. A browser carries a folder as one ZIP
+  // link (#235) - only from a server that mints one (`drag_zip`, and a mint
+  // that answered in kind), as a file's link is only offered while the
+  // server mints those (#71).
   return (
     !!dragOut.value ||
+    (item.type === 'dir' && archiveDragAvailable.value) ||
     (item.type === 'file' && (canDownloadUrlDrag(props.config.auth) || dragLinksSupported.value))
   );
 }
 
-/** #71 — the pointer rests on / presses a hit: get its drag-out link ready. */
-function onPaletteWarmHit(hit: GlobalSearchHit) {
+/** #71 — the pointer rests on / presses a hit: get its drag-out link ready.
+ *  #235 — a folder's ZIP link only on the press (`onRowPointerPress`'s rule). */
+function onPaletteWarmHit(hit: GlobalSearchHit, press: boolean) {
   if (foreignAccountOf(hit)) return;
   // The hit carries the server's `encrypted` / `e2e_root` (lib/searchHit
   // hitItem), so the rule reads it as it reads a listing row.
   const item = paletteHitItem(hit);
+  if (item && press && !dragOut.value && !trashActive.value && archiveDragAvailable.value) archiveDragLinks.warm([item]);
   if (item && mayMintDragLink(item)) warmDragLink(item.path);
 }
 
@@ -6799,7 +6896,9 @@ async function refreshKeepStatus(): Promise<void> {
   const ds = desktopSync.value;
   if (!ds?.status) return;
   try {
-    keepActive.value = (await ds.status()).active ?? null;
+    const state = await ds.status();
+    keepActive.value = state.active ?? null;
+    transfers.sync(state, { cancel: ds.cancel, retry: ds.retry });
   } catch {
     keepActive.value = null;
   }
@@ -8185,6 +8284,22 @@ function closeArchivePassword() {
   archivePasswordError.value = '';
 }
 
+/** What a refused Pause, Resume or Retry says when the server said nothing
+ *  of its own: each its own sentence, never the Cancel one. */
+const CONTROL_FAILED_KEYS = {
+  pause: 'opc.pause_failed',
+  resume: 'opc.resume_failed',
+  retry: 'opc.retry_failed',
+} as const;
+
+async function controlPendingOp(id: number, action: 'pause' | 'resume' | 'retry') {
+  try {
+    await pendingOps.control(id, action);
+  } catch (err) {
+    showToast({ message: failureText(err, t(CONTROL_FAILED_KEYS[action])) }, ERROR_TOAST_MS);
+  }
+}
+
 async function cancelPendingOp(id: number) {
   try {
     await api.opsCancel(id);
@@ -8936,6 +9051,9 @@ onMounted(() => {
     // know what happened there. Silence only applies to the pre-preparation
     // nobody asked for. What is said is lib/dragOut's sayDragProgress.
     if (!p) return;
+    if (p.dropped || !dragOutQuiet || p.error === 'drop_not_found') {
+      transfers.drag(p, { cancel: dragOut.value?.stop, retry: dragOut.value?.retry });
+    }
     const say = sayDragProgress(p, { quiet: dragOutQuiet, stoppable: !!dragOut.value?.stop, t });
     if (!say) return;
     /* ⚠ The drag's line, and only when the slot is empty or holds that line
@@ -9109,6 +9227,11 @@ function handDragOut(
     return;
   }
 
+  if (items.length > 1 || items[0]?.type === 'dir') {
+    archiveDragLinks.attach(ev, items);
+    return;
+  }
+
   /* Single file, no shell: the browser's own download path (DownloadURL)
      fetches the file onto the desktop at drop time. Which URL depends on the
      credential. A cookie session hands over the plain download URL — the
@@ -9137,10 +9260,30 @@ function handDragOut(
  *
  * Only where it is needed: no shell (the desktop app drags through the OS)
  * and a credential the browser cannot carry (a cookie session has the plain
- * URL). Nowhere else does a hover cost a request. And never for a row in an
- * encrypted folder or a vault (lib/dragOut mayMintDragLink): the drag does not
- * hand one out, and a vault row's path names the file in plaintext.
+ * URL). A file row's hover is the ONE hover that costs a request. And never
+ * for a row in an encrypted folder or a vault (lib/dragOut mayMintDragLink):
+ * the drag does not hand one out, and a vault row's path names the file in
+ * plaintext.
+ *
+ * #235 — a folder, or several rows, leave a browser as ONE ZIP behind a link
+ * the server mints (lib/dragOut createArchiveDragLinks). That link is asked
+ * for only on the PRESS that may start a drag (`onRowPointerPress`, and the
+ * palette's press on a hit): never on a hover, never when the selection
+ * changes, never on a key. Any session needs it, a cookie one too: there is
+ * no plain URL for a folder. Only when the server says it mints one
+ * (`capabilities.drag_zip`) and for a selection under its `max_paths`.
  */
+const archiveDragSupported = ref(true);
+const archiveDragLinks = createArchiveDragLinks((paths) => requestArchiveDragLink(api, paths), {
+  maxPaths: () => capabilitiesData.value?.drag_zip?.max_paths,
+  onUnsupported: () => {
+    archiveDragSupported.value = false;
+  },
+});
+/** Can a folder (or several rows) leave this browser as one ZIP? */
+const archiveDragAvailable = computed(
+  () => archiveDragSupported.value && !!capabilitiesData.value?.drag_zip?.max_paths,
+);
 const dragLinksSupported = ref(true);
 const dragLinks = createDragLinks((p) => requestFileLink(api, p), {
   onUnsupported: () => {
@@ -9159,17 +9302,56 @@ function onRowPointerWarm(ev: PointerEvent) {
   const host = ev.target as Element | null;
   const el = host && typeof host.closest === 'function' ? host.closest('[data-fe-path]') : null;
   const p = el?.getAttribute('data-fe-path');
-  if (!p) return;
-  const node = files.value.find((f) => f.path === p) ?? splitDisplayOrder.value.find((f) => f.path === p);
-  if (node && mayMintDragLink(node)) warmDragLink(node.path);
+  if (!el || !p) return;
+  const pane = el.closest('[data-pane]')?.getAttribute('data-pane') === 'split' ? 'split' : 'main';
+  const node = (pane === 'split' ? splitDisplayOrder.value : files.value).find((f) => f.path === p);
+  if (!node) return;
+  // A row inside a selection of several drags them all, as one ZIP (#235):
+  // a link to the row alone would go unused.
+  const sel = pane === 'split' ? splitSelection : selection;
+  if (sel.has(p) && sel.nodes.value.length > 1) return;
+  if (mayMintDragLink(node)) warmDragLink(node.path);
+}
+
+/** A control inside a row: pressing it is not the start of a drag. */
+const ROW_CONTROLS = 'button, input, select, textarea, a[href], [role="checkbox"], [role="menuitem"]';
+
+/**
+ * #235 — the press that may start a drag: the rows that drag would carry (the
+ * selection when the pressed row is in it, else the row alone, as
+ * `onPaneItemDragStart` decides) get their ZIP link asked for. Not a press
+ * with a modifier (a selection gesture: the drag would carry other rows), not
+ * the other buttons, not a press on a control inside the row (its checkbox,
+ * its ⋮). One file asks for nothing here; its own link is `onRowPointerWarm`'s.
+ */
+function onRowPointerPress(ev: PointerEvent) {
+  if (ev.pointerType === 'touch' || ev.button !== 0) return;
+  if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+  if (dragOut.value || trashActive.value || !archiveDragAvailable.value) return;
+  const host = ev.target as Element | null;
+  const el = host && typeof host.closest === 'function' ? host.closest('[data-fe-path]') : null;
+  const p = el?.getAttribute('data-fe-path');
+  if (!el || !p) return;
+  const control = host?.closest(ROW_CONTROLS);
+  if (control && control !== el && el.contains(control)) return;
+  const pane = el.closest('[data-pane]')?.getAttribute('data-pane') === 'split' ? 'split' : 'main';
+  if (paneInEncrypted(pane)) return;
+  const node = (pane === 'split' ? splitDisplayOrder.value : files.value).find((f) => f.path === p);
+  if (!node) return;
+  const sel = pane === 'split' ? splitSelection : selection;
+  const chosen = sel.has(p) ? sel.nodes.value : [node];
+  const rows = chosen.filter((n) => !clippedPaths.value.has(n.path)).filter((n) => n.basename !== '.trash');
+  archiveDragLinks.warm(rows, paneInEncrypted(pane));
 }
 onMounted(() => {
   rootEl.value?.addEventListener('pointerover', onRowPointerWarm, { passive: true });
   rootEl.value?.addEventListener('pointerdown', onRowPointerWarm, { capture: true, passive: true });
+  rootEl.value?.addEventListener('pointerdown', onRowPointerPress, { capture: true, passive: true });
 });
 onBeforeUnmount(() => {
   rootEl.value?.removeEventListener('pointerover', onRowPointerWarm);
   rootEl.value?.removeEventListener('pointerdown', onRowPointerWarm, { capture: true });
+  rootEl.value?.removeEventListener('pointerdown', onRowPointerPress, { capture: true });
 });
 
 /* === wiring:f1 — drag-out preparation ===
@@ -9558,6 +9740,7 @@ watch(
 /* === /wiring:c2 === */
 /* wiring:c3 — operations center store + failed-upload retry */
 const opsCenter = useOperations();
+const transfers = createTransferPublisher(opsCenter);
 
 /**
  * Retry a failed upload from the operations center. The failed row is already
@@ -9655,7 +9838,7 @@ function tabLabel(path: string): string {
   // gezinti:g1 — the virtual views park a sentinel in the path. Translate via
   // the SHARED map: this special-cased only '.trash' when recent/starred/shared
   // arrived, so the strip read ".shared" at users (reported 2026-09-04).
-  const virtualLabel = virtualSegmentLabel(p.split('/').pop() || p, t);
+  const virtualLabel = virtualSegmentLabel(p.split('/').pop() || p, t, savedSearchName);
   if (virtualLabel) return virtualLabel;
   if (!p) return multiStorageRoot.value ? t('breadcrumb.root') : adapter.value || t('breadcrumb.root');
   /* wiring:e2 names — a tab open inside an encrypted folder is named by the
@@ -12434,10 +12617,18 @@ function closeRecoveryKey() {
          cut list reads as the whole answer. No count — the number that came
          back is the window's, not the matches'. -->
     <div
-      v-if="searchQuery && searchTruncated && !navView && !trashActive"
+      v-if="searchTruncated && ((searchQuery && !navView) || navView === 'search') && !trashActive"
       class="fe-search-cut"
       role="status"
     >{{ t('search.truncated') }}</div>
+    <!-- #224 — an address naming a saved search this explorer cannot show
+         (deleted, another account's, or the list could not be read). -->
+    <div
+      v-if="navView === 'search' && savedSearchProblem"
+      class="fe-search-cut"
+      role="status"
+      data-testid="saved-search-problem"
+    >{{ t(savedSearchProblem === 'failed' ? 'palette.saved.failed' : 'palette.saved.missing') }}</div>
     <!-- #207 — a per-person view (Recent, Starred, Shared, a tag) holds more
          rows than the page loaded: said, with the server's total, and the
          rest one press away instead of silently out of reach. -->
@@ -13203,6 +13394,8 @@ function closeRecoveryKey() {
       :center="opsCenter"
       :output-mode-of="pluginOutputModeOf"
       :caller-admin="callerAdmin"
+      :recent="pendingOps.recent.value"
+      @control="controlPendingOp"
       @cancel="cancelPendingOp"
       @dismiss="(id) => pendingOps.dismiss(id)"
       @open="onOpenOpOutput"
@@ -13806,6 +13999,7 @@ function closeRecoveryKey() {
       :split-enabled="splitOffered /* wiring:d1 — see splitOffered */"
       @tab-new="newTabHere() /* wiring:d1 */"
       @split-toggle="toggleSplit() /* wiring:d1 */"
+      @open-operations="opsCenter.reveal() /* #236 */"
     />
     <ShortcutsHelp
       :open="showShortcutsHelp"

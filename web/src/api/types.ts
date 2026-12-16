@@ -216,6 +216,12 @@ export interface StorageRef {
   enabled: boolean;
   config: Record<string, unknown>;
   read_only: boolean;
+  /** Anonymous S3 policy: `'read'` allows GET/HEAD of objects only; empty is
+   *  private. Listing, uploads and deletes stay refused. */
+  public_access?: 'read' | '';
+  /** GET /api/admin/storages/{id}: this caller may make the storage public or
+   *  private (the server's rule, handlers/storages_public_access.go). */
+  can_set_public_access?: boolean;
   /** Poll cadence in seconds (`poll` mode). 0 = the server default (15 min,
    *  or FILEX_SYNC_INTERVAL); anything under 5 s is treated as unset. */
   sync_interval_s?: number;
@@ -313,6 +319,7 @@ export interface StorageCreateRequest {
    *  it sends back masked ("***") from it. */
   id?: number;
   read_only?: boolean;
+  public_access?: 'read' | '';
   rbac_enabled?: boolean;
   sync_interval_s?: number;
   sync_mode?: SyncMode;
@@ -343,6 +350,7 @@ export interface StorageUpdateRequest {
   sync_mode?: SyncMode | 'push';
   enabled?: boolean;
   read_only?: boolean;
+  public_access?: 'read' | '';
   rbac_enabled?: boolean;
   sync_interval_s?: number;
   role?: 'primary' | 'replica';

@@ -114,6 +114,28 @@ func (c caseFolding) Stat(ctx context.Context, p string) (storage.Object, error)
 	return storage.Object{}, storage.ErrNotFound
 }
 
+// caseSensitiveDir keeps distinct entries even on a case-insensitive host.
+type caseSensitiveDir struct {
+	storage.Driver
+	entries []storage.Object
+}
+
+func (d caseSensitiveDir) List(_ context.Context, dir string) ([]storage.Object, error) {
+	if path.Clean("/"+dir) != "/" {
+		return nil, storage.ErrNotFound
+	}
+	return d.entries, nil
+}
+
+func (d caseSensitiveDir) Stat(_ context.Context, p string) (storage.Object, error) {
+	for _, o := range d.entries {
+		if o.Name == strings.TrimPrefix(p, "/") {
+			return o, nil
+		}
+	}
+	return storage.Object{}, storage.ErrNotFound
+}
+
 // On a case-insensitive disk Stat(`C.txt`) finds `c.txt` — the item being
 // renamed — and a case-only rename by an agent became `C-copy.txt`. Only an
 // entry spelled exactly like the new name is another item.
@@ -126,8 +148,8 @@ func TestMoveDest_ACaseOnlyRenameIsNotACollision(t *testing.T) {
 	require.Equal(t, "C.txt", got)
 
 	// A case-SENSITIVE store holding both is a real collision.
-	f.seedFile(t, "C.txt", "another file")
-	got, err = ops.MoveDest(context.Background(), f.drv, "c.txt", "C.txt")
+	cs := caseSensitiveDir{Driver: f.drv, entries: []storage.Object{{Name: "c.txt"}, {Name: "C.txt"}}}
+	got, err = ops.MoveDest(context.Background(), cs, "c.txt", "C.txt")
 	require.NoError(t, err)
 	require.Equal(t, "C-copy.txt", got)
 }

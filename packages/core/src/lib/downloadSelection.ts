@@ -151,6 +151,22 @@ export async function requestFileLink(
   };
 }
 
+/** Hover must not walk a folder. Only use a server that echoed lazy mode. */
+export async function requestArchiveDragLink(api: Pick<FileApi, 'jsonFetch' | 'endpoints'>, paths: string[]) {
+  const ticket = await api.jsonFetch<ArchiveTicket & { mode?: string; ttl_seconds?: number }>(
+    archiveTicketUrl(api.endpoints.manager),
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths, mode: 'drag-zip' }),
+    },
+  );
+  if (ticket?.mode !== 'drag-zip' || !ticket.name || !ticket.url) return null;
+  const ttl = Number(ticket.ttl_seconds);
+  if (!Number.isFinite(ttl) || ttl <= 0) return null;
+  return { name: ticket.name, url: absoluteTicketUrl(api.endpoints.manager, ticket.url), ttlMs: ttl * 1000 };
+}
+
 /**
  * How long a download iframe is left in the document.
  *

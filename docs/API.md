@@ -886,6 +886,9 @@ root, path included, as `apiBase`.
 | `GET /api/files/capabilities` → `queued` | the changes this server runs as jobs of its operations queue when asked with `queued=1`: `rename` (above), `restore` (`POST /api/files/manager/restore?queued=1` with `{ node_ids }`) and `purge` (`DELETE /api/admin/trash/{id}?queued=1`), see [TRASH-VERSIONING.md](TRASH-VERSIONING.md#trash-endpoints). Absent on an older server, which changes inside the request: ask it the old way |
 | `/api/files/e2e/vault/*` and `GET /api/files/capabilities` → `e2e_vault` | the vault, encryption level 3 ([E2E-VAULT-FORMAT.md](E2E-VAULT-FORMAT.md)): `create`, `state`, `list`, `lock` (`renew`, `release`, `break`), `PUT pack`, `PUT index`, `delete` and `prefs`, with the write lock's token in `X-Filex-Vault-Lock`. A pack is up to 16 MiB and an index file up to 64 MiB of request body - a proxy that caps bodies must let those two through. `e2e_vault` is always present and `true` only where the API answers (`FILEX_E2E_VAULT`); while it is `false` every route answers `404 VAULT_DISABLED`. Full reference: [BACKEND.md → Vault](BACKEND.md#vault-encryption-level-3) |
 | `/api/files/drafts` | a new document is a **draft** until its first save (#71): `POST` makes one (the `newfile` body), `GET` lists the caller's own (`{ drafts, count, limit }`), `GET …/count` is the panel's badge, `POST …/{key}/save` puts it in its folder - `409 TARGET_TAKEN` with a `suggested` free `name (2).ext` when the name is taken, never a replace - and `DELETE …/{key}` discards it into the trash. A person's own, only: an app token or a caller confined to a root gets `403 DRAFTS_UNAVAILABLE` and keeps using `newfile`, and `capabilities.drafts` says which a caller is. Full reference: [BACKEND.md → Drafts](BACKEND.md#drafts); what a person sees: [ONLYOFFICE.md → Drafts](ONLYOFFICE.md#drafts-nothing-is-in-the-folder-until-you-save) |
+| `/api/files/saved-searches` and `GET /api/files/capabilities` → `saved_searches` | saved searches (0.69): `GET` the list, `POST` one, `PUT …/{id}`, `DELETE …/{id}`. A person's own, like drafts: an app token or a caller confined to a root gets `403`, and `capabilities.saved_searches` (`false` for them) says so before anything is asked; the explorer then keeps the browser's own list. Full reference: [BACKEND.md → Saved searches](BACKEND.md#saved-searches) |
+| `POST /api/files/ops/{id}/pause`, `…/resume`, `…/retry` | the operations center's controls for a copy or a move between two storages (0.69); each op row's `can_pause`, `can_resume` and `can_retry` say which this caller may press. Full reference: [BACKEND.md → Transfer controls](BACKEND.md#transfer-controls) |
+| `POST /api/files/archive/download` with `mode: "drag-zip"` and `GET /api/files/capabilities` → `drag_zip` | a folder or several rows dragged out of a browser as one ZIP (0.69): the link is a `/z/<ticket>` under the API base, like an archive's ([Dragging a folder or selection](#dragging-a-folder-or-selection)) |
 | `/api/files/plugins/ui/{plugin}/{view}/coedit/*` and `GET /api/coedit/ws` | editing together (0.56, an app with `files:co-edit`): the frame's join, appends, lease, blobs and leave, and the member's own socket (a WebSocket upgrade, opened with the ticket the join answered - like `/api/ws`, a proxy must pass the upgrade). An appended entry is up to about 3 MiB of JSON and a blob up to the session's budget (256 MiB by default) - a proxy that caps bodies must let those through. Without them an app edits alone. Full reference: [APP-PLUGINS-API.md → Editing together](APP-PLUGINS-API.md#editing-together-coedit-056) |
 | `GET /api/files/capabilities` → `newdoc_types` | the document types **this build** can create, from a template registry compiled into the binary. Each row is `{ ext, group, mime, requires, ext_required }` - `ext_required` is `true` where the editor finds the file by its extension (office, diagrams) and `false` for text, which may be named anything (#56). Published to anonymous callers too: it is a static property of the build and names no host. A **signed-in person** is also told the rows running apps add (`new_documents`): `{ ext, key, group: "app", requires: "app", ext_required: true, app: { plugin, view, label } }` - never an anonymous caller or an app token |
 | `GET /api/files/capabilities` → `newdoc_withheld` | the line New document shows when a whole family of `newdoc_types` cannot be offered (#217): `{ onlyoffice, drawio }`, one sentence per service, in the reader's language (the account's, then `Accept-Language`), plus `admin` - where to set it up - for a caller who can (`caller_admin`). The client decides which family is missing: one whose service it cannot reach **and** none of whose kinds an app's row makes; the words are the server's |
@@ -936,6 +939,19 @@ GET  /z/<ticket>                   ← a navigation; streams the ZIP
   a root-relative path replaces the base's whole path. The same holds for a
   listing's `thumb_url`.
 
+#### Dragging a folder or selection
+
+Send `POST /api/files/archive/download` with `mode` set to `drag-zip` and
+`paths` set to the selected files or folders. The response includes a
+single-use URL, the ZIP name and a 60-second lifetime. The explorer asks for
+it when the mouse button goes down on the rows (the press that may start a
+drag), never on a hover or a selection change, and only for at most
+`capabilities.drag_zip.max_paths` rows (above it the answer is `413`);
+`drag_zip` is absent for an anonymous caller and on an older server. When the
+browser fetches the URL at drop time, the server checks access again, walks
+the selection and streams one ZIP. An embedded client must forward the
+returned URL under its base path.
+
 #### A single file: the drag-out link
 
 ```
@@ -951,9 +967,7 @@ drag-out, whose download stack sends no `Authorization` header. What differs
 from an archive ticket:
 
 - **Exactly one path, and a file.** A folder is `409 {"code":"IS_FOLDER"}`:
-  the explorer mints these speculatively (below), and minting a folder's
-  archive walks its whole subtree - work nobody asked for, on every folder a
-  pointer crosses. Download gives a folder as an archive.
+  use `drag-zip` for a folder or a selection of multiple items.
 - **A minute, once.** `ttl_seconds` is at most 60; `expires_in_seconds` may
   shorten it, never lengthen it. A lapsed link is `410`, a used one `404`.
 - **Re-judged at the redeem, as its owner.** An archive ticket carries the

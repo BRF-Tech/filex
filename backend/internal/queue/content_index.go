@@ -4,15 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"path"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/brf-tech/filex/backend/internal/dbsetting"
 	"github.com/brf-tech/filex/backend/internal/e2e" /* wiring:e2 */
 	"github.com/brf-tech/filex/backend/internal/filebody"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -47,6 +50,17 @@ const (
 	ContentIndexPoll    = 2 * time.Second
 )
 
+// TypeContentOCR is the op type that recognises the pages of a PDF that carry
+// no text layer (task #221). It is a job of its own, in a pool of its own
+// (ContentOCRWorkers), because recognition takes minutes where reading a text
+// layer takes milliseconds: run inside content_index it held one of that
+// pool's workers for every scanned PDF, and two hundred scans uploaded at once
+// stopped the indexing of every other file behind them.
+const TypeContentOCR = "content_ocr"
+
+// ContentOCRWorkers is how many PDFs are recognised at once, per process.
+const ContentOCRWorkers = 1
+
 // NodeGetter is the slim store contract the content job needs.
 type NodeGetter interface {
 	GetNode(ctx context.Context, id int64) (*model.Node, error)
@@ -80,6 +94,12 @@ type ContentIndexer struct {
 	// extractMemory is the memory ceiling of one extraction process, asked
 	// per file (search.Index.ExtractMemory; nil: search.AutoExtractUnknown).
 	extractMemory func() uint64
+	// ocrQueue takes the content_ocr jobs (AttachOCR; nil: scanned pages are
+	// not read). ocrTools and ocrRun are the tools' presence and how they
+	// run, swapped by tests.
+	ocrQueue Driver
+	ocrTools func() bool
+	ocrRun   func(ceiling uint64) extract.ToolRunner
 }
 
 // NewContentIndexer wires the job. maxBytes <= 0 falls back to
@@ -159,13 +179,83 @@ func (c *ContentIndexer) extractSlot(ctx context.Context) (func(), error) {
 	return func() { once.Do(func() { <-c.slots }) }, nil
 }
 
+// AttachOCR hands the PDFs whose pages carry no text layer to the content_ocr
+// job on d (HandleOCR, in a pool of its own). Without it only text layers are
+// read.
+func (c *ContentIndexer) AttachOCR(d Driver) { c.ocrQueue = d }
+
+// ceiling is the memory ceiling of one extraction process in force.
+func (c *ContentIndexer) ceiling() uint64 {
+	if c.extractMemory != nil {
+		return c.extractMemory()
+	}
+	return search.AutoExtractUnknown
+}
+
+// ocrOn reports whether scanned pages are read: a queue to hand them to,
+// search.pdf_ocr switched on, and both tools installed.
+func (c *ContentIndexer) ocrOn(ctx context.Context) bool {
+	if c.ocrQueue == nil {
+		return false
+	}
+	g, _ := c.store.(dbsetting.Getter)
+	if !search.PDFOCRSetting.Resolve(ctx, g) {
+		return false
+	}
+	if c.ocrTools != nil {
+		return c.ocrTools()
+	}
+	return extract.PDFOCRAvailable()
+}
+
+// isPDF reports whether n is read by the PDF extractor.
+func isPDF(n *model.Node) bool {
+	return extract.IsPDF(extract.For(n.Mime, nodeExt(n.Name)))
+}
+
+// oversizedScan reports whether n is over the ordinary source limit but may
+// still be a scan the OCR job reads: a PDF within extract.PDFOCRMaxBytes, with
+// OCR on. Its text layer is not read (the limit stands for it); only a PDF
+// with no text layer at all is recognised.
+func (c *ContentIndexer) oversizedScan(ctx context.Context, n *model.Node) bool {
+	return n.Size > c.limit() && n.Size <= extract.PDFOCRMaxBytes && isPDF(n) && c.ocrOn(ctx)
+}
+
+// enqueueOCR hands n to the content_ocr job. One waiting job per file is
+// enough: it reads the bytes the file has when it runs.
+func (c *ContentIndexer) enqueueOCR(ctx context.Context, n *model.Node) {
+	_, err := c.ocrQueue.Enqueue(ctx, Op{
+		Type:     TypeContentOCR,
+		Payload:  map[string]any{"node_id": n.ID},
+		DedupKey: TypeContentOCR + ":" + strconv.FormatInt(n.ID, 10),
+	})
+	if err != nil && !errors.Is(err, ErrDuplicate) {
+		slog.Warn("content-index: OCR enqueue failed",
+			slog.Int64("node", n.ID), slog.String("err", err.Error()))
+	}
+}
+
+// run is how an OCR tool runs: contained, at the extraction ceiling.
+func (c *ContentIndexer) run(ceiling uint64) extract.ToolRunner {
+	if c.ocrRun != nil {
+		return c.ocrRun(ceiling)
+	}
+	return func(ctx context.Context, stdout io.Writer, bin string, args ...string) error {
+		return contain.Tool(ctx, ceiling, stdout, bin, args...)
+	}
+}
+
 // Eligible reports whether n qualifies for content extraction: a live file
 // within the size cap whose mime/extension has a registered extractor.
 func (c *ContentIndexer) Eligible(n *model.Node) bool {
+	return c.eligible(context.Background(), n)
+}
+
+func (c *ContentIndexer) eligible(ctx context.Context, n *model.Node) bool {
 	if n == nil || n.Type != model.NodeTypeFile || n.DeletedAt != nil {
 		return false
 	}
-	if n.Size <= 0 || n.Size > c.limit() {
+	if n.Size <= 0 || (n.Size > c.limit() && !c.oversizedScan(ctx, n)) {
 		return false
 	}
 	/* wiring:e2 — the encrypted-folder marker is metadata, never content. */
@@ -180,7 +270,7 @@ func (c *ContentIndexer) Eligible(n *model.Node) bool {
 // enqueue failures are logged, never surfaced — search freshness must not
 // cost a write.
 func (c *ContentIndexer) Enqueue(ctx context.Context, drv Driver, n *model.Node) {
-	if drv == nil || !c.on() || !c.Eligible(n) {
+	if drv == nil || !c.on() || !c.eligible(ctx, n) {
 		return
 	}
 	if _, err := drv.Enqueue(ctx, Op{
@@ -206,7 +296,7 @@ func (c *ContentIndexer) Handle(ctx context.Context, op Op) error {
 		// Deleted before the worker got to it — nothing to index.
 		return nil
 	}
-	if !c.on() || !c.Eligible(n) {
+	if !c.on() || !c.eligible(ctx, n) {
 		return nil
 	}
 	ex := extract.For(n.Mime, nodeExt(n.Name))
@@ -226,6 +316,12 @@ func (c *ContentIndexer) Handle(ctx context.Context, op Op) error {
 		return c.index.IndexNodeContent(ctx, n, "")
 	}
 	/* /wiring:e2 */
+	if n.Size > c.limit() {
+		// Eligible over the limit only as a possible scan: the OCR job
+		// decides, and the text layer is not read here.
+		c.enqueueOCR(ctx, n)
+		return nil
+	}
 	release, err := c.extractSlot(ctx)
 	if err != nil {
 		return err
@@ -260,7 +356,17 @@ func (c *ContentIndexer) Handle(ctx context.Context, op Op) error {
 	body := io.MultiReader(bytes.NewReader(head[:nRead]), rc)
 	/* /wiring:e2 */
 
-	text, err := c.extract(ctx, ex, n, io.LimitReader(body, c.limit()))
+	// A PDF tells which of its pages have no text layer when OCR is on; the
+	// text it has is indexed now, and those pages are recognised by the
+	// content_ocr job, so this worker is free again in milliseconds.
+	var text string
+	var blank uint32
+	scan := extract.IsPDF(ex) && n.Size <= extract.PDFOCRMaxBytes && c.ocrOn(ctx)
+	if scan {
+		text, err = contain.PDF(ctx, io.LimitReader(body, c.limit()), c.ceiling(), &blank)
+	} else {
+		text, err = c.extract(ctx, ex, n, io.LimitReader(body, c.limit()))
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			// The job itself was stopped (filex is shutting down): nothing
@@ -285,7 +391,144 @@ func (c *ContentIndexer) Handle(ctx context.Context, op Op) error {
 	if err := c.index.IndexNodeContent(ctx, n, text); err != nil {
 		return fmt.Errorf("content-index: index node %d: %w", n.ID, err)
 	}
+	if scan && blank != 0 && int64(len(text)) < extract.DefaultLimit {
+		c.enqueueOCR(ctx, n)
+	}
 	return nil
+}
+
+// HandleOCR processes one content_ocr op: it recognises the pages of a PDF
+// that carry no text layer (extract.OCRPages) and indexes them with the text
+// layer. A PDF over the ordinary source limit is recognised only when it has
+// no text layer at all; its text layer is not indexed.
+//
+// It holds an extraction slot only while it copies the file and reads its
+// text layer; the tools run outside it, one page at a time, at the
+// extraction memory ceiling (contain.Tool). A failed or stopped tool keeps
+// what was read: the file is indexed with its text layer.
+func (c *ContentIndexer) HandleOCR(ctx context.Context, op Op) error {
+	nodeID := payloadInt64(op.Payload, "node_id")
+	if nodeID == 0 {
+		return nil
+	}
+	n, err := c.store.GetNode(ctx, nodeID)
+	if err != nil || n == nil {
+		return nil
+	}
+	if !c.on() || !c.ocrOn(ctx) || !c.eligible(ctx, n) || !isPDF(n) || n.Size > extract.PDFOCRMaxBytes {
+		return nil
+	}
+	/* wiring:e2 — never content from an encrypted subtree (see Handle). */
+	if lk, ok := c.store.(e2e.NodeByPathLookup); ok && e2e.UnderEncrypted(ctx, lk, n.StorageID, n.Path) {
+		if c.index == nil {
+			return nil
+		}
+		return c.index.IndexNodeContent(ctx, n, "")
+	}
+	/* /wiring:e2 */
+	release, err := c.extractSlot(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	source, encrypted, err := c.stageScan(ctx, n)
+	if err != nil {
+		return err
+	}
+	if source != "" {
+		defer os.Remove(source)
+	}
+	var text string
+	var blank uint32
+	if !encrypted {
+		text, err = c.readLayer(ctx, source, &blank)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			slog.Warn("content-ocr: text layer failed; indexing without content",
+				slog.Int64("node", n.ID), slog.String("path", n.Path), slog.String("err", err.Error()))
+			text, blank = "", 0
+		}
+	}
+	release()
+	if n.Size > c.limit() && strings.TrimSpace(text) != "" {
+		// Over the ordinary limit with a text layer: not a scan, and its
+		// text is not read (search.content_max_mb). Recorded empty, so the
+		// file is not handed over again until it changes.
+		text, blank = "", 0
+	}
+	if blank != 0 {
+		text, err = extract.OCRPages(ctx, c.run(c.ceiling()), source, blank, text)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			slog.Warn("content-ocr: recognition incomplete",
+				slog.Int64("node", n.ID), slog.String("path", n.Path), slog.String("err", err.Error()))
+		}
+	}
+	if c.index == nil {
+		return nil
+	}
+	if err := c.index.IndexNodeContent(ctx, n, text); err != nil {
+		return fmt.Errorf("content-ocr: index node %d: %w", n.ID, err)
+	}
+	return nil
+}
+
+// stageScan copies n's bytes, at most extract.PDFOCRMaxBytes, to a temporary
+// file the tools can open by path, and returns its path. Poppler never sees
+// a partly read file, and never ciphertext: an end-to-end encrypted file is
+// reported as encrypted and not copied (source "").
+func (c *ContentIndexer) stageScan(ctx context.Context, n *model.Node) (source string, encrypted bool, err error) {
+	drv, err := c.resolver(n.StorageID)
+	if err != nil {
+		return "", false, fmt.Errorf("content-ocr: resolve storage %d: %w", n.StorageID, err)
+	}
+	src, err := c.body.Resolve(ctx, drv, n.StorageID, n.Path, n)
+	if err != nil {
+		return "", false, fmt.Errorf("content-ocr: resolve %q: %w", n.Path, err)
+	}
+	rc, err := src.Open(ctx)
+	if err != nil {
+		return "", false, fmt.Errorf("content-ocr: read %q: %w", n.Path, err)
+	}
+	defer rc.Close()
+	/* wiring:e2 — the magic sniff of Handle. */
+	head := make([]byte, len(e2e.MagicPrefix))
+	nRead, _ := io.ReadFull(rc, head)
+	if nRead == len(head) && e2e.HasEncryptedPrefix(head) {
+		return "", true, nil
+	}
+	/* /wiring:e2 */
+	tmp, err := os.CreateTemp("", "filex-scan-*.pdf")
+	if err != nil {
+		return "", false, err
+	}
+	written, err := io.Copy(tmp, io.LimitReader(io.MultiReader(bytes.NewReader(head[:nRead]), rc), extract.PDFOCRMaxBytes+1))
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil && written > extract.PDFOCRMaxBytes {
+		err = fmt.Errorf("content-ocr: %q grew past %d bytes", n.Path, int64(extract.PDFOCRMaxBytes))
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", false, err
+	}
+	return tmp.Name(), false, nil
+}
+
+// readLayer reads the text layer of the staged PDF at source, in a process of
+// its own, and marks its pages without one in blank.
+func (c *ContentIndexer) readLayer(ctx context.Context, source string, blank *uint32) (string, error) {
+	f, err := os.Open(source)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	return contain.PDF(ctx, f, c.ceiling(), blank)
 }
 
 // nodeExt returns the lower-case extension of name without the dot.

@@ -2796,7 +2796,8 @@
     "/api/files/archive/download": {
       "post": {
         "operationId": "archiveDownloadTicket",
-        "summary": "Mint a ticket that downloads a selection as one archive (`/z/{ticket}`)",
+        "summary": "Prepare a download at /z/{ticket}",
+        "description": "Set mode to zip (default) for an archive, file for a single file, or drag-zip for a folder or selection walked at drop time. A drag-zip ticket lasts one minute and works once.",
         "tags": [
           "Archives"
         ],
@@ -6255,6 +6256,156 @@
         "x-filex-token-verb": "write"
       }
     },
+    "/api/files/ops/{id}/pause": {
+      "post": {
+        "operationId": "pauseOp",
+        "summary": "Pause a cross-storage transfer at a file boundary",
+        "tags": [
+          "Operations"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{op}`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "$ref": "#/components/schemas/Op"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This transfer cannot perform the requested action in its current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
+    "/api/files/ops/{id}/resume": {
+      "post": {
+        "operationId": "resumeOp",
+        "summary": "Resume a paused cross-storage transfer",
+        "tags": [
+          "Operations"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{op}`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "$ref": "#/components/schemas/Op"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This transfer cannot perform the requested action in its current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
+    "/api/files/ops/{id}/retry": {
+      "post": {
+        "operationId": "retryOp",
+        "summary": "Retry a failed cross-storage transfer",
+        "tags": [
+          "Operations"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{op}`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "$ref": "#/components/schemas/Op"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This transfer cannot perform the requested action in its current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
     "/api/files/permissions": {
       "get": {
         "operationId": "listGrants",
@@ -7976,6 +8127,7 @@
       "get": {
         "operationId": "quotaMe",
         "summary": "The caller's usage and limit",
+        "description": "When a tenant limit applies or the caller is an administrator, tenant contains used_bytes, pending_bytes and quota_bytes. Zero means unlimited.",
         "tags": [
           "Quota"
         ],
@@ -8153,6 +8305,148 @@
           "url": "https://github.com/BRF-Tech/filex/blob/main/docs/BACKEND.md#post-apifilessave-text"
         },
         "x-filex-token-verb": "write"
+      }
+    },
+    "/api/files/saved-searches": {
+      "get": {
+        "operationId": "listSavedSearches",
+        "summary": "List personal saved searches",
+        "tags": [
+          "Search"
+        ],
+        "description": "Personal searches belong to the signed-in account. Confined identities cannot use this endpoint.",
+        "responses": {
+          "200": {
+            "description": "List personal saved searches.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "searches": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SavedSearch"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createSavedSearch",
+        "summary": "Save a search",
+        "tags": [
+          "Search"
+        ],
+        "description": "Personal searches belong to the signed-in account. Confined identities cannot use this endpoint.",
+        "responses": {
+          "201": {
+            "description": "Save a search.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedSearch"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "description": "The account already has 100 saved searches."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedSearch"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/files/saved-searches/{id}": {
+      "put": {
+        "operationId": "replaceSavedSearch",
+        "summary": "Replace a saved search",
+        "tags": [
+          "Search"
+        ],
+        "description": "Personal searches belong to the signed-in account. Confined identities cannot use this endpoint.",
+        "responses": {
+          "200": {
+            "description": "Replace a saved search.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedSearch"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedSearch"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteSavedSearch",
+        "summary": "Delete a saved search",
+        "tags": [
+          "Search"
+        ],
+        "description": "Personal searches belong to the signed-in account. Confined identities cannot use this endpoint.",
+        "responses": {
+          "204": {
+            "description": "Delete a saved search."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
       }
     },
     "/api/files/search": {
@@ -9699,6 +9993,11 @@
           "etag": {
             "type": "string"
           },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "SHA-256 of the file contents when a current digest is available."
+          },
           "owner_id": {
             "type": "integer",
             "format": "int64"
@@ -9839,6 +10138,8 @@
             "enum": [
               "pending",
               "running",
+              "pausing",
+              "paused",
               "ok",
               "failed",
               "partial",
@@ -10289,6 +10590,91 @@
         "required": [
           "path"
         ]
+      },
+      "SavedSearch": {
+        "type": "object",
+        "required": [
+          "name",
+          "query"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "readOnly": true
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Search text, up to 4096 bytes."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "name",
+              "content",
+              "all"
+            ],
+            "default": "name"
+          },
+          "target": {
+            "type": "string",
+            "description": "Search location, up to 4096 bytes."
+          },
+          "filters": {
+            "type": "object",
+            "description": "Advanced search filters, up to 8192 bytes.",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "modified": {
+                "type": "string"
+              },
+              "size": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "aroundDate": {
+                "type": "string"
+              },
+              "aroundSpan": {
+                "type": "string"
+              },
+              "pathMode": {
+                "type": "string"
+              },
+              "pathBase": {
+                "type": "string"
+              },
+              "people": {
+                "type": "string"
+              },
+              "sizeMin": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "sizeMax": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          }
+        }
       },
       "Draft": {
         "type": "object",

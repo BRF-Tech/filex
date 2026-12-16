@@ -51,14 +51,16 @@ address's, so it tells nobody whose link a token was.
 
 ⚠ **Not a share: download tickets.** Two other kinds of credential-free URL
 exist, and neither is a share: the one-off archive of a selection (`/z/…`, from
-**Download** on several rows) and the one-file link the web app puts on a file
-you drag out onto your desktop (the same `/z/…`). They are not listed under
+**Download** on several rows) and the link a browser carries when you drag
+out onto your desktop: a one-file link on a file in the web app, and since
+0.69 a ZIP link on a folder or a selection, in any session (the same `/z/…`).
+They are not listed under
 **Shares** and cannot be revoked there, because there is nothing left to revoke
 by the time you could: they work once, for minutes (a drag link for one minute
 at most), only for what you selected, and a drag link is checked again against
-*your* permissions at the moment it is used. Each drag-out download is in the
-Audit log. To give someone a file, make a share link - a ticket you copy out of
-your browser is already spent or about to be.
+*your* permissions at the moment it is used. Each download through a
+one-file drag link is in the Audit log. To give someone a file, make a share
+link - a ticket you copy out of your browser is already spent or about to be.
 
 - [Share links (download)](#share-links-download)
 - [A link follows its creator](#a-link-follows-its-creator)

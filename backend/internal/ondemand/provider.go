@@ -397,15 +397,10 @@ func (h *homeNamed) name(e Entry, added, taken map[string]bool) string {
 	}
 	free := func(n string) bool {
 		k := localname.Key(n, h.goos)
-		return n != "" && !added[k] && !taken[k] && !h.listed[k]
+		return !added[k] && !taken[k] && !h.listed[k]
 	}
-	if n := homename.Local(label, h.goos); h.wants[localname.Key(n, h.goos)] < 2 && free(n) {
-		return n
-	}
-	if n := homename.Marked(label, e.Name, h.goos); free(n) {
-		return n
-	}
-	return ""
+	shared := h.wants[localname.Key(homename.Local(label, h.goos), h.goos)] > 1
+	return homename.Choose(label, e.Name, h.goos, shared, free)
 }
 
 // shows reports whether the local item at path already stands for e: a

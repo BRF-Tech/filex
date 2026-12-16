@@ -287,6 +287,34 @@ leak text from a file the caller couldn't open.
 
 ---
 
+## Saved searches
+
+In **Advanced search**, enter the query, choose filters, click **Save search**
+and give it a name. Open it under **Saved searches** in the navigation panel
+on any device signed in to the same account. Each entry works as a smart
+folder. Opening it runs the query again with current permissions, so new
+matches appear and inaccessible files disappear. Removing a search leaves
+the files alone.
+
+A saved search shows its own name in the breadcrumb and on its tab. Clicking
+a column header sorts the results already on screen; it does not run the
+search again. A saved search that has been deleted, or that belongs to
+another account, says it cannot be found instead of showing an empty list.
+
+Each account can keep up to 100 searches. Saving one more says the limit is
+reached; delete one first. Saving is unavailable inside encrypted folders.
+
+Saved searches belong to a person. An app's API key and a session confined
+to one folder (an embed limited to a folder) have none: the server says so
+in `GET /api/files/capabilities` (`saved_searches: false`), the explorer
+never asks for the list, and the command palette keeps the searches saved in
+that browser, as it did before 0.69.
+
+Searches saved in a browser before 0.69 have no account attached. The
+command palette offers once to import them and names the account they would
+go to. Whether the offer is taken or declined, it is not made again in that
+browser, for any account.
+
 ## Query syntax
 
 A query is free text, optionally carrying tag filters.
@@ -589,11 +617,13 @@ working".
 | Family | Types | How |
 |---|---|---|
 | Plain text & code | `txt` `md` `csv` `tsv` `json` `log` `xml` `html` `css` `go` `js` `ts` `py` `php` `sh` `sql` `yaml` `toml` `ini` … (plus any `text/*` mime) | direct read; invalid UTF-8 and NUL bytes dropped |
-| PDF | `pdf` | text layer via a pure-Go reader; **scanned/image-only PDFs yield no text** (that's OCR's job, a separate optional extractor) |
+| PDF | `pdf` | isolated text reader, then optional OCR on pages without text |
 | Office | `docx` `xlsx` `pptx` | native OOXML (zip+XML) walk - document body / shared strings / slide text |
 
 **Limits.** Source files larger than the size limit (**Admin → Settings → General →
-Search settings**, default **5 MB**, 1-1024) are skipped entirely; extracted text is
+Search settings**, default **5 MB**, 1-1024) are skipped; the one exception is a
+PDF with no text layer at all, which [OCR](#scanned-pdf-indexing) may still
+read up to 50 MiB. Extracted text is
 always capped at **200 KiB** per file. Corrupt or unextractable files index as "no content" -
 never as job failures.
 
@@ -641,8 +671,9 @@ clients see the ordering they always did.
 **Turning it off / tuning.** Since 0.57 these are settings an administrator
 changes on **Admin → Settings → General → Search settings** (or `PATCH /api/admin/search/settings`,
 [below](#get-and-patch-apiadminsearchsettings)): **Search inside files** (the
-switch), the **size limit**, **Memory for indexing** and **Memory for reading
-one file**. The switch, the limit and the ceiling apply to the next file, the
+switch), **Read scanned PDFs with OCR** ([since 0.69](#scanned-pdf-indexing)),
+the **size limit**, **Memory for indexing** and **Memory for reading
+one file**. The switches, the limit and the ceiling apply to the next file, the
 memory share at once - no restart.
 Switched off, nothing new is read and a queued extraction does nothing when it
 comes up; text already in the index keeps matching. Switched back on, files
@@ -656,6 +687,7 @@ nothing; change the setting instead.
 
 ```bash
 FILEX_SEARCH_CONTENT=0            # first value of "Search inside files" (default: on)
+FILEX_SEARCH_PDF_OCR=0            # first value of "Read scanned PDFs with OCR" (default: on)
 FILEX_SEARCH_CONTENT_MAX=5242880  # first value of the size limit, in BYTES (stored in MB, rounded up)
 FILEX_SEARCH_MEMORY_PERCENT=25    # first value of "Memory for indexing" (1-50, default 25)
 FILEX_SEARCH_EXTRACT_MEMORY_MB=0  # first value of "Memory for reading one file" (MB, 0 = from the budget)
@@ -687,6 +719,41 @@ copied; expect a burst of queue jobs proportional to your text-like file count.
 
 ---
 
+### Scanned PDF indexing
+
+Enable content search and PDF OCR under **Admin → Settings → General →
+Search settings**. The server needs Poppler's `pdftoppm` and Tesseract
+(`pdf_ocr_available` in the [search settings](#get-and-patch-apiadminsearchsettings)
+says whether both are there). The full image ships `pdftoppm` and no image
+ships Tesseract: install it where filex runs, or build an image of your own on
+top of filex's. Tesseract is asked for Turkish and English first and falls
+back to its default language when those language packs are missing. Set
+`FILEX_TESSERACT_BIN` if Tesseract is outside the server's PATH. After installing the tools or
+enabling OCR, rebuild the index with content re-extraction to include older
+scans. Turning OCR off leaves existing results in the index.
+
+Recognition is a queue job of its own, `content_ocr` (*Text recognition
+(OCR)* on **Admin → Queue**), with a worker of its own: each process
+recognises one PDF at a time, a file waits in the queue once however often it
+changes, and the ordinary content jobs never wait for it. A PDF within the size limit has its text layer read and
+indexed as usual; when some of its first 30 pages carry no text, it is handed
+to `content_ocr`, which renders those pages one at a time and adds what
+Tesseract reads. The 50 MiB allowance belongs to recognition alone: a PDF
+over the ordinary size limit and up to 50 MiB is handed to `content_ocr` too,
+which recognises it only if it has no text layer at all. The text layer of a
+larger PDF is never indexed; the size limit stands for it.
+
+`pdftoppm` and `tesseract` read a document nobody vetted, so they run with the
+limits of an [extraction process](#content-search): the memory for reading one
+file (`search.extract_memory_mb`), and on Linux they are stopped once their
+resident memory passes it and are the first processes the kernel's OOM killer
+picks. They get a trimmed environment (paths, locale, temporary directory)
+and Tesseract runs on one thread. Recognition takes at most two minutes per
+document and 30 seconds per Tesseract call, including the fallback without
+the `tur+eng` languages. A tool that fails or is stopped keeps the text read
+so far: the file is still indexed with its text layer. Encrypted files are
+excluded.
+
 ## Configuration
 
 Search is **on by default**:
@@ -697,12 +764,13 @@ Search is **on by default**:
 | `search.enabled` | `config.yaml` | `true` | Same switch in YAML form. |
 | `search.index_path` | `config.yaml` **only** | `<data_dir>/search.bleve` | Where the Bleve directory lives. **No env override** - set it in the file if you want the index somewhere else (e.g. a faster disk). |
 | `search.content` | Admin → Settings → General; first value from `FILEX_SEARCH_CONTENT` / `search.content` | `true` | [Content search](#content-search) switch - off stops reading file text (already-indexed content keeps matching). Live. |
-| `search.content_max_mb` | Admin → Settings → General; first value from `FILEX_SEARCH_CONTENT_MAX` (bytes) / `search.content_max_bytes` | `5` (MB, 1-1024) | Source files above this size are never content-extracted. Live. |
+| `search.pdf_ocr` | Admin → Settings → General; first value from `FILEX_SEARCH_PDF_OCR` | `true` | [OCR for scanned PDFs](#scanned-pdf-indexing) when both tools are installed. Applies to the next PDF read; a rebuild with content re-extraction brings it to the PDFs indexed before. Live. |
+| `search.content_max_mb` | Admin → Settings → General; first value from `FILEX_SEARCH_CONTENT_MAX` (bytes) / `search.content_max_bytes` | `5` (MB, 1-1024) | Ordinary source limit: no text layer is read above it. Only a PDF with no text layer at all may still be [recognised](#scanned-pdf-indexing), up to 50 MiB. Live. |
 | `search.memory_percent` | Admin → Settings → General; first value from `FILEX_SEARCH_MEMORY_PERCENT` / `search.memory_percent` | `25` (1-50) | Share of the memory filex was given (container limit, else machine RAM) that indexing may take. Over it, extraction and a rebuild wait. Applied when saved. See [Content search](#content-search). |
-| `search.extract_memory_mb` | Admin → Settings → General; first value from `FILEX_SEARCH_EXTRACT_MEMORY_MB` | `0` (MB, 0-16384; 0 = from the budget) | Memory one PDF or office extraction process may reach before it is stopped and the file is indexed by its name only. Automatic: the budget shared by the extractions that run at once, 256 MB to 1 GB. Under 64 counts as 64. Live. See [Content search](#content-search). |
+| `search.extract_memory_mb` | Admin → Settings → General; first value from `FILEX_SEARCH_EXTRACT_MEMORY_MB` | `0` (MB, 0-16384; 0 = from the budget) | Memory one PDF or office extraction process, and each OCR tool, may reach before it is stopped and the file is indexed by its name only (by the text already read, for OCR). Automatic: the budget shared by the extractions that run at once, 256 MB to 1 GB. Under 64 counts as 64. Live. See [Content search](#content-search). |
 | `search.auto_rebuild` | Admin → Settings → General; first value from `FILEX_SEARCH_AUTO_REBUILD` / `search.auto_rebuild` | `true` | Repair an index written by an older document schema, in the background, at startup. Off leaves it alone - the index keeps reporting `needs_rebuild` and you rebuild when it suits you. Read at startup. See [Upgrading an existing index](#upgrading-an-existing-index). |
 
-⚠ The five rows above are **settings**, kept in the database: the variable or
+⚠ The six rows above are **settings**, kept in the database: the variable or
 YAML key gives a setting its first value on a boot where it has none, and is
 ignored from then on (the rule every admin-editable setting follows -
 [CONFIGURATION.md](CONFIGURATION.md)). `FILEX_SEARCH_ENABLED` and
@@ -881,7 +949,7 @@ the palette with a user granted one folder of three.
 A ⌘K result is also something to act on: its row opens the file (or folder), has
 a download button (a folder downloads as one `.zip`), and drags out the way a
 row of the file list does - through the desktop app's own drag, or, in a
-browser, as a single-file download where the session is a cookie.
+browser that supports drag downloads, as a file or a folder ZIP.
 
 ### `GET /api/ai/search?path=<adapter://>&q=…` - token / agent surface
 
@@ -988,6 +1056,7 @@ index).
 ```json
 {
   "content": true,
+  "pdf_ocr": true, "pdf_ocr_available": true,
   "content_max_mb": 5, "content_max_mb_min": 1, "content_max_mb_max": 1024,
   "memory_percent": 25, "memory_percent_min": 1, "memory_percent_max": 50,
   "memory_budget_bytes": 1073741824,
@@ -1006,16 +1075,18 @@ index).
   came to in the running server, of how much memory, read from where
   (`memory_from_kind`: `container`, `host`, or empty when it could not be read
   and indexing runs without a budget).
+- `pdf_ocr` enables OCR for scanned pages. The read-only `pdf_ocr_available`
+  reports whether the worker tools are present.
 - `index_enabled` - whether this server opened the index (`FILEX_SEARCH_ENABLED`,
   read-only). The settings can be changed either way and apply once it is on.
 - `extract_memory_bytes` / `extract_memory_auto` - the memory ceiling of one
   extraction process in force, and whether it came from the budget
   (`extract_memory_mb` is `0`).
 
-`PATCH` takes any of `content`, `content_max_mb`, `memory_percent`,
+`PATCH` takes any of `content`, `pdf_ocr`, `content_max_mb`, `memory_percent`,
 `auto_rebuild`, `extract_memory_mb` and answers the same shape. A number outside
 its bounds is **refused** (`400` with `field` and a `message` in the reader's
-language), never clamped; `content`, `content_max_mb` and `extract_memory_mb`
+language), never clamped; `content`, `pdf_ocr`, `content_max_mb` and `extract_memory_mb`
 apply to the next file, `memory_percent` at once, `auto_rebuild` at the next
 start.
 

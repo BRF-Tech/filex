@@ -123,16 +123,16 @@ func TestLinkStateMigrationGoesUpDownAndUpOnEveryEngine(t *testing.T) {
 
 			// The catalogue the upgrade finds, written as 0.53 wrote it.
 			store := drv.NewStore(sqlDB)
-			st := createEngineStorage(t, store)
+			st := &model.Storage{ID: seedLegacyStorage(t, sqlDB, e, "local")}
 			_, err = sqlDB.ExecContext(ctx, fmt.Sprintf(
 				`INSERT INTO nodes (storage_id, name, path, path_hash, type, size, sync_state)
 				 VALUES (%d, 'archive', '/archive', '%s', 'symlink', 0, 'synced')`,
 				st.ID, pathkey.Hash(st.ID, "/archive")))
 			require.NoError(t, err, "%s: a link row from before 00098", e.name)
+			require.NoError(t, db.Migrate(ctx, drv, sqlDB), "%s: the upgrade to 00098", e.name)
 			link, err := store.GetNodeByPath(ctx, st.ID, pathkey.Hash(st.ID, "/archive"))
 			require.NoError(t, err, e.name)
 
-			require.NoError(t, db.Migrate(ctx, drv, sqlDB), "%s: the upgrade to 00098", e.name)
 			got, err := store.NodeLinkStates(ctx, []int64{link.ID})
 			require.NoError(t, err, e.name)
 			require.Empty(t, got, "%s: a link row from before the upgrade has no reason yet", e.name)
@@ -148,9 +148,10 @@ func TestLinkStateMigrationGoesUpDownAndUpOnEveryEngine(t *testing.T) {
 			require.NoError(t, goose.DownToContext(ctx, sqlDB, ".", versionBeforeLinkState), "%s: down", e.name)
 			_, err = sqlDB.ExecContext(ctx, `SELECT link_state FROM nodes`)
 			require.Error(t, err, "%s: down drops the column", e.name)
-			n, err := store.GetNode(ctx, link.ID)
+			var typ model.NodeType
+			err = sqlDB.QueryRowContext(ctx, fmt.Sprintf("SELECT type FROM nodes WHERE id=%d", link.ID)).Scan(&typ)
 			require.NoError(t, err, "%s: the row reads without the column", e.name)
-			require.Equal(t, model.NodeTypeSymlink, n.Type, e.name)
+			require.Equal(t, model.NodeTypeSymlink, typ, e.name)
 
 			require.NoError(t, db.Migrate(ctx, drv, sqlDB), "%s: up again", e.name)
 			got, err = store.NodeLinkStates(ctx, []int64{link.ID})

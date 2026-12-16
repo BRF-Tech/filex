@@ -283,7 +283,7 @@ func (h *file) Close() error {
 
 	ctx := context.WithoutCancel(h.fs.ctx)
 	if u := auth.UserFrom(ctx); u != nil && h.fs.srv.cfg.Quota != nil {
-		if err := h.fs.srv.cfg.Quota.CheckFile(ctx, u.ID, h.size, h.size); err != nil {
+		if err := h.fs.srv.cfg.Quota.CheckFileOn(ctx, u.ID, h.target.Storage.ID, h.size, h.size); err != nil {
 			return mapErr(err)
 		}
 	}

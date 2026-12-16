@@ -15,9 +15,19 @@
 // pairs a folder with one picked OUTSIDE the account root, through the same
 // IPC as App settings' "Sync a folder…".
 //
+// And an account's own folder kept by itself (#483): named after its owner on
+// the disk (the engine's choice, `filex sync keep-name`), and kept again after
+// "Keep online only" left the local copy, the folder that copy is in is taken
+// over - not a second one beside it, and nothing downloaded a second time.
+// The fixture is made on the server the run is given: sign-up with Settings →
+// New accounts' own folder switched on for the run and put back after.
+//
 // Run: node scripts/keep-e2e.mjs
-// Env: FILEX_SERVER, FILEX_EMAIL, FILEX_PASSWORD, FILEX_STORAGE
+// Env: FILEX_SERVER, FILEX_EMAIL, FILEX_PASSWORD, FILEX_STORAGE. The account is
+// the platform's administrator (the own-folder phase switches sign-up on for
+// the run), on a single-tenant server with password sign-in.
 
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,6 +43,13 @@ const OTHER_REMOTE = `${STORAGE}://${OTHER}`;
 // #481 - synced through "Sync this folder…" into a folder the person picks.
 const PICK = 'keep-e2e-pick';
 const PICK_REMOTE = `${STORAGE}://${PICK}`;
+// #483 - the parent the run's own folders are made in, and their owner. The
+// owner's name is a plain one every OS holds as it is, so the leaf the engine
+// must choose IS that name: nothing of the naming rule is written here.
+const HOMES = 'keep-e2e-homes';
+const HOMES_REMOTE = `${STORAGE}://${HOMES}`;
+const RUN = randomBytes(4).toString('hex');
+const OWNER = { name: `Keep Owner ${RUN}`, email: `keep-owner-${RUN}@example.test`, password: `Kp-${randomBytes(12).toString('hex')}-9z` };
 
 // Where the app will mirror. Handed over as the answer to the root picker, so
 // the first keep does not stop at a dialog.
@@ -99,6 +116,141 @@ async function clickMenuItem(win, label) {
 
 const pairsOf = (st) => (st.syncFolders ?? []).map((p) => `${p.remotePath} -> ${p.localPath}`);
 
+const jsonOf = async (res, what) => {
+  if (!res.ok) throw new Error(`${what}: ${res.status} ${(await res.text().catch(() => '')).slice(0, 160)}`);
+  return res.json();
+};
+const listOf = (body, key) => (Array.isArray(body) ? body : (body?.[key] ?? body?.items ?? []));
+
+/** Settings → New accounts as the run found it, to put back. */
+let newAccountsBefore = null;
+
+/** A new account with a folder of its own, made the way the server makes
+ *  them (a sign-up with the setting on); the folder's wire path. */
+async function makeOwnFolder() {
+  const storages = listOf(await jsonOf(await api('/api/admin/storages', {}, token), 'storages'), 'storages');
+  const storage = storages.find((s) => s.name === STORAGE);
+  if (!storage) throw new Error(`no storage named ${STORAGE}`);
+  newAccountsBefore = await jsonOf(await api('/api/admin/new-accounts', {}, token), 'new accounts');
+  await jsonOf(await api('/api/admin/new-accounts', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      registration: { enabled: true, approval: false, verify_email: false },
+      folder: { storage_id: storage.id, parent: HOMES },
+    }),
+  }, token), 'switching on sign-up with an own folder');
+  await jsonOf(await api('/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: OWNER.email, password: OWNER.password, display_name: OWNER.name, locale: 'en' }),
+  }), 'sign-up');
+  // The administrator sees the folder by its owner's name (capabilities
+  // home_folders): the same answer the engine names it from.
+  const caps = await jsonOf(await api('/api/capabilities', {}, token), 'capabilities');
+  const home = Object.entries(caps.home_folders ?? {}).find(([, label]) => label === OWNER.name)?.[0];
+  if (!home?.startsWith(`${HOMES_REMOTE}/`)) throw new Error(`the new account's folder is not named by the server (${JSON.stringify(caps.home_folders ?? {})})`);
+  return home;
+}
+
+async function upload(dir, name, body) {
+  const form = new FormData();
+  form.append('path', `${dir}/`);
+  form.append('file[]', new Blob([body], { type: 'text/plain' }), name);
+  const up = await api('/api/files/manager?action=upload', { method: 'POST', body: form }, token);
+  if (!up.ok) throw new Error(`uploading ${name} failed (${up.status})`);
+}
+
+async function waitFor(file, ms) {
+  for (let waited = 0; waited < ms && !fs.existsSync(file); waited += 2000) await sleep(2000);
+  return fs.existsSync(file);
+}
+
+/**
+ * #483: an account's own folder kept by itself is named after its owner here,
+ * and Keep → "Keep online only" leaving the copy → Keep again takes over the
+ * folder the first Keep left (0.69's integration build opened `<name> (<uid8>)`
+ * beside it and downloaded everything a second time).
+ */
+async function keepOwnFolder(win, accountId) {
+  let home;
+  try {
+    home = await makeOwnFolder();
+  } catch (e) {
+    check(`an account's own folder can be made on this server for the run (${e?.message ?? e})`, false);
+    return;
+  }
+  const uid = home.slice(home.lastIndexOf('/') + 1);
+  const parent = path.join(root, STORAGE, ...home.slice(`${STORAGE}://`.length).split('/').slice(0, -1));
+  const local = path.join(parent, OWNER.name);
+  const keep = () => win.evaluate(([id, remote]) => window.filexApp.syncKeep(id, remote), [accountId, home]);
+  const state = () => win.evaluate(() => window.filexApp.getState());
+  const pairsOfHome = (st) => st.syncFolders.filter((p) => p.remotePath === home);
+
+  await upload(home, 'mine.txt', 'kept once\n');
+  await keep();
+  let st = await state();
+  check("an own folder kept by itself is named after its owner here, and keeps its uid on the wire",
+    pairsOfHome(st).length === 1 && pairsOfHome(st)[0].localPath === local, pairsOf(st).join(' | '));
+  check('nothing is made under its uid', !fs.existsSync(path.join(parent, uid)));
+  const mine = path.join(local, 'mine.txt');
+  check('its files land in the folder of that name', await waitFor(mine, 120_000));
+
+  await keep();
+  st = await state();
+  check('keeping it again while kept changes nothing', pairsOfHome(st).length === 1 && pairsOfHome(st)[0].localPath === local,
+    pairsOf(st).join(' | '));
+
+  // "Keep online only", leaving the local copy: what the menu's second
+  // answer does (removeSync is the same call, whatever this run's
+  // FILEX_TEST_DIALOG_CHOICE says for the unkeep phase further down).
+  const before = fs.statSync(mine, { bigint: true });
+  await win.evaluate((id) => window.filexApp.removeSync(id), pairsOfHome(st)[0].id);
+  st = await state();
+  check('leaving the local copy ends the pair and keeps the folder', pairsOfHome(st).length === 0 && fs.existsSync(mine),
+    pairsOf(st).join(' | '));
+
+  await keep();
+  st = await state();
+  const marked = path.join(parent, `${OWNER.name} (${uid.slice(0, 8)})`);
+  check('kept again, it takes over the folder the first Keep left - not a second one beside it',
+    pairsOfHome(st).length === 1 && pairsOfHome(st)[0].localPath === local && !fs.existsSync(marked),
+    `${pairsOf(st).join(' | ')} | marked=${fs.existsSync(marked)}`);
+  // A file added now proves the new pair has had a pass; the one already
+  // there was compared on it, not downloaded again.
+  await upload(home, 'later.txt', 'after the second keep\n');
+  check('the new pair syncs into that folder', await waitFor(path.join(local, 'later.txt'), 120_000));
+  const after = fs.statSync(mine, { bigint: true });
+  check('what the first Keep brought is not downloaded a second time',
+    after.ino === before.ino && after.mtimeNs === before.mtimeNs,
+    `ino ${before.ino} -> ${after.ino}, mtime ${before.mtimeNs} -> ${after.mtimeNs}`);
+
+  // Out of the way of the phases below: they count the pairs and sweep the
+  // account root when it moves.
+  st = await state();
+  for (const p of pairsOfHome(st)) await win.evaluate((id) => window.filexApp.removeSync(id), p.id);
+  fs.rmSync(parent, { recursive: true, force: true });
+}
+
+/** Puts back what makeOwnFolder changed on the server. */
+async function dropOwnFolder() {
+  if (newAccountsBefore) {
+    await api('/api/admin/new-accounts', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ registration: newAccountsBefore.registration, folder: newAccountsBefore.folder ?? null }),
+    }, token).catch(() => {});
+  }
+  const users = listOf(await api('/api/admin/users', {}, token).then((r) => (r.ok ? r.json() : [])).catch(() => []), 'users');
+  const owner = users.find((u) => u.email === OWNER.email);
+  if (owner) await api(`/api/admin/users/${owner.id}`, { method: 'DELETE' }, token).catch(() => {});
+  await api('/api/files/manager?action=delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items: [{ path: HOMES_REMOTE, type: 'dir' }] }),
+  }, token).catch(() => {});
+}
+
 let token = null;
 try {
   const { win, adminToken } = await signIn(app, { label: 'filex desktop — keep e2e' });
@@ -145,6 +297,10 @@ try {
 
   await skipTour(win);
   const accountId = await win.evaluate(async () => (await window.filexApp.getState()).accounts[0].id);
+
+  // ── an account's own folder, kept by itself (#483) ──────────────
+  // Before every other keep: it is the one that asks for the account root.
+  await keepOwnFolder(win, accountId);
 
   // ── a kept child, made before the parent, to be absorbed later ────
   await win.evaluate(([acc, remote]) => window.filexApp.syncKeep(acc, remote), [accountId, SUB]);
@@ -349,6 +505,7 @@ try {
 } catch (e) {
   check(`the run reached the end (${e?.message ?? e})`, false);
 } finally {
+  if (token) await dropOwnFolder().catch(() => {});
   if (token) {
     await api('/api/files/manager?action=delete', {
       method: 'POST',

@@ -57,7 +57,7 @@ const SHARDS = {
   pkgs: ['./internal/a', './internal/e'],
 };
 
-function goTargeted(dirs: string | undefined, opts: { race?: boolean } = {}) {
+function goTargeted(dirs: string | undefined, opts: { race?: boolean; fault?: 'matrix' | 'exit' | 'short' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'filex-go-targeted-'));
   temps.push(dir);
   const bin = path.join(dir, 'bin');
@@ -90,6 +90,9 @@ function goTargeted(dirs: string | undefined, opts: { race?: boolean } = {}) {
       'const a = process.argv.slice(2);',
       "const at = (k) => a[a.indexOf(k) + 1];",
       "if (at('--profile') !== 'race') process.exit(2);",
+      `const fault = ${JSON.stringify(opts.fault)};`,
+      "if (fault === 'matrix' || (fault === 'exit' && at('--shard') === 'c-2')) { console.error('discovery failed'); process.exit(7); }",
+      "if (fault === 'short') shards['c-2'].pop();",
       "if (at('--format') === 'matrix') console.log(JSON.stringify({ include: Object.keys(shards).map((shard) => ({ shard })) }));",
       "else if (at('--format') === 'args') console.log(shards[at('--shard')].join('\\n'));",
       '',
@@ -150,6 +153,13 @@ describe.runIf(!!bash)("a patch's Go gate: the changed packages and their import
     // x is not a target, and a shard that lists packages is never a split.
     expect(r.calls.join('\n')).not.toContain('TestX');
     expect(r.out).toContain('=== c-1: exit 0');
+  });
+
+  it.each(['matrix', 'exit', 'short'] as const)('fails before running an incomplete race plan (%s)', { timeout: TIMEOUT }, (fault) => {
+    const r = goTargeted('./internal/a', { race: true, fault });
+    expect(r.status, r.out).not.toBe(0);
+    expect(r.out).toContain(fault === 'short' ? 'c-2' : 'discovery failed');
+    expect(r.calls.filter((call) => call.startsWith('test '))).toEqual([]);
   });
 
   it.each([

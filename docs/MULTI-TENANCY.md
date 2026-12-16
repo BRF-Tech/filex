@@ -674,6 +674,17 @@ The predicate is `handlers/tenantown.go` - `ownsStorage`, `ownsNode`,
 `ownsUser`, `userInTenant`. Same reasoning as `supertenant.go` for why it lives
 in the handler rather than on the chi route.
 
+**Public storages** ([PROTOCOLS.md](PROTOCOLS.md#public-read-only-bucket))
+narrow ownership one step further. Making a storage public lets anybody read
+it over S3 with no key, so a tenant admin may change `public_access` only on a
+storage linked to their tenant **and to no other**: a storage shared with
+another tenant answers `403 public_access_shared` (making it public would
+publish the other tenant's files), a storage being created or linked to no
+tenant `403 public_access_unlinked`. The supertenant's administrators may on
+every storage. A save that leaves `public_access` as it is never asks. The
+rule is `handlers/storages_public_access.go`, pinned by
+`TestStoragePublicAccess_MultiTenantOwnStorageOnly`.
+
 ### Instance-wide admin surfaces
 
 Everything under `/api/admin` has already passed `auth.RequireAdmin`, and in
@@ -843,6 +854,17 @@ every tenant's under Admin → Encryption but answers only the platform's own,
 and its bell is not told of another tenant's. See
 [E2E-ENCRYPTION.md → Who may encrypt](E2E-ENCRYPTION.md#who-may-encrypt).
 
+**Storage quota** (since 0.69). `providers.quota_bytes` caps the total a
+tenant's accounts store, beside each account's own quota; `0` is no ceiling.
+The platform operator sets it in the tenant editor (**Tenant storage quota**),
+with `PATCH /api/admin/providers/{id}` or the MCP tool `admin_tenants_update`;
+a tenant's own administrator cannot change it. A write must fit both ceilings,
+and over the tenant's it is refused with `TENANT_QUOTA_EXCEEDED`. Files nobody
+owns (found by a storage sync) and drives linked to more than one tenant are
+outside the tenant's total. `GET /api/files/quota/me` adds a `tenant` block
+only in multi-tenant mode, so switched off no screen shows a tenant. What
+counts and where it is asked: [QUOTAS.md](QUOTAS.md).
+
 ## 13. Deploy (Compose & Helm)
 
 - **Compose:** `deploy/compose/docker-compose.multi-tenant.yml` - a worked
@@ -866,7 +888,6 @@ and its bell is not told of another tenant's. See
 
 ## 15. v2 / open
 
-- Per-tenant quota (extend per-user `user_quota` to a tenant total).
 - Per-tenant SMTP / webhook (v1 does per-tenant *sender identity* via branding).
 - DB-per-tenant option (stronger isolation, N× migrations/backups) vs the
   shared-DB default here.

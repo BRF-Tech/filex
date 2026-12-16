@@ -178,6 +178,19 @@ describe('a hit row asks for its drag-out link before the drag', () => {
     const got = w.emitted('warm-hit') ?? [];
     expect(got).toHaveLength(2);
     expect(got[0]?.[0]).toMatchObject({ path: 'Hukuk/sözleşme.docx' });
+    // #235 — the host is told which was the press: a folder's ZIP link is
+    // asked for on the press only, never on a hover.
+    expect(got.map((e) => e[1])).toEqual([false, true]);
+  });
+
+  it('a folder hit says hover and press apart too', async () => {
+    const w = open([folder]);
+    await search(w, 'hukuk');
+    const row = w.find('.fe-cmdp__item--hit');
+    await row.trigger('mouseenter');
+    await row.trigger('pointerdown');
+    const got = w.emitted('warm-hit') ?? [];
+    expect(got.map((e) => [(e[0] as GlobalSearchHit).type, e[1]])).toEqual([['dir', false], ['dir', true]]);
   });
 
   it('a hit the host will not let drag asks for nothing', async () => {

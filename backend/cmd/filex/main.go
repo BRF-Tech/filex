@@ -62,6 +62,7 @@ func main() {
 	root.AddCommand(
 		serveCmd(),
 		migrateCmd(),
+		doctorCmd(),
 		settingsCmd(),
 		adminCmd(),
 		storageCmd(),

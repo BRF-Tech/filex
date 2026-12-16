@@ -195,6 +195,7 @@ export interface Grant {
 export interface QuotaSnapshot {
   used_bytes: number;
   quota_bytes: number;
+  tenant?: { used_bytes: number; pending_bytes: number; quota_bytes: number };
   percent_used: number;
   unlimited: boolean;
 }
@@ -230,6 +231,7 @@ export interface NodeVersion {
   storage_key?: string;
   size: number;
   etag?: string;
+  sha256?: string;
   created_at: string;
 }
 export interface UserSearchResponse {

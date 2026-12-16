@@ -671,6 +671,12 @@ func (h *Drop) failWrite(w http.ResponseWriter, r *http.Request, err error, stag
 	if errors.Is(err, quota.ErrQuotaExceeded) {
 		// Not an outage: the owner is out of room. Different message, and a
 		// 507 so a client can tell the two apart without parsing prose.
+		//
+		// One answer for the owner's quota and their tenant's
+		// (quota.ErrTenantQuotaExceeded wraps ErrQuotaExceeded): the person
+		// uploading is not the link's owner, and whether the owner's
+		// account belongs to a tenant, or that tenant is full, is not
+		// theirs to learn.
 		code = "quota_exceeded"
 		status = http.StatusInsufficientStorage
 	}

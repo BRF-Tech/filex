@@ -96,6 +96,7 @@ function shortID(id: string): string {
 /** The job types the catalogue names (`queue.type.*`). */
 const QUEUE_TYPES = [
   'content_index',
+  'content_ocr',
   'antivirus_scan',
   'thumb',
   'copy',

@@ -85,6 +85,7 @@ export function nodeRowToFileNode(
   const readOnly = typeof row.read_only === 'boolean' ? row.read_only : hostReadOnly;
   return {
     type: isDir ? 'dir' : 'file',
+    sha256: typeof row.sha256 === 'string' ? row.sha256 : undefined,
     id,
     /* tablo:t1 — ⚠⚠ THE DATE. A node row carries `backend_mtime` (what the
        storage says) and `db_mtime` (what our last scan recorded) as RFC3339

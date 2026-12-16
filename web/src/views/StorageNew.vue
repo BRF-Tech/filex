@@ -21,6 +21,7 @@ import { DataTable, type DataColumn } from '@brftech/filex-core';
 import StorageDriverFields from '@/components/StorageDriverFields.vue';
 import StorageSyncMode from '@/components/StorageSyncMode.vue';
 import StorageIntervalAdvice from '@/components/StorageIntervalAdvice.vue';
+import StoragePublicAccess from '@/components/StoragePublicAccess.vue';
 
 const { t, te } = useI18n();
 const router = useRouter();
@@ -31,6 +32,7 @@ const drivers = useStorageDriversStore();
 const driver = ref<StorageDriver>('local');
 const name = ref('');
 const readOnly = ref(false);
+const publicRead = ref(false);
 /** Per-item access control (task #381). It starts from the server's default
  *  for a new storage (`default_rbac_enabled`: on), never a value of the
  *  form's own, and is always sent, so what the switch shows is what is made. */
@@ -115,6 +117,7 @@ async function submit() {
       driver: driver.value,
       config: config.value,
       read_only: readOnly.value,
+      public_access: publicRead.value ? 'read' : '',
       rbac_enabled: rbacEnabled.value,
       sync_interval_s: secondsFromMinutes(syncIntervalMin.value),
       sync_mode: syncMode.value,
@@ -220,6 +223,7 @@ async function createDiscovered() {
           driver: driver.value,
           config: { ...config.value, [rootKey.value]: c.root },
           read_only: readOnly.value,
+          public_access: publicRead.value ? 'read' : '',
           rbac_enabled: rbacEnabled.value,
           sync_interval_s: secondsFromMinutes(syncIntervalMin.value),
           sync_mode: syncMode.value,
@@ -309,6 +313,7 @@ async function createDiscovered() {
       >
         {{ t('storages.fields.rbacOffWarning') }}
       </p>
+      <StoragePublicAccess v-model="publicRead" />
       <Input
         v-model="syncIntervalMin"
         type="number"

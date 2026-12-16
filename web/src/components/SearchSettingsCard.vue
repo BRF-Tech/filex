@@ -88,6 +88,8 @@ async function save(patch: SearchSettingsPatch, busy: Ref<boolean>, err: Ref<str
   }
 }
 
+const savingOCR = ref(false);
+const saveOCR = (v: boolean) => save({ pdf_ocr: v }, savingOCR, null, t('search.settings.savedOk'));
 const saveContent = (v: boolean) => save({ content: v }, savingContent, null, t('search.settings.savedOk'));
 const saveContentMax = () =>
   save({ content_max_mb: contentMax.value }, savingContentMax, errContentMax, t('search.settings.savedOk'));
@@ -154,6 +156,21 @@ const ceilingLine = computed(() => {
         data-testid="search-settings-content"
         @update:model-value="saveContent"
       />
+      <template v-if="settings.pdf_ocr !== undefined">
+        <Toggle
+          :model-value="settings.pdf_ocr"
+          :disabled="savingOCR"
+          :label="t('search.settings.pdfOCR.label')"
+          :description="t('search.settings.pdfOCR.desc')"
+          name="search-pdf-ocr"
+          data-testid="search-settings-pdf-ocr"
+          @update:model-value="saveOCR"
+        />
+        <p v-if="!settings.pdf_ocr_available || !settings.pdf_ocr || !settings.content"
+           role="status" class="text-sm text-amber-800 dark:text-amber-300" data-testid="search-ocr-warning">
+          {{ t(settings.pdf_ocr_available ? 'search.settings.pdfOCR.disabled' : 'search.settings.pdfOCR.missing') }}
+        </p>
+      </template>
 
       <form
         class="space-y-3 border-t border-zinc-200 pt-3 dark:border-zinc-800"

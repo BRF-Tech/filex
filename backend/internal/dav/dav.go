@@ -452,7 +452,10 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 	// A PUT with no Content-Length still gets caught at Close; see writeFile.
 	if r.Method == http.MethodPut && r.ContentLength > 0 && h.cfg.Quota != nil {
 		if u := auth.UserFrom(ctx); u != nil {
-			if err := h.cfg.Quota.CheckFile(ctx, u.ID, r.ContentLength, r.ContentLength); err != nil {
+			if err := h.cfg.Quota.CheckFileOn(ctx, u.ID, st.ID, r.ContentLength, r.ContentLength); err != nil {
+				if errors.Is(err, quota.ErrTenantQuotaExceeded) {
+					return http.StatusInsufficientStorage, "tenant storage quota exceeded"
+				}
 				return http.StatusInsufficientStorage, "quota exceeded"
 			}
 		}

@@ -214,7 +214,7 @@ Gezginin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md → The explorer](
 </td>
 <td width="50%" valign="top">
 
-![Bir klasörde arama](https://filex.sh/shots/driveshell/driveshell-search-1440.2536c373425f.png)
+![Bir klasörde arama](https://filex.sh/shots/driveshell/driveshell-search-1440.ae30290735c6.png)
 
 <sub>Bu klasörde arama; `⌘K` / `Ctrl K` sorguyu palete devreder</sub>
 
@@ -255,14 +255,14 @@ Gezginin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md → The explorer](
 <tr>
 <td width="50%" valign="top">
 
-![Okunmamış rozetini taşıyan çan, açık hâlde](https://filex.sh/shots/signing/bell-badge-1440.e9232b261511.png)
+![Okunmamış rozetini taşıyan çan, açık hâlde](https://filex.sh/shots/signing/bell-badge-1440.389d935ffdd1.png)
 
 <sub>Çan - üzerinde okunmamışların sayısı, her satır yazdığı yere götürür</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Gezginin üzerinde bildirimlerin tam listesi](https://filex.sh/shots/signing/notifications-list-1440.669ce56b62d7.png)
+![Gezginin üzerinde bildirimlerin tam listesi](https://filex.sh/shots/signing/notifications-list-1440.883f01b4ba0d.png)
 
 <sub>Tüm bildirimleriniz, gezginin içinde - yalnızca yöneticiler için değil, herkes için</sub>
 
@@ -287,7 +287,7 @@ Gezginin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md → The explorer](
 <tr>
 <td width="50%" valign="top">
 
-![İşletmecinin temasını taşıyan oturum açma sayfası](https://filex.sh/shots/appearance/themed-signin-1440.83b15c77459c.png)
+![İşletmecinin temasını taşıyan oturum açma sayfası](https://filex.sh/shots/appearance/themed-signin-1440.5ae8570f7cd8.png)
 
 <sub>…oturum açma sayfası da, henüz kimse oturum açmadan</sub>
 
@@ -358,7 +358,7 @@ Depolama ve protokollerin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 </td>
 <td width="50%" valign="top">
 
-![API anahtarları](https://filex.sh/shots/sidenav/apikeys-minted-1440.ce7c871115a0.png)
+![API anahtarları](https://filex.sh/shots/sidenav/apikeys-minted-1440.12da0c56dd88.png)
 
 <sub>API anahtarları - kendinizinkini oluşturun, gezginde ya da gömülü bir gezginde (bir kişinin oturumuyla ya da API anahtarıyla; tek bir ortak *uygulama* API anahtarıyla vekil sunucu üzerinden çalışan gömülü bir gezginde bu öğe yer almaz)</sub>
 
@@ -433,7 +433,7 @@ Paylaşım ve korumanın tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![Paylaşım iletişim kutusu](https://filex.sh/shots/share-modal.866b319ae4e2.png)
+![Paylaşım iletişim kutusu](https://filex.sh/shots/share-modal.b2b1c91b89d7.png)
 
 <sub>Paylaşım - PIN, son kullanma tarihi, indirme limiti, tek satırlık `curl`</sub>
 
@@ -465,7 +465,7 @@ Paylaşım ve korumanın tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![Yönetim → Paylaşımlar, bir satırın Aksiyon menüsü açık](https://filex.sh/shots/signing/admin-table-actions-1440.058ef4bd5786.png)
+![Yönetim → Paylaşımlar, bir satırın Aksiyon menüsü açık](https://filex.sh/shots/signing/admin-table-actions-1440.d3e5a4d402fb.png)
 
 <sub>Her yönetim tablosu - satır başına sabitlenmiş tek bir **Aksiyon** menüsü, gezgindeki ⋮ ile açılan menünün aynısı</sub>
 
@@ -556,14 +556,14 @@ Kişiler ve erişimle ilgili tüm özellikler ayrıntısıyla: [docs/FEATURES.md
 <tr>
 <td width="50%" valign="top">
 
-![Kilitli bir hesapta oturum açma formu](https://filex.sh/shots/loginsecurity/login-locked-1440.4a78972ad0ae.png)
+![Kilitli bir hesapta oturum açma formu](https://filex.sh/shots/loginsecurity/login-locked-1440.7d1debdc2d95.png)
 
 <sub>…ve kilitli bir hesabın oturum açma formunun söylediği; düğmesinde kilidin kalan süresi geri sayar</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Yönetim paneli](https://filex.sh/shots/admin-dashboard.233358b87c3e.png)
+![Yönetim paneli](https://filex.sh/shots/admin-dashboard.3becd8ffe998.png)
 
 <sub>Yönetim paneli</sub>
 
@@ -579,7 +579,7 @@ Kişiler ve erişimle ilgili tüm özellikler ayrıntısıyla: [docs/FEATURES.md
 </td>
 <td width="50%" valign="top">
 
-![Düğmesinin üstünde bot doğrulamasıyla oturum açma formu](https://filex.sh/shots/botprotection/login-captcha-dark-1440.3c47d509b6f2.png)
+![Düğmesinin üstünde bot doğrulamasıyla oturum açma formu](https://filex.sh/shots/botprotection/login-captcha-dark-1440.767448fc4fa7.png)
 
 <sub>…ve düğmesinin üstünde bot doğrulamasıyla oturum açma formu</sub>
 
@@ -588,7 +588,7 @@ Kişiler ve erişimle ilgili tüm özellikler ayrıntısıyla: [docs/FEATURES.md
 <tr>
 <td width="50%" valign="top">
 
-![Demo açılış sayfası](https://filex.sh/shots/demo-landing.35ae40c905d3.png)
+![Demo açılış sayfası](https://filex.sh/shots/demo-landing.7ed4f3b4d20b.png)
 
 <sub>Demo açılış sayfası</sub>
 
@@ -837,7 +837,7 @@ her ekranı filex çizer, iş ortağının aldığı bağlantı da sıradan bir 
 <tr>
 <td width="50%" valign="top">
 
-![Belge kilitli, İmzalar paneli açık](https://filex.sh/shots/signing/sign-status-1440.49addfa2f76b.png)
+![Belge kilitli, İmzalar paneli açık](https://filex.sh/shots/signing/sign-status-1440.65d3f5357d54.png)
 
 <sub>Belge imzadayken - herkes için dondurulmuş, kimin imzaladığı ayrıntılarında</sub>
 

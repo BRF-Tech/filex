@@ -894,6 +894,7 @@ type Store interface {
 	AllNodesForIndex(ctx context.Context) ([]*model.Node, error)
 
 	// Quota
+	TenantUsage(ctx context.Context, userID, storageID int64, includeUnlimited bool) (used, pending, limit int64, err error)
 	GetUserUsage(ctx context.Context, userID int64) (used, limit int64, err error)
 	IncrementUserUsage(ctx context.Context, userID int64, delta int64) error
 	SetUserQuota(ctx context.Context, userID int64, bytes int64) error
@@ -1267,6 +1268,9 @@ type Store interface {
 	// limit check and the navigation panel's badge.
 	CountLiveDrafts(ctx context.Context, userID int64) (int, error)
 	DeleteDraft(ctx context.Context, id int64) error
+
+	// Personal saved searches, including through Store wrappers.
+	SavedSearchStore
 
 	// Recent searches (migration 00090, task #168) - what a person searched
 	// for in a search box that keeps its history on the server (the admin

@@ -192,6 +192,35 @@ helm install filex oci://ghcr.io/brf-tech/charts/filex \
   --set ingress.host=files.example.com
 ```
 
+**Rolling updates.** The filex Deployment uses `Recreate` by default: on an
+upgrade the old pod stops before the new one starts, a short outage. That is
+the only safe choice for the default install, where `/data` is one
+ReadWriteOnce volume holding the SQLite database and the search index, and
+neither opens in two filex processes at once. A startup probe gives filex up
+to five minutes to start (a long migration, say) before the liveness probe
+counts.
+
+`--set updateStrategy.type=RollingUpdate` keeps the old pod serving until the
+new one passes its readiness probe (`maxUnavailable: 0`, `maxSurge: 1`, under
+`updateStrategy.rollingUpdate`). Two pods then run at once, so the chart
+takes it only when they can, and stops `helm install` or `helm upgrade` with
+the reason otherwise:
+
+- the database is PostgreSQL or MySQL (`postgresql.enabled=true`, or
+  `database.driver` and `database.dsn`), never SQLite;
+- `/data` is a volume both pods mount (`persistence.accessMode=ReadWriteMany`)
+  **and** the search index is off (`extraEnv.FILEX_SEARCH_ENABLED=false`): its
+  embedded store takes an exclusive file lock, so with search on the new pod
+  waits at start for the old one to stop, which a rolling update never does
+  first. Or each pod has a `/data` of its own (`persistence.enabled=false`),
+  which is lost with the pod: the search index and thumbnails are built
+  again, and the installed apps' files, the SFTP host key and an upload in
+  progress are gone after an upgrade
+  ([what `/data` holds](DEPLOYMENT.md#scaling--high-availability));
+- a local storage keeps its files on a volume both pods mount (`nfs`,
+  `hostPath`, a `pvc` with `persistence.accessMode=ReadWriteMany`, or the
+  shared `/data`); an S3 storage needs nothing.
+
 **Full stack.** `values-full.yaml`, shipped inside the chart, turns on the
 bundled dependencies:
 
@@ -214,11 +243,43 @@ filex's connection string. Set it before the first install
 (`--set postgresql.password=$(openssl rand -hex 24)`). PostgreSQL takes it
 only when it creates its database, so changing it on a later upgrade changes
 filex's side alone and filex can no longer sign in.
+The chart allows PostgreSQL up to 15 minutes for startup and crash recovery by
+default (`postgresql.startupFailureThreshold=90`, with a 10-second check
+interval). For slow storage, increase that value or adjust
+`postgresql.startupProbeTimeoutSeconds` when needed.
 
 An ONLYOFFICE Document Server you run (pin `onlyoffice/documentserver:9.4.0.1`,
 JWT on) is wired with `--set onlyoffice.enabled=true`,
 `--set onlyoffice.url=https://office.example.com` and
 `--set onlyoffice.jwtSecret=<its JWT_SECRET>`.
+
+**Antivirus.** `--set clamav.enabled=true` runs ClamAV with the release: clamd
+from the official `clamav/clamav` image, as a Deployment and the Service
+`<release>-filex-clamav` on port 3310, and filex is pointed at it in daemon
+mode ([PROTECTION.md](PROTECTION.md#two-ways-to-reach-clamav)). clamd answers a
+minute or two after it starts, and holds its signatures in memory: give it
+about 2 GiB (`clamav.resources`). To use a clamd you already run, leave it off
+and set `antivirus.address` instead.
+
+⚠ The `antivirus` values (`enabled`, `mode`, `address`) and the address the
+bundled ClamAV fills in are
+[seeds](CONFIGURATION.md#variables-that-seed-a-stored-setting), read at the
+first start only: the switch, the mode and the address then live on
+**Settings → Protection**, and an administrator's change there is not undone
+by the next `helm upgrade`. A seed fills only a setting with no stored value:
+on an install whose Protection page was never saved, turning `clamav.enabled`
+on is enough. Where a mode or an address is stored (saved on the page, or
+seeded by an earlier value), the stored one wins and filex logs so at start.
+Set the address on the Protection page, or write the chart's values over the
+stored ones on purpose and restart filex (the three apply at the next start):
+
+```bash
+kubectl exec deploy/filex-filex -- filex settings reseed antivirus.enabled antivirus.mode antivirus.clamd_addr
+kubectl rollout restart deploy/filex-filex
+```
+
+`filex settings reseed` takes the other seeded settings by their key too
+([Writing the environment again](CONFIGURATION.md#writing-the-environment-again-filex-settings-reseed)).
 
 **Versions.** The chart has its own version; its `APP VERSION` is the filex
 release it installs (the image tag follows it unless you set `image.tag`).
@@ -236,7 +297,7 @@ With OCI, `--version` takes the same chart version.
 
 `helm show values brf-tech/filex` prints every setting with its comment. Key
 toggles: `postgresql.enabled`, `redis.enabled`, `onlyoffice.enabled`,
-`versitygw.enabled`, `persistence.size`, `ingress.*`, `basePath`,
+`versitygw.enabled`, `clamav.enabled`, `updateStrategy.type`, `persistence.size`, `ingress.*`, `basePath`,
 `trustedProxies`, `resources`. The chart's source is
 [`deploy/helm/filex/`](../deploy/helm/filex/); from a checkout,
 `./deploy/helm/filex` works wherever these examples say `brf-tech/filex`.

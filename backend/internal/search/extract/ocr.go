@@ -98,17 +98,9 @@ func (o *OCR) Extract(ctx context.Context, r io.Reader, limit int64) (string, er
 		return "", fmt.Errorf("extract: ocr stage input: %w", closeErr)
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, ocrTimeout)
-	defer cancel()
-
-	out, err := runTesseract(ctx, bin, tmpName, true)
+	out, err := recognize(ctx, directRun, bin, tmpName)
 	if err != nil {
-		// Most likely the tur/eng traineddata is missing — retry with
-		// tesseract's default language before giving up.
-		out, err = runTesseract(ctx, bin, tmpName, false)
-		if err != nil {
-			return "", err
-		}
+		return "", err
 	}
 
 	text := strings.TrimSpace(out)
@@ -118,25 +110,48 @@ func (o *OCR) Extract(ctx context.Context, r io.Reader, limit int64) (string, er
 	return text, nil
 }
 
+// recognize reads the image at file with tesseract through run. It tries
+// `-l tur+eng` first; any failure (typically a missing language pack) falls
+// back to a plain invocation. Both attempts share one ocrTimeout window.
+func recognize(ctx context.Context, run ToolRunner, bin, file string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, ocrTimeout)
+	defer cancel()
+	out, err := runTesseract(ctx, run, bin, file, true)
+	if err != nil {
+		out, err = runTesseract(ctx, run, bin, file, false)
+	}
+	return out, err
+}
+
 // runTesseract executes `tesseract <file> stdout [-l tur+eng]` and
 // returns stdout.
-func runTesseract(ctx context.Context, bin, file string, withLang bool) (string, error) {
+func runTesseract(ctx context.Context, run ToolRunner, bin, file string, withLang bool) (string, error) {
 	args := []string{file, "stdout"}
 	if withLang {
 		args = append(args, "-l", "tur+eng")
 	}
+	var stdout bytes.Buffer
+	if err := run(ctx, &stdout, bin, args...); err != nil {
+		return "", fmt.Errorf("extract: tesseract: %w", err)
+	}
+	return stdout.String(), nil
+}
+
+// directRun is the ToolRunner of the image extractor: tesseract as a plain
+// child, with the first 200 bytes of what it said on stderr in its error.
+func directRun(ctx context.Context, stdout io.Writer, bin string, args ...string) error {
 	cmd := exec.CommandContext(ctx, bin, args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
+	var stderr bytes.Buffer
+	cmd.Stdout = stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if len(msg) > 200 {
 			msg = msg[:200]
 		}
-		return "", fmt.Errorf("extract: tesseract: %w: %s", err, msg)
+		return fmt.Errorf("%w: %s", err, msg)
 	}
-	return stdout.String(), nil
+	return nil
 }
 
 // truncateUTF8 cuts s to at most limit bytes without splitting a rune.

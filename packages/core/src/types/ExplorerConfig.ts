@@ -981,6 +981,7 @@ export interface ExplorerConfig {
     /** Stops filling in a drop that has landed (the explorer offers "Stop"
      *  while it runs); the shell reports it as `error: 'cancelled'`. */
     stop?: () => void | Promise<void>;
+    retry?: () => void;
   };
 
   /**
@@ -996,6 +997,8 @@ export interface ExplorerConfig {
    * rides along with the folder that holds it.
    */
   desktopSync?: {
+    cancel?: () => void;
+    retry?: () => void;
     /** Kept folders for the mounted account, adapter-qualified remotes. */
     kept: () => Promise<Array<{ remote: string; local: string }>>;
     /** Start keeping a folder — or, with kind 'file', a single file.

@@ -177,3 +177,67 @@ set in extraEnv before the key existed (GitHub #160, task #427).
 {{- end -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+The filex Deployment's update strategy (GitHub #178, PR #179).
+
+Recreate is the default: the old pod stops before the new one starts. /data
+holds the SQLite database and the search index, and neither opens in two
+filex processes at once: the search index's embedded store takes an exclusive
+file lock, and a second pod on the same /data waits on it at start, so it never
+becomes ready (docs/DEPLOYMENT.md -> "Scaling / high availability"). A
+ReadWriteOnce volume cannot even be attached to a pod on another node.
+
+RollingUpdate keeps the old pod serving until the new one is ready. It is taken
+only where two pods can run side by side: a database other than SQLite; a /data
+both pods mount (ReadWriteMany) with the search index off, or a /data of each
+pod's own (persistence.enabled=false); and, for a local storage, its files on a
+volume both pods mount (nfs, hostPath, a ReadWriteMany pvc, or the shared
+/data). Anything else stops the render and says why, instead of an upgrade that
+never finishes or two processes writing one SQLite file.
+
+The output is toYaml of a dict, so the keys come sorted (rollingUpdate before
+type).
+*/}}
+{{- define "filex.updateStrategy" -}}
+{{- $s := .Values.updateStrategy | default dict -}}
+{{- $type := toString (get $s "type" | default "Recreate") -}}
+{{- if eq $type "Recreate" -}}
+{{- toYaml (dict "type" "Recreate") -}}
+{{- else if eq $type "RollingUpdate" -}}
+{{- $extra := .Values.extraEnv | default dict -}}
+{{- $driver := toString (.Values.database.driver | default "sqlite") -}}
+{{- if .Values.postgresql.enabled -}}{{- $driver = "postgres" -}}{{- end -}}
+{{- if hasKey $extra "FILEX_DB_DRIVER" -}}{{- $driver = toString (get $extra "FILEX_DB_DRIVER") -}}{{- end -}}
+{{- if not (has (lower $driver) (list "postgres" "mysql")) -}}
+{{- fail (printf "updateStrategy.type=RollingUpdate needs PostgreSQL or MySQL, and the database here is %s: during a rolling update two filex pods run at once, and SQLite is one file only one of them may write. Keep updateStrategy.type=Recreate, or move the database first (postgresql.enabled=true, or database.driver and database.dsn). See docs/INSTALLATION.md, Kubernetes (Helm), Rolling updates." $driver) -}}
+{{- end -}}
+{{- $access := toString .Values.persistence.accessMode -}}
+{{- if .Values.persistence.enabled -}}
+{{- if ne $access "ReadWriteMany" -}}
+{{- fail (printf "updateStrategy.type=RollingUpdate needs a /data both pods can mount (persistence.accessMode=ReadWriteMany) or one of each pod's own (persistence.enabled=false), not a %s volume: it cannot be attached to a pod on another node, and on the same node the new pod waits at start on the search index the old pod holds. Keep updateStrategy.type=Recreate. See docs/INSTALLATION.md, Kubernetes (Helm), Rolling updates." $access) -}}
+{{- end -}}
+{{- $search := lower (toString (get $extra "FILEX_SEARCH_ENABLED")) -}}
+{{- if or (eq $search "") (eq $search "1") (eq $search "true") -}}
+{{- fail "updateStrategy.type=RollingUpdate on a shared /data needs the search index off (extraEnv.FILEX_SEARCH_ENABLED=false): its embedded store takes an exclusive file lock, so the new pod waits at start until the old one stops, which a rolling update never does before the new pod is ready. Keep updateStrategy.type=Recreate, turn search off, or give each pod its own /data (persistence.enabled=false). See docs/INSTALLATION.md, Kubernetes (Helm), Rolling updates." -}}
+{{- end -}}
+{{- end -}}
+{{- if eq (toString .Values.storage.type) "local" -}}
+{{- $vol := toString .Values.storage.local.volume.type -}}
+{{- if and (eq $vol "data") (not .Values.persistence.enabled) -}}
+{{- fail "updateStrategy.type=RollingUpdate with storage.type=local and storage.local.volume.type=data keeps the files on /data, and with persistence.enabled=false that is each pod's own, lost with it. Use storage.local.volume.type nfs, hostPath or a ReadWriteMany pvc, an S3 storage, or keep updateStrategy.type=Recreate." -}}
+{{- end -}}
+{{- if and (eq $vol "pvc") (ne (toString .Values.persistence.accessMode) "ReadWriteMany") -}}
+{{- fail (printf "updateStrategy.type=RollingUpdate with storage.local.volume.type=pvc needs persistence.accessMode=ReadWriteMany (the files' volume takes that access mode), not %s: a volume only one node can mount keeps the new pod from starting while the old one runs. Use a ReadWriteMany storage class, or keep updateStrategy.type=Recreate." (toString .Values.persistence.accessMode)) -}}
+{{- end -}}
+{{- end -}}
+{{- $ru := get $s "rollingUpdate" | default dict -}}
+{{- $maxUnavailable := 0 -}}
+{{- if hasKey $ru "maxUnavailable" -}}{{- $maxUnavailable = get $ru "maxUnavailable" -}}{{- end -}}
+{{- $maxSurge := 1 -}}
+{{- if hasKey $ru "maxSurge" -}}{{- $maxSurge = get $ru "maxSurge" -}}{{- end -}}
+{{- toYaml (dict "type" "RollingUpdate" "rollingUpdate" (dict "maxUnavailable" $maxUnavailable "maxSurge" $maxSurge)) -}}
+{{- else -}}
+{{- fail (printf "updateStrategy.type must be Recreate or RollingUpdate, not %q" $type) -}}
+{{- end -}}
+{{- end -}}

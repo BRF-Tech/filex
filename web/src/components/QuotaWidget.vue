@@ -77,6 +77,7 @@ const textTone = computed(() => {
   }
 });
 
+const tenant = computed(() => quota.snapshot?.tenant);
 const usedLabel = computed(() => formatBytes(quota.used, locale.value));
 /** The unlimited chip's figure: the drives' size, "≥" while it is a lower bound. */
 const figureLabel = computed(() =>
@@ -212,6 +213,11 @@ async function refresh() {
               </dd>
             </dl>
           </template>
+          <div v-if="tenant" class="mt-3 border-t pt-2 text-xs">
+            <div>{{ t('tenants.fields.quota') }}</div>
+            {{ formatBytes(tenant.used_bytes + tenant.pending_bytes, locale) }} /
+            {{ tenant.quota_bytes ? formatBytes(tenant.quota_bytes, locale) : t('quota.unlimited') }}
+          </div>
         </div>
       </MenuItems>
     </transition>

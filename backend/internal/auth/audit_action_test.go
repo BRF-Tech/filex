@@ -59,6 +59,9 @@ func TestActionForPath(t *testing.T) {
 		// Generic fallback: replica isn't in the explicit switch.
 		{"generic replica patch", http.MethodPatch, "/api/admin/replica/settings", "", "", "replica.update", "replica", ""},
 		{"generic queue retry", http.MethodPost, "/api/admin/queue/abc/retry", "abc", "", "queue.create", "queue", "abc"},
+		// A diagnostics run (POST since #237) makes nothing: its own verb,
+		// never the fallback's doctor.create.
+		{"diagnostics run", http.MethodPost, "/api/admin/doctor", "", "", "doctor.run", "doctor", ""},
 		// Who may encrypt writes its own rows (internal/e2epolicy audit.go):
 		// the middleware names none, at the root or below it.
 		{"e2e policy", http.MethodPatch, "/api/admin/e2e", "", "", "", "", ""},

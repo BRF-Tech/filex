@@ -189,7 +189,7 @@ docker run -p 5212:5212 \
 </td>
 <td width="50%" valign="top">
 
-![在文件夹中搜索](https://filex.sh/shots/driveshell/driveshell-search-1440.2536c373425f.png)
+![在文件夹中搜索](https://filex.sh/shots/driveshell/driveshell-search-1440.ae30290735c6.png)
 
 <sub>在这个文件夹中搜索；`⌘K` / `Ctrl K` 把查询交给命令面板</sub>
 
@@ -230,14 +230,14 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![带未读角标的铃铛，已展开](https://filex.sh/shots/signing/bell-badge-1440.e9232b261511.png)
+![带未读角标的铃铛，已展开](https://filex.sh/shots/signing/bell-badge-1440.389d935ffdd1.png)
 
 <sub>铃铛：未读数就在铃铛上，每一行都通向它所说的地方</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![覆盖在资源管理器之上的完整通知列表](https://filex.sh/shots/signing/notifications-list-1440.669ce56b62d7.png)
+![覆盖在资源管理器之上的完整通知列表](https://filex.sh/shots/signing/notifications-list-1440.883f01b4ba0d.png)
 
 <sub>你的全部通知，都在资源管理器里：每个人都可以用，而不只是管理员</sub>
 
@@ -262,7 +262,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![套用了运维人员主题的登录页](https://filex.sh/shots/appearance/themed-signin-1440.83b15c77459c.png)
+![套用了运维人员主题的登录页](https://filex.sh/shots/appearance/themed-signin-1440.5ae8570f7cd8.png)
 
 <sub>…登录页也是，这时还没有任何人登录</sub>
 
@@ -324,7 +324,7 @@ docker run -p 5212:5212 \
 </td>
 <td width="50%" valign="top">
 
-![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.ce7c871115a0.png)
+![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.12da0c56dd88.png)
 
 <sub>API keys（API 密钥）：在资源管理器或嵌入端里签发你自己的密钥（凭某个人的会话或令牌；用一个共享的*应用*令牌做代理的嵌入端没有这个条目）</sub>
 
@@ -388,7 +388,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![共享对话框](https://filex.sh/shots/share-modal.866b319ae4e2.png)
+![共享对话框](https://filex.sh/shots/share-modal.b2b1c91b89d7.png)
 
 <sub>共享：PIN、过期时间、下载次数上限、单行 `curl` 命令</sub>
 
@@ -420,7 +420,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Shares，其中一行的 Actions 菜单已打开](https://filex.sh/shots/signing/admin-table-actions-1440.058ef4bd5786.png)
+![Admin → Shares，其中一行的 Actions 菜单已打开](https://filex.sh/shots/signing/admin-table-actions-1440.d3e5a4d402fb.png)
 
 <sub>管理面板里的每张表格：每行一个固定的 **Actions**（操作）菜单，与资源管理器的 ⋮ 打开的是同一个菜单</sub>
 
@@ -500,14 +500,14 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![账户被锁定时的登录表单](https://filex.sh/shots/loginsecurity/login-locked-1440.4a78972ad0ae.png)
+![账户被锁定时的登录表单](https://filex.sh/shots/loginsecurity/login-locked-1440.7d1debdc2d95.png)
 
 <sub>…以及账户被锁定时登录表单显示的内容，锁定的倒计时就在按钮上</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![管理仪表盘](https://filex.sh/shots/admin-dashboard.233358b87c3e.png)
+![管理仪表盘](https://filex.sh/shots/admin-dashboard.3becd8ffe998.png)
 
 <sub>管理面板</sub>
 
@@ -523,7 +523,7 @@ docker run -p 5212:5212 \
 </td>
 <td width="50%" valign="top">
 
-![按钮上方带机器人校验的登录表单](https://filex.sh/shots/botprotection/login-captcha-dark-1440.3c47d509b6f2.png)
+![按钮上方带机器人校验的登录表单](https://filex.sh/shots/botprotection/login-captcha-dark-1440.767448fc4fa7.png)
 
 <sub>……以及登录表单，按钮上方是机器人校验</sub>
 
@@ -532,7 +532,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![演示首页](https://filex.sh/shots/demo-landing.35ae40c905d3.png)
+![演示首页](https://filex.sh/shots/demo-landing.7ed4f3b4d20b.png)
 
 <sub>演示首页</sub>
 
@@ -732,7 +732,7 @@ Dana 请同一个 filex 上的一位同事和 filex 之外的一位合作伙伴�
 <tr>
 <td width="50%" valign="top">
 
-![文档已锁定，Signatures 面板已打开](https://filex.sh/shots/signing/sign-status-1440.49addfa2f76b.png)
+![文档已锁定，Signatures 面板已打开](https://filex.sh/shots/signing/sign-status-1440.65d3f5357d54.png)
 
 <sub>等待签署期间：文档对每个人都是冻结的，谁已签署，在文档的详细信息里可以看到</sub>
 

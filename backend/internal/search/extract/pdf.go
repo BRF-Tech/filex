@@ -4,17 +4,14 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"strings"
 
 	pdflib "github.com/ledongthuc/pdf"
 )
 
 func init() { Register(pdfExtractor{}) }
 
-// pdfExtractor pulls the text layer out of a PDF via the pure-Go
-// ledongthuc/pdf reader. Scanned/image-only PDFs have no text layer and
-// yield "" — by contract that is NOT an error (OCR is a separate,
-// optional extractor). Parse failures are treated the same way: a broken
-// PDF is "nothing to extract", not a retryable job failure.
+// The text layer is always read first, within the isolated parser.
 type pdfExtractor struct{}
 
 func (pdfExtractor) Supports(mime, ext string) bool {
@@ -27,7 +24,13 @@ func (pdfExtractor) Supports(mime, ext string) bool {
 // the text cap applies after it returns, and recover cannot catch the kernel.
 func (pdfExtractor) Isolated() bool { return true }
 
-func (pdfExtractor) Extract(_ context.Context, r io.Reader, limit int64) (text string, err error) {
+func (pdfExtractor) Extract(_ context.Context, r io.Reader, limit int64) (string, error) {
+	return PDFText(r, limit, nil)
+}
+
+// PDFText additionally reports pages without a text layer when OCR was requested.
+// A bit mask is sent separately from the text so document bytes cannot forge it.
+func PDFText(r io.Reader, limit int64, blank *uint32) (text string, err error) {
 	if limit <= 0 {
 		limit = DefaultLimit
 	}
@@ -49,10 +52,30 @@ func (pdfExtractor) Extract(_ context.Context, r io.Reader, limit int64) (text s
 	if perr != nil {
 		return "", nil
 	}
-	tr, terr := rd.GetPlainText()
-	if terr != nil {
-		return "", nil
+	var out strings.Builder
+	var mask uint32
+	for i, pages := 1, rd.NumPage(); i <= pages && int64(out.Len()) < limit; i++ {
+		page := rd.Page(i)
+		if page.V.IsNull() {
+			continue
+		}
+		layer, e := page.GetPlainText(nil)
+		if e != nil {
+			continue
+		}
+		layer = strings.TrimSpace(sanitize(layer))
+		if layer == "" && i <= PDFOCRPages {
+			mask |= 1 << (i - 1)
+		}
+		if layer != "" {
+			if out.Len() != 0 {
+				out.WriteByte('\n')
+			}
+			out.WriteString(layer)
+		}
 	}
-	b, _ := io.ReadAll(io.LimitReader(tr, limit))
-	return clamp(sanitize(string(b)), limit), nil
+	if blank != nil {
+		*blank = mask
+	}
+	return clamp(out.String(), limit), nil
 }

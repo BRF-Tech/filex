@@ -854,6 +854,11 @@ on the credential:
   nothing rather than a URL that would `401`. Against a server older than this
   mode the drag is not offered, as before.
 
+For a folder or multiple selected files, both kinds of browser session use
+a [ZIP link](API.md#dragging-a-folder-or-selection). A host proxy must route
+both the archive request and the resulting `/z/<ticket>` download under the
+same base path. The browser receives one ZIP.
+
 A host that CAN hand the OS real paths (the desktop app) supplies `dragOut`, and
 folders and multi-selections then drop as separate real files:
 
@@ -876,8 +881,17 @@ config.dragOut = {
   // Optional. Stop filling in a drop that has landed; the explorer offers
   // "Stop" only when this is supplied.
   stop: () => shell.stop(),
+  // Optional (0.69). Run a drop that failed or was stopped again; the
+  // operations center offers "Retry" on its Drag out row only when supplied.
+  retry: () => shell.retry(),
 };
 ```
+
+Since 0.69 the explorer's operations center shows this progress as a *Drag
+out* row, and the desktop sync reported through `desktopSync.status` as a
+*Sync* row; `desktopSync.cancel` and `desktopSync.retry`, when the host
+supplies them, are that row's Cancel and Retry. An error the engine already
+had when the explorer first looked is not shown again as new.
 
 **Encrypted rows.** `prepare` and `start` are never called for a file of an
 end-to-end encrypted folder or a vault, nor for the encrypted folder itself,

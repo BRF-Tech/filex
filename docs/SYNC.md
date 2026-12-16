@@ -753,10 +753,26 @@ instead (since 0.68.2):
   and add it again into an empty folder.
 - **A server that tells nothing of own folders** (older than 0.64, which
   started telling the explorer) leaves every folder under its uid, as before.
-- **Not yet for a pair whose server folder IS an own folder** (or lies inside
-  one): *Keep on this computer* on *My folder* itself still mirrors it under
-  `<root>/<storage>/<parent>/<uid>`. Keep the storage or the parent instead,
-  or use *Sync this folder…* and name the local folder yourself.
+- **Keeping My folder itself** (*Keep on this computer* on the folder, since
+  0.69) gives its mirror the owner's name by the same rules, chosen by the
+  engine (`<root>/<storage>/users/Ali Veli`). The name is taken when a server
+  item beside it has it, a file has it here, or another synced folder holds
+  it (or lies inside it); then the marked name, then the uid. A folder of
+  that name that nothing holds is taken over: after *Keep online only* left
+  the local copy, keeping the folder again pairs it with that same copy,
+  compared like any first sync and not downloaded a second time. A mirror
+  already under the uid keeps it. To choose your own path, use *Sync this
+  folder…*.
+- **Keeping the parent of a kept own folder** takes it in, as for any kept
+  folder: the kept folder's pair goes, the parent's first pass gives the own
+  folder its name again and finds the folder of that name already there
+  (above), so nothing is downloaded again. This needs the server's answer
+  about whose folders are whose on that first pass: when the engine has none
+  (the server unreachable for that question), the copy under the owner's name
+  is not recognised, the folder comes down under its uid and the named copy
+  goes up beside it as a new folder. Keep the parent while the server answers.
+  Only a pair you made by hand at a path of your own is downloaded again into
+  the parent.
 
 [Files On-Demand](#files-on-demand-windows) follows the same rules: the
 placeholder of an own folder is named after its owner, its identity keeps the

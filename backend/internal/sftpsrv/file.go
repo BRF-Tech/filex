@@ -350,7 +350,7 @@ func (w *writer) Close() error {
 	// after — checking afterwards means the disk already holds what the quota
 	// was meant to prevent.
 	if u := auth.UserFrom(ctx); u != nil && w.fs.srv.cfg.Quota != nil {
-		if err := w.fs.srv.cfg.Quota.CheckFile(ctx, u.ID, w.high, w.high); err != nil {
+		if err := w.fs.srv.cfg.Quota.CheckFileOn(ctx, u.ID, w.target.Storage.ID, w.high, w.high); err != nil {
 			return mapStorageErr(err)
 		}
 	}

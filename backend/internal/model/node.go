@@ -41,6 +41,7 @@ type Node struct {
 	Size         int64      `json:"size"`
 	Mime         string     `json:"mime,omitempty"`
 	Etag         string     `json:"etag,omitempty"`
+	SHA256       string     `json:"sha256,omitempty"`
 	BackendMtime *time.Time `json:"backend_mtime,omitempty"`
 	DBMtime      time.Time  `json:"db_mtime,omitzero"`
 	SyncState    SyncState  `json:"sync_state"`
@@ -208,6 +209,7 @@ type NodeVersion struct {
 	StorageKey string    `json:"storage_key,omitempty"`
 	Size       int64     `json:"size"`
 	Etag       string    `json:"etag,omitempty"`
+	SHA256     string    `json:"sha256,omitempty"`
 	CreatedAt  time.Time `json:"created_at"`
 }
 
@@ -230,4 +232,10 @@ type NameMatch struct {
 	// rest — shorter names first within a tier, then by name. Folded like
 	// Words. "" orders by name.
 	Prefer string
+}
+
+// MatchesContent checks a fresh driver stat before reusing a catalogue digest.
+func (n *Node) MatchesContent(size int64, etag string, mtime time.Time) bool {
+	actual := Node{Size: size, Etag: etag, BackendMtime: &mtime}
+	return n != nil && size == n.Size && n.ContentFingerprint() == actual.ContentFingerprint()
 }

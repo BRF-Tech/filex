@@ -62,7 +62,7 @@ features:
     linkText: Desktop docs
   - icon: 🪄
     title: Drag files out, copy between storages
-    details: Drag a selection onto your desktop and it lands as separate real files and folders, not an archive. Copy or cut in one storage and paste in another - filex streams the tree between the two backends, keeps every timestamp, and only removes the original once the copy is verified.
+    details: Drag a selection from the desktop app onto your desktop and it lands as separate real files and folders, not an archive; a Chromium browser gets a folder or a selection as one ZIP. Copy or cut in one storage and paste in another - filex streams the tree between the two backends, keeps every timestamp, only removes the original once the copy is verified, and lets you pause, resume or retry the transfer.
     link: /DESKTOP#dragging-files-out
     linkText: How dragging out works
   - icon: 🔁
@@ -72,7 +72,7 @@ features:
     linkText: Sync docs
   - icon: 🔍
     title: Search that forgives
-    details: Find files by name or by what is inside them, across every mounted storage. "invoice 2026" finds invoice_2026.pdf, "mian.go" finds main.go, and tag:source narrows to what you tagged - with exact matches always ranked first.
+    details: Find files by name or by what is inside them, across every mounted storage. "invoice 2026" finds invoice_2026.pdf, "mian.go" finds main.go, and tag:source narrows to what you tagged - with exact matches always ranked first. Save a search and it opens like a folder on every device you sign in to; with OCR turned on, a scanned PDF is found by its words too.
     link: /SEARCH
     linkText: Search docs
   - icon: 🔌
@@ -167,7 +167,7 @@ features:
     linkText: How it works
   - icon: 🏙️
     title: Tenants that run themselves
-    details: One instance, many tenants, each isolated, each with its own sign-in name (its realm). A tenant's administrator adds the tenant's own OIDC or LDAP, the operator binds shared sign-in providers to one tenant or several, every tenant gets a platform subdomain, and a tenant's own domain is proven by a CNAME and served with a certificate from your proxy, from filex itself through ACME, or its own. Multi-tenant mode itself is one switch in the admin panel - off, no screen shows a tenant, and turning it off deletes none.
+    details: One instance, many tenants, each isolated, each with its own sign-in name (its realm). A tenant's administrator adds the tenant's own OIDC or LDAP, the operator binds shared sign-in providers to one tenant or several, every tenant gets a platform subdomain, and a tenant's own domain is proven by a CNAME and served with a certificate from your proxy, from filex itself through ACME, or its own. The operator can cap what a tenant's accounts store together. Multi-tenant mode itself is one switch in the admin panel - off, no screen shows a tenant, and turning it off deletes none.
     link: /TENANT-ADMIN
     linkText: Tenant self-service
   - icon: 🏢

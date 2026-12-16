@@ -862,7 +862,20 @@ function e2eRoot(): string {
   return props.selfDriven ? ownE2eRoot.value : '';
 }
 
-defineExpose({ reload, goUp, getPath, visibleNodes, loadFolder, rowCount, rowPaths, dirPerm, e2eRoot });
+/** The view on screen (list, grid or gallery — one at a time). */
+const viewRef = ref<{ revealPath?: (path: string) => Promise<void> } | null>(null);
+
+/**
+ * Bring a row into view and into the DOM, in whichever view is on screen.
+ * A big folder draws only the rows near the viewport, so a row far from it
+ * has no element to find until this has scrolled to it; after it resolves the
+ * row's `[data-fe-path]` element exists (when the row is in the listing).
+ */
+async function revealPath(path: string): Promise<void> {
+  await viewRef.value?.revealPath?.(path);
+}
+
+defineExpose({ reload, goUp, getPath, visibleNodes, loadFolder, rowCount, rowPaths, dirPerm, e2eRoot, revealPath });
 
 /* A host-driven pane whose address moved (a tab switch, a search) has to drop
  * any drop-highlight it was showing; nothing else here is stateful across a
@@ -1125,6 +1138,7 @@ watch(panePath, () => {
       </slot>
 
       <ListView
+        ref="viewRef"
         v-else-if="viewMode === 'list'"
         :files="displayFiles"
         :order="order"
@@ -1154,6 +1168,7 @@ watch(panePath, () => {
         @peek-end="peekEnd"
       />
       <GridView
+        ref="viewRef"
         v-else-if="viewMode === 'grid'"
         :files="displayFiles"
         :order="order"
@@ -1182,6 +1197,7 @@ watch(panePath, () => {
         @peek-end="peekEnd"
       />
       <GalleryView
+        ref="viewRef"
         v-else
         :files="displayFiles"
         :order="order"

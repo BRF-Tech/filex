@@ -522,7 +522,10 @@ out ([ADMIN-PANEL.md → Who sees which page](ADMIN-PANEL.md#who-sees-which-page
   tenant's own OIDC (the provider row's, with **Trust this provider's email
   addresses**, `oidc_trust_email`:
   [SSO.md](SSO.md#trust-this-providers-email-addresses)), suspend / resume, storages
-  (link / unlink), delete. The **realm is read-only**, and the page says why: it
+  (link / unlink), the **Tenant storage quota** (since 0.69: the total the
+  tenant's accounts may store, the same size field as an account's quota,
+  unlimited by default;
+  [QUOTAS.md](QUOTAS.md)), delete. The **realm is read-only**, and the page says why: it
   is part of the tenant's account addresses (`alex@acme.local`) and of the user
   names its people saved in their clients (`acme/alex`), so changing it would
   strand both.

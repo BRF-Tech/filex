@@ -1,6 +1,25 @@
 # Quotas - what counts, and when
 
-Quota is **per user**. `users.quota_bytes` is the ceiling (`0` = unlimited) and
+Since 0.69 the platform operator can set a **tenant storage quota** in the
+tenant editor (**Tenant storage quota**), with `PATCH /api/admin/providers/{id}`
+or with the MCP tool `admin_tenants_update` (`quota_bytes` in bytes, zero
+disables it, a negative value is refused with `400`). It counts
+bytes owned by the tenant's accounts, including trash, plus open staged uploads
+not already published as files. Ownerless sync files and drives linked to
+multiple tenants do not count toward this ceiling. Personal quotas still apply
+on those drives. Personal limits may add up to more than the tenant limit;
+a write must fit both. The tenant refusal is `TENANT_QUOTA_EXCEEDED`.
+In multi-tenant mode, `GET /api/files/quota/me` reports the tenant's
+`used_bytes`, `pending_bytes` and `quota_bytes` under `tenant` when limited,
+also when unlimited for admins. The figure is up to 30 seconds old; the check
+on a write always uses the live one. With multi-tenant mode off there is no
+`tenant` block. If the tenant's total cannot be read, the answer still carries
+the caller's own figure without the block, and the server log says why. A
+public drop link that runs into a full tenant answers like a full account
+(`quota_exceeded`): the person uploading learns nothing about the owner's
+tenant.
+
+The other ceiling is **per user**. `users.quota_bytes` is the ceiling (`0` = unlimited) and
 `users.usage_bytes` is what that account currently stores. The admin surface is
 `GET|POST /api/admin/users/{id}/quota` and the caller's own snapshot is
 `GET /api/files/quota/me` - see [Backend → Admin: quota](BACKEND.md#admin-quota).
@@ -18,8 +37,10 @@ cannot open is not reported at all. Also in
 
 The storage line under the explorer's navigation (web and desktop app) and the
 storage chip in the admin top bar print one or the other by a single rule
-(`packages/core/src/lib/storageLine.ts`): a person **with** a quota sees their
-own usage against it, because that ceiling is what refuses their next upload;
+(`packages/core/src/lib/storageLine.ts`): a person **with** a quota, their own
+or (since 0.69, in multi-tenant mode) their tenant's, sees usage against
+whichever of the two has less space left, because that ceiling is what refuses
+their next upload (the tenant's figure counts its open uploads too);
 a person **without** one sees how much of the drives they can open, from
 `/api/files/quota/storages` (or the sizes the host already passed in
 `config.storages`, which the Home cards print), and "at least" while part of
@@ -194,7 +215,14 @@ the caller).
 | **Ceiling** | WebDAV `PUT` | `507 Insufficient Storage`, a `PUT` with no `Content-Length` too (it was `405`, the status x/net/webdav gives a failed write) |
 | **Ceiling** | S3 gateway `PutObject`, `CompleteMultipartUpload` | `413` `EntityTooLarge`. A chunked body is held to its declared `x-amz-decoded-content-length`, and one that is longer or shorter is `400` `IncompleteBody` (since 0.54.0) |
 | **Ceiling** | SFTP, FTPS, NFS writes | Each protocol's own answer (since 0.67): FTPS `552 Issue during transfer: storage limit exceeded: quota exceeded` (552 is FTP's "exceeded storage allocation"; it was `550` with the quota package's words). NFS `NFS3ERR_DQUOT`, a client's "Disk quota exceeded" (it was `NFS3ERR_IO`, "the disk failed", which a client retries). SFTP `SSH_FX_FAILURE` with the message `quota exceeded`: SFTP v3, the version every client speaks, has no quota status (`SSH_FX_QUOTA_EXCEEDED` is version 5's). The per-file limit: FTPS `552 … the file is larger than your per-file upload limit`, NFS `NFS3ERR_FBIG`, SFTP `SSH_FX_FAILURE` with the same words. A failure to read the usage is the server's own: FTPS answers `550 … internal error (request id <id>)` with the error in the log under that id, SFTP a bare `SSH_FX_FAILURE` |
+| **Ceiling** | copy or move between two storages (the explorer, `/api/files/ops`; since 0.69) | A copy whose size the catalogue knows is refused when it is queued, `413` `QUOTA_EXCEEDED` / `TENANT_QUOTA_EXCEEDED`, before a byte travels. Otherwise, and for a move, each file is asked as the job writes it, and a refusal fails the job. A move of the person's own files adds nothing and is not refused. The per-file upload limit is not applied: a transfer carries bytes the server already stores |
 | **Staging disk headroom** | staged upload `begin` | `507` `{"code":"NO_DISK_SPACE"}` |
+
+The tenant's ceiling (at the top of this page, since 0.69) is asked at the
+same doors, after the account's own. Where a door answers `QUOTA_EXCEEDED` /
+`quota_exceeded` for the account, it answers `TENANT_QUOTA_EXCEEDED` /
+`tenant_quota_exceeded` with the same status for the tenant; a public drop link
+answers `quota_exceeded` for both.
 
 At staged upload `begin` and in the staged ingest the ceiling is checked
 against `usage_bytes` **plus the bytes already reserved by this user's open

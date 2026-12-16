@@ -7,6 +7,163 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-16
+
+### Added
+
+- Run ClamAV with the Helm release: `clamav.enabled=true` deploys clamd from the official image and seeds filex's antivirus in daemon mode at its Service. The antivirus values stay first-boot seeds, so a change made on the Protection page survives `helm upgrade`; where a mode or an address is already stored, run `filex settings reseed antivirus.mode antivirus.clamd_addr` in the pod and restart it to apply the chart's (thanks @factoryhub, #181).
+- **Saved searches follow your account** (task #224). In **Advanced search**,
+  **Save search** keeps the query and its filters on your account under a name
+  you give it, and the navigation panel lists it under **Saved searches** on
+  every device signed in to that account: the web app, the desktop app and the
+  embeds. Opening one runs it again as you, so it shows what matches now and
+  only what you may still see; its name is on its tab and in the breadcrumb,
+  and a search that was deleted says so instead of showing an empty list. An
+  account keeps up to 100. The command palette offers once to import the
+  searches a browser saved before 0.69, and names the account they would go
+  to. An app's API key and a session confined to one folder have no saved
+  searches (`saved_searches: false` in `GET /api/files/capabilities`): there
+  the explorer asks the server nothing and keeps the browser's own list
+  ([SEARCH.md](docs/SEARCH.md#saved-searches)).
+- **Scanned PDFs are searchable** (task #221). With content search on, a PDF
+  whose first 30 pages include pages without a text layer is read by OCR:
+  Poppler's `pdftoppm` draws those pages and Tesseract reads them, in a queue
+  job of its own (`content_ocr`, one PDF at a time per process), so the other
+  files keep being indexed while a scan waits. The setting (**Admin →
+  Settings → General → Search settings**, `search.pdf_ocr`,
+  `FILEX_SEARCH_PDF_OCR`) is on by default and works where both tools are
+  installed: the full image ships `pdftoppm`, and Tesseract is installed where
+  filex runs. The tools run under the extraction's memory ceiling, with a
+  trimmed environment and one thread. The content size limit still bounds
+  every text layer; only a PDF with no text layer at all is recognised up to
+  50 MiB. To read scans that were indexed before, rebuild the index with
+  content re-extraction ([SEARCH.md](docs/SEARCH.md#scanned-pdf-indexing)).
+- **Pause, resume and retry a copy or move between storages** (tasks #234,
+  #236). In the operations center a copy or move between two storages pauses
+  at a file boundary (*Pausing…* until the files in flight are written),
+  resumes where it stopped, and after a failure, a cancel or a partial run,
+  **Retry** carries on without sending again what already arrived: each file's
+  step is journaled, a file the job began is written again, and a file it
+  verified that neither side changed since is kept without being read again.
+  Only a destination changed by someone else stops it as "destination
+  changed". A move of several sources decides each one alone: the sources
+  that arrived are removed, the ones that failed stay where they were and are
+  named. Anybody who sees a job may pause it; resuming and retrying are for the
+  person who started it, and the buttons follow what the server says each
+  person may do. The same controls are
+  `POST /api/files/ops/{id}/pause`, `.../resume` and `.../retry`
+  ([BACKEND.md](docs/BACKEND.md#transfer-controls)).
+- **Drag a folder or a selection out of the browser as one ZIP** (task #235).
+  In a Chromium browser (Chrome, Edge) the web explorer hands a dragged
+  folder, or several rows, to the desktop or another app as one ZIP. The link
+  is asked for when the mouse button goes down on the rows (never on a hover,
+  a selection or a key), works once within a minute, and the server checks the
+  person's access again when it is downloaded. A selection larger than the
+  server's limit (`drag_zip.max_paths` in the capabilities) is not offered as
+  a ZIP. A single file drags out as itself, as before
+  ([DESKTOP.md](docs/DESKTOP.md#dragging-files-out)).
+- **A storage quota per tenant** (task #228). In multi-tenant mode the
+  platform administrator sets a ceiling for all of a tenant's accounts
+  together: **Tenant storage quota** in the tenant editor,
+  `PATCH /api/admin/providers/{id}` (`quota_bytes`) or the MCP tool
+  `admin_tenants_update`. It counts the bytes the tenant's accounts own, the
+  trash included, plus uploads still being staged; a write must fit both the
+  person's quota and the tenant's, and the tenant's refusal is
+  `TENANT_QUOTA_EXCEEDED`. The quota panel shows the tenant's total under
+  your own, and only in multi-tenant mode; a public drop link that runs into a full
+  tenant answers like a full account, so the uploader learns nothing about the
+  owner's tenant ([QUOTAS.md](docs/QUOTAS.md)).
+- **Diagnostics: `filex doctor` and Admin → Diagnostics** (task #237).
+  `filex doctor` on the server, or **Admin → Maintenance & records →
+  Diagnostics** for a platform administrator, checks the staging disk, pending
+  migrations, settings that override the configuration, app errors, the
+  enabled storages and the update feed; the page lists what it found worst
+  first.
+  Each writable storage gets a tiny object in its trash folder that is read
+  back and removed, so a run leaves nothing behind; the checks have two
+  minutes, and a storage they did not reach is reported as skipped. It never
+  migrates or updates. The page runs it with `POST /api/admin/doctor` (one run
+  at a time) and the Audit log records it as *Diagnostics: run*; `--json` and
+  `--fail-on` make the command usable from a script or a health check
+  ([CLI.md](docs/CLI.md#filex-doctor---check-a-local-installation)).
+- **The desktop app connects to a server on a private address over plain
+  HTTP, once you say yes** (requested by @PrasadRD in
+  [GitHub #173](https://github.com/BRF-Tech/filex/issues/173)). Typing
+  `http://` with a private IPv4 address (`10.0.0.0/8`, `172.16.0.0/12`,
+  `192.168.0.0/16`, or the shared `100.64.0.0/10` Tailscale uses) asks first,
+  in a dialog over the window, and connects only after you accept that plain
+  HTTP encrypts neither your files nor your sign-in. A name, or any other
+  address, still has to be `https://`; `localhost` is accepted as before
+  ([DESKTOP.md](docs/DESKTOP.md#signing-in)).
+- **A SHA-256 checksum for files uploaded in chunks** (task #283). A file
+  that comes in through the staged upload (anything above the chunk size,
+  8 MiB by default, from the explorer, the CLI and sync, a drop link or an
+  uploader) records its SHA-256 as its chunks arrive, so committing a large
+  upload does not read it again; the inspector shows it and copies the full
+  value. A version kept on an overwrite carries
+  one when its source did not change during the copy. Files stored before are
+  not hashed again ([UPLOADS.md](docs/UPLOADS.md#commit)).
+- **A storage can be public: anybody reads its files over S3 without an
+  access key** (by @mgarmash in
+  [PR #185](https://github.com/BRF-Tech/filex/pull/185); task #487). Turn on
+  **Public (read-only over S3)** on the storage page (`public_access: "read"`)
+  and unsigned clients may `GET`/`HEAD` its objects by path-style or
+  virtual-hosted address, with `Range` and the usual headers; the storage's
+  access rules (RBAC) no longer protect reading there. Listing, `HeadBucket`,
+  sub-resources, multipart and every write or delete stay refused to them,
+  signed keys keep their own permissions, and a request with a bad signature
+  never falls back to anonymous access. Only the top administrator may change
+  it: an install's administrators, and on a multi-tenant install a tenant's
+  administrator only on the tenant's own storage (linked to no other tenant).
+  Turning it on asks first, the storage page keeps a large warning while it
+  is on, the storage list marks it **Public**, and every change is on the
+  Audit page with the value before and after. Off by default; see
+  [PROTOCOLS.md](docs/PROTOCOLS.md#public-read-only-bucket).
+
+### Changed
+
+- The Helm chart's filex Deployment takes `updateStrategy`. `Recreate` stays the default; `RollingUpdate` keeps the old pod serving until the new one is ready, and the chart accepts it only with PostgreSQL or MySQL and a `/data` two pods can use, refusing other combinations when it renders. filex also gets a five-minute startup probe before the liveness probe counts (thanks @factoryhub, #178, PR #179).
+- The Helm chart's bundled PostgreSQL gets 15 minutes to start and recover by default, set with `postgresql.startupFailureThreshold` and `postgresql.startupProbeTimeoutSeconds` (thanks @factoryhub, #176, PR #177).
+- **The operations center shows only what needs you** (task #236). Its badge
+  is lit while a job runs or an error waits to be dismissed, and goes out
+  when there is neither; jobs that ended in the last five minutes come back
+  after a reload. Desktop sync and a drag out of the app report there too, a
+  failed attempt and a failed **Retry** each get a row of their own, and the
+  command palette's **Operations** opens the center at any time.
+- **A copy between storages counts against the quota** (task #234). A copy
+  whose size the catalogue knows is refused when it is queued (`413`,
+  `QUOTA_EXCEEDED` or `TENANT_QUOTA_EXCEEDED`) before a byte travels;
+  otherwise each file is asked as it is written. Moving your own files adds
+  nothing and is not refused, and the per-file upload limit does not apply to
+  bytes the server already stores ([QUOTAS.md](docs/QUOTAS.md#where-it-is-enforced)).
+- **Jobs wait for each other across lanes** (task #234). A copy or move does
+  not start while a job on overlapping paths of the same storage, one of them
+  writing, is running or was queued before it; a paused transfer holds
+  nothing back.
+- **Finished operations are removed after 30 days** (task #236), at start and
+  once a day, with their transfer steps. A failed, partial or cancelled
+  transfer keeps its steps for **Retry** while its row is kept.
+- **Keep on this computer names an account's own folder after its owner**
+  (reported by @factoryhub in
+  [GitHub #163](https://github.com/BRF-Tech/filex/issues/163); task #483).
+  Since 0.68.2 the sync engine and Files On-Demand gave such a folder its
+  owner's name; *Keep on this computer* on the folder itself now does too, by
+  the same choice, instead of using the account's uid. *Keep online only*
+  and then *Keep* again goes back into the same folder and downloads nothing
+  twice, and a Keep overtaken by another change says so. A folder kept before 0.69 keeps its
+  path ([SYNC.md](docs/SYNC.md#accounts-own-folders)).
+- **The bundled VersityGW in the Helm chart reads its settings from a
+  ConfigMap and its credentials from a Secret** (by @factoryhub in
+  [PR #175](https://github.com/BRF-Tech/filex/pull/175); GitHub #174). The
+  chart's values stay the same; the gateway's pods roll when either changes,
+  through a checksum of what the chart rendered.
+
+### Fixed
+
+- **A folder of thousands of files no longer freezes the tab** (by @KarmaRich in [PR #184](https://github.com/BRF-Tech/filex/pull/184); GitHub #180). Past 300 rows the list, the grid and the gallery draw only the rows near the viewport, and every table in the product (the explorer's list and the admin tables) does the same; a smaller folder keeps exactly the markup it had. The grid and the gallery count the space between their rows, so the viewport stays filled however far a folder is scrolled. Opening a file from a notification or link scrolls to its row even when that row is not drawn yet, and Shift-click ranges and Select all still cover the whole folder.
+
+- **Desktop: the New document dialog and other explorer buttons no longer take the desktop page's button style.** The desktop app's own stylesheet styled every `button`, `h2`, `code` and text input on the page, and the explorer and its dialogs live on that page, so the New document type tiles were squeezed to 32px with the type name cut off and dialog titles turned into small grey capitals. Those rules now apply only to the desktop's own title bar, account rail, start screen, Settings and folder picker. The explorer's own tile and list-row buttons (New document types, folder picker rows, two-line choice buttons) and dialog titles also state the layout they depend on, so an embedding page's bare `button` or `h2` rule cannot take it over either.
+
 ## [0.68.2] - 2026-12-12
 
 ### Added

@@ -983,12 +983,12 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if err := h.checkQuota(r.Context(), 0, batch); err != nil {
+	if err := h.checkQuota(r.Context(), current.ID, 0, batch); err != nil {
 		if errors.Is(err, quota.ErrQuotaExceeded) {
 			slog.Info("upload refused: quota",
 				slog.Int64("user", quotastore.OwnerFrom(r.Context())),
 				slog.Int64("size", batch))
-			writeQuotaExceeded(w, r)
+			writeQuotaExceeded(w, r, err)
 			return
 		}
 		writeInternal(w, r, "vfUpload", err)
@@ -1596,7 +1596,7 @@ func (h *Manager) IngestFile(ctx context.Context, st *model.Storage, destRel, fi
 	// The ceiling, before a byte is written. For the public drop link the
 	// account measured is the LINK CREATOR (quotastore.OwnerFrom), because
 	// theirs is the disk being filled — the uploader has no account at all.
-	if err := h.checkQuota(ctx, size, size); err != nil {
+	if err := h.checkQuota(ctx, st.ID, size, size); err != nil {
 		return nil, err
 	}
 	// A file named exactly like an existing subfolder would leave `X` and `X/…`

@@ -106,3 +106,42 @@ describe('QuotaWidget', () => {
     expect(w.find('button').exists()).toBe(false);
   });
 });
+
+// The panel's tenant line is drawn only when the server names a tenant: an
+// installation with one tenant (or none) has no "tenant quota" to show, and
+// the line must not appear with empty figures.
+describe('QuotaWidget: the tenant line', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    me.mockReset();
+    storages.mockReset();
+  });
+  afterEach(() => {
+    while (live.length) live.pop()!.unmount();
+  });
+
+  async function opened(snapshot: Record<string, unknown>) {
+    me.mockResolvedValue(snapshot);
+    const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en, tr } });
+    const w = mount(QuotaWidget, { global: { plugins: [i18n] }, attachTo: document.body });
+    live.push(w);
+    await flushPromises();
+    await w.find('button').trigger('click');
+    await flushPromises();
+    return w;
+  }
+  const QUOTA = { used_bytes: 2_500_000_000, quota_bytes: 10_000_000_000, percent_used: 25, unlimited: false };
+
+  it('says nothing about a tenant on a single-tenant installation', async () => {
+    const w = await opened(QUOTA);
+    // The panel is open: its title is there.
+    expect(w.text()).toContain('Storage quota');
+    expect(w.text()).not.toContain('Tenant storage quota');
+  });
+
+  it('says the tenant’s figures when the server names one', async () => {
+    const w = await opened({ ...QUOTA, tenant: { used_bytes: 4_000_000_000, pending_bytes: 1_000_000_000, quota_bytes: 50_000_000_000 } });
+    expect(w.text()).toContain('Tenant storage quota');
+    expect(w.text()).toMatch(/5 GB\s*\/\s*50 GB/);
+  });
+});

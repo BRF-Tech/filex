@@ -155,6 +155,9 @@ export default defineConfig({
           'vue-vendor': ['vue', 'vue-router', 'pinia'],
           i18n: ['vue-i18n'],
           icons: ['lucide-vue-next'],
+          // Keep the shared HTTP client in the offline shell without pushing
+          // the explorer entry past Workbox's per-file limit.
+          http: ['axios'],
         },
       },
     },

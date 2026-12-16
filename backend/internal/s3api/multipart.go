@@ -352,7 +352,7 @@ func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request
 	size := body.Size()
 
 	if up.UserID != 0 && h.cfg.Quota != nil {
-		if err := h.cfg.Quota.CheckFile(ctx, up.UserID, size, size); err != nil {
+		if err := h.cfg.Quota.CheckFileOn(ctx, up.UserID, up.StorageID, size, size); err != nil {
 			WriteError(w, r, http.StatusRequestEntityTooLarge, "EntityTooLarge", err.Error())
 			return
 		}

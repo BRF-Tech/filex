@@ -1,0 +1,78 @@
+{{- /*
+The bundled ClamAV (GitHub #181): clamd from the official clamav/clamav image,
+as a Deployment and a Service <fullname>-clamav:3310. filex streams each file
+to it (INSTREAM), so the two share no volume. secret.yaml points filex at the
+Service: FILEX_CLAMAV_MODE=daemon and FILEX_CLAMAV_ADDR=<fullname>-clamav:3310,
+unless the antivirus block names its own. Those are first-boot seeds, like the
+rest of the antivirus block (values.yaml, docs/INSTALLATION.md).
+
+The image carries the signature database of its build day and freshclam keeps
+it current inside the container, so it needs no volume: a restart starts from
+the image's database again and fetches the difference.
+*/ -}}
+{{- if .Values.clamav.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "filex.fullname" . }}-clamav
+  labels:
+    {{- include "filex.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: clamav
+  ports:
+    - name: clamd
+      port: 3310
+      targetPort: 3310
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "filex.fullname" . }}-clamav
+  labels:
+    {{- include "filex.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # One clamd at a time: it holds the whole signature set in memory, and a
+  # second pod during an update would need that memory twice. filex retries
+  # the scans queued while it is away.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: clamav
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: clamav
+    spec:
+      containers:
+        - name: clamav
+          image: {{ .Values.clamav.image }}
+          imagePullPolicy: {{ .Values.clamav.pullPolicy | default "IfNotPresent" }}
+          ports:
+            - name: clamd
+              containerPort: 3310
+          # clamd listens only once its signatures are loaded, a minute or
+          # two after the start (longer when freshclam has to fetch first):
+          # up to ten minutes before the liveness probe counts.
+          startupProbe:
+            tcpSocket: { port: clamd }
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: { port: clamd }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: clamd }
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 6
+          {{- with .Values.clamav.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}

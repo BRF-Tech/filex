@@ -197,6 +197,7 @@ import {
   cliPath,
   confirmHeld,
   discardHeld,
+  keepMirror,
   readPairs,
   movePair,
   removePair,
@@ -223,7 +224,7 @@ import { SleepGuard, quietMomentForUpdate, syncBusy } from './power.js';
 import { CANCELLED, DownloadTally, downloadEnding } from './download-guard.js';
 import { DocDiagnostics, SLOW_MS, type DocKind } from './doc-diag.js';
 import { anyError } from './syncstatus.js';
-import { isServerApiUrl, normalizeServerUrl, serverUrl } from './server-url.js';
+import { HTTP_NOT_APPROVED, isServerApiUrl, serverAddress, serverUrl } from './server-url.js';
 import { CERT_ACCEPT, CertAnswers, TLS_WORDS, certVerdict, hostOf, skippedHosts } from './tls-trust.js';
 import { accountLocaleOf, pinToAdopt, prefsWithLocale, uiLocaleFor } from './account-locale.js';
 import { PORTABLE_DATA_DIRNAME, portableMode } from './portable.js';
@@ -1946,6 +1947,16 @@ async function setSyncPaused(paused: boolean): Promise<void> {
 /** Native-dialog strings for the keep flow. The window carries the real
  *  catalogue; these render in OS dialogs, which the renderer cannot draw. */
 const SYNC_STRINGS: Bilingual = {
+  httpTitle: ['Allow unencrypted HTTP for {server}?', '{server} için şifresiz HTTP bağlantısına izin verilsin mi?'],
+  httpDetail: [
+    'Anyone on the network could read or change your password, sign-in token and synced files. Use HTTPS unless you trust this network. This choice applies only to this connection, including future syncs.',
+    'Ağdaki kişiler parolanızı, oturum anahtarınızı ve eşitlenen dosyalarınızı okuyabilir veya değiştirebilir. Ağa güvenmiyorsanız HTTPS kullanın. Bu seçim gelecek eşitlemeler dahil yalnızca bu bağlantı için geçerlidir.',
+  ],
+  httpAllow: ['Allow HTTP', 'HTTP’ye izin ver'],
+  keepRaced: [
+    'The folder was not kept: while filex looked up its name, the account, its filex folder or a folder kept inside it changed. Try again.',
+    'Klasör tutulmadı: filex adını ararken hesap, filex klasörü ya da içinde tutulan bir klasör değişti. Yeniden deneyin.',
+  ],
   rootTitle: ['Choose where filex keeps folders on this computer', 'filex klasörlerinin bu bilgisayarda tutulacağı yeri seç'],
   rootButton: ['Use this folder', 'Bu klasörü kullan'],
   unkeepTitle: ['Keep online only', 'Yalnızca çevrimiçi tut'],
@@ -2407,14 +2418,34 @@ async function pickDirectory(opts: { title?: string; buttonLabel?: string; defau
 }
 
 /** A native question, with the same test hook as the picker above: the index
- *  of the button the run would have clicked. */
-async function askChoice(opts: Electron.MessageBoxOptions): Promise<number> {
-  const preset = process.env.FILEX_NO_BROWSER === '1' ? process.env.FILEX_TEST_DIALOG_CHOICE : undefined;
+ *  of the button the run would have clicked. `hook` names the variable a run
+ *  answers this question with (one question, one variable: the unkeep
+ *  question's answer must never approve something else), `parent` the window
+ *  that asked (the main window when none is given).
+ *
+ *  ⚠ Always the async dialog, never showMessageBoxSync: the sync one blocks
+ *  the main process, every IPC reply with it, and a run cannot answer it. */
+async function askChoice(
+  opts: Electron.MessageBoxOptions,
+  how: { hook?: string; parent?: BrowserWindow | null } = {},
+): Promise<number> {
+  const preset = process.env.FILEX_NO_BROWSER === '1' ? process.env[how.hook ?? 'FILEX_TEST_DIALOG_CHOICE'] : undefined;
   if (preset !== undefined && preset !== '') return Number(preset);
-  const { response } = mainWindow
-    ? await dialog.showMessageBox(mainWindow, opts)
+  const parent = how.parent ?? mainWindow;
+  const { response } = parent && !parent.isDestroyed()
+    ? await dialog.showMessageBox(parent, opts)
     : await dialog.showMessageBox(opts);
   return response;
+}
+
+/** The person's yes to plain HTTP for this one server (#173), asked over the
+ *  window that asked (the sign-in window has no main window behind it). */
+async function askHttpConsent(server: string, parent: BrowserWindow | null): Promise<boolean> {
+  const answer = await askChoice({
+    type: 'warning', message: syncText('httpTitle', { server }), detail: syncText('httpDetail'),
+    buttons: [syncText('cancel'), syncText('httpAllow')], defaultId: 0, cancelId: 0, noLink: true,
+  }, { hook: 'FILEX_TEST_HTTP_CHOICE', parent });
+  return answer === 1;
 }
 
 /**
@@ -4924,18 +4955,27 @@ function wireIpc(): void {
     return publicState();
   });
 
-  ipcMain.handle('auth:begin', (_e, serverUrl: string, opts?: { insecureSkipTLSVerify?: boolean }) => {
+  ipcMain.handle('auth:begin', async (e, serverUrl: string, opts?: { insecureSkipTLSVerify?: boolean }) => {
     // ⚠ Refused before the browser opens: a sign-in whose token could not be
     // stored is a round trip through the browser that ends in an error. The
     // window already says why (publicState().keychain); this is the guard.
     const k = keychain();
     if (k !== 'ok') throw keychainRefusal(k);
+    // Plain HTTP to a private address only with the person's yes (#173),
+    // asked over the window that asked, with the async dialog (askChoice):
+    // the main process and every other IPC reply go on meanwhile, and a run
+    // answers it with FILEX_TEST_HTTP_CHOICE.
+    const { server, askHttp } = serverAddress(serverUrl);
+    if (askHttp && !(await askHttpConsent(server, BrowserWindow.fromWebContents(e.sender)))) {
+      throw new Error(HTTP_NOT_APPROVED);
+    }
     // ⚠ Before the browser opens: the exchange at the end of this sign-in would
     // meet the refusal Chromium keeps, and the one-time code would be spent.
-    if (opts?.insecureSkipTLSVerify && certAnswers.refused(hostOf(normalizeServerUrl(serverUrl)) ?? '')) {
+    const skipTLS = server.startsWith('https:') && opts?.insecureSkipTLSVerify === true;
+    if (skipTLS && certAnswers.refused(hostOf(server) ?? '')) {
       throw new Error(bilingual(TLS_WORDS, 'restartFirst', effectiveLocale()));
     }
-    pendingAuth = { ...beginBrowserAuth(serverUrl), insecureSkipTLSVerify: opts?.insecureSkipTLSVerify === true };
+    pendingAuth = { ...beginBrowserAuth(server, (url) => url === server), insecureSkipTLSVerify: skipTLS };
     signInFailure = null;
     // The URL is always handed back: the waiting screen shows it so a user
     // whose browser did not open (none installed, portable browser with no OS
@@ -5059,7 +5099,7 @@ function wireIpc(): void {
   ipcMain.handle('auth:reconnect', (_e, id: string) => {
     const acc = state.accounts.find((a) => a.id === id);
     if (!acc) throw new Error('unknown account');
-    pendingAuth = { ...beginBrowserAuth(acc.serverUrl), insecureSkipTLSVerify: acc.insecureSkipTLSVerify === true };
+    pendingAuth = { ...beginBrowserAuth(acc.serverUrl, (url) => url === acc.serverUrl), insecureSkipTLSVerify: acc.insecureSkipTLSVerify === true };
     openShell('/reconnect', 'filex - Reconnect');
     return publicState();
   });
@@ -5794,13 +5834,38 @@ function wireIpc(): void {
     // Keeping a parent absorbs kept children: their mirrors already sit at
     // exactly the paths the parent pair walks (same root, same mapping), so
     // dropping the child pairs first avoids the engine's overlap refusal and
-    // loses nothing. A hand-made pair with a custom local path is the one
-    // case that re-downloads — visible in the sync panel, and acceptable.
-    for (const child of pairs.filter((p) => remoteInside(p.remote, remote))) {
+    // loses nothing. An account's own folder kept by itself sits under its
+    // owner's name (`Ada`, not its uid): the parent's first pass gives the
+    // folder that name again and takes the folder over (internal/homename,
+    // the engine's own rule for "a kept folder taken in by its parent"), so
+    // it is compared, not downloaded again. A hand-made pair with a custom
+    // local path is the one case that re-downloads — visible in the sync
+    // panel, and acceptable.
+    const children = pairs.filter((p) => remoteInside(p.remote, remote));
+    for (const child of children) {
       await removePair(child.id);
     }
-    const local = localMirrorPath(root, remote);
-    // A folder mirror IS a folder; a file mirror needs only its parents.
+    const mirror = localMirrorPath(root, remote);
+    // The leaf is the engine's to choose (`filex sync keep-name`, one rule in
+    // Go): an own folder gets its owner's name, or the folder an earlier
+    // pairing of it left there.
+    const local = isFile || children.length ? mirror : await keepMirror(mirror, remote, acc);
+    // The lookup can wait on the network. A move, sign-out or another Keep
+    // in the meantime must not recreate an old root or a second mirror.
+    if (!isFile && !children.length) {
+      const now = accountPairs(acc.id);
+      // Kept meanwhile, by itself or a parent: what was asked is done.
+      if (now.some((p) => p.remote === remote || remoteInside(remote, p.remote))) return publicState();
+      if (!state.accounts.includes(acc) || acc.syncRoot !== root || rootMoves.has(acc.id) ||
+        now.some((p) => remoteInside(p.remote, remote))) {
+        // Said, not swallowed: the explorer shows it as the Keep's failure,
+        // and nothing was made on the disk.
+        throw new Error(syncText('keepRaced'));
+      }
+    }
+    // A folder mirror IS a folder; a file mirror needs only its parents. A
+    // folder already at the chosen name is the one the engine said to take
+    // over: the pair's first pass compares it.
     await fs.promises.mkdir(isFile ? path.dirname(local) : local, { recursive: true });
     try {
       await addPair(local, remote, acc.id, isFile === true);

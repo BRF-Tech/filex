@@ -457,13 +457,13 @@ func (h *E2EVault) forgetFile(ctx context.Context, st *model.Storage, rel string
 
 // quotaRefused answers a write the quota refuses, as the explorer's upload
 // does, and reports whether it did.
-func (h *E2EVault) quotaRefused(w http.ResponseWriter, r *http.Request, size int64) bool {
-	err := h.M.checkQuota(r.Context(), size, size)
+func (h *E2EVault) quotaRefused(w http.ResponseWriter, r *http.Request, storageID, size int64) bool {
+	err := h.M.checkQuota(r.Context(), storageID, size, size)
 	switch {
 	case err == nil:
 		return false
 	case errors.Is(err, quota.ErrQuotaExceeded):
-		writeQuotaExceeded(w, r)
+		writeQuotaExceeded(w, r, err)
 	case errors.Is(err, quota.ErrFileTooLarge):
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": err.Error(), "code": "FILE_TOO_LARGE"})
 	default:
@@ -649,7 +649,7 @@ func (h *E2EVault) Create(w http.ResponseWriter, r *http.Request) {
 	if answerE2E(w, r, st, checkE2ECreate(ctx, h.M.E2EPolicy, u, st, markerRel)) {
 		return
 	}
-	if h.quotaRefused(w, r, int64(len(req.Marker)+len(index))) {
+	if h.quotaRefused(w, r, st.ID, int64(len(req.Marker)+len(index))) {
 		return
 	}
 
@@ -1207,7 +1207,7 @@ func (h *E2EVault) PutPack(w http.ResponseWriter, r *http.Request) {
 		vaultRefuse(w, r, http.StatusConflict, "VAULT_PACK_EXISTS", "server.e2e.vault.pack_exists", nil, nil)
 		return
 	}
-	if h.quotaRefused(w, r, size) {
+	if h.quotaRefused(w, r, v.st.ID, size) {
 		return
 	}
 	wr, ok := v.drv.(storage.Writer)
@@ -1344,7 +1344,7 @@ func (h *E2EVault) PutIndex(w http.ResponseWriter, r *http.Request) {
 	if gate(w, r, h.M.ACL, v.st.ID, writegate.Writes(finalRel).ForVault(), writegate.Writes(target).ForVault()) {
 		return
 	}
-	if h.quotaRefused(w, r, size) {
+	if h.quotaRefused(w, r, v.st.ID, size) {
 		return
 	}
 	wr, ok := v.drv.(storage.Writer)

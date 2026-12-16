@@ -629,6 +629,8 @@ func mapStorageErr(err error) error {
 		return errTooLarge
 	case errors.Is(err, quota.ErrFileTooLarge):
 		return errOverUploadLimit
+	case errors.Is(err, quota.ErrTenantQuotaExceeded):
+		return fmt.Errorf("%w: tenant storage quota exceeded", ftpserver.ErrStorageExceeded)
 	case errors.Is(err, quota.ErrQuotaExceeded):
 		return errQuotaExceeded
 	case errors.Is(err, leafname.ErrRefused):

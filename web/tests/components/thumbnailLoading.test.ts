@@ -286,6 +286,18 @@ async function folder(view: typeof GridView | typeof GalleryView | typeof ListVi
   });
   await flushPromises();
   await nextTick();
+  // "Every tile on screen" needs a viewport as tall as the folder. Past
+  // VIRTUAL_MIN_ITEMS the list draws only the rows its scroller shows (GitHub
+  // #180), and a test DOM has no layout (clientHeight 0) to show them in. The
+  // grid and the gallery find no scroller here and draw every card.
+  const list = w.find('.fe-list');
+  if (list.exists()) {
+    Object.defineProperty(list.element, 'clientHeight', { configurable: true, get: () => 1_000_000 });
+    list.element.dispatchEvent(new Event('scroll'));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await flushPromises();
+    await nextTick();
+  }
   return { w, asked, renders, total: () => [...asked.values()].reduce((s, n) => s + n, 0) };
 }
 

@@ -95,7 +95,8 @@ test.describe.serial('share mail — the server writes it from the link', () => 
     expect(body).toContain(`Download it here:\n${link.url}`);
     expect(body).toContain(`File: ${FILE}`);
     expect(body).toContain('This link is protected with a PIN.');
-    const rest = body.split(link.token).join('');
+    // The port (e.g. 44365) as well as the token can contain the digits below.
+    const rest = body.split(link.url).join('');
     for (const never of ['phish.example', '0000', String(link.password_pin), '365', 'Folder:']) {
       expect(rest, never).not.toContain(never);
     }
@@ -103,7 +104,7 @@ test.describe.serial('share mail — the server writes it from the link', () => 
     // colours, so '0000' is not a question for it).
     expect(html).toContain(`File: ${FILE}`);
     expect(html).toContain(`href="${link.url}"`);
-    const restHtml = html.split(link.token).join('');
+    const restHtml = html.split(link.url).join('');
     for (const never of ['phish.example', String(link.password_pin), 'Folder:']) {
       expect(restHtml, never).not.toContain(never);
     }
@@ -146,7 +147,7 @@ test.describe.serial('share mail — the server writes it from the link', () => 
     expect(out.body).toContain(link.url);
     expect(out.body).toContain('This link is protected with a PIN.');
     expect(link.password_pin).toBeTruthy();
-    expect(out.body.split(link.token).join('')).not.toContain(String(link.password_pin));
+    expect(out.body.split(link.url).join('')).not.toContain(String(link.password_pin));
   });
 
   test('the dialog sends the link and the addresses, and shows what the server says', async ({ page }) => {

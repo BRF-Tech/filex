@@ -37,7 +37,7 @@ filesystem, built from `docker/Dockerfile` on 2026-10-02).
 | Tag | Size | Includes |
 |---|---|---|
 | `ghcr.io/brf-tech/filex:latest` | ~241 MB | The full toolchain. Alias for `full`. |
-| `ghcr.io/brf-tech/filex:full` | ~241 MB | + ffmpeg, ghostscript, poppler-utils, ImageMagick with `imagemagick-heic` and libheif's HEVC decoder `libheif-libde265` (HEIC, HEIF and AVIF thumbnails through libheif, since 0.50; +3 MB), rsvg-convert (the SVG fallback; SVG thumbnails are built in on every image since 0.50), fonts. No LibreOffice and no JRE: office thumbnails come from a connected ONLYOFFICE Document Server, on every tag. On `:slim` a file whose tool is missing is listed under Admin → Tools → Thumbnail repair with the tool it needs. |
+| `ghcr.io/brf-tech/filex:full` | ~241 MB | + ffmpeg, ghostscript, poppler-utils, ImageMagick with `imagemagick-heic` and libheif's HEVC decoder `libheif-libde265` (HEIC, HEIF and AVIF thumbnails through libheif, since 0.50; +3 MB), rsvg-convert (the SVG fallback; SVG thumbnails are built in on every image since 0.50), fonts. No LibreOffice and no JRE: office thumbnails come from a connected ONLYOFFICE Document Server, on every tag. On `:slim` a file whose tool is missing is listed under Admin → Tools → Thumbnail repair with the tool it needs. poppler-utils also brings the `pdftoppm` that [OCR of scanned PDFs](SEARCH.md#scanned-pdf-indexing) needs (0.69); no image ships Tesseract, its other half. |
 | `ghcr.io/brf-tech/filex:slim` | **~62 MB** | The Go binary and the embedded admin UI. Nothing else. |
 | `:vX.Y.Z` / `:full-vX.Y.Z` | ~241 MB | Pinned full. |
 | `:slim-vX.Y.Z` | ~62 MB | Pinned slim. |

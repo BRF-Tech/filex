@@ -88,6 +88,7 @@ type providerReq struct {
 	AdminGroup       *string `json:"admin_group"`
 	CookieDomain     *string `json:"cookie_domain"`
 	IsSupertenant    *bool   `json:"is_supertenant"`
+	QuotaBytes       *int64  `json:"quota_bytes"`
 	Enabled          *bool   `json:"enabled"`
 	// OIDCTrustEmail is the tenant's own OIDC's "trust this provider's email
 	// addresses" (docs/SSO.md): written by its own statement
@@ -153,6 +154,9 @@ func (req *providerReq) apply(p *model.Provider) {
 		// Empty secret in the payload means "keep the stored one" so the UI can
 		// round-trip the (never-serialized) secret without re-entering it.
 		p.OIDCClientSecret = *req.OIDCClientSecret
+	}
+	if req.QuotaBytes != nil {
+		p.QuotaBytes = *req.QuotaBytes
 	}
 	if req.Enabled != nil {
 		p.Enabled = *req.Enabled
@@ -257,6 +261,10 @@ func (h *Providers) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := &model.Provider{AuthType: model.AuthTypeOIDC, Enabled: true}
+	if req.QuotaBytes != nil && *req.QuotaBytes < 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "negative quota", "field": "quota_bytes"})
+		return
+	}
 	req.apply(p)
 	if p.Slug == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "slug required", "field": "slug"})
@@ -342,6 +350,10 @@ func (h *Providers) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if refuseSecretNeeded(w, r, tenantOIDCSecretMoved(p, &req)) {
+		return
+	}
+	if req.QuotaBytes != nil && *req.QuotaBytes < 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "negative quota", "field": "quota_bytes"})
 		return
 	}
 	req.apply(p)

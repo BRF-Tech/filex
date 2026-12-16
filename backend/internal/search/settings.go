@@ -68,6 +68,9 @@ var ContentSetting = dbsetting.BoolSpec{
 	Default: true,
 }
 
+// PDFOCRSetting only affects new PDF extraction jobs; re-extract to backfill.
+var PDFOCRSetting = dbsetting.BoolSpec{Key: "search.pdf_ocr", EnvVar: "FILEX_SEARCH_PDF_OCR", Default: true}
+
 // ContentMaxSetting is the largest SOURCE file whose text is extracted.
 //
 // ⚠⚠ The variable is FILEX_SEARCH_CONTENT_MAX and it is in BYTES; the row is
@@ -139,7 +142,7 @@ var ExtractMemorySetting = dbsetting.IntSpec{
 
 // Settings is the family, in the order it is seeded.
 func Settings() []dbsetting.Seeder {
-	return []dbsetting.Seeder{ContentSetting, ContentMaxSetting, MemoryPercentSetting, AutoRebuildSetting, ExtractMemorySetting}
+	return []dbsetting.Seeder{PDFOCRSetting, ContentSetting, ContentMaxSetting, MemoryPercentSetting, AutoRebuildSetting, ExtractMemorySetting}
 }
 
 // SeedSettings writes the first values of the search settings, on a boot

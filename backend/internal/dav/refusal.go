@@ -40,6 +40,7 @@ const (
 	refusedNothing refusal = iota
 	refusedNameTooLong
 	refusedTooLarge
+	refusedTenantQuota
 	refusedQuota
 )
 
@@ -81,7 +82,9 @@ func noteMapErr(ctx context.Context, err error) error {
 // noteQuota notes err on the request when it is the quota's refusal, and
 // hands it back.
 func noteQuota(ctx context.Context, err error) error {
-	if errors.Is(err, quota.ErrQuotaExceeded) {
+	if errors.Is(err, quota.ErrTenantQuotaExceeded) {
+		note(ctx, refusedTenantQuota)
+	} else if errors.Is(err, quota.ErrQuotaExceeded) {
 		note(ctx, refusedQuota)
 	}
 	return err
@@ -101,6 +104,8 @@ func (r refusal) answer() (int, string) {
 		return http.StatusBadRequest, tooLongText
 	case refusedTooLarge:
 		return http.StatusRequestEntityTooLarge, tooLargeText
+	case refusedTenantQuota:
+		return http.StatusInsufficientStorage, "tenant storage quota exceeded\n"
 	case refusedQuota:
 		return http.StatusInsufficientStorage, quotaText
 	}

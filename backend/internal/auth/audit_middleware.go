@@ -611,6 +611,12 @@ func ActionForPath(method, p, id, name string) (string, string, string) {
 	case method == http.MethodPost && p == "/api/admin/search/rebuild":
 		return "search.rebuild", "search", ""
 
+	// ── diagnostics ── A run is a POST since #237 (it writes and removes a
+	// probe on every writable storage). Before the generic fallback, which
+	// would file it as a `doctor.create`: a run makes nothing.
+	case method == http.MethodPost && p == "/api/admin/doctor":
+		return "doctor.run", "doctor", ""
+
 	// ── sync ──
 	case method == http.MethodPost && strings.HasPrefix(p, "/api/admin/sync-runs/"):
 		return "sync.action", "sync_run", id

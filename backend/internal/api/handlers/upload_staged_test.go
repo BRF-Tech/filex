@@ -346,6 +346,7 @@ func TestStagedUpload_ResumeAfterInterruption_BytesMatch(t *testing.T) {
 	node, err := f.store.GetNode(context.Background(), nodeID)
 	require.NoError(t, err)
 	assert.Equal(t, "/resume.bin", node.Path)
+	assert.Equal(t, sha256Hex(src), node.SHA256)
 
 	require.Equal(t, "ok", f.waitForOp(t, opID))
 
@@ -353,6 +354,13 @@ func TestStagedUpload_ResumeAfterInterruption_BytesMatch(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, sha256Hex(src), sha256Hex(landed), "bytes on the driver must match the source")
 	assert.Len(t, landed, len(src))
+	node, err = f.store.GetNode(context.Background(), nodeID)
+	require.NoError(t, err)
+	require.Equal(t, sha256Hex(landed), node.SHA256)
+	require.NoError(t, f.store.UpdateNodeMeta(context.Background(), nodeID, node.Size, node.Mime, "outside", time.Now()))
+	node, err = f.store.GetNode(context.Background(), nodeID)
+	require.NoError(t, err)
+	require.Empty(t, node.SHA256)
 
 	// Staging is gone and the session row with it.
 	entries, _ := os.ReadDir(filepath.Join(f.dataDir, "uploads"))
@@ -631,4 +639,41 @@ func TestLegacyMultipartUpload_StillWorks(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(f.rootDir, "small.txt"))
 	require.NoError(t, err)
 	assert.Equal(t, "hello fast path", string(got))
+}
+
+func TestStagedUpload_TenantQuota(t *testing.T) {
+	// A tenant's quota and total exist in multi-tenant mode only.
+	f := newStagedFixtureWith(t, func(d *api.Deps) { d.Cfg.MultiTenant = true })
+	ctx := context.Background()
+	p, err := f.store.CreateProvider(ctx, &model.Provider{Slug: "tenant-limit", Name: "Tenant", Enabled: true, QuotaBytes: 10000})
+	require.NoError(t, err)
+	require.NoError(t, f.store.SetUserProvider(ctx, f.userID, p.ID, ""))
+	require.NoError(t, f.store.LinkProviderStorage(ctx, p.ID, f.storage.ID))
+	code, out := f.begin(t, map[string]any{"path": "main://", "name": "first.bin", "size": 6000, "chunk_size": 4096})
+	require.Equal(t, http.StatusOK, code, "%v", out)
+	code, out = f.begin(t, map[string]any{"path": "main://", "name": "next.bin", "size": 5000, "chunk_size": 4096})
+	require.Equal(t, http.StatusRequestEntityTooLarge, code, "%v", out)
+	require.Equal(t, "TENANT_QUOTA_EXCEEDED", out["code"])
+	resp, err := f.client.Get(f.srv.URL + "/api/files/quota/me")
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, 200, resp.StatusCode)
+	var snap map[string]any
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&snap))
+	require.Equal(t, map[string]any{"used_bytes": float64(0), "pending_bytes": float64(6000), "quota_bytes": float64(10000)}, snap["tenant"])
+}
+
+func TestStagedUpload_MCPInfoSuppressesChangedDigest(t *testing.T) {
+	f := newStagedFixture(t)
+	payload := []byte("no client hash")
+	f.uploadStaged(t, "check.bin", payload)
+	tok := issueToken(t, f.store, f.userID, "mcp,read", nil)
+	info := func() map[string]any {
+		failed, out, text := mcpToolCall(t, f.srv.URL, tok, "file_info", map[string]any{"path": "main://check.bin"})
+		require.False(t, failed, text)
+		return out["entry"].(map[string]any)
+	}
+	require.Equal(t, sha256Hex(payload), info()["sha256"])
+	require.NoError(t, os.WriteFile(filepath.Join(f.rootDir, "check.bin"), []byte("changed"), 0600))
+	require.NotContains(t, info(), "sha256")
 }

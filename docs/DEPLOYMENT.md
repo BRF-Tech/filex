@@ -511,6 +511,13 @@ multi-replica deployment you have two honest options:
 2. **A shared RWX volume** for `/data` - only safe if you're confident about the
    file-lock semantics of your shared filesystem; when in doubt prefer option 1.
 
+A rolling update runs two pods for as long as it lasts, so the same holds for
+it: the Helm chart's `updateStrategy.type=RollingUpdate` is refused with
+SQLite, and on a shared `/data` the search index has to be off, because the
+new pod waits at start on the lock the old one holds
+([INSTALLATION.md → Kubernetes (Helm)](INSTALLATION.md#kubernetes-helm)).
+`Recreate`, the chart's default, never runs two.
+
 Sessions and API tokens are validated against the database, so a shared Postgres
 keeps logins working across replicas without sticky sessions - just make sure
 every replica shares the **same DB, the same secrets, and the same

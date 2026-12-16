@@ -107,7 +107,12 @@ func (s *Service) Snapshot(ctx context.Context, nodeID int64) (*model.NodeVersio
 	}
 
 	// Probe — if the live path doesn't exist on the backend yet, skip.
-	if _, err := drv.Stat(ctx, livePath); err != nil {
+	source, err := s.Body.Resolve(ctx, drv, node.StorageID, livePath, node)
+	if err != nil {
+		return nil, fmt.Errorf("versioning: resolve live: %w", err)
+	}
+	obj, err := source.Stat(ctx)
+	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
 			return nil, nil
 		}
@@ -120,7 +125,11 @@ func (s *Service) Snapshot(ctx context.Context, nodeID int64) (*model.NodeVersio
 	}
 	snapshotKey := versionKey(nodeID, versionN)
 
-	if err := s.copyOrStream(ctx, drv, node.StorageID, livePath, snapshotKey); err != nil {
+	// The bytes are copied from the source that was just stat'ed: staging
+	// for a file whose upload is still being stored, the storage otherwise.
+	// Resolving it again by path could pick the other one (a row whose
+	// storage_key is not its path is not found by path).
+	if err := s.copySource(ctx, drv, source, livePath, snapshotKey); err != nil {
 		return nil, fmt.Errorf("versioning: snapshot copy: %w", err)
 	}
 
@@ -130,6 +139,16 @@ func (s *Service) Snapshot(ctx context.Context, nodeID int64) (*model.NodeVersio
 		StorageKey: snapshotKey,
 		Size:       node.Size,
 		Etag:       node.Etag,
+	}
+	// The version gets the file's digest only when its bytes are certainly
+	// the ones the digest was taken of: the row's digest belongs to the
+	// content the source stat'ed (the catalogue hides a digest whose content
+	// fingerprint has changed), and the source is unchanged after the copy.
+	if node.SHA256 != "" && node.MatchesContent(obj.Size, obj.Etag, obj.Mtime) {
+		if after, err := source.Stat(ctx); err == nil && after.Size == obj.Size &&
+			after.Etag == obj.Etag && after.Mtime.Equal(obj.Mtime) {
+			v.SHA256 = node.SHA256
+		}
 	}
 	created, err := s.Store.CreateNodeVersion(ctx, v)
 	if err != nil {
@@ -206,7 +225,12 @@ func (s *Service) Restore(ctx context.Context, nodeID, versionID int64, snapshot
 
 	// Update node row's size/etag from the restored version so subsequent
 	// reads/quotas line up.
-	if err := s.Store.UpdateNodeMeta(ctx, nodeID, v.Size, node.Mime, v.Etag, node.DBMtime); err != nil {
+	etag, mtime := v.Etag, node.DBMtime
+	if obj, err := drv.Stat(ctx, livePath); err == nil && obj.Size == v.Size {
+		etag, mtime = obj.Etag, obj.Mtime
+		ctx = db.WithNodeDigest(ctx, v.SHA256)
+	}
+	if err := s.Store.UpdateNodeMeta(ctx, nodeID, v.Size, node.Mime, etag, mtime); err != nil {
 		return fmt.Errorf("versioning: update node meta: %w", err)
 	}
 	return nil
@@ -278,6 +302,18 @@ func (s *Service) copyOrStream(ctx context.Context, drv storage.Driver, storageI
 	if err != nil {
 		return err
 	}
+	return s.copyFrom(ctx, drv, source, src, dst)
+}
+
+// copySource is copyOrStream from a source already resolved.
+func (s *Service) copySource(ctx context.Context, drv storage.Driver, source *filebody.Source, src, dst string) error {
+	if err := storage.EnsureFileTarget(ctx, drv, dst); err != nil {
+		return err
+	}
+	return s.copyFrom(ctx, drv, source, src, dst)
+}
+
+func (s *Service) copyFrom(ctx context.Context, drv storage.Driver, source *filebody.Source, src, dst string) error {
 	// ⚠ Server-side copy ONLY when the backend actually holds the source. A
 	// file whose staged bytes have not landed yet either does not exist there
 	// (a new file) or exists as the version it is replacing (an overwrite) —

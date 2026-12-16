@@ -121,8 +121,15 @@ type Manifest struct {
 	// the fixed grid would mean rejecting perfectly legal uploads; giving S3
 	// its own staging area would mean two sweepers, two disk guards and two
 	// GCs. So one area, two modes.
-	Variable  bool      `json:"variable,omitempty"`
-	Parts     []Part    `json:"parts"`
+	Variable bool   `json:"variable,omitempty"`
+	Parts    []Part `json:"parts"`
+	// The running digest (digest.go): a SHA-256 over parts 1..Hashed, saved
+	// as the hasher's state; RunBroken once a part did not continue it.
+	Hashed    int    `json:"hashed,omitempty"`
+	RunState  []byte `json:"run_state,omitempty"`
+	RunBroken bool   `json:"run_broken,omitempty"`
+	// Digest is the SHA-256 the commit sealed (SetDigest).
+	Digest    string    `json:"sha256,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -510,78 +517,14 @@ func partPath(dir string, n int) string {
 // Re-writing an existing part is allowed and idempotent — a client that is not
 // sure whether its last chunk landed simply sends it again.
 func (a *Area) WritePart(id string, n int, r io.Reader, want int64) (*Manifest, error) {
-	dir := a.Dir(id)
-	if dir == "" {
-		return nil, ErrBadID
-	}
-	m, err := a.Manifest(id)
-	if err != nil {
-		return nil, err
-	}
-	if n < 1 || n > m.PartCount() {
-		return nil, fmt.Errorf("%w: part %d outside 1..%d", ErrBadPart, n, m.PartCount())
-	}
-	if exp := m.ExpectedPartSize(n); want != exp {
-		return nil, fmt.Errorf("%w: part %d must be %d bytes, got %d", ErrBadPart, n, exp, want)
-	}
-
 	// Land the bytes outside the lock: a chunk can take a while and a status
 	// poll must not queue behind it.
-	tmp, err := os.CreateTemp(dir, fmt.Sprintf(".part-%06d-*.tmp", n))
-	if err != nil {
-		return nil, fmt.Errorf("staging: part temp: %w", err)
-	}
-	tmpName := tmp.Name()
-	// Discipline for our own temp files, the same one the multipart handlers
-	// owe /tmp: on every path out of here the temp file is gone.
-	defer func() { _ = os.Remove(tmpName) }()
-
-	h := md5.New()
-	written, copyErr := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(r, want+1))
-	if copyErr != nil {
-		_ = tmp.Close()
-		return nil, fmt.Errorf("staging: write part: %w", copyErr)
-	}
-	if written != want {
-		_ = tmp.Close()
-		return nil, fmt.Errorf("%w: part %d expected %d bytes, received %d", ErrShortPart, n, want, written)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return nil, fmt.Errorf("staging: sync part: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return nil, fmt.Errorf("staging: close part: %w", err)
-	}
-
-	lock := a.lockFor(id)
-	lock.Lock()
-	defer lock.Unlock()
-
-	// Re-read under the lock: another chunk may have landed meanwhile.
-	m, err = a.Manifest(id)
+	p, err := a.StagePart(id, n, r, want, false)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Rename(tmpName, partPath(dir, n)); err != nil {
-		return nil, fmt.Errorf("staging: place part: %w", err)
-	}
-	p := Part{N: n, Size: written, MD5: hex.EncodeToString(h.Sum(nil))}
-	replaced := false
-	for i := range m.Parts {
-		if m.Parts[i].N == n {
-			m.Parts[i] = p
-			replaced = true
-			break
-		}
-	}
-	if !replaced {
-		m.Parts = append(m.Parts, p)
-	}
-	if err := a.writeManifest(dir, m); err != nil {
-		return nil, err
-	}
-	return m, nil
+	defer p.Discard()
+	return a.PlacePart(p)
 }
 
 // Open returns a reader over the assembled upload: every part concatenated in

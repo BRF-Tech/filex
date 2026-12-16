@@ -40,13 +40,33 @@ const hasError = computed(() => props.center.hasError.value);
 const overall = computed(() => props.center.overallPercent.value);
 const runningCount = computed(() => props.center.runningCount.value);
 
-// Badge visible while anything is active; once the panel is open it stays
-// up (showing history) until the user closes it. Idle + closed → hidden.
-const visible = computed(() => active.value.length > 0 || (open.value && history.value.length > 0));
+// #236 — the badge floats while something is active: a job running, one
+// that just ended (its row lingers a few seconds, useOperations
+// DONE_LINGER_MS) and a failure nobody has dismissed yet (error rows stay
+// until dismissed or retried). Once the panel is open it stays up, showing
+// the history, until the person closes it.
+//
+// After a page load it also floats for the jobs restored from the server
+// that ended in the last minutes (useOperations `recent`, RECENT_WINDOW_MS),
+// so a reload does not hide what just finished. They let go of it when they
+// leave that window or when the person closes the panel on them. Older
+// history never raises it. ⚠ `recent` is optional-chained, like
+// `revealRequests`: a store written by hand may not carry it.
+const recent = computed(() => props.center.recent?.value ?? []);
+const visible = computed(() => active.value.length > 0 || recent.value.length > 0 || open.value);
 
 watch(visible, (v) => {
   if (!v) open.value = false;
 });
+
+watch(open, (isOpen, wasOpen) => {
+  if (wasOpen && !isOpen) props.center.acknowledgeRecent?.();
+});
+
+/** Only restored rows on show: the badge counts those and draws them ended. */
+const recentOnly = computed(() => active.value.length === 0 && recent.value.length > 0);
+const badgeCount = computed(() => (recentOnly.value ? recent.value.length : active.value.length));
+const badgeError = computed(() => hasError.value || (recentOnly.value && recent.value.some((o) => o.status === 'error')));
 
 // A job the person just started opens the panel on its row (useOperations
 // `reveal`). ⚠ Optional-chained: a store written by hand for a test or an
@@ -62,6 +82,7 @@ watch(
 const RING_R = 8.5;
 const RING_C = 2 * Math.PI * RING_R;
 const ringOffset = computed(() => {
+  if (recentOnly.value) return 0; // ended: a full ring
   const p = overall.value;
   if (p === null) return RING_C * 0.72; // spinner arc
   return RING_C * (1 - Math.min(100, Math.max(0, p)) / 100);
@@ -73,7 +94,7 @@ const pctText = computed(() => {
   return t('opc.percent', { n: overall.value });
 });
 
-const badgeAria = computed(() => t('opc.aria_badge', { n: active.value.length }));
+const badgeAria = computed(() => t('opc.aria_badge', { n: badgeCount.value }));
 
 // ---- speed and time left (#144) ----
 /** One second of the clock the estimates are read on. */
@@ -83,7 +104,7 @@ const ticker = createTicker(() => (tick.value += 1), TICK_MS);
 
 /** A running row with a byte total: what has a speed and a time left. */
 function measured(o: Operation): boolean {
-  return o.status === 'running' && !o.queued && !o.cancelling && (o.totalBytes ?? 0) > 0;
+  return o.status === 'running' && !o.queued && o.pauseState !== 'paused' && !o.cancelling && (o.totalBytes ?? 0) > 0;
 }
 
 const measuring = computed(() => active.value.some(measured));
@@ -182,6 +203,8 @@ const headLine = computed(() => {
 
 // ---- row helpers ----
 const KIND_ICONS: Record<Operation['kind'], string> = {
+  sync: 'M4 10a8 8 0 0 1 14-4l2 3M20 4v5h-5M20 14a8 8 0 0 1-14 4l-2-3M4 20v-5h5',
+  'drag-out': 'M12 4v12m-5-5 5 5 5-5M4 19h16',
   upload: 'M12 16V5M7 9.5 12 5l5 4.5M5 19h14',
   copy: 'M9 9h11v11H9zM5 15V4h11',
   move: 'M4 12h13M12 6l6 6-6 6',
@@ -235,6 +258,7 @@ const TRAILING_ELLIPSIS = /\s*(…|\.\.\.)$/;
 
 function statusText(o: Operation): string {
   if (o.status === 'running') {
+    if (o.pauseState === 'paused' || o.pauseState === 'pausing') return t(`opc.status.${o.pauseState}`);
     if (o.cancelling) return t('opc.cancelling');
     // Why it has not started, when the server says (#127: a scan of the
     // storage holds it back for a moment), in the reader's words already.
@@ -371,11 +395,18 @@ onBeforeUnmount(() => {
                   </div>
                 </div>
                 <span
-                  v-if="o.status === 'running' && o.percent === null && !o.queued"
+                  v-if="o.status === 'running' && o.percent === null && !o.queued && o.pauseState !== 'paused'"
                   class="fe-opc__spin"
                   aria-hidden="true"
                 />
                 <div class="fe-opc__acts">
+                  <button
+                    v-if="o.status === 'running' && (o.resumable || o.pausable)"
+                    type="button"
+                    class="fe-opc__act"
+                    data-testid="opc-pause"
+                    @click="center.togglePause(o.key)"
+                  >{{ t(o.resumable ? 'opc.resume' : 'opc.pause') }}</button>
                   <button
                     v-if="o.status === 'running' && o.cancellable"
                     type="button"
@@ -390,7 +421,7 @@ onBeforeUnmount(() => {
                     @click="center.open(o.key)"
                   >{{ t('opc.open') }}</button>
                   <button
-                    v-if="o.status === 'error' && o.retryable"
+                    v-if="o.status !== 'running' && o.retryable"
                     type="button"
                     class="fe-opc__act fe-opc__act--retry"
                     @click="center.retry(o.key)"
@@ -463,6 +494,9 @@ onBeforeUnmount(() => {
                   class="fe-opc__act"
                   @click="center.open(o.key)"
                 >{{ t('opc.open') }}</button>
+                <button v-if="o.retryable && o.key.startsWith('ops:')" type="button" class="fe-opc__act" @click="center.retry(o.key)">
+                  {{ t('opc.retry') }}
+                </button>
                 <span class="fe-opc__chip" :class="`is-${o.status}`">{{ chipText(o) }}</span>
               </li>
             </ul>
@@ -478,7 +512,7 @@ onBeforeUnmount(() => {
     <button
       type="button"
       class="fe-opc__badge"
-      :class="{ 'is-error': hasError }"
+      :class="{ 'is-error': badgeError }"
       :aria-expanded="open"
       :aria-label="badgeAria"
       @click="open = !open"
@@ -504,7 +538,7 @@ onBeforeUnmount(() => {
           transform="rotate(-90 11 11)"
         />
       </svg>
-      <span class="fe-opc__count">{{ active.length }}</span>
+      <span class="fe-opc__count" data-testid="opc-count">{{ badgeCount }}</span>
       <span v-if="pctText" class="fe-opc__pct">{{ pctText }}</span>
       <span v-if="totalEta" class="fe-opc__eta" data-testid="opc-badge-eta">{{ t('opc.eta', { time: totalEta }) }}</span>
     </button>

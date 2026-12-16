@@ -50,6 +50,12 @@ type crossFixture struct {
 // and stores something else).
 func newCrossFixture(t *testing.T, wrapB func(storage.Driver) storage.Driver) *crossFixture {
 	t.Helper()
+	return newCrossFixtureWrapped(t, nil, wrapB)
+}
+
+// newCrossFixtureWrapped is newCrossFixture with A's driver replaceable too.
+func newCrossFixtureWrapped(t *testing.T, wrapA, wrapB func(storage.Driver) storage.Driver) *crossFixture {
+	t.Helper()
 	ctx := context.Background()
 	sqlDB, store := testutil.NewTestDB(t)
 	rootA, rootB := t.TempDir(), t.TempDir()
@@ -60,6 +66,9 @@ func newCrossFixture(t *testing.T, wrapB func(storage.Driver) storage.Driver) *c
 
 	var drvA storage.Driver = rawA
 	var drvB storage.Driver = rawB
+	if wrapA != nil {
+		drvA = wrapA(rawA)
+	}
 	if wrapB != nil {
 		drvB = wrapB(rawB)
 	}

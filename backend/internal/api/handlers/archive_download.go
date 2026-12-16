@@ -37,7 +37,9 @@ package handlers
 //	  ← {"url":"/z/<ticket>", "name":"Belgeler.zip", "files":12, …}
 //	GET  /z/<ticket>                                  ← navigation, streams
 //
-// The mint is where the selection is decided. Every path is resolved, checked
+// A drag-zip hover is the exception: it authorizes and pins only the roots,
+// then runs the same selection walk at drop, while the login is still live.
+// For an explicit Download the mint is where the selection is decided. Every path is resolved, checked
 // against the caller's tenancy and files.download, and every folder is WALKED
 // SERVER-SIDE with the same files.download decision asked of each file in it
 // (memberRule). What the ticket carries is the finished member list — the
@@ -127,6 +129,7 @@ type archiveTicket struct {
 	// redeem streams that file's own bytes instead of an archive, and — unlike
 	// an archive — re-checks the owner's reach at the redeem. download_link.go.
 	File *fileLink
+	Drag *dragArchive
 }
 
 func (t *archiveTicket) expired(now time.Time) bool { return now.After(t.ExpiresAt) }
@@ -221,7 +224,7 @@ type archiveDownloadRequest struct {
 	// Name overrides the archive filename. Optional; the server names the
 	// archive when this is empty, and sanitizes it when it is not.
 	Name string `json:"name,omitempty"`
-	// Mode is "zip" (the default: one archive of the selection) or "file"
+	// Mode is "zip" (default), "drag-zip" (walk at drop), or "file"
 	// (exactly one file, served as itself — the browser's drag-out link,
 	// download_link.go).
 	Mode string `json:"mode,omitempty"`
@@ -238,7 +241,7 @@ type archiveDownloadInfo struct {
 	Files     int    `json:"files"`
 	Bytes     int64  `json:"bytes"`
 	ExpiresAt string `json:"expires_at"`
-	// Mode echoes what was minted, "zip" or "file". A client asking for a
+	// Mode echoes what was minted, "zip", "drag-zip" or "file". A client asking for a
 	// file link reads it to tell a server that knows the mode from an older
 	// one that ignored the field and minted a zip.
 	Mode string `json:"mode"`
@@ -271,7 +274,7 @@ func (a *Archive) DownloadTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Mode {
-	case "", "zip":
+	case "", "zip", "drag-zip":
 	case "file":
 		a.mintFileLink(w, r, req)
 		return
@@ -284,93 +287,19 @@ func (a *Archive) DownloadTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
-	var members []archiveMember
-	var total int64
-	// One rule for every member, loading the caller's set once per storage:
-	// a folder walk asks it of every file, and a freshly loaded set per file
-	// would turn a listing walk into a query storm.
-	rule := newMemberRule(a.ACL, a.Store)
-
-	for _, raw := range req.Paths {
-		storageID, rel, err := a.resolveStorage(ctx, 0, raw)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		// Tenancy BEFORE the ACL, for the reason ops.Submit spells out: the
-		// ACL is tenant-blind and answers "editor" for a plain user on an
-		// rbac_enabled=false storage, so asking it first would let a member of
-		// one customer name another customer's storage id.
-		if !ownsStorage(w, r, storageID, "storage") {
-			return
-		}
-		// ⚠ The token's `root:` confinement. confine.Middleware rewrites the
-		// path fields of a body it knows (`path`, `source`, `items`…) and
-		// `paths` is not one of them, so without this a token confined to one
-		// folder could archive — and download — any file its account reads.
-		if !rootAllows(ctx, a.Store, storageID, rel) {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": confine.ErrOutOfRoot.Error()})
-			return
-		}
-		if v := aclCanID(ctx, a.ACL, a.Store, storageID, rel, perm.FilesDownload); !v.ok {
-			if !v.WritePerm(w, r) {
-				writeJSON(w, http.StatusForbidden, map[string]string{"error": "insufficient permission: " + raw})
-			}
-			return
-		}
-		// Not skipped like a path that is gone: the person can see it in
-		// the listing, with its warning, and is told why (issue #104).
-		if refuseUnavailableID(w, r, a.Store, storageID, rel) {
-			return
-		}
-		drv, err := a.StorageResolver(storageID)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad storage"})
-			return
-		}
-		st, err := drv.Stat(ctx, rel)
-		if err != nil {
-			// A path that is already gone is skipped, not fatal: the user
-			// selected five things and one of them was renamed by somebody
-			// else two seconds ago. Refusing the whole download for that is
-			// worse than handing over the other four.
-			slog.Info("archive download: source skipped at mint",
-				slog.String("path", raw), slog.String("err", err.Error()))
-			continue
-		}
-		if st.Kind == storage.KindDirectory {
-			found, err := a.expandDir(ctx, drv, storageID, rel, rule)
-			if err != nil {
-				writeServerFault(w, r, http.StatusBadGateway, "internal_error", "", "archive download: list a folder", err,
-					slog.Int64("storage", storageID), slog.String("path", rel))
-				return
-			}
-			members = append(members, found...)
-		} else {
-			members = append(members, archiveMember{
-				StorageID: storageID, Path: rel, Name: path.Base(rel),
-				Size: st.Size, Mtime: st.Mtime,
-			})
-		}
-		if len(members) > archiveMaxMembers {
-			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
-				"error": "too many files for one archive",
-				"max":   archiveMaxMembers,
-			})
-			return
-		}
+	if req.Mode == "drag-zip" {
+		a.mintDragArchive(w, r, req)
+		return
 	}
+	ctx := r.Context()
+	members := a.archiveSelection(w, r, req.Paths, nil)
+	if members == nil {
+		return
+	}
+	var total int64
 	for _, m := range members {
 		total += m.Size
 	}
-	if len(members) == 0 {
-		writeJSON(w, http.StatusConflict, map[string]string{
-			"error": "nothing to download: the selection contains no readable file",
-		})
-		return
-	}
-
 	name := ArchiveName(req.Paths, req.Name)
 	var tokenID int64
 	if t := auth.TokenFrom(ctx); t != nil {
@@ -398,6 +327,107 @@ func (a *Archive) DownloadTicket(w http.ResponseWriter, r *http.Request) {
 		Mode:       "zip",
 		TTLSeconds: int(archiveTicketTTL / time.Second),
 	})
+}
+
+func (a *Archive) allowArchiveSource(w http.ResponseWriter, r *http.Request, storageID int64, rel, raw string) bool {
+	ctx := r.Context()
+	// Tenancy BEFORE the ACL, for the reason ops.Submit spells out: the
+	// ACL is tenant-blind and answers "editor" for a plain user on an
+	// rbac_enabled=false storage, so asking it first would let a member of
+	// one customer name another customer's storage id.
+	if !ownsStorage(w, r, storageID, "storage") {
+		return false
+	}
+	// ⚠ The token's `root:` confinement. confine.Middleware rewrites the
+	// path fields of a body it knows (`path`, `source`, `items`…) and
+	// `paths` is not one of them, so without this a token confined to one
+	// folder could archive — and download — any file its account reads.
+	if !rootAllows(ctx, a.Store, storageID, rel) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": confine.ErrOutOfRoot.Error()})
+		return false
+	}
+	if v := aclCanID(ctx, a.ACL, a.Store, storageID, rel, perm.FilesDownload); !v.ok {
+		if !v.WritePerm(w, r) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "insufficient permission: " + raw})
+		}
+		return false
+	}
+	// Not skipped like a path that is gone: the person can see it in
+	// the listing, with its warning, and is told why (issue #104).
+	if refuseUnavailableID(w, r, a.Store, storageID, rel) {
+		return false
+	}
+	return true
+}
+
+// archiveSelection is the one walk for both an explicit download and a drop.
+func (a *Archive) archiveSelection(w http.ResponseWriter, r *http.Request, paths []string, drag *dragArchive) []archiveMember {
+	ctx := r.Context()
+	var members []archiveMember
+
+	// One rule for every member, loading the caller's set once per storage:
+	// a folder walk asks it of every file, and a freshly loaded set per file
+	// would turn a listing walk into a query storm.
+	rule := newMemberRule(a.ACL, a.Store)
+
+	for i, raw := range paths {
+		storageID, rel, err := a.resolveStorage(ctx, 0, raw)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return nil
+		}
+		if drag != nil && (storageID != drag.storageIDs[i] || !rootAllowsNamed(ctx, rootStorageName(ctx, a.Store, storageID), rel) || sealedFor(ctx, rel)) {
+			http.Error(w, "this download link is no longer valid", http.StatusForbidden)
+			return nil
+		}
+		if !a.allowArchiveSource(w, r, storageID, rel, raw) {
+			return nil
+		}
+		drv, err := a.StorageResolver(storageID)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad storage"})
+			return nil
+		}
+		st, err := drv.Stat(ctx, rel)
+		if err != nil {
+			// A path that is already gone is skipped, not fatal: the user
+			// selected five things and one of them was renamed by somebody
+			// else two seconds ago. Refusing the whole download for that is
+			// worse than handing over the other four.
+			slog.Info("archive download: source skipped at mint",
+				slog.String("path", raw), slog.String("err", err.Error()))
+			continue
+		}
+		if st.Kind == storage.KindDirectory {
+			found, err := a.expandDir(ctx, drv, storageID, rel, rule)
+			if err != nil {
+				writeServerFault(w, r, http.StatusBadGateway, "internal_error", "", "archive download: list a folder", err,
+					slog.Int64("storage", storageID), slog.String("path", rel))
+				return nil
+			}
+			members = append(members, found...)
+		} else {
+			members = append(members, archiveMember{
+				StorageID: storageID, Path: rel, Name: path.Base(rel),
+				Size: st.Size, Mtime: st.Mtime,
+			})
+		}
+		if len(members) > archiveMaxMembers {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
+				"error": "too many files for one archive",
+				"max":   archiveMaxMembers,
+			})
+			return nil
+		}
+	}
+	if len(members) == 0 {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "nothing to download: the selection contains no readable file",
+		})
+		return nil
+	}
+
+	return members
 }
 
 // expandDir walks a selected folder and returns every file under it the caller
@@ -456,6 +486,14 @@ func (a *Archive) DownloadArchive(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if t.Drag != nil {
+		// A speculative drag ticket is single-attempt, even on a failed walk.
+		a.Tickets.consume(tok)
+		if t.Drag.hostProvider != a.hostProvider(r) || (t.Drag.session != nil && !t.Drag.session(r.Context())) {
+			http.Error(w, "this download link is no longer valid", http.StatusForbidden)
+			return
+		}
+	}
 	if t.File != nil {
 		a.redeemFileLink(w, r, tok, t)
 		return
@@ -467,6 +505,12 @@ func (a *Archive) DownloadArchive(w http.ResponseWriter, r *http.Request) {
 	r, ok := a.redeemAsOwner(w, r, tok, t)
 	if !ok {
 		return
+	}
+	if t.Drag != nil {
+		t.Members = a.archiveSelection(w, r, t.Drag.paths, t.Drag)
+		if t.Members == nil {
+			return
+		}
 	}
 	rule := newMemberRule(a.ACL, a.Store)
 
@@ -540,7 +584,7 @@ var errMemberRefused = errors.New("not downloadable for this account any more")
 // false with the refusal written and the ticket consumed. Unwired (no ACL: a
 // handler built by hand in a test) it is r itself, as nothing is enforced.
 func (a *Archive) redeemAsOwner(w http.ResponseWriter, r *http.Request, tok string, t *archiveTicket) (*http.Request, bool) {
-	if a.ACL == nil {
+	if a.ACL == nil && t.Drag == nil {
 		return r, true
 	}
 	var ownerID int64

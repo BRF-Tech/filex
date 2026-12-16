@@ -205,10 +205,11 @@ func TestAIAdmin_TenantTools(t *testing.T) {
 
 	// A realm is never changed: the tool has no field for it, and the handler
 	// would refuse one anyway (realm_immutable, providers_realm_test.go).
-	isErr, sc, text = mcpToolCall(t, srv.URL, tok, "admin_tenants_update", map[string]any{"id": id, "name": "Acme Inc"})
+	isErr, sc, text = mcpToolCall(t, srv.URL, tok, "admin_tenants_update", map[string]any{"id": id, "name": "Acme Inc", "quota_bytes": 12345})
 	require.False(t, isErr, text)
 	updated := toolResult(t, sc)
 	assert.Equal(t, "Acme Inc", updated["name"])
+	assert.EqualValues(t, 12345, updated["quota_bytes"])
 	assert.Equal(t, true, updated["enabled"])
 	assert.Equal(t, "acme", updated["realm"])
 	// Suspending is a person's, signed in to the panel (the owner's decision,

@@ -142,6 +142,12 @@ carries a `clamav` service under the **`clamav` profile**, with the volume for
 the signature database already wired. Add `clamav` to `COMPOSE_PROFILES` and
 uncomment `FILEX_CLAMAV_ADDR`.
 
+**Kubernetes (Helm):** `--set clamav.enabled=true` runs clamd with the release
+and seeds daemon mode with its Service as the address; `antivirus.address`
+points filex at a clamd you run instead. Both are seeds: where a mode or an
+address is already stored, set the address on Settings → Protection or reseed it
+([INSTALLATION.md → Kubernetes (Helm)](INSTALLATION.md#kubernetes-helm)).
+
 **Same host, over a unix socket** - share the socket directory between the two
 and set the address to the socket path:
 

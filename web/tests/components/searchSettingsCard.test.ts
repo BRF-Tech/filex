@@ -75,6 +75,41 @@ beforeEach(() => {
 });
 
 describe('SearchSettingsCard', () => {
+  it('warns for unavailable PDF OCR or a disabled switch', async () => {
+    try {
+      for (const available of [false, true]) {
+        state.now.pdf_ocr_available = available;
+        state.now.pdf_ocr = !available;
+        const w = await card();
+        await flushPromises();
+        expect(w.find('[data-testid="search-ocr-warning"]').exists()).toBe(true);
+        w.unmount();
+      }
+    } finally {
+      delete state.now.pdf_ocr;
+      delete state.now.pdf_ocr_available;
+    }
+  });
+
+  // The warning's other half: a card that warns whatever the state proves
+  // nothing. OCR present, switched on, content indexed - no warning.
+  it('says nothing when PDF OCR is there, switched on, and contents are indexed', async () => {
+    try {
+      state.now.pdf_ocr_available = true;
+      state.now.pdf_ocr = true;
+      state.now.content = true;
+      const w = await card();
+      await flushPromises();
+      // The OCR switch is drawn: the warning is absent, not the whole block.
+      expect(w.find('[data-testid="search-settings-pdf-ocr"]').exists()).toBe(true);
+      expect(w.find('[data-testid="search-ocr-warning"]').exists()).toBe(false);
+      w.unmount();
+    } finally {
+      delete state.now.pdf_ocr;
+      delete state.now.pdf_ocr_available;
+    }
+  });
+
   it('shows the four settings as the server has them', async () => {
     const w = await card();
     await flushPromises();

@@ -247,6 +247,29 @@ func TestDrop_OutOfSpaceIsNotAnOutage(t *testing.T) {
 	assert.Equal(t, "quota_exceeded", out["error"])
 }
 
+// A full TENANT gets the same answer as a full account, in the same words:
+// the person uploading is not the link's owner, and whether the owner's
+// account belongs to a tenant, or that tenant is full, is not theirs to learn.
+func TestDrop_AFullTenantReadsAsAFullAccount(t *testing.T) {
+	r, store, st, root := newFailingDropFixture(t, fmt.Errorf("driver refused the write: %w", quota.ErrTenantQuotaExceeded))
+	tok, _ := mintDrop(t, r, store, st, root, "gelen", false)
+
+	rec := doDropUpload(t, r, "/d/"+tok, "", nil, []fpart{{name: "rapor.txt", content: "x"}})
+	require.Equal(t, http.StatusInsufficientStorage, rec.Code, rec.Body.String())
+	require.NotContains(t, strings.ToLower(rec.Body.String()), "tenant")
+
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	assert.Equal(t, "quota_exceeded", out["error"])
+
+	r2, store2, st2, root2 := newFailingDropFixture(t, quotaExceededErr())
+	tok2, _ := mintDrop(t, r2, store2, st2, root2, "gelen", false)
+	full := doDropUpload(t, r2, "/d/"+tok2, "", nil, []fpart{{name: "rapor.txt", content: "x"}})
+	var account map[string]any
+	require.NoError(t, json.Unmarshal(full.Body.Bytes(), &account))
+	assert.Equal(t, account, out, "the same answer, word for word")
+}
+
 // quotaExceededErr is the error a driver surfaces when the account behind the
 // link is out of room — wrapped, because that is how it travels in practice.
 func quotaExceededErr() error {

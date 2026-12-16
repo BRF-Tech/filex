@@ -24,6 +24,7 @@ import { E2E_NAME_VIEW } from '../composables/useE2eNames';
 import { hasInternalDrag } from '../lib/dragOut';
 import { SPRING_LOAD, crumbKey } from '../composables/useSpringLoad';
 import { virtualSegmentLabel } from '../lib/listing';
+import { savedSearchNamer, useSavedSearches } from '../composables/useSavedSearches';
 import { visibleName } from '../lib/nameRule';
 import type { LocaleCode } from '../types/ExplorerConfig';
 import { useLocale } from '../composables/useLocale';
@@ -78,6 +79,8 @@ const floorLabel = computed(() => {
 const { t } = useLocale(() => props.locale);
 /* wiring:e2 names — provided by FileExplorer; absent when used on its own. */
 const e2eNameView = inject(E2E_NAME_VIEW, null);
+/* #224 — a saved search's crumb is its own name; absent when used on its own. */
+const savedSearchName = savedSearchNamer(useSavedSearches());
 
 
 const emit = defineEmits<{
@@ -129,7 +132,7 @@ const crumbs = computed<Crumb[]>(() => {
          properly. One resolver, and a sentinel added to `lib/listing` reaches
          both branches on the day it lands. */
       out.push({
-        label: virtualSegmentLabel(part, t) || visibleName(e2eLabel(`${adapterPrefix}${acc}`) || part),
+        label: virtualSegmentLabel(part, t, savedSearchName) || visibleName(e2eLabel(`${adapterPrefix}${acc}`) || part),
         adapterPath: `${adapterPrefix}${acc}`,
       });
     }
@@ -167,7 +170,7 @@ const crumbs = computed<Crumb[]>(() => {
     // `.tag~<name>` segment; the raw map only covers the fixed-label views.
     // ⚠ A folder's own name through `visibleName` (lib/nameRule): a bidi
     // control in it is drawn as U+FFFD instead of rearranging the crumb.
-    const label = virtualSegmentLabel(part, t) || visibleName(e2eLabel(`${adapterPrefix}${acc}`) || part);
+    const label = virtualSegmentLabel(part, t, savedSearchName) || visibleName(e2eLabel(`${adapterPrefix}${acc}`) || part);
     out.push({ label, adapterPath: `${adapterPrefix}${acc}` });
   }
   return out;

@@ -20,6 +20,8 @@ import (
 // ErrQuotaExceeded is returned by CheckCanWrite when the user is out of room.
 var ErrQuotaExceeded = errors.New("quota: exceeded")
 
+var ErrTenantQuotaExceeded = fmt.Errorf("%w: tenant storage quota exceeded", ErrQuotaExceeded)
+
 // ErrFileTooLarge is returned by CheckFile when one file is larger than the
 // per-file limit a permission rule sets (package perm, max_upload_bytes). It
 // wraps ErrQuotaExceeded on purpose: every write surface already turns that
@@ -64,10 +66,14 @@ func (s *Service) loader() *perm.Loader {
 // the per-file upload limit of the rules binding userID, then addBytes (the
 // bytes the write adds — usually the same number) against the quota.
 func (s *Service) CheckFile(ctx context.Context, userID int64, fileSize, addBytes int64) error {
+	return s.CheckFileOn(ctx, userID, 0, fileSize, addBytes)
+}
+
+func (s *Service) CheckFileOn(ctx context.Context, userID, storageID, fileSize, addBytes int64) error {
 	if err := s.CheckFileSize(ctx, userID, fileSize); err != nil {
 		return err
 	}
-	return s.CheckCanWrite(ctx, userID, addBytes)
+	return s.CheckWriteOn(ctx, userID, storageID, addBytes)
 }
 
 // CheckFileSize returns ErrFileTooLarge when size exceeds the per-file limit
@@ -96,15 +102,26 @@ func New(store db.Store) *Service { return &Service{Store: store} }
 
 // Snapshot is the value returned by Get — used by the /me/quota handler.
 type Snapshot struct {
-	UsedBytes   int64   `json:"used_bytes"`
-	QuotaBytes  int64   `json:"quota_bytes"` // 0 == unlimited
-	PercentUsed float64 `json:"percent_used"`
-	Unlimited   bool    `json:"unlimited"`
+	Tenant      *TenantSnapshot `json:"tenant,omitempty"`
+	UsedBytes   int64           `json:"used_bytes"`
+	QuotaBytes  int64           `json:"quota_bytes"` // 0 == unlimited
+	PercentUsed float64         `json:"percent_used"`
+	Unlimited   bool            `json:"unlimited"`
+}
+
+type TenantSnapshot struct {
+	UsedBytes    int64 `json:"used_bytes"`
+	PendingBytes int64 `json:"pending_bytes"`
+	QuotaBytes   int64 `json:"quota_bytes"`
 }
 
 // CheckCanWrite returns ErrQuotaExceeded when (used + addBytes) > quota.
-// quota == 0 (unlimited) and userID <= 0 (anonymous / system) always pass.
+// Both ceilings apply independently; zero disables only that ceiling.
 func (s *Service) CheckCanWrite(ctx context.Context, userID int64, addBytes int64) error {
+	return s.CheckWriteOn(ctx, userID, 0, addBytes)
+}
+
+func (s *Service) CheckWriteOn(ctx context.Context, userID, storageID, addBytes int64) error {
 	if s == nil || s.Store == nil {
 		return nil
 	}
@@ -120,13 +137,28 @@ func (s *Service) CheckCanWrite(ctx context.Context, userID int64, addBytes int6
 	if err != nil {
 		return fmt.Errorf("quota: read usage: %w", err)
 	}
-	if limit <= 0 {
-		return nil // unlimited
+	if limit > 0 {
+		pending, err := s.Store.SumOpenStagedUploadBytes(ctx, userID)
+		if err != nil {
+			return fmt.Errorf("quota: read reservations: %w", err)
+		}
+		if exceeds(limit, used, pending, addBytes) {
+			return ErrQuotaExceeded
+		}
 	}
-	if used+addBytes > limit {
-		return ErrQuotaExceeded
+	used, pending, limit, err := s.Store.TenantUsage(ctx, userID, storageID, false)
+	if err != nil {
+		return fmt.Errorf("quota: read tenant usage: %w", err)
+	}
+	if limit > 0 && exceeds(limit, used, pending, addBytes) {
+		return ErrTenantQuotaExceeded
 	}
 	return nil
+}
+
+// Subtract in steps so even MaxInt64 declarations cannot overflow a sum.
+func exceeds(limit, used, pending, add int64) bool {
+	return used >= limit || pending >= limit-used || add > limit-used-pending
 }
 
 // AddUsage atomically grows usage_bytes by `bytes`.

@@ -121,6 +121,27 @@ func Marked(label, uid, goos string) string {
 	return m
 }
 
+// Choose is THE choice of the local name of an own folder new to a place on
+// this computer: the sync engine's mirror (filesync localnames.go), a Files
+// On-Demand folder (ondemand provider.go) and a mirror of its own, made by
+// keeping the folder itself (Names.Keep). "" keeps the uid.
+//
+// The owner's name, unless another own folder beside it wants the same name
+// (shared) or free refuses it; then that name marked with the uid's first
+// eight characters, unless free refuses that too. free is the caller's
+// judgement of a candidate in its place: no server item has or will want it,
+// and it is free there or held by a folder this folder may take over (a
+// folder left by an earlier pairing of it, which is compared, not copied).
+func Choose(label, uid, goos string, shared bool, free func(string) bool) string {
+	if n := Local(label, goos); n != "" && !shared && free(n) {
+		return n
+	}
+	if n := Marked(label, uid, goos); n != "" && free(n) {
+		return n
+	}
+	return ""
+}
+
 // IsUID reports whether name has the shape of an account's uid (a UUID:
 // 8-4-4-4-12 hexadecimal digits), the name an own folder is stored under.
 func IsUID(name string) bool {

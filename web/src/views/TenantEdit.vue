@@ -21,6 +21,7 @@ import { useToastStore } from '@/stores/toast';
 import Button from '@/components/ui/Button.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Checkbox from '@/components/ui/Checkbox.vue';
+import QuotaField from '@/components/QuotaField.vue';
 import Input from '@/components/ui/Input.vue';
 import SecurityOffNote from '@/components/ui/SecurityOffNote.vue';
 import Select from '@/components/ui/Select.vue';
@@ -53,6 +54,7 @@ const form = ref({
   role_claim: '',
   admin_group: '',
   oidc_trust_email: false,
+  quota_bytes: 0,
   enabled: true,
 });
 
@@ -89,6 +91,7 @@ function apply(p: Tenant) {
     role_claim: p.role_claim ?? '',
     admin_group: p.admin_group ?? '',
     oidc_trust_email: p.oidc_trust_email === true,
+    quota_bytes: p.quota_bytes ?? 0,
     enabled: p.enabled,
   };
 }
@@ -104,11 +107,12 @@ const trustHint = computed(() => {
 });
 
 async function save() {
-  if (!tenant.value) return;
+  if (!tenant.value || form.value.quota_bytes < 0) return;
   saving.value = true;
   errors.value = {};
   const f = form.value;
   const input: TenantInput = {
+    quota_bytes: f.quota_bytes,
     name: f.name.trim(),
     slug: f.slug.trim(),
     host: f.host.trim(),
@@ -243,6 +247,13 @@ async function confirmDelete() {
           readonly
           monospace
           data-testid="tenant-realm"
+        />
+        <QuotaField
+          v-model="form.quota_bytes"
+          name="tenant-quota"
+          :label="t('tenants.fields.quota')"
+          :error="errors.quota_bytes || null"
+          check
         />
         <Toggle
           v-model="form.enabled"

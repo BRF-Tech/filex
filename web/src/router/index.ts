@@ -518,6 +518,12 @@ const routes: RouteRecordRaw[] = [
         meta: { breadcrumb: 'nav.apiMcp' },
       },
       {
+        path: 'doctor',
+        name: 'doctor',
+        component: () => import('@/views/Doctor.vue'),
+        meta: { breadcrumb: 'nav.doctor' },
+      },
+      {
         path: 'updates',
         name: 'updates',
         component: () => import('@/views/Updates.vue'),

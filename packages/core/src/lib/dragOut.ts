@@ -8,7 +8,7 @@
  *    desktop app get it for free). One `dataTransfer.setData('DownloadURL',
  *    'mime:name:url')` and the browser downloads that URL into wherever the
  *    drop landed. Costs nothing until the drop happens — but Chromium carries
- *    exactly ONE such entry, so it is a single-file gesture, and the URL is
+ *    exactly ONE such entry, so a folder or selection travels as one ZIP, and the URL is
  *    fetched by the browser's own download stack, which sends cookies but no
  *    Authorization header (see `canDownloadUrlDrag`).
  *
@@ -291,29 +291,137 @@ export function createDragLinks(
   mint: (path: string) => Promise<MintedLink | null>,
   opts: DragLinkOptions = {},
 ): DragLinks {
+  const cache = createLinkCache(mint, opts);
+  return {
+    warm: (path) => cache.warm(path, path),
+    take: (path) => cache.take(path)?.url ?? null,
+    get supported() {
+      return cache.supported;
+    },
+  };
+}
+
+/** A drag ZIP link: the server's file name travels with its URL. */
+export type ArchiveDragLink = MintedLink & { name: string };
+
+export interface ArchiveDragLinkOptions extends DragLinkOptions {
+  /**
+   * The most rows one link may name (`capabilities.drag_zip.max_paths`); the
+   * server answers 413 above it. Undefined: the server mints no drag ZIP (an
+   * older one, or nobody signed in), and nothing is asked.
+   */
+  maxPaths?: () => number | undefined;
+}
+
+/**
+ * #235 — a folder or several rows take Chromium's single `DownloadURL` slot as
+ * ONE streaming ZIP, behind a link the server mints for 60 seconds and one use.
+ *
+ * ⚠⚠ Asked for ONLY on the press that may start a drag (FileExplorer
+ * `onRowPointerPress`, the palette's press on a hit): never on a hover, never
+ * when the selection changes, never on a key. 0.69's first cut minted on all
+ * three, so walking a folder with the arrow keys cost a request per row. A
+ * file's own link (`createDragLinks`) is still warmed on hover too - that is
+ * one small mint per file, where a ZIP link names whole folders.
+ *
+ * The cache key is a short fingerprint of the selection (`selectionKey`), not
+ * its paths: a selection of thousands of rows is held as one short string per
+ * entry, and its paths only while its one request is being made. A selection
+ * past `maxPaths` asks for nothing at all, instead of a 413 every 30 seconds.
+ */
+export function createArchiveDragLinks(
+  mint: (paths: string[]) => Promise<ArchiveDragLink | null>,
+  opts: ArchiveDragLinkOptions = {},
+) {
+  const cache = createLinkCache<ArchiveDragLink, string[]>(mint, opts);
+  return {
+    warm(rows: readonly DragOutRow[], inEncryptedFolder = false) {
+      if (rows.length === 1 && rows[0]?.type !== 'dir') return;
+      const max = opts.maxPaths?.();
+      if (!max || rows.length > max) return;
+      const items = dragOutItems(rows, { inEncryptedFolder });
+      if (!items || items.length > max) return;
+      cache.warm(selectionKey(items), items.map((item) => item.path));
+    },
+    attach(ev: DragEvent, items: readonly DragItem[]): boolean {
+      const link = cache.take(selectionKey(items));
+      return !!link && dragOutDownload(ev, link.name, link.url, 'application/zip');
+    },
+    /** False once the server has shown it mints no drag ZIP (no `mode` echo). */
+    get supported() {
+      return cache.supported;
+    },
+  };
+}
+
+/* Two 32-bit multiplicative hashes run side by side over the paths (the
+ * cyrb53 construction): 53 bits, so two selections a person makes in one
+ * minute never share a key. */
+const KEY_SEED_A = 0xdeadbeef;
+const KEY_SEED_B = 0x41c6ce57;
+const KEY_MUL_A = 2654435761;
+const KEY_MUL_B = 1597334677;
+const KEY_MIX_A = 2246822507;
+const KEY_MIX_B = 3266489909;
+/** Between two paths, so ['ab', 'c'] and ['a', 'bc'] differ. */
+const KEY_SEPARATOR = 0x1f;
+const KEY_HIGH_BITS = 2097151;
+const KEY_WORD = 4294967296;
+
+/**
+ * A short fingerprint of a selection: how many rows, and a 53-bit hash of
+ * their paths in order. Never the paths themselves - a cache of 32 selections
+ * of thousands of rows each was megabytes of strings.
+ */
+export function selectionKey(items: readonly { path: string }[]): string {
+  let a = KEY_SEED_A;
+  let b = KEY_SEED_B;
+  for (const item of items) {
+    const p = item.path;
+    for (let i = 0; i < p.length; i++) {
+      const c = p.charCodeAt(i);
+      a = Math.imul(a ^ c, KEY_MUL_A);
+      b = Math.imul(b ^ c, KEY_MUL_B);
+    }
+    a = Math.imul(a ^ KEY_SEPARATOR, KEY_MUL_A);
+    b = Math.imul(b ^ KEY_SEPARATOR, KEY_MUL_B);
+  }
+  a = Math.imul(a ^ (a >>> 16), KEY_MIX_A) ^ Math.imul(b ^ (b >>> 13), KEY_MIX_B);
+  b = Math.imul(b ^ (b >>> 16), KEY_MIX_A) ^ Math.imul(a ^ (a >>> 13), KEY_MIX_B);
+  return `${items.length}:${(KEY_WORD * (KEY_HIGH_BITS & b) + (a >>> 0)).toString(36)}`;
+}
+
+/**
+ * The cache both kinds of link share: one mint in flight, the last request
+ * queued, a link handed out once, a refusal paused. `key` names an entry;
+ * `arg` is what the mint is asked with (the path for a file, the selection's
+ * paths for a ZIP) and is held only until its request starts.
+ */
+function createLinkCache<T extends MintedLink, A>(mint: (arg: A) => Promise<T | null>, opts: DragLinkOptions) {
   const now = opts.now ?? (() => Date.now());
   const refreshBelow = opts.refreshBelowMs ?? 30_000;
   const usableAbove = opts.usableAboveMs ?? 5_000;
   const failPause = opts.failPauseMs ?? 30_000;
   const max = opts.max ?? 32;
-  const links = new Map<string, { url: string; expiresAt: number }>();
+  const links = new Map<string, { link: T; expiresAt: number }>();
   const pausedUntil = new Map<string, number>();
   let inflight: string | null = null;
-  let queued: string | null = null;
+  let queued: { key: string; arg: A } | null = null;
   let supported = true;
 
-  function remaining(path: string): number {
-    const e = links.get(path);
+  function remaining(key: string): number {
+    const e = links.get(key);
     return e ? e.expiresAt - now() : -Infinity;
   }
 
-  function start(path: string) {
-    inflight = path;
+  function start(key: string, arg: A) {
+    inflight = key;
     // A throw from `mint` itself is a refusal like any other, not a crash of
     // the hover that asked.
-    let pending: Promise<MintedLink | null>;
+    const started = now();
+    let pending: Promise<T | null>;
     try {
-      pending = mint(path);
+      pending = mint(arg);
     } catch (err) {
       pending = Promise.reject(err);
     }
@@ -327,8 +435,8 @@ export function createDragLinks(
           }
           return;
         }
-        links.delete(path);
-        links.set(path, { url: got.url, expiresAt: now() + got.ttlMs });
+        links.delete(key);
+        links.set(key, { link: got, expiresAt: started + got.ttlMs });
         while (links.size > max) {
           const oldest = links.keys().next().value;
           if (oldest === undefined) break;
@@ -336,37 +444,38 @@ export function createDragLinks(
         }
       })
       .catch(() => {
-        pausedUntil.set(path, now() + failPause);
+        pausedUntil.set(key, now() + failPause);
+        if (pausedUntil.size > max) pausedUntil.delete(pausedUntil.keys().next().value!);
       })
       .finally(() => {
         inflight = null;
         const next = queued;
         queued = null;
-        if (next) warm(next);
+        if (next) warm(next.key, next.arg);
       });
   }
 
-  function warm(path: string) {
-    if (!supported || !path) return;
-    if (remaining(path) > refreshBelow) return;
-    const paused = pausedUntil.get(path);
+  function warm(key: string, arg: A) {
+    if (!supported || !key) return;
+    if (remaining(key) > refreshBelow) return;
+    const paused = pausedUntil.get(key);
     if (paused !== undefined) {
       if (paused > now()) return;
-      pausedUntil.delete(path);
+      pausedUntil.delete(key);
     }
-    if (inflight === path) return;
+    if (inflight === key) return;
     if (inflight !== null) {
-      queued = path;
+      queued = { key, arg };
       return;
     }
-    start(path);
+    start(key, arg);
   }
 
-  function take(path: string): string | null {
-    const e = links.get(path);
+  function take(key: string): T | null {
+    const e = links.get(key);
     if (!e) return null;
-    links.delete(path);
-    return e.expiresAt - now() > usableAbove ? e.url : null;
+    links.delete(key);
+    return e.expiresAt - now() > usableAbove ? e.link : null;
   }
 
   return {

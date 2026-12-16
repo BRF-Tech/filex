@@ -52,6 +52,11 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   (generated from the GitHub releases when a release is cut, by
   `npm run releases`)
 - [Updates](UPDATES.md) - how filex checks for, and installs, a new release
+- [Diagnostics](CLI.md#filex-doctor---check-a-local-installation) - `filex doctor` on
+  the server, or **Admin → Maintenance & records → Diagnostics** for a platform
+  administrator: the staging disk, pending migrations, settings that override the
+  configuration, app errors, the update feed and every writable storage, probed with
+  a tiny object that is removed again, so a run leaves nothing behind (0.69)
 - [FAQ](FAQ.md) - questions people ask, each with a short answer and the guide
   that has the whole of it (keeping share links open behind Cloudflare Access
   or another login proxy)
@@ -73,7 +78,10 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   replication target (0.59); turning it on for a saved connection needs the
   password typed again
 - [Moving files between storages](STORAGE.md#moving-files-between-storages) - what
-  copy, cut and drag mean when the two ends are different storages
+  copy, cut and drag mean when the two ends are different storages, and
+  [transfer controls](BACKEND.md#transfer-controls) (0.69): pause a copy or move
+  between storages, resume it where it stopped, retry what failed, in the
+  operations center or over the API
 - [Ordering storages](STORAGE.md#ordering-storages) - the order the navigation
   panel lists the drives in: each person's own (drag, or the row menu), else the
   one the administrator set on the Storages page, else creation order
@@ -338,7 +346,10 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   [updates](DESKTOP.md#updates), each release first installed over the previous
   one on Windows and Ubuntu, x64 and arm64 (0.55);
   [Files On-Demand in File Explorer](DESKTOP.md#files-on-demand-in-file-explorer-windows)
-  on Windows: every file listed, downloaded when it is opened (0.68)
+  on Windows: every file listed, downloaded when it is opened (0.68);
+  [plain HTTP to a private IPv4 address you typed](DESKTOP.md#signing-in), after a
+  warning (0.69), and [an account's own folder kept under its owner's
+  name](DESKTOP.md#keeping-folders-on-this-computer) (0.69)
 - [Folder sync](SYNC.md) - how a folder on your PC is kept in step with the server;
   [the engine's event stream](SYNC.md#the-event-stream---json) a program (the desktop
   app) reads instead of its lines, [`filex sync window`](SYNC.md#filex-sync-window),
@@ -359,7 +370,7 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   every driver, survives a dropped connection; the server's
   [commit](UPLOADS.md#commit) counts its bytes, so a row says how fast and how
   long is left (0.63); [folders that open under a drag](UPLOADS.md#folders-that-open-under-a-drag)
-  (0.67)
+  (0.67); a staged upload's SHA-256 digest, worked out as its chunks arrive (0.69)
 - [File names](FILE-NAMES.md) - the names filex refuses (and the one rule every
   door asks), a name too long for its storage, invisible and right-to-left
   override characters, spaces at the ends, composed and decomposed spellings,
@@ -384,12 +395,14 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   a folder's color and icon, the person's own or the team's, kept by filex
   and drawn the same in every listing and, since 0.67, in the folder chooser);
   and [Admin → Tools → Thumbnail repair](thumbnails.md#repair-catching-up-existing-files)
-- [Search](SEARCH.md) - embedded full-text index: forgiving filename
+- [Search](SEARCH.md) - an embedded full-text index with forgiving filename
   matching (separators, several words in any order, folders, typos), VS
   Code-style subsequence scoring, ranked results, `tag:` filters, an index
   that rebuilds itself after an upgrade without going dark, and
   [narrowing a search on the server](SEARCH.md#narrowing-a-search) by type,
-  date, size, folder and owner (0.54)
+  date, size, folder and owner (0.54); [saved searches](SEARCH.md#saved-searches)
+  kept on the account and listed in the navigation panel, and
+  [OCR for scanned PDFs](SEARCH.md#scanned-pdf-indexing), a queue job of its own (0.69)
 - [Realtime updates & presence](REALTIME.md) - the WebSocket an open explorer
   runs on: the ticket, the change and presence frames, how a burst is
   coalesced (and why a plain trailing debounce starves), the 12 s polling
@@ -413,7 +426,8 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   [access and the trash](TRASH-VERSIONING.md#access-and-the-trash) (0.64: a
   deleted folder's grants go into the trash with it)
 - [Replication](REPLICATION.md) - primary→replica mirroring, the initial copy of a linked storage & reconcile
-- [Quotas](QUOTAS.md) - per-user ceilings: the quota a new account starts
+- [Quotas](QUOTAS.md) - per-user ceilings and, in multi-tenant mode, a tenant's
+  total across its accounts (0.69); the quota a new account starts
   with (for every new account and per role), what counts, when it is
   released, and how a public drop link is billed; a drive's size, which since
   0.64 is what you can open of it; [a quota and the storage limit](QUOTAS.md#a-quota-and-the-storage-limit)

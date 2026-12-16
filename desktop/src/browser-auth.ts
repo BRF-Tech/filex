@@ -32,8 +32,8 @@ export { normalizeServerUrl };
 
 /** Opens the server's own login page in the system browser and returns the
  *  material needed to finish. */
-export function beginBrowserAuth(serverInput: string): PendingAuth {
-  const serverUrl = normalizeServerUrl(serverInput);
+export function beginBrowserAuth(serverInput: string, confirmHttp?: (server: string) => boolean): PendingAuth {
+  const serverUrl = normalizeServerUrl(serverInput, confirmHttp);
   const state = b64url(crypto.randomBytes(24));
   const verifier = b64url(crypto.randomBytes(32));
   const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());

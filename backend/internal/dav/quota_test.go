@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/quota"
 )
 
@@ -19,14 +20,35 @@ import (
 // the ceiling. The gap was invisible: every /dav test passed, because none of
 // them had a quota set.
 func TestQuotaIsEnforcedBeforeTheBytesLand(t *testing.T) {
+	t.Run("person", func(t *testing.T) { checkQuotaWrite(t, false) })
+	t.Run("tenant", func(t *testing.T) { checkQuotaWrite(t, true) })
+}
+
+func checkQuotaWrite(t *testing.T, tenant bool) {
 	ha := newHarness(t)
+	ha.h.auth.MultiTenant = tenant
 	q := quota.New(ha.store)
 	ha.h.cfg.Quota = q
 
 	st := ha.addStorage(t, "main", false, false)
 	admin, err := ha.store.GetUserByEmail(context.Background(), ha.adminEmail)
 	require.NoError(t, err)
-	require.NoError(t, q.SetQuota(context.Background(), admin.ID, 64))
+	if tenant {
+		ha.adminEmail = "quota/" + ha.adminEmail
+		ctx := context.Background()
+		p, err := ha.store.CreateProvider(ctx, &model.Provider{Slug: "quota", Name: "Quota", Enabled: true, QuotaBytes: 64})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ha.store.SetUserProvider(ctx, admin.ID, p.ID, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := ha.store.LinkProviderStorage(ctx, p.ID, st.ID); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		require.NoError(t, q.SetQuota(context.Background(), admin.ID, 64))
+	}
 
 	body := strings.Repeat("x", 4096)
 	res := ha.req(t, http.MethodPut, Prefix+"/main/too-big.bin", ha.adminEmail, ha.adminPass, body, nil)

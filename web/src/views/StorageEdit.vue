@@ -39,6 +39,7 @@ import StorageCatalogStatus from '@/components/StorageCatalogStatus.vue';
 import StorageAccess from '@/components/StorageAccess.vue';
 import StorageWatchAgent from '@/components/StorageWatchAgent.vue';
 import OpenFirstSignInNotice from '@/components/OpenFirstSignInNotice.vue';
+import StoragePublicAccess from '@/components/StoragePublicAccess.vue';
 
 const { t, locale } = useI18n();
 const route = useRoute();
@@ -56,6 +57,7 @@ const fileCount = computed(() => item.value?.stats?.file_count ?? item.value?.fi
 const name = ref('');
 const enabled = ref(true);
 const readOnly = ref(false);
+const publicRead = ref(false);
 const rbacEnabled = ref(false);
 /** Poll cadence in minutes; '' = the server default. Seconds on the wire. */
 const syncIntervalMin = ref<number | ''>('');
@@ -120,6 +122,7 @@ async function load() {
     name.value = s.name;
     enabled.value = s.enabled;
     readOnly.value = s.read_only;
+    publicRead.value = s.public_access === 'read';
     rbacEnabled.value = s.rbac_enabled ?? false;
     syncIntervalMin.value = minutesFromSeconds(s.sync_interval_s);
     syncMode.value = s.sync_mode ?? '';
@@ -200,6 +203,7 @@ async function save() {
       name: name.value.trim(),
       enabled: enabled.value,
       read_only: readOnly.value,
+      public_access: publicRead.value ? 'read' : '',
       rbac_enabled: rbacEnabled.value,
       sync_interval_s: secondsFromMinutes(syncIntervalMin.value),
       // A legacy `push` row keeps what it has: the server refuses to write it.
@@ -377,6 +381,9 @@ onMounted(load);
         <h1 class="text-xl font-semibold flex items-center gap-2">
           {{ item.name }}
           <StorageTags :driver="item.driver" :read-only="item.read_only" :enabled="item.enabled" :locale="locale" />
+          <Badge v-if="item.public_access === 'read'" tone="rose" data-testid="storage-public-badge">
+            {{ t('storages.publicAccess.badge') }}
+          </Badge>
         </h1>
         <p class="text-sm text-zinc-500 dark:text-zinc-400">
           {{ formatBytes(item.stats?.total_size_bytes ?? item.total_bytes ?? 0, locale) }} ·
@@ -464,6 +471,10 @@ onMounted(load);
           {{ t('storages.fields.rbacHint') }}
         </p>
       </div>
+      <StoragePublicAccess
+        v-model="publicRead"
+        :locked="item.can_set_public_access === false"
+      />
       <Input
         v-model="syncIntervalMin"
         type="number"

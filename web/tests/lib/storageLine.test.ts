@@ -38,6 +38,15 @@ const measured: MeasuredDrive[] = [{ name: DRIVE, used_bytes: 245_276_276_422, c
 const namesOnly: PanelDrive[] = [{ name: DRIVE }];
 
 describe('storageLine — a person with a quota', () => {
+  it('counts open reservations and shows the ceiling with less room', () => {
+    const tenant = { used_bytes: 80, pending_bytes: 10, quota_bytes: 100 };
+    const person = { ...uploader, tenant };
+    expect(needsMeasuredDrives(person, namesOnly)).toBe(false);
+    expect(storageLine(person, [], [])).toMatchObject({ used: 90, total: 100, unlimited: false });
+    const limited = { tenant, used_bytes: 3, quota_bytes: 10 };
+    expect(storageLine(limited, [], [])).toMatchObject({ used: 3, total: 10 });
+  });
+
   it('shows their own share against the ceiling, whatever the drives hold', () => {
     const person: PersonUsage = { used_bytes: 2_000_000_000, quota_bytes: 10_000_000_000, unlimited: false };
     expect(storageLine(person, [{ name: DRIVE, usedBytes: 245_276_276_422 }], measured)).toEqual({

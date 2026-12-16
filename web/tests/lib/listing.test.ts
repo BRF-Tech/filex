@@ -17,6 +17,18 @@
 // `isStorageRootDir("main://")` is true for both responses. The row was always
 // the client's, and the rule that placed it could not see the difference.
 import { describe, it, expect } from 'vitest';
+import * as views from '@brftech/filex-core/src/lib/listing';
+
+it('distinguishes smart folders in history without storing their query', () => {
+  const id = '24ae03cf-fb50-4029-8ad5-deeefede2179';
+  const path = `.search~${id}`;
+  expect(views.isVirtualViewPath(path)).toBe(true);
+  expect(views.savedSearchId(path)).toBe(id);
+  expect(views.virtualSegmentLabel(path, k => k)).toBe('palette.saved');
+  expect(views.isVirtualViewPath('.search~notes')).toBe(false);
+  expect(views.isVirtualViewPath(`docs://${path}`)).toBe(false);
+});
+
 import {
   injectTrashRow,
   isStorageRootDir,

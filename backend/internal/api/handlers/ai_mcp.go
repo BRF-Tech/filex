@@ -501,7 +501,7 @@ func registerFilexTools(srv *mcp.Server, ops *aiOps, idx *search.Index) {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "file_info",
-		Description: "Get metadata (size, mime, type, modified time) for a single file or folder, including encrypted / e2e_root as file_list reports them.",
+		Description: "Get metadata (size, mime, type, modified time, SHA-256 when known) for a single file or folder, including encrypted / e2e_root as file_list reports them.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpPathIn) (*mcp.CallToolResult, mcpEntryOut, error) {
 		e, err := ops.Info(ctx, in.Path)
 		if err != nil {

@@ -28,8 +28,9 @@ const DefaultProviderSlug = "default"
 // admins see every tenant. There must be at most one, it should be a hardened
 // realm, and a local bootstrap admin remains the break-glass path.
 type Provider struct {
-	ID   int64  `json:"id"`
-	Slug string `json:"slug"`
+	QuotaBytes int64  `json:"quota_bytes"`
+	ID         int64  `json:"id"`
+	Slug       string `json:"slug"`
 	// Realm is the tenant's sign-in name (migration 00073, package tenant):
 	// the sign-in form's Realm field and `realm/name` over SFTP. Set when the
 	// tenant is created and never changed — UpdateProvider does not write it.

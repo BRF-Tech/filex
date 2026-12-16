@@ -307,7 +307,7 @@ func (s *Service) runPurge(ctx context.Context, op *Op, src string) error {
 // cancellable is what a row advertises: a row waiting in the queue can be
 // cancelled, and a running one unless it finishes what it starts.
 func cancellable(op *Op) bool {
-	return op.Status == StatusPending || (op.Status == StatusRunning && !finishesOnceStarted(op.Kind))
+	return op.Status == StatusPaused || op.Status == StatusPausing || op.Status == StatusPending || (op.Status == StatusRunning && !finishesOnceStarted(op.Kind))
 }
 
 // holdFor holds what a job's two-step change of src on storageID needs, for a

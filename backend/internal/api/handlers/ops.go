@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"path"
 	"strconv"
@@ -20,7 +22,10 @@ import (
 	"github.com/brf-tech/filex/backend/internal/e2epolicy"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
+	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/protocolsync"
+	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/trash"
@@ -117,6 +122,12 @@ func (o *Ops) Submit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json"})
 		return
 	}
+	o.submitChecked(w, r, req, nil)
+}
+
+// A retry and a resume must pass the same current authorization, root,
+// policy and lock checks as a fresh submission, never just the list gate.
+func (o *Ops) submitChecked(w http.ResponseWriter, r *http.Request, req opsRequest, existing *ops.Op) {
 	if !clientKinds[req.Kind] {
 		writeError(w, r, http.StatusBadRequest, "bad_kind", nil, "code", "BAD_KIND")
 		return
@@ -238,6 +249,14 @@ func (o *Ops) Submit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if existing != nil {
+		changed, err := o.Service.Requeue(ctx, existing.ID, existing.Status)
+		o.controlResult(w, r, existing.ID, changed, err)
+		return
+	}
+	if o.refuseOverQuota(w, r, req.Kind, req.StorageID, destID, rels) {
+		return
+	}
 	op, err := o.Service.SubmitTo(ctx, req.Kind, req.StorageID, req.DestStorageID, req.Sources, req.Dest)
 	if answerGate(w, r, err) {
 		return
@@ -246,7 +265,7 @@ func (o *Ops) Submit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusAccepted, op)
+	writeJSON(w, http.StatusAccepted, o.view(r, op))
 }
 
 // Per-verb wrappers for the SFC. The SFC's `useFileApi` posts to:
@@ -455,6 +474,9 @@ func (o *Ops) submitPerVerb(w http.ResponseWriter, r *http.Request, kind string)
 		}
 	}
 
+	if o.refuseOverQuota(w, r, kind, storageID, destStorageID, sources) {
+		return
+	}
 	op, err := o.Service.SubmitTo(ctx, kind, storageID, destStorageID, sources, dest)
 	if answerGate(w, r, err) {
 		return
@@ -463,7 +485,7 @@ func (o *Ops) submitPerVerb(w http.ResponseWriter, r *http.Request, kind string)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"op": op})
+	writeJSON(w, http.StatusAccepted, map[string]any{"op": o.view(r, op)})
 }
 
 // refuseE2E is who may encrypt (e2e_policy_gate.go) at a queued copy or move,
@@ -759,7 +781,7 @@ func (o *Ops) List(w http.ResponseWriter, r *http.Request) {
 		if !opInCallerRoot(r.Context(), o.Store, op) {
 			continue
 		}
-		row := newOpListRow(op)
+		row := newOpListRow(o.view(r, op))
 		if op.Kind == ops.OpUploadCommit {
 			row.TargetPath = o.uploadCommitPath(r.Context(), op)
 		}
@@ -928,10 +950,11 @@ func opInCallerRoot(ctx context.Context, store db.Store, op *ops.Op) bool {
 // the server never sent before). GET /ops/{id} still answers every source.
 const listSourcesPreview = 5
 
-// opListRow is one LIST row: the op as stored, its sources cut to a preview
-// and counted. The outer Sources shadows the embedded one in the JSON.
+// opListRow is one LIST row: the op as the caller is shown it (opView), its
+// sources cut to a preview and counted. The outer Sources shadows the
+// embedded one in the JSON.
 type opListRow struct {
-	*ops.Op
+	opView
 	Sources          []string `json:"sources"`
 	SourceCount      int      `json:"source_count"`
 	SourcesTruncated bool     `json:"sources_truncated,omitempty"`
@@ -940,9 +963,51 @@ type opListRow struct {
 	TargetPath string `json:"target_path,omitempty"`
 }
 
-func newOpListRow(op *ops.Op) opListRow {
+// opView is an op as the caller is shown it: the row, and what THIS caller
+// may do with it from here - every door that answers an op (the list, GET
+// /ops/{id}, a submission, a cancel, a pause, a resume, a retry) answers one.
+//
+// ⚠ The tray draws its pause, resume and retry buttons from these. It used to
+// work them out itself from the kind, the storages and the status, without
+// knowing who the caller is: an administrator saw "Resume" and "Retry" on
+// another person's transfer, and the press answered 403.
+type opView struct {
+	*ops.Op
+	// Transfer: a copy or a move between two storages (ops.Op.IsTransfer),
+	// the only jobs that pause, resume and retry.
+	Transfer bool `json:"transfer"`
+	// CanPause follows Cancel's rule: anyone who sees the row (opsViewer).
+	CanPause bool `json:"can_pause"`
+	// CanResume and CanRetry are the person who queued it only (control): a
+	// replay bills their account and runs as them.
+	CanResume bool `json:"can_resume"`
+	CanRetry  bool `json:"can_retry"`
+}
+
+// view is op as the caller of r is shown it. The caller sees op: every door
+// asked o.sees (or listed it through opsViewer) before.
+func (o *Ops) view(r *http.Request, op *ops.Op) opView {
+	v := opView{Op: op, Transfer: op.IsTransfer()}
+	if !v.Transfer || !auth.TokenAllows(r.Context(), auth.VerbWrite) {
+		return v
+	}
+	u := auth.UserFrom(r.Context())
+	submitter := u != nil && op.ActorID != nil && *op.ActorID == u.ID
+	switch op.Status {
+	case ops.StatusPending, ops.StatusRunning:
+		v.CanPause = true
+	case ops.StatusPaused:
+		v.CanResume = submitter
+	case ops.StatusFailed, ops.StatusPartial, ops.StatusCancelled:
+		v.CanRetry = submitter
+	}
+	return v
+}
+
+func newOpListRow(v opView) opListRow {
+	op := v.Op
 	row := opListRow{
-		Op:          op,
+		opView:      v,
 		Sources:     op.Sources,
 		SourceCount: len(op.Sources),
 		SourceDir:   commonSourceDir(op.Sources),
@@ -1030,8 +1095,12 @@ func (o *Ops) Cancel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusConflict, "finished", nil, "code", "FINISHED")
 		return
 	}
-	op, _ = o.Service.Get(readerCtx(r), id)
-	writeJSON(w, http.StatusOK, map[string]any{"op": op})
+	op, err = o.Service.Get(readerCtx(r), id)
+	if err != nil {
+		writeInternal(w, r, "Cancel", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"op": o.view(r, op)})
 }
 
 // Status returns the live or final state of a submitted op.
@@ -1060,7 +1129,7 @@ func (o *Ops) Status(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown op"})
 		return
 	}
-	writeJSON(w, http.StatusOK, op)
+	writeJSON(w, http.StatusOK, o.view(r, op))
 }
 
 // gateOp asks writegate about everything one operation touches (ops.Targets),
@@ -1128,4 +1197,115 @@ func (o *Ops) opAllow(w http.ResponseWriter, r *http.Request, storageID int64, r
 		return false
 	}
 	return true
+}
+
+func (o *Ops) Pause(w http.ResponseWriter, r *http.Request)  { o.control(w, r, "pause") }
+func (o *Ops) Resume(w http.ResponseWriter, r *http.Request) { o.control(w, r, "resume") }
+func (o *Ops) Retry(w http.ResponseWriter, r *http.Request)  { o.control(w, r, "retry") }
+func (o *Ops) control(w http.ResponseWriter, r *http.Request, action string) {
+	if !auth.AllowVerb(w, r, auth.VerbWrite) {
+		return
+	}
+	if o.Service == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "ops queue unavailable"})
+		return
+	}
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad id"})
+		return
+	}
+	op, err := o.Service.Get(readerCtx(r), id)
+	if err != nil || !o.sees(r, op) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown op"})
+		return
+	}
+	if action == "pause" {
+		changed, err := o.Service.Pause(r.Context(), id)
+		o.controlResult(w, r, id, changed, err)
+		return
+	}
+	if (op.Kind != ops.OpCopy && op.Kind != ops.OpMove) || op.StorageID == op.DestStorageID || (action == "resume") != (op.Status == ops.StatusPaused) {
+		o.controlResult(w, r, id, false, nil)
+		return
+	}
+	// Do not bill another person's account for a replay.
+	if u := auth.UserFrom(r.Context()); op.ActorID == nil || u == nil || *op.ActorID != u.ID {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "only the submitter can replay a transfer"})
+		return
+	}
+	o.submitChecked(w, r, opsRequest{Kind: op.Kind, StorageID: op.StorageID, DestStorageID: op.DestStorageID, Sources: op.Sources, Dest: op.Dest}, op)
+}
+func (o *Ops) controlResult(w http.ResponseWriter, r *http.Request, id int64, changed bool, err error) {
+	if err != nil {
+		writeInternal(w, r, "transfer control", err)
+		return
+	}
+	if !changed {
+		writeError(w, r, http.StatusConflict, "finished", nil, "code", "FINISHED")
+		return
+	}
+	op, err := o.Service.Get(readerCtx(r), id)
+	if err != nil {
+		writeInternal(w, r, "transfer status", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"op": o.view(r, op)})
+}
+
+// refuseOverQuota answers a copy between two storages that would put the
+// person who asked over their quota or their tenant's (#234): refused now,
+// before a byte travels, with the answer an upload over the quota gets - not
+// part-way through the job, with half of it written. Only when the catalogue
+// knows how big the copy is (catalogedSize); otherwise, and for a move (moving
+// one's own files adds nothing), each file is asked as the job writes it
+// (ops.Service.SetTransferQuota). A retry is asked there too: what an earlier
+// try wrote is already on the person's usage.
+func (o *Ops) refuseOverQuota(w http.ResponseWriter, r *http.Request, kind string, storageID, destStorageID int64, rels []string) bool {
+	if kind != ops.OpCopy || destStorageID == 0 || destStorageID == storageID || o.Store == nil {
+		return false
+	}
+	u := auth.UserFrom(r.Context())
+	if u == nil || u.ID <= 0 {
+		return false
+	}
+	total, known := o.catalogedSize(r.Context(), storageID, rels)
+	if !known || total <= 0 {
+		return false
+	}
+	q, _ := uploadLimits.LoadOrStore(o.Store, quota.New(o.Store))
+	err := q.(*quota.Service).CheckWriteOn(r.Context(), u.ID, destStorageID, total)
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, quota.ErrQuotaExceeded):
+		writeQuotaExceeded(w, r, err)
+		return true
+	}
+	// The job asks again file by file; a quota it cannot read now is not a
+	// reason to refuse the copy.
+	slog.Warn("ops: read the quota for a transfer", slog.String("err", err.Error()))
+	return false
+}
+
+// catalogedSize is the bytes the sources at rels hold, as the catalogue
+// knows them: a file's size, a folder's files added up (Store.StatsUnder).
+// known is false as soon as one source is not in the catalogue.
+func (o *Ops) catalogedSize(ctx context.Context, storageID int64, rels []string) (total int64, known bool) {
+	for _, rel := range rels {
+		n, err := o.Store.GetNodeByPath(ctx, storageID, pathkey.Hash(storageID, protocolsync.NormalizePath(rel)))
+		if err != nil || n == nil {
+			return 0, false
+		}
+		if n.Type == model.NodeTypeFile {
+			total += n.Size
+			continue
+		}
+		_, size, err := o.Store.StatsUnder(ctx, storageID, protocolsync.NormalizePath(rel))
+		if err != nil {
+			return 0, false
+		}
+		total += size
+	}
+	return total, true
 }

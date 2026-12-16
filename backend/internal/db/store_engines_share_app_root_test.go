@@ -9,7 +9,6 @@ package db_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -18,7 +17,6 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
-	"github.com/brf-tech/filex/backend/internal/pathkey"
 )
 
 // versionBeforeShareAppRoot is the last migration before 00082.
@@ -46,12 +44,10 @@ func TestShareAppRootOnEveryEngine(t *testing.T) {
 			require.NoError(t, goose.SetDialect(drv.Dialect()))
 			require.NoError(t, goose.UpToContext(ctx, sqlDB, ".", versionBeforeShareAppRoot))
 			store := drv.NewStore(sqlDB)
-			st, err := store.CreateStorage(ctx, &model.Storage{Name: "main", Driver: "local", MountPath: "/main", Enabled: true, ConfigJSON: json.RawMessage(`{}`)})
-			require.NoError(t, err)
-			node, err := store.CreateNode(ctx, &model.Node{StorageID: st.ID, Name: "a.txt", Path: "/docs/a.txt", PathHash: pathkey.Hash(st.ID, "/docs/a.txt"), Type: model.NodeTypeFile})
-			require.NoError(t, err)
+			st := &model.Storage{ID: seedLegacyStorage(t, sqlDB, e, "main")}
+			nodeID := seedLegacyNode(t, sqlDB, e, st.ID, "/docs/a.txt", model.NodeTypeFile)
 			const oldTok, newTok = "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"
-			_, err = sqlDB.ExecContext(ctx, fmt.Sprintf(`INSERT INTO shares (node_id, token, kind) VALUES (%d, '%s', 'download')`, node.ID, oldTok))
+			_, err = sqlDB.ExecContext(ctx, fmt.Sprintf(`INSERT INTO shares (node_id, token, kind) VALUES (%d, '%s', 'download')`, nodeID, oldTok))
 			require.NoError(t, err)
 
 			require.NoError(t, db.Migrate(ctx, drv, sqlDB), "%s: up", e.name)
@@ -59,7 +55,7 @@ func TestShareAppRootOnEveryEngine(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "", old.AppRoot, "%s: a link from before reads as no root", e.name)
 
-			made, err := store.CreateShare(ctx, &model.Share{NodeID: node.ID, Token: newTok, Kind: model.ShareKindDownload, AppRoot: "main://projeler/acme"})
+			made, err := store.CreateShare(ctx, &model.Share{NodeID: nodeID, Token: newTok, Kind: model.ShareKindDownload, AppRoot: "main://projeler/acme"})
 			require.NoError(t, err)
 			got, err := store.GetShareByToken(ctx, newTok)
 			require.NoError(t, err)
@@ -67,7 +63,7 @@ func TestShareAppRootOnEveryEngine(t *testing.T) {
 			got, err = store.GetShareByID(ctx, made.ID)
 			require.NoError(t, err)
 			require.Equal(t, "main://projeler/acme", got.AppRoot, "%s: by id", e.name)
-			byNode, err := store.ListSharesByNode(ctx, node.ID)
+			byNode, err := store.ListSharesByNode(ctx, nodeID)
 			require.NoError(t, err)
 			require.Len(t, byNode, 2)
 

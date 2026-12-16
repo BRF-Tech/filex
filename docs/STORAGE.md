@@ -33,6 +33,7 @@ boxes also speak SFTP/FTP/WebDAV natively. See
 - [Sync - staying in step with the backend](#sync)
 - [Slow storage](#slow-storage)
 - [Read-only mounts](#read-only-mounts)
+- [Public storages](#public-storages)
 - [Path validation & errors](#path-validation--errors)
 
 ---
@@ -401,6 +402,7 @@ storage:
 | `sync_interval_s` | int (seconds) | `900` | Poll cadence - **Scan every (minutes)** on the storage form. On a `lazy` storage: how old an unwatched folder's listing may get before it is checked again. **Values < 5 s are clamped to 15 min.** |
 | `enabled` | bool | `true` | Disabled storages are hidden and not synced. |
 | `read_only` | bool | `false` | Block all writes to this mount. |
+| `public_access` | string | `""` | `"read"` makes the storage [public](#public-storages): anybody may read its objects over S3 without signing in. `""` is private. Only the top administrator may change it. |
 | `rbac_enabled` | bool | `true` for a new storage (since 0.63; `false` before) | When true, per-user [RBAC](RBAC.md) grants gate access; when false the storage is visible to all authenticated users. Left out of a create it is on; `false` said in so many words keeps it off. A saved storage keeps what it was saved with ([RBAC.md → New storages start with it on](RBAC.md#new-storages-start-with-it-on)). |
 
 ---
@@ -826,6 +828,13 @@ docker exec s3 mkdir -p /data/filex      # a bucket is a top-level directory
   AuthorizationHeaderMalformed`, and filex signs a blank region as `auto`.
   Write `us-east-1`. The Helm chart does this for you when it seeds the
   bundled server as the default storage.
+- In the Helm chart the gateway reads its access key and bucket from a
+  ConfigMap (`<release>-versitygw-config`) and its secret key from a Secret
+  (`<release>-versitygw-secret`), since 0.69. The values keep their names
+  (`versitygw.accessKey`, `versitygw.bucket`, `versitygw.secretKey`), and a
+  change to any of them restarts the gateway's pod on `helm upgrade` (by
+  @factoryhub, [PR #175](https://github.com/BRF-Tech/filex/pull/175);
+  [GitHub #174](https://github.com/BRF-Tech/filex/issues/174)).
 - The data directory needs extended attributes (ext4, xfs, btrfs and ZFS have
   them): the gateway keeps object metadata there. On a filesystem without
   them, set `VGW_META_SIDECAR` to a directory for that metadata.
@@ -1920,6 +1929,21 @@ storage the panel's **+ New** menu, the toolbar's New folder / Upload and the
 write entries of the context menu are not offered at all. Sharing a read-only
 file is still allowed - the level the ACL grants is unchanged, only the write
 affordances go.
+
+## Public storages
+
+**Public (read-only over S3)** on the storage page (`public_access: "read"`)
+lets anybody, signed in or not, read the storage's files over the
+[S3 gateway](PROTOCOLS.md#public-read-only-bucket) by their address. The
+storage's per-item access rules ([RBAC](RBAC.md)) no longer protect reading
+there; listing, uploads, changes and deletes still need an access key with the
+permission. Turning it on asks first, the storage page keeps a large warning
+while it is on, and the storage list marks it **Public**.
+
+Only the install's administrators may change it; on a multi-tenant install a
+tenant's administrator may only on the tenant's own storage (linked to no
+other tenant). Every change is on the Audit page with the value before and
+after. Details: [PROTOCOLS.md → Public read-only bucket](PROTOCOLS.md#public-read-only-bucket).
 
 ---
 

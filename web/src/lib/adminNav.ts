@@ -34,6 +34,7 @@ import type { RouteMeta } from 'vue-router';
 import {
   Archive,
   ArrowUpCircle,
+  Stethoscope,
   BarChart3,
   Bell,
   Blocks,
@@ -236,6 +237,7 @@ export const ADMIN_NAV: AdminNavEntry[] = [
           { route: 'queue', label: 'nav.queue', hint: 'nav.hint.queue', icon: ListChecks, only: 'platform' },
           { route: 'tools', label: 'nav.tools', hint: 'nav.hint.tools', icon: Wrench },
           { route: 'audit', label: 'nav.audit', hint: 'nav.hint.audit', icon: ScrollText },
+          { route: 'doctor', label: 'nav.doctor', hint: 'nav.hint.doctor', icon: Stethoscope, only: 'platform' },
           { route: 'updates', label: 'nav.updates', hint: 'nav.hint.updates', icon: ArrowUpCircle, only: 'platform' },
           { route: 'about', label: 'nav.about', hint: 'nav.hint.about', icon: Info },
         ],

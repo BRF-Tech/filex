@@ -18,7 +18,10 @@
  *      endpoint (debounced 250ms, max 8 rows) via the `globalSearch` prop.
  *      Content matches get an "In content" badge + a «»-highlighted snippet
  *      rendered as pure text nodes (no innerHTML).
- *   5. Saved searches — localStorage-backed (`filex.saved-searches`, max 10);
+ *   5. Saved searches — the account's own (#224) where the explorer above
+ *      is told the server keeps them for this caller
+ *      (`capabilities.saved_searches`); the browser's own list
+ *      (`filex.saved-searches`, max 10) everywhere else, as before.
  *      "save current query" command + per-row delete.
  *
  * #47 — a hit is something to act on, not only to open:
@@ -37,6 +40,7 @@
  *   explorer may need a server-minted link for the drag, and `dragstart` is
  *   too late to ask (lib/dragOut createDragLinks).
  */
+import { BROWSER_SEARCHES_KEY, savedSearchFailureKey, useSavedSearches } from '../composables/useSavedSearches';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { LocaleCode, SearchAccount } from '../types/ExplorerConfig';
 import type { FileNode, ViewMode } from '../types/FileNode';
@@ -55,6 +59,7 @@ import { sayFailure } from '../lib/errorWords';
 /** Folder appearance (GitHub #157): a folder row's mark takes its look. */
 const lookOf = useLookVars();
 
+const folders = useSavedSearches();
 const props = defineProps<{
   open: boolean;
   locale: LocaleCode;
@@ -103,8 +108,9 @@ const emit = defineEmits<{
   (e: 'download-hit', hit: GlobalSearchHit): void;
   (e: 'drag-hit', hit: GlobalSearchHit, ev: DragEvent): void;
   (e: 'drop-inside'): void;
-  /* #71 — the pointer rests on / presses a draggable hit. */
-  (e: 'warm-hit', hit: GlobalSearchHit): void;
+  /* #71 — the pointer rests on (`press` false) / presses (`press` true) a
+     draggable hit. #235: only a press costs a folder its ZIP link. */
+  (e: 'warm-hit', hit: GlobalSearchHit, press: boolean): void;
   /* wiring:int — settings surfaces reachable from anywhere via the palette */
   (e: 'open-theme'): void;
   (e: 'open-shortcut-settings'): void;
@@ -112,6 +118,8 @@ const emit = defineEmits<{
   /* wiring:d1 — tab / split commands */
   (e: 'tab-new'): void;
   (e: 'split-toggle'): void;
+  /* #236 — the operations center, opened whether or not its badge is up */
+  (e: 'open-operations'): void;
 }>();
 
 const { t, nodeDisplayName, homeFolderName } = useLocale(() => props.locale);
@@ -245,6 +253,9 @@ const commandItems = computed<PaletteItem[]>(() => {
     /* wiring:d1 — tabs + split */
     { command: 'tab-new', label: t('cmd.tab_new'), icon: 'tab-new', enabled: true },
     { command: 'split-toggle', label: t('cmd.split_toggle'), icon: 'split', enabled: props.splitEnabled !== false },
+    /* #236 — the badge floats only while something is on show; the panel,
+       with its history, is always one command away. */
+    { command: 'open-operations', label: t('cmd.operations'), icon: 'progress', enabled: true },
   ];
   return defs
     .filter((d) => d.enabled && matchScore(d.label, q) >= 0)
@@ -376,8 +387,8 @@ function downloadHit(it: HitItem) {
   emit('download-hit', it.hit);
 }
 
-function warmHit(it: HitItem) {
-  if (it.canDrag) emit('warm-hit', it.hit);
+function warmHit(it: HitItem, press: boolean) {
+  if (it.canDrag) emit('warm-hit', it.hit, press);
 }
 
 function onHitDragStart(it: HitItem, ev: DragEvent) {
@@ -403,9 +414,29 @@ function onBackdropDrop(ev: DragEvent) {
   emit('drop-inside');
 }
 
-/* === bul:s3 — saved searches (localStorage) ============================= */
+/* === bul:s3 — saved searches ============================================
+ * The account's list (#224) when the explorer above says the server keeps one
+ * for this caller; the browser's own list when it says it does not, or when
+ * there is no explorer above (`useSavedSearches()` is null). Neither while
+ * the explorer has not heard yet: a query saved in that moment would land in
+ * the wrong place. */
 
-const SAVED_LS_KEY = 'filex.saved-searches';
+/** The account's list, or null where the browser's is kept. */
+const accountSearches = computed(() => (folders?.home.value === 'account' ? folders : null));
+/** The browser's own list is this palette's. */
+const browserList = computed(() => !folders || folders.home.value === 'browser');
+
+/** What the account's list says when a change did not happen. */
+const savedFailureText = computed(() => t(savedSearchFailureKey(accountSearches.value?.failed.value ?? '')));
+
+/** The one-time offer to take the browser's list into the account, naming
+ *  the account it would go to. */
+const importText = computed(() => {
+  const account = accountSearches.value?.account() ?? '';
+  return account ? t('palette.saved.import_to', { account }) : t('palette.saved.import');
+});
+
+const SAVED_LS_KEY = BROWSER_SEARCHES_KEY;
 const SAVED_MAX = 10;
 
 const savedSearches = ref<string[]>([]);
@@ -434,12 +465,18 @@ function writeSavedSearches(list: string[]) {
 function saveSearch(q: string) {
   const clean = q.trim();
   if (!clean) return;
+  const account = accountSearches.value;
+  if (account) { void account.saveQuery(clean); return; }
+  if (!browserList.value) return;
   const list = savedSearches.value.filter((s) => s !== clean);
   list.unshift(clean); // newest first; cap enforced by writeSavedSearches
   writeSavedSearches(list);
 }
 
-function removeSavedSearch(q: string) {
+function removeSavedSearch(item: SavedGroupItem) {
+  const account = accountSearches.value;
+  if (account) { void account.remove(item.id); return; }
+  const q = item.query;
   writeSavedSearches(savedSearches.value.filter((s) => s !== q));
   if (active.value >= flat.value.length) active.value = Math.max(0, flat.value.length - 1);
 }
@@ -447,6 +484,20 @@ function removeSavedSearch(q: string) {
 const savedItems = computed<SavedGroupItem[]>(() => {
   const q = query.value.trim();
   const out: SavedGroupItem[] = [];
+  const account = accountSearches.value;
+  if (account) {
+    if (!account.ready.value) return [];
+    if (q && account.maySave() && !account.rows.value.some(row => row.query === q && row.name === q && !row.target && row.scope === 'all')) {
+      out.push({ kind: 'save', id: `save:${q}`, label: `${t('palette.save')}: ${q}`, icon: 'save-search', query: q });
+    }
+    for (const row of account.rows.value) {
+      if (!q || matchScore(row.name, q) >= 0 || matchScore(row.query, q) >= 0) {
+        out.push({ kind: 'saved', id: row.id, label: row.name, icon: 'bookmark', query: row.query });
+      }
+    }
+    return out;
+  }
+  if (!browserList.value) return [];
   // "Save this query" command — only when there IS a query and it isn't saved yet.
   if (q && !savedSearches.value.includes(q)) {
     out.push({ kind: 'save', id: `save:${q}`, label: `${t('palette.save')}: ${q}`, icon: 'save-search', query: q });
@@ -494,6 +545,12 @@ function choose(item?: PaletteItem) {
   /* bul:s3 — saved-search rows keep the palette OPEN: picking one re-runs
    * the palette with that query; saving just persists it. */
   if (it.kind === 'saved') {
+    const account = accountSearches.value;
+    if (account) {
+      const row = account.rows.value.find(s => s.id === it.id);
+      if (row) { emit('close'); account.open(row); }
+      return;
+    }
     query.value = it.query;
     void nextTick(() => inputEl.value?.focus());
     return;
@@ -527,6 +584,8 @@ function choose(item?: PaletteItem) {
       /* wiring:d1 */
       case 'tab-new': emit('tab-new'); break;
       case 'split-toggle': emit('split-toggle'); break;
+      /* #236 */
+      case 'open-operations': emit('open-operations'); break;
     }
   }
 }
@@ -568,7 +627,8 @@ watch(
       /* bul:s3 — fresh session state for the new groups. */
       everywhere.value = [];
       everywhereLoading.value = false;
-      savedSearches.value = readSavedSearches();
+      if (accountSearches.value) void accountSearches.value.refresh();
+      else savedSearches.value = readSavedSearches();
       document.addEventListener('keydown', onDocKeydown, true);
       void nextTick(() => {
         inputEl.value?.focus();
@@ -711,8 +771,8 @@ onBeforeUnmount(() => {
                 :aria-selected="hitOffset + i === active"
                 :data-account="it.hit.account?.id"
                 :draggable="it.canDrag ? 'true' : 'false'"
-                @mouseenter="active = hitOffset + i; warmHit(it)"
-                @pointerdown="warmHit(it)"
+                @mouseenter="active = hitOffset + i; warmHit(it, false)"
+                @pointerdown="warmHit(it, true)"
                 @click="choose(it)"
                 @keydown.enter.prevent="choose(it)"
                 @dragstart="onHitDragStart(it, $event)"
@@ -747,6 +807,15 @@ onBeforeUnmount(() => {
             </template>
           </template>
 
+          <div v-if="accountSearches?.failed.value" class="fe-cmdp__loading" role="alert" data-testid="saved-failed">
+            {{ savedFailureText }}
+          </div>
+          <template v-if="accountSearches?.ready.value && accountSearches.legacy.value.length">
+            <button type="button" class="fe-cmdp__item" :disabled="accountSearches.busy.value" data-testid="saved-import"
+                    @click="accountSearches.importLegacy()">{{ importText }}</button>
+            <button type="button" class="fe-cmdp__item" data-testid="saved-import-decline"
+                    @click="accountSearches.declineLegacy()">{{ t('palette.saved.import_decline') }}</button>
+          </template>
           <!-- bul:s3 — saved searches -->
           <template v-if="savedItems.length">
             <div class="fe-cmdp__group">{{ t('palette.saved') }}</div>
@@ -771,7 +840,7 @@ onBeforeUnmount(() => {
                 class="fe-cmdp__del"
                 :title="t('palette.saved.delete')"
                 :aria-label="t('palette.saved.delete')"
-                @click.stop="removeSavedSearch(it.query)"
+                @click.stop="removeSavedSearch(it)"
               ><!-- eslint-disable-next-line vue/no-v-html — static markup from lib/actionIcons --><span aria-hidden="true" v-html="actionIconSvg('delete')"></span></button>
             </div>
           </template>

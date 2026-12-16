@@ -522,13 +522,35 @@ func TestHiddenBucketsAreInvisible(t *testing.T) {
 }
 
 func TestQuotaIsEnforcedBeforeTheBytesLand(t *testing.T) {
+	t.Run("person", func(t *testing.T) { checkQuotaWrite(t, false) })
+	t.Run("tenant", func(t *testing.T) { checkQuotaWrite(t, true) })
+}
+
+func checkQuotaWrite(t *testing.T, tenant bool) {
 	hz := newHarness(t)
+	hz.res.MultiTenant = tenant
 	u := hz.user(t, "ftp@example.com")
 	st := hz.storage(t, "main")
-	if err := quota.New(hz.store).SetQuota(context.Background(), u.ID, 64); err != nil {
-		t.Fatalf("set quota: %v", err)
+	login := "ftp@example.com"
+	if tenant {
+		login = "quota/" + login
+		ctx := context.Background()
+		p, err := hz.store.CreateProvider(ctx, &model.Provider{Slug: "quota", Name: "Quota", Enabled: true, QuotaBytes: 64})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := hz.store.SetUserProvider(ctx, u.ID, p.ID, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := hz.store.LinkProviderStorage(ctx, p.ID, st.ID); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		if err := quota.New(hz.store).SetQuota(context.Background(), u.ID, 64); err != nil {
+			t.Fatalf("set quota: %v", err)
+		}
 	}
-	c := hz.mustLogin(t, "ftp@example.com", testPassword)
+	c := hz.mustLogin(t, login, testPassword)
 
 	err := c.Stor("/main/too-big.bin", bytes.NewReader(bytes.Repeat([]byte("x"), 4096)))
 	if err == nil {

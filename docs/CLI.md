@@ -369,7 +369,11 @@ Copied docs://reports/q3.xlsx into archive://2026
   failed or only partly succeeded, with the server's reason. A move to another
   folder under another name is **one** step on the server (`name`), so it
   cannot stop half-way between a move and a rename. Ctrl-C stops the waiting,
-  not the job.
+  not the job. Since 0.69 a transfer between storages can be paused from the
+  web explorer's operations center; the command then keeps waiting until it
+  is resumed and has ended. A copy whose size is known and does not fit your
+  quota or your tenant's is refused when it is sent (`413 QUOTA_EXCEEDED` or
+  `TENANT_QUOTA_EXCEEDED`).
 - ⚠ **Nothing is ever replaced.**
   - A rename in place (`mv` within one folder of one storage) onto a taken
     name fails with `409 NAME_TAKEN` and nothing moves; a case-only rename
@@ -559,6 +563,57 @@ The request is waiting for an administrator's approval in the admin panel (Plugi
 
 `--reason` is required. Asking again for the same source answers the waiting
 request (`Already requested #7`). There is no command to approve or reject.
+
+## `filex doctor` - check a local installation
+
+Run as the service user with the server's configuration and environment, after
+initial setup. This is not a `filex client` command.
+
+```sh
+filex doctor --config /etc/filex/config.yaml
+filex doctor --json --offline --fail-on=warning --lang=en
+```
+
+Checks the staging disk (warning below 100 MiB), pending migrations, settings
+that override configuration, app errors, enabled storages and the update feed.
+It never migrates or applies an update. Pending migrations are an error; checks
+that depend on that schema are skipped. With SQLite, a database file that is
+not there is an error (`doctor.database_missing`), and none is created.
+
+Each writable storage receives a tiny random object in its trash folder
+(`.filex-trash/`, hidden from every listing), read back and deleted. A storage
+that had no trash folder yet has it removed again once empty, so a run leaves
+nothing behind. On an S3 bucket with versioning on, the delete leaves a delete
+marker and the probe's version, as any delete there does; the bucket's
+lifecycle rules remove them. Remote requests may cost money. Read-only
+storages are skipped; plugin drivers require the running server.
+
+The checks have two minutes. A storage still unchecked when they run out is
+reported as `doctor.storage_skipped` (a warning), never left out. The update
+feed is asked after them, with a short wait of its own. `--offline` skips
+**only the release feed**, not remote disks or the DB. A disabled updater stays
+disabled.
+
+Platform administrators can run the same report on demand from **Admin →
+Maintenance & records → Diagnostics** (*Run checks*; *Skip update check* is
+`--offline`; the Status column sorts by severity), or with
+`POST /api/admin/doctor?offline=true&lang=en` (no body). It is a POST because
+it writes to every writable storage. One run at a time: a second request while
+one is going gets `429`, and the page says that another tab or administrator
+is already running it. A run started there is written to the Audit log as
+*Diagnostics: run* (`doctor.run`); `filex doctor` on the server's command line
+is not.
+
+`--json` writes one object to stdout: `version` (running version), `level`
+(highest `ok`, `warning` or `error`) and `checks` (array). Each check has a
+stable `code`, `level`, localized `message` (`--lang` or `FILEX_LANG`) and an
+optional string `subject`: storage ID, app/plugin ID, setting key, migration
+count, free bytes or latest release. A storage's check also has `name`, the
+storage's name. Match codes, not translated messages.
+Example check: `{"code":"doctor.migrations_pending","level":"error","subject":"1","message":"Database migrations are pending"}`.
+
+Exit status: 0 for healthy or warnings by default (`--fail-on=error`), 1 for
+warnings with `--fail-on=warning`, 2 for errors with either threshold.
 
 ## `filex plugin-validator` - an app store's conformance runner
 

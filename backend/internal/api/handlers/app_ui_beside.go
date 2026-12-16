@@ -204,7 +204,7 @@ func (h *AppPlugins) uiSaveAside(w http.ResponseWriter, r *http.Request, p *wasm
 	if !viewSaves(w, r, v, target, assoc.MimeOf(ext)) {
 		return
 	}
-	if !h.roomFor(w, r, size) {
+	if !h.roomFor(w, r, st.ID, size) {
 		return
 	}
 	// A save in another format is the package that format is, or nothing is

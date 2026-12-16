@@ -186,6 +186,7 @@ async function router(at = '/dashboard'): Promise<Router> {
       { path: '/plugins', name: 'plugins', component: Blank },
       { path: '/usage', name: 'usage', component: Blank },
       { path: '/audit', name: 'audit', component: Blank },
+      { path: '/doctor', name: 'doctor', component: Blank },
       { path: '/updates', name: 'updates', component: Blank },
       { path: '/about', name: 'about', component: Blank },
       // The one under test — the same shape as the real record.

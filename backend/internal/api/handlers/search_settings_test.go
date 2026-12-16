@@ -22,6 +22,8 @@ import (
 )
 
 type searchSettingsBody struct {
+	PDFOCR            bool   `json:"pdf_ocr"`
+	PDFOCRAvailable   bool   `json:"pdf_ocr_available"`
 	Content           bool   `json:"content"`
 	ContentMaxMB      int    `json:"content_max_mb"`
 	ContentMaxMBMin   int    `json:"content_max_mb_min"`
@@ -171,4 +173,18 @@ func TestSearchSettings_RegularUserIsRefused(t *testing.T) {
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+}
+
+func TestSearchSettings_PDFOCR(t *testing.T) {
+	t.Setenv("FILEX_TESSERACT_BIN", filepath.Join(t.TempDir(), "absent"))
+	_, call := searchSettingsServer(t)
+	code, got := call(http.MethodGet, nil)
+	require.Equal(t, 200, code)
+	require.True(t, got.PDFOCR)
+	require.False(t, got.PDFOCRAvailable)
+	code, got = call(http.MethodPatch, map[string]any{"pdf_ocr": false})
+	require.Equal(t, 200, code)
+	require.False(t, got.PDFOCR)
+	_, got = call(http.MethodGet, nil)
+	require.False(t, got.PDFOCR)
 }

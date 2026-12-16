@@ -331,13 +331,32 @@ func TestPutOnAFolderShapedKeyCreatesAFolder(t *testing.T) {
 // The per-user ceiling is checked BEFORE the bytes land: checking afterwards
 // means the disk already holds what the quota was meant to prevent.
 func TestQuotaIsEnforcedBeforeTheBytesLand(t *testing.T) {
-	hz := newHarness(t, false)
+	t.Run("person", func(t *testing.T) { checkQuotaWrite(t, false) })
+	t.Run("tenant", func(t *testing.T) { checkQuotaWrite(t, true) })
+}
+
+func checkQuotaWrite(t *testing.T, tenant bool) {
+	hz := newHarness(t, tenant)
 	u := hz.user(t, "s3@example.com", model.RoleUser)
 	st := hz.storage(t, "main")
 	key := hz.key(t, u, protocolauth.IssueRequest{Label: "k"})
 
-	if err := quota.New(hz.store).SetQuota(context.Background(), u.ID, 64); err != nil {
-		t.Fatalf("set quota: %v", err)
+	if tenant {
+		ctx := context.Background()
+		p, err := hz.store.CreateProvider(ctx, &model.Provider{Slug: "quota", Name: "Quota", Enabled: true, QuotaBytes: 64})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := hz.store.SetUserProvider(ctx, u.ID, p.ID, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := hz.store.LinkProviderStorage(ctx, p.ID, st.ID); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		if err := quota.New(hz.store).SetQuota(context.Background(), u.ID, 64); err != nil {
+			t.Fatalf("set quota: %v", err)
+		}
 	}
 
 	small := bytes.Repeat([]byte("a"), 32)

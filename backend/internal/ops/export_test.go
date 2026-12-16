@@ -1,6 +1,10 @@
 package ops
 
-import "time"
+import (
+	"context"
+	"strconv"
+	"time"
+)
 
 // SetFinishGrace shortens how long Stop waits for the finishing lane, for the
 // tests that stop the queue while a rename, restore or purge is held.
@@ -24,3 +28,17 @@ func SetClaimHook(fn func(id int64)) (restore func()) {
 
 // Poke wakes the main worker for a round, as a job submitted does.
 func (s *Service) Poke() { s.poke() }
+
+// TransferSteps counts the journal steps job id keeps (op_transfer_steps).
+func (s *Service) TransferSteps(ctx context.Context, id int64) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, s.q(`SELECT COUNT(*) FROM op_transfer_steps WHERE op_id=?`), id).Scan(&n)
+	return n, err
+}
+
+// AgeFinished moves every finished row's finish back by `by` (SQLite), for
+// the tests of PruneFinished.
+func (s *Service) AgeFinished(ctx context.Context, by time.Duration) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE pending_ops SET finished_at=datetime(finished_at, '-`+strconv.FormatInt(int64(by/time.Second), 10)+` seconds') WHERE finished_at IS NOT NULL`)
+	return err
+}

@@ -303,10 +303,12 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 	if existing != nil && existing.Type == model.NodeTypeFile {
 		replacing = existing.Size
 	}
-	if err := checkWriteQuota(r.Context(), h.Store, int64(len(body)), replacing); err != nil {
+	if err := checkWriteQuota(r.Context(), h.Store, storageID, int64(len(body)), replacing); err != nil {
 		switch {
 		case errors.Is(err, quota.ErrFileTooLarge):
 			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": err.Error(), "code": "FILE_TOO_LARGE"})
+		case errors.Is(err, quota.ErrTenantQuotaExceeded):
+			writeQuotaExceeded(w, r, err)
 		case errors.Is(err, quota.ErrQuotaExceeded):
 			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "quota exceeded", "code": "QUOTA_EXCEEDED"})
 		default:

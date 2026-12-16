@@ -93,7 +93,7 @@ var uploadLimits sync.Map // db.Store → *quota.Service
 //
 // Asked by the agent API's write funnel (/api/ai/upload, MCP file_write,
 // ShareX, /u/{ticket}: aiOps.WriteStream) and the text editor's save.
-func checkWriteQuota(ctx context.Context, store db.Store, fileSize, replacing int64) error {
+func checkWriteQuota(ctx context.Context, store db.Store, storageID, fileSize, replacing int64) error {
 	if store == nil {
 		return nil
 	}
@@ -102,7 +102,7 @@ func checkWriteQuota(ctx context.Context, store db.Store, fileSize, replacing in
 		return nil
 	}
 	q, _ := uploadLimits.LoadOrStore(store, quota.New(store))
-	err := q.(*quota.Service).CheckFile(ctx, owner, fileSize, fileSize-replacing)
+	err := q.(*quota.Service).CheckFileOn(ctx, owner, storageID, fileSize, fileSize-replacing)
 	if errors.Is(err, quota.ErrQuotaExceeded) {
 		metrics.GuardRefusals.WithLabelValues(metrics.GuardQuota).Inc()
 	}

@@ -295,14 +295,6 @@ const KNOWN_DUPLICATION: Debt[] = [
     maxTokens: 200,
   },
   {
-    files: ['backend/internal/staging/staging.go'],
-    reason:
-      'Part finalisation is written twice: Sync, Close with its own wrapped error ' +
-      'on each, then take the per-upload lock and re-read the manifest. Two copies ' +
-      'of a sequence whose whole job is to be crash-safe.',
-    maxTokens: 250,
-  },
-  {
     files: ['backend/internal/ops/service.go'],
     reason:
       'The operation row scanner — the 15-column rows.Scan, the JSON unmarshal of ' +

@@ -18,6 +18,7 @@
 import { computed, onBeforeUnmount, watch } from 'vue';
 import type { FileNode } from '../types/FileNode';
 import { useFolderDropTarget } from '../composables/useFolderDropTarget'; /* #230 */
+import { useCardWindow, type CardUnit } from '../composables/useCardWindow'; /* #180 */
 import type { LocaleCode } from '../types/ExplorerConfig';
 import { useLocale } from '../composables/useLocale';
 import { lockOf, lockWords } from '../lib/appLock';
@@ -439,6 +440,36 @@ function snippetTitle(snippet: string): string {
     .map((seg) => seg.text)
     .join('');
 }
+
+// ── windowed rendering ────────────────────────────────────────────────
+//
+// Past VIRTUAL_MIN_ITEMS the grid draws only the visual rows near the
+// viewport (composables/useCardWindow, shared with the gallery); a folder of
+// ten thousand files used to mount ten thousand cards and freeze the tab.
+
+/** A section heading's height before it is measured. */
+const HEADING_ESTIMATE_PX = 34;
+
+/** A card's height before it is measured: a folder card is one 56px row (or
+ *  the file card's 166 when folder previews are on); a file card is the
+ *  166px minimum plus whatever its caption lines add. */
+function unitEstimate(u: CardUnit<FileNode>): number {
+  if (u.kind === 'heading') return HEADING_ESTIMATE_PX;
+  if (u.n.type === 'dir') return folderPreviews.value ? 178 : 62;
+  return 196;
+}
+
+const { gridEl, virtual, shownUnits, padTopPx, padBottomPx, lastRowIndex, bindUnit, revealPath } =
+  useCardWindow<FileNode>({
+    nodes: () => ordered.value,
+    headingBefore,
+    unitEstimate,
+    /* The stylesheet's fixed 186px track. */
+    fallbackTrack: 186,
+  });
+
+defineExpose({ revealPath });
+
 </script>
 
 <template>
@@ -458,6 +489,7 @@ function snippetTitle(snippet: string): string {
   <!-- wiring:c4 — listbox semantics (multi-selectable cards as options);
        localized label + busy state. Structure/layout untouched. -->
   <div
+    ref="gridEl"
     class="fe-grid"
     :class="{ 'is-loading': loading, 'has-selection': selectable && selected.size > 0, 'has-folder-previews': folderPreviews }"
     role="listbox"
@@ -465,54 +497,64 @@ function snippetTitle(snippet: string): string {
     :aria-label="t('grid.aria')"
     :aria-busy="loading ? 'true' : undefined"
   >
-    <template v-for="n in ordered" :key="n.path">
+    <div
+      v-if="virtual && padTopPx > 0"
+      class="fe-grid__vspacer"
+      role="presentation"
+      aria-hidden="true"
+      :style="{ gridRow: 1, gridColumn: '1 / -1', height: padTopPx + 'px' }"
+    ></div>
+    <template v-for="u in shownUnits" :key="u.key">
     <!-- surucu:d1 — the section label: a grid item spanning every column. The
          cards keep `role="option"`; the heading is aria-hidden, and the group
          it names is already in each card's own label. -->
-    <p v-if="headingBefore(n)" class="fe-grid__heading" aria-hidden="true">{{ headingBefore(n) }}</p>
+    <p v-if="u.kind === 'heading'" class="fe-grid__heading" aria-hidden="true" :style="u.pos" :ref="(el) => bindUnit(el, u.key)">{{ u.label }}</p>
     <div
+      v-else
+      :ref="(el) => bindUnit(el, u.key)"
+      :style="u.pos"
       class="fe-grid__card"
       :class="{
-        'fe-grid__card--folder': n.type === 'dir' /* gorunum:v1 */,
-        'fe-grid__card--file': n.type !== 'dir' /* gorunum:v1 */,
-        'is-selected': isSelected(n),
-        'is-dir': n.type === 'dir',
-        'is-trash': n.trashed,
-        'is-clipped': clipped?.has(n.path),
-        'is-droptarget': dropTargetPath === n.path /* wiring:c4 */,
-        'is-springing': drop.springing(n) /* #230 */,
+        'fe-grid__card--folder': u.n.type === 'dir' /* gorunum:v1 */,
+        'fe-grid__card--file': u.n.type !== 'dir' /* gorunum:v1 */,
+        'is-selected': isSelected(u.n),
+        'is-dir': u.n.type === 'dir',
+        'is-trash': u.n.trashed,
+        'is-clipped': clipped?.has(u.n.path),
+        'is-droptarget': dropTargetPath === u.n.path /* wiring:c4 */,
+        'is-springing': drop.springing(u.n) /* #230 */,
       }"
       tabindex="0"
       role="option"
-      :aria-selected="isSelected(n) ? 'true' : 'false'"
-      :aria-label="nodeDisplayName(n) /* wiring:c4 */"
-      :data-fe-path="n.path /* wiring:d1 — middle-click open-in-new-tab delegation */"
+      :aria-selected="isSelected(u.n) ? 'true' : 'false'"
+      :aria-label="nodeDisplayName(u.n) /* wiring:c4 */"
+      :data-fe-path="u.n.path /* wiring:d1 — middle-click open-in-new-tab delegation */"
       draggable="true"
-      @click="onClick(n, $event)"
-      @dblclick="onDbl(n)"
-      @contextmenu="onCtx(n, $event)"
-      @dragstart="onItemDragStart(n, $event)"
-      @dragover="drop.onDragOver(n, $event)"
-      @dragleave="drop.onDragLeave(n) /* wiring:c4 */"
-      @drop="drop.onDrop(n, $event)"
-      @touchstart.passive="touch.onTouchStart(n, $event)"
+      @click="onClick(u.n, $event)"
+      @dblclick="onDbl(u.n)"
+      @contextmenu="onCtx(u.n, $event)"
+      @dragstart="onItemDragStart(u.n, $event)"
+      @dragover="drop.onDragOver(u.n, $event)"
+      @dragleave="drop.onDragLeave(u.n) /* wiring:c4 */"
+      @drop="drop.onDrop(u.n, $event)"
+      @touchstart.passive="touch.onTouchStart(u.n, $event)"
       @touchend="touch.onTouchEnd"
       @touchmove.passive="touch.onTouchMove"
-      @pointerenter="onCardEnter(n, $event)"
-      @pointerleave="n.type === 'dir' && emit('peek-end')"
+      @pointerenter="onCardEnter(u.n, $event)"
+      @pointerleave="u.n.type === 'dir' && emit('peek-end')"
       @pointerdown="emit('peek-end')"
     >
       <!-- gorunum:v1 — the preview, files only: 184×108. A thumbnail when
            there is one, otherwise the type tile centred on --fe-bg-elev.
            gorunum:v1-preview — and, for a file we can read as text, its own
            first lines instead (see the block comment in the script). -->
-      <div v-if="n.type !== 'dir'" class="fe-grid__thumb" :ref="(el) => bindPreview(el, n)">
+      <div v-if="u.n.type !== 'dir'" class="fe-grid__thumb" :ref="(el) => bindPreview(el, u.n)">
         <!-- gorunum:v1-preview — text-readable kinds never reach the <img>
              branch, so no generic placeholder thumbnail is fetched for them. -->
-        <template v-if="previewKind(n)">
+        <template v-if="previewKind(u.n)">
           <!-- ⚠ Interpolated, never v-html: this is somebody's file content. -->
           <div
-            v-for="p in previewFor(n)"
+            v-for="p in previewFor(u.n)"
             :key="'fprev'"
             class="fe-fprev"
             :dir="contentDir(p.kind)"
@@ -541,10 +583,10 @@ function snippetTitle(snippet: string): string {
           </div>
           <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/fileIcons -->
           <span
-            v-if="previewFor(n).length === 0"
+            v-if="previewFor(u.n).length === 0"
             class="fe-grid__icon fe-grid__icon--svg"
-            :style="lookOf(n)"
-            v-html="fileIconTile(n)"
+            :style="lookOf(u.n)"
+            v-html="fileIconTile(u.n)"
           ></span>
         </template>
         <!-- ⚠⚠ The thumbnail is read inside ThumbTile, never here: read in
@@ -558,12 +600,12 @@ function snippetTitle(snippet: string): string {
              it is. -->
         <ThumbTile
           v-else
-          :node="n"
+          :node="u.n"
           :src-of="thumbOf"
-          :video-badge="drawsAsVideo(n)"
-          :note="thumbNoteOf(n)"
-          :alt="n.basename"
-          :class="{ 'fe-thumb--page': drawsAsPage(n) /* gorunum:v1-preview — crop a page from its TOP */ }"
+          :video-badge="drawsAsVideo(u.n)"
+          :note="thumbNoteOf(u.n)"
+          :alt="u.n.basename"
+          :class="{ 'fe-thumb--page': drawsAsPage(u.n) /* gorunum:v1-preview — crop a page from its TOP */ }"
         >
           <!-- ikon:emoji — an encrypted folder is still a FOLDER, so it keeps the
                folder's own shape and colour with the padlock cut out of it; the
@@ -571,33 +613,33 @@ function snippetTitle(snippet: string): string {
                in lib/fileIcons, for all three views. -->
           <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/fileIcons -->
           <span
-            v-if="isEncryptedFolder(n)"
+            v-if="isEncryptedFolder(u.n)"
             class="fe-grid__icon fe-grid__icon--svg"
             role="img"
             :aria-label="t('e2e.badge')"
-            :style="lookOf(n)"
-            v-html="encryptedFolderTile(n)"
+            :style="lookOf(u.n)"
+            v-html="encryptedFolderTile(u.n)"
           ></span>
           <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/fileIcons -->
-          <span v-else class="fe-grid__icon fe-grid__icon--svg" :style="lookOf(n)"
-            v-html="fileIconTile(n)"></span>
+          <span v-else class="fe-grid__icon fe-grid__icon--svg" :style="lookOf(u.n)"
+            v-html="fileIconTile(u.n)"></span>
         </ThumbTile>
         <!-- Star, ON the tile. A hover-only affordance would be invisible to
              the person looking for what they starred, so the chip is always
              painted once the file IS starred and only appears on hover/focus
              otherwise (see .fe-grid__star in styles/base.css). @click.stop so
              starring never doubles as opening the card. -->
-        <div v-if="canStar(n)" class="fe-grid__star" @click.stop @dblclick.stop>
+        <div v-if="canStar(u.n)" class="fe-grid__star" @click.stop @dblclick.stop>
           <StarButton
-            :starred="!!starredIds?.has(n.id!)"
-            :node-id="n.id!"
+            :starred="!!starredIds?.has(u.n.id!)"
+            :node-id="u.n.id!"
             :api-base="apiBase"
             :auth-headers="authHeaders"
             :auth-credentials="authCredentials"
             :locale="locale"
             compact
             card
-            @change="(val: boolean) => emit('star-change', n, val)"
+            @change="(val: boolean) => emit('star-change', u.n, val)"
           />
         </div>
       </div>
@@ -605,7 +647,7 @@ function snippetTitle(snippet: string): string {
       <!-- Folder previews (0.50): the folder's pictures, or its glyph large,
            in the file card's box; only while some folder here has pictures. -->
       <div v-else-if="folderPreviews" class="fe-grid__thumb fe-grid__thumb--folder">
-        <FolderMosaic :node="n" :src-of="thumbOf" />
+        <FolderMosaic :node="u.n" :src-of="thumbOf" />
       </div>
 
       <!-- gorunum:v1 — the row both cards share: tile · name over caption · ⋮.
@@ -618,84 +660,84 @@ function snippetTitle(snippet: string): string {
         <span class="fe-grid__lead" :class="{ 'fe-grid__lead--pick': selectable }">
           <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/fileIcons -->
           <span
-            v-if="isEncryptedFolder(n)"
+            v-if="isEncryptedFolder(u.n)"
             class="fe-grid__tile fe-grid__tile--svg"
             role="img"
             :aria-label="t('e2e.badge')"
-            :style="lookOf(n)"
-            v-html="encryptedFolderTile(n)"
+            :style="lookOf(u.n)"
+            v-html="encryptedFolderTile(u.n)"
           ></span>
           <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/fileIcons -->
-          <span v-else class="fe-grid__tile fe-grid__tile--svg" :style="lookOf(n)"
-            v-html="fileIconTile(n)"></span>
+          <span v-else class="fe-grid__tile fe-grid__tile--svg" :style="lookOf(u.n)"
+            v-html="fileIconTile(u.n)"></span>
           <span
             v-if="selectable"
             class="fe-item-check"
             data-fe-control
-            @click.stop="onCheckClick(n, $event)"
+            @click.stop="onCheckClick(u.n, $event)"
             @dblclick.stop
           >
-            <ItemCheck :on="isSelected(n)" :label="nodeDisplayName(n)" />
+            <ItemCheck :on="isSelected(u.n)" :label="nodeDisplayName(u.n)" />
           </span>
         </span>
         <div class="fe-grid__main">
-          <div class="fe-grid__label" :title="nodeDisplayName(n)">
-            <bdi>{{ nodeDisplayName(n) }}</bdi>
+          <div class="fe-grid__label" :title="nodeDisplayName(u.n)">
+            <bdi>{{ nodeDisplayName(u.n) }}</bdi>
             <span
-              v-if="keepBadgeFor && keepBadgeFor(n)"
-              :class="['fe-keepbadge', 'fe-keepbadge--' + keepBadgeFor(n)]"
-              :title="t('keep.badge_' + keepBadgeFor(n))"
+              v-if="keepBadgeFor && keepBadgeFor(u.n)"
+              :class="['fe-keepbadge', 'fe-keepbadge--' + keepBadgeFor(u.n)]"
+              :title="t('keep.badge_' + keepBadgeFor(u.n))"
               role="img"
-              :aria-label="t('keep.badge_' + keepBadgeFor(n))"
-            >{{ keepGlyph(keepBadgeFor(n)!) }}</span>
+              :aria-label="t('keep.badge_' + keepBadgeFor(u.n))"
+            >{{ keepGlyph(keepBadgeFor(u.n)!) }}</span>
           </div>
           <!-- The whole caption on hover: the card has room for "110 B • Sep 22,
                2026" and not for every language's date (German "22. Sept. 2026"
                lost its year to the ellipsis, v0.43.0 translator pass). -->
-          <div class="fe-grid__meta" :title="captionFor(n)">
+          <div class="fe-grid__meta" :title="captionFor(u.n)">
             <span
-            v-if="lockTitleOf(n)"
+            v-if="lockTitleOf(u.n)"
             class="fe-applock"
             role="img"
-            :title="lockTitleOf(n)"
-            :aria-label="lockTitleOf(n)"
+            :title="lockTitleOf(u.n)"
+            :aria-label="lockTitleOf(u.n)"
             data-testid="lock-badge"
             ><span class="fe-applock__glyph" aria-hidden="true">&#128274;</span>{{ t('applock.badge') }}</span>
             <!-- issue #34 — a symlink the server will not follow. Same badge,
                  same words, same module as the list and the gallery. -->
             <span
-            v-if="linkOf(n)"
+            v-if="linkOf(u.n)"
             class="fe-symlink"
-            :class="'fe-symlink--' + linkOf(n)!.state"
+            :class="'fe-symlink--' + linkOf(u.n)!.state"
             role="img"
-            :title="linkOf(n)!.why"
-            :aria-label="linkOf(n)!.why"
+            :title="linkOf(u.n)!.why"
+            :aria-label="linkOf(u.n)!.why"
             data-testid="symlink-badge"
-            :data-link-state="linkOf(n)!.state"
-            ><span class="fe-symlink__glyph" aria-hidden="true">&#128279;</span>{{ linkOf(n)!.badge }}</span>
+            :data-link-state="linkOf(u.n)!.state"
+            ><span class="fe-symlink__glyph" aria-hidden="true">&#128279;</span>{{ linkOf(u.n)!.badge }}</span>
             <!-- issue #104 - an entry the storage could not answer for. -->
             <span
-            v-if="unavailableOf(n)"
+            v-if="unavailableOf(u.n)"
             class="fe-unavailable"
             role="img"
-            :title="unavailableOf(n)!.full"
-            :aria-label="unavailableOf(n)!.full"
+            :title="unavailableOf(u.n)!.full"
+            :aria-label="unavailableOf(u.n)!.full"
             data-testid="unavailable-badge"
-            >{{ unavailableOf(n)!.badge }}</span>
-            {{ captionFor(n) }}
+            >{{ unavailableOf(u.n)!.badge }}</span>
+            {{ captionFor(u.n) }}
           </div>
           <!-- A card at a storage's root has no parent folder to name: no line,
                not an em dash — the same rule the gallery follows and the list's
                Location cell (tablo:t1). The dash read as a stray character under
                the filename in search results. -->
           <div
-            v-if="showParentPath && parentDirName(n)"
+            v-if="showParentPath && parentDirName(u.n)"
             class="fe-grid__parent"
-            :title="parentDirName(n)"
-          ><bdi>{{ parentDirName(n) }}</bdi></div>
+            :title="parentDirName(u.n)"
+          ><bdi>{{ parentDirName(u.n) }}</bdi></div>
           <!-- bul:s3 — content snippet («» → <mark> via TEXT segments, no innerHTML) -->
-          <div v-if="cardSnippet(n)" class="fe-grid__snippet" :title="snippetTitle(cardSnippet(n))">
-            <template v-for="(seg, si) in snippetSegments(cardSnippet(n))" :key="si">
+          <div v-if="cardSnippet(u.n)" class="fe-grid__snippet" :title="snippetTitle(cardSnippet(u.n))">
+            <template v-for="(seg, si) in snippetSegments(cardSnippet(u.n))" :key="si">
               <mark v-if="seg.match" class="fe-grid__mark">{{ seg.text }}</mark>
               <template v-else>{{ seg.text }}</template>
             </template>
@@ -706,12 +748,19 @@ function snippetTitle(snippet: string): string {
           class="fe-grid__menu"
           :aria-label="t('toolbar.more')"
           :title="t('toolbar.more')"
-          @click.stop="onMenuButton(n, $event)"
+          @click.stop="onMenuButton(u.n, $event)"
           @dblclick.stop
         >⋮</button>
       </div>
     </div>
     </template>
+    <div
+      v-if="virtual && padBottomPx > 0"
+      class="fe-grid__vspacer"
+      role="presentation"
+      aria-hidden="true"
+      :style="{ gridRow: lastRowIndex, gridColumn: '1 / -1', height: padBottomPx + 'px' }"
+    ></div>
     <div v-if="!loading && files.length === 0" class="fe-grid__empty">
       {{ t('empty.folder') }}
     </div>

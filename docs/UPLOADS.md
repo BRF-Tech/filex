@@ -201,6 +201,11 @@ A body shorter than the announced range - the shape a dropped connection takes -
 is refused with `400 SHORT_CHUNK` and **the offset does not move**. Accepting a
 partial chunk is how a resumable upload silently corrupts a file.
 
+A chunk's body is read with no lock held on the upload. A client that gives up
+on a slow chunk and sends it again, or commits, is answered at once; the
+abandoned request's bytes are dropped when they finally arrive (`409`: the
+upload is no longer taking chunks).
+
 ### GET - the resume oracle
 
 `offset` is the resume point and it is authoritative. A client that lost its
@@ -208,6 +213,20 @@ state (tab closed, process restarted, app reinstalled) asks here and continues
 from that byte. See *the offset contract* below for what it is not.
 
 ### commit
+
+Filex records a SHA-256 checksum for new staged uploads. The inspector shows
+it when available and lets you copy the full value. Older files are not
+rehashed automatically. An unverified change invalidates the recorded value.
+
+The commit does not read the file again to compute it. Chunks that arrive in
+order (the web app sends them one after another) are hashed as they land, so
+the checksum is on the file the moment the commit is accepted.
+When chunks arrive out of order or in parallel, the checksum is computed from
+the staged bytes after the commit, beside the transfer to the storage, and
+appears when the file is stored: a short delay, never a wrong value. A
+declared `sha256:` hash is checked at the commit against the running checksum;
+an `md5:` hash, or a declared hash for chunks that came out of order, makes the
+commit read the staged bytes once to check it, as before.
 
 Verifies the size (and the hash, when one was declared), then:
 

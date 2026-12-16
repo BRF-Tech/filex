@@ -20,6 +20,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/dbsetting"
 	"github.com/brf-tech/filex/backend/internal/search"
+	"github.com/brf-tech/filex/backend/internal/search/extract"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 	"github.com/brf-tech/filex/backend/internal/sysmem"
 )
@@ -142,6 +143,8 @@ const searchIsInstanceWide = "the search index is one instance-wide index"
 // process (Index.ApplyMemoryPercent): the share is of the memory filex was
 // given, which only the running server can read.
 type searchSettingsResponse struct {
+	PDFOCR          bool `json:"pdf_ocr"`
+	PDFOCRAvailable bool `json:"pdf_ocr_available"`
 	// Content: a file's text is extracted into the index when it is written.
 	// Live: the next write is (or is not) extracted.
 	Content bool `json:"content"`
@@ -186,6 +189,7 @@ type searchSettingsResponse struct {
 // searchSettingsPatch is the PATCH body: pointers, so "absent" is not "false"
 // or 0.
 type searchSettingsPatch struct {
+	PDFOCR        *bool `json:"pdf_ocr"`
 	Content       *bool `json:"content"`
 	ContentMaxMB  *int  `json:"content_max_mb"`
 	MemoryPercent *int  `json:"memory_percent"`
@@ -218,7 +222,7 @@ func (h *SearchAdmin) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if req.Content == nil && req.ContentMaxMB == nil && req.MemoryPercent == nil && req.AutoRebuild == nil && req.ExtractMemory == nil {
+	if req.PDFOCR == nil && req.Content == nil && req.ContentMaxMB == nil && req.MemoryPercent == nil && req.AutoRebuild == nil && req.ExtractMemory == nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no fields to update"})
 		return
 	}
@@ -241,6 +245,9 @@ func (h *SearchAdmin) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	writes := map[string]string{}
+	if v := req.PDFOCR; v != nil {
+		writes[search.PDFOCRSetting.Key] = dbsetting.FormatBool(*v)
+	}
 	if v := req.Content; v != nil {
 		writes[search.ContentSetting.Key] = dbsetting.FormatBool(*v)
 	}
@@ -275,6 +282,7 @@ func (h *SearchAdmin) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 func (h *SearchAdmin) settingsSnapshot(r *http.Request) searchSettingsResponse {
 	ctx := r.Context()
 	out := searchSettingsResponse{
+		PDFOCR: search.PDFOCRSetting.Resolve(ctx, h.Store), PDFOCRAvailable: extract.PDFOCRAvailable(),
 		Content:          search.ContentSetting.Resolve(ctx, h.Store),
 		ContentMaxMB:     search.ContentMaxSetting.Resolve(ctx, h.Store),
 		ContentMaxMBMin:  search.ContentMaxSetting.Min,

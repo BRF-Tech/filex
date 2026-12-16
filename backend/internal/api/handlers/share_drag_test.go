@@ -38,9 +38,9 @@ type dragFixture struct {
 	h     *handlers.Share
 	svc   *share.Service
 	store db.Store
-	file *model.Share // report.txt, PIN 1234
-	dir  *model.Share // the folder "drop", PIN 1234
-	cap1 *model.Share // report.txt again, no PIN, one download
+	file  *model.Share // report.txt, PIN 1234
+	dir   *model.Share // the folder "drop", PIN 1234
+	cap1  *model.Share // report.txt again, no PIN, one download
 }
 
 func newDragFixture(t *testing.T) dragFixture {
@@ -77,9 +77,9 @@ func newDragFixture(t *testing.T) dragFixture {
 		h:     handlers.NewShare(svc, store, resolver, "", sharezip.New(zipCacheDir(t))),
 		svc:   svc,
 		store: store,
-		file: file,
-		dir:  dir,
-		cap1: cap1,
+		file:  file,
+		dir:   dir,
+		cap1:  cap1,
 	}
 }
 

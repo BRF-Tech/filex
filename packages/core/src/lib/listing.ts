@@ -346,6 +346,7 @@ export function tagOfPath(path: string): string {
 /** The locale key for a STATIC sentinel segment, or '' otherwise. Prefer
  *  `virtualSegmentLabel` — a tag segment has no locale key to return. */
 export function virtualSegmentKey(segment: string): string {
+  if (savedSearchId(segment)) return 'palette.saved';
   return VIRTUAL_SEGMENTS[segment] ?? '';
 }
 
@@ -357,9 +358,19 @@ export function virtualSegmentKey(segment: string): string {
  * `#` and not the bare name: a lone `invoices` crumb between `/` and nothing
  * is indistinguishable from a folder called invoices. The glyph needs no
  * translation and carries the tag's own name verbatim, which is the point.
+ *
+ * #224 — a saved search (`.search~<id>`) reads as its own name, which only the
+ * explorer's list knows: `savedName` answers it by id. Without an answer (a
+ * search that is gone, or another account's) it reads as the group's name.
  */
-export function virtualSegmentLabel(segment: string, t: (key: string) => string): string {
-  const key = VIRTUAL_SEGMENTS[segment];
+export function virtualSegmentLabel(
+  segment: string,
+  t: (key: string) => string,
+  savedName?: (id: string) => string | undefined,
+): string {
+  const saved = savedSearchId(segment);
+  if (saved) return savedName?.(saved) || t('palette.saved');
+  const key = virtualSegmentKey(segment);
   if (key) return t(key);
   const view = tagViewOfSegment(segment);
   if (!view) return '';
@@ -391,7 +402,7 @@ export function virtualSegmentLabel(segment: string, t: (key: string) => string)
 export function isVirtualViewPath(path: string): boolean {
   const clean = String(path ?? '').replace(/^\/+|\/+$/g, '');
   if (!clean) return false;
-  return !!VIRTUAL_SEGMENTS[clean] || !!tagOfSegment(clean);
+  return !!virtualSegmentKey(clean) || !!tagOfSegment(clean);
 }
 
 /**
@@ -411,4 +422,9 @@ export function byFoldersFirst(a: { type?: string }, b: { type?: string }): numb
   const ad = a.type === 'dir' ? 0 : 1;
   const bd = b.type === 'dir' ? 0 : 1;
   return ad - bd;
+}
+
+// Keep the query and its filters out of browser history.
+export function savedSearchId(segment: string): string {
+  return /^[.]search~([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.exec(segment)?.[1] ?? '';
 }

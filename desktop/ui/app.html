@@ -438,7 +438,19 @@
         border-bottom: 1px solid var(--fe-border-soft);
       }
       .set__head-text { flex: 1 1 auto; min-width: 0; }
-      h1 {
+      /* ⚠⚠ Element rules (h1, h2, code, button, input) are limited to this
+         page's OWN surfaces: the title bar, the rail, the boot screen,
+         Settings and the folder picker. The explorer and the connections
+         panel render in the light DOM, and their menus, dialogs and panels
+         are teleported to <body>, so a bare `button { … }` here reached every
+         button of the product: the New document type tiles were squeezed to
+         this page's 32px with the type name cut off, and dialog titles became
+         small grey capitals (0.69). `:where()` keeps the specificity of the
+         bare element, so the class rules below still win as they did. A new
+         surface of this page goes into the list; an element rule never goes
+         in bare. e2e/tests/426-host-page-button-rules.spec.ts injects this
+         stylesheet under the explorer and measures it. */
+      :where(#titlebar, #rail, #boot, #settings, #picker) h1 {
         margin: 0;
         font-size: 15px;
         font-weight: 600;
@@ -449,7 +461,7 @@
         font-size: var(--fe-text-xs);
         color: var(--fe-text-muted);
       }
-      h2 {
+      :where(#titlebar, #rail, #boot, #settings, #picker) h2 {
         margin: 26px 0 var(--fe-gap-sm);
         font-size: var(--fe-text-xs);
         font-weight: 700;
@@ -484,7 +496,7 @@
       .muted { color: var(--fe-text-muted); font-size: var(--fe-text-xs); }
       .err { color: var(--fe-danger); }
       .ok { color: var(--fe-ok); }
-      code {
+      :where(#titlebar, #rail, #boot, #settings, #picker) code {
         background: var(--fe-bg-hover);
         padding: 1px 5px;
         border-radius: var(--fe-radius-sm);
@@ -493,7 +505,7 @@
       }
 
       /* ── controls, in the dialog's exact metrics ─────────────────── */
-      button {
+      :where(#titlebar, #rail, #boot, #settings, #picker) button {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -510,17 +522,17 @@
         cursor: pointer;
         white-space: nowrap;
       }
-      button:hover:not(:disabled) { background: var(--fe-bg-hover); }
-      button:disabled { opacity: .55; cursor: not-allowed; }
-      button.primary {
+      :where(#titlebar, #rail, #boot, #settings, #picker) button:hover:not(:disabled) { background: var(--fe-bg-hover); }
+      :where(#titlebar, #rail, #boot, #settings, #picker) button:disabled { opacity: .55; cursor: not-allowed; }
+      :where(#titlebar, #rail, #boot, #settings, #picker) button.primary {
         border-color: var(--fe-primary);
         background: var(--fe-primary);
         color: var(--fe-text-on-primary);
       }
-      button.primary:hover:not(:disabled) { background: var(--fe-primary-hover); }
-      button.danger { border-color: var(--fe-border-strong); color: var(--fe-danger); }
-      button.danger:hover:not(:disabled) { background: var(--fe-bg-hover); }
-      button.link {
+      :where(#titlebar, #rail, #boot, #settings, #picker) button.primary:hover:not(:disabled) { background: var(--fe-primary-hover); }
+      :where(#titlebar, #rail, #boot, #settings, #picker) button.danger { border-color: var(--fe-border-strong); color: var(--fe-danger); }
+      :where(#titlebar, #rail, #boot, #settings, #picker) button.danger:hover:not(:disabled) { background: var(--fe-bg-hover); }
+      :where(#titlebar, #rail, #boot, #settings, #picker) button.link {
         height: auto;
         border: 0;
         background: none;
@@ -528,7 +540,7 @@
         padding: 4px 2px;
         text-decoration: underline;
       }
-      button.link:hover:not(:disabled) { background: none; color: var(--fe-primary-hover); }
+      :where(#titlebar, #rail, #boot, #settings, #picker) button.link:hover:not(:disabled) { background: none; color: var(--fe-primary-hover); }
       .icon-btn {
         flex: 0 0 auto;
         width: var(--fe-h-sm);
@@ -540,7 +552,7 @@
         color: var(--fe-text-muted);
       }
       .icon-btn:hover:not(:disabled) { background: var(--fe-bg-hover); color: var(--fe-text); }
-      input[type="text"] {
+      :where(#titlebar, #rail, #boot, #settings, #picker) input[type="text"] {
         height: var(--fe-h-md);
         padding: 0 10px;
         border-radius: var(--fe-radius);
@@ -551,7 +563,7 @@
         font-size: var(--fe-text-sm);
         min-width: 260px;
       }
-      input[type="text"]:focus { outline: none; border-color: var(--fe-primary); }
+      :where(#titlebar, #rail, #boot, #settings, #picker) input[type="text"]:focus { outline: none; border-color: var(--fe-primary); }
       .empty {
         color: var(--fe-text-muted);
         font-size: var(--fe-text-sm);

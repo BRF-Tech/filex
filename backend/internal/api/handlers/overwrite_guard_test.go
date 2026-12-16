@@ -124,6 +124,11 @@ func TestOverwriteGuard_StagedCommit_OverExistingFile_KeepsAVersion(t *testing.T
 	versions := versionsOf(t, f, "report.txt")
 	require.Len(t, versions, 1, "the replaced bytes must be recoverable")
 	assert.Equal(t, "VERSION-ONE", readSnapshot(t, f, versions[0]))
+	assert.Equal(t, sha256Hex([]byte("VERSION-ONE")), versions[0].SHA256)
+	require.Equal(t, sha256Hex(live), f.nodeAt(t, "/report.txt").SHA256)
+	svc := versioning.New(f.store, versioning.StorageResolver(f.deps.StorageResolver))
+	require.NoError(t, svc.Restore(context.Background(), versions[0].NodeID, versions[0].ID, true))
+	require.Equal(t, versions[0].SHA256, f.nodeAt(t, "/report.txt").SHA256)
 }
 
 // The classic single-POST browser upload, the other surface a user reaches.

@@ -71,6 +71,7 @@
  * browser used to narrow the page afterwards). That costs a round trip, so the
  * dialog prints that it does instead of presenting the number as free.
  */
+import { savedSearchFailureKey, useSavedSearches } from '../composables/useSavedSearches';
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import type { LocaleCode } from '../types/ExplorerConfig';
 import { useLocale } from '../composables/useLocale';
@@ -100,6 +101,7 @@ import {
   type AdvSearchRequest,
 } from '../lib/advSearch';
 
+const folders = useSavedSearches();
 const props = defineProps<{
   open: boolean;
   locale: LocaleCode;
@@ -599,6 +601,20 @@ const countLabel = computed(() => {
   return t(c.capped ? 'advsearch.count.capped' : 'advsearch.count.result', { n: String(c.count) });
 });
 
+const naming = ref(false);
+const savedName = ref('');
+watch(() => props.open, () => { naming.value = false; savedName.value = ''; });
+async function saveFolder() {
+  if (!naming.value) {
+    savedName.value = wireQuery.value.slice(0, 255);
+    naming.value = true;
+    return;
+  }
+  if (savedName.value.trim() && await folders?.save(savedName.value.trim(), wireQuery.value, scope.value, request.value.filters)) {
+    emit('close');
+  }
+}
+
 function submit() {
   if (nothingToAsk.value) return;
   // Remember BEFORE emitting: the parent closes the dialog synchronously, and
@@ -933,6 +949,15 @@ function submit() {
         <span class="fe-advsearch__btn-icon" aria-hidden="true" v-html="actionIconSvg('refresh')"></span>
         {{ t('advsearch.reset') }}
       </button>
+      <template v-if="folders?.home.value === 'account' && folders.ready.value && folders.maySave()">
+        <input v-if="naming" v-model="savedName" type="text" maxlength="255" data-testid="saved-name"
+               :aria-label="t('palette.saved.name')" :placeholder="t('palette.saved.name')" @keydown.enter.prevent="saveFolder" />
+        <button type="button" class="fe-btn" data-testid="advsearch-save"
+                :disabled="nothingToAsk || folders.busy.value || (naming && !savedName.trim())" @click="saveFolder">
+          {{ t('palette.save') }}
+        </button>
+        <span v-if="folders.failed.value" role="alert" data-testid="advsearch-save-failed">{{ t(savedSearchFailureKey(folders.failed.value)) }}</span>
+      </template>
       <button type="button" class="fe-btn" @click="emit('close')">{{ t('advsearch.cancel') }}</button>
       <button
         type="button"

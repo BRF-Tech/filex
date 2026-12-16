@@ -87,7 +87,8 @@ spec:
             exec:
               command: ["pg_isready", "-h", "127.0.0.1", "-U", "filex", "-d", "template1"]
             periodSeconds: 10
-            failureThreshold: 30
+            timeoutSeconds: {{ .Values.postgresql.startupProbeTimeoutSeconds | default 5 }}
+            failureThreshold: {{ .Values.postgresql.startupFailureThreshold | default 90 }}
           livenessProbe:
             exec:
               command: ["pg_isready", "-h", "127.0.0.1", "-U", "filex", "-d", "template1"]

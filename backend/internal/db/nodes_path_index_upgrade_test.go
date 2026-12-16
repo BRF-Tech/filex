@@ -3,6 +3,7 @@ package db_test
 import (
 	"context"
 	"database/sql"
+	"path"
 	"testing"
 
 	"github.com/pressly/goose/v3"
@@ -10,7 +11,45 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/pathkey"
 )
+
+// Before migration 147, node reads and writes cannot use today's digest columns.
+// Seed these historical schemas using only columns they already had.
+func seedLegacyNode(t *testing.T, pool *sql.DB, e engine, storageID int64, p string, typ model.NodeType) int64 {
+	t.Helper()
+	bind := func(q string) string {
+		if e.name == "postgres" {
+			return db.DollarPlaceholders(q)
+		}
+		return q
+	}
+	hash := pathkey.Hash(storageID, p)
+	_, err := pool.Exec(bind("INSERT INTO nodes (storage_id, name, path, path_hash, type, size, sync_state) VALUES (?,?,?,?,?,1,'synced')"), storageID, path.Base(p), p, hash, typ)
+	require.NoError(t, err)
+	var id int64
+	require.NoError(t, pool.QueryRow(bind("SELECT id FROM nodes WHERE storage_id=? AND path_hash=?"), storageID, hash).Scan(&id))
+	return id
+}
+
+// seedLegacyStorage writes a storage row with the columns every schema since
+// 00001 has, for a test that stops the schema at an old version: the store's
+// own CreateStorage writes today's columns (public_access since 00148) and
+// fails on a database that does not have them yet.
+func seedLegacyStorage(t *testing.T, pool *sql.DB, e engine, name string) int64 {
+	t.Helper()
+	bind := func(q string) string {
+		if e.name == "postgres" {
+			return db.DollarPlaceholders(q)
+		}
+		return q
+	}
+	_, err := pool.Exec(bind("INSERT INTO storages (name, driver, mount_path) VALUES (?, 'local', ?)"), name, "/data/"+name)
+	require.NoError(t, err, "%s: a storage row from before the upgrade", e.name)
+	var id int64
+	require.NoError(t, pool.QueryRow(bind("SELECT id FROM storages WHERE name=?"), name).Scan(&id))
+	return id
+}
 
 // versionBeforePathIndex is the last migration before 00083 (the path index).
 const versionBeforePathIndex = 82
@@ -47,14 +86,22 @@ func TestThePathIndexMigrationGoesUpDownAndUpOnEveryEngine(t *testing.T) {
 			// The catalogue the upgrade finds: a folder deeper than any index
 			// key, what is below it, and a look-alike past the key.
 			store := drv.NewStore(sqlDB)
-			st := createEngineStorage(t, store)
+			st := &model.Storage{ID: seedLegacyStorage(t, sqlDB, e, "local")}
 			deep := subtreeDeepDir
-			seedTreeRow(t, store, st.ID, deep, model.NodeTypeDirectory)
-			seedTreeRow(t, store, st.ID, deep+"/derin.txt", model.NodeTypeFile)
-			seedTreeRow(t, store, st.ID, deep+"/alt/daha-derin.txt", model.NodeTypeFile)
-			seedTreeRow(t, store, st.ID, deep+"x/komşu.txt", model.NodeTypeFile)
+			seedLegacyNode(t, sqlDB, e, st.ID, deep, model.NodeTypeDirectory)
+			seedLegacyNode(t, sqlDB, e, st.ID, deep+"/derin.txt", model.NodeTypeFile)
+			seedLegacyNode(t, sqlDB, e, st.ID, deep+"/alt/daha-derin.txt", model.NodeTypeFile)
+			seedLegacyNode(t, sqlDB, e, st.ID, deep+"x/komşu.txt", model.NodeTypeFile)
 
-			answers := func(step string) {
+			legacy := &db.NodesUnderSQL{Pool: sqlDB, Columns: "id, path", Scan: func(row db.RowScanner) (*model.Node, error) {
+				var n model.Node
+				err := row.Scan(&n.ID, &n.Path)
+				return &n, err
+			}}
+			if e.name == "postgres" {
+				legacy.Placeholders = db.DollarPlaceholders
+			}
+			answers := func(step string, list func(context.Context, int64, string, bool) ([]*model.Node, error)) {
 				t.Helper()
 				n, err := store.CountLiveNodesUnder(ctx, st.ID, deep)
 				require.NoError(t, err, "%s: %s: count", e.name, step)
@@ -62,26 +109,26 @@ func TestThePathIndexMigrationGoesUpDownAndUpOnEveryEngine(t *testing.T) {
 				has, err := store.HasLiveNodesUnder(ctx, st.ID, deep)
 				require.NoError(t, err, "%s: %s: has", e.name, step)
 				require.True(t, has, "%s: %s", e.name, step)
-				got, err := store.ListNodesUnder(ctx, st.ID, deep, false)
+				got, err := list(ctx, st.ID, deep, false)
 				require.NoError(t, err, "%s: %s: list", e.name, step)
 				require.Equal(t, []string{deep, deep + "/derin.txt", deep + "/alt/daha-derin.txt"}, pathsInOrder(got),
 					"%s: %s: the folder and what is below it, not its look-alike", e.name, step)
 			}
-			answers("before 00083")
+			answers("before 00083", legacy.ListNodesUnder)
 
 			require.NoError(t, db.Migrate(ctx, drv, sqlDB), "%s: the upgrade to 00083 on a catalogue with a 5 KB path", e.name)
 			require.True(t, hasPathIndex(t, e.name, sqlDB), "%s: 00083 made the path index", e.name)
-			answers("after 00083")
+			answers("after 00083", store.ListNodesUnder)
 
 			// ⚠ db.Migrate clears goose's base FS on its way out.
 			goose.SetBaseFS(drv.MigrationsFS())
 			require.NoError(t, goose.DownToContext(ctx, sqlDB, ".", versionBeforePathIndex), "%s: down", e.name)
 			require.False(t, hasPathIndex(t, e.name, sqlDB), "%s: down removed the path index", e.name)
-			answers("after down")
+			answers("after down", legacy.ListNodesUnder)
 
 			require.NoError(t, db.Migrate(ctx, drv, sqlDB), "%s: up again", e.name)
 			require.True(t, hasPathIndex(t, e.name, sqlDB), "%s: up again made the path index", e.name)
-			answers("after up again")
+			answers("after up again", store.ListNodesUnder)
 		})
 	}
 }

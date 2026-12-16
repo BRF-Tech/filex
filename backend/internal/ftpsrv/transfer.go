@@ -330,7 +330,7 @@ func (u *upload) Close() error {
 	ctx := context.WithoutCancel(u.fs.ctx)
 	// The ceiling, before the bytes reach the storage.
 	if usr := auth.UserFrom(ctx); usr != nil && u.fs.srv.cfg.Quota != nil {
-		if err := u.fs.srv.cfg.Quota.CheckFile(ctx, usr.ID, u.size, u.size); err != nil {
+		if err := u.fs.srv.cfg.Quota.CheckFileOn(ctx, usr.ID, u.target.Storage.ID, u.size, u.size); err != nil {
 			return mapStorageErr(err)
 		}
 	}

@@ -33,6 +33,7 @@ package contain
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -105,7 +106,17 @@ func child() int {
 		return exitNoExtractor
 	}
 	limit, _ := strconv.ParseInt(os.Getenv(envLimit), 10, 64)
-	text, err := ex.Extract(context.Background(), os.Stdin, limit)
+	var text string
+	var err error
+	if os.Getenv("FILEX_EXTRACT_PDF_PAGES") == "1" {
+		var mask uint32
+		text, err = extract.PDFText(os.Stdin, limit, &mask)
+		if binary.Write(os.Stdout, binary.LittleEndian, mask) != nil {
+			return exitFailed
+		}
+	} else {
+		text, err = ex.Extract(context.Background(), os.Stdin, limit)
+	}
 	if err != nil {
 		return exitFailed
 	}
@@ -136,6 +147,14 @@ func watch(ceiling uint64) {
 // ErrStopped when the process was stopped, or what kept the process from
 // starting or the source from being read.
 func Extract(ctx context.Context, mime, ext string, r io.Reader, limit int64, ceiling uint64) (string, error) {
+	return run(ctx, mime, ext, r, limit, ceiling, nil)
+}
+
+func PDF(ctx context.Context, r io.Reader, ceiling uint64, blank *uint32) (string, error) {
+	return run(ctx, "application/pdf", "pdf", r, extract.DefaultLimit, ceiling, blank)
+}
+
+func run(ctx context.Context, mime, ext string, r io.Reader, limit int64, ceiling uint64, blank *uint32) (string, error) {
 	if limit <= 0 {
 		limit = extract.DefaultLimit
 	}
@@ -150,6 +169,12 @@ func Extract(ctx context.Context, mime, ext string, r io.Reader, limit int64, ce
 		envMemory+"="+strconv.FormatUint(ceiling, 10),
 	)
 	out := &capped{max: int(limit)}
+	if blank != nil {
+		out.max += 4
+		cmd.Env = append(cmd.Env, "FILEX_EXTRACT_PDF_PAGES=1")
+	} else {
+		cmd.Env = append(cmd.Env, "FILEX_EXTRACT_PDF_PAGES=0")
+	}
 	cmd.Stdout = out
 	cmd.WaitDelay = waitDelay
 	// ⚠ The source is copied here, not handed to cmd.Stdin: Wait waits for
@@ -180,6 +205,11 @@ func Extract(ctx context.Context, mime, ext string, r io.Reader, limit int64, ce
 		}
 		if err := src.failed(); err != nil {
 			return "", err
+		}
+		if blank != nil {
+			if err := binary.Read(&out.buf, binary.LittleEndian, blank); err != nil {
+				return "", err
+			}
 		}
 		return out.buf.String(), nil
 	case ctx.Err() != nil:

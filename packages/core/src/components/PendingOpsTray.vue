@@ -10,8 +10,7 @@
  * after its RETAIN window, which the store treats as "move to history"
  * (errors stay pinned until the user dismisses them).
  *
- * Queue ops are not client-retryable: the normalized PendingOp no longer
- * carries the source list, so a failed op only offers dismiss.
+ * Replays use the stored server row, never the truncated source preview.
  *
  * #144 - a staged upload's commit (`upload-commit`) that an upload row on
  * this page follows is that row's, not a second row here (lib/uploadOps, the
@@ -30,6 +29,7 @@ import { useLocale } from '../composables/useLocale';
 
 const props = defineProps<{
   ops: PendingOp[];
+  recent?: PendingOp[];
   /** Kept for mount compatibility — strings now render in OperationsCenter. */
   locale: LocaleCode;
   center: OperationsStore;
@@ -57,6 +57,7 @@ const emit = defineEmits<{
   (e: 'dismiss', id: number): void;
   /** A plugin job's Cancel — the explorer posts `opsCancel`. */
   (e: 'cancel', id: number): void;
+  (e: 'control', id: number, action: 'pause' | 'resume' | 'retry'): void;
   /** "Open" on a finished job: reveal this output path in the listing. */
   (e: 'open', id: number, path: string): void;
 }>();
@@ -89,6 +90,7 @@ function isPluginJob(op: PendingOp): boolean {
  *  else 403), and an "empty the trash" — which only an administrator
  *  starts — for an administrator. */
 function mayCancel(op: PendingOp): boolean {
+  if (op.transfer) return op.cancellable;
   if (op.status !== 'pending' && op.status !== 'running') return false;
   if (op.op_type === 'archive-create' || op.op_type === 'archive-extract') return op.cancellable;
   if (isPluginJob(op)) return true;
@@ -114,6 +116,15 @@ function nameOf(op: PendingOp): string {
   return '';
 }
 
+/** When a row that has ended ended, by the server's clock (`finished_at`):
+ *  what tells a job restored on page open that ended a moment ago (#236,
+ *  useOperations RECENT_WINDOW_MS) from an old one. */
+function settledOf(op: PendingOp): { settledAt?: number } {
+  if (!op.finished_at || mapStatus(op) === 'running') return {};
+  const at = Date.parse(op.finished_at);
+  return Number.isFinite(at) ? { settledAt: at } : {};
+}
+
 /** "25 of 100 items" for one source whose objects the server counts. */
 function itemsOf(op: PendingOp): { itemsDone?: number; itemsTotal?: number } {
   const objects = opObjects(op);
@@ -134,44 +145,55 @@ function savingOf(op: PendingOp): { phase?: 'saving'; message?: string } {
   return { phase: 'saving', message: t('upload.saving') };
 }
 
+function publish(op: PendingOp): Parameters<OperationsStore['restore']>[1][number] {
+  return {
+    input: {
+      id: op.id,
+      kind: mapKind(op),
+      name: nameOf(op),
+      percent: percentOf(op),
+      status: mapStatus(op),
+      error: op.status === 'error' ? failureOf(op).text : null,
+      errorDetail: op.status === 'error' ? (failureOf(op).detail ?? null) : null,
+      queued: op.status === 'pending',
+      waitText: op.status === 'pending' ? (op.wait_text ?? null) : null,
+      cancelling: op.status === 'cancelling',
+      doneCount: op.progress_done,
+      totalCount: op.progress_total,
+      ...itemsOf(op),
+      ...bytesOf(op),
+      cancellable: mayCancel(op),
+      // #236 — what this caller may do is the server's answer for them
+      // (`can_retry`, `can_pause`, `can_resume`), never worked out here: an
+      // administrator sees other people's transfers and may not steer them.
+      retryable: op.can_retry === true,
+      pausable: op.can_pause === true,
+      resumable: op.can_resume === true,
+      pauseState: op.status === 'paused' || op.status === 'pausing' ? op.status : undefined,
+      message: op.message ?? null,
+      ...savingOf(op),
+      outputs: (op.outputs ?? []).map((o) => o.path),
+      outputMode: (isPluginJob(op) ? props.outputModeOf?.(op) : undefined) ?? null,
+      ...settledOf(op),
+    },
+    actions: {
+      cancel: () => emit('cancel', op.id),
+      togglePause: () => emit('control', op.id, op.can_resume ? 'resume' : 'pause'),
+      retry: () => emit('control', op.id, 'retry'),
+      dismiss: () => emit('dismiss', op.id),
+      open: (path: string) => emit('open', op.id, path),
+    },
+  };
+}
+
 watch(
-  // ⚠ The filter is read in the source: a row appears or goes when an upload
-  // row takes or lets go of its op, not only when the list is polled.
   () => props.ops.filter((op) => !opShownByUpload(op)),
-  (ops) => {
-    props.center.sync(
-      'ops',
-      ops.map((op) => ({
-        input: {
-          id: op.id,
-          kind: mapKind(op),
-          name: nameOf(op),
-          percent: percentOf(op),
-          status: mapStatus(op),
-          error: op.status === 'error' ? failureOf(op).text : null,
-          errorDetail: op.status === 'error' ? (failureOf(op).detail ?? null) : null,
-          queued: op.status === 'pending',
-          waitText: op.status === 'pending' ? (op.wait_text ?? null) : null,
-          cancelling: op.status === 'cancelling',
-          doneCount: op.progress_done,
-          totalCount: op.progress_total,
-          ...itemsOf(op),
-          ...bytesOf(op),
-          cancellable: mayCancel(op),
-          retryable: false,
-          message: op.message ?? null,
-          ...savingOf(op),
-          outputs: (op.outputs ?? []).map((o) => o.path),
-          outputMode: (isPluginJob(op) ? props.outputModeOf?.(op) : undefined) ?? null,
-        },
-        actions: {
-          cancel: () => emit('cancel', op.id),
-          dismiss: () => emit('dismiss', op.id),
-          open: (path: string) => emit('open', op.id, path),
-        },
-      })),
-    );
-  },
+  (ops) => props.center.sync('ops', ops.map(publish)),
+  { immediate: true },
+);
+watch(
+  () => props.recent,
+  (ops) => { if (ops?.length) props.center.restore('ops', ops.filter((op) => !opShownByUpload(op)).map(publish)); },
   { immediate: true },
 );
 </script>

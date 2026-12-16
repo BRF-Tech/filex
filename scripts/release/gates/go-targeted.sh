@@ -107,15 +107,38 @@ fi
 mod="$(go list -m)"
 split_names=()
 split_pkgs=" "
-for name in $(node "$shards_tool" go --profile race --format matrix 2>/dev/null | grep -o '"shard":"[^"]*"' | sed 's/"shard":"//; s/"$//'); do
-  mapfile -t a < <(node "$shards_tool" go --profile race --format args --shard "$name" 2>/dev/null)
-  [ "${#a[@]}" -eq 3 ] && [ "${a[0]}" = "-run" ] || continue
-  case "${a[2]}" in ./*) ;; *) continue ;; esac
+split_args=()
+# Validate the entire plan before excluding any package from rest. Process
+# substitution would hide a failed producer behind mapfile's exit status.
+names="$(node "$shards_tool" go --profile race --format matrix | node -e '
+  const { include } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+  if (!Array.isArray(include) || !include.length) throw Error("empty race matrix");
+  for (const { shard } of include) {
+    if (typeof shard !== "string" || !/^[\w.-]+$/.test(shard)) throw Error("invalid race shard");
+    console.log(shard);
+  }
+')"
+while IFS= read -r name; do
+  args="$(node "$shards_tool" go --profile race --format args --shard "$name")" || {
+    echo "cannot read race shard $name" >&2; exit 1
+  }
+  mapfile -t a <<< "$args"
+  if [ "${a[0]}" != '-run' ]; then
+    # Package-list shards are covered by rest.
+    for p in "${a[@]}"; do
+      [[ "$p" == ./?* ]] || { echo "invalid package in race shard $name" >&2; exit 1; }
+    done
+    continue
+  fi
+  [[ ${#a[@]} == 3 && -n "${a[1]}" && "${a[2]}" == ./?* ]] || {
+    echo "invalid -run arguments for race shard $name" >&2; exit 1
+  }
   pkg="$mod/${a[2]#./}"
   printf '%s\n' $targets | grep -qxF "$pkg" || continue
   split_names+=("$name")
+  split_args+=("$args")
   case "$split_pkgs" in *" $pkg "*) ;; *) split_pkgs="$split_pkgs$pkg " ;; esac
-done
+done <<< "$names"
 
 rest=""
 for t in $targets; do
@@ -138,9 +161,9 @@ run() {
 echo "under -race: $(printf '%s ' "${split_names[@]}")side by side, the other $(printf '%s\n' $rest | grep -c .) package(s) together"
 # shellcheck disable=SC2086
 [ -n "${rest// /}" ] && run rest ${par[@]+"${par[@]}"} $rest
-for name in "${split_names[@]}"; do
-  mapfile -t a < <(node "$shards_tool" go --profile race --format args --shard "$name" 2>/dev/null)
-  run "$name" "${a[@]}"
+for i in "${!split_names[@]}"; do
+  mapfile -t a <<< "${split_args[i]}"
+  run "${split_names[i]}" "${a[@]}"
 done
 wait "${pids[@]}" || true
 

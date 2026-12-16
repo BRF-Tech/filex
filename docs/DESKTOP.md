@@ -304,6 +304,17 @@ could only take a username and password).
 2. Your browser opens; sign in however that server expects.
 3. The browser hands the app a one-time code and you are in.
 
+The app assumes HTTPS: an address typed without a scheme gets `https://`.
+To connect over HTTP on a trusted network (since 0.69,
+[GitHub #173](https://github.com/BRF-Tech/filex/issues/173)), enter the full
+address, for example `http://192.168.1.20:8080`, and confirm **Allow HTTP** in
+the warning the app shows over its window. This exception accepts only an IPv4
+address written as such in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` or
+`100.64.0.0/10`; `http://localhost` and `http://127.0.0.1` connect without the
+question, and any other address on HTTP - a host name, an IPv6 address, a
+public IPv4 address - is refused. The answer applies to that connection and its
+future syncs. HTTP leaves sign-in traffic and file contents unencrypted.
+
 **If nothing opens, or the browser cannot get back to the app** - a locked-down
 machine, a portable browser the OS has no handler for, or you finished signing
 in on your phone - the waiting screen shows a copyable address, and the browser
@@ -874,13 +885,17 @@ is one right-click away:
   the disk reads exactly like the server does. One exception: an account's
   own folder (stored under the account's uid) is named after its owner here,
   `Ali Veli` rather than `1a2b3c4d-…`, inside a kept storage or parent
-  ([SYNC.md](SYNC.md#accounts-own-folders)). Keeping *My folder* itself still
-  mirrors it under its uid; keep its parent, or use *Sync this folder…*.
+  ([SYNC.md](SYNC.md#accounts-own-folders)). Since 0.69, keeping *My folder*
+  itself names its mirror the same way; kept again after *Keep online only*
+  left the local copy, it goes back into that copy instead of downloading a
+  second one beside it. A mirror already under the uid keeps it. When the
+  account, its filex folder or a folder kept inside it changes while the app
+  looks the name up, the folder is not kept and the app says so: try again.
 - A whole **storage** can be kept - right-click it on the drives screen. That is
   the "sync everything" shape, and it stays one pair.
 - Keeping a **parent** absorbs folders already kept inside it: one pair, nothing
-  downloaded again. A folder inside a kept parent says *Kept on this computer
-  with its parent*.
+  downloaded again (a kept *My folder* under its owner's name included). A
+  folder inside a kept parent says *Kept on this computer with its parent*.
 - **A single file** can be kept as well - right-click the file. It mirrors to
   the same place its folder would (`<root>/<storage>/<path>`), syncs both ways,
   and *Open local folder* shows it among its neighbours rather than opening it.
@@ -1188,10 +1203,13 @@ as `rapor (2).docx` ([File names](FILE-NAMES.md)).
 
 ### In a browser
 
-A single file can be dragged out of the web explorer as well - the browser
-downloads it into wherever you dropped it. Folders and multi-selections cannot:
-a web page can hand the operating system exactly one download. That is a browser
-limit, and it is what the desktop app is for.
+In a Chromium browser (Chrome, Edge, Brave, Opera), drag a file from the web
+explorer and the browser downloads it into wherever you dropped it. Since
+0.69 a folder drags out too, and so does a selection: select the rows with
+their checkboxes and drag one of them. Either arrives as one ZIP, because a
+web page can hand the operating system exactly one download; the desktop app
+drops the individual files and folders. Other browsers have no download
+from a drag (`DownloadURL`), so there a drag only moves items inside filex.
 
 The browser fetches that download itself, at the drop, sending cookies but
 never an `Authorization` header. So what the drag carries depends on how the
@@ -1208,8 +1226,13 @@ surface:
   permission taken away in between refuses it), and the download is written to
   the Audit log (*downloaded by dragging it out*). The link itself never is.
 
-A row and a ⌘K result drag out alike. A folder drags out in neither
-session - the download button gives it as one archive.
+A row and a ⌘K result drag out alike. For a folder or selection, both
+session types use a [single-use ZIP link](API.md#dragging-a-folder-or-selection)
+that lasts a minute; the server checks your access again and lists the files
+when you drop the selection. The explorer asks for that link only on the press
+that starts the drag, never on a hover, a selection change or a key, and only
+for a selection within the server's limit (`drag_zip.max_paths` in the
+capabilities, 20,000 rows); a bigger selection carries no download.
 
 Nothing of an end-to-end encrypted folder or a vault is dragged out - not in
 the browser, not in the desktop app, and not from a ⌘K result, Recent,
@@ -1220,8 +1243,9 @@ decrypted; inside the window the drag still moves it.
 
 ⚠ **The link is asked for before the drag, not during it.** A page has to fill
 in the drag the instant it starts and cannot wait for the server there, so the
-explorer asks while the pointer rests on a file row and again when you press.
-That takes milliseconds, so the gap only shows over a very slow connection
+explorer asks for a file's link while the pointer rests on its row and again
+when you press, and for a ZIP link on the press alone. That takes
+milliseconds, so the gap only shows over a very slow connection
 ([measured](CONTRIBUTING.md#desktop-drag-out-link-timing)). A drag that still
 beats it carries no download, and dropping it on the desktop does nothing;
 drag again. It never drops a file that would turn out to be an error page.

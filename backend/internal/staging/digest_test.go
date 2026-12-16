@@ -1,0 +1,149 @@
+package staging_test
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/brf-tech/filex/backend/internal/staging"
+)
+
+func sumHex(b []byte) string {
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
+}
+
+// put stages and places one part of a 4-byte grid.
+func put(t *testing.T, a *staging.Area, id string, n int, body []byte) *staging.Manifest {
+	t.Helper()
+	p, err := a.StagePart(id, n, bytes.NewReader(body), int64(len(body)), true)
+	require.NoError(t, err)
+	defer p.Discard()
+	m, err := a.PlacePart(p)
+	require.NoError(t, err)
+	return m
+}
+
+func TestRunningDigest(t *testing.T) {
+	src := []byte("abcdefghij") // parts: abcd efgh ij
+	parts := [][]byte{src[:4], src[4:8], src[8:]}
+	newUpload := func(t *testing.T) (*staging.Area, string) {
+		a := newArea(t)
+		id := "dddddddd-1111-2222-3333-444444444444"
+		_, err := a.Create(id, int64(len(src)), 4, "")
+		require.NoError(t, err)
+		return a, id
+	}
+
+	t.Run("parts in order: the digest is known at once", func(t *testing.T) {
+		a, id := newUpload(t)
+		var m *staging.Manifest
+		for i, p := range parts {
+			m = put(t, a, id, i+1, p)
+			if i < len(parts)-1 {
+				require.Empty(t, m.SHA256(), "an incomplete upload has no digest")
+			}
+		}
+		require.Equal(t, sumHex(src), m.SHA256())
+		again, err := a.Manifest(id)
+		require.NoError(t, err)
+		require.Equal(t, sumHex(src), again.SHA256(), "the digest survives a restart: it is in the manifest")
+	})
+
+	t.Run("a part sent again with the same bytes keeps it", func(t *testing.T) {
+		a, id := newUpload(t)
+		put(t, a, id, 1, parts[0])
+		put(t, a, id, 2, parts[1])
+		put(t, a, id, 1, parts[0])
+		m := put(t, a, id, 3, parts[2])
+		require.Equal(t, sumHex(src), m.SHA256())
+	})
+
+	t.Run("a part sent again with other bytes stops it", func(t *testing.T) {
+		a, id := newUpload(t)
+		put(t, a, id, 1, []byte("ABCD"))
+		put(t, a, id, 2, parts[1])
+		put(t, a, id, 1, parts[0])
+		m := put(t, a, id, 3, parts[2])
+		require.True(t, m.Complete())
+		require.Empty(t, m.SHA256(), "a digest of bytes the file no longer has")
+	})
+
+	t.Run("parts out of order stop it", func(t *testing.T) {
+		a, id := newUpload(t)
+		put(t, a, id, 2, parts[1])
+		put(t, a, id, 1, parts[0])
+		m := put(t, a, id, 3, parts[2])
+		require.True(t, m.Complete())
+		require.Empty(t, m.SHA256())
+	})
+
+	t.Run("two parts in flight at once stop it", func(t *testing.T) {
+		a, id := newUpload(t)
+		put(t, a, id, 1, parts[0])
+		// Part 3 begins while part 2 is still arriving.
+		p2, err := a.StagePart(id, 2, bytes.NewReader(parts[1]), 4, true)
+		require.NoError(t, err)
+		p3, err := a.StagePart(id, 3, bytes.NewReader(parts[2]), 2, true)
+		require.NoError(t, err)
+		_, err = a.PlacePart(p2)
+		require.NoError(t, err)
+		m, err := a.PlacePart(p3)
+		require.NoError(t, err)
+		require.True(t, m.Complete())
+		require.Empty(t, m.SHA256())
+	})
+
+	t.Run("a sealed digest wins", func(t *testing.T) {
+		a, id := newUpload(t)
+		put(t, a, id, 2, parts[1])
+		put(t, a, id, 1, parts[0])
+		put(t, a, id, 3, parts[2])
+		require.NoError(t, a.SetDigest(id, sumHex(src)))
+		m, err := a.Manifest(id)
+		require.NoError(t, err)
+		require.Equal(t, sumHex(src), m.SHA256())
+	})
+
+	t.Run("a file of no bytes", func(t *testing.T) {
+		a := newArea(t)
+		id := "eeeeeeee-1111-2222-3333-444444444444"
+		m, err := a.Create(id, 0, 4, "")
+		require.NoError(t, err)
+		require.Equal(t, sumHex(nil), m.SHA256())
+	})
+
+	t.Run("WritePart does not hash", func(t *testing.T) {
+		a, id := newUpload(t)
+		var m *staging.Manifest
+		for i, p := range parts {
+			var err error
+			m, err = a.WritePart(id, i+1, bytes.NewReader(p), int64(len(p)))
+			require.NoError(t, err)
+		}
+		require.True(t, m.Complete())
+		require.Empty(t, m.SHA256())
+	})
+}
+
+// A part that was staged and never placed leaves nothing behind.
+func TestStagePart_DiscardRemovesTheBytes(t *testing.T) {
+	a := newArea(t)
+	id := "ffffffff-1111-2222-3333-444444444444"
+	_, err := a.Create(id, 4, 4, "")
+	require.NoError(t, err)
+	p, err := a.StagePart(id, 1, bytes.NewReader([]byte("abcd")), 4, true)
+	require.NoError(t, err)
+	p.Discard()
+	m, err := a.Manifest(id)
+	require.NoError(t, err)
+	require.Empty(t, m.Parts)
+	entries, err := os.ReadDir(a.Dir(id))
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "only the manifest is left")
+	require.Equal(t, staging.ManifestName, entries[0].Name())
+}

@@ -46,7 +46,7 @@ export const useQuotaStore = defineStore('quota', () => {
   // server returns 0..100; clamp for display so a brief over-quota race
   // doesn't render a 110%-wide bar.
   const percent = computed(() => {
-    const p = snapshot.value?.percent_used ?? 0;
+    const p = limit.value > 0 ? (100 * used.value) / limit.value : 0;
     if (!Number.isFinite(p)) return 0;
     return Math.max(0, Math.min(100, p));
   });

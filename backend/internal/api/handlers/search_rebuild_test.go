@@ -82,5 +82,8 @@ func TestSearchAdminRebuild_RefusedWhileAnAutomaticRebuildRuns(t *testing.T) {
 	// And the other order: a manual rebuild is accepted once nothing is
 	// running, and a second one while it runs is refused.
 	require.Equal(t, http.StatusAccepted, post())
+	// The accepted request starts a background rebuild. Keep the database and
+	// temporary index alive through its final swap (especially on Windows).
+	require.Eventually(t, func() bool { return !idx.Rebuilding() }, 30*time.Second, 5*time.Millisecond)
 	require.Equal(t, false, stats()["needs_rebuild"])
 }

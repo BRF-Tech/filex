@@ -466,8 +466,17 @@ describe.skipIf(!inSource)('the public tree the export builds carries nothing pr
   // absent from this list: convert() rewrites that whole domain, so they are
   // safe by construction — which is precisely why a bare IP address, which it
   // does not touch, is the dangerous form.
+  //
+  // ⚠ `192.168.0.0/16` is not an address of ours: it is RFC 1918's whole
+  // private block, which the desktop app's plain-HTTP rule (#173) names in
+  // README, FEATURES, DESKTOP and the CHANGELOG to say which addresses it
+  // treats as private. That one spelling is let through; any single
+  // `192.168.0.x` address, and that /24, are still caught.
   const unconverted: Array<[RegExp, string]> = [
-    [/\b(?:167\.235\.143\.222|185\.11\.248\.136|100\.96\.0\.\d+|192\.168\.0\.\d+)\b/, 'a private/production IP address'],
+    [
+      /\b(?:167\.235\.143\.222|185\.11\.248\.136|100\.96\.0\.\d+|192\.168\.0\.(?!0\/16\b)\d+)\b/,
+      'a private/production IP address',
+    ],
     [/\bpass\.brf\.sh\/app\/passwords\//, 'a link into the credential vault'],
   ];
 

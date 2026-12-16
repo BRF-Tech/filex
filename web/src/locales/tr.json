@@ -224,11 +224,13 @@
       "about": "Sürüm ve derleme bilgisi",
       "aiAssistant": "Gezgindeki asistan: sağlayıcı, model, sınırlar",
       "botProtection": "Oturum açma, PIN ve yükleme kutularında captcha",
-      "templates": "Her e-postanın ve herkese açık sayfanın HTML'i"
+      "templates": "Her e-postanın ve herkese açık sayfanın HTML'i",
+      "doctor": "Sunucu ve depoların durumunu kontrol et"
     },
     "aiAssistant": "AI asistanı",
     "botProtection": "Bot koruması",
-    "templates": "Şablonlar"
+    "templates": "Şablonlar",
+    "doctor": "Sistem tanılama"
   },
   "login": {
     "title": "Oturum aç",
@@ -665,6 +667,17 @@
       "apply": "{interval} kullan",
       "memoryContainer": "Son tarama sırasında filex {peak} bellek kullandı; bu, konteynerinin kullanabileceği {limit} belleğin {'%'}{pct} kadarı. Bellek biterse sistem filex'i durdurur. Konteynere daha fazla bellek verin ya da büyük klasörleri taramanın dışında bırakın.",
       "memoryHost": "Son tarama sırasında filex {peak} bellek kullandı; bu, bu makinenin {limit} belleğinin {'%'}{pct} kadarı. Bellek biterse sistem filex'i durdurur. Bellek ekleyin ya da büyük klasörleri taramanın dışında bırakın."
+    },
+    "publicAccess": {
+      "label": "Herkese açık (S3 üzerinden salt okunur)",
+      "hint": "Bir dosyanın adresini bilen herkes, oturum açmadan onu S3 üzerinden okuyabilir. Listeleme, yükleme ve silme onlara kapalı kalır.",
+      "badge": "Herkese açık",
+      "warningTitle": "Bu depodaki tüm dosyalar herkese açık",
+      "warningBody": "Oturum açmış olsun olmasın herkes, bu depodaki tüm dosyaları S3 üzerinden okuyabilir. Bu deponun erişim kuralları (RBAC) okumayı artık korumaz; yükleme, değiştirme ve silme yine izin ister.",
+      "confirmTitle": "Bu depo herkese açılsın mı?",
+      "confirmBody": "Burada yalnız herkesin görmesi istenen dosyaları tutun. Depoyu istediğiniz zaman yeniden özel yapabilirsiniz, ama birinin önceden indirdiği dosya onda kalır.",
+      "confirmAction": "Herkese aç",
+      "locked": "Bu depoyu herkese açık ya da özel yapmayı yalnız platform işletmecisi değiştirebilir."
     },
     "openFirstSignIn": {
       "title": "Her yeni hesaba açık",
@@ -1665,6 +1678,12 @@
       "autoRebuild": {
         "label": "Eskimiş indeksi açılışta onar",
         "desc": "İndeksin içeriğini değiştiren bir yükseltmeden sonra indeksi, aramalara cevap veren indeksin yanında arka planda yeniden oluşturur. Bir sonraki açılışta geçerli olur."
+      },
+      "pdfOCR": {
+        "label": "Taranmış PDF’leri OCR ile oku",
+        "desc": "Mevcut taramaları dahil etmek için içerik indeksini yeniden oluşturun.",
+        "missing": "OCR için pdftoppm ve Tesseract gerekir.",
+        "disabled": "İçerik araması veya OCR kapalı."
       }
     }
   },
@@ -2036,6 +2055,7 @@
     },
     "type": {
       "content_index": "İçerik indeksleme",
+      "content_ocr": "Metin tanıma (OCR)",
       "antivirus_scan": "Virüs taraması",
       "thumb": "Küçük resim",
       "copy": "Kopyalama",
@@ -4469,7 +4489,8 @@
       "oidcRedirectUrlHint": "Boşsa: https://<adres>/api/auth/oidc/callback.",
       "roleClaim": "Rol claim'i",
       "adminGroup": "Yönetici grubu",
-      "adminGroupHint": "Oturum açarken bu grubu taşıyan kişiler kiracının yöneticisidir."
+      "adminGroupHint": "Oturum açarken bu grubu taşıyan kişiler kiracının yöneticisidir.",
+      "quota": "Kiracı depolama kotası"
     },
     "errors": {
       "slug_taken": "Bu kısa ad başka bir kiracıda.",
@@ -4990,5 +5011,18 @@
       "page_delete_confirm": "Silme bağlantısı: onay",
       "page_delete_done": "Silme bağlantısı: tamamlandı"
     }
+  },
+  "doctor": {
+    "check": "Kontrol",
+    "status": "Durum",
+    "title": "Sistem tanılama",
+    "hint": "Her etkin ve yazılabilir depoya küçük bir test nesnesi yazar, okur ve siler. Ücret doğabilir.",
+    "run": "Kontrolleri çalıştır",
+    "failed": "Tanılama çalıştırılamadı",
+    "busy": "Tanılama zaten çalışıyor (başka bir sekmede ya da başka bir yönetici tarafından). O çalışma bitince yeniden deneyin.",
+    "ok": "Başarılı",
+    "warning": "Uyarı",
+    "error": "Hata",
+    "offline": "Güncelleme kontrolünü atla"
   }
 }

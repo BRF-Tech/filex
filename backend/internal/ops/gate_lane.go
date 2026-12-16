@@ -111,8 +111,15 @@ func (s *Service) putBack(ctx context.Context, op *Op) bool {
 	if op.resumed {
 		q = `UPDATE pending_ops SET status=? WHERE id=? AND status=?`
 	}
-	if _, err := s.db.ExecContext(context.WithoutCancel(ctx), s.q(q), StatusPending, op.ID, StatusRunning); err != nil {
+	res, err := s.db.ExecContext(context.WithoutCancel(ctx), s.q(q), StatusPending, op.ID, StatusRunning)
+	if err != nil {
 		slog.Warn("ops: put a job back for its storage's row gate", slog.Int64("op", op.ID), slog.String("err", err.Error()))
+		return false
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		if s.isCross(op) {
+			s.finishPause(context.WithoutCancel(ctx), op)
+		}
 		return false
 	}
 	op.Status = StatusPending

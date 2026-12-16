@@ -23,6 +23,10 @@ func TestAuditLabel_AnActionIsAResourceAndAVerbInTheReadersLanguage(t *testing.T
 	assert.Equal(t, "Çok kiracılı mod: açıldı", auditActionLabel("tr", "tenancy.enable"))
 	// The middleware's generic fallback names a route segment with a dash.
 	assert.Equal(t, "Uygulama: oluşturuldu", auditActionLabel("tr", "app-plugins.create"))
+	// A diagnostics run (#237) reads as run, not as something made.
+	assert.Equal(t, "Diagnostics: run", auditActionLabel("en", "doctor.run"))
+	assert.Equal(t, "Sistem tanılama: çalıştırıldı", auditActionLabel("tr", "doctor.run"))
+	assert.Equal(t, "Sistem tanılama", auditTargetLabel("tr", "doctor", "", ""))
 	for _, lang := range []string{"en", "tr"} {
 		got := auditActionLabel(lang, "user.password_reset")
 		assert.NotContains(t, got, "user.password_reset")

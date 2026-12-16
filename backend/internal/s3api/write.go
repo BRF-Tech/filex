@@ -105,7 +105,7 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, p *protocola
 	// The per-user ceiling, checked BEFORE the bytes land. Checking afterwards
 	// means the disk already holds what the quota was meant to prevent.
 	if u := auth.UserFrom(ctx); u != nil && h.cfg.Quota != nil {
-		if err := h.cfg.Quota.CheckFile(ctx, u.ID, size, size); err != nil {
+		if err := h.cfg.Quota.CheckFileOn(ctx, u.ID, st.ID, size, size); err != nil {
 			WriteError(w, r, http.StatusRequestEntityTooLarge, "EntityTooLarge", err.Error())
 			return
 		}

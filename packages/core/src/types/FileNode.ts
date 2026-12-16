@@ -30,6 +30,8 @@ export interface FileNode {
   extension?: string;
   /** Bytes. 0 = directory. */
   size?: number;
+  /** Verified digest, only for the current content fingerprint. */
+  sha256?: string;
   /**
    * The folder's size leaves something out: the catalog does not cover all of
    * it yet (a lazily cataloged folder, or any folder while its storage's first
@@ -286,6 +288,14 @@ export interface Capabilities {
    *  confined to one folder). New document then makes a draft; absent, it
    *  creates the file directly. `limit` is how many one person may keep. */
   drafts?: { limit: number };
+  /** Saved searches (#224): true when the server keeps them on THIS caller's
+   *  account (a person acting for themselves, the drafts rule). False or
+   *  absent (an app token, a caller confined to a folder, an older server):
+   *  the explorer never asks for them and keeps the browser's own list. */
+  saved_searches?: boolean;
+  /** #235: a folder or several rows can leave a browser as one ZIP link,
+   *  naming at most `max_paths` rows. Absent: the server mints no such link. */
+  drag_zip?: { max_paths: number };
   ffmpeg?: boolean;
   ghostscript?: boolean;
   onlyoffice_url?: string | null;

@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/brf-tech/filex/backend/internal/apierr"
+	"github.com/brf-tech/filex/backend/internal/quota"
 )
 
 // The one shape of a refusal (internal/apierr, docs/API-ERRORS.md):
@@ -69,6 +71,10 @@ func writeReadOnly(w http.ResponseWriter, r *http.Request, status int) {
 
 // writeQuotaExceeded is the refusal of a write over the owner's quota. `code`
 // QUOTA_EXCEEDED stays for the clients that read it.
-func writeQuotaExceeded(w http.ResponseWriter, r *http.Request, extra ...any) {
-	writeError(w, r, http.StatusRequestEntityTooLarge, "quota_exceeded", nil, append([]any{"code", "QUOTA_EXCEEDED"}, extra...)...)
+func writeQuotaExceeded(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, quota.ErrTenantQuotaExceeded) {
+		writeError(w, r, http.StatusRequestEntityTooLarge, "tenant_quota_exceeded", nil, "code", "TENANT_QUOTA_EXCEEDED")
+		return
+	}
+	writeError(w, r, http.StatusRequestEntityTooLarge, "quota_exceeded", nil, "code", "QUOTA_EXCEEDED")
 }

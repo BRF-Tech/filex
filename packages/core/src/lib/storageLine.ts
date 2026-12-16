@@ -47,6 +47,7 @@ export interface StorageLine {
 export interface PersonUsage {
   used_bytes: number;
   quota_bytes: number;
+  tenant?: { used_bytes: number; pending_bytes: number; quota_bytes: number };
   unlimited?: boolean;
 }
 
@@ -72,7 +73,7 @@ function bytes(n: unknown): number | null {
 
 /** The person has a ceiling: a positive quota the server did not call unlimited. */
 export function hasCeiling(p: PersonUsage | null | undefined): boolean {
-  return !!p && !p.unlimited && p.quota_bytes > 0;
+  return !!p && ((!p.unlimited && p.quota_bytes > 0) || (p.tenant?.quota_bytes ?? 0) > 0);
 }
 
 /**
@@ -94,6 +95,15 @@ export function storageLine(
   measured: readonly MeasuredDrive[] | null | undefined,
 ): StorageLine | null {
   if (!p) return null;
+  // Show the ceiling with less headroom. The admin menu also gives the
+  // tenant total when the personal allowance runs out first.
+  const tenant = p.tenant;
+  if (tenant && tenant.quota_bytes > 0) {
+    const used = tenant.used_bytes + tenant.pending_bytes;
+    if (p.unlimited || !p.quota_bytes || tenant.quota_bytes - used <= p.quota_bytes - p.used_bytes) {
+      return { used, total: tenant.quota_bytes, unlimited: false, partial: false };
+    }
+  }
   if (hasCeiling(p)) {
     return { used: bytes(p.used_bytes) ?? 0, total: p.quota_bytes, unlimited: false, partial: false };
   }

@@ -15,7 +15,7 @@
  * emit the events and let FileExplorer.vue handle them uniformly across List
  * and Grid.
  */
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useFolderDropTarget } from '../composables/useFolderDropTarget'; /* #230 */
 import type { FileNode } from '../types/FileNode';
 import type { LocaleCode, ThemeMode } from '../types/ExplorerConfig';
@@ -792,6 +792,19 @@ const tableGroups = computed(() =>
   segments.value.map((s) => ({ id: s.id, label: s.label ?? undefined, items: s.items })),
 );
 
+/** The table, for `revealPath`. Typed by the one method it is asked for:
+ *  `InstanceType<typeof DataTable>` would carry DataTable's private `Group`
+ *  into this component's declaration (TS4082 in the dts build). */
+const tableRef = ref<{ revealKey: (key: string | number) => Promise<void> } | null>(null);
+
+/** Bring a file's row into view and into the DOM (DataTable.revealKey: a
+ *  big folder draws only the rows near the viewport). Rows are keyed by path. */
+async function revealPath(path: string): Promise<void> {
+  await tableRef.value?.revealKey(path);
+}
+
+defineExpose({ revealPath });
+
 </script>
 
 <template>
@@ -802,6 +815,7 @@ const tableGroups = computed(() =>
        (`fe-list__row`, `fe-list__col--name`, `[data-fe-path]`, the ⋮) is
        still drawn, by DataTable. -->
   <DataTable
+    ref="tableRef"
     :rows="rows"
     :groups="tableGroups"
     :columns="columns"

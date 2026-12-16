@@ -309,7 +309,7 @@ func (w *writeFile) Close() error {
 	// refusal is noted on the request and the response writer answers the
 	// same 507 preGate does (refusal.go).
 	if u := auth.UserFrom(ctx); u != nil && w.h.cfg.Quota != nil {
-		if err := w.h.cfg.Quota.CheckFile(ctx, u.ID, w.size, w.size); err != nil {
+		if err := w.h.cfg.Quota.CheckFileOn(ctx, u.ID, w.st.ID, w.size, w.size); err != nil {
 			return noteQuota(ctx, err)
 		}
 	}

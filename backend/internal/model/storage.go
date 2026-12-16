@@ -173,6 +173,26 @@ func ValidateSyncModeFor(m SyncMode, driver string) error {
 		string(SyncModeLazy), strings.Join(LazyDrivers, ", "), driver, string(SyncModePoll), string(SyncModeOnDemand))
 }
 
+// PublicAccess is the anonymous S3 policy of a storage. Empty is private:
+// every request must be signed. "read" lets an unsigned client GET or HEAD an
+// object in this storage, with no access rule (RBAC) asked; listing and every
+// write or delete remain refused. A public-write policy is deliberately not
+// implemented. Who may change it: handlers/storages_public_access.go.
+const (
+	PublicAccessPrivate = ""
+	PublicAccessRead    = "read"
+)
+
+// ValidatePublicAccess rejects an unknown policy value before it is stored.
+func ValidatePublicAccess(access string) error {
+	switch access {
+	case PublicAccessPrivate, PublicAccessRead:
+		return nil
+	default:
+		return fmt.Errorf(`invalid public_access %q (valid: "read" or empty for private)`, access)
+	}
+}
+
 // Storage is a configured backend (local FS / S3 / SFTP / WebDAV / …).
 type Storage struct {
 	ID int64 `json:"id"`
@@ -194,6 +214,9 @@ type Storage struct {
 	LastSyncToken string          `json:"last_sync_token,omitempty"`
 	Enabled       bool            `json:"enabled"`
 	ReadOnly      bool            `json:"read_only"`
+	// PublicAccess is the anonymous S3 policy: "" (private) or "read"
+	// (anonymous GET/HEAD of objects only, no listing or writes).
+	PublicAccess string `json:"public_access,omitempty"`
 	// RBACEnabled turns on per-user/per-item access control for this storage.
 	// When false the storage is visible to every authenticated user and
 	// capability is governed purely by account role (RBAC-off passthrough,

@@ -148,6 +148,19 @@ export async function readPairs(): Promise<Pair[]> {
   return JSON.parse(await run(['sync', 'list', '--json'])) as Pair[];
 }
 
+function runForAccount(args: string[], acc: Pick<Account, 'serverUrl' | 'token' | 'insecureSkipTLSVerify'>): Promise<string> {
+  return run(args, { FILEX_URL: acc.serverUrl, FILEX_TOKEN: acc.token, ...engineTlsEnv(acc) });
+}
+
+/** Keep uses the same account and trust settings as its watcher. */
+export async function keepMirror(mirror: string, remote: string, acc: Account): Promise<string> {
+  const output = await runForAccount(['sync', 'keep-name', '--', mirror, remote], acc);
+  const leaf: string = JSON.parse(output);
+  if (!leaf) return mirror;
+  if (path.basename(leaf) !== leaf || leaf === '.' || leaf === '..') throw new Error('invalid local folder name');
+  return path.join(path.dirname(mirror), leaf);
+}
+
 export async function addPair(
   local: string,
   remote: string,
@@ -229,7 +242,7 @@ export async function discardHeld(
 ): Promise<string> {
   const args = ['sync', 'discard', id, '--json'];
   if (lang) args.push('--lang', lang);
-  return run(args, { FILEX_URL: acc.serverUrl, FILEX_TOKEN: acc.token, ...engineTlsEnv(acc) });
+  return runForAccount(args, acc);
 }
 
 export interface SupervisorHooks {

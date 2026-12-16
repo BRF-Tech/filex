@@ -64,8 +64,10 @@ func skipName(name string) bool { return syspath.IsDirName(name) }
 // engine. A second implementation of "walk a tree between two drivers" would
 // drift — and the half that drifts is always the one nobody watches.
 type TransferHooks struct {
-	OnDir  func(src, dst string)
-	OnFile func(src, dst string, size int64)
+	journal    *journal
+	recovering bool
+	OnDir      func(src, dst string)
+	OnFile     func(src, dst string, size int64)
 	// OnBytes is told how many new bytes were read from a source file, while
 	// they stream (issue #27). Unlike the two above it fires before
 	// verification — it measures motion, not completion.
@@ -206,7 +208,7 @@ func Transfer(ctx context.Context, srcDrv, dstDrv storage.Driver, src, dst strin
 		// don't fail" is about the neighbours, and here there are none.
 		return nil, fmt.Errorf("%q is %s and was not copied", src, skipReasonText(linkReason(stat)))
 	}
-	return nil, transferFile(ctx, srcDrv, dstDrv, wr, src, dst, stat, hooks)
+	return nil, queueFile(ctx, srcDrv, dstDrv, wr, src, dst, stat, hooks)
 }
 
 // linkReason is the driver's own word for why an entry stayed a link.
@@ -280,9 +282,46 @@ func (s *Service) isCross(op *Op) bool {
 // Cancel while it waits keeps the source and ends the job. It is not put back
 // there: a second run would copy the item again, beside the first copy.
 func (s *Service) crossTransfer(ctx context.Context, srcDrv, dstDrv storage.Driver, op *Op, src string, move bool) error {
-	dst, err := UniqueDest(ctx, dstDrv, joinIntoDir(op.Dest, src))
+	j := &journal{s: s, op: op}
+	// The destination a run chose is the job's for good: a run that carries
+	// on writes into it again instead of picking a `-copy` beside it.
+	dst, err := j.get(ctx, "root:"+src)
 	if err != nil {
 		return err
+	}
+	recovering := dst != ""
+	if recovering && move {
+		removing, err := j.get(ctx, "remove:"+src)
+		if err != nil {
+			return err
+		}
+		if removing != "" {
+			_, err := srcDrv.Stat(ctx, src)
+			switch {
+			case errors.Is(err, storage.ErrNotFound):
+				// The removal had finished; only what follows it is left.
+				if _, err := dstDrv.Stat(ctx, dst); err != nil {
+					return err
+				}
+				return s.removeTransferred(ctx, srcDrv, op, src, dst, nil)
+			case err != nil:
+				return err
+			}
+			// The removal stopped part-way (a folder on an object store goes
+			// object by object). The source was carried whole and verified
+			// before it began: what is left of it is walked again against
+			// the journal - nothing it verified is read or written again -
+			// and removed at the job's end like any other.
+		}
+	}
+	if !recovering {
+		dst, err = UniqueDest(ctx, dstDrv, joinIntoDir(op.Dest, src))
+		if err != nil {
+			return err
+		}
+		if err := j.put(ctx, "root:"+src, dst); err != nil {
+			return err
+		}
 	}
 	if move && rowgate.Judged(op.StorageID) {
 		return errSourceJudged
@@ -291,15 +330,33 @@ func (s *Service) crossTransfer(ctx context.Context, srcDrv, dstDrv storage.Driv
 	// takes no gate, and the source delete waits for it on its own, counted
 	// among the changes waiting: rowgate.FencedChangeCtx).
 	s.endTurn(op.ID)
-	hooks := TransferHooks{}
+	var before storage.Object
+	if move {
+		before, err = srcDrv.Stat(ctx, src)
+		if err != nil {
+			return err
+		}
+	}
+	j.files = s.newFilePool(ctx, op.transfer.handle)
+	hooks := TransferHooks{journal: j, recovering: recovering}
 	if s.dbsync != nil {
-		hooks.OnDir = func(a, b string) { s.dbsync.SyncCopyAcross(ctx, op.StorageID, a, op.DestStorageID, b) }
-		hooks.OnFile = func(a, b string, _ int64) { s.dbsync.SyncCopyAcross(ctx, op.StorageID, a, op.DestStorageID, b) }
+		// On the job's context, not the pool's: a file that landed is
+		// mirrored even when a sibling's failure has ended the pool's.
+		hooks.OnDir = func(a, b string) {
+			op.transfer.mirror.Lock()
+			defer op.transfer.mirror.Unlock()
+			s.dbsync.SyncCopyAcross(ctx, op.StorageID, a, op.DestStorageID, b)
+		}
+		hooks.OnFile = func(a, b string, _ int64) { hooks.OnDir(a, b) }
 	}
 	if lp := s.liveFor(op.ID); lp != nil {
 		hooks.OnBytes = func(n int64) { lp.done.Add(n) }
 	}
-	skipped, err := Transfer(ctx, srcDrv, dstDrv, src, dst, hooks)
+	skipped, err := Transfer(j.files.ctx, srcDrv, dstDrv, src, dst, hooks)
+	if werr := j.files.wait(); werr != nil {
+		// The first file that failed is what stopped the walk.
+		err = werr
+	}
 	if err != nil {
 		return err
 	}
@@ -319,7 +376,12 @@ func (s *Service) crossTransfer(ctx context.Context, srcDrv, dstDrv storage.Driv
 	if !move {
 		return nil
 	}
-	// The bytes are on the far side and verified; the original goes away.
+	// Removed at the job's end, once every source was carried (execute): a
+	// paused or cancelled move has removed nothing.
+	op.transfer.removals = append(op.transfer.removals, removal{src: src, dst: dst, before: before})
+	return nil
+}
+func (s *Service) removeTransferred(ctx context.Context, srcDrv storage.Driver, op *Op, src, dst string, before *storage.Object) error {
 	del, ok := srcDrv.(storage.Deleter)
 	if !ok {
 		return fmt.Errorf("copied to destination, but the source storage cannot delete %q - remove it by hand", src)
@@ -332,7 +394,27 @@ func (s *Service) crossTransfer(ctx context.Context, srcDrv, dstDrv storage.Driv
 	// object by object: it fences its prefix instead of holding the source
 	// storage's whole scan off (storage.FenceAt, rowgate.FencedChangeCtx).
 	if err := rowgate.FencedChangeCtx(ctx, op.StorageID, storage.FenceAt(ctx, srcDrv, src),
-		func() error { return del.Delete(ctx, src) },
+		func() error {
+			if before == nil {
+				if _, err := srcDrv.Stat(ctx, src); errors.Is(err, storage.ErrNotFound) {
+					return nil
+				}
+				return errors.New("source reappeared")
+			}
+			now, err := srcDrv.Stat(ctx, src)
+			if err != nil {
+				return err
+			}
+			if now.Kind != before.Kind || now.Size != before.Size || now.Etag != before.Etag || !now.Mtime.Equal(before.Mtime) {
+				return fmt.Errorf("source changed during move: %q", src)
+			}
+			// Recorded before the first byte goes: a run that stops in the
+			// middle of the delete is finished by the next (crossTransfer).
+			if err := (&journal{s: s, op: op}).put(ctx, "remove:"+src, dst); err != nil {
+				return err
+			}
+			return del.Delete(ctx, src)
+		},
 		func() {
 			if s.dbsync != nil {
 				// The grants first: the hard delete's DeleteRows would
@@ -362,6 +444,9 @@ func (s *Service) crossTransfer(ctx context.Context, srcDrv, dstDrv storage.Driv
 // depth is srcDir's depth below the folder Transfer was asked to carry (0).
 // What the walk refuses goes into *skipped; see Skipped for the rules.
 func transferDir(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.Writer, srcDir, dstDir string, hooks TransferHooks, guard *storage.CycleGuard, depth int, skipped *[]Skipped) error {
+	if hooks.journal != nil && hooks.journal.files.handle.pausing.Load() {
+		return errPausing
+	}
 	if mk, ok := dstDrv.(storage.Mkdirer); ok {
 		if err := mk.Mkdir(ctx, dstDir); err != nil && !errors.Is(err, storage.ErrUnsupported) {
 			return fmt.Errorf("mkdir %q: %w", dstDir, err)
@@ -414,7 +499,7 @@ func transferDir(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.
 		// A file — including a link the driver FOLLOWED (in-root, or
 		// follow_symlinks on), which it reports as the file it points at and
 		// which is carried by value, as the same-storage copy does.
-		if err := transferFile(ctx, srcDrv, dstDrv, wr, childSrc, childDst, o, hooks); err != nil {
+		if err := queueFile(ctx, srcDrv, dstDrv, wr, childSrc, childDst, o, hooks); err != nil {
 			return err
 		}
 	}
@@ -424,18 +509,26 @@ func transferDir(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.
 // transferFile streams one file's bytes to the destination driver and verifies
 // what landed there.
 func transferFile(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.Writer, src, dst string, stat storage.Object, hooks TransferHooks) error {
+	_, err := carryFile(ctx, srcDrv, dstDrv, wr, src, dst, stat, hooks, false)
+	return err
+}
+
+// carryFile is transferFile returning what the destination says about the
+// file it wrote. With restat it asks again once the file's timestamp is set,
+// so the journal records what a later Stat will answer.
+func carryFile(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.Writer, src, dst string, stat storage.Object, hooks TransferHooks, restat bool) (storage.Object, error) {
 	rc, err := srcDrv.Read(ctx, src)
 	if err != nil {
-		return fmt.Errorf("read %q: %w", src, err)
+		return storage.Object{}, fmt.Errorf("read %q: %w", src, err)
 	}
 	rc = CountBytes(rc, hooks.OnBytes)
 	werr := wr.Write(ctx, dst, rc, stat.Size)
 	cerr := rc.Close()
 	if werr != nil {
-		return fmt.Errorf("write %q: %w", dst, werr)
+		return storage.Object{}, fmt.Errorf("write %q: %w", dst, werr)
 	}
 	if cerr != nil && !errors.Is(cerr, io.EOF) {
-		return fmt.Errorf("read %q: %w", src, cerr)
+		return storage.Object{}, fmt.Errorf("read %q: %w", src, cerr)
 	}
 
 	// Verify before anyone deletes anything. A driver that accepted the write
@@ -443,20 +536,34 @@ func transferFile(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage
 	// data loss, and it is cheap to catch: one Stat.
 	got, serr := dstDrv.Stat(ctx, dst)
 	if serr != nil {
-		return fmt.Errorf("wrote %q but could not verify it: %w", dst, serr)
+		return storage.Object{}, fmt.Errorf("wrote %q but could not verify it: %w", dst, serr)
 	}
+	// ⚠ Only a size the source declared. A source that does not know its
+	// size says 0 (a WebDAV server that sends no getcontentlength), and the
+	// bytes it then streams are what the file is.
 	if stat.Size > 0 && got.Size != stat.Size {
-		return fmt.Errorf("destination %q is %d bytes, source is %d - transfer incomplete", dst, got.Size, stat.Size)
+		return storage.Object{}, fmt.Errorf("destination %q is %d bytes, source is %d - transfer incomplete", dst, got.Size, stat.Size)
 	}
 
 	// Carry the file's own timestamp where the target can hold one. Best
 	// effort by design: a driver without SetMtime is not a failed transfer.
 	if t, ok := dstDrv.(storage.Toucher); ok && !stat.Mtime.IsZero() {
-		_ = t.SetMtime(ctx, dst, stat.Mtime)
+		if t.SetMtime(ctx, dst, stat.Mtime) == nil && restat {
+			if again, err := dstDrv.Stat(ctx, dst); err == nil {
+				got = again
+			}
+		}
 	}
 
 	if hooks.OnFile != nil {
 		hooks.OnFile(src, dst, got.Size)
 	}
-	return nil
+	return got, nil
+}
+
+func queueFile(ctx context.Context, a, b storage.Driver, w storage.Writer, src, dst string, st storage.Object, h TransferHooks) error {
+	if h.journal != nil {
+		return h.journal.file(ctx, a, b, w, src, dst, st, h)
+	}
+	return transferFile(ctx, a, b, w, src, dst, st, h)
 }

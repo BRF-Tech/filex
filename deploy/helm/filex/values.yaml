@@ -50,6 +50,35 @@ trustedProxies: ""
 
 replicaCount: 1
 
+# How an upgrade (or a changed value) replaces the filex pod.
+#   Recreate (the default) - the old pod stops, then the new one starts: a
+#     short outage at every upgrade. The only choice for the default install:
+#     /data is one ReadWriteOnce volume with the SQLite database and the search
+#     index, and neither opens in two filex processes at once.
+#   RollingUpdate - the old pod keeps serving until the new one passes its
+#     readiness probe (maxUnavailable 0, maxSurge 1 below). Two pods then run
+#     at once, so the chart takes it only when they can:
+#       - the database is PostgreSQL or MySQL (postgresql.enabled, or
+#         database.driver + dsn), never SQLite;
+#       - /data is a volume both pods mount (persistence.accessMode
+#         ReadWriteMany) AND the search index is off
+#         (extraEnv.FILEX_SEARCH_ENABLED: "false"): its embedded store takes
+#         an exclusive file lock, so with search on the new pod waits at start
+#         for the old one to stop, which a rolling update never does first.
+#         Or each pod has its own /data (persistence.enabled=false), which is
+#         then lost with the pod: the search index and thumbnails are built
+#         again, and the installed apps' files, the SFTP host key and an
+#         upload in progress are gone after an upgrade;
+#       - a local storage keeps its files on a volume both pods mount (nfs,
+#         hostPath, a pvc with persistence.accessMode ReadWriteMany, or the
+#         shared /data); an S3 storage needs nothing.
+#     Any other combination stops `helm install/upgrade` with the reason.
+updateStrategy:
+  type: Recreate
+  rollingUpdate:            # read only with type RollingUpdate
+    maxUnavailable: 0
+    maxSurge: 1
+
 service:
   type: ClusterIP
   port: 5212
@@ -93,6 +122,8 @@ postgresql:
   pullPolicy: IfNotPresent
   password: change-me-postgres
   storage: 8Gi
+  startupProbeTimeoutSeconds: 5
+  startupFailureThreshold: 90  # 90 x 10 seconds gives 15 minutes for recovery
 
 # Queue. `sqlite` (the default) sets nothing, and filex's queue then follows the
 # database — sqlite, postgres or mysql, on the same connection. Name another
@@ -183,7 +214,9 @@ minio: {}
 # A fresh install comes up fully configured with NO admin-UI clicks. `auth` is
 # read from the environment on EVERY start; the admin, SMTP, branding, trash
 # and storage blocks after it are applied to the DB once, on the FIRST boot,
-# only when unset — later edits in the admin UI win.
+# only when unset — later edits in the admin UI win, and a `helm upgrade` never
+# writes over them. To apply a changed value on purpose, see the reseed command
+# under antivirus below (the first admin and the storage have their own way).
 
 # Authentication. `drivers` is a comma list: local | oidc | ldap | proxy_header.
 # For SSO, set drivers "local,oidc" and fill oidc.* — that is the whole setup.
@@ -359,9 +392,17 @@ storage:
 # every other zero-touch value above. Each is read on a boot where its setting
 # has no stored row yet, and never again: from then on the switch, the mode and
 # the address live in the database and are edited on Settings → Protection in
-# the admin UI. Editing one here and upgrading does nothing, silently. Leave a
-# field empty/null and the chart emits no variable for it at all, which leaves
-# the running install's stored value alone. See docs/PROTECTION.md.
+# the admin UI. Editing one here and upgrading changes no stored value (the pod
+# logs that the stored value wins, with the command below). Leave a field
+# empty/null and the chart emits no variable for it at all, which leaves the
+# running install's stored value alone. See docs/PROTECTION.md.
+# To make a changed value take over on an install that already ran, write it
+# over the stored one on purpose, then restart filex (all three take effect at
+# the next start):
+#   kubectl exec deploy/<release>-filex -- filex settings reseed antivirus.enabled antivirus.mode antivirus.clamd_addr
+#   kubectl rollout restart deploy/<release>-filex
+# It is not done at every upgrade on purpose: that would silently undo what an
+# administrator changed on the Protection page.
 antivirus:
   # The kill-switch. null = don't seed it (filex's own default is ON, i.e.
   # "scan if you can"). `false` seeds an install that comes up not scanning;
@@ -377,6 +418,34 @@ antivirus:
   # or a unix socket path (`/var/run/clamav/clamd.ctl`) if you run clamd as a
   # sidecar and share the socket directory.
   address: ""
+
+# ── Bundled ClamAV ──────────────────────────────────────────────────────
+# Runs clamd from the official image as a Deployment and a Service named
+# <release>-filex-clamav (the release's full name + "-clamav"), port 3310, and
+# points filex at it: when the antivirus block above leaves them empty, the
+# chart seeds antivirus.mode=daemon and antivirus.address=<that Service>:3310.
+# Seeds, like the rest of that block: they fill a setting that has no stored
+# value yet, so on an install whose Protection page was never saved, turning
+# this on is enough. Where a mode or an address is stored (saved on the page,
+# or seeded before), the stored one wins and the pod logs so: set the address
+# on Settings → Protection, or reseed antivirus.mode and antivirus.clamd_addr
+# as shown above and restart filex.
+# The image carries the signature database of its build day and freshclam
+# keeps it current in the container, so it needs no volume. clamd answers a
+# minute or two after it starts; filex shows "not answering" on the Protection
+# page meanwhile and retries the scans queued.
+# ⚠ clamd holds every signature in memory: about 1.5 GiB, and as much again
+# while it reloads them after an update. Give it that in `resources` on a small
+# node, or leave this off and point `antivirus.address` at a clamd you run.
+clamav:
+  enabled: false
+  # The -debian images are published for amd64 and arm64 (the plain tag is
+  # amd64 only). A tag without "_base" ships the signature database.
+  image: clamav/clamav:1.5.5-debian
+  pullPolicy: IfNotPresent
+  resources: {}
+    # requests: { memory: 2Gi }
+    # limits: { memory: 4Gi }
 
 # Any extra FILEX_* overrides (see docs/CONFIGURATION.md). Everything the
 # blocks above do not model goes here — including the antivirus variables that

@@ -309,6 +309,9 @@ onMounted(load);
                  said "RO" and "local", that one "SALT OKUNUR" and "LOCAL"
                  (QA #34). Both draw the same StorageTags now. -->
             <StorageTags :driver="row.driver" :read-only="row.read_only" :enabled="row.enabled" :locale="locale" />
+            <Badge v-if="row.public_access === 'read'" tone="rose" data-testid="storage-public-badge">
+              {{ t('storages.publicAccess.badge') }}
+            </Badge>
           </div>
         </template>
 

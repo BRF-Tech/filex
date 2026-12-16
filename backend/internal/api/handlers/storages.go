@@ -350,8 +350,13 @@ func (h *Storages) Get(w http.ResponseWriter, r *http.Request) {
 		SyncSuggestion  string                     `json:"sync_suggestion,omitempty"`
 		Filesystem      *netfs.Info                `json:"filesystem,omitempty"`
 		OpenFirstSignIn []openDoor                 `json:"open_first_sign_in,omitempty"`
+		// CanSetPublicAccess: this caller may make the storage public or
+		// private (storages_public_access.go). The form shows the switch
+		// locked when false; the save is refused either way.
+		CanSetPublicAccess bool `json:"can_set_public_access"`
 	}
 	out := storageWithStats{Storage: storageShown(st), SyncSuggestion: suggestionOf(st), Filesystem: storageFS(st)}
+	out.CanSetPublicAccess = publicAccessRefusal(r.Context(), h.Store, st.ID) == ""
 	if callerSeesInstance(r) {
 		out.OpenFirstSignIn = openToFirstSignIn(r.Context(), h.Store, h.AuthLive, []*model.Storage{st})[st.ID]
 	}
@@ -417,6 +422,15 @@ func (h *Storages) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	if st.Name == "" || st.Driver == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name and driver required"})
+		return
+	}
+	if err := model.ValidatePublicAccess(st.PublicAccess); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	// Born public: the same decision as turning it public later
+	// (storages_public_access.go).
+	if st.PublicAccess != model.PublicAccessPrivate && refusePublicAccessChange(w, r, h.Store, 0) {
 		return
 	}
 	// A mask with nothing stored behind it is not a password.
@@ -487,6 +501,9 @@ func (h *Storages) Create(w http.ResponseWriter, r *http.Request) {
 		h.ReplicaLinks.StorageLinkChanged(r.Context(), created.ID)
 	}
 	auth.SetAuditTarget(r.Context(), strconv.FormatInt(created.ID, 10), created.Name)
+	if created.PublicAccess != model.PublicAccessPrivate {
+		auditPublicAccess(r.Context(), created, model.PublicAccessPrivate)
+	}
 	writeJSON(w, http.StatusOK, h.savedAnswer(r.Context(), created))
 }
 
@@ -525,6 +542,18 @@ func (h *Storages) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	cur.ID = id
 	cur.SortOrder = place
+	if err := model.ValidatePublicAccess(cur.PublicAccess); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	// Public or private is the top administrator's to decide
+	// (storages_public_access.go). Asked only when the save changes it: the
+	// form sends the row back whole, and a tenant administrator saving the
+	// rest of a storage they may not publish is not refused for that.
+	publicChanged := cur.PublicAccess != before.PublicAccess
+	if publicChanged && refusePublicAccessChange(w, r, h.Store, id) {
+		return
+	}
 	// The form shows credentials masked and sends them back as shown: those
 	// are the stored ones - while they still go where they were saved.
 	kept, err := storage.KeepSecrets(cur.Driver, cur.ConfigJSON, before.Driver, before.ConfigJSON)
@@ -575,6 +604,9 @@ func (h *Storages) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.applyLive(r.Context(), &before, cur)
+	if publicChanged {
+		auditPublicAccess(r.Context(), cur, before.PublicAccess)
+	}
 	writeJSON(w, http.StatusOK, h.savedAnswer(r.Context(), cur))
 }
 

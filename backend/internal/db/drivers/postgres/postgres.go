@@ -106,6 +106,7 @@ func (Driver) NewStore(sqlDB *sql.DB) db.Store {
 	s.AssistantSQL = &db.AssistantSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// Rows deleted where they stood (issue #74), written once in internal/db.
 	s.VanishedSQL = &db.VanishedSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
+	s.TenantQuotaSQL = &db.TenantQuotaSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders, CastSums: true}
 	s.NodeUnavailableSQL = &db.NodeUnavailableSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// Why a link will not open (00098), written once in internal/db.
 	s.NodeLinkStateSQL = &db.NodeLinkStateSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
@@ -200,6 +201,7 @@ type Store struct {
 	// MarkNodeUnavailable, ClearNodeUnavailable, UnavailableAt (internal/db
 	// node_unavailable_sql.go, migration 00078).
 	*db.NodeUnavailableSQL
+	*db.TenantQuotaSQL
 	// SetNodeLinkState, NodeLinkStates (internal/db node_link_state_sql.go,
 	// migration 00098).
 	*db.NodeLinkStateSQL
@@ -291,6 +293,9 @@ func (s *Store) CreateStorage(ctx context.Context, st *model.Storage) (*model.St
 	if err := model.ValidateSyncMode(st.SyncMode); err != nil {
 		return nil, err
 	}
+	if err := model.ValidatePublicAccess(st.PublicAccess); err != nil {
+		return nil, err
+	}
 	cfg := st.ConfigJSON
 	if len(cfg) == 0 {
 		cfg = []byte("{}")
@@ -300,16 +305,16 @@ func (s *Store) CreateStorage(ctx context.Context, st *model.Storage) (*model.St
 	}
 	// replica_target_id too: see the same note in the sqlite driver (#186).
 	row := s.conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO storages (name, driver, mount_path, config_json, sync_mode, sync_interval_s, enabled, read_only, rbac_enabled, uid, replica_target_id)
-		 VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11) RETURNING `+storageCols,
-		st.Name, st.Driver, st.MountPath, string(cfg), st.SyncMode, st.SyncIntervalS, st.Enabled, st.ReadOnly, st.RBACEnabled, st.UID, st.ReplicaTargetID)
+		`INSERT INTO storages (name, driver, mount_path, config_json, sync_mode, sync_interval_s, enabled, read_only, public_access, rbac_enabled, uid, replica_target_id)
+		 VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING `+storageCols,
+		st.Name, st.Driver, st.MountPath, string(cfg), st.SyncMode, st.SyncIntervalS, st.Enabled, st.ReadOnly, st.PublicAccess, st.RBACEnabled, st.UID, st.ReplicaTargetID)
 	return scanStorage(row)
 }
 
 // storageCols is the one place the storage projection is spelled out; see the
 // same constant in the sqlite driver. COALESCE on uid because the column is
 // nullable so its UNIQUE index tolerates an unfilled row.
-const storageCols = `id, name, driver, mount_path, config_json::text, sync_mode, sync_interval_s, last_sync_at, COALESCE(last_sync_token,''), enabled, read_only, created_at, COALESCE(role,'primary'), replica_of_id, COALESCE(replica_mode,'async'), replica_target_id, rbac_enabled, COALESCE(uid,''), sort_order`
+const storageCols = `id, name, driver, mount_path, config_json::text, sync_mode, sync_interval_s, last_sync_at, COALESCE(last_sync_token,''), enabled, read_only, public_access, created_at, COALESCE(role,'primary'), replica_of_id, COALESCE(replica_mode,'async'), replica_target_id, rbac_enabled, COALESCE(uid,''), sort_order`
 
 // storageOrder: the admin's order, then the rest by id (issue #57). See the
 // same constant in the sqlite driver; PostgreSQL sorts NULL last on its own,
@@ -380,6 +385,9 @@ func (s *Store) UpdateStorage(ctx context.Context, st *model.Storage) error {
 			return err
 		}
 	}
+	if err := model.ValidatePublicAccess(st.PublicAccess); err != nil {
+		return err
+	}
 	cfg := st.ConfigJSON
 	if len(cfg) == 0 {
 		cfg = []byte("{}")
@@ -393,9 +401,9 @@ func (s *Store) UpdateStorage(ctx context.Context, st *model.Storage) error {
 		repMode = "async"
 	}
 	_, err := s.conn(ctx).ExecContext(ctx,
-		`UPDATE storages SET name=$1, driver=$2, mount_path=$3, config_json=$4::jsonb, sync_mode=$5, sync_interval_s=$6, enabled=$7, read_only=$8, rbac_enabled=$9, role=$10, replica_of_id=$11, replica_mode=$12, replica_target_id=$13 WHERE id=$14`,
+		`UPDATE storages SET name=$1, driver=$2, mount_path=$3, config_json=$4::jsonb, sync_mode=$5, sync_interval_s=$6, enabled=$7, read_only=$8, public_access=$9, rbac_enabled=$10, role=$11, replica_of_id=$12, replica_mode=$13, replica_target_id=$14 WHERE id=$15`,
 		st.Name, st.Driver, st.MountPath, string(cfg), st.SyncMode, st.SyncIntervalS,
-		st.Enabled, st.ReadOnly, st.RBACEnabled,
+		st.Enabled, st.ReadOnly, st.PublicAccess, st.RBACEnabled,
 		role, st.ReplicaOfID, repMode, st.ReplicaTargetID,
 		st.ID)
 	return err
@@ -514,10 +522,10 @@ func (s *Store) CreateNode(ctx context.Context, n *model.Node) (*model.Node, err
 	// See the sqlite driver: attribution rides the INSERT so a bulk write costs
 	// no extra round trips. nil owner/actor is SYSTEM and is written as NULL.
 	row := s.conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO nodes (storage_id, parent_id, name, path, path_hash, storage_key, type, size, mime, etag, backend_mtime, sync_state, transfer_state, owner_id, last_actor_id, external_upload)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+		`INSERT INTO nodes (storage_id, parent_id, name, path, path_hash, storage_key, type, size, mime, etag, backend_mtime, sync_state, transfer_state, owner_id, last_actor_id, external_upload, sha256, hashed_etag)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 		 RETURNING `+nodeColumns(),
-		n.StorageID, n.ParentID, n.Name, n.Path, n.PathHash, n.StorageKey, n.Type, n.Size, n.Mime, n.Etag, n.BackendMtime, n.SyncState, transferState, n.OwnerID, n.LastActorID, n.ExternalUpload)
+		n.StorageID, n.ParentID, n.Name, n.Path, n.PathHash, n.StorageKey, n.Type, n.Size, n.Mime, n.Etag, n.BackendMtime, n.SyncState, transferState, n.OwnerID, n.LastActorID, n.ExternalUpload, n.SHA256, hashedFingerprint(n))
 	return scanNode(row)
 }
 
@@ -631,14 +639,14 @@ func (s *Store) SetNodeMtime(ctx context.Context, id int64, mtime *time.Time) er
 const providerCols = `id, slug, COALESCE(realm,''), name, COALESCE(host,''), auth_type, ` +
 	`COALESCE(oidc_issuer,''), COALESCE(oidc_client_id,''), COALESCE(oidc_client_secret,''), ` +
 	`COALESCE(oidc_redirect_url,''), COALESCE(role_claim,''), COALESCE(admin_group,''), ` +
-	`COALESCE(cookie_domain,''), is_supertenant, enabled, allow_insecure_auth, oidc_trust_email, created_at, updated_at`
+	`COALESCE(cookie_domain,''), is_supertenant, enabled, allow_insecure_auth, oidc_trust_email, created_at, updated_at, quota_bytes`
 
 func scanProvider(r rowScanner) (*model.Provider, error) {
 	p := &model.Provider{}
 	if err := r.Scan(&p.ID, &p.Slug, &p.Realm, &p.Name, &p.Host, &p.AuthType,
 		&p.OIDCIssuer, &p.OIDCClientID, &p.OIDCClientSecret, &p.OIDCRedirectURL,
 		&p.RoleClaim, &p.AdminGroup, &p.CookieDomain, &p.IsSupertenant, &p.Enabled,
-		&p.AllowInsecureAuth, &p.OIDCTrustEmail, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		&p.AllowInsecureAuth, &p.OIDCTrustEmail, &p.CreatedAt, &p.UpdatedAt, &p.QuotaBytes); err != nil {
 		return nil, err
 	}
 	return p, nil
@@ -650,10 +658,10 @@ func (s *Store) CreateProvider(ctx context.Context, p *model.Provider) (*model.P
 		at = model.AuthTypeOIDC
 	}
 	row := s.conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO providers (slug, realm, name, host, auth_type, oidc_issuer, oidc_client_id, oidc_client_secret, oidc_redirect_url, role_claim, admin_group, cookie_domain, is_supertenant, enabled)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING `+providerCols,
+		`INSERT INTO providers (slug, realm, name, host, auth_type, oidc_issuer, oidc_client_id, oidc_client_secret, oidc_redirect_url, role_claim, admin_group, cookie_domain, is_supertenant, enabled, quota_bytes)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING `+providerCols,
 		p.Slug, db.ProviderRealmOnCreate(p), p.Name, p.Host, at, p.OIDCIssuer, p.OIDCClientID, p.OIDCClientSecret,
-		p.OIDCRedirectURL, p.RoleClaim, p.AdminGroup, p.CookieDomain, p.IsSupertenant, p.Enabled)
+		p.OIDCRedirectURL, p.RoleClaim, p.AdminGroup, p.CookieDomain, p.IsSupertenant, p.Enabled, p.QuotaBytes)
 	return scanProvider(row)
 }
 
@@ -721,9 +729,9 @@ func (s *Store) ListProviders(ctx context.Context) ([]*model.Provider, error) {
 
 func (s *Store) UpdateProvider(ctx context.Context, p *model.Provider) error {
 	_, err := s.conn(ctx).ExecContext(ctx,
-		`UPDATE providers SET slug=$1, name=$2, host=$3, auth_type=$4, oidc_issuer=$5, oidc_client_id=$6, oidc_client_secret=$7, oidc_redirect_url=$8, role_claim=$9, admin_group=$10, cookie_domain=$11, is_supertenant=$12, enabled=$13, updated_at=NOW() WHERE id=$14`,
+		`UPDATE providers SET slug=$1, name=$2, host=$3, auth_type=$4, oidc_issuer=$5, oidc_client_id=$6, oidc_client_secret=$7, oidc_redirect_url=$8, role_claim=$9, admin_group=$10, cookie_domain=$11, is_supertenant=$12, enabled=$13, quota_bytes=$14, updated_at=NOW() WHERE id=$15`,
 		p.Slug, p.Name, p.Host, p.AuthType, p.OIDCIssuer, p.OIDCClientID, p.OIDCClientSecret,
-		p.OIDCRedirectURL, p.RoleClaim, p.AdminGroup, p.CookieDomain, p.IsSupertenant, p.Enabled, p.ID)
+		p.OIDCRedirectURL, p.RoleClaim, p.AdminGroup, p.CookieDomain, p.IsSupertenant, p.Enabled, p.QuotaBytes, p.ID)
 	return err
 }
 
@@ -858,7 +866,8 @@ func (s *Store) SetProviderE2EAllowed(ctx context.Context, providerID int64, all
 }
 
 func (s *Store) UpdateNodeMeta(ctx context.Context, id int64, size int64, mime, etag string, mtime time.Time) error {
-	_, err := s.conn(ctx).ExecContext(ctx, `UPDATE nodes SET size=$1, mime=$2, etag=$3, backend_mtime=$4, seen_at=NOW(), updated_at=NOW() WHERE id=$5`, size, mime, etag, mtime, id)
+	digest, fingerprint := db.NodeDigest(ctx, size, etag, mtime)
+	_, err := s.conn(ctx).ExecContext(ctx, `UPDATE nodes SET size=$1, mime=$2, etag=$3, backend_mtime=$4, sha256=$5, hashed_etag=$6, seen_at=NOW(), updated_at=NOW() WHERE id=$7`, size, mime, etag, mtime, digest, fingerprint, id)
 	return err
 }
 
@@ -2153,7 +2162,7 @@ func (s *Store) SumOpenStagedUploadBytes(ctx context.Context, userID int64) (int
 	// int64. Cast it back explicitly.
 	var total sql.NullInt64
 	err := s.conn(ctx).QueryRowContext(ctx,
-		`SELECT COALESCE(SUM(total_size),0)::bigint FROM staged_uploads WHERE user_id=$1 AND state IN ('staging','committing')`,
+		`SELECT COALESCE(SUM(total_size),0)::bigint FROM staged_uploads WHERE user_id=$1 AND node_id IS NULL AND state IN ('staging','committing')`,
 		userID).Scan(&total)
 	if err != nil {
 		return 0, err
@@ -2572,8 +2581,8 @@ func (s *Store) ExistingNodeIDs(ctx context.Context, ids []int64) (map[int64]boo
 func (s *Store) CreateNodeVersion(ctx context.Context, v *model.NodeVersion) (*model.NodeVersion, error) {
 	var id int64
 	err := s.conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO node_versions (node_id, version_n, storage_key, size, etag) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-		v.NodeID, v.VersionN, v.StorageKey, v.Size, v.Etag).Scan(&id)
+		`INSERT INTO node_versions (node_id, version_n, storage_key, size, etag, sha256) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+		v.NodeID, v.VersionN, v.StorageKey, v.Size, v.Etag, v.SHA256).Scan(&id)
 	if err != nil {
 		return nil, err
 	}
@@ -2583,7 +2592,7 @@ func (s *Store) CreateNodeVersion(ctx context.Context, v *model.NodeVersion) (*m
 }
 
 func (s *Store) ListNodeVersions(ctx context.Context, nodeID int64) ([]*model.NodeVersion, error) {
-	rows, err := s.conn(ctx).QueryContext(ctx, `SELECT id, node_id, version_n, COALESCE(storage_key,''), size, COALESCE(etag,''), created_at FROM node_versions WHERE node_id=$1 ORDER BY version_n DESC`, nodeID)
+	rows, err := s.conn(ctx).QueryContext(ctx, `SELECT id, node_id, version_n, COALESCE(storage_key,''), size, COALESCE(etag,''), COALESCE(sha256,''), created_at FROM node_versions WHERE node_id=$1 ORDER BY version_n DESC`, nodeID)
 	if err != nil {
 		return nil, err
 	}
@@ -2591,7 +2600,7 @@ func (s *Store) ListNodeVersions(ctx context.Context, nodeID int64) ([]*model.No
 	var out []*model.NodeVersion
 	for rows.Next() {
 		v := &model.NodeVersion{}
-		if err := rows.Scan(&v.ID, &v.NodeID, &v.VersionN, &v.StorageKey, &v.Size, &v.Etag, &v.CreatedAt); err != nil {
+		if err := rows.Scan(&v.ID, &v.NodeID, &v.VersionN, &v.StorageKey, &v.Size, &v.Etag, &v.SHA256, &v.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -2613,7 +2622,7 @@ type rowScanner interface {
 // what there were, and a column added to `nodes` reached the ordinary listing,
 // the search rebuild — and silently missed the tag and starred reads, whose
 // scan then failed at runtime on a path the suite only walks in one test.
-const nodeColumnsFmt = `%[1]sid, %[1]sstorage_id, %[1]sparent_id, %[1]sname, %[1]spath, %[1]spath_hash, COALESCE(%[1]sstorage_key,''), %[1]stype, %[1]ssize, COALESCE(%[1]smime,''), COALESCE(%[1]setag,''), %[1]sbackend_mtime, %[1]sdb_mtime, %[1]ssync_state, COALESCE(%[1]stransfer_state,'stored'), %[1]sseen_at, %[1]sdeleted_at, %[1]screated_at, %[1]supdated_at, %[1]sowner_id, %[1]slast_actor_id, COALESCE(%[1]sexternal_upload,FALSE), %[1]sdeleted_by, %[1]sunavailable_reason, %[1]sunavailable_at`
+const nodeColumnsFmt = `%[1]sid, %[1]sstorage_id, %[1]sparent_id, %[1]sname, %[1]spath, %[1]spath_hash, COALESCE(%[1]sstorage_key,''), %[1]stype, %[1]ssize, COALESCE(%[1]smime,''), COALESCE(%[1]setag,''), %[1]sbackend_mtime, %[1]sdb_mtime, %[1]ssync_state, COALESCE(%[1]stransfer_state,'stored'), %[1]sseen_at, %[1]sdeleted_at, %[1]screated_at, %[1]supdated_at, %[1]sowner_id, %[1]slast_actor_id, COALESCE(%[1]sexternal_upload,FALSE), %[1]sdeleted_by, %[1]sunavailable_reason, %[1]sunavailable_at, COALESCE(%[1]ssha256,''), COALESCE(%[1]shashed_etag,'')`
 
 var (
 	// nodeColumnList is the unqualified list; nodeColumnsN is the "n."-aliased
@@ -2624,12 +2633,23 @@ var (
 
 func nodeColumns() string { return nodeColumnList }
 
+func hashedFingerprint(n *model.Node) string {
+	if n.SHA256 == "" {
+		return ""
+	}
+	return n.ContentFingerprint()
+}
+
 func scanNode(r rowScanner) (*model.Node, error) {
 	n := &model.Node{}
+	var fingerprint string
 	var unavailable sql.NullString
-	err := r.Scan(&n.ID, &n.StorageID, &n.ParentID, &n.Name, &n.Path, &n.PathHash, &n.StorageKey, &n.Type, &n.Size, &n.Mime, &n.Etag, &n.BackendMtime, &n.DBMtime, &n.SyncState, &n.TransferState, &n.SeenAt, &n.DeletedAt, &n.CreatedAt, &n.UpdatedAt, &n.OwnerID, &n.LastActorID, &n.ExternalUpload, &n.DeletedBy, &unavailable, &n.UnavailableAt)
+	err := r.Scan(&n.ID, &n.StorageID, &n.ParentID, &n.Name, &n.Path, &n.PathHash, &n.StorageKey, &n.Type, &n.Size, &n.Mime, &n.Etag, &n.BackendMtime, &n.DBMtime, &n.SyncState, &n.TransferState, &n.SeenAt, &n.DeletedAt, &n.CreatedAt, &n.UpdatedAt, &n.OwnerID, &n.LastActorID, &n.ExternalUpload, &n.DeletedBy, &unavailable, &n.UnavailableAt, &n.SHA256, &fingerprint)
 	if err != nil {
 		return nil, err
+	}
+	if fingerprint != n.ContentFingerprint() {
+		n.SHA256 = ""
 	}
 	n.UnavailableReason, n.Unavailable = unavailable.String, unavailable.Valid && unavailable.String != ""
 	return n, nil
@@ -2643,7 +2663,7 @@ func scanStorage(r rowScanner) (*model.Storage, error) {
 	err := r.Scan(
 		&st.ID, &st.Name, &st.Driver, &st.MountPath, &cfg,
 		&st.SyncMode, &st.SyncIntervalS, &st.LastSyncAt, &st.LastSyncToken,
-		&st.Enabled, &st.ReadOnly, &st.CreatedAt,
+		&st.Enabled, &st.ReadOnly, &st.PublicAccess, &st.CreatedAt,
 		&role, &replicaOf, &replicaMode, &replicaTarget,
 		&st.RBACEnabled, &st.UID, &sortOrder,
 	)
@@ -3241,9 +3261,9 @@ func (s *Store) ListConflictsByStorage(ctx context.Context, storageID int64, lim
 // GetNodeVersion looks up a single version row by id.
 func (s *Store) GetNodeVersion(ctx context.Context, id int64) (*model.NodeVersion, error) {
 	row := s.conn(ctx).QueryRowContext(ctx,
-		`SELECT id, node_id, version_n, COALESCE(storage_key,''), size, COALESCE(etag,''), created_at FROM node_versions WHERE id=$1`, id)
+		`SELECT id, node_id, version_n, COALESCE(storage_key,''), size, COALESCE(etag,''), COALESCE(sha256,''), created_at FROM node_versions WHERE id=$1`, id)
 	v := &model.NodeVersion{}
-	if err := row.Scan(&v.ID, &v.NodeID, &v.VersionN, &v.StorageKey, &v.Size, &v.Etag, &v.CreatedAt); err != nil {
+	if err := row.Scan(&v.ID, &v.NodeID, &v.VersionN, &v.StorageKey, &v.Size, &v.Etag, &v.SHA256, &v.CreatedAt); err != nil {
 		return nil, err
 	}
 	return v, nil
@@ -3271,7 +3291,7 @@ func (s *Store) DeleteOldNodeVersions(ctx context.Context, nodeID int64, keep in
 		keep = 0
 	}
 	rows, err := s.conn(ctx).QueryContext(ctx,
-		`SELECT id, node_id, version_n, COALESCE(storage_key,''), size, COALESCE(etag,''), created_at
+		`SELECT id, node_id, version_n, COALESCE(storage_key,''), size, COALESCE(etag,''), COALESCE(sha256,''), created_at
 		 FROM node_versions
 		 WHERE node_id=$1
 		 ORDER BY version_n DESC
@@ -3283,7 +3303,7 @@ func (s *Store) DeleteOldNodeVersions(ctx context.Context, nodeID int64, keep in
 	var doomed []*model.NodeVersion
 	for rows.Next() {
 		v := &model.NodeVersion{}
-		if err := rows.Scan(&v.ID, &v.NodeID, &v.VersionN, &v.StorageKey, &v.Size, &v.Etag, &v.CreatedAt); err != nil {
+		if err := rows.Scan(&v.ID, &v.NodeID, &v.VersionN, &v.StorageKey, &v.Size, &v.Etag, &v.SHA256, &v.CreatedAt); err != nil {
 			return nil, err
 		}
 		doomed = append(doomed, v)

@@ -89,6 +89,8 @@ func aiErrCode(err error) string {
 	case errors.Is(err, quota.ErrFileTooLarge):
 		// Before ErrQuotaExceeded, which it wraps: the explorer's two codes.
 		return "FILE_TOO_LARGE"
+	case errors.Is(err, quota.ErrTenantQuotaExceeded):
+		return "TENANT_QUOTA_EXCEEDED"
 	case errors.Is(err, quota.ErrQuotaExceeded):
 		return "QUOTA_EXCEEDED"
 	case errors.Is(err, leafname.ErrRefused):

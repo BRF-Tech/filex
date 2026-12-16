@@ -459,14 +459,14 @@ func (e *Engine) mapNames(local, remote Snapshot, base Baseline, full bool) (Sna
 			}
 			for _, r := range homes {
 				uid, label := path.Base(r), e.homeLabel(r, remote[r])
-				if name := homename.Local(label, goos); wants[localname.Key(name, goos)] < 2 {
-					if l, ok := pick(name); ok {
-						assign(r, l)
-						continue
-					}
-				}
-				if l, ok := pick(homename.Marked(label, uid, goos)); ok {
-					assign(r, l)
+				var at string
+				shared := wants[localname.Key(homename.Local(label, goos), goos)] > 1
+				if homename.Choose(label, uid, goos, shared, func(name string) bool {
+					l, ok := pick(name)
+					at = l
+					return ok
+				}) != "" {
+					assign(r, at)
 					continue
 				}
 				// No name to give: the uid, as any other item.

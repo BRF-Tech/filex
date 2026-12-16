@@ -28,6 +28,7 @@
  * hash does not match in the web-component build, so the rules silently stop
  * applying in every embed (measured on the share dialog: raw unstyled HTML).
  */
+import { useSavedSearches } from '../composables/useSavedSearches';
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { useLocale } from '../composables/useLocale';
 import { useReorderDrag } from '../composables/useReorderDrag';
@@ -46,7 +47,7 @@ import ContextMenu, { type ContextAction } from './ContextMenu.vue';
  *  list. It is in this union because the panel's selected-row logic, the
  *  address bar and the tab strip all key off ONE type — a second mechanism for
  *  "which destination am I on" is how two of them end up disagreeing. */
-export type NavView = '' | 'home' | 'recent' | 'starred' | 'shared' | 'drafts' | 'trash' | 'tag';
+export type NavView = '' | 'home' | 'recent' | 'starred' | 'shared' | 'drafts' | 'trash' | 'tag' | 'search';
 
 /**
  * A row in the panel's first group — what `open-view` carries.
@@ -59,7 +60,7 @@ export type NavView = '' | 'home' | 'recent' | 'starred' | 'shared' | 'drafts' |
  * — would answer wrongly, for a row whose whole job is to be an ordinary
  * folder again.
  */
-export type NavDest = Exclude<NavView, '' | 'tag'> | 'myfiles';
+export type NavDest = Exclude<NavView, '' | 'tag' | 'search'> | 'myfiles';
 
 export interface NavStorage {
   name: string;
@@ -82,6 +83,7 @@ export interface NavApp {
   icon?: string;
 }
 
+const folders = useSavedSearches();
 const props = withDefaults(defineProps<{
   /** Expanded (labels visible) vs collapsed to the icon rail. */
   expanded: boolean;
@@ -985,6 +987,48 @@ function onStoragePointerDown(s: NavStorage, ev: PointerEvent) {
           </li>
         </template>
       </ul>
+
+      <!-- #224 — saved searches, the account's own. On the rail they collapse
+           to one button that opens the panel, as the tags below do: a row
+           of identical magnifiers with no names is no way to tell them apart. -->
+      <div v-if="folders?.rows.value.length" class="fe-sidenav__section">
+        <template v-if="showLabels">
+          <p class="fe-sidenav__heading">{{ t('palette.saved') }}</p>
+          <ul class="fe-sidenav__group" :aria-label="t('palette.saved')">
+            <li v-for="row in folders.rows.value" :key="row.id">
+              <button type="button" class="fe-sidenav__item"
+                      :class="{ 'is-active': activeView === 'search' && folders.activeId.value === row.id }"
+                      :aria-current="activeView === 'search' && folders.activeId.value === row.id ? 'page' : undefined"
+                      :title="row.query" data-testid="sidenav-saved-search" @click="folders.open(row)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
+                </svg>
+                <span class="fe-sidenav__text">{{ row.name }}</span>
+              </button>
+            </li>
+          </ul>
+        </template>
+        <template v-else>
+          <hr class="fe-sidenav__rule" aria-hidden="true" />
+          <ul class="fe-sidenav__group" :aria-label="t('palette.saved')">
+            <li>
+              <button
+                type="button"
+                class="fe-sidenav__item"
+                :class="{ 'is-active': activeView === 'search' }"
+                :title="t('palette.saved')"
+                :aria-label="t('palette.saved')"
+                data-testid="sidenav-saved-rail"
+                @click="emit('toggle')"
+              >
+                <svg class="fe-ficon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false">
+                  <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
+                </svg>
+              </button>
+            </li>
+          </ul>
+        </template>
+      </div>
 
       <!-- etiket:t1 — Tags. Between the views and the storages because a tag
            IS a view (a listing with no folder behind it), not a place files
