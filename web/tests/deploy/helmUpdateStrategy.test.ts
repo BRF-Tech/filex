@@ -57,17 +57,26 @@ function filexDeployment(values: Values = {}) {
   return doc!;
 }
 
-/** The lines of the Deployment's `strategy:` block, without their indent. */
-function strategy(values: Values = {}) {
-  const lines = filexDeployment(values).split('\n');
-  const start = lines.indexOf('  strategy:');
-  expect(start).toBeGreaterThan(-1);
+/**
+ * The lines of the block that `header` (a whole line, indent included) opens
+ * in doc, without their indent: the lines below it indented deeper than it.
+ */
+function block(doc: string, header: string) {
+  const lines = doc.split('\n');
+  const start = lines.indexOf(header);
+  expect(start, `${header.trim()} in the rendered object`).toBeGreaterThan(-1);
+  const inner = ' '.repeat(header.length - header.trimStart().length + 2);
   const out: string[] = [];
   for (const line of lines.slice(start + 1)) {
-    if (!line.startsWith('    ')) break;
+    if (!line.startsWith(inner)) break;
     out.push(line.trim());
   }
   return out;
+}
+
+/** The lines of the Deployment's `strategy:` block, without their indent. */
+function strategy(values: Values = {}) {
+  return block(filexDeployment(values), '  strategy:');
 }
 
 function env(values: Values = {}) {
@@ -229,8 +238,19 @@ describe.skipIf(!HELM)('the bundled ClamAV', () => {
   });
 
   it('does not select the filex pod with its Service, nor clamd with filex', () => {
-    const service = docs({ clamav: { enabled: true } }, 'clamav.yaml').find(d => d.includes('kind: Service'))!;
-    expect(service).not.toContain('app.kubernetes.io/name: filex');
-    expect(filexDeployment({ clamav: { enabled: true } })).not.toContain('app.kubernetes.io/component: clamav');
+    const service = docs({ clamav: { enabled: true } }, 'clamav.yaml').find(d => d.includes('kind: Service'));
+    expect(service).toBeDefined();
+    // What a Service selects is its selector, not its own labels: those carry
+    // the chart's common labels (app.kubernetes.io/name: filex) like every
+    // object the chart makes.
+    const selector = block(service!, '  selector:');
+    expect(selector).toEqual(['app.kubernetes.io/instance: check', 'app.kubernetes.io/component: clamav']);
+    const clamd = docs({ clamav: { enabled: true } }, 'clamav.yaml').find(d => d.includes('kind: Deployment'));
+    expect(clamd).toBeDefined();
+    expect(block(clamd!, '      labels:')).toEqual(['app.kubernetes.io/instance: check', 'app.kubernetes.io/component: clamav']);
+    const filex = filexDeployment({ clamav: { enabled: true } });
+    const own = ['app.kubernetes.io/name: filex', 'app.kubernetes.io/instance: check'];
+    expect(block(filex, '    matchLabels:')).toEqual(own);
+    expect(block(filex, '      labels:')).toEqual(own);
   });
 });

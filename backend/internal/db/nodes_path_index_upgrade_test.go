@@ -99,7 +99,12 @@ func TestThePathIndexMigrationGoesUpDownAndUpOnEveryEngine(t *testing.T) {
 				return &n, err
 			}}
 			if e.name == "postgres" {
+				// The driver's own setting (drivers/postgres): the column has the
+				// database's collation, under which "/Derin/…/derin.txt" sorts
+				// outside "/Derin/…/"…"/Derin/…0" (glibc en_US.utf8, the CI
+				// service's). The range is asked in bytes, as the store asks it.
 				legacy.Placeholders = db.DollarPlaceholders
+				legacy.Path = `path COLLATE "C"`
 			}
 			answers := func(step string, list func(context.Context, int64, string, bool) ([]*model.Node, error)) {
 				t.Helper()
