@@ -246,7 +246,7 @@ sudo snap refresh filex-app --channel=stable    # back to the release
 ### On a phone or a tablet: the web app
 
 There is no desktop app for a phone: on Android, an iPhone or an iPad, filex
-is the web app, which installs like an app - an icon on the home screen, a
+is the web app (Android also has an app of its own, in beta - below), which installs like an app - an icon on the home screen, a
 window of its own with no address bar (the manifest's `standalone` display),
 and its notifications. An instance with its own branding installs under its
 own name and accent colour, with its logo as the icon when the logo is a
@@ -258,6 +258,11 @@ room for it) offering the web app; a phone is never offered the desktop app.
 On a branded instance the band and the settings row say the instance's own
 name where the steps below say filex, and the band shows the icon the home
 screen will get.
+
+On Android there is also an app of its own, in beta:
+[filex for Android](https://github.com/BRF-Tech/filex-mobile) - your server on your phone,
+with a fingerprint lock, offline files and Share to filex, installed with Obtainium or
+the APK; it needs filex 0.54.0 or later. The rest of this section is the web app.
 
 - **Android** (Chrome, Edge, Samsung Internet): **Install filex as a web app
   → Install** opens the browser's own install dialog. A browser offers that

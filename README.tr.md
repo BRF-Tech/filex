@@ -634,6 +634,8 @@ brew install brf-tech/filex/filex-app       # macOS 13+ (Apple Silicon), Homebre
 sudo snap install filex-app                 # the same snap as the badge above
 ```
 
+**Android** - [Android için filex](https://github.com/BRF-Tech/filex-mobile) (beta): sunucunuz telefonunuzda; parmak izi kilidi, çevrimdışı dosyalar ve "Share to filex". Obtainium ile ya da APK'yla kurulur.
+
 <details>
 <summary><b>Kurulum ve CLI hakkında daha fazlası</b> - Store derlemesi, winget, sürüm indirmeleri, Linux, arm64, istemci komutları</summary>
 
@@ -994,10 +996,10 @@ dört şeyin yanında şu anlama gelir (aralarında File Browser da var):
 
 **filex'te olmayanlar**, hangisinden gelirseniz gelin:
 
-- **Android ya da iOS uygulaması.** Telefonda filex web uygulamasıdır; kendini bir uygulama
+- **iOS uygulaması.** iPhone ve iPad'de filex web uygulamasıdır; kendini bir uygulama
   gibi kurulmaya sunar ([On a phone or a tablet](docs/DESKTOP.md#on-a-phone-or-a-tablet-the-web-app)),
   ama dosyaları göstermek için bağlantı ister; o kapalıyken bildirimler, cihaz için
-  açtığınızda Web Push olarak gelir.
+  açtığınızda Web Push olarak gelir. Android'in kendi uygulaması var, beta olarak: [Android için filex](https://github.com/BRF-Tech/filex-mobile).
 - **Finder'da ya da Dosya Gezgini'nde yer tutucu dosyalar.** Masaüstü uygulaması
   bilgisayarda tuttuğunuz klasörleri kopyalar, gerisi kendi penceresinde çevrimiçi kalır
   ([docs/DESKTOP.md](docs/DESKTOP.md#keeping-folders-on-this-computer)).

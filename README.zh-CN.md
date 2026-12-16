@@ -574,6 +574,8 @@ brew install brf-tech/filex/filex-app       # macOS 13+ (Apple Silicon), Homebre
 sudo snap install filex-app                 # the same snap as the badge above
 ```
 
+**Android** - [filex for Android](https://github.com/BRF-Tech/filex-mobile)（测试版）：把你的服务器放进手机，带指纹锁、离线文件和“Share to filex”。可以用 Obtainium 或 APK 安装。
+
 <details>
 <summary><b>关于安装和 CLI 的更多内容</b> - Store 版本、winget、发行版下载、Linux、arm64、客户端命令</summary>
 
@@ -880,7 +882,7 @@ filex 是文件管理器，不是协作办公套件。对照你可能来自的�
 
 **filex 没有的东西**，无论你来自哪一种：
 
-- **Android 或 iOS 应用。** 在手机上，filex 就是 Web 应用，它会提议像应用一样安装（[On a phone or a tablet](docs/DESKTOP.md#on-a-phone-or-a-tablet-the-web-app)），但需要联网才能显示文件；Web 应用关闭时，只要你为这台设备开启了 Web Push，通知就会以 Web Push 送达。
+- **iOS 应用。** 在 iPhone 或 iPad 上，filex 就是 Web 应用，它会提议像应用一样安装（[On a phone or a tablet](docs/DESKTOP.md#on-a-phone-or-a-tablet-the-web-app)），但需要联网才能显示文件；Web 应用关闭时，只要你为这台设备开启了 Web Push，通知就会以 Web Push 送达。Android 有自己的应用，目前是测试版：[filex for Android](https://github.com/BRF-Tech/filex-mobile)。
 - **访达或资源管理器中的占位文件。** 桌面应用复制的是你保留在电脑上的文件夹，其余一切都在它自己的窗口里保持在线（[docs/DESKTOP.md](docs/DESKTOP.md#keeping-folders-on-this-computer)）。
 - **内置在二进制文件里的办公编辑器。** 办公文档由你安装的办公编辑器应用编辑（[`filex-office-editor`](https://github.com/BRF-Tech/filex-office-editor)，浏览器里的 ONLYOFFICE 编辑器，不需要 Document Server），可以独自编辑，也可以多人一起编辑；或者在你连接的 ONLYOFFICE Document Server 中编辑；两者都没有时，只能以只读预览打开（[docs/ONLYOFFICE.md](docs/ONLYOFFICE.md)）。
 

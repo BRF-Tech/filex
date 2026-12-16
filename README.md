@@ -670,6 +670,8 @@ brew install brf-tech/filex/filex-app       # macOS 13+ (Apple Silicon), Homebre
 sudo snap install filex-app                 # the same snap as the badge above
 ```
 
+**Android** - [filex for Android](https://github.com/BRF-Tech/filex-mobile) (beta): your server on your phone, with a fingerprint lock, offline files and Share to filex. Install with Obtainium or the APK.
+
 <details>
 <summary><b>More about installing it, and the CLI</b> - the Store build, winget, the release downloads, Linux, arm64, the client commands</summary>
 
@@ -1059,9 +1061,9 @@ be coming from (File Browser among them):
 
 **What filex does not have**, whichever of these you come from:
 
-- **An Android or iOS app.** On a phone filex is the web app, which offers itself to be
+- **An iOS app.** On an iPhone or an iPad filex is the web app, which offers itself to be
   installed like one ([On a phone or a tablet](docs/DESKTOP.md#on-a-phone-or-a-tablet-the-web-app))
-  but needs a connection to show files; with it closed, notifications arrive as Web Push once you turn them on for the device.
+  but needs a connection to show files; with it closed, notifications arrive as Web Push once you turn them on for the device. Android has an app of its own, in beta: [filex for Android](https://github.com/BRF-Tech/filex-mobile).
 - **Placeholder files in Finder.** On macOS (and Linux) the desktop app copies the folders you
   keep on the computer, and everything else stays online in its own window
   ([docs/DESKTOP.md](docs/DESKTOP.md#keeping-folders-on-this-computer)); File Explorer on

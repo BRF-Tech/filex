@@ -3,6 +3,21 @@
   "generatedAt": "2026-12-16",
   "releases": [
     {
+      "tag": "v0.69.2",
+      "date": "2026-12-16T17:16:44Z",
+      "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.69.2",
+      "prerelease": false,
+      "headline": null,
+      "groups": [],
+      "prose": "## What changed\n\n### Fixed\n\n- **The viewer shows pictures, PDFs and sound under a key-in-a-header\n  sign-in** (task #494). Its `<img>`, `<audio>`, video player and PDF\n  `<object>` loaded the preview address, and an element's request carries no\n  header: with `auth.kind: 'bearer'` or `'basic'` (the filex phone app, an\n  embed behind a token proxy) a photo opened to a broken picture and its\n  name, while text files, which the viewer fetches, opened. Under such a\n  sign-in the viewer now fetches a picture, a PDF and a sound or film up to\n  200 MB itself and shows it from memory; a bigger film is left to the\n  player's \"could not load\", with the Download and the apps that open it. A\n  host whose element requests are signed anyway says so with\n  `config.mediaRequestsSigned`: the desktop app adds the key itself and the\n  web app holds a session cookie beside its bearer, so their films still\n  stream. With a cookie-only session nothing changes.\n- **On a phone every grid and gallery card shows its checkbox, and every\n  checkbox is square** (task #494). The card's box appeared only after a long\n  press had selected something, so on a screen that cannot hover it was a\n  box nobody saw, and a tap aimed at a photo's corner opened the photo\n  instead of ticking it. It now stays on screen, as a list row's does; with a\n  mouse it still shows on hover and once something is selected. A host\n  page's own `button { min-height }` rule (the filex phone app's 44px touch\n  target) also reached the box and drew it as a tall bar in every list row;\n  the box now states its size, 20px square in the list, the grid and the\n  gallery, and a finger's target is the area around it.\n- **The grid and Home's drives fill a phone's width** (task #494). Their\n  fixed 186px cards left room for one card on a screen under ~410px, and the\n  other half of the screen stayed empty. In a narrow explorer (under 560px)\n  the cards now share the width: two to a row on a phone.\n- **On a phone the navigation toggle is flat, like the \"⋯\" beside it** (task\n  #494). The narrow header draws its icon buttons without a frame, but the\n  toggle sits in the header's corner, where that rule did not reach it, and it\n  was the one framed box in the row.\n\n[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0692---2026-12-16)\n\n- **Documentation** - <https://docs.filex.sh>\n- **Report a bug** - <https://github.com/BRF-Tech/filex/issues>\n- **Full changelog** - <https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>\n- **Every release** - <https://github.com/BRF-Tech/filex/releases>",
+      "images": [
+        "ghcr.io/brf-tech/filex:slim-v0.69.2",
+        "ghcr.io/brf-tech/filex:full-v0.69.2"
+      ],
+      "hasDesktop": true,
+      "assetCount": 37
+    },
+    {
       "tag": "v0.69.1",
       "date": "2026-12-16T12:55:17Z",
       "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.69.1",

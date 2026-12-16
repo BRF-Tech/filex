@@ -19,14 +19,65 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.69.1, 16 December 2026
-A patch for very large folders, by @KarmaRich (pull request #186). Opened straight from its address, a folder of more than 300 files no longer mounts every row of the list for a moment before the list draws only the rows in view, and a long drag of the scrollbar in the list, the grid or the gallery stays where it is dropped instead of running on to the bottom: the browser's scroll anchoring is now off on those views. Nothing else changes, and there is no migration.
+::: tip Latest - v0.69.2, 16 December 2026
+A patch for the viewer and for phones. Under a sign-in that sends its key in a header - the filex phone app, or an explorer embedded behind a token - the viewer now fetches pictures, PDFs, sound and films up to 200 MB itself and shows them, where it showed a broken picture before; a host whose own requests are signed anyway says so with `mediaRequestsSigned` and keeps the plain address. On a touch screen every grid and gallery card shows its checkbox, every checkbox is square even under a host page's own button rule, and the grid and Home's drives fill a phone's width, two to a row. Nothing else changes, and there is no migration.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.69.1
-docker pull ghcr.io/brf-tech/filex:full-v0.69.1
+docker pull ghcr.io/brf-tech/filex:slim-v0.69.2
+docker pull ghcr.io/brf-tech/filex:full-v0.69.2
 ```
+
+## v0.69.2
+
+<span class="filex-release-date">16 December 2026</span>
+
+A patch for the viewer and for phones. Under a sign-in that sends its key in a header - the filex phone app, or an explorer embedded behind a token - the viewer now fetches pictures, PDFs, sound and films up to 200 MB itself and shows them, where it showed a broken picture before; a host whose own requests are signed anyway says so with `mediaRequestsSigned` and keeps the plain address. On a touch screen every grid and gallery card shows its checkbox, every checkbox is square even under a host page's own button rule, and the grid and Home's drives fill a phone's width, two to a row. Nothing else changes, and there is no migration.
+
+## What changed
+
+### Fixed
+
+- **The viewer shows pictures, PDFs and sound under a key-in-a-header
+  sign-in** (task #494). Its `<img>`, `<audio>`, video player and PDF
+  `<object>` loaded the preview address, and an element's request carries no
+  header: with `auth.kind: 'bearer'` or `'basic'` (the filex phone app, an
+  embed behind a token proxy) a photo opened to a broken picture and its
+  name, while text files, which the viewer fetches, opened. Under such a
+  sign-in the viewer now fetches a picture, a PDF and a sound or film up to
+  200 MB itself and shows it from memory; a bigger film is left to the
+  player's "could not load", with the Download and the apps that open it. A
+  host whose element requests are signed anyway says so with
+  `config.mediaRequestsSigned`: the desktop app adds the key itself and the
+  web app holds a session cookie beside its bearer, so their films still
+  stream. With a cookie-only session nothing changes.
+- **On a phone every grid and gallery card shows its checkbox, and every
+  checkbox is square** (task #494). The card's box appeared only after a long
+  press had selected something, so on a screen that cannot hover it was a
+  box nobody saw, and a tap aimed at a photo's corner opened the photo
+  instead of ticking it. It now stays on screen, as a list row's does; with a
+  mouse it still shows on hover and once something is selected. A host
+  page's own `button { min-height }` rule (the filex phone app's 44px touch
+  target) also reached the box and drew it as a tall bar in every list row;
+  the box now states its size, 20px square in the list, the grid and the
+  gallery, and a finger's target is the area around it.
+- **The grid and Home's drives fill a phone's width** (task #494). Their
+  fixed 186px cards left room for one card on a screen under ~410px, and the
+  other half of the screen stayed empty. In a narrow explorer (under 560px)
+  the cards now share the width: two to a row on a phone.
+- **On a phone the navigation toggle is flat, like the "⋯" beside it** (task
+  #494). The narrow header draws its icon buttons without a frame, but the
+  toggle sits in the header's corner, where that rule did not reach it, and it
+  was the one framed box in the row.
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0692---2026-12-16)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.69.2) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.69.2`
 
 ## v0.69.1
 
@@ -1841,101 +1892,13 @@ A patch for single sign-on set up in the environment. The OIDC provider filex bu
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.60.2) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.60.2`
 
-## v0.60.1
-
-<span class="filex-release-date">12 November 2026</span>
-
-A patch: the pages of an app's public address are templates, and the per-address limits hold under a flood. What a short link's address answers when it leads nowhere, after too many tries or while it is unavailable - and a page the app answers with, such as a short link's + preview - is now a template an administrator rewrites under Settings → Templates, in the address's branding. The limits of file requests, the bot check, upload tickets, deletion links and share mail stay one step per request however many fresh addresses pour in, and count an IPv6 client per /64. In an app's setup wizard the Actions menu inside the dialog takes its clicks and a host of its own no longer gets the route's prefix, and an app waiting for its setup says so in the reader's language only. A ShareX template for any filex server sits beside the Uploaders page, the test kit for app authors reads a view's placement, and every action the release workflows run is pinned to a full commit.
-
-## What changed
-
-### Added
-
-- **A ShareX template for any filex server.**
-  [docs/uploaders/filex.sxcu](https://github.com/BRF-Tech/filex/blob/main/docs/uploaders/filex.sxcu) (also on the docs
-  site, beside the Uploaders page) is the custom uploader file filex makes for
-  an uploader, with `YOUR-FILEX-HOST` and `fxu_YOUR_KEY` in place of the
-  address and the key: import it, fill in the two, and ShareX uploads to
-  `/api/uploads`. A test holds it to the server's own file.
-  [UPLOADERS.md → ShareX](./UPLOADERS.md#sharex).
-
-### Changed
-
-- **The pages of an app's public address are templates.** What a short
-  link's address answers when it leads nowhere, after too many tries and when
-  it is unavailable is `page.error` (`error.key` `route_miss`, `route_busy`,
-  `route_unavailable`), and a page the app answers with - a short link's `+`
-  preview - is the new `page.route`: an administrator edits them under
-  *Settings → Templates* like the other public pages, and they wear the
-  address's branding. They still load nothing from elsewhere (no logo, inline
-  styles only, `default-src 'none'`), so they work on a host of the app's own,
-  and each is drawn once per language, kind and tenant and served again for a
-  minute, compressed for a browser that takes gzip.
-  [TEMPLATES.md → An app's public address](./TEMPLATES.md#an-apps-public-address).
-
-### Fixed
-
-- **A flood of fresh addresses no longer slows down the per-address limits.**
-  The limits of file request uploads, the bot check, upload tickets, deletion
-  links and share mail swept every address they knew on each new one, so a
-  flood from many addresses cost the server the square of its size. Each
-  request is now one step, a limit holds at most 200,000 addresses at a time,
-  and a count runs over the clock's current window and the one before it: at
-  most the limit in any stretch one window long, so an hour's turn is no
-  fresh start, and a client that reached the limit waits until the next
-  window ends (two windows at most). An IPv6 address is counted per /64, as
-  the short-link limiter counts it: keyed by the full address, one host with
-  a /64 was as many fresh clients as it liked, past every limit and able to
-  fill the 200,000.
-- **For app authors: the test kit no longer calls an app's home list a dead
-  end.** `plugintest.InspectSurfaceFor(manifest, viewID, surface)` and
-  `CheckSurfaceFor` read a screen with its view's placement: a `home`, `page`
-  or `inspector` screen with no buttons stays where it is drawn and is not
-  warned about, while a `modal` step and the `setup` wizard still are, and a
-  view the manifest does not declare is an error. `InspectSurface` and
-  `CheckSurface` are unchanged.
-  [PLUGIN-KIT.md → What the assertions catch](./PLUGIN-KIT.md#what-the-assertions-catch).
-- **An app waiting for its setup says so in the reader's language only.** The
-  Apps table's State cell read "Needs setup" followed by the server's English
-  "waiting to be set up" in every language; the list no longer sends that
-  reason as the app's error.
-- **A row's Actions menu inside a dialog can be clicked.** In the setup
-  wizard's Addresses step the menu opened under the dialog and the "Add
-  address" box took its clicks. Menus, a table's column menu and lists opened
-  inside an open dialog are now drawn in that dialog, and Escape closes the
-  menu without closing the dialog.
-- **A host of its own no longer gets the route's prefix.** Switching an
-  address to "A host of its own" kept the default prefix of filex's own
-  address, so `l.example.com` became `https://l.example.com/l`. Each kind of
-  address now keeps its own prefix, and a host of its own starts with none.
-
-### Security
-
-- **The release runs its third-party actions at fixed commits.** Every action
-  the GitHub workflows use is pinned to the full commit its version tag named,
-  the tag beside it in a comment, so a moved or hijacked tag cannot change what
-  a release or a test run executes. The jobs that read a publishing secret (the
-  stores, winget, Homebrew, CircleCI) run in a `release` environment that only
-  `main` and `v*` tags may deploy to, and every workflow says at the top what
-  its token may do. Nothing was found tampered with; this is a second layer.
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0601---2026-11-12)
-
-Snap package: published with v0.60.2 (Snap Store outage).
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.60.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.60.1`
-
 ## Earlier releases
 
-The 154 releases before v0.60.1, in brief. Full notes are on GitHub.
+The 155 releases before v0.60.2, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.60.1](https://github.com/BRF-Tech/filex/releases/tag/v0.60.1) | 12 November 2026 | A patch: the pages of an app's public address are templates, and the per-address limits hold under a flood. |
 | [v0.60.0](https://github.com/BRF-Tech/filex/releases/tag/v0.60.0) | 12 November 2026 | Uploaders, mail and page templates, and short links through an app. An uploader is a key for one program - ShareX, curl, a phone shortcut, a script - that drops files into one folder and answers each with a public or a private… |
 | [v0.59.1](https://github.com/BRF-Tech/filex/releases/tag/v0.59.1) | 9 November 2026 | Reviewing an app update no longer waits for the whole app to download. The permission review of an app from a repository or an address - an install, an update, a store link, a plugin request - downloaded the module, the interface… |
 | [v0.59.0](https://github.com/BRF-Tech/filex/releases/tag/v0.59.0) | 6 November 2026 | The certificate check is now each connection's own: every S3, WebDAV and FTPS storage and every replication target has its own Skip certificate verification switch in its advanced settings, so a NAS with a self-signed certificate… |
@@ -2093,4 +2056,4 @@ The 154 releases before v0.60.1, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-16 from 174 published releases.</small>
+<small>Last refreshed 2026-12-16 from 175 published releases.</small>
