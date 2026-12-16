@@ -274,6 +274,31 @@ the whole page was reloaded. An embedder with a fixed storage list ignores it.
 ⚠ These are reachable **only** when you mount the SFC. See the web-component
 section above for why, and use `config.brand` everywhere else.
 
+### Pictures, PDFs, sound and film in the viewer
+
+Since 0.69.2. The viewer shows these in `<img>`, `<audio>`, a video player and
+an `<object>`, and an element's request carries cookies, never a header. Under
+a sign-in in a header (`auth.kind: 'bearer'` or `'basic'`) the viewer
+therefore fetches the file itself, with the same headers as every API call,
+and shows it from an object URL it releases when the file leaves the viewer:
+
+- a picture and a PDF, whatever their size; a sound or a film up to 200 MB of
+  a known size. A bigger film is left to the player, which says it could not
+  load the file and offers the Download and the apps that open it;
+- not a PDF where the page has no PDF viewer (`navigator.pdfViewerEnabled`
+  false: a phone's WebView), where the `<object>` cannot draw one anyway;
+- not a file the page already holds (an encrypted folder's decrypted copy).
+
+If the fetch fails (a `401`, a proxy's sign-in page instead of the file), the
+viewer says so and offers the Download rather than a broken picture.
+
+A host whose elements' requests are signed anyway sets
+`mediaRequestsSigned: true`, and the elements get the preview address as
+before, so a film streams. The desktop app does (its main process adds the
+account's key to every request to the account's server), and so does the web
+app, whose sign-in keeps a session cookie beside its bearer. With
+`auth.kind: 'csrf'` or `'none'` nothing changes either way.
+
 ### Exposed
 
 ```ts
@@ -561,6 +586,14 @@ export interface ExplorerConfig {
    *  Default false; the desktop app uses it to open each document in its own
    *  window. */
   openInHost?: boolean;
+
+  /** The viewer's `<img>`, `<audio>`, `<video>` and PDF `<object>` requests
+   *  are signed without the header: the host adds the key (the desktop app)
+   *  or the browser holds a session cookie (the web app). Unset, with
+   *  `auth.kind` 'bearer' or 'basic', the viewer fetches those files and shows
+   *  them from memory (since 0.69.2). See "Pictures, PDFs, sound and film in
+   *  the viewer". */
+  mediaRequestsSigned?: boolean;
 
   /** Remember how each folder was last viewed (view mode + sort), Windows
    *  Explorer style. Default on - the opt-out is for an embed with one shape

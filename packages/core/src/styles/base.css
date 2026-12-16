@@ -5949,8 +5949,11 @@ filex-explorer {
    box itself is ItemCheck (.fe-list__check, the list's own tick). It shows
    when the card is hovered (where hovering exists — see the star note), when
    something inside the card is focused, when the card is selected, and on
-   every card once anything is selected — which is how a finger, with no
-   hover, finds the next box to tick after a long press selected the first.
+   every card once anything is selected.
+   On a screen that cannot hover (a phone) it is always there, as the list's
+   box is (#494): hidden until a long press had selected something, it was a
+   box nobody could see, and a finger aimed at its corner opened the card -
+   measured on a phone, the tap opened the viewer instead of ticking.
    ⚠ Hidden means `pointer-events: none` as well: an invisible box would take
    the tap meant to open the card under it. */
 .fe-item-check {
@@ -6005,6 +6008,33 @@ filex-explorer {
     opacity: 0;
   }
 }
+@media (hover: none) {
+  .fe-grid__card .fe-item-check,
+  .fe-gal__card .fe-item-check {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .fe-grid__card .fe-grid__lead--pick > .fe-grid__tile {
+    opacity: 0;
+  }
+}
+/* A finger's target is the area around the box, not the box (#494): the box
+   stays 20px square, the same in the list, the grid and the gallery, and the
+   wrapper that takes the tap (the one with the click) reaches 44px around it
+   (WCAG 2.5.5). The list needs none of this: its whole tick cell is the
+   target. On the grid the reach stops short of the name beside the box, so a
+   tap on the name still opens the card. Inherits `pointer-events: none` while
+   the box is hidden, so a hidden box takes no tap. */
+@media (pointer: coarse) {
+  .fe-item-check::before {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+  .fe-grid__lead > .fe-item-check::before {
+    inset-inline: -6px;
+  }
+}
 /* On a gallery card it is the thumbnail's top-left corner, opposite the star. */
 .fe-gal__check {
   position: absolute;
@@ -6018,6 +6048,10 @@ filex-explorer {
 .filex-star-btn.is-card {
   width: 26px;
   height: 26px;
+  /* ⚠ A host's `button { min-height }` (the phone app's 44px) would make the
+     round chip an upright pill beside the card's checkbox (#494, lesson #639). */
+  min-width: 0;
+  min-height: 0;
   padding: 0;
   justify-content: center;
   border-radius: 999px;
@@ -6783,6 +6817,15 @@ filex-explorer {
    at ~104px the name column is ~30px and every card reads as an ellipsis. */
 .fe--density-compact .fe-grid {
   grid-template-columns: repeat(auto-fill, 186px);
+}
+/* A narrow explorer (under 560px: a phone held upright, a slim embed) has no
+   room for two 186px tracks and their gaps, so the fixed track drew ONE card
+   and left the other half of the screen empty (#494, measured on a 384px
+   phone). There the cards share the width instead: two to a row on a phone,
+   one across a screen under ~336px. After the density rule on purpose: same
+   weight, so the later one wins in either density. */
+.fe--narrow .fe-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
 }
 
 .fe-grid__card {
@@ -7770,6 +7813,12 @@ filex-explorer {
   -webkit-appearance: none;
   width: 20px;
   height: 20px;
+  /* ⚠ Said outright: a host's `button` rule reaches this box (core lesson
+     #639). The filex phone app's `button { min-height: 44px }`, a touch
+     target for its own screens, drew it 20×44 on a phone, a tall bar in
+     every list row (#494). The target is the cell around it, not the box. */
+  min-width: 0;
+  min-height: 0;
   flex: 0 0 20px;
   margin: 0;
   padding: 0;
@@ -8887,8 +8936,13 @@ filex-explorer {
    cluster (search collapses behind a magnifier there, so the row is not the
    same shape). They still have to be the SAME BUTTON: measured at 390px the
    six icons came out as six bordered boxes while the identical six at 1440
-   were flat, which is one control wearing two costumes by viewport. */
-.fe-toolbar--narrow > .fe-btn--icon-only {
+   were flat, which is one control wearing two costumes by viewport.
+   The nav toggle is one of them: since it moved into the brand corner
+   (`.fe-toolbar__brand`, gezinti:g3) the child selector no longer reached it,
+   and on a phone it was the one framed box beside the flat "⋯" (#494,
+   measured in the filex phone app). */
+.fe-toolbar--narrow > .fe-btn--icon-only,
+.fe-toolbar--narrow > .fe-toolbar__brand > .fe-btn--icon-only {
   height: var(--fe-h-md);
   min-width: var(--fe-h-md);
   justify-content: center;
@@ -8897,7 +8951,8 @@ filex-explorer {
   background: transparent;
   color: var(--fe-text-muted);
 }
-.fe-toolbar--narrow > .fe-btn--icon-only:hover:not(:disabled) {
+.fe-toolbar--narrow > .fe-btn--icon-only:hover:not(:disabled),
+.fe-toolbar--narrow > .fe-toolbar__brand > .fe-btn--icon-only:hover:not(:disabled) {
   background: var(--fe-bg-hover);
   border-color: transparent;
   color: var(--fe-text);
@@ -8905,7 +8960,8 @@ filex-explorer {
 /* …except when it is pressed: the nav toggle and a search with a live query
    both say so with the shared active style, and a transparent border would
    erase it. */
-.fe-toolbar--narrow > .fe-btn--icon-only.is-active {
+.fe-toolbar--narrow > .fe-btn--icon-only.is-active,
+.fe-toolbar--narrow > .fe-toolbar__brand > .fe-btn--icon-only.is-active {
   background: var(--fe-primary-soft);
   border-color: transparent;
   color: var(--fe-primary-ink);
@@ -9958,6 +10014,18 @@ filex-explorer {
   font-family: var(--fe-font);
   font-size: var(--fe-text-md);
   cursor: pointer;
+}
+/* A narrow explorer (under 560px) has no room for two 186px drives either:
+   Home drew one card and left the other half of a phone empty, as the grid
+   did (#494). There the cards share the width, the grid's own narrow rule
+   (`.fe--narrow .fe-grid`), and a card fills its track; `min-width: 0` lets a
+   long drive name end in an ellipsis rather than widen the track. */
+.fe--narrow .fe-home__storages {
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+}
+.fe--narrow .fe-home__storage {
+  width: auto;
+  min-width: 0;
 }
 .fe-home__storage:hover {
   background: var(--fe-bg-hover);

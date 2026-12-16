@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.2] - 2026-12-16
+
+### Fixed
+
+- **The viewer shows pictures, PDFs and sound under a key-in-a-header
+  sign-in** (task #494). Its `<img>`, `<audio>`, video player and PDF
+  `<object>` loaded the preview address, and an element's request carries no
+  header: with `auth.kind: 'bearer'` or `'basic'` (the filex phone app, an
+  embed behind a token proxy) a photo opened to a broken picture and its
+  name, while text files, which the viewer fetches, opened. Under such a
+  sign-in the viewer now fetches a picture, a PDF and a sound or film up to
+  200 MB itself and shows it from memory; a bigger film is left to the
+  player's "could not load", with the Download and the apps that open it. A
+  host whose element requests are signed anyway says so with
+  `config.mediaRequestsSigned`: the desktop app adds the key itself and the
+  web app holds a session cookie beside its bearer, so their films still
+  stream. With a cookie-only session nothing changes.
+- **On a phone every grid and gallery card shows its checkbox, and every
+  checkbox is square** (task #494). The card's box appeared only after a long
+  press had selected something, so on a screen that cannot hover it was a
+  box nobody saw, and a tap aimed at a photo's corner opened the photo
+  instead of ticking it. It now stays on screen, as a list row's does; with a
+  mouse it still shows on hover and once something is selected. A host
+  page's own `button { min-height }` rule (the filex phone app's 44px touch
+  target) also reached the box and drew it as a tall bar in every list row;
+  the box now states its size, 20px square in the list, the grid and the
+  gallery, and a finger's target is the area around it.
+- **The grid and Home's drives fill a phone's width** (task #494). Their
+  fixed 186px cards left room for one card on a screen under ~410px, and the
+  other half of the screen stayed empty. In a narrow explorer (under 560px)
+  the cards now share the width: two to a row on a phone.
+- **On a phone the navigation toggle is flat, like the "⋯" beside it** (task
+  #494). The narrow header draws its icon buttons without a frame, but the
+  toggle sits in the header's corner, where that rule did not reach it, and it
+  was the one framed box in the row.
+
 ## [0.69.1] - 2026-12-16
 
 ### Fixed

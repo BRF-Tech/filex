@@ -51,6 +51,7 @@ import { fileIconTile } from '../lib/fileIcons';
 import { visibleName } from '../lib/nameRule';
 import { actionIconSvg } from '../lib/actionIcons';
 import { requestFailure, sayFailure } from '../lib/errorWords';
+import { inlinePdfViewer, mediaBlobType, mediaFetchWanted } from '../lib/mediaSource';
 import { createArchivePreviewCache } from '../lib/archivePreviewCache';
 import { isOfficeExt, isTextEditable, isTextualMime } from '../lib/serverRules';
 import { withAppBase } from '../lib/appBase';
@@ -113,6 +114,13 @@ const props = defineProps<{
   openMode?: 'edit' | 'view';
   authHeaders?: () => Record<string, string> | Promise<Record<string, string>>;
   authCredentials?: RequestCredentials;
+  /**
+   * #494 - the sign-in is a header the page holds and nothing puts it on an
+   * element's request (lib/mediaSource `mediaNeedsFetch`): a picture, a PDF
+   * and a sound or film up to 200 MB are fetched with `authHeaders` and shown
+   * from memory. Unset: the elements load the preview address, as before.
+   */
+  fetchMedia?: boolean;
   /** New rich-viewer config (forwarded by FileExplorer from ExplorerConfig). */
   drawioUrl?: string | null;
   pdfWorkerUrl?: string | null;
@@ -866,6 +874,75 @@ function showFetchError(f: { text: string; detail?: string }): void {
   fetchError.value = f.text;
   fetchErrorDetail.value = f.detail ?? null;
 }
+
+/* #494 - a picture, a PDF, a sound or a film under a sign-in the elements
+   cannot carry: fetched here and shown from memory (lib/mediaSource). */
+const mediaUrl = ref<string | null>(null);
+const mediaError = ref<string | null>(null);
+const mediaErrorDetail = ref<string | null>(null);
+/** Bumped per file, so a late answer never lands on the next one. */
+let mediaGen = 0;
+
+const mediaFetched = computed(
+  () =>
+    props.open &&
+    !!props.file &&
+    mediaFetchWanted({
+      fetchMedia: props.fetchMedia === true,
+      kind: kind.value,
+      url: src.value,
+      size: props.file.size,
+      inlinePdf: inlinePdfViewer(),
+    }),
+);
+/** What the `<img>`, `<audio>`, video player and PDF `<object>` load. */
+const mediaSrc = computed(() => (mediaFetched.value ? (mediaUrl.value ?? '') : src.value));
+
+function dropMedia(): void {
+  mediaGen++;
+  if (mediaUrl.value) URL.revokeObjectURL(mediaUrl.value);
+  mediaUrl.value = null;
+  mediaError.value = null;
+  mediaErrorDetail.value = null;
+}
+
+async function loadMedia(url: string): Promise<void> {
+  dropMedia();
+  const gen = mediaGen;
+  try {
+    const headers: Record<string, string> = {};
+    if (props.authHeaders) Object.assign(headers, await props.authHeaders());
+    // The viewer's headers are built for its JSON calls; a GET has no body.
+    delete headers['Content-Type'];
+    const res = await fetch(url, { headers, credentials: props.authCredentials || 'same-origin' });
+    if (!res.ok) throw requestFailure(res.status, await res.text().catch(() => ''), props.locale);
+    // A sign-in that lapsed in front of filex (a token proxy) is answered with
+    // its login page, followed here to a 200: a page is never the file.
+    if (/^text\/html\b/i.test(res.headers.get('content-type') || '')) {
+      throw new Error(`the preview answered a page, not the file (${res.url || url})`);
+    }
+    const blob = await res.blob();
+    if (gen !== mediaGen) return;
+    const type = mediaBlobType(blob.type || res.headers.get('content-type'), props.file?.mime_type, ext(props.file));
+    mediaUrl.value = URL.createObjectURL(type === blob.type ? blob : new Blob([blob], { type }));
+  } catch (err) {
+    if (gen !== mediaGen) return;
+    const f = said(err, 'err.load_failed');
+    mediaError.value = f.text;
+    mediaErrorDetail.value = f.detail ?? null;
+  }
+}
+
+watch(
+  () => [mediaFetched.value, src.value] as const,
+  ([wanted, url]) => {
+    if (wanted) void loadMedia(url);
+    else dropMedia();
+  },
+  { immediate: true },
+);
+onBeforeUnmount(dropMedia);
+
 const rawText = ref<string>('');
 const MAX_TEXT_BYTES = 1_000_000;
 const tooLarge = ref(false);
@@ -2354,10 +2431,21 @@ onBeforeUnmount(() => {
         @click.self="onGroundClick"
       >
         <div v-if="file" class="fe-preview" :class="[stageModifier, { 'fe-preview--image-expanded': canZoom && imageMode !== 'fit' }]" @click.self="onGroundClick">
-          <template v-if="kind === 'image'">
+          <!-- #494 - a medium being fetched (lib/mediaSource): the element
+               waits for its bytes; an element with no source would paint a
+               broken picture or a dead player first. -->
+          <template v-if="mediaFetched && !mediaUrl">
+            <div v-if="mediaError" class="fe-preview__fallback" data-testid="preview-media-error">
+              <p>{{ mediaError }}</p>
+              <p v-if="mediaErrorDetail" class="fe-preview__error-detail" data-testid="preview-error-detail">{{ mediaErrorDetail }}</p>
+              <a :href="download" class="fe-btn fe-btn--primary">{{ t('viewer.download') }}</a>
+            </div>
+            <div v-else class="fe-preview__fallback" data-testid="preview-media-loading">{{ t('viewer.loading') }}</div>
+          </template>
+          <template v-else-if="kind === 'image'">
             <img
               ref="imgEl"
-              :src="src"
+              :src="mediaSrc"
               :alt="displayName"
               class="fe-preview__image"
               :style="imageStyle"
@@ -2368,7 +2456,7 @@ onBeforeUnmount(() => {
             <!-- #145: played by the browser; when it cannot, says so, why,
                  and offers the download and the apps that open it. -->
             <VideoPreview
-              :src="src"
+              :src="mediaSrc"
               :locale="locale"
               :download-url="download"
               :openers="videoOpeners"
@@ -2378,10 +2466,10 @@ onBeforeUnmount(() => {
             />
           </template>
           <template v-else-if="kind === 'audio'">
-            <audio :src="src" controls class="fe-preview__audio" />
+            <audio :src="mediaSrc" controls class="fe-preview__audio" />
           </template>
           <template v-else-if="kind === 'pdf'">
-            <object :data="src" type="application/pdf" class="fe-preview__iframe">
+            <object :data="mediaSrc" type="application/pdf" class="fe-preview__iframe">
               <div class="fe-preview__fallback">
                 <!-- ikon:emoji — the file's own tile, the one the row behind
                      this overlay is wearing. -->
@@ -2391,7 +2479,7 @@ onBeforeUnmount(() => {
                 <!-- The preview, as it says - not the download (GitHub #124):
                      a new tab shows the PDF in the browser's own viewer. The
                      Download control downloads. -->
-                <a :href="src" class="fe-btn fe-btn--primary" target="_blank" rel="noopener">{{ t('viewer.open_in_new_tab') }}</a>
+                <a :href="mediaSrc" class="fe-btn fe-btn--primary" target="_blank" rel="noopener">{{ t('viewer.open_in_new_tab') }}</a>
               </div>
             </object>
           </template>

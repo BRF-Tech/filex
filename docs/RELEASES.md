@@ -19,14 +19,45 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.69.0, 16 December 2026
-Saved searches follow your account, scanned PDFs become searchable, and a copy or move between storages can be paused, resumed and retried. Save search in Advanced search keeps a query and its filters on your account, and the navigation panel lists it on every device; opening it shows what matches now, as you. With content search on, a PDF whose pages have no text layer is read by OCR in a queue job of its own, where Poppler's pdftoppm and Tesseract are installed (the full image ships pdftoppm). In the operations center a transfer between storages pauses at a file boundary, resumes where it stopped and, after a failure or a cancel, carries on without sending again what already arrived; a move of several sources removes the ones that arrived and names the ones that stayed. Very large folders open at once: the list, the grid and the gallery draw only the rows in view, thanks to @KarmaRich (pull request #184, issue #180). An administrator can make a storage public, so its files can be read over the S3 gateway without a key, behind a confirmation and a warning, thanks to @mgarmash (pull request #185). In Chrome or Edge, a folder or a selection dragged out of the web explorer arrives as one ZIP. In multi-tenant mode a tenant can have a storage quota for all its accounts together. Admin → Diagnostics and filex doctor check the staging disk, migrations, storages and the update feed and leave nothing behind. A file uploaded in chunks (above 8 MiB by default) records a SHA-256 checksum the inspector shows. In the desktop app, Keep on this computer names an account's own folder after its owner (issue #163), and a server on a private address can be used over plain HTTP after a warning, as @PrasadRD asked (issue #173). The Helm chart's bundled S3 gateway reads its settings from a ConfigMap and its credentials from a Secret, and the chart can run ClamAV next to filex, gives the bundled PostgreSQL time to start, and keeps Recreate as the default with RollingUpdate as an opt-in for installs that can take it, thanks to @factoryhub (pull requests #175, #177 and #179, issues #174 and #181). Copies between storages now count against the quota, and finished operations are removed after 30 days. The upgrade runs two database migrations.
+::: tip Latest - v0.69.1, 16 December 2026
+A patch for very large folders, by @KarmaRich (pull request #186). Opened straight from its address, a folder of more than 300 files no longer mounts every row of the list for a moment before the list draws only the rows in view, and a long drag of the scrollbar in the list, the grid or the gallery stays where it is dropped instead of running on to the bottom: the browser's scroll anchoring is now off on those views. Nothing else changes, and there is no migration.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.69.0
-docker pull ghcr.io/brf-tech/filex:full-v0.69.0
+docker pull ghcr.io/brf-tech/filex:slim-v0.69.1
+docker pull ghcr.io/brf-tech/filex:full-v0.69.1
 ```
+
+## v0.69.1
+
+<span class="filex-release-date">16 December 2026</span>
+
+A patch for very large folders, by @KarmaRich (pull request #186). Opened straight from its address, a folder of more than 300 files no longer mounts every row of the list for a moment before the list draws only the rows in view, and a long drag of the scrollbar in the list, the grid or the gallery stays where it is dropped instead of running on to the bottom: the browser's scroll anchoring is now off on those views. Nothing else changes, and there is no migration.
+
+## What changed
+
+### Fixed
+
+- **A big folder opened from its address no longer draws every row first,
+  and a long scrollbar drag stays where it is dropped** (by @KarmaRich in
+  [PR #186](https://github.com/BRF-Tech/filex/pull/186)). In 0.69.0 a folder
+  of more than 300 files opened straight from its address mounted every row
+  of the list view for a moment before the window took over (all 1,200 rows
+  of a 1,200-file folder, measured); it now draws the rows near the top until
+  the list has its scroller. While the list, the grid or the gallery draws
+  only the rows near the viewport, the browser's scroll anchoring is off on
+  it: anchored to the rows and spacers that change under the viewport, a long
+  drag of the scrollbar could run on to the bottom of the folder. A view with
+  no scroller of its own, on a page that scrolls itself, still draws every row.
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0691---2026-12-16)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.69.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.69.1`
 
 ## v0.69.0
 
@@ -1899,162 +1930,13 @@ Snap package: published with v0.60.2 (Snap Store outage).
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.60.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.60.1`
 
-## v0.60.0
-
-<span class="filex-release-date">12 November 2026</span>
-
-Uploaders, mail and page templates, and short links through an app. An uploader is a key for one program - ShareX, curl, a phone shortcut, a script - that drops files into one folder and answers each with a public or a private link and a deletion link: Account settings → Uploaders makes one and hands you ShareX's settings file with your address and the key already in it, and the old POST /api/sharex/upload keeps working, deprecated. Every mail filex sends and every page a link opens is now a Liquid template the administrator, or a tenant's administrator, rewrites under Settings → Templates, with a live preview in every language and a test mail; an edited template runs in a WebAssembly sandbox and carries no script, and mails go out as HTML with a plain-text part. A link's pages wear the branding of the tenant it was made in, at any address. Apps can now ask to be set up once in a wizard, keep data of their own beside filex's database (FILEX_APP_DATA_DSN when several replicas share it), answer public addresses of their own, and hold the link-shortener role, which puts Get short link in the share dialog, on file requests, in My shares and on an uploader's answers. The upgrade runs three database migrations.
-
-## What changed
-
-### Added
-
-- **Short links, through an app.** An app can hold the link-shortener role:
-  the share dialog, file requests and My shares offer **Get short link**, the
-  short address is the one to copy, a mailed link carries it, and an
-  uploader can answer each upload with it (**Short link**). The app
-  keeps its links; filex answers each visit with a redirect, a page it draws,
-  or one "not available" page for every miss, holds a guesser back (20 misses
-  in 10 minutes, 100 a day) and keeps a flood off the rest of the server.
-  [APP-PLUGINS.md → Short links](./APP-PLUGINS.md#short-links).
-- **Setting an app up.** An app can ask to be set up once before it runs: it
-  installs as *Needs setup*, and its wizard (its own questions, the addresses
-  of its routes, who may use it) opens after the install. **Reconfigure**
-  erases what the app keeps and opens the wizard again; removing an app that
-  keeps data asks for its name typed back, then erases it.
-  [APP-PLUGINS.md → Setting an app up](./APP-PLUGINS.md#setting-an-app-up).
-- **For app authors:** public routes (`routes`, answered on warm instances),
-  an app's own data (`data_*`, never in filex's database; `FILEX_APP_DATA_DSN`
-  for a database shared by replicas), the `setup` block and placement, the
-  `link_shortener` role and `pkg/pluginkit/shortcode`.
-  [APP-PLUGINS-API.md → Public routes](./APP-PLUGINS-API.md#public-routes-060).
-- **Uploaders: a key for one program that drops files into one folder and
-  answers with a link.** **Account settings → Uploaders** (web app, admin panel,
-  desktop app) makes one: a name, a storage and folder, a **public** link (a
-  share link that opens in the browser) or a **private** one (the file in filex,
-  behind sign-in and the reader's permission), and a link life that the form
-  says the server's ceiling for (`share.max_ttl_days`). The key is shown once,
-  with **Download ShareX settings (.sxcu)** - one file ShareX lists under
-  images, text and files, built by the server with your address and the key -
-  and a `curl` line; curl, PowerShell, phone shortcuts and Flameshot use the
-  same request. **New key** replaces a lost one, **Delete** ends it
-  ([UPLOADERS.md](./UPLOADERS.md)).
-- **`POST /api/uploads`, the upload door.** Multipart `file`, the key as
-  `Authorization: Bearer`; answers `{url, deletion_url, thumbnail_url}`, or
-  `{error, code}` with `error` written for the person a tool shows it to. The
-  key is not an API key: no other route looks it up, the request names no
-  folder, and an upload is always a new name - a leaked tool config adds files
-  to one folder and does nothing else. Each upload is checked as its owner as
-  the account is now (`access.api`, `share.links` for a public link, the
-  folder's storage by its id and tenant) and written to the audit log
-  (`uploader.upload`). Managing uploaders over the API: `/api/auth/uploaders`.
-- **A deletion link for every upload, `/x/{token}`.** Opening it never deletes,
-  because link previews in chat apps fetch every URL: it shows a one-language
-  page with the file's name and a **Delete** button; the button moves that one file
-  to its owner's trash and revokes its public link. One use; it names the
-  file, not its path; it outlives the uploader that made it
-  (`uploader.file_delete` in the audit log).
-- **Mail and page templates: every mail filex sends and every page a link
-  opens is HTML and CSS you can rewrite.** **Admin → Settings → Templates**
-  lists them: the nine mails and the frame they share, the public pages and
-  theirs (the PIN gate, "this link is not available", the waits while a ZIP or
-  a download is prepared, the pages for a browser without JavaScript, a
-  deletion link's two pages), the public link
-  page's frame, and short texts on a share's or a file request's page (a
-  title, an introduction, a footer line). Each is written in
-  [Liquid](https://shopify.github.io/liquid/) in filex's code editor (the
-  file preview's Monaco: colours, line numbers, the line the engine refused
-  marked), with its variables listed, a live preview in every language the
-  server speaks and a test mail to your own address. The install's administrator edits the install's; on a
-  multi-tenant install a tenant's administrator edits their own tenant's;
-  **Back to the default** removes an edit. Colours, logo, name and footer
-  still come from Branding, and every template wears them. An edited template
-  runs in a WebAssembly sandbox with ceilings on time, memory and output,
-  includes nothing but filex's own pieces, and is sanitized: no script, event
-  handler or `javascript:` address reaches a mail or a page, and the public
-  pages carry a nonce-based Content-Security-Policy. A template that fails
-  when it is used is replaced by filex's own for that mail or page, and the
-  editor shows the error ([TEMPLATES.md](./TEMPLATES.md); API
-  `/api/admin/templates`).
-
-### Changed
-
-- **Apps answer with far less work per call.** filex's copy of the extism SDK
-  (`backend/third_party/extism-go-sdk`, one patch, its `FILEX.md` says what
-  and why) keeps the functions an app instance calls instead of building them
-  again on every call: a warm call of an app's public route allocates 5.7 KB
-  instead of 262 KB. Every app call (actions, screens, thumbnails, routes)
-  goes through it.
-- **Mails are HTML with a plain-text part.** Every mail - a share, a file
-  request, access given, a new account, a notification and the digest, the
-  SMTP test, the cloud sign-up code, an app's mail - is sent as
-  `multipart/alternative`: its template's HTML, in the branding's colours and
-  logo, and a plain-text part made from it (or written by the administrator).
-  Until now every mail was plain text. The sentences are the language packs'
-  as before.
-- **A link's pages wear the templates and branding of the tenant the link was
-  made in.** On a multi-tenant install a link's pages - the public link page
-  (its title, icon, logo, name and colours, asked from the new
-  `GET /api/public/{s,d}/{token}/branding`), and the server-drawn ones: its
-  PIN gate, a folder or an upload page without JavaScript, the ZIP wait, a
-  deletion link's pages - used the branding of the address they were opened
-  at; they now use the link's tenant's, at any address. A page that belongs
-  to no link, and every "this link is not available" page, still uses the
-  address's, so it says nothing about whose link a token was. A mail uses the
-  tenant of the link it carries, else the addressee's, else the sender's
-  ([TEMPLATES.md](./TEMPLATES.md#who-edits-which-templates)).
-- **Go dependencies.** Added `github.com/osteele/liquid` v1.9.2 (the template
-  language) and `github.com/andybalholm/cascadia` v1.3.5 (CSS selectors, to
-  move a mail's stylesheet into its elements). Moved with them:
-  `github.com/spf13/cobra` 1.8.1 → 1.10.2, `github.com/spf13/pflag` 1.0.5 →
-  1.0.10, `github.com/fatih/color` 1.17.0 → 1.18.0 and
-  `github.com/mattn/go-colorable` 0.1.13 → 0.1.14 - the CLI's command line
-  and colours. Its help and its errors read exactly as before; `filex completion` now prints cobra 1.10's scripts, which complete the same
-  commands and flags (bash handles the active help itself, and the PowerShell
-  script also works in Constrained Language Mode). Install the completion
-  script again after updating if you saved it to a file.
-- **For the maintainers: the release train's merge queue checks a merge
-  before `main` moves to it.** `pnpm merge-queue` makes each merge in a
-  worktree of its own (`.claude/worktrees/merge-queue`), builds there the
-  workspace packages its `--check` commands import (`packages/core` and the
-  ones it imports, from that merge's own source, or proves their dist is
-  built from it), runs every check there, and fast-forwards `main` only to a
-  green merge. A red check used to stay on `main` as a merge commit, and a
-  web check read whatever `packages/core/dist` the checkout held
-  ([CONTRIBUTING.md → The merge queue](./CONTRIBUTING.md#the-merge-queue-pnpm-merge-queue---queue-file)).
-
-### Deprecated
-
-- **`POST /api/sharex/upload` is deprecated and is removed in the next major
-  release.** It keeps working exactly as before - an API key with `write`, the
-  `folder` field, the `{"url": …}` answer - and now also answers a
-  `Deprecation: true` header. Its file events and webhooks keep
-  `origin: "sharex"` until it is removed, so a webhook consumer reading the old
-  path sees no change; uploads through the new door carry `origin: "uploader"`.
-  Moving: make an uploader, import its `.sxcu`, delete the API key you made
-  for ShareX ([UPLOADERS.md](./UPLOADERS.md#moving-from-the-sharex-endpoint)).
-
-### Removed
-
-- **The hand-edited ShareX configs in `docs/sharex/`.** They needed the host
-  and an API key typed into three files; an uploader's settings file is made
-  for you with both in it. `docs/SHAREX.md` points to Uploaders.
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0600---2026-11-11)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.60.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.60.0`
-
 ## Earlier releases
 
-The 153 releases before v0.60.0, in brief. Full notes are on GitHub.
+The 154 releases before v0.60.1, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.60.0](https://github.com/BRF-Tech/filex/releases/tag/v0.60.0) | 12 November 2026 | Uploaders, mail and page templates, and short links through an app. An uploader is a key for one program - ShareX, curl, a phone shortcut, a script - that drops files into one folder and answers each with a public or a private… |
 | [v0.59.1](https://github.com/BRF-Tech/filex/releases/tag/v0.59.1) | 9 November 2026 | Reviewing an app update no longer waits for the whole app to download. The permission review of an app from a repository or an address - an install, an update, a store link, a plugin request - downloaded the module, the interface… |
 | [v0.59.0](https://github.com/BRF-Tech/filex/releases/tag/v0.59.0) | 6 November 2026 | The certificate check is now each connection's own: every S3, WebDAV and FTPS storage and every replication target has its own Skip certificate verification switch in its advanced settings, so a NAS with a self-signed certificate… |
 | [v0.58.2](https://github.com/BRF-Tech/filex/releases/tag/v0.58.2) | 6 November 2026 | A file on a mount inside a local storage can now be deleted. The trash lives at the storage root, so a delete from an rclone mount, an NFS share or a second disk under that root was a rename across filesystems, which the… |
@@ -2211,4 +2093,4 @@ The 153 releases before v0.60.0, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-16 from 173 published releases.</small>
+<small>Last refreshed 2026-12-16 from 174 published releases.</small>

@@ -42,6 +42,8 @@ const props = defineProps<{
   onlyOfficeConfigEndpoint?: string | null;
   authHeaders?: () => Record<string, string> | Promise<Record<string, string>>;
   authCredentials?: RequestCredentials;
+  /** #494 - PreviewModal `fetchMedia`: the elements cannot carry the sign-in. */
+  fetchMedia?: boolean;
   drawioUrl?: string | null;
   pdfWorkerUrl?: string | null;
   viewerBaseUrl?: string | null;
@@ -163,6 +165,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true));
     open-mode="view"
     :auth-headers="authHeaders"
     :auth-credentials="authCredentials"
+    :fetch-media="fetchMedia"
     :drawio-url="drawioUrl"
     :pdf-worker-url="pdfWorkerUrl"
     :viewer-base-url="viewerBaseUrl"

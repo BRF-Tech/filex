@@ -18,7 +18,8 @@
  * checkbox it selects it, any other click will open."
  *
  * So the rule this spec pins, on a touch-emulating Chromium at phone size AND
- * with a mouse at desktop size, in the list and on grid cards:
+ * with a mouse at desktop size, in the list and on grid and gallery cards
+ * (on a phone every card shows its box, as the list does - #494):
  *
  *   - the checkbox is the only click or tap that selects (shift extends);
  *   - any other click or tap on an item opens it — beside the name, with a
@@ -145,7 +146,7 @@ test.afterAll(async ({ request }) => {
  * before the assertion ran. The browser key is a cache of the account's
  * answer — never the answer.
  */
-async function openExplorer(page: Page, view: 'list' | 'grid' = 'list') {
+async function openExplorer(page: Page, view: 'list' | 'grid' | 'gallery' = 'list') {
   await page.addInitScript(
     ([key, mode]) => {
       localStorage.setItem('filex.tourDone', '1');
@@ -160,6 +161,7 @@ async function openExplorer(page: Page, view: 'list' | 'grid' = 'list') {
   await page.goto(`/admin/explore?storage=${encodeURIComponent(STORAGE)}`);
   await expect(row(page, 'photos')).toBeVisible({ timeout: 15_000 });
   if (view === 'grid') await expect(page.locator('.fe-grid__card').first()).toBeVisible();
+  if (view === 'gallery') await expect(page.locator('.fe-gal__card').first()).toBeVisible();
 }
 
 test.describe('Phone — a tap anywhere on an item opens it (issue #26)', () => {
@@ -263,32 +265,156 @@ test.describe('Phone — a tap does not depend on the click (issue #26, third ro
   });
 });
 
-test.describe('Phone — grid cards (issue #26, fourth round)', () => {
+for (const view of ['grid', 'gallery'] as const) {
+  test.describe(`Phone — ${view} cards (issue #26, #494)`, () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+    test.skip(({ browserName }) => browserName === 'firefox', 'Playwright cannot emulate a phone in Firefox (isMobile is not supported there)');
+
+    test.beforeEach(async ({ page }) => openExplorer(page, view));
+
+    // #494: the box used to stay hidden until a long press had selected
+    // something. A finger aimed at its corner then opened the card - on a
+    // phone, the tap on a photo's box opened the viewer.
+    test('every card shows its box; a tap on the box ticks and opens nothing; a tap on a card opens', async ({ page }) => {
+      const png = row(page, 'dot.png');
+      const other = row(page, 'other.txt');
+
+      await expect(other.locator('.fe-item-check'), 'the box is there before anything is selected').toHaveCSS('opacity', '1');
+      await checkOf(other).tap();
+      await expect(other).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('.fe-viewer'), 'a tap on the box opens nothing').toHaveCount(0);
+
+      await checkOf(png).tap();
+      await expect(png).toHaveAttribute('aria-selected', 'true');
+      await expect(other).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('.fe-viewer')).toHaveCount(0);
+
+      await nameOf(row(page, 'photos')).tap();
+      await expect(row(page, 'photos/inner.txt'), 'a card tap opens even with a selection').toBeVisible({ timeout: 10_000 });
+    });
+
+    test('a long press still selects the card and opens its menu', async ({ page }) => {
+      test.skip(test.info().project.name !== 'chromium', 'a real long press goes through CDP Input.dispatchTouchEvent, which only Chromium has (longPress)');
+      const png = row(page, 'dot.png');
+      await longPress(png);
+      await expect(png).toHaveAttribute('aria-selected', 'true');
+      await closeMenuAfterLift(page);
+      await expect(page.locator('.fe-viewer')).toHaveCount(0);
+    });
+  });
+}
+
+/**
+ * #494, measured on a phone: the filex phone app's stylesheet has a bare
+ * `button { min-height: 44px }` (a touch target for its own screens), and the
+ * explorer is not in a shadow root, so the rule reached the checkbox and drew
+ * it 20×44 in every list row. The same host rule is put on the page here.
+ */
+const HOST_BUTTON_RULE =
+  'button { min-height: 44px; padding: 0.55rem 1rem; border-radius: 10px; border: 1px solid #ccc; }';
+
+for (const view of ['list', 'grid', 'gallery'] as const) {
+  test.describe(`Phone — the ${view} box is square under a host's button rule (#494)`, () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+    test.skip(({ browserName }) => browserName === 'firefox', 'Playwright cannot emulate a phone in Firefox (isMobile is not supported there)');
+
+    test.beforeEach(async ({ page }) => {
+      await openExplorer(page, view);
+      await page.addStyleTag({ content: HOST_BUTTON_RULE });
+    });
+
+    test('every box is 20px square and a tap on it ticks', async ({ page }) => {
+      const boxes = page.locator('.fe-list__check');
+      await expect(boxes.first()).toBeVisible();
+      const sizes = await boxes.evaluateAll((els) =>
+        els
+          .filter((el) => (el as HTMLElement).offsetParent !== null)
+          .map((el) => {
+            const r = el.getBoundingClientRect();
+            return { w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 };
+          }),
+      );
+      expect(sizes.length, 'boxes on screen').toBeGreaterThan(1);
+      for (const s of sizes) {
+        expect(Math.abs(s.w - s.h), `square, not ${s.w}×${s.h}`).toBeLessThanOrEqual(1);
+        expect(s.w, `20px, not ${s.w}`).toBeGreaterThanOrEqual(19);
+        expect(s.w, `20px, not ${s.w}`).toBeLessThanOrEqual(21);
+      }
+      const other = row(page, 'other.txt');
+      await checkOf(other).tap();
+      await expect(other).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('.fe-viewer')).toHaveCount(0);
+    });
+
+    test('a finger just outside the box still ticks it', async ({ page }) => {
+      test.skip(view === 'list', 'the list row\'s whole tick cell is the target already');
+      test.skip(!(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)), 'this engine does not report a coarse pointer under touch emulation');
+      const other = row(page, 'other.txt');
+      const box = await checkOf(other).boundingBox();
+      if (!box) throw new Error('the box has no box');
+      // 6px below the box's lower edge: outside the 20px box, inside the
+      // 44px reach of the wrapper around it.
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height + 6);
+      await expect(other).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('.fe-viewer')).toHaveCount(0);
+    });
+  });
+}
+
+test.describe('Phone — the grid fills the width (#494)', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
   test.skip(({ browserName }) => browserName === 'firefox', 'Playwright cannot emulate a phone in Firefox (isMobile is not supported there)');
 
-  test.beforeEach(async ({ page }) => openExplorer(page, 'grid'));
+  // Measured on a 384px phone: the fixed 186px track left room for one card,
+  // and the other half of the screen stayed empty.
+  test('two cards to a row, and no half of the screen left empty', async ({ page }) => {
+    await openExplorer(page, 'grid');
+    const grid = page.locator('.fe-grid').first();
+    const tracks = await grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/).map(parseFloat));
+    expect(tracks.length, `tracks: ${tracks.join(' ')}`).toBeGreaterThanOrEqual(2);
+    const g = await grid.boundingBox();
+    if (!g) throw new Error('the grid has no box');
+    const used = tracks.reduce((a, b) => a + b, 0);
+    expect(used, `the cards use ${used}px of ${g.width}px`).toBeGreaterThan(g.width * 0.8);
+  });
 
-  test('a card checkbox stays out of the way until something is selected, then ticks; a tap on a card opens', async ({ page }) => {
-    test.skip(test.info().project.name !== 'chromium', 'a real long press goes through CDP Input.dispatchTouchEvent, which only Chromium has (longPress)');
-    const png = row(page, 'dot.png');
-    const other = row(page, 'other.txt');
-    const otherCheck = other.locator('.fe-item-check');
+  // Home's drive cards had the same fixed 186px track and the same empty half.
+  test('Home: the drive cards share the width too, each filling its track', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('filex.tourDone', '1'));
+    await loginAs(page);
+    await expect(page.getByTestId('home-view')).toBeVisible({ timeout: 15_000 });
+    const drives = page.locator('.fe-home__storages').first();
+    await expect(drives).toBeVisible({ timeout: 10_000 });
+    const tracks = await drives.evaluate((el) => getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/).map(parseFloat));
+    expect(tracks.length, `tracks: ${tracks.join(' ')}`).toBeGreaterThanOrEqual(2);
+    const g = await drives.boundingBox();
+    if (!g) throw new Error('the drives have no box');
+    const used = tracks.reduce((a, b) => a + b, 0);
+    expect(used, `the cards use ${used}px of ${g.width}px`).toBeGreaterThan(g.width * 0.8);
+    const card = await page.getByTestId('home-storage-card').first().boundingBox();
+    if (!card) throw new Error('no drive card');
+    expect(Math.abs(card.width - tracks[0]), `a card is ${card.width}px in a ${tracks[0]}px track`).toBeLessThanOrEqual(1);
+  });
+});
 
-    await expect(otherCheck, 'no box on a card before anything is selected').toHaveCSS('opacity', '0');
+test.describe('Phone — the nav toggle is as flat as the ⋯ beside it (#494)', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test.skip(({ browserName }) => browserName === 'firefox', 'Playwright cannot emulate a phone in Firefox (isMobile is not supported there)');
 
-    await longPress(png);
-    await expect(png).toHaveAttribute('aria-selected', 'true');
-    await closeMenuAfterLift(page);
-
-    await expect(otherCheck, 'every card shows its box once something is selected').toHaveCSS('opacity', '1');
-    await checkOf(other).tap();
-    await expect(other).toHaveAttribute('aria-selected', 'true');
-    await expect(png).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('.fe-viewer')).toHaveCount(0);
-
-    await nameOf(row(page, 'photos')).tap();
-    await expect(row(page, 'photos/inner.txt'), 'a card tap opens even with a selection').toBeVisible({ timeout: 10_000 });
+  // The narrow row's icon buttons are flat (base.css .fe-toolbar--narrow);
+  // the nav toggle moved into the brand corner and kept the framed .fe-btn
+  // look, the one boxed icon in a phone's top row (measured in the phone app).
+  test('no frame and no fill on the toggle, the same as on the ⋯', async ({ page }) => {
+    await openExplorer(page);
+    const look = (id: string) =>
+      page.getByTestId(id).first().evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { border: s.borderTopColor, background: s.backgroundColor };
+      });
+    const nav = await look('toolbar-nav');
+    const more = await look('drive-more');
+    expect(nav, 'the toggle wears the ⋯ button\'s look').toEqual(more);
+    expect(nav.border, 'no visible frame').toBe('rgba(0, 0, 0, 0)');
   });
 });
 

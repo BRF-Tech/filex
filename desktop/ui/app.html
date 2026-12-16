@@ -1554,6 +1554,10 @@
         explorer.config = {
           apiBase: account.serverUrl,
           auth: { kind: 'bearer', token: () => window.filexApp.token(account.id) },
+          // The main process puts the account's key on the viewer's <img>,
+          // <video> and <audio> requests (main.ts wireWebRequest), so a film
+          // streams from its address instead of being fetched whole (#494).
+          mediaRequestsSigned: true,
           storages,
           multiStorageRoot: storages.length > 1,
           // gorunum:v3-shell — the product mark and wordmark at the far left

@@ -268,6 +268,24 @@ export interface ExplorerConfig {
   }) => boolean | void;
 
   /**
+   * The requests the page's media elements make (`<img>`, `<audio>`,
+   * `<video>`, the PDF `<object>`) are signed without the header: the host
+   * puts the key on them (the desktop app's main process), or the browser
+   * holds a session cookie for the API beside it (the filex web app). Task
+   * #494.
+   *
+   * Matters only for a sign-in in a header (`auth.kind: 'bearer'` or
+   * `'basic'`). An element's request carries cookies and no header, so by
+   * default the viewer fetches a picture, a PDF and a sound or film up to
+   * 200 MB itself and shows it from memory (a film past that, or of unknown
+   * size, is left to the player's "could not load" with the Download and the
+   * apps that open it). `true`: the elements get the preview address and a
+   * film streams from it. Unset (the default): the viewer fetches.
+   * lib/mediaSource.
+   */
+  mediaRequestsSigned?: boolean;
+
+  /**
    * OnlyOffice config endpoint. Backend POST returns
    * `{ config, documentServerUrl }` where `config` is a JWT-signed
    * DocEditor config. PreviewModal mounts the editor against this

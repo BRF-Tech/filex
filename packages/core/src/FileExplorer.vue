@@ -297,6 +297,7 @@ import {
   type DragItem,
   type DragOutRow,
 } from './lib/dragOut';
+import { mediaNeedsFetch } from './lib/mediaSource';
 import { emptyDirs, readDrop, takeDrop, uploadDroppedTree, withRelativePath, type DropSource } from './lib/dropUpload';
 import { backlogOf, createUploadBatch, takeFromBatch, type UploadBatch } from './lib/uploadBatch';
 
@@ -9555,6 +9556,15 @@ function buildAuthHeaders(extra: Record<string, string> = {}) {
   return api.authHeaders({ ...extra });
 }
 
+/**
+ * #494 - the viewer fetches a picture, a PDF, a sound or a film itself when
+ * the sign-in is a header the page holds (bearer, basic) and the host does not
+ * put it on the elements' requests (`config.mediaRequestsSigned`, the desktop
+ * app). An `<img>` cannot carry a header: on the phone app the viewer showed a
+ * broken picture. lib/mediaSource.
+ */
+const viewerFetchesMedia = computed(() => mediaNeedsFetch(props.config.auth, props.config.mediaRequestsSigned));
+
 /** The standalone viewer/editor route the backend serves next to the API. */
 const STANDALONE_ROUTE = '/files/edit';
 
@@ -13739,6 +13749,7 @@ function closeRecoveryKey() {
       :open-as="previewOpenAsExt /* #56 — a New document opens as its type */"
       :auth-headers="() => buildAuthHeaders({ 'Content-Type': 'application/json' })"
       :auth-credentials="api.credentialsMode()"
+      :fetch-media="viewerFetchesMedia /* #494 - a header sign-in the elements cannot carry */"
       :drawio-url="effectiveDrawioUrl"
       :pdf-worker-url="props.config.pdfWorkerUrl || null"
       :pdf-save-url="props.config.pdfSaveUrl || null"
@@ -14106,6 +14117,7 @@ function closeRecoveryKey() {
       :can-configure="callerAdmin"
       :auth-headers="() => buildAuthHeaders({ 'Content-Type': 'application/json' })"
       :auth-credentials="api.credentialsMode()"
+      :fetch-media="viewerFetchesMedia /* #494 - a header sign-in the elements cannot carry */"
       :drawio-url="effectiveDrawioUrl"
       :pdf-worker-url="props.config.pdfWorkerUrl || null"
       :viewer-base-url="effectiveViewerBaseUrl"

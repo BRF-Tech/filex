@@ -653,6 +653,11 @@ const explorerConfig = computed<ExplorerConfig | null>(() => {
   if (!roots.value.length) return null;
   return {
     ...panelConfig.value,
+    // #494 - the sign-in keeps a session cookie beside the bearer
+    // (`setSessionCookie`), and the cookie signs the viewer's <img>, <video>
+    // and <audio> requests: they keep the preview address and a film streams.
+    // Without this the bearer alone would make the viewer fetch them whole.
+    mediaRequestsSigned: true,
     // Mouse open gesture — a per-viewer setting (Settings → Files). Default
     // double-click opens; touch always taps to open. e2e/cypress pin 'single'.
     openTrigger: openTriggerPref(),

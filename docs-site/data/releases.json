@@ -3,6 +3,21 @@
   "generatedAt": "2026-12-16",
   "releases": [
     {
+      "tag": "v0.69.1",
+      "date": "2026-12-16T12:55:17Z",
+      "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.69.1",
+      "prerelease": false,
+      "headline": null,
+      "groups": [],
+      "prose": "## What changed\n\n### Fixed\n\n- **A big folder opened from its address no longer draws every row first,\n  and a long scrollbar drag stays where it is dropped** (by @KarmaRich in\n  [PR #186](https://github.com/BRF-Tech/filex/pull/186)). In 0.69.0 a folder\n  of more than 300 files opened straight from its address mounted every row\n  of the list view for a moment before the window took over (all 1,200 rows\n  of a 1,200-file folder, measured); it now draws the rows near the top until\n  the list has its scroller. While the list, the grid or the gallery draws\n  only the rows near the viewport, the browser's scroll anchoring is off on\n  it: anchored to the rows and spacers that change under the viewport, a long\n  drag of the scrollbar could run on to the bottom of the folder. A view with\n  no scroller of its own, on a page that scrolls itself, still draws every row.\n\n[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0691---2026-12-16)\n\n- **Documentation** - <https://docs.filex.sh>\n- **Report a bug** - <https://github.com/BRF-Tech/filex/issues>\n- **Full changelog** - <https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>\n- **Every release** - <https://github.com/BRF-Tech/filex/releases>",
+      "images": [
+        "ghcr.io/brf-tech/filex:slim-v0.69.1",
+        "ghcr.io/brf-tech/filex:full-v0.69.1"
+      ],
+      "hasDesktop": true,
+      "assetCount": 37
+    },
+    {
       "tag": "v0.69.0",
       "date": "2026-12-16T06:00:36Z",
       "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.69.0",

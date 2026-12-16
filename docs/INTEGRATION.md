@@ -1231,6 +1231,18 @@ endpoint accepts with no credentials at all. Two consequences worth knowing:
 confinement too: a node outside the token's subtree answers 404 rather than
 rendering.
 
+**The viewer does the same for what it shows** (since 0.69.2). Its `<img>`,
+`<audio>`, video player and PDF `<object>` cannot carry a header either, so
+with a key in a header (`auth.kind: 'bearer'` or `'basic'`) the viewer fetches
+the file itself, with the sign-in, and shows it from memory: a picture and a
+PDF always, a sound or a film up to 200 MB. A bigger film goes to the player's
+"could not load", with the Download and the apps that open it. A phone's
+WebView has no PDF viewer, so there a PDF is not fetched. If those requests
+are signed anyway (your shell adds the key, as the desktop app does, or the
+page also holds a session cookie for the API, as the web app does), set
+`mediaRequestsSigned: true` and films stream from their address
+([API.md](API.md#pictures-pdfs-sound-and-film-in-the-viewer)).
+
 ### Serving filex under a sub-path
 
 When filex is served under a path - `https://example.com/filex/`

@@ -91,9 +91,13 @@ describe('the built-in viewer', () => {
   const pdfBranch = modal.slice(modal.indexOf("v-else-if=\"kind === 'pdf'\""), modal.indexOf("v-else-if=\"kind === 'markdown'\""));
 
   it('reads the PDF from the preview URL, and its fallback opens that preview, not the download', () => {
-    expect(pdfBranch).toContain('<object :data="src" type="application/pdf"');
-    expect(pdfBranch).toMatch(/<a :href="src"[^>]*target="_blank"[^>]*>\{\{ t\('viewer\.open_in_new_tab'\) \}\}<\/a>/);
+    // #494: `mediaSrc` is that preview - the address itself, or the same bytes
+    // fetched with the sign-in where an <object> cannot carry it.
+    expect(pdfBranch).toContain('<object :data="mediaSrc" type="application/pdf"');
+    expect(pdfBranch).toMatch(/<a :href="mediaSrc"[^>]*target="_blank"[^>]*>\{\{ t\('viewer\.open_in_new_tab'\) \}\}<\/a>/);
     expect(pdfBranch).not.toContain(':href="download"');
+    expect(modal).toContain("const mediaSrc = computed(() => (mediaFetched.value ? (mediaUrl.value ?? '') : src.value));");
+    expect(modal).toContain('url: src.value,\n      size: props.file.size,');
   });
 
   it('is handed the same rule in the editor tab and the web app', () => {
