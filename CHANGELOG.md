@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A declared `Content-Type` reaches S3-backed storages.** An S3 `PUT`,
+  multipart upload, streamed copy or cross-storage transfer used to drop the
+  type the client declared: the backing S3 object was stored without
+  `Content-Type`, so later reads guessed it from the key or returned
+  `application/octet-stream`. FileX now carries the MIME through its optional
+  `MimeWriter`, writes it as `Content-Type` on S3 `PutObject` and
+  `CreateMultipartUpload`, and keeps it on copy, replicas and cross-storage
+  transfers.
+- **Active content from a public storage runs on the dedicated S3 host.** A
+  public read-only storage's HTML, JS and SCORM lessons served on
+  `FILEX_S3_DOMAIN` (or `*.FILEX_S3_DOMAIN`) no longer carry filex's inert
+  `Content-Security-Policy: sandbox…`; the bucket owner can embed them in its
+  own site. `Content-Type` and `nosniff` stay, and the inert policy remains on
+  `/s3` on the app's host and on every private or signed non-public read, so
+  an active file still cannot run as a page of filex's origin.
+
 ## [0.69.2] - 2026-12-16
 
 ### Fixed

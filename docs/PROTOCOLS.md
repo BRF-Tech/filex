@@ -294,7 +294,13 @@ as a page (HTML, SVG, XML, a type with several values, anything unknown)
 signed S3 address opened in a browser therefore shows such a file as an inert
 document, never as a page of filex; clients of the protocols read the bytes and
 the type and ignore the policy. This holds on `/s3` and on a dedicated
-`FILEX_S3_DOMAIN` alike.
+`FILEX_S3_DOMAIN` alike. ⚠ The exception is an active object in a
+[public read-only bucket](#public-read-only-bucket): on the dedicated S3 host
+only, filex answers it with its recorded `Content-Type` and `nosniff` but
+without the inert policy, because the bucket owner embeds those objects (lesson
+HTML, scripts or SCORM) in its own site. The exception never reaches `/s3` on
+the app's host, nor a private or signed non-public read: there the inert policy
+stays, as it is what keeps an active file from running on filex's origin.
 
 Every one of them addresses a storage the same way - the first path segment, or the
 bucket over S3 - and every one accepts either the storage's **name** or its immutable
@@ -381,7 +387,11 @@ page, or `"public_access": "read"` in `PATCH /api/admin/storages/{id}`
 (`""` makes it private again; nothing else is accepted). Then anybody, with no
 access key, may `GET` or `HEAD` an object in it by path-style or
 virtual-hosted address, with the same `Range`, `ETag`, `Last-Modified` and
-inert-content headers as a signed read. **The storage's access rules
+`Content-Type` a signed read carries. On the dedicated `FILEX_S3_DOMAIN` host
+an active object also runs without filex's inert `Content-Security-Policy` -
+that host is its own origin and a public bucket may be a site's asset origin
+(lesson HTML/SCORM) - while `/s3` on the app's host keeps the inert policy.
+**The storage's access rules
 ([RBAC](RBAC.md)) no longer protect reading there**: an unsigned read asks no
 grant, and a person refused a file by RBAC can read it by leaving the
 signature off. Keep only files meant for everybody in a public storage.
