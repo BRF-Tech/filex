@@ -303,7 +303,7 @@ func (h *Handler) performCopy(ctx context.Context, srcSt, dstSt *model.Storage, 
 	defer body.Close()
 
 	digest := newMD5()
-	if err := writer.Write(ctx, dstKey, io.TeeReader(body, digest), stat.Size); err != nil {
+	if err := storage.WriteWithMime(ctx, writer, dstKey, io.TeeReader(body, digest), stat.Size, stat.Mime); err != nil {
 		return "", err
 	}
 	return hexOf(digest), nil

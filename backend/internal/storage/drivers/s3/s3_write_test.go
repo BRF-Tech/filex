@@ -22,6 +22,7 @@ import (
 type capturedPut struct {
 	contentLength    int64
 	transferEncoding []string
+	contentType      string
 	body             []byte
 }
 
@@ -41,6 +42,7 @@ func fakeS3(t *testing.T, got *capturedPut) *Driver {
 		body, _ := io.ReadAll(r.Body)
 		got.contentLength = r.ContentLength
 		got.transferEncoding = r.TransferEncoding
+		got.contentType = r.Header.Get("Content-Type")
 		got.body = body
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -123,4 +125,15 @@ func TestWrite_UnknownSizeBuffers(t *testing.T) {
 	assert.Equal(t, int64(len("unknown length")), got.contentLength)
 	assert.Empty(t, got.transferEncoding)
 	assert.Equal(t, []byte("unknown length"), got.body)
+}
+
+func TestWriteWithMime_SetsContentType(t *testing.T) {
+	var got capturedPut
+	d := fakeS3(t, &got)
+	body := "<!doctype html><title>lesson</title>"
+
+	require.NoError(t, d.WriteWithMime(context.Background(), "/lesson.bin", strings.NewReader(body), int64(len(body)), "text/html; charset=utf-8"))
+
+	assert.Equal(t, "text/html; charset=utf-8", got.contentType)
+	assert.Equal(t, []byte(body), got.body)
 }

@@ -522,7 +522,7 @@ func carryFile(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.Wr
 		return storage.Object{}, fmt.Errorf("read %q: %w", src, err)
 	}
 	rc = CountBytes(rc, hooks.OnBytes)
-	werr := wr.Write(ctx, dst, rc, stat.Size)
+	werr := storage.WriteWithMime(ctx, wr, dst, rc, stat.Size, stat.Mime)
 	cerr := rc.Close()
 	if werr != nil {
 		return storage.Object{}, fmt.Errorf("write %q: %w", dst, werr)

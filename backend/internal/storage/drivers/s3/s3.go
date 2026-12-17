@@ -489,6 +489,17 @@ func isS3RangeNotSatisfiable(err error) bool {
 // its client and then failed the whole object at completion with the backing
 // store's EntityTooLarge.
 func (d *Driver) Write(ctx context.Context, p string, r io.Reader, size int64) error {
+	return d.write(ctx, p, r, size, "")
+}
+
+// WriteWithMime is Write with the object's Content-Type, so a read through
+// FileX returns the type the client declared rather than one guessed from the
+// key. S3 keeps it on the object as Content-Type.
+func (d *Driver) WriteWithMime(ctx context.Context, p string, r io.Reader, size int64, mime string) error {
+	return d.write(ctx, p, r, size, mime)
+}
+
+func (d *Driver) write(ctx context.Context, p string, r io.Reader, size int64, mime string) error {
 	body, size, release, err := measuredBody(r, size)
 	if err != nil {
 		return err
@@ -497,15 +508,19 @@ func (d *Driver) Write(ctx context.Context, p string, r io.Reader, size int64) e
 
 	_, seekable := body.(io.Seeker)
 	if size > d.singlePutLimit() || (!seekable && size > maxRewindBytes) {
-		return d.writeInParts(ctx, p, body, size)
+		return d.writeInParts(ctx, p, body, size, mime)
 	}
 
-	_, err = d.client.PutObject(ctx, &s3.PutObjectInput{
+	input := &s3.PutObjectInput{
 		Bucket:        aws.String(d.bucket),
 		Key:           aws.String(d.key(p)),
 		Body:          body,
 		ContentLength: aws.Int64(size),
-	})
+	}
+	if mime != "" {
+		input.ContentType = aws.String(mime)
+	}
+	_, err = d.client.PutObject(ctx, input)
 	return err
 }
 
@@ -539,11 +554,15 @@ const maxUploadParts = 10000
 // A body that ends before its declared size aborts the upload: completing it
 // would publish a truncated object under the name, and leaving it open would
 // keep orphaned parts billed in the bucket.
-func (d *Driver) writeInParts(ctx context.Context, p string, r io.Reader, size int64) error {
-	resp, err := d.client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
+func (d *Driver) writeInParts(ctx context.Context, p string, r io.Reader, size int64, mime string) error {
+	create := &s3.CreateMultipartUploadInput{
 		Bucket: aws.String(d.bucket),
 		Key:    aws.String(d.key(p)),
-	})
+	}
+	if mime != "" {
+		create.ContentType = aws.String(mime)
+	}
+	resp, err := d.client.CreateMultipartUpload(ctx, create)
 	if err != nil {
 		return err
 	}

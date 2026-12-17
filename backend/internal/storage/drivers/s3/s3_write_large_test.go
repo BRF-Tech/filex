@@ -46,6 +46,7 @@ type objectStore struct {
 	partSizes []int
 	puts      int
 	aborted   int
+	createCT  string
 	signed    []string // x-amz-content-sha256 of every body-carrying request
 }
 
@@ -59,6 +60,7 @@ func newObjectStore(t *testing.T) (*httptest.Server, *objectStore) {
 		defer st.mu.Unlock()
 		switch {
 		case r.Method == http.MethodPost && q.Has("uploads"):
+			st.createCT = r.Header.Get("Content-Type")
 			fmt.Fprint(w, `<InitiateMultipartUploadResult><Bucket>b</Bucket><Key>k</Key><UploadId>up-1</UploadId></InitiateMultipartUploadResult>`)
 		case r.Method == http.MethodPut && q.Get("uploadId") != "":
 			n, _ := strconv.Atoi(q.Get("partNumber"))
@@ -182,6 +184,20 @@ func TestWrite_UnknownSizeOverSinglePutLimitUsesParts(t *testing.T) {
 // A body that ends before its declared size must fail the write AND abort the
 // multipart upload: completing it would publish a truncated object, and
 // leaving it open would bill the bucket owner for orphaned parts.
+func TestWriteWithMime_MultipartCarriesContentType(t *testing.T) {
+	srv, st := newObjectStore(t)
+	d := partDriver(t, srv)
+	d.maxSinglePutBytes = 12 << 20
+
+	src := bytes.Repeat([]byte("v"), 20<<20)
+	require.NoError(t, d.WriteWithMime(context.Background(), "lesson.mp4", bytes.NewReader(src), int64(len(src)), "video/mp4"))
+
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	assert.Equal(t, "video/mp4", st.createCT)
+	assert.Equal(t, fmt.Sprintf("%x", sha256.Sum256(src)), fmt.Sprintf("%x", sha256.Sum256(st.objects["/b/lesson.mp4"])))
+}
+
 func TestWrite_ShortLargeBodyAbortsTheUpload(t *testing.T) {
 	srv, st := newObjectStore(t)
 	d := partDriver(t, srv)
