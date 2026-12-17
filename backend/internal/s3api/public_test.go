@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -284,5 +285,43 @@ func TestSignedWritesStillWorkOnPublicBucket(t *testing.T) {
 	del := hz.do(t, key, http.MethodDelete, "https://s3.filex.test/lms-public/upload.bin")
 	if del.Code != http.StatusNoContent && del.Code != http.StatusOK {
 		t.Fatalf("signed DELETE on public bucket = %d: %s", del.Code, del.Body.String())
+	}
+}
+
+// A public bucket on its dedicated S3 host is its own origin, separate from
+// the FileX app; active lesson content there must run, while the same object
+// under /s3 on the app host must stay inert.
+func TestPublicBucketActiveContentDropsInertCSPOnDedicatedHost(t *testing.T) {
+	hz := newHarness(t, false)
+	st := hz.publicStorage(t, "lms-public", model.PublicAccessRead)
+	body := "<!doctype html><script>document.title='lesson'</script>"
+	hz.writeFile(t, st, "lessons/index.html", []byte(body))
+
+	for _, u := range []string{
+		"https://s3.filex.test/lms-public/lessons/index.html",
+		"https://lms-public.s3.filex.test/lessons/index.html",
+	} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			rec := hz.unsigned(t, method, u, nil)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s %s = %d: %s", method, u, rec.Code, rec.Body.String())
+			}
+			if got := rec.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
+				t.Errorf("%s %s Content-Type = %q", method, u, got)
+			}
+			if got := rec.Header().Get("Content-Security-Policy"); got != "" {
+				t.Errorf("%s %s Content-Security-Policy = %q, want none on dedicated host", method, u, got)
+			}
+			if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Errorf("%s %s X-Content-Type-Options = %q", method, u, got)
+			}
+		}
+	}
+
+	// On the app host the S3 handler is mounted under /s3 (chi strips the
+	// prefix); the same public object must keep the inert app-origin policy.
+	app := hz.unsigned(t, http.MethodGet, "https://file.37b.io/lms-public/lessons/index.html", nil)
+	if app.Code != http.StatusOK || !strings.Contains(app.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("app-host /s3 public HTML = %d CSP %q, want inert sandbox", app.Code, app.Header().Get("Content-Security-Policy"))
 	}
 }

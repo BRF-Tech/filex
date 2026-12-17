@@ -21,6 +21,6 @@ func (h *Handler) HeldUploadClaims() int {
 // recorded with the type mime under key with (setObjectHeaders).
 func ObjectHeaders(mime, key string) http.Header {
 	rec := httptest.NewRecorder()
-	setObjectHeaders(rec, storage.Object{Mime: mime, Size: 1}, "", key)
+	setObjectHeaders(rec, storage.Object{Mime: mime, Size: 1}, "", key, true)
 	return rec.Header()
 }

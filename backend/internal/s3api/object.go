@@ -97,7 +97,7 @@ func (h *Handler) serveObject(w http.ResponseWriter, r *http.Request, st *model.
 		return
 	}
 
-	setObjectHeaders(w, stat, etag, key)
+	setObjectHeaders(w, stat, etag, key, !h.publicActiveContent(r, st))
 
 	if !bodyWanted {
 		w.WriteHeader(http.StatusOK)
@@ -185,7 +185,15 @@ func (h *Handler) readable(p *protocolauth.Principal, set *acl.Set, key string) 
 	return set.Effective(key) >= acl.LevelViewer
 }
 
-func setObjectHeaders(w http.ResponseWriter, stat storage.Object, etag, key string) {
+// publicActiveContent reports whether an active public-bucket object is
+// answered on the dedicated S3 host, where the bucket owner may serve lesson
+// HTML/SCORM/JS inside its own site. The app host's /s3 mount keeps the inert
+// policy: the same object opened there would run on FileX's origin.
+func (h *Handler) publicActiveContent(r *http.Request, st *model.Storage) bool {
+	return st.PublicAccess == model.PublicAccessRead && h.cfg.Domain != "" && HostMatches(h.cfg.Domain, r.Host)
+}
+
+func setObjectHeaders(w http.ResponseWriter, stat storage.Object, etag, key string, protectActive bool) {
 	// ⚠⚠ Content-Length, on HEAD as well as GET. A HEAD carries no body, so Go
 	// answers `Content-Length: 0` unless the handler sets one — and the size is
 	// the whole reason a client sends a HEAD. Without it rclone uploaded a file
@@ -203,7 +211,15 @@ func setObjectHeaders(w http.ResponseWriter, stat storage.Object, etag, key stri
 	// (/s3 shares the app's host), and an active kind (HTML, SVG, XML) must
 	// render there as an inert document, never as one of filex's own pages
 	// (httpx.ProtectServedFile). S3 clients read the type and ignore the rest.
-	httpx.ProtectServedFile(w.Header(), httpx.ServedType(stat.Mime, key))
+	// Public buckets on the dedicated S3 host are the exception: their owner
+	// embeds the objects (LMS lessons) and needs their scripts to run.
+	contentType := httpx.ServedType(stat.Mime, key)
+	if protectActive {
+		httpx.ProtectServedFile(w.Header(), contentType)
+	} else {
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+	}
 	if !stat.Mtime.IsZero() {
 		w.Header().Set("Last-Modified", stat.Mtime.UTC().Format(http.TimeFormat))
 	}
