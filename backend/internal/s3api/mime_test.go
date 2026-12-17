@@ -141,3 +141,29 @@ func TestWritePassesContentTypeToDriver(t *testing.T) {
 		t.Fatalf("content types passed to writer = %q, want [text/html; charset=utf-8 video/mp4]", got)
 	}
 }
+
+// A file-backed storage cannot keep a MIME metadata of its own. The type the
+// writer declared lives in the catalogue row and must still answer a read
+// rather than the bytes sniff (here plain text under a .bin key).
+func TestPutToFileBackedStorageKeepsDeclaredContentType(t *testing.T) {
+	hz := newHarness(t, false)
+	u := hz.user(t, "s3@example.com", model.RoleUser)
+	hz.storage(t, "main")
+	key := hz.key(t, u, protocolauth.IssueRequest{Label: "k"})
+	url := "https://s3.filex.test/main/lesson.bin"
+	body := []byte("plain lesson bytes")
+	declared := "text/html; charset=utf-8"
+
+	put := recorderFor(hz, signedHeaders(t, key, http.MethodPut, url, body,
+		map[string]string{"Content-Type": declared}, hz.at))
+	if put.Code != http.StatusOK {
+		t.Fatalf("PUT = %d: %s", put.Code, put.Body.String())
+	}
+	got := hz.do(t, key, http.MethodGet, url)
+	if got.Code != http.StatusOK || got.Body.String() != string(body) {
+		t.Fatalf("GET = %d %q", got.Code, got.Body.String())
+	}
+	if ct := got.Header().Get("Content-Type"); ct != declared {
+		t.Fatalf("GET Content-Type = %q, want the declared %q", ct, declared)
+	}
+}

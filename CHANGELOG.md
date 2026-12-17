@@ -16,7 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `application/octet-stream`. FileX now carries the MIME through its optional
   `MimeWriter`, writes it as `Content-Type` on S3 `PutObject` and
   `CreateMultipartUpload`, and keeps it on copy, replicas and cross-storage
-  transfers.
+  transfers. A WebDAV backing server receives the declared `Content-Type` on
+  `PUT`, and file backends that report no MIME of their own fall back to the
+  catalogue's recorded type instead of guessing from the key.
 - **Active content from a public storage runs on the dedicated S3 host.** A
   public read-only storage's HTML, JS and SCORM lessons served on
   `FILEX_S3_DOMAIN` (or `*.FILEX_S3_DOMAIN`) no longer carry filex's inert

@@ -394,6 +394,9 @@ func (r *ReplicatedDriver) WriteWithMime(ctx context.Context, path string, body 
 	return nil
 }
 
+// KeepsMime reports whether the primary retains a declared MIME.
+func (r *ReplicatedDriver) KeepsMime() bool { return KeepsMime(r.primary) }
+
 // afterWrite fans a write that landed on the primary out to the replica.
 // Shared by Write and CompleteMultipart (replicated_shape.go).
 func (r *ReplicatedDriver) afterWrite(path string) {

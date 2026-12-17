@@ -141,6 +141,55 @@ func TestSource_ReadRange_StagedMatchesTheDriverContract(t *testing.T) {
 	})
 }
 
+type noMimeDriver struct{ storage.Driver }
+
+func (noMimeDriver) Stat(_ context.Context, p string) (storage.Object, error) {
+	return storage.Object{Path: p, Name: p, Size: 1, Kind: storage.KindFile}, nil
+}
+
+type sniffingDriver struct{ storage.Driver }
+
+func (sniffingDriver) Stat(_ context.Context, p string) (storage.Object, error) {
+	return storage.Object{Path: p, Name: p, Size: 1, Kind: storage.KindFile, Mime: "text/plain; charset=utf-8"}, nil
+}
+
+type mimeKeepingDriver struct{ storage.Driver }
+
+func (mimeKeepingDriver) Stat(_ context.Context, p string) (storage.Object, error) {
+	return storage.Object{Path: p, Name: p, Size: 1, Kind: storage.KindFile, Mime: "image/png"}, nil
+}
+
+func (mimeKeepingDriver) WriteWithMime(context.Context, string, io.Reader, int64, string) error {
+	return nil
+}
+
+func TestSource_Stat_FileBackedDriverUsesCatalogueMime(t *testing.T) {
+	for name, drv := range map[string]storage.Driver{
+		"no driver mime":    noMimeDriver{},
+		"sniffed file type": sniffingDriver{},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := &Source{
+				drv:  drv,
+				rel:  "lesson.bin",
+				node: &model.Node{Mime: "text/html; charset=utf-8"},
+			}
+			obj, err := src.Stat(context.Background())
+			require.NoError(t, err)
+			require.Equal(t, "text/html; charset=utf-8", obj.Mime)
+		})
+	}
+
+	backend := &Source{
+		drv:  mimeKeepingDriver{},
+		rel:  "lesson.png",
+		node: &model.Node{Mime: "text/html; charset=utf-8"},
+	}
+	obj, err := backend.Stat(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, "image/png", obj.Mime, "a backend that stores MIME is authoritative")
+}
+
 func TestSource_Open_StagedReturnsTheWholeAssembledBody(t *testing.T) {
 	body := []byte(strings.Repeat("abcdefghij", 999))
 	src := stagedSource(t, body, 512)

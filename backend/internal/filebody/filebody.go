@@ -270,7 +270,19 @@ func (r *Resolver) Resolve(ctx context.Context, drv storage.Driver, storageID in
 // overwrite its answer would describe the previous version.
 func (s *Source) Stat(ctx context.Context) (storage.Object, error) {
 	if !s.Staged {
-		return s.drv.Stat(ctx, s.rel)
+		obj, err := s.drv.Stat(ctx, s.rel)
+		if err != nil {
+			return obj, err
+		}
+		// A file-backed driver (Local, SFTP, FTP, SMB) has no MIME of its
+		// own: its Stat either sniffs the bytes or leaves the type empty.
+		// The catalogue row took the type the writer declared, so it wins
+		// there; an object store's own MIME (S3's Content-Type, WebDAV's
+		// getcontenttype) remains authoritative when the driver reports one.
+		if s.node != nil && s.node.Mime != "" && (obj.Mime == "" || !storage.KeepsMime(s.drv)) {
+			obj.Mime = s.node.Mime
+		}
+		return obj, nil
 	}
 	mime := s.node.Mime
 	mtime := s.node.UpdatedAt
