@@ -19,14 +19,78 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.70.0, 17 December 2026
-A minor for apps that wrap the explorer, the filex phone app first. An explorer given no storages now asks the server for them, so an embed opens on the drives instead of an empty folder; a host can hand it files to upload (`uploadFiles`), save one file or open the system's share sheet with its own key (`downloadFile`, `shareFile`, with filex's link dialog kept as "Share by link…"), and drive a Back button (`closeTopLayer`, `canGoUp`, `goUp`). An app that pairs is listed on the API keys page under its own name, and Sign out in the desktop app ends its key on the server (`DELETE /api/auth/token`). The desktop app installs with `winget install BRFTech.filex-app`, and a silent sign-in round that finds nobody signed in is no longer logged as a warning. Without the new hooks the web and desktop apps behave as before, and there is no migration.
+::: tip Latest - v0.70.1, 17 December 2026
+A patch for files served over S3, with thanks to Max Garmash (PR #187). The type a client declares now reaches a storage that keeps its files in S3 - an upload, a multipart upload, a copy or a transfer used to drop it - and a storage on a disk answers with the type filex recorded instead of guessing from the bytes. A public storage can let its pages, scripts and SCORM lessons run on the dedicated S3 address: one switch on its storage page, off by default and the install's operator's alone, with its same-site risk spelled out beside it, and an answer that runs is never cached, so turning it off takes effect at the next load. The Umbrel package is gone: Umbrel's App Store closed the pull request that proposed filex. There is no migration.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.70.0
-docker pull ghcr.io/brf-tech/filex:full-v0.70.0
+docker pull ghcr.io/brf-tech/filex:slim-v0.70.1
+docker pull ghcr.io/brf-tech/filex:full-v0.70.1
 ```
+
+## v0.70.1
+
+<span class="filex-release-date">17 December 2026</span>
+
+A patch for files served over S3, with thanks to Max Garmash (PR #187). The type a client declares now reaches a storage that keeps its files in S3 - an upload, a multipart upload, a copy or a transfer used to drop it - and a storage on a disk answers with the type filex recorded instead of guessing from the bytes. A public storage can let its pages, scripts and SCORM lessons run on the dedicated S3 address: one switch on its storage page, off by default and the install's operator's alone, with its same-site risk spelled out beside it, and an answer that runs is never cached, so turning it off takes effect at the next load. The Umbrel package is gone: Umbrel's App Store closed the pull request that proposed filex. There is no migration.
+
+## What changed
+
+### Added
+
+- **A public storage's pages can run on the S3 address, if its operator says
+  so** (by @mgarmash in [PR #187](https://github.com/BRF-Tech/filex/pull/187);
+  task #506). **Run its pages and scripts on the S3 address**, under the
+  public switch on a public storage's page (`public_active_content` in its
+  `config`), answers its HTML, scripts and SCORM lessons on the dedicated
+  `FILEX_S3_DOMAIN` host with their type and `nosniff` but without filex's
+  inert `Content-Security-Policy`, so another site can embed them. ⚠ It is off
+  by default, and a storage saved before stays inert: it is the one opt-in
+  exception to the inert policy of 0.68.0 (GHSA-rm9h-v4h6-g46q), and it
+  carries the warning every setting that takes a protection away does - on an
+  S3 address on the same site as filex, a page anybody uploads there can set
+  cookies filex receives and send same-site requests that carry filex's
+  session cookie, so give the S3 gateway a domain of its own. While it is on,
+  those answers carry `Cache-Control: no-store` and are never confirmed with a
+  `304`, so turning it off takes effect at the next load, also in a browser
+  that opened the page before. `/s3` on filex's
+  own host, and every storage that is not public, stay inert; turning the
+  storage private drops the switch. Only the install's operator may turn it
+  on (the platform's tenant on a multi-tenant install; anyone else
+  `403 supertenant_only`), and each change is on the Audit page
+  ([PROTOCOLS.md](./PROTOCOLS.md#pages-that-run-on-the-s3-address)).
+
+### Removed
+
+- **The Umbrel package** (`deploy/umbrel/`; task #509). Umbrel's App Store
+  takes no new apps for now and closed the pull request that proposed filex
+  without a review, so filex was never listed there and no installation is
+  affected. On an Umbrel, run filex with
+  [Docker Compose](./INSTALLATION.md#full-stack-docker-compose) beside
+  it. CasaOS, Runtipi, Unraid, Portainer and TrueNAS are unchanged.
+
+### Fixed
+
+- **A declared `Content-Type` reaches S3-backed storages** (by @mgarmash in
+  [PR #187](https://github.com/BRF-Tech/filex/pull/187); task #506). An S3
+  `PUT`, multipart upload, streamed copy or cross-storage transfer used to drop
+  the type the client declared: the backing S3 object was stored without
+  `Content-Type`, so later reads guessed it from the key or returned
+  `application/octet-stream`. filex now carries the type through to the
+  backing store: S3 `PutObject` and `CreateMultipartUpload` write it, copies,
+  replicas and cross-storage transfers keep it, and a WebDAV backing server
+  receives it on `PUT`. A storage on a file system (local, SFTP, FTP, SMB),
+  which keeps no type of its own, answers with the type filex recorded
+  for the file instead of guessing from its first bytes.
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0701---2026-12-17)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.70.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.70.1`
 
 ## v0.70.0
 
@@ -1854,122 +1918,13 @@ A patch for SQLite installs that were upgraded across many releases at once. Bef
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.61.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.61.1`
 
-## v0.61.0
-
-<span class="filex-release-date">15 November 2026</span>
-
-A file written into a storage's folder without filex now shows up without waiting for a scan. A new local storage is watched live: the folder somebody opens is read from the disk, catalogued and watched, so a file a download client, another container or the NAS's own share wrote there is listed when its folder is opened; on a network filesystem or a FUSE mount (NFS, SMB, Unraid's /mnt/user) nothing is watched and every opened folder is read from the disk. Existing storages keep their mode, and a local one that polls is offered Switch to live watching in one click; on screen the modes are now Live watching (lazy) and Watch the whole storage (fsnotify). When a storage's disk is on another machine - a NAS share, an SFTP server - filex-watch, a small program with a release line of its own (Linux, Windows and macOS, a service or the ghcr.io/brf-tech/filex-watch image), runs there and reports the folders that change, with a key made on the storage's page that opens nothing else, so the change reaches filex in seconds. The storage form says what a scan interval would cost, measured on the storage's last full scan - how busy it keeps the disk, a longer interval when that is too much, a warning near the memory limit - and a full scan records its peak memory. Extracting a selected 7z, RAR or encrypted ZIP member whose name holds a line break no longer does nothing and says nothing: it is named in the result as skipped, as when the whole archive is extracted. The upgrade runs one database migration.
-
-## What changed
-
-### Added
-
-- **The storage form says what a scan interval would cost, measured on the
-  storage's last scan** (task #353). Under **Scan every (minutes)** filex says
-  how long the last full scan took, for how many files and folders, and the
-  share of the time scans at the typed interval keep the storage busy; from a
-  quarter of the time it suggests a rounder, longer interval - *every 5 min,
-  about 80% of the time; suggested 50 min* - with a button that puts it in the
-  field, and a scan that outlasts the interval is said to scan all the time.
-  When the last scan took filex to 80% of the memory it was given (the
-  container's limit, else the machine's RAM) it warns that the system would
-  stop filex. The server judges it while you type
-  (`GET /api/admin/storages/{id}/interval-advice`); any interval still saves.
-  Saving a storage answers with the same judgement (`interval_advice`), so an
-  agent using the `admin_storages_create` / `_update` MCP tools hears it too.
-  A full scan records the most memory the process held while it walked
-  (`peak_mem_bytes` on the run, migration 00139; **Peak memory** in the
-  storage's run table).
-  [STORAGE.md → How long a scan takes](./STORAGE.md#how-long-a-scan-takes-and-the-interval-filex-suggests).
-- **Switch to live watching, in one click** (task #351). A `local` storage that
-  polls - every one made before this release - is marked in the storage list
-  and offered the switch on its page; the click saves the mode alone.
-  [STORAGE.md → Which mode a new storage gets](./STORAGE.md#which-mode-a-new-storage-gets).
-- **filex-watch: changes made on another machine reach filex in seconds**
-  (task #352). A watch only sees what its own machine writes, so a storage whose
-  disk is elsewhere - a NAS share mounted over the network, the folder an SFTP
-  storage points at - learned of a change made there at its next sync.
-  filex-watch is a small program for that machine (Linux, Windows and macOS on
-  amd64 and arm64, a systemd unit, a launchd daemon, a Windows service, the
-  image `ghcr.io/brf-tech/filex-watch`) that watches the folder and reports the
-  folders that change to `POST /api/storages/{id}/watch/events`; filex looks at
-  those folders alone - a Live watching storage reconciles each one, any other
-  mode rescans its subtree - and a start, a lost connection, a full queue or
-  a filex that started again since its last answer asks for one resync of the
-  storage. The storage's page has a card for it (not for an object store such as S3, whose driver says there is nothing to watch):
-  make a key for a machine (shown once), see what each key's agent last said,
-  copy the install commands, revoke a key; the admin MCP tools
-  `admin_storages_watch`, `admin_storages_watch_key_create` and
-  `admin_storages_watch_key_delete` do the same. The key is an API key of its
-  own kind: it opens that storage's change reports and nothing else - no file
-  API, no protocol, no admin route - and reports as the administrator who made
-  it, as they are now. filex-watch has a release line of its own
-  (`filex-watch-v0.1.0`), never GitHub's "latest" release, and neither the
-  update check nor the Releases page lists it.
-  [docs/FILEX-WATCH.md](./FILEX-WATCH.md).
-
-### Changed
-
-- **A new local storage is watched live instead of scanned every 15 minutes**
-  (task #351). A file copied into a storage's folder without filex - over the
-  NAS's own share, by a download client, by another container - stayed
-  invisible until the next scan, and a folder listed from the disk during the
-  first scan looked empty again once it ended. A storage nobody chose a mode
-  for now gets its driver's default, decided in one place and read by the
-  environment seed every store package uses (CasaOS, Umbrel, Unraid, TrueNAS),
-  the admin API, `filex storage add` and the storage form: live watching
-  (`sync_mode: lazy`) for `local`, so the opened folder is read from the disk
-  and watched, and `poll` for every other driver. The scan interval stays as
-  the safety net. Existing storages keep their mode.
-  [STORAGE.md → Which mode a new storage gets](./STORAGE.md#which-mode-a-new-storage-gets).
-- **On a network filesystem nothing is watched** (task #351). A watch only hears
-  what passes through this machine, so on NFS, SMB/CIFS, 9P or a FUSE mount
-  (Unraid's `/mnt/user` included) a live-watched storage places none and reads
-  every opened folder from the disk; the storage page says so and names
-  [filex-watch](./FILEX-WATCH.md), which reports changes from the machine
-  the disk is attached to.
-  A storage set to **Watch the whole storage** (`fsnotify`) on such a
-  filesystem is polled at its own interval instead, the way it already was on
-  a driver that is not local: the server logs it once at start and the storage
-  page says it is scanned at its interval.
-  [LAZY-CATALOGUE.md → Network filesystems](./LAZY-CATALOGUE.md#network-filesystems-no-watch-every-open-from-disk).
-- **The sync modes have new names on screen** (task #351): `lazy` is **Live
-  watching** (it was *Lazy catalog*) and `fsnotify` is **Watch the whole
-  storage** (it was *Live watch*, the name the new default now carries). The
-  values in the API and the configuration do not change.
-
-### Fixed
-
-- **On MySQL a scan no longer ends before it began.** A sync run's start
-  is kept to the microsecond and its end was written to the whole second, so
-  a run that started and ended within one second was stored as ending first.
-  The end is now as precise as the start.
-
-- **Selecting an archive member whose name holds a line break no longer does
-  nothing.** 7-Zip 25.01 and newer (every version filex accepts, the Docker
-  image's included) list a line break in a member's name as `_`, so a 7z, RAR
-  or encrypted ZIP showed `line_break.txt` for `line` + line break +
-  `break.txt`, and extracting that selection wrote nothing and reported
-  nothing. filex now finds the member the listed name stands for, and it is
-  skipped with `name_not_allowed` and named in the result, as when the whole
-  archive is extracted.
-  [ARCHIVES.md → Safety model](./ARCHIVES.md#safety-model).
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0610---2026-11-15)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.61.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.61.0`
-
 ## Earlier releases
 
-The 156 releases before v0.61.0, in brief. Full notes are on GitHub.
+The 157 releases before v0.61.1, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.61.0](https://github.com/BRF-Tech/filex/releases/tag/v0.61.0) | 15 November 2026 | A file written into a storage's folder without filex now shows up without waiting for a scan. |
 | [v0.60.2](https://github.com/BRF-Tech/filex/releases/tag/v0.60.2) | 12 November 2026 | A patch for single sign-on set up in the environment. The OIDC provider filex builds from FILEX_OIDC_* asked the identity provider for openid, profile and email and nothing else, so an identity provider that sends a person's… |
 | [v0.60.1](https://github.com/BRF-Tech/filex/releases/tag/v0.60.1) | 12 November 2026 | A patch: the pages of an app's public address are templates, and the per-address limits hold under a flood. |
 | [v0.60.0](https://github.com/BRF-Tech/filex/releases/tag/v0.60.0) | 12 November 2026 | Uploaders, mail and page templates, and short links through an app. An uploader is a key for one program - ShareX, curl, a phone shortcut, a script - that drops files into one folder and answers each with a public or a private… |
@@ -2129,4 +2084,4 @@ The 156 releases before v0.61.0, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-17 from 176 published releases.</small>
+<small>Last refreshed 2026-12-17 from 177 published releases.</small>

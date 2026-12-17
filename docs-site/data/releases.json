@@ -3,6 +3,21 @@
   "generatedAt": "2026-12-17",
   "releases": [
     {
+      "tag": "v0.70.1",
+      "date": "2026-12-17T21:00:36Z",
+      "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.70.1",
+      "prerelease": false,
+      "headline": null,
+      "groups": [],
+      "prose": "## What changed\n\n### Added\n\n- **A public storage's pages can run on the S3 address, if its operator says\n  so** (by @mgarmash in [PR #187](https://github.com/BRF-Tech/filex/pull/187);\n  task #506). **Run its pages and scripts on the S3 address**, under the\n  public switch on a public storage's page (`public_active_content` in its\n  `config`), answers its HTML, scripts and SCORM lessons on the dedicated\n  `FILEX_S3_DOMAIN` host with their type and `nosniff` but without filex's\n  inert `Content-Security-Policy`, so another site can embed them. ⚠ It is off\n  by default, and a storage saved before stays inert: it is the one opt-in\n  exception to the inert policy of 0.68.0 (GHSA-rm9h-v4h6-g46q), and it\n  carries the warning every setting that takes a protection away does - on an\n  S3 address on the same site as filex, a page anybody uploads there can set\n  cookies filex receives and send same-site requests that carry filex's\n  session cookie, so give the S3 gateway a domain of its own. While it is on,\n  those answers carry `Cache-Control: no-store` and are never confirmed with a\n  `304`, so turning it off takes effect at the next load, also in a browser\n  that opened the page before. `/s3` on filex's\n  own host, and every storage that is not public, stay inert; turning the\n  storage private drops the switch. Only the install's operator may turn it\n  on (the platform's tenant on a multi-tenant install; anyone else\n  `403 supertenant_only`), and each change is on the Audit page\n  ([PROTOCOLS.md](./docs/PROTOCOLS.md#pages-that-run-on-the-s3-address)).\n\n### Removed\n\n- **The Umbrel package** (`deploy/umbrel/`; task #509). Umbrel's App Store\n  takes no new apps for now and closed the pull request that proposed filex\n  without a review, so filex was never listed there and no installation is\n  affected. On an Umbrel, run filex with\n  [Docker Compose](./docs/INSTALLATION.md#full-stack-docker-compose) beside\n  it. CasaOS, Runtipi, Unraid, Portainer and TrueNAS are unchanged.\n\n### Fixed\n\n- **A declared `Content-Type` reaches S3-backed storages** (by @mgarmash in\n  [PR #187](https://github.com/BRF-Tech/filex/pull/187); task #506). An S3\n  `PUT`, multipart upload, streamed copy or cross-storage transfer used to drop\n  the type the client declared: the backing S3 object was stored without\n  `Content-Type`, so later reads guessed it from the key or returned\n  `application/octet-stream`. filex now carries the type through to the\n  backing store: S3 `PutObject` and `CreateMultipartUpload` write it, copies,\n  replicas and cross-storage transfers keep it, and a WebDAV backing server\n  receives it on `PUT`. A storage on a file system (local, SFTP, FTP, SMB),\n  which keeps no type of its own, answers with the type filex recorded\n  for the file instead of guessing from its first bytes.\n\n[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0701---2026-12-17)\n\n- **Documentation** - <https://docs.filex.sh>\n- **Report a bug** - <https://github.com/BRF-Tech/filex/issues>\n- **Full changelog** - <https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>\n- **Every release** - <https://github.com/BRF-Tech/filex/releases>",
+      "images": [
+        "ghcr.io/brf-tech/filex:slim-v0.70.1",
+        "ghcr.io/brf-tech/filex:full-v0.70.1"
+      ],
+      "hasDesktop": true,
+      "assetCount": 37
+    },
+    {
       "tag": "v0.70.0",
       "date": "2026-12-17T17:46:39Z",
       "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.70.0",
