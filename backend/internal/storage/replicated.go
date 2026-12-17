@@ -380,6 +380,23 @@ func (r *ReplicatedDriver) Write(ctx context.Context, path string, body io.Reade
 	return nil
 }
 
+// WriteWithMime carries the primary's MimeWriter, falling back to a plain
+// Write when the primary has no metadata of its own.
+func (r *ReplicatedDriver) WriteWithMime(ctx context.Context, path string, body io.Reader, size int64, mime string) error {
+	w, ok := r.primary.(Writer)
+	if !ok {
+		return ErrUnsupported
+	}
+	if err := WriteWithMime(ctx, w, path, body, size, mime); err != nil {
+		return err
+	}
+	r.afterWrite(path)
+	return nil
+}
+
+// KeepsMime reports whether the primary retains a declared MIME.
+func (r *ReplicatedDriver) KeepsMime() bool { return KeepsMime(r.primary) }
+
 // afterWrite fans a write that landed on the primary out to the replica.
 // Shared by Write and CompleteMultipart (replicated_shape.go).
 func (r *ReplicatedDriver) afterWrite(path string) {
@@ -597,7 +614,7 @@ func (r *ReplicatedDriver) copyOne(ctx context.Context, path string) (string, er
 	if err := EnsureFileTarget(ctx, r.replica, r.rp(path)); err != nil {
 		return "REPLICA_KIND_CONFLICT", err
 	}
-	if err := rw.Write(ctx, r.rp(path), rc, stat.Size); err != nil {
+	if err := WriteWithMime(ctx, rw, r.rp(path), rc, stat.Size, stat.Mime); err != nil {
 		return "REPLICA_WRITE_FAIL", err
 	}
 	// The file's own time, not the moment it reached the backup: what a

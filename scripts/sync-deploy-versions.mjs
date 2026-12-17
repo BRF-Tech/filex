@@ -7,7 +7,7 @@
 //   - `deploy/helm/filex/values.yaml` ships `tag: ""`, which the `filex.image`
 //     helper resolves to `.Chart.appVersion` — so the chart's appVersion IS
 //     the image every Helm user runs.
-//   - the CasaOS, Umbrel and Runtipi manifests pin an explicit image tag, and
+//   - the CasaOS and Runtipi manifests pin an explicit image tag, and
 //     their `version` field is what their store shows and compares against to
 //     decide whether an update exists.
 //
@@ -19,15 +19,11 @@
 //   2026-09-06: the three app-store manifests were STILL at `v0.4.0`, twenty-
 //               nine releases behind — because the fix for the first case
 //               covered only the chart. Anyone installing filex from CasaOS,
-//               Umbrel or Runtipi got a build from February.
+//               Umbrel (a store package until 0.70.1) or Runtipi got a build
+//               from February.
 //
 // So this script covers every target, and `web/tests/deploy/deployVersions.test.ts`
 // fails the build if any of them drifts again.
-//
-// It also keeps Umbrel's `releaseNotes` in step, DERIVED from CHANGELOG.md
-// (scripts/release-notes.mjs) rather than typed by hand — the field had no
-// version number in it, so a frozen one would have described February's
-// release with nothing to make that visible.
 //
 //   node scripts/sync-deploy-versions.mjs          # rewrite them
 //   node scripts/sync-deploy-versions.mjs --check  # exit 1 if any is behind
@@ -42,7 +38,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { NOTES_BLOCK, readNotesBlock, releaseNotesFromRepo, renderNotesBlock } from './release-notes.mjs';
+import { releaseNotesFromRepo } from './release-notes.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // The release version, from the package the release step bumps. The repo root
@@ -62,8 +58,8 @@ const targets = [];
 /**
  * pin declares a field whose whole value is the version.
  *
- * `find` must anchor tightly enough that it cannot match a neighbour: the
- * Umbrel compose file also carries `version: "3.7"` (the compose schema), and
+ * `find` must anchor tightly enough that it cannot match a neighbour: a
+ * compose file can also carry `version: "3.7"` (the compose schema), and
  * rewriting that would break the app rather than update it.
  */
 function pin(file, label, find, replace, want) {
@@ -81,13 +77,6 @@ pin('deploy/casaos/docker-compose.yml', 'casaos image',
 // ⚠ Two spaces: this is the key under `x-casaos:`, not a top-level one.
 pin('deploy/casaos/docker-compose.yml', 'casaos store version',
     /^(  version:\s*)"([^"\n]+)"\s*$/m, (v, m) => `${m[1]}"${v}"`, version, 2);
-
-// ── Umbrel ───────────────────────────────────────────────────────────────────
-pin('deploy/umbrel/filex/docker-compose.yml', 'umbrel image',
-    /^(\s*image:\s*ghcr\.io\/brf-tech\/filex:)(\S+)\s*$/m,
-    (v, m) => `${m[1]}${v}`, tag, 2);
-pin('deploy/umbrel/filex/umbrel-app.yml', 'umbrel app version',
-    /^(version:\s*)"([^"\n]+)"\s*$/m, (v, m) => `${m[1]}"${v}"`, version, 2);
 
 // ── Runtipi ──────────────────────────────────────────────────────────────────
 pin('deploy/runtipi/filex/docker-compose.json', 'runtipi image',
@@ -116,58 +105,20 @@ for (const t of targets) {
   }
 }
 
-// ── Umbrel release notes ─────────────────────────────────────────────────────
-// Every other store surface tells the user what changed; Umbrel's card had no
-// `releaseNotes` at all. It is DERIVED from CHANGELOG.md rather than typed,
-// for the same reason the version pins are: a hand-written field nobody
-// remembers to touch freezes, and a frozen "what's new" is worse than an
-// absent one — it describes a release the user is not getting, with no version
-// number in it to make the staleness visible.
-//
+// ── The release's changelog entry ────────────────────────────────────────────
 // ⚠ No changelog section for the release version is a hard error, not a
-// shrug. A release with no changelog entry is the actual mistake.
-const umbrelPath = rel('deploy/umbrel/filex/umbrel-app.yml');
-const notes = releaseNotesFromRepo(REPO, version);
-if (!notes) {
+// shrug: a release with no changelog entry is the actual mistake, and the
+// release page and every store's "what's new" are derived from it.
+if (!releaseNotesFromRepo(REPO, version)) {
   console.error(
-    `sync-deploy-versions: CHANGELOG.md has no "## [${version}]" section, so the store ` +
+    `sync-deploy-versions: CHANGELOG.md has no "## [${version}]" section, so the ` +
       'release notes cannot be derived. Add this release\'s changelog entry first.',
   );
   process.exit(2);
 }
 
-let notesDrifted = false;
-{
-  const src = wrote.get(umbrelPath) ?? read(umbrelPath);
-  const current = readNotesBlock(src);
-  // ⚠ "No block I can read" and "no block at all" must not be confused: the
-  // insert branch below would then append a SECOND releaseNotes key, which
-  // YAML resolves by silently keeping one of them. Refuse instead.
-  if (current === null && /^releaseNotes:/m.test(src)) {
-    console.error(
-      'sync-deploy-versions: umbrel-app.yml has a releaseNotes key this script cannot read.\n' +
-        '  It must be a literal block (`releaseNotes: |-`) with two-space indented LF lines.',
-    );
-    process.exit(2);
-  }
-  if (current !== notes) {
-    notesDrifted = true;
-    if (!check) {
-      const block = renderNotesBlock(notes);
-      // ⚠ Function replacements: the notes carry changelog prose, and `$&` or
-      // `$1` inside a replacement STRING would be substituted, not inserted.
-      wrote.set(
-        umbrelPath,
-        current === null
-          ? src.replace(/^(version:\s*"[^"\n]*"\n)/m, (_m, keep) => keep + block)
-          : src.replace(NOTES_BLOCK, () => block),
-      );
-    }
-  }
-}
-
-if (behind.length === 0 && !notesDrifted) {
-  console.log(`every deployment target already names ${tag}, release notes are current`);
+if (behind.length === 0) {
+  console.log(`every deployment target already names ${tag}`);
   process.exit(0);
 }
 
@@ -175,14 +126,9 @@ if (check) {
   for (const b of behind) {
     console.error(`  ${b.label}: ${b.current}, the release is ${b.want}  (${b.file})`);
   }
-  if (notesDrifted) {
-    console.error(
-      `  umbrel releaseNotes: not what CHANGELOG.md [${version}] says  (deploy/umbrel/filex/umbrel-app.yml)`,
-    );
-  }
   console.error(
-    `\n${behind.length + (notesDrifted ? 1 : 0)} deployment target(s) are out of date — anyone ` +
-      'installing from them would run the old image or read the wrong notes. ' +
+    `\n${behind.length} deployment target(s) are out of date — anyone ` +
+      'installing from them would run the old image. ' +
       'Run: node scripts/sync-deploy-versions.mjs',
   );
   process.exit(1);
@@ -222,8 +168,4 @@ if (wrote.has(runtipiPath)) {
 
 for (const [p, src] of wrote) fs.writeFileSync(p, src);
 for (const b of behind) console.log(`  ${b.label}: ${b.current} -> ${b.want}`);
-if (notesDrifted) console.log(`  umbrel releaseNotes: rewritten from CHANGELOG.md [${version}]`);
-console.log(
-  `${behind.length} deployment target(s) now name ${tag}` +
-    (notesDrifted ? ', release notes refreshed' : ''),
-);
+console.log(`${behind.length} deployment target(s) now name ${tag}`);

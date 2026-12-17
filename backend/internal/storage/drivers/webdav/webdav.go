@@ -377,7 +377,23 @@ func (d *Driver) ReadRange(ctx context.Context, p string, off, length int64) (io
 
 // Write implements storage.Writer.
 func (d *Driver) Write(ctx context.Context, p string, r io.Reader, size int64) error {
-	resp, err := d.exchange(ctx, call{method: http.MethodPut, path: p, stream: r, size: size}, false)
+	return d.write(ctx, p, r, size, "")
+}
+
+// WriteWithMime is Write carrying the object's Content-Type. A WebDAV server
+// that keeps DAV:getcontenttype from the PUT request (RFC 4918) then answers
+// the same type in Stat, so the declared type survives on this file-backed
+// storage. Servers that derive the property themselves may ignore the header.
+func (d *Driver) WriteWithMime(ctx context.Context, p string, r io.Reader, size int64, mime string) error {
+	return d.write(ctx, p, r, size, mime)
+}
+
+func (d *Driver) write(ctx context.Context, p string, r io.Reader, size int64, mime string) error {
+	c := call{method: http.MethodPut, path: p, stream: r, size: size}
+	if mime != "" {
+		c.header = http.Header{"Content-Type": {mime}}
+	}
+	resp, err := d.exchange(ctx, c, false)
 	if err != nil {
 		return err
 	}

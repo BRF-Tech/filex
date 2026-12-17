@@ -19,14 +19,116 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.69.2, 16 December 2026
-A patch for the viewer and for phones. Under a sign-in that sends its key in a header - the filex phone app, or an explorer embedded behind a token - the viewer now fetches pictures, PDFs, sound and films up to 200 MB itself and shows them, where it showed a broken picture before; a host whose own requests are signed anyway says so with `mediaRequestsSigned` and keeps the plain address. On a touch screen every grid and gallery card shows its checkbox, every checkbox is square even under a host page's own button rule, and the grid and Home's drives fill a phone's width, two to a row. Nothing else changes, and there is no migration.
+::: tip Latest - v0.70.0, 17 December 2026
+A minor for apps that wrap the explorer, the filex phone app first. An explorer given no storages now asks the server for them, so an embed opens on the drives instead of an empty folder; a host can hand it files to upload (`uploadFiles`), save one file or open the system's share sheet with its own key (`downloadFile`, `shareFile`, with filex's link dialog kept as "Share by link…"), and drive a Back button (`closeTopLayer`, `canGoUp`, `goUp`). An app that pairs is listed on the API keys page under its own name, and Sign out in the desktop app ends its key on the server (`DELETE /api/auth/token`). The desktop app installs with `winget install BRFTech.filex-app`, and a silent sign-in round that finds nobody signed in is no longer logged as a warning. Without the new hooks the web and desktop apps behave as before, and there is no migration.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.69.2
-docker pull ghcr.io/brf-tech/filex:full-v0.69.2
+docker pull ghcr.io/brf-tech/filex:slim-v0.70.0
+docker pull ghcr.io/brf-tech/filex:full-v0.70.0
 ```
+
+## v0.70.0
+
+<span class="filex-release-date">17 December 2026</span>
+
+A minor for apps that wrap the explorer, the filex phone app first. An explorer given no storages now asks the server for them, so an embed opens on the drives instead of an empty folder; a host can hand it files to upload (`uploadFiles`), save one file or open the system's share sheet with its own key (`downloadFile`, `shareFile`, with filex's link dialog kept as "Share by link…"), and drive a Back button (`closeTopLayer`, `canGoUp`, `goUp`). An app that pairs is listed on the API keys page under its own name, and Sign out in the desktop app ends its key on the server (`DELETE /api/auth/token`). The desktop app installs with `winget install BRFTech.filex-app`, and a silent sign-in round that finds nobody signed in is no longer logged as a warning. Without the new hooks the web and desktop apps behave as before, and there is no migration.
+
+## What changed
+
+### Added
+
+- **Signing out of an app ends its key on the server** (task #454).
+  `DELETE /api/auth/token` ends the key the request is made with, and the
+  desktop app's **Sign out** calls it before it forgets the account. Before
+  0.70 signing out only forgot the key on the device, and it stayed live and
+  listed on the API keys page until somebody deleted it there. A person's key
+  may end itself with `read` alone; an app token is refused like on every
+  credential surface, and a browser session has no key to end
+  (`400 token_required`). The audit log records it as
+  `auth.token_revoked_self`, and servers that have it say
+  `token_self_revoke: true` in their capabilities.
+- **A host can hand the explorer files to upload** (task #455):
+  `uploadFiles(files, path?)` on the explorer and on the `<filex-explorer>`
+  element, for a share target or a "Send to filex". The files take the
+  explorer's own upload, the one a picked or dropped file takes (chunked and
+  resumable, progress in the operations center, the server's quota and name
+  answers on screen). Given a folder that is not on screen, the explorer opens
+  it first, so the person sees where the files go and that folder's rules
+  apply: write permission, read-only storage, encryption. It answers `false`
+  when nothing was sent, after saying why. Before 0.70 a host had to fake a
+  drop onto the explorer.
+- **A host can take a file's download, and drive a Back button** (task #491).
+  `config.downloadFile` is asked before the explorer opens one file's download
+  link (the listing's, the search's or the viewer's Download): a host that
+  signs in with a key in a header (the filex phone app) saves the file itself
+  and answers `true`, and without the hook nothing changes. A link carries no
+  header, so such a host got a `401` or a system browser with no session. For
+  a Back button the explorer and the `<filex-explorer>` element have
+  `closeTopLayer()` (the dialog, menu or drawer in front, with the Escape a
+  keyboard would press), `canGoUp()` and `goUp()` (the Up button's own rule),
+  and the element and the React wrapper now forward `navigate`. Before 0.70 a
+  host wrapped `window.open` to catch the link and pressed keys at the
+  explorer, then read the breadcrumb to see whether it had moved.
+- **A host can open its own share sheet for a file** (task #493).
+  `config.shareFile` is asked before the explorer opens its share dialog for
+  one file (the menu, the selection bar, the Share shortcut, the viewer's
+  button): the filex phone app opens Android's share sheet and answers `true`,
+  and the explorer's dialog stays on the menu as "Share by link…" and in the
+  viewer as a link button. A Share the host takes sends the file, so it is
+  offered to anyone who may download it. A folder, several rows and a file in
+  an encrypted folder or a vault keep the dialog; without the hook the menu
+  and its words do not change. Before 0.70 Share on a phone opened the link
+  dialog where a person expected the share sheet.
+
+### Changed
+
+- **The desktop app installs with winget** (task #68). Its package,
+  `BRFTech.filex-app`, passed the winget moderators' first review on
+  2026-12-13, so `winget install BRFTech.filex-app` installs the same per-user
+  installer as the download (x64 or arm64, as the machine is), which then
+  updates itself; every release submits its version, as the CLI's
+  `BRFTech.filex` does. The README and its translations, the desktop guide and
+  filex.sh give it as a working command instead of "in review".
+- **The explorer finds the storages itself when it is given none** (task
+  #453). An embed that passes no `storages`, no `defaultAdapter` and no
+  `rootPath` gets the storages this person may see from the server before
+  the first folder, and again on Refresh, with their read-only flags, the
+  administrator's order and the person's level at each root. Before 0.70 such
+  an explorer opened a storage called `brf`, which most servers answer with
+  "not found": an empty folder that looked like a dead connection, so every
+  host had to ask the server itself. `multiStorageRoot` left out now means
+  the drives root whenever nothing names a storage; with one storage the
+  explorer opens it. The desktop app leaves that choice to the explorer, so
+  it opens like the web app. A host that passes a list keeps its own.
+- **A paired app is listed under its own name** (task #454). The desktop app
+  puts its name on the sign-in address (`client`), and the key appears on the
+  API keys page as *filex desktop - Windows (OFFICE-PC)* instead of
+  *filex desktop - Win32* for every computer alike; the phone app will say
+  which phone it is. filex keeps at most 80 characters of it, without control
+  characters. An app that sends no name is listed as before.
+
+### Fixed
+
+- **A silent SSO round that finds nobody signed in is no longer logged as a
+  warning** (task #502). With `silent=1` (`prompt=none`) the identity provider
+  answers `login_required` whenever the person has no session there, and filex
+  logged that at WARN as `oidc callback failed`, so an error tracker fed from
+  the log (Sentry, GlitchTip) opened an issue for an ordinary visit and real
+  sign-in failures were lost among them. That answer and its kin
+  (`interaction_required`, `consent_required`, `account_selection_required`)
+  are now logged at DEBUG as `oidc callback needs interaction`; the sign-in
+  page and a `return_to` chain get the same answer as before, and every other
+  refusal is still a WARN.
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0700---2026-12-17)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.70.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.70.0`
 
 ## v0.69.2
 
@@ -1862,42 +1964,13 @@ A file written into a storage's folder without filex now shows up without waitin
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.61.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.61.0`
 
-## v0.60.2
-
-<span class="filex-release-date">12 November 2026</span>
-
-A patch for single sign-on set up in the environment. The OIDC provider filex builds from FILEX_OIDC_* asked the identity provider for openid, profile and email and nothing else, so an identity provider that sends a person's groups only for a scope of its own - VoidAuth, Authentik - never sent them, and the admin mapping, the allowed groups and the SSO-linked groups had nothing to read. FILEX_OIDC_EXTRA_SCOPES (or auth.oidc.extra_scopes in the config file), space- or comma-separated, adds scopes to the three; the Helm chart and the compose files take it too. It is read like the Scopes box of a provider added on the Identity providers page, and a scope named twice is now asked for once in both.
-
-## What changed
-
-### Fixed
-
-- **The OIDC provider the environment defines can ask for more scopes**
-  ([#137](https://github.com/BRF-Tech/filex/issues/137)). It asked for
-  `openid profile email` and nothing else, so with an environment-only setup an
-  identity provider that sends a person's groups only for a scope of its own
-  (VoidAuth, Authentik) never sent them, and `FILEX_OIDC_ROLE_CLAIM` had
-  nothing to read. `FILEX_OIDC_EXTRA_SCOPES` (or `auth.oidc.extra_scopes`),
-  space- or comma-separated, adds scopes to the three; it is read like the
-  Scopes box of a provider added on the Identity providers page, and a scope
-  named twice is now asked for once in both.
-  [SSO.md → Groups behind an extra scope](./SSO.md#groups-behind-an-extra-scope).
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0602---2026-11-12)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.60.2) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.60.2`
-
 ## Earlier releases
 
-The 155 releases before v0.60.2, in brief. Full notes are on GitHub.
+The 156 releases before v0.61.0, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.60.2](https://github.com/BRF-Tech/filex/releases/tag/v0.60.2) | 12 November 2026 | A patch for single sign-on set up in the environment. The OIDC provider filex builds from FILEX_OIDC_* asked the identity provider for openid, profile and email and nothing else, so an identity provider that sends a person's… |
 | [v0.60.1](https://github.com/BRF-Tech/filex/releases/tag/v0.60.1) | 12 November 2026 | A patch: the pages of an app's public address are templates, and the per-address limits hold under a flood. |
 | [v0.60.0](https://github.com/BRF-Tech/filex/releases/tag/v0.60.0) | 12 November 2026 | Uploaders, mail and page templates, and short links through an app. An uploader is a key for one program - ShareX, curl, a phone shortcut, a script - that drops files into one folder and answers each with a public or a private… |
 | [v0.59.1](https://github.com/BRF-Tech/filex/releases/tag/v0.59.1) | 9 November 2026 | Reviewing an app update no longer waits for the whole app to download. The permission review of an app from a repository or an address - an install, an update, a store link, a plugin request - downloaded the module, the interface… |
@@ -2056,4 +2129,4 @@ The 155 releases before v0.60.2, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-16 from 175 published releases.</small>
+<small>Last refreshed 2026-12-17 from 176 published releases.</small>

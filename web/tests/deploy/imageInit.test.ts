@@ -12,7 +12,7 @@
 // children os/exec is waiting for too, and their Wait() then fails with
 // "no child processes" — a thumbnail that converted fine would be recorded
 // as failed. tini exists for exactly this, and baking it into the image covers
-// every way the image is run (compose, Helm, CasaOS, Umbrel, Runtipi, Unraid,
+// every way the image is run (compose, Helm, CasaOS, Runtipi, Unraid,
 // `docker run`), not only the ones that can say `init: true`.
 //
 // And the entrypoint has to keep ending in `exec`: tini forwards SIGTERM to

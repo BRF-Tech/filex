@@ -11,6 +11,7 @@ import { extractError } from '@/api/client';
 import { StoragesApi } from '@/api/storages';
 import type { DiscoveredFolder, StorageDriver, SyncMode } from '@/api/types';
 import { secondsFromMinutes } from '@/lib/syncInterval';
+import { withPublicActive } from '@/lib/storagePublicActive';
 
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
@@ -33,6 +34,8 @@ const driver = ref<StorageDriver>('local');
 const name = ref('');
 const readOnly = ref(false);
 const publicRead = ref(false);
+/** Its pages and scripts run on the S3 address (task #506); in `config`. */
+const publicActive = ref(false);
 /** Per-item access control (task #381). It starts from the server's default
  *  for a new storage (`default_rbac_enabled`: on), never a value of the
  *  form's own, and is always sent, so what the switch shows is what is made. */
@@ -115,7 +118,7 @@ async function submit() {
     const created = await storages.create({
       name: name.value.trim(),
       driver: driver.value,
-      config: config.value,
+      config: withPublicActive(config.value, publicRead.value, publicActive.value),
       read_only: readOnly.value,
       public_access: publicRead.value ? 'read' : '',
       rbac_enabled: rbacEnabled.value,
@@ -221,7 +224,7 @@ async function createDiscovered() {
         await storages.create({
           name: c.storageName.trim(),
           driver: driver.value,
-          config: { ...config.value, [rootKey.value]: c.root },
+          config: withPublicActive({ ...config.value, [rootKey.value]: c.root }, publicRead.value, publicActive.value),
           read_only: readOnly.value,
           public_access: publicRead.value ? 'read' : '',
           rbac_enabled: rbacEnabled.value,
@@ -313,7 +316,10 @@ async function createDiscovered() {
       >
         {{ t('storages.fields.rbacOffWarning') }}
       </p>
-      <StoragePublicAccess v-model="publicRead" />
+      <StoragePublicAccess
+        v-model="publicRead"
+        v-model:active-content="publicActive"
+      />
       <Input
         v-model="syncIntervalMin"
         type="number"

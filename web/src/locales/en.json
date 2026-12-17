@@ -677,7 +677,11 @@
       "confirmTitle": "Make this storage public?",
       "confirmBody": "Keep only files meant for everybody here. You can make the storage private again at any time, but a file someone has already downloaded stays with them.",
       "confirmAction": "Make public",
-      "locked": "Only the platform operator can make this storage public or private."
+      "locked": "Only the platform operator can make this storage public or private.",
+      "activeContent": "Run its pages and scripts on the S3 address",
+      "activeContentHint": "HTML, JavaScript and SCORM lessons in this storage run when they are opened on the dedicated S3 address (FILEX_S3_DOMAIN), so another site can embed them. On filex's own address (/s3) they stay inert documents. Off by default.",
+      "activeContentRisk": "Whoever may upload to this storage publishes pages that run on the S3 address. If that address is on the same site as filex (s3.example.com beside files.example.com), such a page can set cookies that filex receives and send same-site requests that carry filex's cookies. Give the S3 gateway a domain of its own, and never add it to filex's trusted origins.",
+      "activeContentLocked": "Only the platform operator can let this storage's pages run on the S3 address."
     },
     "openFirstSignIn": {
       "title": "Open to every new account",

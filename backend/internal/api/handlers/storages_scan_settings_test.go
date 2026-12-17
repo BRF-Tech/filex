@@ -34,3 +34,23 @@ func TestScanSettingsChanged_TheSameConfigSpelledAnotherWayIsNoChange(t *testing
 	reordered.ConfigJSON = json.RawMessage(`{"endpoint":"https://s3.example","bucket":"arsiv","region":"eu-central","scan_exclude":["cache/","*.tmp"]}`)
 	assert.True(t, scanSettingsChanged(stored, &reordered), "the order of a list is part of what it says")
 }
+
+// Turning a public storage's pages on or off (`public_active_content`, task
+// #506) is not a scan setting: only the S3 gateway reads it, from the row on
+// every request, so the save must not restart the syncer and cut a running
+// scan off. Anything else changed in the same save still is a change.
+func TestScanSettingsChanged_PublicActiveContentIsNoScanSetting(t *testing.T) {
+	stored := &model.Storage{
+		Driver: "local", SyncMode: model.SyncModePoll, SyncIntervalS: 900, Enabled: true,
+		PublicAccess: model.PublicAccessRead,
+		ConfigJSON:   json.RawMessage(`{"path": "/srv/dersler"}`),
+	}
+	on := *stored
+	on.ConfigJSON = json.RawMessage(`{"path":"/srv/dersler","public_active_content":true}`)
+	assert.False(t, scanSettingsChanged(stored, &on), "turning it on restarted the scan")
+	assert.False(t, scanSettingsChanged(&on, stored), "turning it off restarted the scan")
+
+	moved := on
+	moved.ConfigJSON = json.RawMessage(`{"path":"/srv/other","public_active_content":true}`)
+	assert.True(t, scanSettingsChanged(stored, &moved), "a changed path beside it is still a change")
+}

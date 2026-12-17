@@ -8,7 +8,7 @@ Pick the path that matches how far you want to go. Trying it out?
 | [**Minimal**](#minimal) | One container, SQLite, a local folder. No external services. | Trying it out, small/personal use |
 | [**Full stack (Compose)**](#full-stack-docker-compose) | filex + PostgreSQL + Redis + an S3 server + Caddy (auto-HTTPS); an ONLYOFFICE Document Server optional. | Real self-hosting, teams |
 | [**Kubernetes (Helm)**](#kubernetes-helm) | Helm chart with toggles for the same components. | Clusters |
-| [**App stores**](#app-stores) | Ready-made packages for Umbrel, CasaOS, Runtipi, Unraid, Portainer, TrueNAS. | Home servers / NAS |
+| [**App stores**](#app-stores) | Ready-made packages for CasaOS, Runtipi, Unraid, Portainer, TrueNAS. | Home servers / NAS |
 | [**Binary**](#binary) | A single static binary. | No Docker, systemd, edge devices |
 
 A graphics card for the video apps' conversions, on any of these paths:
@@ -453,15 +453,11 @@ address*) and accept the suggested address - the one you opened the page at -
 or type the one your proxy or tunnel serves. Until it is set, links in the
 share dialog use the address you are signed in at, but every link filex sends
 **by email** still says `http://localhost:5212`
-([Public URL](CONFIGURATION.md#public-url)). Umbrel and Runtipi set
+([Public URL](CONFIGURATION.md#public-url)). Runtipi sets
 `FILEX_PUBLIC_URL` from the device's own address, and a template that sets it
 (Unraid's *Public URL* field, Portainer's) wins over the panel, which then
 shows it read-only.
 
-- **Umbrel** - [`deploy/umbrel/filex/`](../deploy/umbrel/filex/): the Umbrel
-  App Store package, proposed in
-  [getumbrel/umbrel-apps#6375](https://github.com/getumbrel/umbrel-apps/pull/6375);
-  login is `admin@local` + the password Umbrel shows for the app.
 - **CasaOS / ZimaOS** - [`deploy/casaos/`](../deploy/casaos/): compose with
   the `x-casaos` store metadata (app id `sh.filex.filex`); paste it via
   *Install a customized app*.
@@ -968,8 +964,6 @@ from) and the device. Where the store lets you change both:
   ```
 - **TrueNAS**: the community app has no GPU field; install filex as a
   custom app from YAML with the [Compose](#gpu-with-docker-compose) block.
-- **Umbrel**: the store app takes neither a device nor an image of your
-  own; run filex with Docker beside it instead.
 
 ### When the GPU is not used
 

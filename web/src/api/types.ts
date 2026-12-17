@@ -222,6 +222,10 @@ export interface StorageRef {
   /** GET /api/admin/storages/{id}: this caller may make the storage public or
    *  private (the server's rule, handlers/storages_public_access.go). */
   can_set_public_access?: boolean;
+  /** GET /api/admin/storages/{id}: this caller may turn on the public
+   *  storage's pages and scripts on the S3 address (`public_active_content`
+   *  in `config`; the install's operator only, task #506). */
+  can_set_public_active_content?: boolean;
   /** Poll cadence in seconds (`poll` mode). 0 = the server default (15 min,
    *  or FILEX_SYNC_INTERVAL); anything under 5 s is treated as unset. */
   sync_interval_s?: number;

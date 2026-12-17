@@ -6,9 +6,8 @@
 // installing v0.34.2 that they are getting February's release. The same
 // failure that put `v0.4.0` in three store manifests for twenty-nine releases
 // (see sync-deploy-versions.mjs) applies here with no version number to make
-// the drift visible — so the notes are generated, and
-// `web/tests/deploy/deployVersions.test.ts` fails the build when the manifest
-// stops matching what this function produces.
+// the drift visible — so the notes are generated from CHANGELOG.md each
+// release, never kept in a manifest.
 //
 // The derivation is deliberately lossy. A store card is a few lines under a
 // title, not a changelog: this takes the HEADLINE of each top-level entry for
@@ -369,32 +368,3 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   process.stdout.write(body);
 }
 
-/**
- * Reads the `releaseNotes:` literal block out of a YAML file's text.
- *
- * ⚠ Text, not a YAML parse: the sync script rewrites this file as text (it
- * must preserve every comment and the exact shape of the rest), so read and
- * write have to agree on the same representation.
- */
-// ⚠ Only indented lines are part of the block: `(?:  .*\n)*`, not a pattern
-// that also swallows the blank line after it. One that did would delete the
-// separator on every rewrite and glue the next key onto the notes.
-export const NOTES_BLOCK = /^releaseNotes: \|-\n((?:  .*\n)*)/m;
-
-export function readNotesBlock(yamlText) {
-  const m = yamlText.match(NOTES_BLOCK);
-  if (!m) return null;
-  return m[1]
-    .replace(/\n+$/, '')
-    .split('\n')
-    .map((l) => l.replace(/^ {2}/, ''))
-    .join('\n');
-}
-
-/** Renders the block this file writes, for a given blurb. */
-export function renderNotesBlock(notes) {
-  return `releaseNotes: |-\n${notes
-    .split('\n')
-    .map((l) => `  ${l}`)
-    .join('\n')}\n`;
-}

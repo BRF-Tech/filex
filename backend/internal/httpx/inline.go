@@ -25,7 +25,8 @@ import (
 // address opened in a browser is a page of filex's origin like any other.
 // A client of those protocols (rclone, restic, an SDK, Windows or macOS
 // mapping a drive) reads the bytes and the Content-Type and ignores the
-// policy, so the type stays the one recorded for the object.
+// policy, so the type stays the one recorded for the object. The one exception
+// is opt-in and per storage: ServeActiveFile.
 
 // InertCSP is the policy an active kind is served under: rendered, but as an
 // inert document in an opaque origin — no script, no request anywhere, no
@@ -84,6 +85,19 @@ func ProtectServedFile(h http.Header, contentType string) {
 	if p := InertPolicy(contentType); p != "" {
 		h.Set("Content-Security-Policy", p)
 	}
+}
+
+// ServeActiveFile is ProtectServedFile without the policy: the Content-Type,
+// never sniffed, and nothing that stops a page from running.
+//
+// ⚠⚠ ONE caller, on purpose: the S3 gateway, for an object of a public storage
+// whose administrator turned on `public_active_content`
+// (storage.PublicActiveContentKey, off by default), read on the dedicated S3
+// host (FILEX_S3_DOMAIN) and never on filex's own address. Every other door
+// serves a file with ProtectServedFile.
+func ServeActiveFile(h http.Header, contentType string) {
+	h.Set("Content-Type", contentType)
+	h.Set("X-Content-Type-Options", "nosniff")
 }
 
 // ProtectServedResponse is ProtectServedFile for a body that a library

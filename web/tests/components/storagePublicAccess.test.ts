@@ -25,7 +25,10 @@ function openConfirm(): Element | null {
   return body?.closest('dialog')?.hasAttribute('open') ? body : null;
 }
 
-function mountIt(props: { modelValue: boolean; locked?: boolean }, locale: 'en' | 'tr' = 'en') {
+function mountIt(
+  props: { modelValue: boolean; locked?: boolean; activeContent?: boolean; activeLocked?: boolean },
+  locale: 'en' | 'tr' = 'en',
+) {
   const i18n = createI18n({ legacy: false, locale, fallbackLocale: 'en', messages: { en, tr } });
   return mount(StoragePublicAccess, { props, global: { plugins: [i18n] }, attachTo: document.body });
 }
@@ -81,10 +84,68 @@ describe('StoragePublicAccess', () => {
     expect(openConfirm()).toBeNull();
   });
 
+  // PR #187 (the maintainer's decision of 2026-12-17, task #506): a public
+  // storage's pages and scripts on the S3 address - a second switch, only
+  // while the storage is public, off unless turned on, with the one warning
+  // every setting that takes a protection away carries, at all times.
+  it('offers the pages-on-the-S3-address switch only on a public storage, with its warning', async () => {
+    const priv = mountIt({ modelValue: false });
+    expect(priv.find('[data-testid="storage-public-active"]').exists()).toBe(false);
+    priv.unmount();
+
+    const w = mountIt({ modelValue: true });
+    const box = w.get('[data-testid="storage-public-active"]');
+    const sw = box.get('button[role="switch"]');
+    expect(sw.attributes('aria-checked')).toBe('false');
+    const note = box.get('[data-testid="security-off-note"]');
+    expect(note.text()).toContain(en.securityOff.note);
+    expect(note.text()).toContain(en.storages.publicAccess.activeContentRisk);
+    expect(en.storages.publicAccess.activeContentRisk).toContain('same site');
+
+    await sw.trigger('click');
+    await flushPromises();
+    expect(w.emitted('update:activeContent')).toEqual([[true]]);
+    expect(w.emitted('update:modelValue')).toBeUndefined();
+  });
+
+  it('turns the switch off with the storage, and never asks to', async () => {
+    const w = mountIt({ modelValue: true, activeContent: true });
+    await w.get('[data-testid="storage-public-active-switch"] button[role="switch"]').trigger('click');
+    await flushPromises();
+    expect(w.emitted('update:activeContent')).toEqual([[false]]);
+
+    const v = mountIt({ modelValue: true, activeContent: true });
+    await switchOf(v).trigger('click');
+    await flushPromises();
+    expect(openConfirm()).toBeNull();
+    expect(v.emitted('update:modelValue')).toEqual([[false]]);
+    expect(v.emitted('update:activeContent')).toEqual([[false]]);
+  });
+
+  it('cannot turn it on when the server says this caller may not, but can turn it off', async () => {
+    const w = mountIt({ modelValue: true, activeLocked: true });
+    const sw = w.get('[data-testid="storage-public-active-switch"] button[role="switch"]');
+    expect(sw.attributes('disabled')).toBeDefined();
+    expect(w.get('[data-testid="storage-public-active-locked"]').text()).toBe(en.storages.publicAccess.activeContentLocked);
+    await sw.trigger('click');
+    await flushPromises();
+    expect(w.emitted('update:activeContent')).toBeUndefined();
+
+    const on = mountIt({ modelValue: true, activeContent: true, activeLocked: true });
+    const onSwitch = on.get('[data-testid="storage-public-active-switch"] button[role="switch"]');
+    expect(onSwitch.attributes('disabled')).toBeUndefined();
+    await onSwitch.trigger('click');
+    await flushPromises();
+    expect(on.emitted('update:activeContent')).toEqual([[false]]);
+  });
+
   it('says it in Turkish with Turkish letters', () => {
     mountIt({ modelValue: true }, 'tr');
     const warn = document.querySelector('[data-testid="storage-public-access-warning"]');
     expect(warn?.textContent).toContain('Bu depodaki tüm dosyalar herkese açık');
     expect(warn?.textContent).toContain('erişim kuralları (RBAC)');
+    const active = document.querySelector('[data-testid="storage-public-active"]');
+    expect(active?.textContent).toContain('S3 adresinde çalıştır');
+    expect(active?.textContent).toContain('aynı sitedeyse');
   });
 });

@@ -34,7 +34,6 @@ const COMPOSE = [
   'deploy/compose/docker-compose.minimal.yml',
   'deploy/compose/docker-compose.multi-tenant.yml',
   'deploy/casaos/docker-compose.yml',
-  'deploy/umbrel/filex/docker-compose.yml',
 ];
 
 /** Store listings in JSON or XML: no Document Server in them at all. */
@@ -106,7 +105,6 @@ describe('no default install runs an ONLYOFFICE Document Server', () => {
 
   it('every store listing points to the office editor app for office files', () => {
     for (const file of [
-      'deploy/umbrel/filex/umbrel-app.yml',
       'deploy/casaos/docker-compose.yml',
       'deploy/runtipi/filex/config.json',
       'deploy/runtipi/filex/metadata/description.md',

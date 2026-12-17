@@ -396,7 +396,7 @@ storage:
 |---|---|---|---|
 | `name` | string | - | Display name + top-level folder label. Required. |
 | `driver` | string | - | `local` · `s3` · `sftp` · `webdav` · `ftp` · `smb`, or the name of an installed [plugin](PLUGINS.md). Required. |
-| `config` | object | `{}` | Per-adapter settings (see [Adapters](#adapters)), plus `scan_exclude`, which every storage has - see [Scan exclusions](#scan-exclusions) - and, for a `lazy` storage, `lazy_fill` · `lazy_max_watches` · `lazy_watch_ttl` ([Lazy catalogue](#lazy-catalogue)). |
+| `config` | object | `{}` | Per-adapter settings (see [Adapters](#adapters)), plus `scan_exclude`, which every storage has - see [Scan exclusions](#scan-exclusions) - and, for a `lazy` storage, `lazy_fill` · `lazy_max_watches` · `lazy_watch_ttl` ([Lazy catalogue](#lazy-catalogue)), and, for a public storage, `public_active_content` ([Public storages](#public-storages); off by default). |
 | `mount_path` | string | `/` | Logical mount point inside filex. |
 | `sync_mode` | string | the driver's: `lazy` for `local`, `poll` for the rest | `poll` · `fsnotify` (the local driver, **or a [plugin](PLUGINS.md) that streams its own changes**) · `ondemand` · `lazy` (local storages only - [Live watching](#lazy-catalogue)). Anything else is **rejected on write** - see [Modes](#sync) and [Which mode a new storage gets](#which-mode-a-new-storage-gets). |
 | `sync_interval_s` | int (seconds) | `900` | Poll cadence - **Scan every (minutes)** on the storage form. On a `lazy` storage: how old an unwatched folder's listing may get before it is checked again. **Values < 5 s are clamped to 15 min.** |
@@ -1939,6 +1939,18 @@ storage's per-item access rules ([RBAC](RBAC.md)) no longer protect reading
 there; listing, uploads, changes and deletes still need an access key with the
 permission. Turning it on asks first, the storage page keeps a large warning
 while it is on, and the storage list marks it **Public**.
+
+Under it, **Run its pages and scripts on the S3 address**
+(`config.public_active_content`, off by default) lets the storage's HTML,
+scripts and SCORM lessons run when they are opened on the dedicated
+`FILEX_S3_DOMAIN` address, so another site can embed them; everywhere else
+they stay inert. ⚠ It takes a protection away and carries the warning every
+such setting does: on an S3 address on the same site as filex, a page anybody
+uploads there can set cookies filex receives and send same-site requests that
+carry filex's session cookie. Only the install's operator may turn it on
+(the platform's tenant on a multi-tenant install); turning the storage private
+drops it. Details:
+[PROTOCOLS.md → Pages that run on the S3 address](PROTOCOLS.md#pages-that-run-on-the-s3-address).
 
 Only the install's administrators may change it; on a multi-tenant install a
 tenant's administrator may only on the tenant's own storage (linked to no

@@ -986,6 +986,11 @@ per-item access control on (since 0.63), like one made in the panel;
 `admin_storages_get` mark a storage with access control off that a sign-in
 provider opens to anybody at a first sign-in (`open_first_sign_in`,
 [RBAC.md → New storages start with it on](RBAC.md#new-storages-start-with-it-on)).
+`admin_storages_update` makes a storage public with `"public_access": "read"`,
+and lets a public storage's pages run on the dedicated S3 address with
+`"public_active_content": true` in its `config` - off by default, a protection
+taken away, and the install's operator's alone
+([PROTOCOLS.md → Pages that run on the S3 address](PROTOCOLS.md#pages-that-run-on-the-s3-address)).
 
 ### Plugin tools
 

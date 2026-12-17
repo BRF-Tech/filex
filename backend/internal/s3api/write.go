@@ -127,7 +127,8 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, p *protocola
 		WriteError(w, r, http.StatusServiceUnavailable, "ServiceUnavailable", preserveMessage)
 		return
 	}
-	if err := writer.Write(ctx, key, hashed, size); err != nil {
+	mimeType := mimeFor(r, key)
+	if err := storage.WriteWithMime(ctx, writer, key, hashed, size, mimeType); err != nil {
 		if bodyMismatched(body) {
 			// A driver that writes in place (local disk) has already put the
 			// bytes before the refusal under the key: they are not the object
@@ -176,7 +177,7 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, p *protocola
 	// driver, so a client that hangs up now must not leave the node row
 	// missing — the file would be invisible in the UI until the next sync run.
 	sctx := context.WithoutCancel(ctx)
-	h.sync().Write(sctx, st, key, size, mimeFor(r, key))
+	h.sync().Write(sctx, st, key, size, mimeType)
 	// The client's own timestamp, if it sent one — applied AFTER the write, or
 	// the write would stamp it back to now. See meta.go for why this decides
 	// whether a sync ever settles.

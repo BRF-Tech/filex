@@ -128,6 +128,35 @@ type Writer interface {
 	Write(ctx context.Context, path string, r io.Reader, size int64) error
 }
 
+// MimeWriter adds uploads with a declared content type. A driver implements
+// it when the backend keeps per-object type metadata that Stat reports as
+// Object.Mime (S3's Content-Type, for example). Callers that know the type use
+// WriteWithMime; a driver without metadata falls back to Writer.Write.
+type MimeWriter interface {
+	WriteWithMime(ctx context.Context, path string, r io.Reader, size int64, mime string) error
+}
+
+// WriteWithMime writes through w's MimeWriter when it has one; otherwise it
+// falls back to Writer.Write.
+func WriteWithMime(ctx context.Context, w Writer, path string, r io.Reader, size int64, mime string) error {
+	if mw, ok := w.(MimeWriter); ok {
+		return mw.WriteWithMime(ctx, path, r, size, mime)
+	}
+	return w.Write(ctx, path, r, size)
+}
+
+// KeepsMime reports whether d's backing store retains the MIME a write
+// declared. A file-backed driver answers false: the catalogue's MIME is the
+// only place that type lives, so readers fall back to it instead of letting a
+// sniff of the bytes replace it. A replicated wrapper answers for its primary.
+func KeepsMime(d Driver) bool {
+	if k, ok := d.(interface{ KeepsMime() bool }); ok {
+		return k.KeepsMime()
+	}
+	_, ok := d.(MimeWriter)
+	return ok
+}
+
 // RangeReader adds ranged (partial) reads, so a caller can fetch a byte
 // window without pulling the whole object. Implemented only by backends
 // that can genuinely start a transfer at an offset — a driver that

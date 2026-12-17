@@ -2877,7 +2877,7 @@ waits for it (`scripts/train/when-done.mjs`) instead of being watched.
    ```bash
    ls **/README.md docs/*.md docs/index.md
    grep -rn '"description"\|description:\|<Overview>' package.json packages/*/package.json \
-     deploy/helm/*/Chart.yaml deploy/*/*/umbrel-app.yml deploy/*/docker-compose*.yml \
+     deploy/helm/*/Chart.yaml deploy/*/docker-compose*.yml \
      deploy/runtipi/*/config.json deploy/unraid/*.xml deploy/portainer/*.json
    ```
 
@@ -2895,7 +2895,7 @@ waits for it (`scripts/train/when-done.mjs`) instead of being watched.
    | `packages/*/README.md` | these are the **npm pages** - an export nobody documents does not exist for anybody installing the package |
    | `desktop/README.md` | what the app actually does |
    | `deploy/*/README.md` | install instructions per target |
-   | `deploy/umbrel/*/umbrel-app.yml`, `deploy/casaos/*` (`x-casaos.description`), `deploy/runtipi/*/metadata/description.md` and `config.json`, `deploy/unraid/filex.xml` (`<Overview>`), `deploy/portainer/template.json` | **app-store listings** - public product copy. Five stores, and the Runtipi one is a whole markdown page rather than one line, which is exactly why it is the one that rots. The Unraid and Portainer ones are XML and JSON, so a search for `description:` passes them by: at the 0.56 audit both still said only *e-Signature and Convert* ship, two apps and three releases behind |
+   | `deploy/casaos/*` (`x-casaos.description`), `deploy/runtipi/*/metadata/description.md` and `config.json`, `deploy/unraid/filex.xml` (`<Overview>`), `deploy/portainer/template.json` | **app-store listings** - public product copy. Four stores, and the Runtipi one is a whole markdown page rather than one line, which is exactly why it is the one that rots. The Unraid and Portainer ones are XML and JSON, so a search for `description:` passes them by: at the 0.56 audit both still said only *e-Signature and Convert* ship, two apps and three releases behind |
    | `deploy/helm/*/Chart.yaml` | shown by `helm search` |
    | `package.json` descriptions | shown on npm |
    | `deploy/compose/*.yml` | new env vars and **published ports** with the traps beside them |
@@ -2954,7 +2954,7 @@ waits for it (`scripts/train/when-done.mjs`) instead of being watched.
      for f in glob.glob('deploy/**/*.yml', recursive=True)]; print('yaml ok')"
 
    # every packaged deployment target names the version you are about to
-   # release -- the Helm chart AND the CasaOS/Umbrel/Runtipi manifests
+   # release -- the Helm chart AND the CasaOS/Runtipi manifests
    node scripts/sync-deploy-versions.mjs --check
    ```
 
@@ -3013,17 +3013,14 @@ waits for it (`scripts/train/when-done.mjs`) instead of being watched.
    the `package.json` versions across all packages, then the deploy targets:
    ```bash
    pnpm -r exec npm version X.Y.Z --no-git-tag-version
-   node scripts/sync-deploy-versions.mjs    # Helm chart + CasaOS + Umbrel + Runtipi
+   node scripts/sync-deploy-versions.mjs    # Helm chart + CasaOS + Runtipi
    ```
-   ⚠ Run this **after** step 4, not before: the same script also derives
-   Umbrel's `releaseNotes` from the `## [X.Y.Z]` section of `CHANGELOG.md`, and
-   exits 2 saying so when that section does not exist yet. Those notes are
-   generated rather than typed because a hand-written "what's new" carries no
-   version number - a stale one describes a release the user is not getting and
-   nothing about it looks wrong.
+   ⚠ Run this **after** step 4, not before: the same script refuses (exit 2)
+   while `CHANGELOG.md` has no `## [X.Y.Z]` section, because the release page
+   and every store's "what's new" are derived from it.
    ⚠ None of these are labels - each decides which image a real installation
    pulls. The chart's `values.yaml` ships `tag: ""` and the image helper
-   resolves that to `.Chart.appVersion`; the three store manifests pin the tag
+   resolves that to `.Chart.appVersion`; the store manifests pin the tag
    outright and compare their `version` field to decide an update exists.
 
    ⚠⚠ It has gone wrong twice, the same way, because nothing failed when it
@@ -3032,7 +3029,8 @@ waits for it (`scripts/train/when-done.mjs`) instead of being watched.
    **store manifests were still at `v0.4.0`, twenty-nine behind**, and anyone
    installing filex from CasaOS, Umbrel or Runtipi got a build from February.
    `web/tests/deploy/deployVersions.test.ts` now fails the build if any of the
-   seven pins drifts, and `--check` reports them without writing.
+   five pins drifts (seven while the Umbrel package existed, until 0.70.1),
+   and `--check` reports them without writing.
 
    The chart then publishes itself:
    [BRF-Tech/helm-charts](https://github.com/BRF-Tech/helm-charts) packages
@@ -4322,13 +4320,14 @@ A workflow pushed ahead of its export goes red on GitHub (0.52.0).
 14. **Bring the listings outside filex to the release.** Nothing in the
     train does these, and nothing reads them back:
 
-    - **The app-store pull requests that are still open** (CasaOS
-      IceWhaleTech/CasaOS-AppStore#1154, Umbrel getumbrel/umbrel-apps#6375):
-      one commit "filex: update to vX.Y.Z" on each pull request's branch,
-      from `deploy/{casaos,umbrel}` with the differences those copies keep
-      (Umbrel pins the image's index digest and keeps `releaseNotes: ""`;
-      CasaOS moves `version` and `update_at`). TrueNAS's own bot updates its
-      app; the Unraid template follows `:latest`.
+    - **The app-store pull request that is still open** (CasaOS
+      IceWhaleTech/CasaOS-AppStore#1154): one commit "filex: update to
+      vX.Y.Z" on its branch, from `deploy/casaos` with the differences that
+      copy keeps (it moves `version` and `update_at`). TrueNAS's own bot
+      updates its app; the Unraid template follows `:latest`. Umbrel is not a
+      channel any more: its App Store closed getumbrel/umbrel-apps#6375
+      unreviewed on 2026-12-17 (no new apps for now), and 0.70.1 removed
+      `deploy/umbrel/`.
     - **The official MCP Registry** (`sh.filex/filex`): the published
       `server.json` with the new `version` and its icon at the new tag, then
       `mcp-publisher login dns --domain filex.sh` with the signing key from

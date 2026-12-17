@@ -236,7 +236,7 @@ func seedDefaultStorage(ctx context.Context, store db.Store, cfg config.Config) 
 		mount = "/"
 	}
 	// The driver's default sync mode (#351): a local storage - the mounted
-	// folder of every store package (CasaOS, Umbrel, Unraid, TrueNAS) - is
+	// folder of every store package (CasaOS, Unraid, TrueNAS) - is
 	// catalogued with live watching, so a file written next to filex shows up
 	// when its folder is opened instead of at the next 15-minute scan.
 	// Per-item access control is every new storage's default (task #381: on)

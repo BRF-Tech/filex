@@ -685,6 +685,15 @@ every storage. A save that leaves `public_access` as it is never asks. The
 rule is `handlers/storages_public_access.go`, pinned by
 `TestStoragePublicAccess_MultiTenantOwnStorageOnly`.
 
+Letting a public storage's pages run on the S3 address
+(`public_active_content`,
+[PROTOCOLS.md](PROTOCOLS.md#pages-that-run-on-the-s3-address)) is the
+supertenant's alone: that address is the install's, shared by every tenant,
+and a page that runs there runs beside every other tenant's files. A tenant
+admin turning it on gets `403 supertenant_only`, even on the tenant's own
+storage; turning it off, or making the storage private, is never refused.
+Pinned by `TestStoragePublicActiveContent_MultiTenantOperatorOnly`.
+
 ### Instance-wide admin surfaces
 
 Everything under `/api/admin` has already passed `auth.RequireAdmin`, and in

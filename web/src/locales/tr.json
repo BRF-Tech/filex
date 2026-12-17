@@ -677,7 +677,11 @@
       "confirmTitle": "Bu depo herkese açılsın mı?",
       "confirmBody": "Burada yalnız herkesin görmesi istenen dosyaları tutun. Depoyu istediğiniz zaman yeniden özel yapabilirsiniz, ama birinin önceden indirdiği dosya onda kalır.",
       "confirmAction": "Herkese aç",
-      "locked": "Bu depoyu herkese açık ya da özel yapmayı yalnız platform işletmecisi değiştirebilir."
+      "locked": "Bu depoyu herkese açık ya da özel yapmayı yalnız platform işletmecisi değiştirebilir.",
+      "activeContent": "Sayfalarını ve betiklerini S3 adresinde çalıştır",
+      "activeContentHint": "Bu depodaki HTML, JavaScript ve SCORM dersleri ayrılmış S3 adresinde (FILEX_S3_DOMAIN) açılınca çalışır; böylece başka bir site onları gömebilir. filex'in kendi adresinde (/s3) etkisiz belge olarak kalırlar. Varsayılan olarak kapalıdır.",
+      "activeContentRisk": "Bu depoya yükleme yapabilen herkes S3 adresinde çalışan sayfalar yayımlar. Bu adres filex ile aynı sitedeyse (files.example.com'un yanında s3.example.com gibi), böyle bir sayfa filex'e giden çerezler yazabilir ve filex'in çerezlerini taşıyan aynı-site istekleri gönderebilir. S3 ağ geçidine kendine ait bir alan adı verin ve onu filex'in güvenilen kaynaklarına asla eklemeyin.",
+      "activeContentLocked": "Bu deponun sayfalarının S3 adresinde çalışmasına yalnız platform işletmecisi izin verebilir."
     },
     "openFirstSignIn": {
       "title": "Her yeni hesaba açık",

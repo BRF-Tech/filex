@@ -70,8 +70,6 @@ const OWN: Record<string, string> = {
 const DATA = [
   'deploy/helm/filex/Chart.yaml',
   'deploy/casaos/docker-compose.yml',
-  'deploy/umbrel/filex/docker-compose.yml',
-  'deploy/umbrel/filex/umbrel-app.yml',
   'deploy/runtipi/filex/docker-compose.json',
   'deploy/runtipi/filex/config.json',
 ];
@@ -624,7 +622,7 @@ describe.concurrent('pnpm release --dry-run', () => {
     const order = STAGE_ORDER.map((s) => r.out.indexOf(banner(s)));
     expect(order.every((at) => at >= 0), `every stage banner is printed: ${order}`).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    for (const f of ['CHANGELOG.md', 'web/package.json', 'packages/core/package.json', 'deploy/helm/filex/Chart.yaml', 'deploy/umbrel/filex/umbrel-app.yml']) {
+    for (const f of ['CHANGELOG.md', 'web/package.json', 'packages/core/package.json', 'deploy/helm/filex/Chart.yaml', 'deploy/runtipi/filex/config.json']) {
       expect(r.out).toContain(`            ${f}`);
     }
     // #76: both mains go out untagged, GitHub tests that commit, THEN the tags.

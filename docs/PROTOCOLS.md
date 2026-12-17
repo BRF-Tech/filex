@@ -294,7 +294,13 @@ as a page (HTML, SVG, XML, a type with several values, anything unknown)
 signed S3 address opened in a browser therefore shows such a file as an inert
 document, never as a page of filex; clients of the protocols read the bytes and
 the type and ignore the policy. This holds on `/s3` and on a dedicated
-`FILEX_S3_DOMAIN` alike.
+`FILEX_S3_DOMAIN` alike. ⚠ The one exception is opt-in, per storage, and off by
+default: a [public read-only bucket](#public-read-only-bucket) whose
+administrator turned on
+[its pages on the S3 address](#pages-that-run-on-the-s3-address) is answered on
+the dedicated S3 host with its recorded `Content-Type` and `nosniff` but
+without the inert policy. It never reaches `/s3` on the app's host, nor a
+storage that is not public.
 
 Every one of them addresses a storage the same way - the first path segment, or the
 bucket over S3 - and every one accepts either the storage's **name** or its immutable
@@ -380,8 +386,8 @@ A storage can be made public: **Public (read-only over S3)** on its storage
 page, or `"public_access": "read"` in `PATCH /api/admin/storages/{id}`
 (`""` makes it private again; nothing else is accepted). Then anybody, with no
 access key, may `GET` or `HEAD` an object in it by path-style or
-virtual-hosted address, with the same `Range`, `ETag`, `Last-Modified` and
-inert-content headers as a signed read. **The storage's access rules
+virtual-hosted address, with the same `Range`, `ETag`, `Last-Modified`,
+`Content-Type` and inert-content headers a signed read carries. **The storage's access rules
 ([RBAC](RBAC.md)) no longer protect reading there**: an unsigned read asks no
 grant, and a person refused a file by RBAC can read it by leaving the
 signature off. Keep only files meant for everybody in a public storage.
@@ -412,6 +418,66 @@ Each change is on the Audit page, on the storage's `storage.create` /
 after (`private` / `public`). An unsigned request resolves the bucket by the
 storage's name or uid, both unique across the install, so it works the same on
 a multi-tenant install.
+
+#### Pages that run on the S3 address
+
+A public storage can also let its pages run: **Run its pages and scripts on the
+S3 address**, under the public switch on its storage page, or
+`"public_active_content": true` in the storage's `config`
+(`PATCH /api/admin/storages/{id}`; `false` or leaving it out turns it off, and
+any other value answers `400`). It is for a storage that is a site's asset
+origin - lesson HTML, scripts, SCORM packages another site embeds. It is
+**off by default**: without it, a public storage's HTML, SVG and scripts are
+answered inert like every other file filex serves.
+
+With it on, an object read on the dedicated `FILEX_S3_DOMAIN` host (path-style
+or virtual-hosted, signed or not) carries its recorded `Content-Type` and
+`X-Content-Type-Options: nosniff` but no `Content-Security-Policy`, so the
+browser runs it. Nothing else changes: the same object under `/s3` on the app's
+own host keeps the inert policy (there it would run as a page of filex), and a
+storage that is not public never has the switch - turning the storage private
+drops it, and making it public again starts inert. Without `FILEX_S3_DOMAIN`
+the switch changes nothing.
+
+An answer that lets a page or script run is never kept: it carries
+`Cache-Control: no-store`, and a conditional `GET` (`If-None-Match`,
+`If-Modified-Since`) gets the whole object, never `304`. The policy is not
+part of the object's `ETag`, so a copy a browser or a proxy kept while the
+switch was on would otherwise go on running after it is turned off. Turning
+it off therefore takes effect at the next load. Images, audio, video, PDF and
+plain text, which the inert policy never stops, are cached as before. A copy
+of a page kept while the switch was off may stay inert in a browser for a
+few minutes after it is turned on, until that browser asks again.
+
+⚠⚠ **This takes away a protection, the way skipping TLS verification does.**
+It is the one deliberate exception to the inert policy added in 0.68.0
+([GHSA-rm9h-v4h6-g46q](https://github.com/BRF-Tech/filex/security/advisories/GHSA-rm9h-v4h6-g46q)).
+Whoever may upload to the storage, by any protocol, publishes pages that run on
+the S3 address. If that address is on the **same site** as filex
+(`s3.example.com` beside `files.example.com`), such a page can set cookies for
+the shared parent domain that filex then receives, and its requests to filex
+are same-site, so the browser sends filex's `SameSite=Lax` session cookie with
+them. Before turning it on:
+
+- give the S3 gateway a registrable domain of its own (`example-s3.com`, not a
+  sibling of filex's host), the way
+  [apps' own interfaces](APP-PLUGINS.md#an-origin-of-their-own) get with
+  `FILEX_APP_UI_ORIGIN`;
+- never add the S3 address to `FILEX_CORS_ALLOWED_ORIGINS`: filex refuses a
+  state-changing same-site request from an origin it does not trust
+  ([requests from other origins](CONFIGURATION.md#requests-from-other-origins)),
+  and that list is what would let one through;
+- keep uploads to the storage to the people who publish the site.
+
+Who may turn it on is narrower than who may make a storage public: the S3
+address is the install's, shared by every tenant, so only the install's
+administrators - on a multi-tenant install the platform's own tenant - may
+(`can_set_public_active_content` on `GET /api/admin/storages/{id}`; anyone else
+gets `403 supertenant_only`). Turning it off, or making the storage private, is
+never refused. The storage page shows the warning above under the switch at
+all times. Each change is on the Audit page, on the storage's `storage.create`
+/ `storage.update` row, as `public_active_content` before and after
+(`off` / `on`). Turning it on or off does not restart the storage's scan.
 
 > ⚠ A bucket you cannot reach answers **NoSuchBucket**, never AccessDenied - the same
 > thing S3 does cross-account, because the alternative is an existence oracle. A *write*

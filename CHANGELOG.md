@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.70.1] - 2026-12-17
+
+### Added
+
+- **A public storage's pages can run on the S3 address, if its operator says
+  so** (by @mgarmash in [PR #187](https://github.com/BRF-Tech/filex/pull/187);
+  task #506). **Run its pages and scripts on the S3 address**, under the
+  public switch on a public storage's page (`public_active_content` in its
+  `config`), answers its HTML, scripts and SCORM lessons on the dedicated
+  `FILEX_S3_DOMAIN` host with their type and `nosniff` but without filex's
+  inert `Content-Security-Policy`, so another site can embed them. ⚠ It is off
+  by default, and a storage saved before stays inert: it is the one opt-in
+  exception to the inert policy of 0.68.0 (GHSA-rm9h-v4h6-g46q), and it
+  carries the warning every setting that takes a protection away does - on an
+  S3 address on the same site as filex, a page anybody uploads there can set
+  cookies filex receives and send same-site requests that carry filex's
+  session cookie, so give the S3 gateway a domain of its own. While it is on,
+  those answers carry `Cache-Control: no-store` and are never confirmed with a
+  `304`, so turning it off takes effect at the next load, also in a browser
+  that opened the page before. `/s3` on filex's
+  own host, and every storage that is not public, stay inert; turning the
+  storage private drops the switch. Only the install's operator may turn it
+  on (the platform's tenant on a multi-tenant install; anyone else
+  `403 supertenant_only`), and each change is on the Audit page
+  ([PROTOCOLS.md](./docs/PROTOCOLS.md#pages-that-run-on-the-s3-address)).
+
+### Removed
+
+- **The Umbrel package** (`deploy/umbrel/`; task #509). Umbrel's App Store
+  takes no new apps for now and closed the pull request that proposed filex
+  without a review, so filex was never listed there and no installation is
+  affected. On an Umbrel, run filex with
+  [Docker Compose](./docs/INSTALLATION.md#full-stack-docker-compose) beside
+  it. CasaOS, Runtipi, Unraid, Portainer and TrueNAS are unchanged.
+
+### Fixed
+
+- **A declared `Content-Type` reaches S3-backed storages** (by @mgarmash in
+  [PR #187](https://github.com/BRF-Tech/filex/pull/187); task #506). An S3
+  `PUT`, multipart upload, streamed copy or cross-storage transfer used to drop
+  the type the client declared: the backing S3 object was stored without
+  `Content-Type`, so later reads guessed it from the key or returned
+  `application/octet-stream`. filex now carries the type through to the
+  backing store: S3 `PutObject` and `CreateMultipartUpload` write it, copies,
+  replicas and cross-storage transfers keep it, and a WebDAV backing server
+  receives it on `PUT`. A storage on a file system (local, SFTP, FTP, SMB),
+  which keeps no type of its own, answers with the type filex recorded
+  for the file instead of guessing from its first bytes.
+
 ## [0.70.0] - 2026-12-17
 
 ### Added

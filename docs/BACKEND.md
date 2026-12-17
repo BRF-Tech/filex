@@ -2085,7 +2085,11 @@ every file body filex serves from its own origin does (`httpx.ProtectServedFile`
 the preview, `/api/files/read`, a share's `?inline=1`, a shared folder's
 entries, the document server's download `/api/files/onlyoffice/fetch`, and a
 `GET` or `HEAD` of WebDAV and the S3 gateway). A recorded type that names
-several values, or one that does not parse, is answered inert too.
+several values, or one that does not parse, is answered inert too. The one
+exception is opt-in and per storage, off by default: a public storage whose
+pages its operator let run on the dedicated S3 address
+(`httpx.ServeActiveFile`;
+[PROTOCOLS.md → Pages that run on the S3 address](PROTOCOLS.md#pages-that-run-on-the-s3-address)).
 
 ### `GET /api/public/d/{token}` ![public](https://img.shields.io/badge/-public-lightgrey)
 

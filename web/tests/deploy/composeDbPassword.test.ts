@@ -27,7 +27,6 @@ const COMPOSE = [
   'deploy/compose/docker-compose.minimal.yml',
   'deploy/compose/docker-compose.multi-tenant.yml',
   'deploy/casaos/docker-compose.yml',
-  'deploy/umbrel/filex/docker-compose.yml',
 ];
 
 /** Store listings, and the .env examples a person copies (their commented lines included). */

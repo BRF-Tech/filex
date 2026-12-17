@@ -773,7 +773,7 @@ export default function plan({ repo, version, tag, platform = process.platform }
       'README.md', 'README.*.md', 'site/index.html', 'web/src/views/Login.vue', 'web/src/locales/*.json',
       'docs/*.md', 'docs/index.md', 'docs/README.md', 'docs-site/.vitepress/config.mts',
       'packages/*/README.md', 'desktop/README.md', 'deploy/*/README.md',
-      'deploy/umbrel/*/umbrel-app.yml', 'deploy/casaos/*', 'deploy/runtipi/*/metadata/description.md',
+      'deploy/casaos/*', 'deploy/runtipi/*/metadata/description.md',
       'deploy/helm/*/Chart.yaml', 'deploy/compose/*.yml',
     ],
 

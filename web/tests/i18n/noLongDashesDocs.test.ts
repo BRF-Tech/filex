@@ -20,12 +20,12 @@
 //      included - a command's output quoted in the docs is what filex prints,
 //      and filex prints "-";
 //   2. the filex.sh pages and the embedding demos (comments left out);
-//   3. what an app store or a package manager prints: the Umbrel, CasaOS,
+//   3. what an app store or a package manager prints: the CasaOS,
 //      Runtipi, Unraid, Portainer and Helm manifests, goreleaser's release
 //      header and footer, electron-builder's texts and every package.json
 //      (YAML comments left out, they are notes for the next maintainer);
 //   4. the code that writes published text: the release notes for GitHub and
-//      Umbrel, the docs site's Releases page (which also cleans the GitHub
+//      the stores, the docs site's Releases page (which also cleans the GitHub
 //      bodies it renders, see plainDashes there), the winget manifests, the
 //      GitHub About blurb and the docs site's own config.
 //
@@ -141,7 +141,7 @@ const AREAS: Array<{ area: string; files: () => string[]; atLeast: number }> = [
     // Helm's templates are Go templates around YAML, with `{{/* */}}` notes a
     // YAML reader cannot see; the one a person reads is NOTES.txt, printed by
     // `helm install`.
-    area: 'store manifests and packages (Umbrel, CasaOS, Runtipi, Unraid, Portainer, Helm, goreleaser, electron-builder, package.json)',
+    area: 'store manifests and packages (CasaOS, Runtipi, Unraid, Portainer, Helm, goreleaser, electron-builder, package.json)',
     files: () =>
       TRACKED.filter(
         (f) =>

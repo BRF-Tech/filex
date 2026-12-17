@@ -175,7 +175,8 @@ func FirstRun(ctx context.Context, store db.Store, dataDir, adminEmail, adminPas
 
 // seedHolds reports whether a database that already has users holds what the
 // first-boot seed names, so a restart with unchanged FILEX_ADMIN_* values says
-// nothing (Umbrel passes both on every start; a Helm values file keeps them).
+// nothing (a store package passes both on every start; a Helm values file
+// keeps them).
 // Nothing supplied holds. The account is the one first run would have created:
 // the supplied e-mail, else admin@local; a supplied password must open that
 // account's local password. A lookup error counts as "does not hold": the

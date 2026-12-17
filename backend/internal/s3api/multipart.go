@@ -113,6 +113,9 @@ type uploadKey struct {
 	StorageID int64
 	Key       string
 	UserID    int64
+	// Mime is taken at initiation: the Content-Type belongs to
+	// CreateMultipartUpload and CompleteMultipartUpload does not repeat it.
+	Mime string
 }
 
 // createMultipartUpload starts an upload and hands back its id.
@@ -152,7 +155,7 @@ func (h *Handler) createMultipartUpload(w http.ResponseWriter, r *http.Request, 
 	if u := auth.UserFrom(ctx); u != nil {
 		userID = u.ID
 	}
-	h.uploads.put(id, uploadKey{StorageID: st.ID, Key: key, UserID: userID})
+	h.uploads.put(id, uploadKey{StorageID: st.ID, Key: key, UserID: userID, Mime: mimeFor(r, key)})
 
 	WriteXML(w, r, http.StatusOK, InitiateMultipartUploadResult{
 		Bucket: clientBucket(p, st.Name), Key: clientKey(p, key), UploadID: id,
@@ -380,9 +383,13 @@ func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request
 	// can refuse the request up to here has answered with its own status; the
 	// keep-alive's wait returns only once commit has, so neither the staged
 	// parts nor the request outlive the handler.
+	mimeType := up.Mime
+	if mimeType == "" {
+		mimeType = mimeFor(r, key)
+	}
 	done := make(chan error, 1)
 	go func() {
-		done <- h.commitUpload(ctx, r, st, drv, writer, key, uploadID, body, size, etag)
+		done <- h.commitUpload(ctx, r, st, drv, writer, key, uploadID, body, size, mimeType, etag)
 	}()
 	started, err := h.cfg.CompleteKeepAlive.wait(w, r, done)
 
@@ -409,7 +416,7 @@ func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request
 // (completeMultipartUpload), so a panic in it is caught here and answered as
 // an error - the router's recoverer guards the handler's goroutine, not this
 // one.
-func (h *Handler) commitUpload(ctx context.Context, r *http.Request, st *model.Storage, drv storage.Driver, writer storage.Writer, key, uploadID string, body io.Reader, size int64, etag string) (err error) {
+func (h *Handler) commitUpload(ctx context.Context, r *http.Request, st *model.Storage, drv storage.Driver, writer storage.Writer, key, uploadID string, body io.Reader, size int64, mimeType, etag string) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			slog.Error("s3api: completion panicked", slog.String("path", r.URL.Path),
@@ -428,12 +435,12 @@ func (h *Handler) commitUpload(ctx context.Context, r *http.Request, st *model.S
 	if err := writehook.BeforeOverwrite(ctx, st.ID, key); err != nil {
 		return &preserveError{err: err}
 	}
-	if err := writer.Write(ctx, key, body, size); err != nil {
+	if err := storage.WriteWithMime(ctx, writer, key, body, size, mimeType); err != nil {
 		return err
 	}
 
 	sctx := context.WithoutCancel(ctx)
-	h.sync().Write(sctx, st, key, size, mimeFor(r, key))
+	h.sync().Write(sctx, st, key, size, mimeType)
 	if stat, serr := drv.Stat(sctx, key); serr == nil && etag != "" {
 		// ⚠ The composite ETag is `md5(concat(part md5s))-N`, NOT the md5 of
 		// the object. That is what S3 returns for a multipart upload and what

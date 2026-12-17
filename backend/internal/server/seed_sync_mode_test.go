@@ -1,6 +1,6 @@
 package server
 
-// Task #351: the storage every store package (CasaOS, Umbrel, Unraid,
+// Task #351: the storage every store package (CasaOS, Unraid,
 // TrueNAS) seeds from the environment is a local folder people also write to
 // from outside filex. It was seeded `poll` every 15 minutes, so a file copied
 // into it stayed invisible until the next scan. It is seeded with the driver's
