@@ -295,9 +295,25 @@ the kind of grant follows from `redirect_uri`.
 | `POST /api/auth/connect/check` | a browser session (`access.api`) | `{state, redirect_uri, name, scope}` → `{host, origin, name, email, scope, verbs, comments, deny_url}`: what connecting would give, nothing parked |
 | `POST /api/auth/desktop/complete`, `POST /api/auth/connect/complete` | a browser session (`access.desktop` for the deep link, `access.api` for a redirect) | the deep link `{state, challenge, label}` → `{code, email}`; a redirect `{state, challenge, redirect_uri, name, scope, allow: true}` → `{code, email, redirect}` (`redirect_uri?code&state`) |
 | `POST /api/auth/desktop/exchange`, `POST /api/auth/connect/exchange` | anonymous: the `verifier` is the proof | `{state, code, verifier[, redirect_uri]}` → `{token, email}` |
+| `DELETE /api/auth/token` | the key itself (`Authorization: Bearer <key>`; a person's key, `read` is enough) | no body → `{ok: true, id}`: the key ends (an app's **Sign out**; since 0.70) |
 
 - An API token is refused at the browser half (`403`,
   `reason: "session_required"`).
+- The deep link's `label` is the name the key is listed under: the app's own
+  name, which it puts on the sign-in address as `client`
+  (`filex desktop - Windows (OFFICE-PC)`, `filex Android - Google Pixel 8`; since 0.70). filex
+  drops control and format characters, collapses spaces and keeps at most 80
+  characters; with nothing usable the key is *filex desktop*. An app that sends
+  no `client` is listed as before 0.70: *filex desktop - &lt;the browser's
+  platform&gt;*.
+- `DELETE /api/auth/token` ends the key the request is made with, and the SFTP
+  or FTPS sessions it holds open; the audit log records it as
+  `auth.token_revoked_self`. A browser session has no key to end
+  (`400`, `reason: "token_required"`; a session signs out with
+  `POST /api/auth/logout`), and an app token is refused like on every
+  credential surface (`403`, `reason: "app_token"`). A key that already ended
+  answers `401`, which an app reads as done. Servers that have it say
+  `token_self_revoke: true` in `GET /api/files/capabilities`.
 - A redirect without `allow: true` is refused (`400 connect_consent_required`),
   and so is an address the rules refuse (`400 connect_redirect_invalid`, or
   `connect_redirect_not_listed` naming its host): https (http only for this

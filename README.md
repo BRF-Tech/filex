@@ -377,7 +377,7 @@ Every storage and protocol feature in full: [docs/FEATURES.md → Storage and pr
 </td>
 <td width="50%" valign="top">
 
-![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.12da0c56dd88.png)
+![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.5702700accc5.png)
 
 <sub>API keys - mint your own, in the explorer or in an embed (a person's session or token; an embed proxied with one shared *app* token does not get this entry)</sub>
 
@@ -668,6 +668,7 @@ or with a package manager:
 ```bash
 brew install brf-tech/filex/filex-app       # macOS 13+ (Apple Silicon), Homebrew tap BRF-Tech/homebrew-filex
 sudo snap install filex-app                 # the same snap as the badge above
+winget install BRFTech.filex-app            # Windows 10/11, x64 and arm64: the installer from the release
 ```
 
 **Android** - [filex for Android](https://github.com/BRF-Tech/filex-mobile) (beta): your server on your phone, with a fingerprint lock, offline files and Share to filex. Install with Obtainium or the APK.
@@ -676,10 +677,8 @@ sudo snap install filex-app                 # the same snap as the badge above
 <summary><b>More about installing it, and the CLI</b> - the Store build, winget, the release downloads, Linux, arm64, the client commands</summary>
 
 The Store build (*filex File Manager*) is the one Windows copy that is code-signed -
-Microsoft signs it - and the Store keeps it up to date. The desktop app's winget package
-(`BRFTech.filex-app`) is waiting for its first review by the winget moderators - until it is
-accepted a release leaves the submission as it is - so `winget install BRFTech.filex-app`
-does not find it yet.
+Microsoft signs it - and the Store keeps it up to date. `winget install BRFTech.filex-app`
+installs the Windows installer from the release instead, which then updates itself.
 Installer, portable `.exe`, AppImage, `.deb`, `.rpm` and `.dmg` are attached to the
 [latest release](https://github.com/BRF-Tech/filex/releases/latest) - not code-signed yet,
 so expect a SmartScreen prompt from the Windows installer. Details:
@@ -765,8 +764,10 @@ import { FileManager } from '@brftech/filex-react';
 Styles, bundlers, the `sidenav` / `connections` / `ui-profile` attributes, the language an
 embed speaks (its visitor's, with a Language setting of its own), confined tokens
 for multi-tenant hosts, a session cookie from another origin, printing from an app,
-single sign-on inside your page's frame and an app of yours connecting a person's own
-key with **Allow**: [docs/INTEGRATION.md](docs/INTEGRATION.md), summed up in
+single sign-on inside your page's frame, an app of yours connecting a person's own
+key with **Allow**, and a shell's own downloads, share sheet, uploads and Back button
+([the hooks the Android app uses](docs/INTEGRATION.md#4i-a-shell-around-the-explorer-download-share-and-back)):
+[docs/INTEGRATION.md](docs/INTEGRATION.md), summed up in
 [docs/FEATURES.md → Embedding](docs/FEATURES.md#embedding). ⚠ Keep the packages and the
 server on one version ([docs/API.md](docs/API.md)).
 

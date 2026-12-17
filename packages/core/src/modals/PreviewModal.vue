@@ -98,6 +98,12 @@ const props = defineProps<{
   file: FileNode | null;
   previewUrl: (path: string) => string;
   downloadUrl: (path: string) => string;
+  /**
+   * The host's say on a Download link of this viewer (task #491,
+   * `config.downloadFile`): `true` means the host took the download and the
+   * link is not followed. Absent, or anything else: the link as it was.
+   */
+  takeDownload?: ((path: string) => boolean) | null;
   onlyOfficeBase?: string | null;
   onlyOfficeConfigEndpoint?: string | null;
   /**
@@ -164,6 +170,10 @@ const props = defineProps<{
   /** Draw the share action. Off by default on purpose: a share button with
    *  no host listening to `@share` is a control that lies. */
   shareEnabled?: boolean;
+  /** #493 - also draw "Share by link…" beside Share: the host takes Share
+   *  itself (`config.shareFile`, a phone's share sheet) and `@share-link`
+   *  opens its link dialog. Only with `shareEnabled`. */
+  shareLinkEnabled?: boolean;
   /**
    * Open `file` AS this type — an extension, no dot — instead of by its name
    * (#56). The New document dialog made `LICENSE` as Plain text, so it opens
@@ -241,6 +251,9 @@ const emit = defineEmits<{
    *  after a draft's Save is the saved file, not the draft the viewer was
    *  opened on (#85). Only reachable when `shareEnabled`. */
   (e: 'share', file: FileNode): void;
+  /** #493 - the host's link dialog for `file`, when Share goes elsewhere.
+   *  Only reachable when `shareEnabled` and `shareLinkEnabled`. */
+  (e: 'share-link', file: FileNode): void;
   /** The star toggle succeeded — so the host can update its listing row. */
   (e: 'starred', value: boolean): void;
   /** Drafts (issue #71): the draft was saved — it is a file at `path` now.
@@ -637,6 +650,17 @@ const src = computed(() => (props.file ? props.previewUrl(props.file.path) : '')
    is of THAT file (livePath); the preview source is left alone, because
    changing it would reload the editor that is still open on the document. */
 const download = computed(() => (props.file ? props.downloadUrl(livePath.value) : ''));
+
+/* #491 — every Download link in the viewer (the bar's, and the ones a file it
+   cannot show offers) is `<a :href="download">`. One listener on the viewer
+   asks the host first; a host that signs in with a key in a header cannot
+   have the link followed (lib/hostDownload). */
+function onViewerClick(e: MouseEvent) {
+  if (!props.takeDownload || !download.value || e.defaultPrevented) return;
+  const a = (e.target as Element | null)?.closest?.('a[href]');
+  if (!a || a.getAttribute('href') !== download.value) return;
+  if (props.takeDownload(livePath.value)) e.preventDefault();
+}
 
 function stripAdapter(p: string): string {
   const idx = p.indexOf('://');
@@ -2291,7 +2315,7 @@ onBeforeUnmount(() => {
          each screen edge, a floating zoom pill at the bottom. `chromeless`
          renders the viewer BARE (no bar, no chevrons, no pill) because the
          standalone /files/edit route's container is the browser tab itself. -->
-    <div ref="viewerEl" class="fe-viewer" :class="{ 'fe-viewer--bare': chromeless }">
+    <div ref="viewerEl" class="fe-viewer" :class="{ 'fe-viewer--bare': chromeless }" @click="onViewerClick">
       <header v-if="showChrome && file" class="fe-viewer__bar">
         <div class="fe-viewer__ident">
           <span class="fe-viewer__tile" aria-hidden="true" v-html="tileHtml"></span>
@@ -2317,6 +2341,15 @@ onBeforeUnmount(() => {
             data-testid="viewer-share"
             @click="liveFile && emit('share', liveFile)"
           ><span class="fe-icon" aria-hidden="true" v-html="actionIconSvg('access')"></span></button>
+          <button
+            v-if="shareEnabled && shareLinkEnabled && !onDraft"
+            type="button"
+            class="fe-viewer__act"
+            :title="t('ctx.share_link')"
+            :aria-label="t('ctx.share_link')"
+            data-testid="viewer-share-link"
+            @click="liveFile && emit('share-link', liveFile)"
+          ><span class="fe-icon" aria-hidden="true" v-html="actionIconSvg('link')"></span></button>
           <!-- The listing's StarButton, not a copy of it: same component, same
                lib/star.ts request, same optimistic rollback. -->
           <StarButton

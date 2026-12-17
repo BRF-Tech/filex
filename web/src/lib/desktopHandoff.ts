@@ -30,20 +30,22 @@ import { api } from '../api/client';
 const KEY = 'filex.desktopHandoff';
 
 /** Generous bounds on what a link may stash; the server checks the values. */
-const MAX = { state: 512, challenge: 256, redirect: 2048, name: 200, scope: 200 } as const;
+const MAX = { state: 512, challenge: 256, redirect: 2048, name: 200, scope: 200, client: 200 } as const;
 
 /** What sessionStorage holds. A stash from before redirect mode has only the
  *  first two, and reads as the desktop's. */
 interface Stash {
   state: string;
   challenge: string;
+  /** The deep-link pairing's own name for itself (`client`, task #454). */
+  client?: string;
   redirect_uri?: string;
   name?: string;
   scope?: string;
 }
 
 export type PendingHandoff =
-  | { mode: 'desktop'; state: string; challenge: string }
+  | { mode: 'desktop'; state: string; challenge: string; client?: string }
   | { mode: 'connect'; state: string; challenge: string; redirectUri: string; name: string; scope: string };
 
 function text(v: unknown, max: number): string {
@@ -71,6 +73,11 @@ export function stashHandoffFromQuery(query: Record<string, unknown>): void {
   if (!state || !challenge) return;
   const stash: Stash = { state, challenge };
   const redirect = text(query.redirect_uri, MAX.redirect);
+  // The deep-link pairing names itself (task #454): the phone app sends
+  // `client=filex Android - <model>`, the desktop `filex desktop - <OS>`,
+  // and the key is listed under it. The server cleans and cuts it.
+  const client = text(query.client, MAX.client);
+  if (client && !redirect) stash.client = client;
   if (redirect) {
     stash.redirect_uri = redirect;
     stash.name = text(query.name, MAX.name);
@@ -105,7 +112,10 @@ function read(): PendingHandoff | null {
   const challenge = text(s?.challenge, MAX.challenge);
   if (!state || !challenge) return null;
   const redirectUri = text(s.redirect_uri, MAX.redirect);
-  if (!redirectUri) return { mode: 'desktop', state, challenge };
+  if (!redirectUri) {
+    const client = text(s.client, MAX.client);
+    return client ? { mode: 'desktop', state, challenge, client } : { mode: 'desktop', state, challenge };
+  }
   return { mode: 'connect', state, challenge, redirectUri, name: text(s.name, MAX.name), scope: text(s.scope, MAX.scope) };
 }
 
@@ -150,7 +160,9 @@ export async function completeDesktopHandoff(): Promise<string | null> {
   const { data } = await api.post('/auth/desktop/complete', {
     state,
     challenge,
-    label: `filex desktop - ${navigator.platform || 'unknown'}`,
+    // The app's own name when it sent one; an app from before 0.70 sends
+    // none and is listed as it always was.
+    label: pending.client || `filex desktop - ${navigator.platform || 'unknown'}`,
   });
   // Only the code travels in the URL; the token stays on the wire. The desktop
   // exchanges it using a verifier that never left that process.

@@ -135,6 +135,7 @@ export const en: Record<string, string> = {
   'upload.cancel': 'Cancel',
   'upload.resuming': 'Resuming “{name}” from {percent}%',
   'upload.saving': 'Saving to the storage…',
+  'upload.no_folder': 'Open a folder to upload into.',
 
   'empty.folder': 'This folder is empty',
   'empty.search': 'No results',
@@ -2354,6 +2355,7 @@ export const en: Record<string, string> = {
   'ctx.move_to': 'Move to…',
   'ctx.copy_to': 'Copy to…',
   'ctx.access.one_only': 'Sharing works on one item at a time.',
+  'ctx.share_link': 'Share by link…',
   'ctx.storage_access': 'Access…',
 
   'toast.archive.preparing': 'Preparing the archive…',

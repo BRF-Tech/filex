@@ -1509,10 +1509,12 @@
           '<div class="boot__bar"></div>',
         );
 
-        // ⚠ The drives root mirrors the list we hand over — it does NOT go and
-        // find the storages itself. Mounting without this produced an empty "/"
-        // that never even asked the server for a listing, which reads as a dead
-        // connection rather than a missing option.
+        // The storage list is also this window's connection check: a refused
+        // key (401) turns into "Reconnect", an unreachable server into "Try
+        // again", before an explorer is mounted at all. The explorer is handed
+        // the list it already has and decides the rest the way it does on the
+        // web (task #453): the drives root, or the storage itself when there
+        // is one. Given no list it would ask the server itself (0.70).
         // IPC branding does not populate the bundled explorer's registry.
         // ⚠ With a limit: a server that takes the connection and never answers
         // kept this "connecting" screen up forever, with no Retry on it - past
@@ -1559,18 +1561,17 @@
           // streams from its address instead of being fetched whole (#494).
           mediaRequestsSigned: true,
           storages,
-          multiStorageRoot: storages.length > 1,
           // gorunum:v3-shell — the product mark and wordmark at the far left
           // of the top bar. Without this the desktop window's top-left corner
           // is blank while the web app's is not: the same product, shipped two
           // ways, with a logo in only one of them. See brandMarkUrl().
           brand: { name: 'filex', markUrl: brandMarkUrl() },
-          // One storage does not deserve a drive-picker in front of it: open the
-          // files. More than one, and the root listing is the useful landing.
-          // A pending notification or palette hit is carried out AFTER the
-          // mount, by the explorer itself (revealIn below) — it navigates in
-          // place, so there is no second way of landing to keep in step here.
-          initialPath: storages.length === 1 ? `${storages[0].name}://` : undefined,
+          // No `multiStorageRoot` and no `initialPath` (task #453): with
+          // nothing naming a storage the explorer opens the drives root, and
+          // with one storage that storage, as on the web. A pending
+          // notification or palette hit is carried out AFTER the mount, by the
+          // explorer itself (revealIn below) — it navigates in place, so there
+          // is no second way of landing to keep in step here.
           // ⚠ Deliberately not persisted. The stored path is a single global
           // key, so remembering it would try to open account A's folder after a
           // switch to account B.

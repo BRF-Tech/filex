@@ -86,6 +86,7 @@ import {
   storageRowMenu,
   type RootLevel,
 } from './lib/storageRoot'; /* #117 — a whole storage, given to people */
+import { discoversStorages, drivesRoot, storageDiscovery } from './lib/storageDiscovery'; /* #453 */
 import { keepMenuRows, type KeepState } from './lib/keepMenu'; /* #481 — the desktop app's sync rows */
 import { appStoreAsks, appStoreRowShown } from './lib/appStoreRow';
 import { publicLinksOff } from './lib/e2eLinks';
@@ -298,6 +299,9 @@ import {
   type DragOutRow,
 } from './lib/dragOut';
 import { mediaNeedsFetch } from './lib/mediaSource';
+import { startFileDownload } from './lib/hostDownload';
+import { hostTakesShare, startFileShare } from './lib/hostShare';
+import { pressEscape, topLayerElement } from './lib/hostLayers';
 import { emptyDirs, readDrop, takeDrop, uploadDroppedTree, withRelativePath, type DropSource } from './lib/dropUpload';
 import { backlogOf, createUploadBatch, takeFromBatch, type UploadBatch } from './lib/uploadBatch';
 
@@ -539,6 +543,19 @@ const screenConfig = computed<ExplorerConfig>(() =>
 );
 
 const api = useFileApi(props.config, { screenLocale: () => locale.value });
+
+/* #453 — the storages: the host's list when it passes one, else the ones the
+ * explorer found itself (lib/storageDiscovery). Every reader below goes
+ * through `configStorages`, so a found list draws the drives root, the
+ * navigation panel, Home and the dialogs exactly as a host's list does.
+ * Asked by the first listing (loadListing), so a failure is that listing's
+ * error, with its Retry. */
+const discoversHere = computed(() => discoversStorages(props.config));
+const discovery = storageDiscovery(() => api.index(''));
+type HostStorage = NonNullable<ExplorerConfig['storages']>[number];
+const configStorages = computed<HostStorage[]>(
+  () => props.config.storages ?? (discoversHere.value ? (discovery.list.value ?? []) : []),
+);
 
 /* The account's permissions (filex internal/perm). The host may pass them
  * (`config.permissions` / `permissionsByFolder` — the web app does); when it
@@ -1061,7 +1078,7 @@ const currentFolderKey = computed(() => {
      changes land on the person's DEFAULT. */
   if (!path) return ROOT_FOLDER_KEY;
   const [first, ...rest] = path.split('/');
-  const st = (props.config.storages ?? []).find((s) => s.name === first);
+  const st = configStorages.value.find((s) => s.name === first);
   return makeFolderKey(st?.uid || first, rest.join('/'));
 });
 
@@ -1271,7 +1288,7 @@ function virtualViewOf(
 // than one storage visible), which leaves every existing path untouched.
 const soleStorageName = computed(() => {
   if (!multiStorageRoot.value) return '';
-  const list = props.config.storages ?? [];
+  const list = configStorages.value;
   return list.length === 1 ? list[0].name : '';
 });
 
@@ -1334,27 +1351,75 @@ const filterRowMode = computed<'full' | 'find'>(() =>
   navView.value === 'home' ? 'find' : 'full',
 );
 
-function goUp() {
+/**
+ * Where "up" goes from here, or null when this is as far up as the explorer
+ * goes (the drives root, the confined floor, the one storage it opens as its
+ * root). One answer for the Up button, Alt+↑ / Backspace and a host's
+ * `canGoUp()` / `goUp()` (task #491), so they cannot disagree.
+ */
+function upTarget(): string | null {
   // Leaving the trash view returns to the storage it was opened from, not the
   // global storage-list root.
-  if (trashMode.value) {
-    void load(trashOrigin.value);
-    return;
-  }
+  if (trashMode.value) return trashOrigin.value;
   /* gezinti:g1 — the other virtual views behave the same way. */
-  if (navView.value) {
-    void load(navViewOrigin.value);
-    return;
-  }
+  if (navView.value) return navViewOrigin.value;
   const cur = (currentPath.value ?? '').replace(/^\/+|\/+$/g, '');
-  if (!cur || cur === rootFloor) return;
+  if (!cur || cur === rootFloor) return null;
   // The button is hidden here, but Alt+↑ / Backspace still route through.
-  if (soleStorageName.value && cur === soleStorageName.value) return;
+  if (soleStorageName.value && cur === soleStorageName.value) return null;
   const idx = cur.lastIndexOf('/');
   let parent = idx === -1 ? '' : cur.slice(0, idx);
   // Never step above the confined floor.
   if (rootFloor && !(parent === rootFloor || parent.startsWith(rootFloor + '/'))) parent = rootFloor;
-  void load(parent);
+  return parent;
+}
+
+function goUp() {
+  const target = upTarget();
+  if (target !== null) void load(target);
+}
+
+/** A host's "up" (task #491): resolves true when the explorer moved. */
+async function goUpFromHost(): Promise<boolean> {
+  const target = upTarget();
+  if (target === null) return false;
+  await load(target);
+  return true;
+}
+
+/**
+ * A host's "dismiss" (task #491; a phone's Back): close the explorer's layer
+ * in front and say whether there was one. In order:
+ *
+ *   1. a dialog, a menu or the tour (lib/hostLayers): the one in front gets
+ *      the Escape a keyboard would press on it, so its own rules apply (a busy
+ *      dialog stays, a draft asks first);
+ *   2. the Connections / API keys overlay, the navigation drawer, the
+ *      narrow-screen details panel: the layers the explorer's own Escape
+ *      closes (keyboard `onClose`), one per call.
+ *
+ * `false` means nothing was open: the host goes on to `goUp()`, and from the
+ * top to whatever leaving means for it.
+ */
+function closeTopLayer(): boolean {
+  const front = topLayerElement(rootEl.value);
+  if (front) {
+    pressEscape(front);
+    return true;
+  }
+  if (anyOverlayOpen.value) {
+    closeOverlays();
+    return true;
+  }
+  if (navDrawerOpen.value) {
+    closeNavDrawer();
+    return true;
+  }
+  if (isNarrow.value && showInspector.value) {
+    closeInspector();
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -3735,7 +3800,7 @@ async function advFetchRows(
     };
   }
   const page = await api.globalSearchPage(query, { limit: ADV_CONTENT_LIMIT, scope, narrow });
-  const storageName = adapter.value || (props.config.storages ?? [])[0]?.name || '';
+  const storageName = adapter.value || configStorages.value[0]?.name || '';
   return {
     rows: filterListing(await e2eNames.decorate(page.hits.map((h) => hitToNode(h, storageName)))),
     truncated: advSearchTruncated(page.hits.length, ADV_CONTENT_LIMIT, page.truncated),
@@ -3830,7 +3895,7 @@ const driveScopeLabel = computed(() => {
   if (navView.value || atVirtualRoot.value) return '';
   const name = adapter.value;
   if (!name) return '';
-  const st = (props.config.storages ?? []).find((s) => s.name === name);
+  const st = configStorages.value.find((s) => s.name === name);
   return st?.label || name;
 });
 
@@ -3920,7 +3985,7 @@ async function loadQuota() {
  */
 function nodeRowToFileNode(row: Record<string, unknown>): FileNode | null {
   return nodeRowToFileNodePure(row, {
-    storages: props.config.storages ?? [],
+    storages: configStorages.value,
     multiStorageRoot: multiStorageRoot.value,
   });
 }
@@ -4050,7 +4115,7 @@ const homeLoading = ref(false);
  * palette, with this browser's mirror for the first paint, or in the mirror
  * alone for an embed that wires no account document. */
 const storageOrder = useStorageOrder();
-const navStorages = computed(() => orderStorages(props.config.storages ?? [], storageOrder.saved.value));
+const navStorages = computed(() => orderStorages(configStorages.value, storageOrder.saved.value));
 function onReorderStorages(keys: string[]) {
   saveStorageOrder(keys, navStorages.value);
 }
@@ -4529,7 +4594,7 @@ function nodeReadOnly(n: FileNode): boolean {
   if (n.read_only === true) return true;
   const storage = typeof n.storage === 'string' ? n.storage : '';
   if (!storage) return false;
-  return (props.config.storages ?? []).some((s) => s.name === storage && s.readOnly === true);
+  return configStorages.value.some((s) => s.name === storage && s.readOnly === true);
 }
 /** May the caller write THIS row — level and read-only mount folded together.
  *  The one predicate behind the editor/preview split and the menu's write
@@ -5095,7 +5160,9 @@ async function runToastAction() {
 //
 // `qualify()` is overridden inside this mode to translate the
 // slash-separated user path into the wire `<adapter>://<rel>` form.
-const multiStorageRoot = computed(() => props.config.multiStorageRoot === true);
+// #453 — the host's `multiStorageRoot` when it says; an explorer that finds
+// its storages itself opens the drives root (lib/storageDiscovery drivesRoot).
+const multiStorageRoot = computed(() => drivesRoot(props.config));
 
 function splitVirtualPath(p: string): { adapter: string; rel: string } {
   const clean = p.replace(/^\/+|\/+$/g, '');
@@ -5126,7 +5193,7 @@ function wireToVirtual(p: string): string {
 function virtualStorageRows(): FileNode[] {
   // Synthesize a FileNode for every configured storage. Used as the
   // "/" listing in multi-storage mode.
-  const list = props.config.storages ?? [];
+  const list = configStorages.value;
   return list.map((s) => ({
     type: 'dir',
     path: s.name, // virtual path (no adapter prefix)
@@ -5167,7 +5234,11 @@ function toggleHiddenFiles() {
  * would otherwise keep the figure the panel mounted with.
  */
 function refreshAll() {
-  void load();
+  /* #453 — an explorer that found its storages itself asks again, and the
+     listing follows the answer, so a drive created meanwhile is on the drives
+     root and in the panel; the list on screen stays until then. */
+  if (discoversHere.value) void discovery.refresh().catch(() => null).finally(() => void load());
+  else void load();
   void loadQuota();
   emit('refresh');
 }
@@ -5224,6 +5295,13 @@ async function loadListing(path?: string, options: LoadOptions = {}) {
    */
   const asView = virtualViewOf(want);
   if (asView) {
+    /* #453 — a view's rows are named by their storages (read-only flags,
+       the drives' names): found first when the explorer finds them itself.
+       A failure here is not the view's: it lists without them. */
+    if (discoversHere.value && !discovery.list.value) {
+      await discovery.ensure().catch(() => null);
+      if (!isNewestLoad(ticket)) return;
+    }
     const reachable =
       asView.kind === 'trash' ? props.config.trashVisible !== false : sideNavEnabled.value;
     if (!reachable) {
@@ -5276,6 +5354,20 @@ async function loadListing(path?: string, options: LoadOptions = {}) {
   try {
     notFoundPath.value = '';
     loadError.value = '';
+    /* #453 — given no storages, the explorer asks the manager root which ones
+       this caller may see before the first folder (lib/storageDiscovery).
+       Awaited here, inside this try, so a server that cannot be reached is
+       this listing's error with its Retry, never an empty drives root that
+       reads as a dead connection. */
+    if (discoversHere.value) {
+      const found = await discovery.ensure();
+      if (!isNewestLoad(ticket)) return;
+      // A host that turned the drives root off still names no storage: the
+      // first one the server lists is the one to open, not `brf`.
+      if (!multiStorageRoot.value && adapter.value === 'brf' && found.length && !found.some((st) => st.name === 'brf')) {
+        adapter.value = found[0].name;
+      }
+    }
     // Clamp to the confined floor: an empty/above-floor request (incl. a stale
     // persisted path or the drives root) snaps back to rootPath. This both
     // suppresses the multi-storage drives list and blocks up-navigation.
@@ -5343,7 +5435,7 @@ async function loadListing(path?: string, options: LoadOptions = {}) {
     const resp: ManagerResponse = adv
       ? {
           adapter: adapter.value,
-          storages: (props.config.storages ?? []).map((s) => s.name),
+          storages: configStorages.value.map((s) => s.name),
           dirname: dirname.value,
           read_only: false,
           files: adv.rows,
@@ -6076,12 +6168,20 @@ watch(currentPath, (p) => {
 // without a full component remount.
 defineExpose({
   reload: () => load(),
+  /* A host's navigation (task #491): the same "up" as the Up button and
+     Alt+↑, and the layer a phone's Back closes first. */
+  canGoUp: () => upTarget() !== null,
+  goUp: goUpFromHost,
+  closeTopLayer,
   /* App plugins — a notification's `target.open` lands here (see the
      function's own note for why this is a method and not a prop). */
   openAppTarget,
   /* A notification's destination, carried out in this explorer — the desktop
      app hands a clicked OS notification here (see the function's note). */
   revealNotification,
+  /* #455 — files a host hands over (a share target, "Send to filex"),
+     through the explorer's own upload (see the function's note). */
+  uploadFiles: uploadFilesFromHost,
 });
 
 onMounted(async () => {
@@ -6161,7 +6261,7 @@ const showShortcutsHelp = ref(false);
 
 /** What this mount knows about drives, for a hit that does not name its own. */
 function hitDrives(): HitDriveContext {
-  return { configured: (props.config.storages ?? []).map((s) => s.name), current: adapter.value };
+  return { configured: configStorages.value.map((s) => s.name), current: adapter.value };
 }
 
 /**
@@ -6193,7 +6293,7 @@ function paletteHitItem(hit: GlobalSearchHit) {
  */
 async function e2eNameHits(hits: GlobalSearchHit[]): Promise<GlobalSearchHit[]> {
   if (!hits.some((h) => typeof h.e2e_root === 'string' && h.e2e_root)) return hits;
-  const storageName = adapter.value || (props.config.storages ?? [])[0]?.name || '';
+  const storageName = adapter.value || configStorages.value[0]?.name || '';
   const named = await Promise.all(
     hits.map((h) => e2eNames.decorate([hitToNode(h, storageName)]).then((r) => r[0] ?? null)),
   );
@@ -7020,7 +7120,7 @@ const keepStripPercent = computed<number | null>(() => {
 function storageRowActions(sel: FileNode[]): ContextAction[] {
   const row = sel[0] as (FileNode & { storage?: string }) | undefined;
   const name = String(row?.storage || row?.path || '');
-  const level = rootLevelFor(name, props.config.storages, rootLevels.value);
+  const level = rootLevelFor(name, configStorages.value, rootLevels.value);
   return [
     ...storageRowMenu(t, {
       manages: managesStorageRoot({ admin: callerAdmin.value, level }),
@@ -7341,7 +7441,13 @@ function gateByPermissions(list: ContextAction[], sel: FileNode[]): ContextActio
   return list.map((a) => {
     // Share opens a dialog with three kinds of sharing in it; it is offered
     // when one of them can be used HERE — and a file takes no file request.
-    if (a.key === 'access') {
+    /* #493 - a file the host shares itself is sent, not linked: it needs
+       what its Download needs. "Share by link…" beside it keeps the dialog's
+       own rule below. */
+    if (a.key === 'access' && hostSharesFile(sel)) {
+      return permHeldAt('files.download', paths) ? a : { ...a, hidden: true };
+    }
+    if (a.key === 'access' || a.key === 'share-link') {
       const dirs = sel.length > 0 && sel.every((n) => n.type === 'dir');
       return canShareAny(sharingAt(paths), dirs) ? a : { ...a, hidden: true };
     }
@@ -7400,6 +7506,20 @@ function vaultActionList(sel: FileNode[]): ContextAction[] {
   ];
 }
 
+/**
+ * #493 - does the host share this selection itself (`config.shareFile`)?
+ * One plain file, outside an encrypted folder and a vault (the host would get
+ * the ciphertext the server stores), not a storage row (lib/hostShare). Then
+ * the row's Share goes to the host first and "Share by link…" opens the
+ * dialog beside it. Without the hook: never, and the menu is what it was.
+ */
+function hostSharesFile(sel: FileNode[]): boolean {
+  return hostTakesShare(sel, props.config.shareFile, {
+    insideEncrypted: e2eActive.value,
+    skip: (n) => isStorageRow(n) || vault.isVaultRow(n),
+  });
+}
+
 function selectionActionListAll(sel: FileNode[]): ContextAction[] {
   /* wiring:e2 vault — inside a vault only what a vault does. */
   if (sel.length > 0 && sel.every((n) => vault.isVaultRow(n))) return vaultActionList(sel);
@@ -7437,6 +7557,8 @@ function selectionActionListAll(sel: FileNode[]): ContextAction[] {
   // permissions AND the folder-only "Dosya İste" (file-drop) tab — the user
   // picks the action from inside the modal, so there's no separate button.
   const accessLabel = t('shortcuts.share'); // the same words the shortcut list uses
+  /* #493 - Share goes to the host's share sheet first (config.shareFile). */
+  const hostShare = hostSharesFile(sel);
   /* ⚠ "Open" on an office document IS "open in ONLYOFFICE": every path it
    * takes (the standalone editor tab, the desktop's host window, the in-page
    * modal) ends at the document server. With none configured it used to open
@@ -7493,6 +7615,19 @@ function selectionActionListAll(sel: FileNode[]): ContextAction[] {
       hidden: !any || !w || publicLinksOff(sel, e2eActive.value) /* wiring:e2 - never for an encrypted folder or anything in it, the folder's own row included (lib/e2eLinks; the server answers 409 E2E_ENCRYPTED) */,
       disabled: !single,
       title: single ? undefined : t('ctx.access.one_only'),
+      /* #493 - a file the host shares itself is SENT, which a reader may do
+         too: offered on the Download rule (gateByPermissions). hostSharesFile
+         is false in an encrypted folder, so the wiring:e2 rule above holds. */
+      ...(hostShare ? { hidden: false } : {}),
+    },
+    /* #493 - with the host's share sheet behind Share, filex's own dialog (a
+       link, the people with access) is this row. Only then: without the hook
+       Share IS the dialog, and a second row would say the same twice. */
+    {
+      key: 'share-link',
+      label: t('ctx.share_link'),
+      icon: 'link',
+      hidden: !hostShare || !w || publicLinksOff(sel, e2eActive.value),
     },
     { key: 'details', label: t('ctx.details'), hidden: !any } /* koru:k1 */,
     /* wiring:e2 convert — encrypt a folder that already exists, in place.
@@ -7744,10 +7879,13 @@ async function dispatchItemAction(key: string, targets: FileNode[]) {
       break;
     }
     case 'access':
-      if (targets[0]) {
-        permTarget.value = targets[0];
-        showPerm.value = true;
-      }
+      /* #493 - shareNode: the host's share sheet first for a file it shares
+         itself, else (and always without the hook) the dialog. */
+      if (targets.length === 1) shareNode(targets[0]);
+      else if (targets[0]) openShareDialog(targets[0]);
+      break;
+    case 'share-link':
+      if (targets[0]) openShareDialog(targets[0]);
       break;
     case 'storage-access':
       /* #117 — the same access dialog, on the storage's root: it offers
@@ -7944,11 +8082,111 @@ function downloadFile(n: FileNode) {
     return;
   }
   /* /wiring:e2 */
+  openFileDownload(n);
+}
+
+/**
+ * One file's own body: the host's `downloadFile` takes it when it says so
+ * (a host signed in with a key, which a new window does not carry: task #491,
+ * lib/hostDownload), else the link opens in a new window as it always has.
+ */
+function openFileDownload(
+  n: Pick<FileNode, 'path'> & Partial<Pick<FileNode, 'basename' | 'size' | 'mime_type'>>,
+  opts: { encrypted?: boolean } = {},
+) {
   // Keep `<adapter>://<rel>` so backend resolves the right storage
   // (stripping it would default to the first storage, which 404s for
   // any non-default storage like S3/SFTP/WebDAV).
   const url = api.downloadUrl(n.path);
-  window.open(url, '_blank');
+  startFileDownload(
+    {
+      path: n.path,
+      name: n.basename || wireBasename(n.path),
+      size: typeof n.size === 'number' ? n.size : undefined,
+      mime: n.mime_type || undefined,
+      url,
+      ...(opts.encrypted ? { encrypted: true } : {}),
+    },
+    props.config.downloadFile,
+    (link) => window.open(link, '_blank'),
+    reportHookFailure('download'),
+  );
+}
+
+/**
+ * One row's Share (the menu, the bar, the keyboard, the viewer). #493: a file
+ * the host shares itself goes to its share sheet first (`config.shareFile`,
+ * lib/hostShare); declined, or a hook that throws (reported as `error`, op
+ * `share`), and it is the dialog, which is all it ever is without the hook.
+ */
+function shareNode(n: FileNode) {
+  if (!hostSharesFile([n])) {
+    openShareDialog(n);
+    return;
+  }
+  startFileShare(
+    {
+      path: n.path,
+      name: n.basename || wireBasename(n.path),
+      size: typeof n.size === 'number' ? n.size : undefined,
+      mime: n.mime_type || undefined,
+      url: api.downloadUrl(n.path),
+    },
+    props.config.shareFile,
+    () => openShareDialog(n),
+    reportHookFailure('share'),
+  );
+}
+
+/** filex's own share dialog (a link, the people with access) on `n`. */
+function openShareDialog(n: FileNode) {
+  permTarget.value = n;
+  permInitialTab.value = undefined;
+  showPerm.value = true;
+}
+
+/**
+ * The viewer's Share. #85: the viewer names the file it shows - after a
+ * draft's Save the saved file, where previewTarget is still the draft it was
+ * opened on. #493: the host's share sheet first, as for the row's Share.
+ */
+function onViewerShare(f: FileNode | null | undefined) {
+  const n = f ?? previewTarget.value;
+  if (n) shareNode(n);
+}
+
+/** #493 - the viewer's "Share by link…", shown only beside a host's Share. */
+function onViewerShareLink(f: FileNode | null | undefined) {
+  const n = f ?? previewTarget.value;
+  if (n) openShareDialog(n);
+}
+
+/**
+ * The viewer's Download links (task #491): the host's `downloadFile` is asked
+ * as for the listing's Download, and `true` keeps the link from being
+ * followed. Not for bytes this tab decrypts (an encrypted folder, a `.fxe`, a
+ * vault): the viewer's link is then a decrypted copy, the host's key cannot
+ * fetch that, and it stays the viewer's, as `:download-url` says.
+ */
+function previewTakesDownload(path: string): boolean {
+  const hook = props.config.downloadFile;
+  if (!hook || e2eUnlocked.value || fxePreviewing.value || vault.rootOf(path)) return false;
+  const n = previewTarget.value;
+  const same = n && n.path === path ? n : null;
+  return (
+    startFileDownload(
+      {
+        path,
+        name: same?.basename || wireBasename(path),
+        size: typeof same?.size === 'number' ? same.size : undefined,
+        mime: same?.mime_type || undefined,
+        url: api.downloadUrl(path),
+      },
+      hook,
+      () => undefined,
+      reportHookFailure('download'),
+    ) === 'host'
+  );
 }
 
 /**
@@ -7982,7 +8220,7 @@ async function downloadSelection(targets: FileNode[], opts: { encrypted?: boolea
   if (!opts.encrypted && (await e2eDownloadDecrypted(targets))) return;
   if (targets.length === 1 && targets[0].type === 'file') {
     if (opts.encrypted) {
-      window.open(api.downloadUrl(targets[0].path), '_blank');
+      openFileDownload(targets[0], { encrypted: true });
       return;
     }
     downloadFile(targets[0]);
@@ -8735,6 +8973,52 @@ async function uploadFiles(list: File[], dest?: string, opts: { reload?: boolean
     publishUploadsWaiting();
   }
   if (opts.reload !== false) await load();
+}
+
+/**
+ * #455 — files a host hands the explorer to upload: the phone app's share
+ * target, the desktop app's planned "Send to filex" (task #241). Before 0.70
+ * there was no such door, and the phone app's proof of concept faked a drop
+ * onto the explorer to reach this upload.
+ *
+ * `path` is the folder, qualified (`docs://reports`) or as the explorer
+ * speaks it (`docs/reports`); left out, the folder on screen. A folder that
+ * is not on screen is opened first, so the person sees where the files go,
+ * and the rules of the folder the files go INTO apply, not those of the one
+ * that happened to be open: write permission and read-only storages, and an
+ * encrypted folder encrypts them, or refuses them while it is locked.
+ *
+ * The explorer's own upload: one file after another, chunked and resumable
+ * above the chunk size, progress and "File 3 of 5" in the operations center,
+ * the server's quota and name answers said as they are for a picked file.
+ * Resolves `true` once every file has had its turn (one that failed is said
+ * on screen like any other), `false` when nothing was sent: no files, a
+ * folder that could not be opened, one that cannot take files here (the
+ * drives root, a view, Trash, read-only), or a locked encrypted folder.
+ */
+async function uploadFilesFromHost(files: Iterable<File> | ArrayLike<File>, path?: string): Promise<boolean> {
+  const list = Array.from(files as ArrayLike<File>).filter((f): f is File => f instanceof File);
+  if (list.length === 0) return false;
+  // A host that calls this right after mounting (an app opened by a share)
+  // waits for the first folder, as a reveal does.
+  await firstLoad;
+  const asked = typeof path === 'string' ? path.trim() : '';
+  if (asked) {
+    await load(asked.includes('://') ? (multiStorageRoot.value ? wireToVirtual(asked) : stripAdapter(asked)) : asked);
+    if (notFoundPath.value || loadError.value) return false;
+  }
+  if (!emptyCanUpload.value) {
+    flashToast(t(atVirtualRoot.value ? 'upload.no_folder' : 'toast.read_only_here'));
+    return false;
+  }
+  const target = qualify(currentPath.value);
+  const vaultRoot = vault.rootOf(target);
+  if ((vaultRoot && !vault.isOpen(vaultRoot)) || (!vaultRoot && e2eLocked.value)) {
+    flashToast(t('e2e.upload.locked'));
+    return false;
+  }
+  await uploadFiles(list, target);
+  return true;
 }
 
 /** Each running upload batch - an `uploadFiles` call, or a whole dropped
@@ -10024,7 +10308,7 @@ const splitFolderKey = computed(() => {
   const path = String(splitPaneRef.value?.getPath() ?? '').replace(/^\/+|\/+$/g, '');
   if (!path) return '';
   const [first, ...rest] = path.split('/');
-  const st = (props.config.storages ?? []).find((sto) => sto.name === first);
+  const st = configStorages.value.find((sto) => sto.name === first);
   return makeFolderKey(st?.uid || first, rest.join('/'));
 });
 
@@ -11640,7 +11924,7 @@ async function e2eSearchInside(target: string, q: string): Promise<ManagerRespon
   const adapterName = idx === -1 ? adapter.value : target.slice(0, idx);
   const base: ManagerResponse = {
     adapter: adapterName,
-    storages: (props.config.storages ?? []).map((st) => st.name),
+    storages: configStorages.value.map((st) => st.name),
     dirname: target,
     read_only: false,
     files: [],
@@ -12289,7 +12573,7 @@ function e2eDownloadEncryptedInstead() {
   e2eFiles.closeTooBig();
   if (!info) return;
   if (info.encrypted.kind === 'file') {
-    window.open(api.downloadUrl(info.encrypted.path), '_blank');
+    openFileDownload({ path: info.encrypted.path }, { encrypted: true });
     return;
   }
   const folder: FileNode = { path: info.encrypted.path, basename: wireBasename(info.encrypted.path), type: 'dir' };
@@ -13300,7 +13584,7 @@ function closeRecoveryKey() {
       :auth-credentials="api.credentialsMode()"
       :plugin-views="pluginInspectorViews /* App plugins — inspector sections */"
       :theme="themeMode"
-      :storages="(props.config.storages ?? []).map((st) => st.name)"
+      :storages="configStorages.map((st) => st.name)"
       :user-name="props.config.userName || ''"
       @plugin-op="(op) => onPluginOpQueued(op)"
       @plugin-open="(p) => onSurfaceOpen(p.plugin, p.req)"
@@ -13470,7 +13754,7 @@ function closeRecoveryKey() {
       :api="api"
       :types="newDocTypes"
       :current-path="qualify(currentPath)"
-      :storages="(props.config.storages ?? []).map((st) => st.name) /* ⚠ the dialog
+      :storages="configStorages.map((st) => st.name) /* ⚠ the dialog
                  takes NAMES; `config.storages` is objects, and passing them
                  straight through (as the wiring note had it) does not
                  typecheck. */"
@@ -13541,7 +13825,7 @@ function closeRecoveryKey() {
       :locale="locale"
       :mode="destPickerMode"
       :busy="destPickerBusy"
-      :storages="(props.config.storages ?? []).map((st) => st.name) /* NAMES, not
+      :storages="configStorages.map((st) => st.name) /* NAMES, not
                  the objects — same shape NewDocumentModal takes */"
       :start-at="qualify(paneIsActive ? (splitPaneRef?.getPath() ?? '') : currentPath) /* open
                  where the selection lives, not at the drive list */"
@@ -13739,6 +14023,7 @@ function closeRecoveryKey() {
       :theme="themeMode"
       :preview-url="(p) => e2ePreviewSrc(p) /* wiring:e2 — decrypted blob > raw URL */"
       :download-url="(p) => (e2eUnlocked || fxePreviewing || !!vault.rootOf(p) ? e2ePreviewSrc(p) : api.downloadUrl(p)) /* wiring:e2 (+ fxe, vault) */"
+      :take-download="props.config.downloadFile ? previewTakesDownload : null /* #491 — the host's downloadFile */"
       :only-office-base="e2eActive || fxePreviewing || vaultPreviewing ? null : effectiveOnlyOfficeBase /* wiring:e2 — OO cannot open ciphertext */"
       :only-office-config-endpoint="effectiveOnlyOfficeConfigEndpoint"
       :can-configure="callerAdmin"
@@ -13761,12 +14046,9 @@ function closeRecoveryKey() {
            SAME dialog the menu opens. It shipped disabled because nothing was
            listening; an icon that does nothing is worse than no icon. Off inside
            an encrypted folder, where a link would serve ciphertext. */"
-      @share="(f: FileNode) => {
-        /* #85: the viewer names the file it shows - after a draft's Save the
-           saved file, where previewTarget is still the draft it was opened on. */
-        const n = f ?? previewTarget;
-        if (n) { permTarget = n; permInitialTab = undefined; showPerm = true; }
-      }"
+      :share-link-enabled="!!props.config.shareFile /* #493 - the dialog's own button, beside a Share the host takes */"
+      @share="onViewerShare"
+      @share-link="onViewerShareLink"
       :api-base="props.config.apiBase ?? ''"
       :drafts-endpoint="draftsEnabled ? api.draftsBase : null /* Drafts, issue #71 */"
       :app-viewer="previewAppViewer /* v4 — an app's own interface for this type */"
@@ -13775,7 +14057,7 @@ function closeRecoveryKey() {
       :open-handlers="previewOpenHandlers /* #145 - what a video it cannot play may be opened with */"
       :api="api"
       :user-name="props.config.userName || ''"
-      :storages="(props.config.storages ?? []).map((st) => st.name) /* #149 — an app's save-as
+      :storages="configStorages.map((st) => st.name) /* #149 — an app's save-as
                  offers the storages Move to… offers */"
       @toast="flashToast"
       @op="(op) => onPluginOpQueued(op)"
@@ -13842,7 +14124,7 @@ function closeRecoveryKey() {
       :label="appFrameView.label"
       :files="appFrameView.files"
       :user-name="props.config.userName || ''"
-      :storages="(props.config.storages ?? []).map((st) => st.name)"
+      :storages="configStorages.map((st) => st.name)"
       :start-at="qualify(paneIsActive ? (splitPaneRef?.getPath() ?? '') : currentPath) /* #149 — a home
                  screen's save-as opens where the person is */"
       @close="appFrameView = null"
@@ -13862,7 +14144,7 @@ function closeRecoveryKey() {
       :paths="pluginView.paths"
       :size="pluginView.size"
       :label="pluginView.label"
-      :storages="(props.config.storages ?? []).map((st) => st.name)"
+      :storages="configStorages.map((st) => st.name)"
       :start-at="qualify(paneIsActive ? (splitPaneRef?.getPath() ?? '') : currentPath)"
       @close="pluginView = null"
       @op="(op) => onPluginOpQueued(op)"

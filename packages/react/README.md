@@ -80,7 +80,10 @@ The `config` prop accepts the full `ExplorerConfig` (re-exported from
 `CustomEvent`s, and ⚠ **the payload is `event.detail[0]`**: the underlying custom
 element dispatches each emit with `detail` set to the emit's argument list, so
 `event.detail.url` is `undefined`. The exported `Filex*Detail` types describe
-that first element.
+that first element. `onNavigate` (`FilexNavigateDetail`, since 0.70) reports the
+folder on screen, for a host that draws its own Back button; the `downloadFile`
+and `shareFile` hooks go in `config`
+([API.md → Download, Share and Back for a host](https://github.com/BRF-Tech/filex/blob/main/docs/API.md#download-share-and-back-for-a-host)).
 
 ## Styles
 

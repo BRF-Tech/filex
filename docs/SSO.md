@@ -573,7 +573,13 @@ The operator always gets the whole story. Every refusal is logged at WARN as
 gates) with the error and the `reason` the page was sent - empty for the vague
 ones, whose error says what really happened (`oidc: this email is registered to
 another tenant: ...`, `oidc: account 12 is not in tenant 3, the one this
-sign-in is for`). A first-login refusal also writes the audit row
+sign-in is for`). One answer is logged at DEBUG instead, as `oidc callback
+needs interaction` with the provider's words: the identity provider saying it
+needs the person (`login_required`, `interaction_required`, `consent_required`,
+`account_selection_required`). That is what a `silent=1` round gets whenever
+nobody is signed in at the provider, so it is not a fault, and a WARN on every
+such visit would bury the real ones in the error tracker. The page's answer is
+the same `idp_denied`. A first-login refusal also writes the audit row
 `auth.first_login_refused`; an account opened waiting for approval,
 `auth.account_pending`.
 

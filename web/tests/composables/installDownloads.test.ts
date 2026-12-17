@@ -8,10 +8,12 @@
 // and offers the .rpm the release has always attached; macOS offers the
 // Homebrew tap after the .dmg - `brew upgrade` is what keeps a Mac copy
 // current. The AUR is NOT offered: its package is unpublished, and a row that
-// leads nowhere is worse than no row. Nor is winget: the prompt offers the
-// desktop app, and the desktop app's winget package (BRFTech.filex-app) still
-// waits for its first review; only the CLI's (BRFTech.filex) is on winget,
-// since 0.53.0. WINGET below says which one is live and holds the pages to it.
+// leads nowhere is worse than no row. winget is not a row either: both its
+// packages install (the CLI's BRFTech.filex since 0.53.0, the desktop app's
+// BRFTech.filex-app since 2026-12-13), but the one for the desktop app installs
+// the very installer the Windows rows link, so the pages give it as a command
+// and the prompt does not repeat it. WINGET below says which one is live and
+// holds the pages to it.
 // ⚠ 0.50: the processor. Windows and Linux files come as x64 and arm64; the
 // browser's answer (client hints, or Firefox's "aarch64") picks which one a
 // row offers, and the other one sits beside it. Every link to a release file,
@@ -48,13 +50,16 @@ const ALL_ASSETS = Object.values(DESKTOP_ASSETS).flatMap((byArch) => Object.valu
  * Which winget package installs today - measured, not assumed. 2026-10-08:
  * microsoft/winget-pkgs merged "New version: BRFTech.filex 0.53.0" (#448254,
  * manifests/b/BRFTech/filex/0.53.0), while "New version: BRFTech.filex-app
- * 0.53.0" (#448327) still waits for a moderator's first review. When the
- * desktop package merges, set it to true: the tests below then name every
- * line that still calls it "in review" (README, docs/DESKTOP.md, filex.sh).
+ * 0.53.0" (#448327) still waits for a moderator's first review. 2026-12-13:
+ * "New version: BRFTech.filex-app 0.56.3" (#451746) merged after that first
+ * review (manifests/b/BRFTech/filex-app/0.56.3; `winget show
+ * BRFTech.filex-app` finds it), and 0.69.0-0.69.2 followed as new versions.
+ * A package set back to false makes the tests below name every line that
+ * offers it as working (README, docs/DESKTOP.md, filex.sh).
  */
 const WINGET: Record<'BRFTech.filex' | 'BRFTech.filex-app', boolean> = {
   'BRFTech.filex': true,
-  'BRFTech.filex-app': false,
+  'BRFTech.filex-app': true,
 };
 
 describe('the desktop downloads the install prompt offers', () => {
@@ -426,14 +431,22 @@ describe.skipIf(!sitePresent)('filex.sh lists the same files and marks them by t
     expect(linkedFiles(html).filter((f) => !RELEASE.has(f))).toEqual([]);
   });
 
-  it('gives a live winget package as a command and a waiting one only in the "in review" row', () => {
+  it('gives a live winget package as a command and a waiting one only in an "in review" row', () => {
     const from = html.indexOf('<div class="install-row install-soon">');
     const to = html.indexOf('<div class="dl" id="downloads">');
-    expect(from, 'site/index.html has no "install-soon" row').toBeGreaterThan(-1);
-    expect(to, 'site/index.html has no downloads block').toBeGreaterThan(from);
-    const soon = html.slice(from, to);
-    const rest = html.slice(0, from) + html.slice(to);
-    expect(soon).toMatch(/in review/);
+    expect(to, 'site/index.html has no downloads block').toBeGreaterThan(-1);
+    // The "in review" row is there while a package waits, and only then: a
+    // row of nothing, or one left behind once everything installs, is not.
+    const waiting = (Object.keys(WINGET) as WingetId[]).filter((id) => !WINGET[id]);
+    if (waiting.length === 0) {
+      expect(from, 'site/index.html keeps an "install-soon" row with no package waiting').toBe(-1);
+    } else {
+      expect(from, 'site/index.html has no "install-soon" row').toBeGreaterThan(-1);
+      expect(to, 'the "install-soon" row is not before the downloads block').toBeGreaterThan(from);
+    }
+    const soon = from > -1 ? html.slice(from, to) : '';
+    const rest = from > -1 ? html.slice(0, from) + html.slice(to) : html;
+    if (from > -1) expect(soon).toMatch(/in review/);
     for (const id of Object.keys(WINGET) as WingetId[]) {
       const re = wingetInstall(id);
       if (WINGET[id]) {

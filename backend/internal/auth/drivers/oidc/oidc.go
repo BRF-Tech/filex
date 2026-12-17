@@ -256,7 +256,8 @@ func (d *Driver) Authenticate(r *http.Request) (*model.User, error) {
 type Start struct {
 	// Silent asks the identity provider not to show anything (`prompt=none`):
 	// a session it has signs the person in, none is answered with
-	// login_required / interaction_required instead of a form.
+	// login_required / interaction_required instead of a form
+	// (ErrNeedsInteraction).
 	Silent bool
 	// OnState is told the state of the round, before the browser is sent to
 	// the identity provider: what the caller binds its own record of the
@@ -277,6 +278,35 @@ func startFrom(ctx context.Context) Start {
 	s, _ := ctx.Value(startKey{}).(Start)
 	return s
 }
+
+// ErrNeedsInteraction is in the error HandleCallback returns when the identity
+// provider answered that it cannot sign the person in without showing them a
+// page: nobody is signed in there, a consent is missing, an account is to be
+// picked (OpenID Connect Core 3.1.2.6). That is the answer a silent round
+// (Start.Silent, `prompt=none`) gets whenever the person has no session at the
+// provider, so it is what the round asked, not a fault. The refusal is the one
+// any other answer of the provider gets (auth.SSOReasonIdPDenied, the same
+// words); only how loudly it is logged differs.
+var ErrNeedsInteraction = errors.New("oidc: the identity provider needs the person")
+
+// needsInteraction are the error codes of OpenID Connect Core 3.1.2.6: the
+// answers to a request with `prompt=none` that cannot be completed without a
+// page for the person.
+var needsInteraction = map[string]bool{
+	"login_required":             true,
+	"interaction_required":       true,
+	"consent_required":           true,
+	"account_selection_required": true,
+}
+
+// interactionNeeded is an answer in needsInteraction. Its message is the
+// answer's own, so the log line does not change; errors.Is finds
+// ErrNeedsInteraction in it.
+type interactionNeeded struct{ error }
+
+func (interactionNeeded) Is(target error) bool { return target == ErrNeedsInteraction }
+
+func (e interactionNeeded) Unwrap() error { return e.error }
 
 // StateFromRequest is the state this browser's sign-in round was started
 // with: its state cookie, "" for none. The callback compares it with the
@@ -369,10 +399,16 @@ func (d *Driver) HandleCallback(w http.ResponseWriter, r *http.Request) (*model.
 	}
 	// The identity provider answered with an error instead of a code (the
 	// person cancelled, or the IdP refused them: RFC 6749 4.1.2.1). Its words
-	// go to the log only; the page gets the code.
+	// go to the log only; the page gets the code. An answer that it needs the
+	// person (ErrNeedsInteraction) is marked so the caller can log it quietly;
+	// the page's code and the words are the same.
 	if idpErr := r.URL.Query().Get("error"); idpErr != "" {
-		return nil, "", auth.SSORefused(auth.SSOReasonIdPDenied, fmt.Errorf("oidc: the identity provider answered %q: %s",
-			clip(idpErr, 64), clip(r.URL.Query().Get("error_description"), 200)))
+		answer := fmt.Errorf("oidc: the identity provider answered %q: %s",
+			clip(idpErr, 64), clip(r.URL.Query().Get("error_description"), 200))
+		if needsInteraction[idpErr] {
+			answer = interactionNeeded{answer}
+		}
+		return nil, "", auth.SSORefused(auth.SSOReasonIdPDenied, answer)
 	}
 	exCtx := r.Context()
 	if client != nil {

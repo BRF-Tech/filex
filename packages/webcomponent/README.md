@@ -182,7 +182,26 @@ is always `1`.
 | `file-opened` | `{ path, basename }` |
 | `upload-progress` | `{ uploadId, percent, done }` |
 | `selection-change` | `Array<{ path, basename, type }>` |
+| `navigate` | `{ path }` - the folder on screen changed (since 0.70) |
 | `open-app-store` | *(none)* - the navigation panel's **App store** row was pressed. Drawn only with `config.appStorePage: true` (you have the store screen) when the server shows the person the screen (`GET /api/app-store` → `visible`) |
+
+## Methods
+
+Settings go through `config`; the element has a method for what a host does:
+`reload()`, `revealNotification(dest)`, `openAppTarget(target)`, and since 0.70
+a host's Back, `closeTopLayer()`, `canGoUp()` and `goUp()`:
+
+```js
+if (!el.closeTopLayer()) {            // close a dialog or menu first
+  if (el.canGoUp()) await el.goUp();  // else up one folder
+}
+```
+
+A host that signs in with a key in a header downloads a file itself through
+`config.downloadFile`, and a host with a share sheet of its own (a phone app)
+takes a file's Share through `config.shareFile`, which also puts "Share by
+link…" on the menu for the explorer's dialog. See
+[docs/API.md](https://github.com/BRF-Tech/filex/blob/main/docs/API.md#download-share-and-back-for-a-host).
 
 ## Build
 

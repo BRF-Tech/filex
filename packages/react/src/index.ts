@@ -123,6 +123,8 @@ export const FileManager = createComponent({
     onFileOpened: 'file-opened',
     onUploadProgress: 'upload-progress',
     onSelectionChange: 'selection-change',
+    // #491 - the viewed folder changed.
+    onNavigate: 'navigate',
     // #162 - the "App store" row (config.appStorePage).
     onOpenAppStore: 'open-app-store',
   },
@@ -144,6 +146,11 @@ export type {
   UploadFinalizeResponse,
   ArchiveEntry,
   ViewMode,
+  // #491 / #493 - what a shell's `downloadFile` and `shareFile` are handed.
+  DownloadFileHook,
+  ExplorerDownload,
+  ExplorerShareFile,
+  ShareFileHook,
 } from '@brftech/filex-core';
 
 /**
@@ -177,3 +184,8 @@ export type FilexSelectionChangeDetail = Array<{
   basename: string;
   type: 'file' | 'dir';
 }>;
+
+/** `navigate`: the folder now on screen (task #491). */
+export interface FilexNavigateDetail {
+  path: string;
+}

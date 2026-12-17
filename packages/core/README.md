@@ -174,6 +174,14 @@ percentage from `opPercent(op)` rather than `done / total`: those count the
 selected items, so moving one large file reads `0 / 1` until it ends. A `null`
 means draw a moving indicator, not 0%.
 
+An app that wraps the explorer (a phone app, a desktop shell) has, since 0.70,
+what a browser tab does not need: `uploadFiles(files, path?)`,
+`closeTopLayer()`, `canGoUp()` and `goUp()` on the component's ref, and two
+config hooks, `downloadFile` and `shareFile` (types `DownloadFileHook`,
+`ShareFileHook`), that let it save a file or open the system's share sheet with
+its own key. Given no `storages`, the explorer asks the server for them itself
+([API.md → Download, Share and Back for a host](https://github.com/BRF-Tech/filex/blob/main/docs/API.md#download-share-and-back-for-a-host)).
+
 ### Navigation panel
 
 The explorer ships a left navigation panel - the primary **+ New** menu

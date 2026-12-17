@@ -358,7 +358,7 @@ Depolama ve protokollerin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 </td>
 <td width="50%" valign="top">
 
-![API anahtarları](https://filex.sh/shots/sidenav/apikeys-minted-1440.12da0c56dd88.png)
+![API anahtarları](https://filex.sh/shots/sidenav/apikeys-minted-1440.5702700accc5.png)
 
 <sub>API anahtarları - kendinizinkini oluşturun, gezginde ya da gömülü bir gezginde (bir kişinin oturumuyla ya da API anahtarıyla; tek bir ortak *uygulama* API anahtarıyla vekil sunucu üzerinden çalışan gömülü bir gezginde bu öğe yer almaz)</sub>
 
@@ -632,6 +632,7 @@ ya da bir paket yöneticisiyle:
 ```bash
 brew install brf-tech/filex/filex-app       # macOS 13+ (Apple Silicon), Homebrew tap BRF-Tech/homebrew-filex
 sudo snap install filex-app                 # the same snap as the badge above
+winget install BRFTech.filex-app            # Windows 10/11, x64 and arm64: the installer from the release
 ```
 
 **Android** - [Android için filex](https://github.com/BRF-Tech/filex-mobile) (beta): sunucunuz telefonunuzda; parmak izi kilidi, çevrimdışı dosyalar ve "Share to filex". Obtainium ile ya da APK'yla kurulur.
@@ -640,10 +641,8 @@ sudo snap install filex-app                 # the same snap as the badge above
 <summary><b>Kurulum ve CLI hakkında daha fazlası</b> - Store derlemesi, winget, sürüm indirmeleri, Linux, arm64, istemci komutları</summary>
 
 Store derlemesi (*filex File Manager*), kod imzalı tek Windows kopyasıdır - onu Microsoft
-imzalar - ve Store onu güncel tutar. Masaüstü uygulamasının winget paketi
-(`BRFTech.filex-app`) winget moderatörlerinin ilk incelemesini bekliyor - kabul edilene
-kadar sürümler başvuruya dokunmuyor; bu yüzden `winget install BRFTech.filex-app` komutu onu henüz
-bulamıyor. Kurulum programı, taşınabilir `.exe`, AppImage, `.deb`, `.rpm` ve `.dmg`
+imzalar - ve Store onu güncel tutar. `winget install BRFTech.filex-app` ise sürümdeki
+Windows kurulum programını kurar; o da sonra kendini günceller. Kurulum programı, taşınabilir `.exe`, AppImage, `.deb`, `.rpm` ve `.dmg`
 [son sürüme](https://github.com/BRF-Tech/filex/releases/latest) eklidir - henüz kod imzalı
 değil; Windows kurulum programında bir SmartScreen uyarısı bekleyin. Ayrıntılar:
 [docs/DESKTOP.md](docs/DESKTOP.md). Yalnızca CLI: `brew install brf-tech/filex/filex`,

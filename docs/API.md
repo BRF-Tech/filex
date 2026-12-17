@@ -115,6 +115,7 @@ Boolean attributes follow the DOM convention: present (or `="true"`) is true,
 | `share-created`    | `{ path, url, pin }`                                         | A share link was minted (`pin` is `null` when there is none) |
 | `upload-progress`  | `{ uploadId, percent, done }`                                | Upload progress |
 | `selection-change` | `Array<{ path, basename, type }>`                            | Selection changed |
+| `navigate`         | `{ path }`                                                   | The folder on screen changed (since 0.70) |
 
 Names are plain, **not** prefixed - Vue dispatches exactly what the wrapper
 emits.
@@ -144,11 +145,17 @@ explorer then says nothing itself and the event still fires (the dialog's own
 words stay). The flag behaves the same in the web component, the Vue and React
 wrappers and the desktop app.
 
-⚠ The SFC's `navigate` and `refresh` emits are not forwarded through the custom
-element. A host that needs them mounts the Vue SFC.
+⚠ The SFC's `refresh` emit is not forwarded through the custom element. A host
+that needs it mounts the Vue SFC. `navigate` is forwarded since 0.70.
 
-⚠ **The element exposes no imperative methods.** Drive it by reassigning
-`config` (it is watched deeply, so a new `initialPath` re-navigates).
+**Methods on the element.** Drive the explorer by reassigning `config` (it is
+watched deeply, so a new `initialPath` re-navigates). A few things a host does
+are not settings, and the element has a method for each: `reload()`,
+`revealNotification(dest)`, `openAppTarget(target)`, and since 0.70 a host's
+Back: `canGoUp()`, `goUp()`, `closeTopLayer()`
+([Download, Share and Back for a host](#download-share-and-back-for-a-host)). A method
+called before the explorer is mounted waits for it, except the three for Back,
+which answer `false` at once.
 
 ⚠⚠ **A host cannot fill a `<slot>` in `<filex-explorer>`**, and no version of
 this package will change that. Vue projects light DOM into a custom element
@@ -253,7 +260,7 @@ function onError(e: { message: string; context?: unknown }) {
 | `share-created`    | `{ path: string; url: string; pin: string \| null }`           |
 | `upload-progress`  | `{ uploadId: string; percent: number; done: boolean }`         |
 | `selection-change` | `Array<{ path: string; basename: string; type: 'file' \| 'dir' }>` |
-| `navigate`         | `{ path: string }` - the viewed folder changed |
+| `navigate`         | `{ path: string }` - the viewed folder changed. Forwarded by `<filex-explorer>` (`navigate`) and `<FileManager>` (`onNavigate`) since 0.70 |
 | `refresh`          | *(none)* - the viewer asked for a refresh |
 | `open-my-shares`   | *(none)* - the navigation panel's **My shares** row was pressed. The row is drawn only with `config.mySharesVisible: true` (default off); the page it leads to is the host's, so set the flag only if you handle this. Not forwarded by `<filex-explorer>` or `<FileManager>` |
 | `open-app-store`   | *(none)* - the navigation panel's **App store** row was pressed (0.53, the store screen). `config.appStorePage: true` (default off) says the host has the page - the SPA's `app-store` route, the desktop app's store window; the explorer then draws the row only for a person whom the server shows the screen (`GET /api/app-store` → `visible`), the one rule for every host. Forwarded by `<filex-explorer>` (`open-app-store`) and `<FileManager>` (`onOpenAppStore`) |
@@ -262,7 +269,9 @@ function onError(e: { message: string; context?: unknown }) {
 itself and does not wait for the host. It exists for the half it cannot know
 about - `config.storages` is the host's answer to "which drives may I show
 you", computed before mount, so a drive added elsewhere stayed invisible until
-the whole page was reloaded. An embedder with a fixed storage list ignores it.
+the whole page was reloaded. An embedder with a fixed storage list ignores it,
+and so does one that passes no list: that explorer asks the server for the
+storages again itself (since 0.70).
 
 ### Slots
 
@@ -299,12 +308,127 @@ account's key to every request to the account's server), and so does the web
 app, whose sign-in keeps a session cookie beside its bearer. With
 `auth.kind: 'csrf'` or `'none'` nothing changes either way.
 
+### Download, Share and Back for a host
+
+Since 0.70. Three things a shell around the explorer needs that a browser tab
+does not: a download that carries its own sign-in, the system's share sheet,
+and a Back button. The filex phone app is the first such host.
+
+**Downloading one file.** The explorer's Download of a file (also "Download
+encrypted copy", a search hit's Download and the viewer's Download) opens the
+file's download link. A link carries the session cookie and nothing else, so
+a host that signs in with a key in a header (`auth.kind: 'bearer'` or
+`'basic'`) gets a `401`, and a phone's WebView hands the link to the system
+browser. `config.downloadFile` lets the host take it:
+
+```ts
+const config: ExplorerConfig = {
+  apiBase: 'https://files.example.com',
+  auth: { kind: 'bearer', token },
+  downloadFile: (file) => {
+    // file: { path, name, size?, mime?, url, encrypted? }
+    void nativeDownload(file.path, file.name);   // your download, with your key
+    return true;                                  // "mine": the explorer opens nothing
+  },
+};
+```
+
+Return `true` when the host took the download; anything else (or a hook that
+throws, which is also emitted as `error` with `context: { op: 'download' }`)
+lets the explorer open the link as it does without the hook. ⚠ The hook is
+synchronous: the fallback is a `window.open`, which the browser allows only
+inside the click, so start your work and return `true` at once. `path` is what
+`GET <manager>?action=download&path=` reads, `url` the link itself. Several
+files or a folder still download as one archive, and a file in an encrypted
+folder or a vault is still decrypted in the page. The web and desktop apps
+leave it unset: the desktop app turns the same link into a download with the
+account's key itself.
+
+**Sharing one file.** The explorer's Share opens filex's own dialog: a public
+link, the people with access. On a phone "Share" means the system's share
+sheet (Android `ACTION_SEND`), which sends the file itself. `config.shareFile`
+lets the host take it:
+
+```ts
+const config: ExplorerConfig = {
+  // ...
+  shareFile: (file) => {
+    // file: { path, name, size?, mime?, url }
+    void nativeShare(file.path, file.name, file.mime); // fetch with your key, open the sheet
+    return true;                                         // "mine": no dialog
+  },
+};
+```
+
+With the hook set, Share on one file (the row's menu, the selection bar, the
+Share shortcut, the viewer's button) asks the host first, and filex's dialog
+stays one tap away as its own row, **Share by link…**, and as a link button in
+the viewer. Return `true` when the host took it; anything else (or a hook that
+throws, emitted as `error` with `context: { op: 'share' }`) opens the dialog,
+as without the hook. Synchronous, like `downloadFile`: return `true` at once
+and do the work after.
+
+- **One file.** A folder, a selection of several rows (Share stays grey with
+  "Sharing works on one item at a time", as without the hook), and a file in
+  an encrypted folder or a vault (the host would get the ciphertext) keep the
+  explorer's own Share. The fallback is the dialog, and a link addresses one
+  node, so an array would have nowhere to go when the host declines; if hosts
+  ask for several, that is a second hook, and `shareFile`'s argument never
+  changes shape.
+- **Who sees it.** A Share the host takes sends the file, so it is offered on
+  the Download rule (`files.download`), to a reader too. **Share by link…**
+  keeps the dialog's own rules: it needs write access and one of the sharing
+  permissions, as Share does without the hook.
+- **Unset** (the web and desktop apps): the menu, its words and the viewer are
+  what they were, and no new row appears. The desktop app leaves it unset:
+  Electron has a share sheet on macOS only (`ShareMenu`, which wants a file on
+  disk), none on Windows or Linux, so the dialog stays the one Share on every
+  desktop.
+
+**Back.** Three methods, on the SFC and on the element:
+
+| Method | Returns | Does |
+|---|---|---|
+| `closeTopLayer()` | `boolean` | Closes what the explorer has open in front: a dialog, a menu, the tour (each gets the Escape a keyboard would press, so a busy dialog stays and a draft asks first), then the Connections overlay, the navigation drawer, the narrow-screen details panel. One per call. `false` when nothing was open |
+| `canGoUp()` | `boolean` | Whether "up" goes anywhere: the Up button's own rule (the parent folder; out of Trash or a view such as Recent, back to where it was opened from; never above `rootPath` or the drives root) |
+| `goUp()` | `Promise<boolean>` | Goes up, as the Up button and Alt+↑ do. Resolves `true` once the parent is on screen, `false` when there was nowhere to go |
+
+```js
+async function onBack() {
+  if (fx.closeTopLayer()) return;          // a dialog or menu closed
+  if (fx.canGoUp()) return void fx.goUp(); // up one folder
+  leaveTheApp();                           // at the top: the host's own Back
+}
+fx.addEventListener('navigate', (e) => showPlace(e.detail[0].path));
+```
+
+`closeTopLayer()` knows the explorer's own layers by where they are (inside
+the explorer) or by its class prefixes (`fe-`, `fx-`), since its dialogs and
+menus are drawn at the end of `<body>`. A dialog of the host page is never
+closed by it; give your own dialogs other class names.
+
 ### Exposed
 
 ```ts
 const fx = ref<InstanceType<typeof FileExplorer>>();
 fx.value?.reload();   // re-fetch the current listing
+// Upload files the host was handed (a share target, "Send to filex"); since 0.70.
+const sent = await fx.value?.uploadFiles(files, 'docs://inbox');   // path optional
 ```
+
+`uploadFiles(files, path?)` goes through the explorer's own upload, the one a
+picked or dropped file takes: chunked and resumable above the chunk size,
+progress in the operations center, the server's quota and name answers said
+on screen. `path` is the folder, qualified (`docs://inbox`) or as the explorer
+writes it (`docs/inbox`); left out, the folder on screen. A folder that is not
+on screen is opened first, so the person sees where the files go and that
+folder's rules apply (write permission, read-only storage, an encrypted folder
+encrypts them or refuses them while locked). It resolves `true` once every
+file has had its turn, `false` when nothing was sent (no files, a folder that
+could not be opened or cannot take files, such as the drives root, a view or
+Trash). The web component has the same method on the element
+(`el.uploadFiles(files, path)`), and waits for the explorer if it is not
+mounted yet.
 
 ### Composables (advanced)
 
@@ -460,6 +584,7 @@ export function MyFiles() {
 | `onShareCreated`    | `(e: CustomEvent) => void`        | `e.detail[0]` is `FilexShareCreatedDetail` |
 | `onUploadProgress`  | `(e: CustomEvent) => void`        | `e.detail[0]` is `FilexUploadProgressDetail` |
 | `onSelectionChange` | `(e: CustomEvent) => void`        | `e.detail[0]` is `FilexSelectionChangeDetail` |
+| `onNavigate`        | `(e: CustomEvent) => void`        | `e.detail[0]` is `FilexNavigateDetail` (since 0.70) |
 
 Handlers receive the **event**, not the payload. The payload is
 **`e.detail[0]`** - the same array-wrapped `detail` the element dispatches
@@ -474,8 +599,10 @@ decoration: handing `createComponent` the registered class instead produced
 `defineCustomElement` defines props on each *instance*, leaving nothing but
 `constructor` on the class prototype `@lit/react` inspects.
 
-⚠ There is **no imperative ref handle**. `ref` reaches the underlying custom
-element, which has no methods either (above).
+`ref` reaches the underlying custom element, so its methods are the element's
+([Methods on the element](#events-customevent-on-the-element)):
+`ref.current.closeTopLayer()`, `ref.current.goUp()`. `onNavigate` hears the
+folder change (`e.detail[0]` is `FilexNavigateDetail`).
 
 ⚠ There is no React wrapper for the connections panel. Render
 `<filex-connections>` in JSX and set `config` on the ref, the way you would any
@@ -595,6 +722,21 @@ export interface ExplorerConfig {
    *  the viewer". */
   mediaRequestsSigned?: boolean;
 
+  /** A host that downloads one file itself (since 0.70): return `true` when
+   *  it took the download, else the explorer opens the link. Synchronous.
+   *  See "Download, Share and Back for a host". */
+  downloadFile?: (file: {
+    path: string; name: string; size?: number; mime?: string; url: string; encrypted?: boolean;
+  }) => boolean | void;
+
+  /** A host that shares one file itself, e.g. a phone's share sheet (since
+   *  0.70): return `true` when it took the Share, else the explorer opens its
+   *  share dialog. With it set, the dialog is also "Share by link…".
+   *  Synchronous. See "Download, Share and Back for a host". */
+  shareFile?: (file: {
+    path: string; name: string; size?: number; mime?: string; url: string;
+  }) => boolean | void;
+
   /** Remember how each folder was last viewed (view mode + sort), Windows
    *  Explorer style. Default on - the opt-out is for an embed with one shape
    *  it wants. The state lives in a per-user document on the server, not in
@@ -621,9 +763,19 @@ export interface ExplorerConfig {
   refusalToasts?: boolean;
 
   /** Multi-storage root: the explorer's "/" lists every entry in `storages`
-   *  as a clickable directory. ⚠ Pair it with `storages` - the explorer
-   *  MIRRORS the list you hand it and does not discover the server's. */
+   *  as a clickable directory (with one storage it opens that storage).
+   *  Left out: on when nothing names a storage (no `defaultAdapter`, no
+   *  `rootPath`), off otherwise. Since 0.70; before, off, and an explorer
+   *  with nothing naming a storage opened one called `brf`. */
   multiStorageRoot?: boolean;
+  /** The storages. Left out (with no `defaultAdapter` and no `rootPath`),
+   *  the explorer asks the server before its first listing
+   *  (`GET /api/files/manager?action=index&path=`: the storages this caller
+   *  may see, with `storage_info`'s read-only flag, order and root level)
+   *  and again on Refresh. Since 0.70; before, the explorer mirrored the
+   *  list it was handed and nothing else. An empty array is kept as "no
+   *  storage". Pass a list when it carries more (`usedBytes`, `uid`,
+   *  labels). */
   storages?: Array<{
     name: string;
     /** The storage's immutable uid. A NAME is editable, so it is not a stable

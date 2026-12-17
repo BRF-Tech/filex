@@ -362,7 +362,7 @@ Alle Funktionen zu Speicher und Protokollen im Detail: [docs/FEATURES.md → Sto
 </td>
 <td width="50%" valign="top">
 
-![API-Schlüssel](https://filex.sh/shots/sidenav/apikeys-minted-1440.12da0c56dd88.png)
+![API-Schlüssel](https://filex.sh/shots/sidenav/apikeys-minted-1440.5702700accc5.png)
 
 <sub>API-Schlüssel - erstellen Sie Ihre eigenen, im Explorer oder in einer Einbettung (Sitzung oder Schlüssel einer Person; eine Einbettung, die über einen Proxy mit einem gemeinsamen *App*-Schlüssel läuft, bekommt diesen Eintrag nicht)</sub>
 
@@ -638,6 +638,7 @@ oder mit einem Paketmanager:
 ```bash
 brew install brf-tech/filex/filex-app       # macOS 13+ (Apple Silicon), Homebrew tap BRF-Tech/homebrew-filex
 sudo snap install filex-app                 # the same snap as the badge above
+winget install BRFTech.filex-app            # Windows 10/11, x64 and arm64: the installer from the release
 ```
 
 **Android** - [filex für Android](https://github.com/BRF-Tech/filex-mobile) (Beta): Ihr Server auf Ihrem Smartphone, mit Fingerabdrucksperre, Offline-Dateien und „Share to filex“. Installation mit Obtainium oder per APK.
@@ -646,10 +647,9 @@ sudo snap install filex-app                 # the same snap as the badge above
 <summary><b>Mehr zur Installation und zur CLI</b> - der Store-Build, winget, die Release-Downloads, Linux, arm64, die Client-Befehle</summary>
 
 Der Store-Build (*filex File Manager*) ist die einzige Windows-Variante, die signiert ist -
-Microsoft signiert sie -, und der Store hält sie aktuell. Das winget-Paket der Desktop-App
-(`BRFTech.filex-app`) wartet auf seine erste Prüfung durch die winget-Moderatoren - bis
-es angenommen ist, lässt ein Release die Einreichung unverändert - sodass `winget install BRFTech.filex-app` das Paket
-noch nicht findet. Installer, portable `.exe`, AppImage, `.deb`, `.rpm` und `.dmg` sind dem
+Microsoft signiert sie -, und der Store hält sie aktuell. `winget install BRFTech.filex-app`
+installiert stattdessen den Windows-Installer aus dem Release, der sich danach selbst
+aktualisiert. Installer, portable `.exe`, AppImage, `.deb`, `.rpm` und `.dmg` sind dem
 [neuesten Release](https://github.com/BRF-Tech/filex/releases/latest) angehängt - noch
 nicht signiert, rechnen Sie also beim Windows-Installer mit einer SmartScreen-Meldung.
 Details: [docs/DESKTOP.md](docs/DESKTOP.md). Die CLI allein:

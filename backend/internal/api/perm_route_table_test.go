@@ -148,6 +148,7 @@ var permRouteTable = map[string]permRoute{
 	"POST /api/tokens":                      gated(perm.AccessAPI),
 	"PATCH /api/tokens/{id}":                gated(perm.AccessAPI),
 	"DELETE /api/tokens/{id}":               exemptBecause(whyWithdraw),
+	"DELETE /api/auth/token":                exemptBecause(whyWithdraw),
 	"POST /api/auth/uploaders":              gated(perm.AccessAPI),
 	"PATCH /api/auth/uploaders/{id}":        gated(perm.AccessAPI),
 	"POST /api/auth/uploaders/{id}/key":     gated(perm.AccessAPI),

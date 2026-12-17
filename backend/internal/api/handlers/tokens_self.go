@@ -263,6 +263,51 @@ func (h *SelfTokens) Delete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+// AuditActionTokenRevokedSelf is the row a key writes when the app holding
+// it signs out and takes the key with it (RevokeSelf).
+const AuditActionTokenRevokedSelf = "auth.token_revoked_self"
+
+// RevokeSelf revokes the token the request is authenticated with:
+//
+//	DELETE /api/auth/token   (Authorization: Bearer <that token>)
+//	→ 200 {"ok": true, "id": <its id>}
+//
+// "Sign out" in the desktop and phone apps. Forgetting the key on the device
+// alone left it live on the server: a reinstall of the phone app left three
+// (task #454), each listed until somebody deleted it by hand. The app does not
+// know its key's id, and needs none: the key it calls with is the one that
+// ends.
+//
+// A browser session has no key to end here: 400 `token_required` (a session
+// signs out with POST /api/auth/logout). An app token never reaches this
+// handler - the credential group turns it away (403 `app_token`): an
+// integration's key is the administrator's to retire, and a shared proxy key
+// must not end itself for every visitor of the host. Only `read` is asked:
+// a key's own end narrows access, so every key that can sign in at all may
+// do it. Once it answers, the key opens nothing more - not the next request,
+// nor an SFTP/FTPS session it already holds open.
+func (h *SelfTokens) RevokeSelf(w http.ResponseWriter, r *http.Request) {
+	tok := auth.TokenFrom(r.Context())
+	if tok == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error":  "this request carries no API token to revoke; a browser session signs out with POST /api/auth/logout",
+			"reason": "token_required",
+		})
+		return
+	}
+	if err := h.store.DeleteAPIToken(r.Context(), tok.ID); err != nil {
+		writeInternal(w, r, "RevokeSelf", err)
+		return
+	}
+	protocolauth.KickCredential(h.auth, protocolauth.KickToken, tok.ID)
+	uid := tok.UserID
+	_ = h.store.InsertAuditEntry(r.Context(), &model.AuditEntry{
+		UserID: &uid, Action: AuditActionTokenRevokedSelf, TargetType: "user", TargetID: strconv.FormatInt(uid, 10),
+		Metadata: map[string]any{"token_id": tok.ID, "label": tok.Label, "source": tok.Source}, IP: clientIP(r),
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": tok.ID})
+}
+
 // cappedScopes validates the requested scopes against the caller's ceiling and
 // returns the final, explicit scope string to persist.
 //

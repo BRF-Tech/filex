@@ -84,7 +84,8 @@ describe('lib/storageRoot', () => {
     const src = readFileSync(path.resolve(__dirname, '../../../packages/core/src/FileExplorer.vue'), 'utf8');
     expect(src.match(/return storageRowActions\(sel\);/g), 'both storage-row branches').toHaveLength(2);
     const fn = src.slice(src.indexOf('function storageRowActions('), src.indexOf('function keepActionsFor('));
-    expect(fn).toMatch(/rootLevelFor\(name, props\.config\.storages, rootLevels\.value\)/);
+    // The host's list, or the one the explorer found itself (#453, configStorages).
+    expect(fn).toMatch(/rootLevelFor\(name, configStorages\.value, rootLevels\.value\)/);
     expect(fn).toMatch(/managesStorageRoot\(\{ admin: callerAdmin\.value, level \}\)/);
     expect(src, 'the level a listing says is kept').toMatch(/rootLevels\.value = rootLevelsOf\(resp\.storage_info\);/);
   });

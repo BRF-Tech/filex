@@ -135,6 +135,7 @@ export const tr: Record<string, string> = {
   'upload.cancel': 'İptal',
   'upload.resuming': '“{name}” %{percent} noktasından devam ediyor',
   'upload.saving': 'Depoya kaydediliyor…',
+  'upload.no_folder': 'Yüklemek için bir klasör açın.',
 
   'empty.folder': 'Bu klasör boş',
   'empty.search': 'Sonuç bulunamadı',
@@ -2311,6 +2312,7 @@ export const tr: Record<string, string> = {
   'ctx.move_to': 'Şuraya taşı…',
   'ctx.copy_to': 'Şuraya kopyala…',
   'ctx.access.one_only': 'Paylaşım aynı anda tek öğe için çalışır.',
+  'ctx.share_link': 'Bağlantıyla paylaş…',
   'ctx.storage_access': 'Erişim…',
 
   'toast.archive.preparing': 'Arşiv hazırlanıyor…',

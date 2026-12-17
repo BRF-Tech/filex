@@ -324,7 +324,7 @@ docker run -p 5212:5212 \
 </td>
 <td width="50%" valign="top">
 
-![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.12da0c56dd88.png)
+![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.5702700accc5.png)
 
 <sub>API keys（API 密钥）：在资源管理器或嵌入端里签发你自己的密钥（凭某个人的会话或令牌；用一个共享的*应用*令牌做代理的嵌入端没有这个条目）</sub>
 
@@ -572,6 +572,7 @@ docker run -p 5212:5212 \
 ```bash
 brew install brf-tech/filex/filex-app       # macOS 13+ (Apple Silicon), Homebrew tap BRF-Tech/homebrew-filex
 sudo snap install filex-app                 # the same snap as the badge above
+winget install BRFTech.filex-app            # Windows 10/11, x64 and arm64: the installer from the release
 ```
 
 **Android** - [filex for Android](https://github.com/BRF-Tech/filex-mobile)（测试版）：把你的服务器放进手机，带指纹锁、离线文件和“Share to filex”。可以用 Obtainium 或 APK 安装。
@@ -579,7 +580,7 @@ sudo snap install filex-app                 # the same snap as the badge above
 <details>
 <summary><b>关于安装和 CLI 的更多内容</b> - Store 版本、winget、发行版下载、Linux、arm64、客户端命令</summary>
 
-Store 版本（*filex File Manager*）是唯一经过代码签名的 Windows 版本（由 Microsoft 签名），并由 Store 负责更新。桌面应用的 winget 包（`BRFTech.filex-app`）正在等待 winget 审核人员的首次审核（在被接受之前，发行版不会改动这份提交），所以 `winget install BRFTech.filex-app` 目前还找不到它。安装程序、便携版 `.exe`、AppImage、`.deb`、`.rpm` 和 `.dmg` 都附在[最新发行版](https://github.com/BRF-Tech/filex/releases/latest)上，尚未经过代码签名，所以运行 Windows 安装程序时会出现 SmartScreen 提示。详见 [docs/DESKTOP.md](docs/DESKTOP.md)。单独安装 CLI：`brew install brf-tech/filex/filex`，在 Windows 上则用 `winget install BRFTech.filex`（[docs/CLI.md](docs/CLI.md)）。
+Store 版本（*filex File Manager*）是唯一经过代码签名的 Windows 版本（由 Microsoft 签名），并由 Store 负责更新。`winget install BRFTech.filex-app` 安装的则是发行版中的 Windows 安装程序，之后它会自行更新。安装程序、便携版 `.exe`、AppImage、`.deb`、`.rpm` 和 `.dmg` 都附在[最新发行版](https://github.com/BRF-Tech/filex/releases/latest)上，尚未经过代码签名，所以运行 Windows 安装程序时会出现 SmartScreen 提示。详见 [docs/DESKTOP.md](docs/DESKTOP.md)。单独安装 CLI：`brew install brf-tech/filex/filex`，在 Windows 上则用 `winget install BRFTech.filex`（[docs/CLI.md](docs/CLI.md)）。
 
 在 Linux 上，`.deb` 和 `.rpm` 什么都不需要；在 Ubuntu 23.10 及更高版本上，AppImage 需要一个一次性设置的 AppArmor 配置文件（[AppImage on recent Ubuntu](docs/DESKTOP.md#appimage-on-recent-ubuntu)），Snap 则运行在 snap 的严格隔离（strict confinement）之中（[The snap and the sandbox](docs/DESKTOP.md#the-snap-and-the-sandbox)）。每个发行版也都会为 arm64 构建：服务器、镜像，以及 Linux、Windows on Arm 和 Apple Silicon 上的桌面应用（[docs/INSTALLATION.md → ARM (arm64)](docs/INSTALLATION.md#arm-arm64)）。这个应用能做的一切：[docs/FEATURES.md → Desktop app, phone and CLI](docs/FEATURES.md#desktop-app-phone-and-cli)。
 

@@ -222,7 +222,9 @@ describe('the explorer wires every door to the one answer', () => {
   const src = readFileSync(path.resolve(__dirname, '../../../packages/core/src/FileExplorer.vue'), 'utf8');
 
   it('Share is gated on the kinds that apply to the selection, not on any sharing permission', () => {
-    expect(src).toMatch(/if \(a\.key === 'access'\)[\s\S]{0,300}canShareAny\(sharingAt\(paths\), dirs\)/);
+    /* #493 - "Share by link…" (beside a Share the host takes) is the same
+       dialog and takes the same answer. */
+    expect(src).toMatch(/if \(a\.key === 'access' \|\| a\.key === 'share-link'\)[\s\S]{0,300}canShareAny\(sharingAt\(paths\), dirs\)/);
     expect(src).not.toMatch(/access: \['share\.links', 'share\.upload_links', 'share\.users'\]/);
   });
 
@@ -232,6 +234,12 @@ describe('the explorer wires every door to the one answer', () => {
     expect(src).toMatch(/:sharing="permTargetSharing/);
     expect(src).toMatch(/:sharing="inspectorSharing/);
     expect(src).toMatch(/if \(!path \|\| !requestFilesHeld\.value\) return;/);
+  });
+
+  it('a Share the host takes (#493) is gated on Download, and only for the file it shares', () => {
+    expect(src).toMatch(
+      /if \(a\.key === 'access' && hostSharesFile\(sel\)\) \{\s*return permHeldAt\('files\.download', paths\) \? a : \{ \.\.\.a, hidden: true \};/,
+    );
   });
 
   it('the Share key opens the dialog only where the menu offers Share', () => {

@@ -208,6 +208,12 @@ func (h *Capabilities) Get(w http.ResponseWriter, r *http.Request) {
 	// true here; an explorer talking to an older server finds it absent and
 	// keeps the manager's preview URL, which that server still answers.
 	merged["pdf_preview"] = true
+	// A key ends itself (DELETE /api/auth/token, tokens_self.go RevokeSelf):
+	// the desktop and phone apps' "Sign out" takes the key off the server
+	// too (task #454). Always true here; an app talking to an older server
+	// finds it absent, forgets the key on the device only and says where it
+	// is still listed.
+	merged["token_self_revoke"] = true
 
 	// Per-tenant branding: identify only the tenant this host belongs to.
 	if h.MultiTenant && h.Store != nil {

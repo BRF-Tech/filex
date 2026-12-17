@@ -95,6 +95,32 @@ describe('the desktop pairing completes on its own', () => {
     expect(pendingHandoff()).toBeNull();
   });
 
+  it('lists the key under the name the app gave itself (client, #454)', async () => {
+    stashHandoffFromQuery({ desktop_state: 's2', desktop_challenge: 'c2', client: 'filex Android - Google Pixel 8' });
+    expect(pendingHandoff()).toEqual({ mode: 'desktop', state: 's2', challenge: 'c2', client: 'filex Android - Google Pixel 8' });
+    api.post.mockResolvedValue({ data: { code: 'xyz' } });
+    await completeDesktopHandoff();
+    expect(api.post).toHaveBeenCalledWith('/auth/desktop/complete', {
+      state: 's2',
+      challenge: 'c2',
+      label: 'filex Android - Google Pixel 8',
+    });
+  });
+
+  it('an app that names nothing is listed as before', async () => {
+    stashDesktopHandoff('s3', 'c3');
+    api.post.mockResolvedValue({ data: { code: 'q' } });
+    await completeDesktopHandoff();
+    expect(String(api.post.mock.calls[0]![1].label)).toMatch(/^filex desktop - /);
+  });
+
+  it('a client name is the deep link\'s only: a redirect request keeps its own name', () => {
+    stashHandoffFromQuery({ connect_state: 's', connect_challenge: 'c', redirect_uri: 'https://a.example/cb', name: 'Mail', client: 'x' });
+    expect(pendingHandoff()).not.toHaveProperty('client');
+    stashHandoffFromQuery({ desktop_state: 's', desktop_challenge: 'c', client: 'y'.repeat(201) });
+    expect(pendingHandoff()).toEqual({ mode: 'desktop', state: 's', challenge: 'c' });
+  });
+
   it('never completes a connect request', async () => {
     stashHandoffFromQuery({ connect_state: 's', connect_challenge: 'c', redirect_uri: 'https://a.example/cb' });
     expect(await completeDesktopHandoff()).toBeNull();

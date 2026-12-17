@@ -20,6 +20,8 @@
 import type { UiProfile } from '../lib/uiProfile';
 import type { GlobalSearchHit, GlobalSearchScope } from '../composables/useFileApi';
 import type { AccountAction, AccountPerson } from '../lib/accountMenu';
+import type { DownloadFileHook } from '../lib/hostDownload';
+import type { ShareFileHook } from '../lib/hostShare';
 
 export type { UiProfile };
 
@@ -284,6 +286,49 @@ export interface ExplorerConfig {
    * lib/mediaSource.
    */
   mediaRequestsSigned?: boolean;
+
+  /**
+   * How this host downloads ONE file (task #491): the Download of a file, its
+   * "Download encrypted copy", a search hit's Download, the viewer's Download.
+   * Return `true` when the host took it; anything else lets the explorer open
+   * the download link, as it does without the hook.
+   *
+   * ⚠ For a host that signs in with a key in a header (`auth.kind: 'bearer'`
+   * or `'basic'`): a new window does not carry the header, so the link
+   * answers 401, or a phone's WebView hands it to the system browser, which
+   * has no session. The host downloads `path` (or `url`) with its own key:
+   * a native download, a fetch into its own save dialog.
+   *
+   * ⚠ Synchronous on purpose: the fallback is a `window.open`, which the
+   * browser allows only inside the click. Start your async work and return
+   * `true` at once.
+   *
+   * A selection of several files, or a folder, still goes to the explorer's
+   * archive download; a file in an encrypted folder or vault is still
+   * decrypted in the page. Unset (the default, the web and desktop apps):
+   * nothing changes. lib/hostDownload.
+   */
+  downloadFile?: DownloadFileHook;
+
+  /**
+   * How this host shares ONE file (task #493): the Share of a file in the
+   * listing's menu, the selection bar and the viewer. Return `true` when the
+   * host took it (a phone's share sheet, `ACTION_SEND`); anything else opens
+   * the explorer's share dialog, as it does without the hook.
+   *
+   * With the hook set, the dialog (a link, the people with access) stays on
+   * the menu as its own row, "Share by link…", and in the viewer as a link
+   * button. A file's Share then needs what its Download needs: a person who
+   * may download it may send it, and "Share by link…" keeps the dialog's own
+   * rules (who may make links).
+   *
+   * ⚠ Synchronous, like `downloadFile`: return `true` at once and do the work
+   * after. One file only: a folder, a selection of several rows, and a file in
+   * an encrypted folder or a vault keep the explorer's own Share. Unset (the
+   * default, the web and desktop apps): nothing changes, no new row.
+   * lib/hostShare.
+   */
+  shareFile?: ShareFileHook;
 
   /**
    * OnlyOffice config endpoint. Backend POST returns
@@ -834,13 +879,16 @@ export interface ExplorerConfig {
    * Multi-storage root mode. When true, the explorer's "/" virtual
    * folder lists every entry in `storages` as a clickable directory.
    * Clicking one drills into that storage's root; the breadcrumb
-   * walks `/ › <storage> › <sub> › …`.
+   * walks `/ › <storage> › <sub> › …`. With one storage it opens that
+   * storage instead of a one-row list.
    *
-   * When false (default) the SFC still works against a single
-   * storage — `defaultAdapter` / `initialPath` decide which one.
+   * When false the SFC works against a single storage — `defaultAdapter`
+   * / `initialPath` decide which one.
    *
-   * Pair with `storages` so the SFC has labels + driver hints to
-   * render even before the first API call.
+   * Left out: on when nothing names a storage (no `defaultAdapter`, no
+   * `rootPath`), off otherwise (task #453, 0.70). Before 0.70 the default
+   * was off, and an explorer with nothing naming a storage opened one
+   * called `brf`.
    */
   multiStorageRoot?: boolean;
 
@@ -888,6 +936,16 @@ export interface ExplorerConfig {
    * (the explorer then uses the list it read from `/api/auth/me` itself).
    */
   permissionsByFolder?: string[];
+  /**
+   * The storages (see `multiStorageRoot`). Left out, with no
+   * `defaultAdapter` and no `rootPath` either, the explorer asks the server
+   * itself before its first listing (`GET /api/files/manager?action=index&path=`
+   * → `storages` and `storage_info`: the storages this caller may see,
+   * read-only flags, the administrator's order, the caller's level at each
+   * root), and asks again on Refresh (task #453, 0.70). An empty array is an
+   * answer ("no storage") and is kept. Pass the list when you have one with
+   * more in it (`usedBytes`, `uid`, labels) or when you already asked.
+   */
   storages?: Array<{
     name: string;
     /**

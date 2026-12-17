@@ -1849,6 +1849,11 @@ func BuildRouter(d *Deps) http.Handler {
 			r.With(handlers.RequirePermission(d.ACL, perm.AccessAPI)).Post("/api/tokens", selfTokensH.Create)
 			r.With(handlers.RequirePermission(d.ACL, perm.AccessAPI)).Patch("/api/tokens/{id}", selfTokensH.Update)
 			r.Delete("/api/tokens/{id}", selfTokensH.Delete)
+			// The key a request is made with ends itself: "Sign out" in the
+			// desktop and phone apps (task #454). Here, in this group, so an
+			// app token is refused like on every credential surface; a
+			// session gets 400 token_required from the handler.
+			r.Delete("/api/auth/token", selfTokensH.RevokeSelf)
 
 			// Self-service uploaders - a screenshot tool's, a shortcut's, a
 			// script's own key, folder and link rule (handlers/uploaders.go).

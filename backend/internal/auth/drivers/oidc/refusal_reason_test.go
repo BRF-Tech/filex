@@ -84,6 +84,45 @@ func TestRefusalReason_EachRefusalNamesItsCode(t *testing.T) {
 	assert.Contains(t, err.Error(), "user cancelled")
 }
 
+// The answers that the identity provider needs the person (OpenID Connect Core
+// 3.1.2.6; what a silent round gets when nobody is signed in there) are marked
+// ErrNeedsInteraction, so the caller can log them quietly. The page's code and
+// the log line's words are the ones any other answer gets; access_denied is
+// not marked.
+func TestRefusalReason_AnAnswerThatNeedsThePersonIsMarked(t *testing.T) {
+	idp := fakeidp.New(t)
+	drv, _ := flDriver(t, idp, nil)
+	for _, code := range []string{"login_required", "interaction_required", "consent_required", "account_selection_required"} {
+		err := callbackEdited(t, drv, func(q url.Values) {
+			q.Del("code")
+			q.Set("error", code)
+		})
+		require.Error(t, err, code)
+		assert.True(t, errors.Is(err, oidc.ErrNeedsInteraction), code)
+		assert.Equal(t, auth.SSOReasonIdPDenied, auth.SSOReason(err), code)
+		assert.Equal(t, `oidc: the identity provider answered "`+code+`": `, err.Error(), "the log line is the one it always was")
+	}
+
+	for _, code := range []string{"access_denied", "server_error", "LOGIN_REQUIRED"} {
+		err := callbackEdited(t, drv, func(q url.Values) {
+			q.Del("code")
+			q.Set("error", code)
+		})
+		require.Error(t, err, code)
+		assert.False(t, errors.Is(err, oidc.ErrNeedsInteraction), code)
+		assert.Equal(t, auth.SSOReasonIdPDenied, auth.SSOReason(err), code)
+	}
+
+	// A foreign callback stays expired whatever it says: the mark is for the
+	// round this browser started.
+	err := callbackEdited(t, drv, func(q url.Values) {
+		q.Set("state", "forged")
+		q.Set("error", "login_required")
+	})
+	assert.Equal(t, auth.SSOReasonExpired, auth.SSOReason(err))
+	assert.False(t, errors.Is(err, oidc.ErrNeedsInteraction))
+}
+
 // The state is checked before the IdP's error: a callback this browser never
 // started is "expired" whatever it claims the IdP said.
 func TestRefusalReason_AForeignCallbackIsExpiredWhateverItSays(t *testing.T) {

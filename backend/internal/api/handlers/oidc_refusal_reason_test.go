@@ -177,6 +177,76 @@ func TestOIDCRefusal_TheIdentityProvidersAnswerIsACodeNotItsWords(t *testing.T) 
 	assert.Equal(t, "no_email", got.reason(t), got.location)
 }
 
+// callbackVerdicts are the log lines in which the OIDC callback says how a
+// sign-in ended.
+func callbackVerdicts(logs string) []string {
+	var out []string
+	for _, l := range strings.Split(logs, "\n") {
+		if strings.Contains(l, `msg="oidc callback`) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// A silent round (`silent=1`, `prompt=none`) that finds nobody signed in at the
+// identity provider is answered login_required (OpenID Connect Core 3.1.2.6):
+// what the round asks, not a fault. The page gets what access_denied gets,
+// byte for byte; the log says it at DEBUG with no `err`, so the error tracker
+// (a WARN with `err`, internal/observability) is not told on every visit of
+// somebody signed out there. Any other answer of the provider is still a WARN.
+func TestOIDCRefusal_ASilentRoundWithNobodySignedInIsNoWarning(t *testing.T) {
+	base, _, _, idp, _ := ssoTenantSetup(t, nil)
+	logs := captureLogs(t)
+
+	// The baseline: the person cancelled at the identity provider.
+	denied := ssoTrip(t, base, betaStart, func(q url.Values) {
+		q.Del("code")
+		q.Set("error", "access_denied")
+	})
+	assert.Equal(t, "idp_denied", denied.reason(t), denied.location)
+	warned := callbackVerdicts(logs())
+	require.Len(t, warned, 1, logs())
+	assert.Contains(t, warned[0], "level=WARN")
+	assert.Contains(t, warned[0], " err=")
+	assert.Contains(t, warned[0], "access_denied")
+
+	idp.SetSignedOut(true)
+	mark := len(logs())
+	silent := ssoTrip(t, base, betaStart+"&silent=1", nil)
+	asked := idp.Authorizes()
+	require.NotEmpty(t, asked)
+	assert.Equal(t, "none", asked[len(asked)-1].Get("prompt"), "silent=1 asks the provider for no form")
+	assert.Equal(t, denied, silent, "the page's answer is the one any refusal of the provider gets")
+	said := logs()[mark:]
+	verdicts := callbackVerdicts(said)
+	require.Len(t, verdicts, 1, said)
+	assert.Contains(t, verdicts[0], "level=DEBUG")
+	assert.Contains(t, verdicts[0], "login_required", "the operator can still read it, at debug level")
+	assert.Contains(t, verdicts[0], "reason=idp_denied")
+	assert.NotContains(t, verdicts[0], " err=")
+	for _, l := range strings.Split(said, "\n") {
+		if strings.Contains(l, "level=WARN") || strings.Contains(l, "level=ERROR") {
+			assert.NotContains(t, l, "oidc", "no warning about the silent round: %s", l)
+		}
+	}
+
+	// The other answers of 3.1.2.6 are the same kind of answer.
+	idp.SetSignedOut(false)
+	for _, code := range []string{"interaction_required", "consent_required", "account_selection_required"} {
+		mark := len(logs())
+		got := ssoTrip(t, base, betaStart, func(q url.Values) {
+			q.Del("code")
+			q.Set("error", code)
+		})
+		assert.Equal(t, denied, got, code)
+		verdicts := callbackVerdicts(logs()[mark:])
+		require.Len(t, verdicts, 1, code)
+		assert.Contains(t, verdicts[0], "level=DEBUG", code)
+		assert.NotContains(t, verdicts[0], " err=", code)
+	}
+}
+
 // ⚠⚠ The one refusal that stays generic: the address has an account in ANOTHER
 // tenant. Its answer is the answer of a sign-in that names no tenant at all -
 // same status, same address, same body - so it says nothing about acme. The

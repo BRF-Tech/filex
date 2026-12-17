@@ -260,6 +260,11 @@ the web UI and the embeds render, not a separate half-copy. Install it from
   that the sign-in and the files travel unencrypted and you chose **Allow HTTP**;
   `localhost` needs no question, and any other address on HTTP is refused
   ([docs/DESKTOP.md](DESKTOP.md#signing-in)).
+- **A key named for its computer, and ended on Sign out** (0.70) - the key the app
+  gets when it signs in is listed on the API keys page as *filex desktop - Windows
+  (OFFICE-PC)*, the computer's own name, and **Sign out** ends it on the server before
+  the app forgets the account, so a signed-out computer leaves no live key behind
+  ([docs/DESKTOP.md](DESKTOP.md#signing-in)).
 - **Drag files out** - drag a selection onto the desktop or into another app: folders and
   multi-selections arrive as separate real files and folders. Anything already kept on
   this computer drags instantly; the rest is fetched once and cached. In a Chromium
@@ -392,6 +397,14 @@ while Upload, the storages, Trash and "Connections" stay. See
   that is theirs, trimmed to what they may do and revoked on their API keys page.
   Secure by default: an app connects only back to a trusted return address an
   administrator listed ([INTEGRATION.md → Connecting an app with Allow](INTEGRATION.md#4h-connecting-an-app-with-allow)).
+- **A shell around the explorer** (0.70) - an app that wraps the explorer, such as the
+  filex phone app, gets what a browser tab does not need: the explorer finds the
+  storages itself when it is given none, `uploadFiles(files, path?)` sends a share
+  target's files through the explorer's own upload, `downloadFile` and `shareFile`
+  let the host save a file or open the system's share sheet with its own key (the
+  link dialog stays as **Share by link…**), and `closeTopLayer()`, `canGoUp()` and
+  `goUp()` drive a Back button with the explorer's own rules. Without the hooks
+  nothing changes ([INTEGRATION.md → A shell around the explorer](INTEGRATION.md#4i-a-shell-around-the-explorer-download-share-and-back)).
 
 ⚠ An embed that rides on the visitor's own filex **session cookie** (no token) from a
 page on another origin - a sibling subdomain included - can read, but every

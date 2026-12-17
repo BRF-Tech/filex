@@ -810,6 +810,10 @@ export type { GlobalSearchHit, GlobalSearchScope } from './composables/useFileAp
 export type { AccountSearchHook, ExplorerAccountSettings, SearchAccount, SearchHitItem } from './types/ExplorerConfig';
 export { groupHitsByAccount, hitItem, hitStorageName, hitToNode } from './lib/searchHit';
 export type { HitDriveContext, HitGroup } from './lib/searchHit';
+/* #491 — a host that downloads one file itself (`config.downloadFile`). */
+export type { DownloadFileHook, ExplorerDownload } from './lib/hostDownload';
+/* #493 — a host that shares one file itself (`config.shareFile`). */
+export type { ExplorerShareFile, ShareFileHook } from './lib/hostShare';
 /* Browser-side reachability probe for external services (OnlyOffice, drawio).
    Lives here, not in the admin app, because the admin page and every embedder
    need the same answer to "can THIS browser reach the document server?" — see
@@ -874,6 +878,11 @@ export type { PersonLike } from './lib/personName';
    root, read the one way the explorer reads it (lib/storageRoot). */
 export { rootLevel } from './lib/storageRoot';
 export type { RootLevel } from './lib/storageRoot';
+/* #453 — the storages the manager root says this caller may see: the explorer
+   reads them itself when it is given none, and the web app's own list reads
+   the same answer the same way (lib/storageDiscovery). */
+export { storagesFromManagerRoot } from './lib/storageDiscovery';
+export type { DiscoveredStorage } from './lib/storageDiscovery';
 /* RTL — the direction of a language (the server's `rtl` flag, never a second
  * list) and the page-level rule that derives `<html dir>` from `<html lang>`. */
 export {

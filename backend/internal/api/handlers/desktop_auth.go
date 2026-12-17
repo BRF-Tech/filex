@@ -224,10 +224,7 @@ func (h *DesktopAuth) Complete(w http.ResponseWriter, r *http.Request) {
 	if h.ACL != nil && !requirePerm(w, r, h.ACL, perm.AccessDesktop) {
 		return
 	}
-	label := strings.TrimSpace(req.Label)
-	if label == "" {
-		label = "filex desktop"
-	}
+	label := desktopLabel(req.Label)
 	// The desktop app IS the user's client, and the sync engine has to read
 	// and write — as far as the account's role allows (desktopScopes).
 	// Revocation is per-token from the server's token screen, which is what
@@ -487,10 +484,32 @@ func connectScopes(verbs []string, comment bool) (string, error) {
 	return apitoken.JoinScopes(v, roots, perms), nil
 }
 
-// connectName is the app's name as a person reads it: no control or format
-// characters (a right-to-left override would turn the label around), spaces
-// collapsed, at most connectNameMax characters.
+// connectName is the app's name as a person reads it (plainName), at most
+// connectNameMax characters.
 func connectName(raw string) string {
+	return clipRunes(plainName(raw), connectNameMax)
+}
+
+// desktopLabel is the name a deep-link pairing's key is listed under on the
+// API keys page: the client's own name - the app puts `client` on the sign-in
+// address and the page hands it over as `label` (web lib/desktopHandoff.ts) -
+// read as an app's name is (plainName), at most connectLabelMax characters.
+// Nothing usable: "filex desktop".
+//
+// ⚠ Cleaned HERE, not only in the page: the label is the caller's text, and
+// every pairing was listed as "filex desktop - <navigator.platform>" - a
+// phone read "filex desktop - Linux armv81" (task #454) - because the page
+// named it and the server took the name as it came.
+func desktopLabel(raw string) string {
+	if l := clipRunes(plainName(raw), connectLabelMax); l != "" {
+		return l
+	}
+	return "filex desktop"
+}
+
+// plainName is a name as a person reads it: no control or format characters
+// (a right-to-left override would turn the label around), spaces collapsed.
+func plainName(raw string) string {
 	var b strings.Builder
 	space := false
 	for _, r := range raw {
@@ -507,7 +526,7 @@ func connectName(raw string) string {
 		space = false
 		b.WriteRune(r)
 	}
-	return clipRunes(b.String(), connectNameMax)
+	return b.String()
 }
 
 // clipRunes cuts s to n characters.

@@ -1591,6 +1591,7 @@
   "server.audit.verb.connect_allowed": "uygulama bağlantısına izin verildi",
   "server.audit.verb.connect_token_issued": "uygulama anahtarı verildi",
   "server.audit.verb.connect_exchange_refused": "uygulama anahtarı değişimi reddedildi",
+  "server.audit.verb.token_revoked_self": "uygulama anahtarı çıkışta uygulamanın kendisince iptal edildi",
   "server.audit.verb.run": "çalıştırıldı",
   "server.audit.target.assistant": "AI asistanı",
   "server.perm.action.ai.assistant": "AI asistanını kullanma",

@@ -221,6 +221,8 @@ const FilexExplorerWrapper = defineCustomElement({
     'error',
     'upload-progress',
     'selection-change',
+    // #491 - the viewed folder changed (`{ path }`), for a host's Back.
+    'navigate',
     // #162 - the navigation panel's "App store" row (config.appStorePage):
     // the desktop app opens its store window on it.
     'open-app-store',
@@ -241,8 +243,12 @@ const FilexExplorerWrapper = defineCustomElement({
      */
     interface ExplorerMethods {
       reload?: () => unknown;
+      canGoUp?: () => boolean;
+      goUp?: () => Promise<boolean>;
+      closeTopLayer?: () => boolean;
       openAppTarget?: (p: Record<string, unknown>) => Promise<boolean>;
       revealNotification?: (dest: unknown) => Promise<boolean>;
+      uploadFiles?: (files: Iterable<File> | ArrayLike<File>, path?: string) => Promise<boolean>;
     }
     const inner = ref<ExplorerMethods | null>(null);
     const ready = (): Promise<ExplorerMethods> =>
@@ -257,8 +263,18 @@ const FilexExplorerWrapper = defineCustomElement({
           });
     expose({
       reload: async () => (await ready()).reload?.(),
+      // #491 — a host's Back (the phone app): close what is open, else go up.
+      // ⚠ These do NOT wait for the explorer: an element with nothing mounted
+      // has nothing open and nowhere to go up to, and a Back that waited for a
+      // mount that never comes would hang the host's button.
+      canGoUp: () => inner.value?.canGoUp?.() ?? false,
+      goUp: async () => (inner.value?.goUp ? inner.value.goUp() : false),
+      closeTopLayer: () => inner.value?.closeTopLayer?.() ?? false,
       openAppTarget: async (p: Record<string, unknown>) => (await ready()).openAppTarget?.(p) ?? false,
       revealNotification: async (dest: unknown) => (await ready()).revealNotification?.(dest) ?? false,
+      // #455 — a share target / "Send to filex": the explorer's own upload.
+      uploadFiles: async (files: Iterable<File> | ArrayLike<File>, path?: string) =>
+        (await ready()).uploadFiles?.(files, path) ?? false,
     });
 
     // Reactive config — recomputed when any input attribute or the
@@ -325,6 +341,7 @@ const FilexExplorerWrapper = defineCustomElement({
             onError: (e: unknown) => emit('error', e),
             onUploadProgress: (p: unknown) => emit('upload-progress', p),
             onSelectionChange: (s: unknown) => emit('selection-change', s),
+            onNavigate: (p: unknown) => emit('navigate', p),
             onOpenAppStore: () => emit('open-app-store'),
           });
   },
@@ -445,6 +462,8 @@ declare global {
 }
 
 export type { ExplorerConfig } from '@brftech/filex-core';
+/* #491 / #493 - what a shell's `downloadFile` and `shareFile` are handed. */
+export type { DownloadFileHook, ExplorerDownload, ExplorerShareFile, ShareFileHook } from '@brftech/filex-core';
 /* Share the source registry used by the bundled explorer, not a second core
  * build: `@brftech/filex-core` itself resolves to core's dist, a second copy of
  * the module with a language list of its own - so the VALUE comes from core's

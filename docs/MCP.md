@@ -349,7 +349,9 @@ Ceiling rules (privilege-escalation guards):
 `GET /api/tokens` lists the caller's own tokens; `PATCH /api/tokens/{id}` edits
 its label / usernames and the levels of its permissions (`{"permissions":
 {"comments": "rw"}}`, never above a calling token's own); `DELETE
-/api/tokens/{id}` revokes one (ownership-checked). `kind` is **not** editable here - only an admin changes it,
+/api/tokens/{id}` revokes one (ownership-checked), and `DELETE /api/auth/token`
+ends the key the request is made with - an app's **Sign out** (since 0.70,
+[BACKEND.md → Connecting an app](BACKEND.md#connecting-an-app)). `kind` is **not** editable here - only an admin changes it,
 or an app token could promote itself out of the restriction.
 
 ⚠ The whole `/api/tokens` surface answers **403** to an app token (see

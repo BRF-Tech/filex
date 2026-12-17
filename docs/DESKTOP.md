@@ -51,7 +51,7 @@ The desktop app is **`filex-app`** in every one of them; plain `filex` is the
 | Ubuntu and other Linux with snapd | `sudo snap install filex-app` | The Snap Store build, for x64 and arm64 (snapd picks the one for the machine). Two plugs are yours to connect, and the app asks for each only when it is needed, saying first what it allows: `password-manager-service` to keep the sign-in in your keyring, `removable-media` to sync a folder under `/media`, `/run/media` or `/mnt`. See [the plugs you connect](#the-plugs-you-connect), [the snap and the sandbox](#the-snap-and-the-sandbox), and for the nightly build [the Snap Store's channels](#the-snap-stores-channels). |
 | macOS 13+ (Apple Silicon) | `brew install brf-tech/filex/filex-app` | Homebrew tap [`BRF-Tech/homebrew-filex`](https://github.com/BRF-Tech/homebrew-filex); `brew upgrade` keeps it current (the Mac app does not update itself). The app is not signed with a Developer ID, so the first launch is blocked once, as below. |
 | Windows 10/11 | [Microsoft Store](https://apps.microsoft.com/detail/9PKXDJLVZWXW) - *filex File Manager* | **The one code-signed Windows build** (Microsoft signs it): no SmartScreen prompt, and the Store updates it. Beside the installer below, both read the same accounts and folders (App settings says so). |
-| Windows 10/11 | `winget install BRFTech.filex-app` - **not installable yet** | The same per-user installer as the download below, updating itself the same way. The desktop app's package is still waiting for its first review by the winget moderators, and until it is approved no release touches it - a new submission would put it back at the end of their queue - so `winget` does not find it yet; once approved, every release updates it. The [CLI](CLI.md)'s package, `BRFTech.filex`, is on winget already. |
+| Windows 10/11 | `winget install BRFTech.filex-app` | The same per-user installer as the download below, for x64 and arm64 (winget picks the one for the machine), updating itself the same way. On winget since 2026-12-13; every release submits its version to `microsoft/winget-pkgs`, so `winget upgrade` can trail the GitHub Release until that pull request is merged - the app updating itself does not wait for it. The [CLI](CLI.md)'s package is `BRFTech.filex`. |
 
 ### Download
 
@@ -365,7 +365,10 @@ filex folder, its place on the rail - and its sync restarts with the new
 credential.
 
 **Sign out** (*App settings → Accounts*) forgets the account on this computer and
-stops its sync at once; the files stay where they are, on both sides. Signing
+stops its sync at once; the files stay where they are, on both sides. Since
+0.70 it also ends the account's key on the server, so it no longer stays in
+your token list; a server from before 0.70, or one the app cannot reach at
+that moment, keeps the key listed until you delete it there. Signing
 in afterwards makes a new account here, and you keep its folders again from the
 explorer. To get a working credential back, use **Reconnect** (below) instead.
 
@@ -389,8 +392,10 @@ notification; the rail shows a red dot on the account, and its file view reads
 Signing in gives the app a **personal** API token (kind `user`, see
 [MCP.md → Token kinds](MCP.md#token-kinds---user-vs-app)) that acts as you: its
 scopes are `read,write,delete`, or `read,write` for a **viewer** account - never
-`admin`. It appears in your token list as *filex desktop - &lt;platform&gt;*;
-revoking it there signs that copy of the app out.
+`admin`. It appears in your token list as *filex desktop - &lt;system&gt;
+(&lt;computer name&gt;)*, for example *filex desktop - Windows (OFFICE-PC)*
+(since 0.70; before, and on an older server, *filex desktop -
+&lt;platform&gt;*); revoking it there signs that copy of the app out.
 
 It also carries **`comments:rw`**, so the app reads, adds and deletes comments
 as the browser does (the account's own `comments.write` still decides). Other

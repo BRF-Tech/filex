@@ -96,11 +96,12 @@ const config = {
   // editor writes it as the author of comments and tracked changes. Left
   // out, every edit is signed "filex".
   userName: 'Alice Example',
-  // ⚠ Show a "drives" root listing every storage - and PAIR IT WITH `storages`.
-  // The explorer MIRRORS the list you hand it; it does not go and discover the
-  // server's storages by itself. Set this to true without `storages` and the
-  // root is empty and no listing request is ever made - which looks exactly
-  // like a broken connection rather than a missing option.
+  // A "drives" root listing every storage. Left out, it is on whenever nothing
+  // names a storage (no `defaultAdapter`, no `rootPath`), and with one storage
+  // the explorer opens that storage. Leave `storages` out as well and the
+  // explorer asks the server which storages this person may see, before its
+  // first listing and again on Refresh (since 0.70; before 0.70 it mirrored
+  // only the list it was handed, and an empty "/" made no request at all).
   multiStorageRoot: true,
   // ⚠ Fill in `uid` wherever you know it. A storage's NAME is editable - that
   // is what a name is for - so it is not a stable address, which is why every
@@ -669,7 +670,9 @@ const config = { apiBase: 'https://files.example.com',
 
 ## 4. Events (same names everywhere; React camelCases them)
 
-`error`, `file-opened`, `share-created`, `upload-progress`, `selection-change`.
+`error`, `file-opened`, `share-created`, `upload-progress`, `selection-change`,
+`navigate` (the folder on screen changed, `{ path }`; forwarded by the element
+and React since 0.70).
 
 A change the server refuses (rename, move, copy, paste, duplicate, delete, new
 folder, delete permanently) is said by the explorer in a toast **and** emitted
@@ -1055,6 +1058,21 @@ host for a notification it raised itself (an OS toast) - the element exposes it:
 await el.revealNotification(dest);   // dest: resolveNotificationTarget(row.target)
 ```
 
+**Files the host was handed.** A share target, a "Send to filex" or a file
+the host produced itself goes through the explorer's own upload, not a
+synthetic drop (since 0.70):
+
+```ts
+const sent = await el.uploadFiles(files, 'docs://inbox');   // File[] or a FileList; path optional
+```
+
+The folder is opened first when it is not the one on screen, so the person
+sees where the files go and its rules apply; left out, the files go into the
+folder on screen. `false` means nothing was sent (the drives root, a view,
+Trash, a folder that is read-only or could not be opened, a locked encrypted
+folder), and the explorer has already said why.
+[API.md → Exposed](API.md#exposed).
+
 ⚠ A Vue host that fills `header-actions` with its own bell must not ALSO set
 `config.notifications` - it would draw two. Leave both out (every embed today)
 and nothing new renders or is fetched.
@@ -1180,12 +1198,80 @@ address.
   confinement, only `read` for a viewer, `comments:rw` only when asked. Its
   label is the app's name and host, *Bulwark Mail (mail.example.com)*, and the
   person revokes it on their **API keys** page like any other.
+- **Signing out ends the key.** When the person signs out of your app, send
+  `DELETE <filex>/api/auth/token` with the key
+  (`Authorization: Bearer <token>`, no body): `200 {"ok": true, "id": …}` and the key opens nothing
+  more; `401` means it had already ended. Forgetting the key on your side
+  alone leaves it live and listed on the person's **API keys** page. Since
+  0.70; a server that has it says `token_self_revoke: true` in
+  `GET /api/files/capabilities`, an older one answers `404`.
 - The audit log records **Allow** (`auth.connect_allowed`), the key it gave
-  (`auth.connect_token_issued`) and a refused exchange
-  (`auth.connect_exchange_refused`).
+  (`auth.connect_token_issued`), a refused exchange
+  (`auth.connect_exchange_refused`) and a key an app ended on sign-out
+  (`auth.token_revoked_self`).
 
 The endpoints (the browser half is the signed-in page's; an app calls only the
 exchange): [BACKEND.md → Connecting an app](BACKEND.md#connecting-an-app).
+
+## 4i. A shell around the explorer: Download, Share and Back
+
+Since 0.70. A host that wraps the explorer in an app of its own (the filex
+phone app is one) has three needs a browser tab does not.
+
+**A download that carries the host's sign-in.** The explorer's Download of one
+file (in the listing, the search, the viewer) opens the file's link, which
+carries the session cookie and nothing else. With a key in a header
+(`auth.kind: 'bearer'`) that is a `401`, and a WebView hands the link to the
+system browser, which has no session. Take the download in
+`config.downloadFile`:
+
+```ts
+downloadFile: (file) => {        // { path, name, size?, mime?, url, encrypted? }
+  void myDownload(file.path, file.name);
+  return true;                   // anything else: the explorer opens the link
+},
+```
+
+Return `true` at once and do the work after (the fallback has to open inside
+the click). Several files or a folder still go as one archive, and a file in
+an encrypted folder or vault is still decrypted in the page. The desktop app
+does not set it: it turns the link into a download with the account's key in
+its own window-open handler.
+
+**The system's share sheet.** The explorer's Share opens filex's own dialog
+(a link, the people with access). On a phone, Share means the share sheet,
+which sends the file itself. Take it in `config.shareFile`:
+
+```ts
+shareFile: (file) => {           // { path, name, size?, mime?, url }
+  void myShareSheet(file.path, file.name, file.mime);
+  return true;                   // anything else: the explorer's dialog
+},
+```
+
+Set, it changes Share on one file (the row's menu, the selection bar, the
+viewer) and adds **Share by link…** beside it for the dialog. A folder,
+several rows, and a file in an encrypted folder or a vault keep the
+explorer's own Share. Unset, nothing changes. The desktop app does not set it
+(see [API.md](API.md#download-share-and-back-for-a-host)).
+
+**A Back button.** Ask the explorer, do not read its screen:
+
+```js
+async function onBack() {
+  if (el.closeTopLayer()) return;           // a dialog, a menu, the drawer closed
+  if (el.canGoUp()) return void el.goUp();  // up one folder, out of Trash or a view
+  leaveTheApp();
+}
+el.addEventListener('navigate', (e) => rememberPlace(e.detail[0].path));
+```
+
+`closeTopLayer()` gives the dialog in front the Escape a keyboard would, so a
+busy dialog stays open and a draft asks before it closes; it never touches a
+dialog of the host page (give yours class names without `fe-` / `fx-`).
+`canGoUp()` is the Up button's own rule, `rootPath` and the drives root
+included. All three answer `false` at once on an element whose explorer is not
+mounted yet. [API.md → Download, Share and Back for a host](API.md#download-share-and-back-for-a-host).
 
 ## 5. Backend side (what the host must provide)
 

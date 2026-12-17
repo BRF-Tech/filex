@@ -359,7 +359,7 @@ Todas las funciones de almacenamiento y protocolos, en detalle: [docs/FEATURES.m
 </td>
 <td width="50%" valign="top">
 
-![Claves de API](https://filex.sh/shots/sidenav/apikeys-minted-1440.12da0c56dd88.png)
+![Claves de API](https://filex.sh/shots/sidenav/apikeys-minted-1440.5702700accc5.png)
 
 <sub>Claves de API - cree las suyas, en el explorador o en una integración (la sesión o el token de una persona; una integración servida a través de un proxy con un único token compartido de tipo *app* no recibe esta entrada)</sub>
 
@@ -633,6 +633,7 @@ o con un gestor de paquetes:
 ```bash
 brew install brf-tech/filex/filex-app       # macOS 13+ (Apple Silicon), Homebrew tap BRF-Tech/homebrew-filex
 sudo snap install filex-app                 # the same snap as the badge above
+winget install BRFTech.filex-app            # Windows 10/11, x64 and arm64: the installer from the release
 ```
 
 **Android** - [filex para Android](https://github.com/BRF-Tech/filex-mobile) (beta): su servidor en su teléfono, con bloqueo por huella dactilar, archivos sin conexión y «Share to filex». Se instala con Obtainium o con el APK.
@@ -641,11 +642,9 @@ sudo snap install filex-app                 # the same snap as the badge above
 <summary><b>Más sobre la instalación, y la CLI</b> - la versión de la Store, winget, las descargas de cada versión, Linux, arm64, los comandos del cliente</summary>
 
 La versión de la Store (*filex File Manager*) es la única copia para Windows con firma de
-código - Microsoft la firma - y la Store la mantiene actualizada. El paquete de winget de
-la aplicación de escritorio (`BRFTech.filex-app`) está a la espera de su primera revisión
-por parte de los moderadores de winget - hasta que lo acepten, una versión deja el envío
-como está - así que
-`winget install BRFTech.filex-app` todavía no lo encuentra.
+código - Microsoft la firma - y la Store la mantiene actualizada.
+`winget install BRFTech.filex-app` instala en su lugar el instalador de Windows de la
+versión, que luego se actualiza solo.
 El instalador, el `.exe` portátil, el AppImage, el `.deb`, el `.rpm` y el `.dmg` se
 adjuntan a la [última versión](https://github.com/BRF-Tech/filex/releases/latest) -
 todavía sin firma de código, así que es de esperar un aviso de SmartScreen con el

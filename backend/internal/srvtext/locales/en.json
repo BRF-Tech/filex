@@ -1675,6 +1675,7 @@
   "server.audit.verb.connect_allowed": "app connection allowed",
   "server.audit.verb.connect_token_issued": "app key issued",
   "server.audit.verb.connect_exchange_refused": "app key exchange refused",
+  "server.audit.verb.token_revoked_self": "app key revoked by its app on sign-out",
   "server.audit.verb.run": "run",
   "server.audit.target.assistant": "AI assistant",
   "server.perm.action.ai.assistant": "use the AI assistant",

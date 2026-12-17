@@ -72,7 +72,8 @@
 //      aborted and the queue stops for a person;
 //   4. [Unreleased] gets one heading per kind (a clean merge can leave
 //      `### Changed` twice, lesson #706);
-//   5. committed with the line's message file, as written (in the worktree);
+//   5. committed with the line's message file, as written (in the worktree) -
+//      with one line added for a branch named for a task (below);
 //   6. checked there: [Unreleased] is well formed, the Go module builds and
 //      vets, an embargoed branch's (sec/<name>) Go packages and their
 //      importers are tested (below), the workspace packages are installed and
@@ -124,6 +125,21 @@
 // than the web component did, and 64 rules stood in another place (lesson
 // #2066). The workspace gate builds both dists from the merge, so the check
 // itself is a `cmp`.
+//
+// ⚠⚠ The task trailer (2026-12-17, the owner's decision): the maintainers'
+// board moves a task by the trailers of the commits on the release branch -
+// `Task: <board>#<n>` finishes it (the merge is in: the task waits for the
+// release; the tag that contains it: done), `Refs-Task: <board>#<n>` only
+// names it. A branch named for a task, `<kind>/<n>-<words>` (branchTask), is
+// that task's work, so its merge says `Task:` - added here, where every merge
+// is made, and not left to whoever writes the message: until then a task's
+// number stood in a subject as "(#173)", which was a board task one day and a
+// GitHub pull request the next, and finished tasks waited on the board for
+// somebody to move them by hand. A message that already names a task
+// (`Task:` or `Refs-Task:`) is left as written. The board's name is not in
+// this file: the public repository has this script and no board, so a
+// checkout names its own, `git config filex.taskBoard <board>`, and without
+// one the queue adds nothing and says so.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -171,6 +187,58 @@ export function parseQueue(text, { dir, msgDir }) {
     out.push({ branch, msg: path.resolve(dir, msg ?? path.join(msgDir, msgName(branch))) });
   }
   return out;
+}
+
+// ── the task trailer ────────────────────────────────────────────────────────
+
+/**
+ * The task a branch is named for: `<kind>/<n>-<words>` (or `<kind>/<n>`) ->
+ * n, anything else -> null. A number with a leading zero is a release wave,
+ * not a task (docs/069-audit, fix/055-desktop-upgrade, docs/0692-flaky-ops).
+ */
+export function branchTask(branch) {
+  const m = /^[a-z][a-z0-9]*\/([1-9]\d*)(?:-|$)/.exec(String(branch ?? ''));
+  return m ? Number(m[1]) : null;
+}
+
+/** A line that already says which task a commit is about. */
+const TASK_LINE = /^(?:refs-)?task:[ \t]/im;
+/** A line git reads as a trailer (`Token: value`). */
+const TRAILER_LINE = /^[A-Za-z0-9][A-Za-z0-9-]*:[ \t]*\S/;
+/** What `git config filex.taskBoard` may name. */
+const BOARD = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * The merge's message with `Task: <board>#<n>` for a branch named for task n
+ * (branchTask) - unless the message already names a task (`Task:` or
+ * `Refs-Task:`, any case) or there is no board. The line joins the message's
+ * trailer block when its last paragraph is one (Co-Authored-By: ...), else it
+ * is a paragraph of its own, so `git interpret-trailers --parse` reads it.
+ * Returns { message, trailer } - trailer null when nothing was added (and the
+ * message is then exactly what was given).
+ */
+export function withTaskTrailer(message, { branch, board }) {
+  const text = String(message ?? '');
+  const n = branchTask(branch);
+  if (!n || !board || !BOARD.test(board) || TASK_LINE.test(text)) return { message: text, trailer: null };
+  const trailer = `Task: ${board}#${n}`;
+  const body = text.replace(/\r\n/g, '\n').replace(/\s+$/, '');
+  const paras = body.split(/\n[ \t]*\n/);
+  const last = paras[paras.length - 1].split('\n');
+  const block = paras.length > 1 && last.every((l) => TRAILER_LINE.test(l) || /^[ \t]+\S/.test(l)) && TRAILER_LINE.test(last[0]);
+  return { message: `${body}${block ? '\n' : '\n\n'}${trailer}\n`, trailer };
+}
+
+/**
+ * The board this checkout's task trailers name: `git config filex.taskBoard`.
+ * { board } (null when it names none) or { board: null, problem }.
+ */
+export function taskBoard(repo) {
+  const r = git(repo, 'config', '--get', 'filex.taskBoard');
+  const v = r.status === 0 ? r.stdout.trim() : '';
+  if (!v) return { board: null };
+  if (!BOARD.test(v)) return { board: null, problem: `git config filex.taskBoard is "${v}", not a board name (letters, digits, . _ -)` };
+  return { board: v };
 }
 
 /** The files a conflicted merge still holds in conflict, CHANGELOG.md apart. */
@@ -575,13 +643,25 @@ async function main(argv) {
     else if (!r.merged && !r.msgOk) problems.push(`${r.branch}: no message - write ${slash(r.msg)} (English, the merge commit's whole message)`);
     else if (!r.merged && isEmbargoed(r.branch) && !o.go && fs.existsSync(path.join(repo, 'backend', 'go.mod'))) problems.push(`${r.branch}: an embargoed branch is tested here, and nowhere else before its release - --no-go would leave it untested`);
   }
+  const tb = taskBoard(repo);
+  if (tb.problem) problems.push(tb.problem);
+  const board = tb.board;
 
   const cand = candidatePath(repo);
   console.log(`${bold('merge queue')} onto ${bold(o.onto)} in ${slash(repo)} ${dim(`(${slash(queueFile)})`)}`);
-  console.log(dim(`merged and checked in ${slash(cand)}; ${o.onto} moves only to a green merge\n`));
+  console.log(dim(`merged and checked in ${slash(cand)}; ${o.onto} moves only to a green merge`));
+  const numbered = rows.filter((r) => !r.merged && branchTask(r.branch));
+  if (board) console.log(dim(`task trailers: a merge of <kind>/<n>-... says "Task: ${board}#<n>" unless its message names a task\n`));
+  else if (numbered.length) console.log(`${yellow('task trailers: off')} - git config filex.taskBoard names no board, so ${numbered.map((r) => r.branch).join(', ')} get no "Task:" line\n`);
+  else console.log('');
   rows.forEach((r, i) => {
     const state = !r.tip ? red('missing') : r.merged ? green('in') : `${r.ahead} commit(s)`;
-    console.log(`  ${String(i + 1).padStart(2)}. ${r.branch.padEnd(40)} ${(r.tip ?? '').slice(0, 10).padEnd(10)} ${state}  ${dim(slash(r.msg))}`);
+    let task = '';
+    if (!r.merged && r.msgOk && board) {
+      const t = withTaskTrailer(fs.readFileSync(r.msg, 'utf8'), { branch: r.branch, board });
+      if (t.trailer) task = `  ${t.trailer}`;
+    }
+    console.log(`  ${String(i + 1).padStart(2)}. ${r.branch.padEnd(40)} ${(r.tip ?? '').slice(0, 10).padEnd(10)} ${state}  ${dim(slash(r.msg))}${task}`);
   });
   if (o.plan) {
     if (problems.length) console.log(`\n${yellow('would not start:')}\n${problems.map((p) => `  - ${p}`).join('\n')}`);
@@ -672,7 +752,16 @@ async function main(argv) {
       exit = 1;
       break;
     }
-    const commit = run('git', ['-C', wt, '-c', 'rerere.enabled=true', 'commit', '--cleanup=whitespace', '-F', r.msg]);
+    // The line's message, as written - with "Task: <board>#<n>" added for a
+    // branch named for a task (withTaskTrailer), in a copy beside the logs.
+    const tt = withTaskTrailer(fs.readFileSync(r.msg, 'utf8'), { branch: r.branch, board });
+    let msgFile = r.msg;
+    if (tt.trailer) {
+      fs.mkdirSync(runDir, { recursive: true });
+      msgFile = path.join(runDir, `${String(i + 1).padStart(2, '0')}-${msgName(r.branch)}`);
+      fs.writeFileSync(msgFile, tt.message);
+    }
+    const commit = run('git', ['-C', wt, '-c', 'rerere.enabled=true', 'commit', '--cleanup=whitespace', '-F', msgFile]);
     if (commit.status !== 0) {
       git(wt, 'merge', '--abort');
       stop = `${r.branch}: git commit failed (the merge was aborted; ${o.onto} did not move):\n${(commit.stderr || commit.stdout).trim()}`;
@@ -681,6 +770,7 @@ async function main(argv) {
     }
     const after = revParse(wt, 'HEAD');
     console.log(`  ${green('ok    ')}  merged as ${after.slice(0, 10)} in the queue's worktree ${dim(`(${since(tm)})`)}`);
+    if (tt.trailer) console.log(`  ${green('ok    ')}  its message says "${tt.trailer}" (the task the branch is named for)`);
 
     // ── the checks, in the worktree ────────────────────────────────────────
     const gates = new Gates({ logsDir: path.join(runDir, `${String(i + 1).padStart(2, '0')}-${msgName(r.branch).replace(/\.txt$/, '')}`), bash, repo: wt });

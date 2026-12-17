@@ -32,7 +32,7 @@
  */
 
 import type { StorageRef } from '@/api/types';
-import { rootLevel, type RootLevel } from '@brftech/filex-core';
+import { storagesFromManagerRoot, type RootLevel } from '@brftech/filex-core';
 import { readBearerToken, readCsrfCookie } from '@/lib/explorerConfig';
 import { getServerRoot } from '@/api/runtimeConfig';
 
@@ -104,33 +104,9 @@ export function fromAdminStorages(items: readonly StorageRef[]): VisibleStorage[
  * then simply not marked — the listing inside it still says so.
  */
 export function fromManagerRoot(body: unknown): VisibleStorage[] {
-  const b = body as { storages?: unknown; storage_info?: unknown };
-  const names = b?.storages;
-  if (!Array.isArray(names)) return [];
-  const ro = new Map<string, boolean>();
-  const pos = new Map<string, number>();
-  const level = new Map<string, RootLevel>();
-  if (Array.isArray(b.storage_info)) {
-    for (const i of b.storage_info) {
-      const row = i as { name?: unknown; read_only?: unknown; sort_order?: unknown; perm?: unknown };
-      if (typeof row?.name !== 'string') continue;
-      ro.set(row.name, row.read_only === true);
-      // #57 — the administrator's position, when the drive has one.
-      if (typeof row.sort_order === 'number') pos.set(row.name, row.sort_order);
-      // #117 — the caller's level at the root, when the server says it.
-      const at = rootLevel(row.perm);
-      if (at) level.set(row.name, at);
-    }
-  }
-  return names
-    .filter((n): n is string => typeof n === 'string' && n !== '')
-    .map((n) => {
-      const out: VisibleStorage = { name: n, label: n };
-      if (ro.has(n)) out.readOnly = ro.get(n);
-      if (pos.has(n)) out.sortOrder = pos.get(n);
-      if (level.has(n)) out.perm = level.get(n);
-      return out;
-    });
+  // #453 — read the one way the explorer reads it when it is given no list
+  // (core lib/storageDiscovery), so the two cannot disagree about a drive.
+  return storagesFromManagerRoot(body).map((s) => ({ ...s, label: s.name }));
 }
 
 /**

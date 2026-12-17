@@ -1,5 +1,7 @@
 import { net, shell } from 'electron';
 import crypto from 'node:crypto';
+import os from 'node:os';
+import { desktopClientName } from './client-name.js';
 import { normalizeServerUrl } from './server-url.js';
 
 // Desktop half of the browser authorization flow.
@@ -41,6 +43,9 @@ export function beginBrowserAuth(serverInput: string, confirmHttp?: (server: str
   const url = new URL(`${serverUrl}/admin/login`);
   url.searchParams.set('desktop_state', state);
   url.searchParams.set('desktop_challenge', challenge);
+  // The name the key is listed under on the server (task #454): a server
+  // from before 0.70 ignores it and names the pairing itself.
+  url.searchParams.set('client', desktopClientName(process.platform, os.hostname()));
   const authUrl = url.toString();
   // FILEX_NO_BROWSER exists so an automated run can exercise this flow without
   // throwing a browser window onto the operator's desktop. It only suppresses
@@ -104,6 +109,31 @@ export async function exchangeCode(
     throw new Error(`exchange failed (${res.status})${reason ? `: ${reason.slice(0, 200)}` : ''}`);
   }
   return (await res.json()) as ExchangeResult;
+}
+
+/**
+ * Ends this account's key on the server: "Sign out" (task #454). Before 0.70
+ * signing out only forgot the key here, and it stayed live and listed on the
+ * server until somebody deleted it by hand.
+ *
+ * Best effort and short: the account is forgotten here whatever the answer.
+ * 200 (ended) and 401 (already ended or expired) both mean the key is gone;
+ * a server from before 0.70 has no such route (`token_self_revoke` absent
+ * from its capabilities) and answers 404, and an unreachable one does not
+ * answer at all - for those the key stays listed on the server's API keys
+ * page, where its owner can delete it.
+ */
+export async function revokeToken(serverUrl: string, token: string): Promise<'revoked' | 'kept'> {
+  try {
+    const res = await net.fetch(`${serverUrl}/api/auth/token`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    return res.ok || res.status === 401 ? 'revoked' : 'kept';
+  } catch {
+    return 'kept';
+  }
 }
 
 /** Parses `filex://auth?state=…&code=…`. Returns null for anything else so a

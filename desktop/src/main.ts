@@ -47,7 +47,7 @@ import {
   type Account,
   type DesktopState,
 } from './accounts.js';
-import { beginBrowserAuth, exchangeCode, parseAuthDeepLink, type PendingAuth } from './browser-auth.js';
+import { beginBrowserAuth, exchangeCode, parseAuthDeepLink, revokeToken, type PendingAuth } from './browser-auth.js';
 import { failureOf, signInView, type SignInFailure } from './signin-flow.js';
 import { keychainAdvice, keychainCommand } from './keychain.js';
 import { snapPlugState, syncFolderAdvice, type PlugAdvice, type PlugState } from './snap-plugs.js';
@@ -5016,6 +5016,11 @@ function wireIpc(): void {
   });
 
   ipcMain.handle('auth:signOut', async (_e, id: string) => {
+    // The key ends on the server too (task #454), before the account is
+    // forgotten here: a few seconds at most, and the account goes whatever
+    // the server answers (browser-auth.ts revokeToken).
+    const acc = state.accounts.find((a) => a.id === id);
+    if (acc?.token) await revokeToken(acc.serverUrl, acc.token);
     removeAccount(state, id);
     saveState(state);
     accountsChanged();
@@ -5150,11 +5155,11 @@ function wireIpc(): void {
     BrowserWindow.fromWebContents(e.sender)?.close();
   });
 
-  // ⚠ The explorer's multi-storage root does NOT discover storages by itself —
-  // it mirrors the list the embedder hands it. Without this the window opened on
-  // an empty "/" and never issued a single listing request, which looks exactly
-  // like a broken connection. Measured before the fix: capabilities, ops and
-  // ws-ticket were all requested; `manager?action=index` never was.
+  // The window's connection check before it mounts an explorer: a 401 marks
+  // the account (Reconnect), a failure is "Can't reach" with Try again. The
+  // list is handed to the explorer, which saves it asking again. (Before 0.70
+  // the explorer did not find the storages itself: without this list the
+  // window opened on an empty "/" and never issued a listing request.)
   ipcMain.handle('remote:storages', async (_e, accountId: string) => {
     const acc = state.accounts.find((a) => a.id === accountId);
     if (!acc) throw new Error('unknown account');

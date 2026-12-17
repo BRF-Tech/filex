@@ -33,6 +33,7 @@ import { parseBody, splitUnreleased, unreleasedProblems } from '../../../scripts
 import { isEmbargoed } from '../../../scripts/lib/embargo.mjs';
 import { shq } from '../../../scripts/release/engine.mjs';
 import {
+  branchTask,
   CANDIDATE_REL,
   embargoGoGate,
   goCheckScript,
@@ -43,8 +44,10 @@ import {
   splitConflicts,
   STYLESHEET_PATHS,
   stylesheetGate,
+  taskBoard,
   WEB_SIZE_PATHS,
   webSizeGate,
+  withTaskTrailer,
   workspaceLibraries,
   workspaceProjects,
 } from '../../../scripts/train/merge-queue.mjs';
@@ -696,3 +699,155 @@ describe('an embargoed branch, tested by the queue', () => {
   );
 });
 
+
+// ── the task trailer ────────────────────────────────────────────────────────
+//
+// 2026-12-17: the maintainers' board moves a task by the trailers of the
+// commits on the release branch - `Task: <board>#<n>` finishes it,
+// `Refs-Task: <board>#<n>` only names it. Until then a task's number stood in
+// a subject as "(#173)", a board task one day and a GitHub pull request the
+// next, and finished tasks waited on the board for somebody to move them. The
+// board here is a placeholder: the real one is the checkout's own setting.
+
+/** What `git interpret-trailers --parse` reads out of a message. */
+function trailersOf(message: string): string[] {
+  const r = spawnSync('git', ['interpret-trailers', '--parse'], { input: message, encoding: 'utf8' });
+  expect(r.status, r.stderr).toBe(0);
+  return r.stdout.split('\n').filter(Boolean);
+}
+
+describe('the task trailer', () => {
+  it('reads the task a branch is named for, and no number that is a release wave', () => {
+    expect(branchTask('feat/503-task-trailers')).toBe(503);
+    expect(branchTask('fix/7')).toBe(7);
+    expect(branchTask('docs/68-winget-desktop-live')).toBe(68);
+    expect(branchTask('sec/12-hole')).toBe(12);
+    for (const b of ['docs/069-audit', 'docs/0692-flaky-ops', 'fix/055-desktop-upgrade', 'feat/one', 'feat/12x', 'Feat/12-x', 'feat/a/12-x', 'main', 'sec/serve-inert-doors', '', '503-x']) {
+      expect(branchTask(b), b).toBeNull();
+    }
+  });
+
+  it('adds "Task: <board>#<n>" as a trailer git reads, to the trailer block when there is one', () => {
+    const plain = withTaskTrailer('Merge feat/12-x: a change\n', { branch: 'feat/12-x', board: 'acme-board' });
+    expect(plain).toEqual({ message: 'Merge feat/12-x: a change\n\nTask: acme-board#12\n', trailer: 'Task: acme-board#12' });
+    expect(trailersOf(plain.message)).toEqual(['Task: acme-board#12']);
+
+    const withBlock = withTaskTrailer('Merge feat/12-x: a change\n\nWhat it does.\n\nCo-Authored-By: Someone <someone@example.com>\n\n', {
+      branch: 'feat/12-x',
+      board: 'acme-board',
+    });
+    expect(withBlock.message).toBe('Merge feat/12-x: a change\n\nWhat it does.\n\nCo-Authored-By: Someone <someone@example.com>\nTask: acme-board#12\n');
+    expect(trailersOf(withBlock.message)).toEqual(['Co-Authored-By: Someone <someone@example.com>', 'Task: acme-board#12']);
+
+    // A last paragraph of prose is not a trailer block: the line gets its own.
+    const prose = withTaskTrailer('Merge fix/9-y: a fix\n\nChecked on a build host (go 1.27): ok.\n', { branch: 'fix/9-y', board: 'acme-board' });
+    expect(prose.message.endsWith('ok.\n\nTask: acme-board#9\n')).toBe(true);
+    expect(trailersOf(prose.message)).toEqual(['Task: acme-board#9']);
+
+    // A message written on Windows keeps no carriage return beside the line.
+    expect(withTaskTrailer('Merge fix/9-y: a fix\r\n', { branch: 'fix/9-y', board: 'b' }).message).toBe('Merge fix/9-y: a fix\n\nTask: b#9\n');
+  });
+
+  it('leaves a message alone that names a task already, a branch named for none, and a checkout with no board', () => {
+    for (const m of [
+      'Merge feat/12-x: a change\n\nTask: acme-board#40\n',
+      'Merge feat/12-x: a change\n\nRefs-Task: acme-board#12\nCo-Authored-By: Someone <someone@example.com>\n',
+      'Merge feat/12-x: a change\n\nrefs-task: other#3\n',
+    ]) {
+      expect(withTaskTrailer(m, { branch: 'feat/12-x', board: 'acme-board' }), m).toEqual({ message: m, trailer: null });
+    }
+    const m = 'Merge docs/069-audit: the audit\n';
+    expect(withTaskTrailer(m, { branch: 'docs/069-audit', board: 'acme-board' })).toEqual({ message: m, trailer: null });
+    expect(withTaskTrailer(m, { branch: 'feat/12-x', board: null })).toEqual({ message: m, trailer: null });
+    expect(withTaskTrailer(m, { branch: 'feat/12-x', board: 'two words' })).toEqual({ message: m, trailer: null });
+  });
+
+  it('names no board in the script: the checkout names its own', () => {
+    const src = fs.readFileSync(path.join(REPO, 'scripts', 'train', 'merge-queue.mjs'), 'utf8');
+    const boards = [...src.matchAll(/Task: ([A-Za-z0-9._-]+)#/g)].map((m) => m[1]);
+    expect(boards.filter((b) => b !== '<board>' && b !== '$')).toEqual([]);
+    expect(src).toContain("'config', '--get', 'filex.taskBoard'");
+  });
+
+  function makeTaskFixture(board: string | null) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'filex-queue-task-'));
+    roots.push(root);
+    const env = isolatedEnv(root);
+    const repo = path.join(root, 'repo');
+    fs.mkdirSync(repo);
+    const git = (...args: string[]) => sh(env, 'git', ['-C', repo, ...args]);
+    git('init', '-q');
+    if (board) git('config', 'filex.taskBoard', board);
+    write(path.join(repo, 'src/a.txt'), 'a\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'start');
+    const branch = (name: string, file: string) => {
+      git('checkout', '-q', '-b', name, 'main');
+      write(path.join(repo, file), `${name}\n`);
+      git('add', '-A');
+      git('commit', '-q', '-m', `work on ${name}`);
+      git('checkout', '-q', 'main');
+    };
+    branch('feat/12-numbered', 'src/twelve.txt');
+    branch('fix/13-named', 'src/thirteen.txt');
+    branch('docs/069-wave', 'src/wave.txt');
+    write(path.join(root, 'msg', 'feat-12-numbered.txt'), 'Merge feat/12-numbered: a numbered branch\n\nCo-Authored-By: Queue Test <queue@test.invalid>\n');
+    write(path.join(root, 'msg', 'fix-13-named.txt'), 'Merge fix/13-named: it names its own task\n\nRefs-Task: acme-board#99\n');
+    write(path.join(root, 'msg', 'docs-069-wave.txt'), 'Merge docs/069-wave: a release wave\n');
+    const queue = path.join(root, 'RELEASE.md');
+    write(queue, '```queue\nfeat/12-numbered\nfix/13-named\ndocs/069-wave\n```\n');
+    const runQueue = (...extra: string[]) =>
+      spawnSync(process.execPath, [QUEUE, '--queue', queue, '--repo', repo, '--no-go', ...extra], { cwd: root, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    return { root, git, runQueue };
+  }
+
+  it(
+    'on a real history: the merge of a numbered branch says "Task:", the others are as written',
+    () => {
+      const f = makeTaskFixture('acme-board');
+      const plan = f.runQueue('--plan');
+      expect(plan.status, plan.stdout + plan.stderr).toBe(0);
+      expect(plan.stdout).toContain('Task: acme-board#12');
+      expect(plan.stdout).not.toContain('Task: acme-board#13');
+
+      const r = f.runQueue();
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toContain('its message says "Task: acme-board#12"');
+      const trailers = (ref: string) => f.git('log', '-1', '--format=%(trailers:only,unfold)', ref).split('\n').filter(Boolean);
+      // HEAD~2 is the first merge, HEAD the last (first parents).
+      expect(trailers('HEAD~2')).toEqual(['Co-Authored-By: Queue Test <queue@test.invalid>', 'Task: acme-board#12']);
+      expect(trailers('HEAD~1')).toEqual(['Refs-Task: acme-board#99']);
+      expect(trailers('HEAD')).toEqual([]);
+      expect(f.git('log', '-1', '--format=%B', 'HEAD~2')).toBe('Merge feat/12-numbered: a numbered branch\n\nCo-Authored-By: Queue Test <queue@test.invalid>\nTask: acme-board#12');
+      // The message file the queue was given is as it was written.
+      expect(fs.readFileSync(path.join(f.root, 'msg', 'feat-12-numbered.txt'), 'utf8')).not.toContain('Task:');
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'on a real history: with no board it adds nothing, and says which branches go without',
+    () => {
+      const f = makeTaskFixture(null);
+      const r = f.runQueue();
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toContain('task trailers: off');
+      expect(r.stdout).toContain('feat/12-numbered, fix/13-named get no "Task:" line');
+      expect(f.git('log', '-1', '--format=%(trailers:only,unfold)', 'HEAD~2').trim()).toBe('Co-Authored-By: Queue Test <queue@test.invalid>');
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'does not start on a board name it cannot write into a trailer',
+    () => {
+      const f = makeTaskFixture('two words');
+      const r = f.runQueue();
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain('git config filex.taskBoard is "two words"');
+      expect(f.git('rev-list', '--count', 'HEAD')).toBe('1');
+      expect(taskBoard(path.join(f.root, 'repo'))).toMatchObject({ board: null });
+    },
+    TIMEOUT,
+  );
+});

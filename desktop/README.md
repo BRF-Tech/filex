@@ -242,12 +242,12 @@ CLI's command.
 Where the store channels stand is measured, not assumed - the user-facing
 pages ([`README.md`](../README.md), [`docs/DESKTOP.md`](../docs/DESKTOP.md), the
 filex.sh install box and the install prompt in `web/`) show a badge or a
-command only for a listing that installs today. As of 0.53.0: the Microsoft
-Store, the Snap Store (stable) and the Homebrew tap are live; on winget the
-CLI's package (`BRFTech.filex`, merged with 0.53.0) is live and the desktop
-app's (`BRFTech.filex-app`) passes validation and waits for the moderators'
-first review, so the pages offer `winget install BRFTech.filex` and show
-`winget install BRFTech.filex-app` only as "in review"; the AUR package is not
+command only for a listing that installs today. As of 0.69.2: the Microsoft
+Store, the Snap Store (stable) and the Homebrew tap are live, and so are both
+winget packages - the CLI's (`BRFTech.filex`, since 0.53.0) and the desktop
+app's (`BRFTech.filex-app`, merged on 2026-12-13 after its first review), so
+the pages offer `winget install BRFTech.filex` and
+`winget install BRFTech.filex-app` as commands; the AUR package is not
 published (new AUR accounts were closed), so no page mentions it. Change those
 pages when one of these moves -
 `gh pr list -R microsoft/winget-pkgs --search "BRFTech in:title"` and

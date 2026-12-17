@@ -95,6 +95,10 @@ pnpm run dev
   by the release train's merge queue (Testing -> An embargoed fix) and
   reaches `main` with the patch release that ships it.
 - `release/v0.X.Y` - short-lived branch only used to cut a release.
+- `<type>/<number>-<short-name>` (`feat/503-task-trailers`) - a branch for one
+  task of the maintainers' board: the number is the task's, and the task
+  trailer below follows from it. A number with a leading zero
+  (`docs/069-audit`) is a release wave, not a task.
 
 We don't run a `develop` branch. Trunk-based development with feature flags
 when something needs to land partially.
@@ -145,6 +149,40 @@ feat(api)!: rename @file-explorer-share to @share-created
 
 BREAKING CHANGE: the Vue event name changed. See docs/API.md.
 ```
+
+### Task trailers
+
+The maintainers' private repository says in the commit which task it is
+about, as a git trailer in the last paragraph of the message:
+
+```
+Task: <board>#<number>        the commit finishes the task
+Refs-Task: <board>#<number>   the commit is about the task, and finishes nothing
+```
+
+`Task:` is the one that moves the task on: the task waits for review once the
+commit is on `main`, and is done once a release tag contains it. A `Refs-Task:`
+moves nothing, so a branch can say where it belongs from its first commit
+without closing anything by accident. Two things write them, and neither
+writes one over a message that already names a task (`Task:` or `Refs-Task:`,
+in any case):
+
+- the release train's merge queue, on the merge commit of a branch named
+  `<type>/<number>-...`: `Task: <board>#<number>` - merging the branch is
+  what finishes its task (below, [The merge queue](#the-merge-queue-pnpm-merge-queue---queue-file));
+- a `commit-msg` hook, on every commit on such a branch:
+  `Refs-Task: <board>#<number>`. Install it once per clone with
+  `bash scripts/hooks/install-task-hook.sh` and test it with
+  `bash scripts/hooks/test-commit-msg.sh` (both in the maintainers' checkout
+  only); it never stops a commit, and leaves an empty (aborted) message alone.
+
+The board is `git config filex.taskBoard`, which the installer sets; with no
+board configured neither writes anything, and the merge queue says so. A
+branch with no number, or a leading zero, gets no trailer: write one by hand
+when the commit finishes a task. The board is private, so no trailer reaches
+the public repository: the export copies the tree and writes its own
+messages, and the public checkout's pre-push gate refuses a message that
+carries one (below).
 
 ---
 
@@ -3598,7 +3636,14 @@ waits for it (`scripts/train/when-done.mjs`) instead of being watched.
    >   handover notes anywhere in the tree. The names are looked for in what
    >   the commits change, with the export's own exceptions (`CHANGELOG.md`,
    >   the release notes, the SQL migrations, the workflows), never in a
-   >   commit's author or message.
+   >   commit's author or message;
+   > * new commits whose **message** carries a task trailer (a `Task:` or
+   >   `Refs-Task:` line) or the name of the maintainers' board
+   >   (`git config filex.taskBoard` in the private checkout): the private
+   >   repository writes them into its own commits
+   >   ([Task trailers](#task-trailers)), and a public commit written by hand
+   >   is often written from a private one. No export carries a private
+   >   commit's message; this catches the copy.
    >
    > Pull-request branches (anything under `refs/heads/` except `main`) are
    > rebased, so they may be force-pushed and deleted; they still pass the
@@ -3769,7 +3814,9 @@ ones not yet published apply on top of one another in this order:
    release tool's winget read-back (ci stage) says the same in one line
    instead of a red gate (`wingetWaits`). Once winget has the package, every
    release submits a new version and closes the older one, as the CLI's
-   `BRFTech.filex` does.
+   `BRFTech.filex` does - and it has since 2026-12-13 (#451746, 0.56.3,
+   merged after its first review), so from 0.69.0 on the step finds the
+   package and lets the release submit.
 10. `release-aur-linux-only.patch` (#145, 0.57), on top of 9: the `aur` job
     needs the Linux packages, not the whole desktop matrix. It runs once every
     desktop row has ended, however each ended (`!cancelled()`), as long as
@@ -4775,7 +4822,11 @@ For every line, in order:
    the branch over, the recorded resolution replays, and the checks run on it;
 4. `[Unreleased]` is left with one heading per kind even when git saw no
    conflict (a clean merge of five branches left three `### Changed` at 0.48);
-5. the commit, with the line's message, in the worktree;
+5. the commit, with the line's message, in the worktree - and, for a branch
+   named for a task (`<type>/<number>-...`) whose message names no task, a
+   `Task: <board>#<number>` line at its end ([Task trailers](#task-trailers);
+   the board is `git config filex.taskBoard`, and the plan says when there is
+   none);
 6. the checks, in the worktree: `[Unreleased]` well formed,
    `go build ./... && go vet ./...` on the module (through
    `scripts/lib/go-build.mjs`, so the maintainer's WSL works too; `--no-go`

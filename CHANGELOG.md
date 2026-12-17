@@ -7,6 +7,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.70.0] - 2026-12-17
+
+### Added
+
+- **Signing out of an app ends its key on the server** (task #454).
+  `DELETE /api/auth/token` ends the key the request is made with, and the
+  desktop app's **Sign out** calls it before it forgets the account. Before
+  0.70 signing out only forgot the key on the device, and it stayed live and
+  listed on the API keys page until somebody deleted it there. A person's key
+  may end itself with `read` alone; an app token is refused like on every
+  credential surface, and a browser session has no key to end
+  (`400 token_required`). The audit log records it as
+  `auth.token_revoked_self`, and servers that have it say
+  `token_self_revoke: true` in their capabilities.
+- **A host can hand the explorer files to upload** (task #455):
+  `uploadFiles(files, path?)` on the explorer and on the `<filex-explorer>`
+  element, for a share target or a "Send to filex". The files take the
+  explorer's own upload, the one a picked or dropped file takes (chunked and
+  resumable, progress in the operations center, the server's quota and name
+  answers on screen). Given a folder that is not on screen, the explorer opens
+  it first, so the person sees where the files go and that folder's rules
+  apply: write permission, read-only storage, encryption. It answers `false`
+  when nothing was sent, after saying why. Before 0.70 a host had to fake a
+  drop onto the explorer.
+- **A host can take a file's download, and drive a Back button** (task #491).
+  `config.downloadFile` is asked before the explorer opens one file's download
+  link (the listing's, the search's or the viewer's Download): a host that
+  signs in with a key in a header (the filex phone app) saves the file itself
+  and answers `true`, and without the hook nothing changes. A link carries no
+  header, so such a host got a `401` or a system browser with no session. For
+  a Back button the explorer and the `<filex-explorer>` element have
+  `closeTopLayer()` (the dialog, menu or drawer in front, with the Escape a
+  keyboard would press), `canGoUp()` and `goUp()` (the Up button's own rule),
+  and the element and the React wrapper now forward `navigate`. Before 0.70 a
+  host wrapped `window.open` to catch the link and pressed keys at the
+  explorer, then read the breadcrumb to see whether it had moved.
+- **A host can open its own share sheet for a file** (task #493).
+  `config.shareFile` is asked before the explorer opens its share dialog for
+  one file (the menu, the selection bar, the Share shortcut, the viewer's
+  button): the filex phone app opens Android's share sheet and answers `true`,
+  and the explorer's dialog stays on the menu as "Share by link…" and in the
+  viewer as a link button. A Share the host takes sends the file, so it is
+  offered to anyone who may download it. A folder, several rows and a file in
+  an encrypted folder or a vault keep the dialog; without the hook the menu
+  and its words do not change. Before 0.70 Share on a phone opened the link
+  dialog where a person expected the share sheet.
+
+### Changed
+
+- **The desktop app installs with winget** (task #68). Its package,
+  `BRFTech.filex-app`, passed the winget moderators' first review on
+  2026-12-13, so `winget install BRFTech.filex-app` installs the same per-user
+  installer as the download (x64 or arm64, as the machine is), which then
+  updates itself; every release submits its version, as the CLI's
+  `BRFTech.filex` does. The README and its translations, the desktop guide and
+  filex.sh give it as a working command instead of "in review".
+- **The explorer finds the storages itself when it is given none** (task
+  #453). An embed that passes no `storages`, no `defaultAdapter` and no
+  `rootPath` gets the storages this person may see from the server before
+  the first folder, and again on Refresh, with their read-only flags, the
+  administrator's order and the person's level at each root. Before 0.70 such
+  an explorer opened a storage called `brf`, which most servers answer with
+  "not found": an empty folder that looked like a dead connection, so every
+  host had to ask the server itself. `multiStorageRoot` left out now means
+  the drives root whenever nothing names a storage; with one storage the
+  explorer opens it. The desktop app leaves that choice to the explorer, so
+  it opens like the web app. A host that passes a list keeps its own.
+- **A paired app is listed under its own name** (task #454). The desktop app
+  puts its name on the sign-in address (`client`), and the key appears on the
+  API keys page as *filex desktop - Windows (OFFICE-PC)* instead of
+  *filex desktop - Win32* for every computer alike; the phone app will say
+  which phone it is. filex keeps at most 80 characters of it, without control
+  characters. An app that sends no name is listed as before.
+
+### Fixed
+
+- **A silent SSO round that finds nobody signed in is no longer logged as a
+  warning** (task #502). With `silent=1` (`prompt=none`) the identity provider
+  answers `login_required` whenever the person has no session there, and filex
+  logged that at WARN as `oidc callback failed`, so an error tracker fed from
+  the log (Sentry, GlitchTip) opened an issue for an ordinary visit and real
+  sign-in failures were lost among them. That answer and its kin
+  (`interaction_required`, `consent_required`, `account_selection_required`)
+  are now logged at DEBUG as `oidc callback needs interaction`; the sign-in
+  page and a `return_to` chain get the same answer as before, and every other
+  refusal is still a WARN.
+
 ## [0.69.2] - 2026-12-16
 
 ### Fixed
