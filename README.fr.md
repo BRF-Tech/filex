@@ -216,7 +216,7 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 </td>
 <td width="50%" valign="top">
 
-![Recherche dans un dossier](https://filex.sh/shots/driveshell/driveshell-search-1440.ae30290735c6.png)
+![Recherche dans un dossier](https://filex.sh/shots/driveshell/driveshell-search-1440.2536c373425f.png)
 
 <sub>Recherche dans ce dossier ; `⌘K` / `Ctrl K` transmet la requête à la palette</sub>
 
@@ -362,7 +362,7 @@ Toutes les fonctionnalités de stockage et de protocoles en détail : [docs/FEA
 </td>
 <td width="50%" valign="top">
 
-![Clés d’API](https://filex.sh/shots/sidenav/apikeys-minted-1440.5702700accc5.png)
+![Clés d’API](https://filex.sh/shots/sidenav/apikeys-minted-1440.0c63b20d75ff.png)
 
 <sub>Clés d’API - créez les vôtres, dans l’explorateur ou dans une intégration (la session ou la clé d’une personne ; une intégration relayée par un proxy avec une seule clé partagée de type *app* n’a pas cette entrée)</sub>
 
@@ -560,7 +560,7 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 <tr>
 <td width="50%" valign="top">
 
-![Le formulaire de connexion d’un compte verrouillé](https://filex.sh/shots/loginsecurity/login-locked-1440.7d1debdc2d95.png)
+![Le formulaire de connexion d’un compte verrouillé](https://filex.sh/shots/loginsecurity/login-locked-1440.2c8df0d4b8c2.png)
 
 <sub>…et ce que dit le formulaire de connexion d’un compte verrouillé, avec le compte à rebours du verrouillage sur son bouton</sub>
 

@@ -3594,7 +3594,12 @@ tokens and links work again. Disabling - like deleting or demoting - the
 **last admin** is refused with `409`.
 
 `provider_id` re-homes the user into another tenant. Restricted to an
-unscoped or supertenant caller (`403` otherwise).
+unscoped or supertenant caller (`403` otherwise). The account leaves the
+groups of other tenants (an install-wide group keeps it), its SSO bind is
+removed, and a custom role of its own from another tenant stops applying; its
+sessions are not ended, and from their next request they reach the new
+tenant's storages. The panel's **Move to another tenant** says this before it
+sends the request ([TENANT-ADMIN.md](TENANT-ADMIN.md#a-tenants-people)).
 
 ⚠ Promoting an account to `admin`, changing an administrator's `role`,
 setting an administrator's `password`, removing an administrator's SSO bind
@@ -3756,7 +3761,9 @@ Multi-tenant installs. A tenant is a provider row, managed at
 `409 realm_taken`. A `PATCH` may send the tenant's own realm back; any other is
 `400 realm_immutable`. The supertenant cannot be deleted, disabled or
 un-flagged (`400`). A tenant's first administrator is made with
-`POST /api/admin/users` and its `provider_id`.
+`POST /api/admin/users` and its `provider_id` - on the panel, **Add
+administrator** on the tenant's page
+([TENANT-ADMIN.md](TENANT-ADMIN.md#a-tenants-people)).
 
 ---
 

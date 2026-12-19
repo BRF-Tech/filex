@@ -418,7 +418,7 @@ the form has no field):
 
 | The platform's page: the Realm field empty and free | A tenant's own address: the field filled in and read-only |
 |---|---|
-| ![The platform's sign-in page with an empty Realm field](https://filex.sh/shots/realm/login-realm-1440.e18f1c90910c.png) | ![A tenant's own sign-in page, its realm filled in](https://filex.sh/shots/realm/login-realm-locked-1440.2aebc7959ac4.png) |
+| ![The platform's sign-in page with an empty Realm field](https://filex.sh/shots/realm/login-realm-1440.92ee6e9ac5a1.png) | ![A tenant's own sign-in page, its realm filled in](https://filex.sh/shots/realm/login-realm-locked-1440.dd8bca074a37.png) |
 
 **The handoff to a tenant's own address.** The session cookie belongs to the
 host it was set on. A realm typed on the platform's page for a tenant that has
@@ -783,7 +783,10 @@ section 16.
 
 - **Create (provisioning):** `POST /api/admin/providers` (platform operator
   only) makes the provider row and nothing else. The first administrator is
-  `POST /api/admin/users` with the tenant's `provider_id`; a storage is linked
+  `POST /api/admin/users` with the tenant's `provider_id` - on the panel, the
+  tenant's page → **Add administrator**, which opens Users' own Add user form
+  with the Administrator role and the tenant chosen
+  ([TENANT-ADMIN.md → A tenant's people](TENANT-ADMIN.md#a-tenants-people)); a storage is linked
   with `POST /api/admin/providers/{id}/storages` (`{"storage_id"}`).
   `POST /api/admin/providers` takes the tenant's **`realm`** here and only
   here - the slug when none is given ([Realms](#realms-which-tenant-a-sign-in-is-for)).
@@ -796,6 +799,14 @@ section 16.
 - **Update:** `PATCH /api/admin/providers/{id}` may send the tenant's own realm
   back (a client round-tripping the object); any other realm is
   `400 realm_immutable`, and a slug change leaves the realm as it was.
+- **People:** the operator's Users page names each account's tenant and
+  narrows to one (`/admin/users?tenant=<id>`), and Add user asks which tenant.
+  An account moves to another tenant with `PATCH /api/admin/users/{id}`
+  `{"provider_id"}` (supertenant only) - on the panel, the account's page →
+  **Tenant** → **Move**, after a dialog that says what the move does to that
+  account: the new tenant's storages only, out of other tenants' groups, its
+  SSO bind removed, its sessions left open
+  ([TENANT-ADMIN.md → A tenant's people](TENANT-ADMIN.md#a-tenants-people)).
 - **Suspend:** disable login, keep data (billing/hold). What the tenant's
   people already hold stops too: a session and an API key answer
   `403 {"error":"sign-in is temporarily limited to the platform operator","maintenance":true,"reason":"tenant_suspended"}`,
@@ -1033,6 +1044,10 @@ SELECT id, email FROM users WHERE provider_id = (SELECT id FROM providers WHERE 
 ```
 PATCH /api/admin/users/{id}   {"provider_id": <tenant>}     # supertenant admin only
 ```
+
+On the panel that is the account's page → **Tenant** → **Move**, and Users
+narrowed to the platform's own tenant lists the accounts the WARN names
+([TENANT-ADMIN.md → A tenant's people](TENANT-ADMIN.md#a-tenants-people)).
 
 ### 16.3 Cross-tenant reads that remain
 

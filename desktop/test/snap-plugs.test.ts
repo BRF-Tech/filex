@@ -15,6 +15,7 @@ import test from 'node:test';
 import {
   REMOVABLE_MEDIA_ROOTS,
   exitCodeOf,
+  hiddenInSnapHome,
   onRemovableMedia,
   plugStateOf,
   removableMediaAdvice,
@@ -145,5 +146,52 @@ test('choosing a sync folder in the snap asks snapd only for a folder under the 
     const run = fakeSnapctl(1);
     assert.equal(await syncFolderAdvice('/media/alice/usb', channel, SNAP_ENV, run), null, String(channel));
     assert.deepEqual(run.calls, [], String(channel));
+  }
+});
+
+// #510 (GitHub #188): a single file is synced where its program reads it, and
+// for settings that is a hidden name at the top of the home folder - which the
+// snap's `home` interface never reaches, whatever is connected.
+test('in the snap, hidden entries at the top of the home folder and what is inside them are out of reach', () => {
+  const home = '/home/alice';
+  for (const target of [
+    '/home/alice/.bashrc',
+    '/home/alice/.config',
+    '/home/alice/.config/app/settings.json',
+    '/home/alice/..hidden',
+    // Normalized first.
+    '/home/alice/./.vimrc',
+    '/home/alice/docs/../.ssh/config',
+    '/home//alice/.profile',
+  ]) {
+    assert.equal(hiddenInSnapHome(target, 'snap', home), true, target);
+  }
+  for (const target of [
+    // Not hidden at the top: the home interface reaches it.
+    '/home/alice/notes.txt',
+    '/home/alice/projects/.env',
+    '/home/alice/dotfiles/.bashrc',
+    '/home/alice/filex/example.com',
+    // The home folder itself, and places outside it.
+    '/home/alice',
+    '/home/alice/',
+    '/home/bob/.bashrc',
+    '/home/alice2/.bashrc',
+    '/etc/.hidden',
+    '/home/alice/../.bashrc',
+    // Not a Linux absolute path.
+    '.bashrc',
+    'C:\\Users\\alice\\.bashrc',
+    '',
+  ]) {
+    assert.equal(hiddenInSnapHome(target, 'snap', home), false, target);
+  }
+  // A trailing slash on the home folder changes nothing.
+  assert.equal(hiddenInSnapHome('/home/alice/.bashrc', 'snap', '/home/alice/'), true);
+  // No home to compare with: nothing is refused.
+  assert.equal(hiddenInSnapHome('/home/alice/.bashrc', 'snap', ''), false);
+  // Every other copy of the app reaches them.
+  for (const channel of [null, 'flatpak', 'aur', 'msstore']) {
+    assert.equal(hiddenInSnapHome('/home/alice/.bashrc', channel, home), false, String(channel));
   }
 });

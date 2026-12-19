@@ -80,6 +80,11 @@ export function normalizeTenant(t: Tenant): Tenant {
   return { ...t, storage_ids: Array.isArray(t.storage_ids) ? t.storage_ids : [] };
 }
 
+/** The order every list of tenants is read in: the platform's own first, then by name. */
+export function platformFirst(a: Tenant, b: Tenant): number {
+  return Number(b.is_supertenant) - Number(a.is_supertenant) || a.name.localeCompare(b.name);
+}
+
 export const TenantsApi = {
   async list(): Promise<TenantList> {
     const { data } = await api.get<TenantList>('/admin/providers/');

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import { RouterLink, useRouter } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { Plus, Trash2, Pencil, KeyRound, RefreshCcw, Eye, EyeOff, Wand2 } from 'lucide-vue-next';
 
@@ -21,6 +21,8 @@ import { RolesApi, type PermissionRule } from '@/api/roles';
 import { GroupsApi, type Group, type Membership } from '@/api/groups';
 import { useAuthStore } from '@/stores/auth';
 import { roleDescription, roleName } from '@/lib/roleName';
+import { inTenant } from '@/lib/tenancy';
+import { useOperatorTenants } from '@/composables/useOperatorTenants';
 import Input from '@/components/ui/Input.vue';
 import Select from '@/components/ui/Select.vue';
 import Modal from '@/components/ui/Modal.vue';
@@ -30,6 +32,7 @@ import QuotaField from '@/components/QuotaField.vue';
 import ResetPasswordModal from '@/components/ResetPasswordModal.vue';
 
 const { t, locale } = useI18n();
+const route = useRoute();
 const router = useRouter();
 const users = useUsersStore();
 // ⚠ On a public demo the account on screen is the SHARED one every visitor
@@ -49,6 +52,26 @@ const role = ref<string>('');
 const groupFilter = ref<string>('');
 /** "" is every account; `waiting` the ones waiting for approval or confirmation (task #400). */
 const stateFilter = ref<string>('');
+/*
+ * The tenants (GitHub #189): the platform operator of a multi-tenant install
+ * sees every tenant's accounts here, so the list says whose each one is (the
+ * Tenant column), narrows to one tenant, and Add user asks which tenant the
+ * new account belongs to. A tenant's own administrator sees none of it: the
+ * server lists only their tenant's accounts and makes every new one there.
+ *
+ * The tenant filter lives in the address (`?tenant=<id>`), so a tenant's page
+ * links to its people, and `?add=<role>` opens Add user with that role and
+ * that tenant chosen (the tenant page's "Add administrator").
+ */
+const { operator, tenants, load: loadTenants, platform, tenantOf, label: tenantLabel, options: tenantOptions } = useOperatorTenants();
+const tenantFilter = computed<string>({
+  get: () => (operator.value && typeof route.query.tenant === 'string' ? route.query.tenant : ''),
+  set: (v) => void router.replace({ query: { ...route.query, tenant: v || undefined } }),
+});
+const tenantFilterOptions = computed(() => [
+  { value: '', label: t('users.tenant.all') },
+  ...tenantOptions.value.map((o) => ({ value: String(o.value), label: o.label })),
+]);
 const page = ref(1);
 const pageSize = 25;
 
@@ -101,6 +124,22 @@ watch(newRole, (r) => {
 /** Hand-made groups to put the new account in. */
 const newGroups = ref<number[]>([]);
 const handGroups = ref<Group[]>([]);
+/**
+ * The tenant the new account belongs to - asked of the platform operator
+ * only (null for everybody else: the server makes the account in their own
+ * tenant). The groups and custom roles offered follow it: another tenant's
+ * would be refused once the account exists (lib/tenancy inTenant).
+ */
+const newTenant = ref<number | null>(null);
+const offeredFor = <T extends { provider_id?: number | null }>(item: T) =>
+  newTenant.value === null || inTenant(item, newTenant.value);
+watch(newTenant, () => {
+  const offered = new Set(handGroups.value.filter(offeredFor).map((g) => g.id));
+  newGroups.value = newGroups.value.filter((id) => offered.has(id));
+  if (newRole.value.startsWith('custom:') && !createRoleOptions.value.some((o) => o.value === newRole.value)) {
+    newRole.value = 'viewer';
+  }
+});
 /** Suggestions follow the address until a box is typed into by hand. */
 const SUGGEST_DELAY_MS = 250;
 const nameTouched = ref(false);
@@ -226,11 +265,16 @@ function resetCreate() {
   createFailure.value = '';
   directoryRefusal.value = null;
 }
-function openCreate() {
+/** `role` and `tenant` come chosen when the dialog is opened for them (`?add=`). */
+function openCreate(preset: { role?: string; tenant?: number } = {}) {
   resetCreate();
-  newRole.value = 'viewer';
+  newRole.value = preset.role ?? 'viewer';
   newAccess.value = 'password';
   newGroups.value = [];
+  // The tenant the list is narrowed to, else the platform's own.
+  newTenant.value = operator.value
+    ? (tenantOf(preset.tenant ?? Number(tenantFilter.value))?.id ?? platform.value?.id ?? null)
+    : null;
   newQuota.value = null;
   quotaTouched.value = false;
   askQuota(newRole.value);
@@ -247,7 +291,9 @@ function openCreate() {
 const accessOptions = computed(() =>
   (['password', 'invite', 'none'] as const).map((v) => ({ value: v, label: t(`users.add.access.${v}`) })),
 );
-const groupChoices = computed(() => handGroups.value.map((g) => ({ value: String(g.id), label: g.name })));
+const groupChoices = computed(() =>
+  handGroups.value.filter(offeredFor).map((g) => ({ value: String(g.id), label: g.name })),
+);
 
 async function load() {
   await Promise.all([
@@ -259,6 +305,7 @@ async function load() {
     }),
     loadCustom(),
     loadGroups(),
+    loadTenants(),
   ]);
 }
 
@@ -355,7 +402,7 @@ watch(q, () => {
     void users.fetch({ q: q.value.trim() || undefined, role: undefined, page: 1, page_size: pageSize });
   }, 250);
 });
-watch([role, groupFilter, stateFilter], () => {
+watch([role, groupFilter, stateFilter, tenantFilter], () => {
   page.value = 1;
 });
 
@@ -374,7 +421,7 @@ const roleOptions = computed(() => [
 
 const createRoleOptions = computed(() => [
   ...builtinRoleOptions.value,
-  ...customRoleList.value.map((r) => ({ value: `custom:${r.id}`, label: r.name })),
+  ...customRules.value.filter(offeredFor).map((r) => ({ value: `custom:${r.id}`, label: roleName(r, locale.value) })),
 ]);
 
 /* Task #400: the accounts waiting for an administrator's approval or for
@@ -393,9 +440,11 @@ const visibleRows = computed(() => {
   const f = role.value;
   const gf = groupFilter.value === '' ? null : Number(groupFilter.value);
   const waiting = stateFilter.value === 'waiting';
-  if (!f && gf === null && !waiting) return users.page.items;
+  const tf = tenantFilter.value === '' ? null : Number(tenantFilter.value);
+  if (!f && gf === null && !waiting && tf === null) return users.page.items;
   return users.page.items.filter((u) => {
     if (waiting && !isWaiting(u)) return false;
+    if (tf !== null && u.provider_id !== tf) return false;
     if (gf !== null && !(groupsOf.value.get(u.id) ?? []).some((g) => g.id === gf)) return false;
     if (!f) return true;
     const held = u.role !== 'admin' ? roleIdOf.value.get(u.id) : undefined;
@@ -447,6 +496,21 @@ const pagedRows = computed(() => sortedRows.value.slice((page.value - 1) * pageS
 const columns = computed<DataColumn<User>[]>(() => [
   { id: 'email', label: t('common.email'), sortable: true, width: 240 },
   { id: 'display_name', label: t('users.fields.displayName'), sortable: true, width: 180 },
+  // Whose account it is: the platform operator's list holds every tenant's.
+  ...(operator.value && tenants.value.length
+    ? [
+        {
+          id: 'tenant',
+          label: t('users.fields.tenant'),
+          sortable: true,
+          width: 160,
+          sortValue: (u: User) => {
+            const p = tenantOf(u.provider_id);
+            return p ? tenantLabel(p) : null;
+          },
+        },
+      ]
+    : []),
   {
     id: 'auth_source',
     label: t('users.fields.source'),
@@ -532,6 +596,7 @@ async function submitCreate(another = false, anyway = false) {
       // Sent as it stands, so a custom role's own quota is the one given (the
       // server, left to itself, would give the Viewer's it is made as).
       quota_bytes: newQuota.value !== null && newQuota.value >= 0 ? newQuota.value : undefined,
+      provider_id: newTenant.value ?? undefined,
     });
     if (customId) {
       try {
@@ -589,7 +654,17 @@ async function confirmDelete() {
   }
 }
 
-onMounted(load);
+/* `?add=<role>` (the tenant page's "Add administrator"): Add user opens with
+ * that role and the address's tenant chosen, once - the parameter is taken
+ * out of the address, so going back or reloading does not open it again. */
+const PRESET_ROLES = new Set(['admin', 'user', 'viewer']);
+onMounted(async () => {
+  await load();
+  const want = route.query.add;
+  if (typeof want !== 'string' || !PRESET_ROLES.has(want)) return;
+  await router.replace({ query: { ...route.query, add: undefined } });
+  if (!caps.demoReadOnly) openCreate({ role: want });
+});
 
 /** The row's verbs. They were three unlabelled icon buttons — a pencil, a key
  *  and a bin — which is the row the owner pointed at ("karma karışık"): the
@@ -635,7 +710,7 @@ function onRowAction(key: string, row: User) {
           <RefreshCcw class="h-4 w-4" />
           {{ t('common.refresh') }}
         </Button>
-        <Button v-if="!caps.demoReadOnly" @click="openCreate">
+        <Button v-if="!caps.demoReadOnly" data-testid="users-add" @click="openCreate()">
           <Plus class="h-4 w-4" />
           {{ t('users.addNew') }}
         </Button>
@@ -666,6 +741,14 @@ function onRowAction(key: string, row: User) {
           size="sm"
           class="w-60"
           autocomplete="off"
+        />
+        <Select
+          v-if="operator && tenants.length"
+          v-model="tenantFilter"
+          :options="tenantFilterOptions"
+          size="sm"
+          :aria-label="t('users.fields.tenant')"
+          data-testid="users-tenant-filter"
         />
         <Select v-model="role" :options="roleOptions" size="sm" />
         <Select
@@ -745,6 +828,16 @@ function onRowAction(key: string, row: User) {
           {{ t('users.status.disabled') }}
         </Badge>
         </span>
+      </template>
+
+      <template #cell-tenant="{ row }">
+        <RouterLink
+          v-if="tenantOf((row as User).provider_id)"
+          :to="{ name: 'tenants.edit', params: { id: (row as User).provider_id as number } }"
+          class="hover:underline"
+          :data-testid="`user-tenant-${(row as User).id}`"
+        ><bdi>{{ tenantLabel(tenantOf((row as User).provider_id)!) }}</bdi></RouterLink>
+        <span v-else class="text-xs text-zinc-500">-</span>
       </template>
 
       <template #cell-auth_source="{ row }">
@@ -847,8 +940,21 @@ function onRowAction(key: string, row: User) {
             @update:model-value="usernameTouched = true"
           />
         </div>
+        <!-- The platform operator's question alone (GitHub #189): a tenant's
+             administrator adds people to their own tenant, which the server
+             decides. -->
+        <Select
+          v-if="operator && newTenant !== null"
+          :model-value="newTenant"
+          :options="tenantOptions"
+          :label="t('users.fields.tenant')"
+          :hint="t('users.tenant.addHint')"
+          name="new-user-tenant"
+          data-testid="user-create-tenant"
+          @update:model-value="(v: string | number | null) => (newTenant = Number(v))"
+        />
         <div>
-          <Select v-model="newRole" :options="createRoleOptions" :label="t('common.role')" />
+          <Select v-model="newRole" :options="createRoleOptions" :label="t('common.role')" data-testid="user-create-role" />
           <p class="mt-1 text-xs text-zinc-500" data-testid="user-create-role-hint">{{ newRoleHint }}</p>
         </div>
         <QuotaField

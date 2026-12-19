@@ -7141,6 +7141,7 @@ function keepActionsFor(sel: FileNode[]): ContextAction[] {
     state: keepStateOf(keepRemoteOf(sel[0]!)),
     dir: sel[0]!.type === 'dir',
     syncTo: typeof ds.syncTo === 'function',
+    syncToFiles: ds.syncToFiles === true,
   });
 }
 
@@ -7855,11 +7856,14 @@ async function dispatchItemAction(key: string, targets: FileNode[]) {
     }
     case 'sync-to': {
       /* #481 — the host's own "Sync a folder…" flow (it asks where on this
-         computer), with this folder as the server side. */
+         computer), with this folder as the server side; #510 — or this file,
+         where the host takes files (`syncToFiles`, lib/keepMenu). */
       const syncTo = desktopSync.value?.syncTo;
-      if (!syncTo || !targets[0]) break;
-      const remote = keepRemoteOf(targets[0]);
-      await startKeeping(remote, () => syncTo(remote));
+      const node = targets[0];
+      if (!syncTo || !node) break;
+      const remote = keepRemoteOf(node);
+      const kind = node.type === 'file' ? 'file' : 'dir';
+      await startKeeping(remote, () => syncTo(remote, kind));
       break;
     }
     case 'keep-online': {

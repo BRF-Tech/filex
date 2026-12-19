@@ -5,16 +5,22 @@
  * whether it may sign in, the storages its people reach, and deleting it. The
  * server holds every line (handlers/providers.go) and a refusal comes back on
  * the field it is about.
+ *
+ * Its people (GitHub #189): how many, who administers it, a way to Users
+ * narrowed to this tenant (`?tenant=`), and "Add administrator" - Users' own
+ * Add user form, opened with the Administrator role and this tenant chosen
+ * (`?add=admin`). There is one form for a new account, and it is that one.
  */
 import { computed, onMounted, ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { ArrowLeft, Building2, Database, Save, Trash2, Link2 } from 'lucide-vue-next';
-import { DataTable, type ContextAction, type DataColumn } from '@brftech/filex-core';
+import { ArrowLeft, Building2, Database, Save, Trash2, Link2, UserPlus, Users as UsersIcon } from 'lucide-vue-next';
+import { DataTable, personName, type ContextAction, type DataColumn } from '@brftech/filex-core';
 
 import { TenantsApi, tenantRefusal, type Tenant, type TenantInput } from '@/api/tenants';
 import { StoragesApi } from '@/api/storages';
-import type { StorageRef } from '@/api/types';
+import type { StorageRef, User } from '@/api/types';
+import { UsersApi } from '@/api/users';
 import { extractError } from '@/api/client';
 import { secretNeededOf } from '@/lib/secretNeeded';
 import { useToastStore } from '@/stores/toast';
@@ -58,15 +64,22 @@ const form = ref({
   enabled: true,
 });
 
+/** The tenant's administrators, by name (best effort: none when unread). */
+const admins = ref<User[]>([]);
+const adminsRead = ref(false);
+
 async function load() {
   loading.value = true;
   try {
-    const [p, ss] = await Promise.all([
+    const [p, ss, people] = await Promise.all([
       TenantsApi.get(id.value),
       // Best effort: without it a linked storage shows as its number.
       StoragesApi.list().catch(() => [] as StorageRef[]),
+      UsersApi.list().then((r) => r.items).catch(() => null),
     ]);
     storages.value = ss;
+    adminsRead.value = people !== null;
+    admins.value = (people ?? []).filter((u) => u.provider_id === p.id && u.role === 'admin');
     apply(p);
   } catch (e) {
     toast.error(extractError(e, t('errors.generic')));
@@ -97,6 +110,7 @@ function apply(p: Tenant) {
 }
 
 const platform = computed(() => tenant.value?.is_supertenant === true);
+const peopleQuery = computed(() => ({ tenant: String(id.value) }));
 
 /** The trust setting's line: the upgrade's note first when it set the value. */
 const trustHint = computed(() => {
@@ -222,6 +236,39 @@ async function confirmDelete() {
       <Button variant="ghost" size="sm" @click="router.push({ name: 'tenants' })">
         <ArrowLeft class="h-4 w-4 rtl:rotate-180" /> {{ t('common.back') }}
       </Button>
+    </div>
+
+    <!-- Its people: who administers it, all of them on Users, and a first
+         (or another) administrator through Users' own Add user form. -->
+    <div class="card card-body space-y-3" data-testid="tenant-people">
+      <h2 class="flex items-center gap-2 text-base font-semibold"><UsersIcon class="h-4 w-4" /> {{ t('tenants.peopleTitle') }}</h2>
+      <p v-if="admins.length" class="text-sm" data-testid="tenant-admins">
+        <span class="text-zinc-500 dark:text-zinc-400">{{ t('tenants.adminsLabel') }}</span>
+        {{ ' ' }}
+        <template v-for="(a, i) in admins" :key="a.id">
+          <RouterLink :to="{ name: 'users.edit', params: { id: a.id } }" class="font-medium hover:underline"><bdi>{{ personName(a) }}</bdi></RouterLink><span v-if="i < admins.length - 1">, </span>
+        </template>
+      </p>
+      <p
+        v-else-if="adminsRead && !platform"
+        class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200"
+        data-testid="tenant-no-admin"
+      >{{ t('tenants.noAdmin') }}</p>
+      <div class="flex items-center gap-2 flex-wrap">
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid="tenant-people-link"
+          @click="router.push({ name: 'users', query: peopleQuery })"
+        >{{ t('tenants.showPeople') }}</Button>
+        <Button
+          size="sm"
+          data-testid="tenant-add-admin"
+          @click="router.push({ name: 'users', query: { ...peopleQuery, add: 'admin' } })"
+        >
+          <UserPlus class="h-4 w-4" /> {{ t('tenants.addAdmin') }}
+        </Button>
+      </div>
     </div>
 
     <form class="space-y-5" data-testid="tenant-form" @submit.prevent="save">

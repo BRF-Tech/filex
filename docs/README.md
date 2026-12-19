@@ -348,8 +348,10 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   [Files On-Demand in File Explorer](DESKTOP.md#files-on-demand-in-file-explorer-windows)
   on Windows: every file listed, downloaded when it is opened (0.68);
   [plain HTTP to a private IPv4 address you typed](DESKTOP.md#signing-in), after a
-  warning (0.69), and [an account's own folder kept under its owner's
-  name](DESKTOP.md#keeping-folders-on-this-computer) (0.69)
+  warning (0.69), [an account's own folder kept under its owner's
+  name](DESKTOP.md#keeping-folders-on-this-computer) (0.69), and
+  [a single file synced where it belongs](DESKTOP.md#a-single-file), such as
+  a settings file (0.71)
 - [Folder sync](SYNC.md) - how a folder on your PC is kept in step with the server;
   [the engine's event stream](SYNC.md#the-event-stream---json) a program (the desktop
   app) reads instead of its lines, [`filex sync window`](SYNC.md#filex-sync-window),
@@ -477,7 +479,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   tenant's own address on WebDAV and FTPS, and the handoff to a tenant's address
 - [Tenant self-service](TENANT-ADMIN.md) - the Tenants screen, sign-in providers
   bound to tenants, a tenant's own OIDC and LDAP, platform subdomains, own
-  domains proven by a CNAME and their certificates
+  domains proven by a CNAME and their certificates, and
+  [a tenant's people](TENANT-ADMIN.md#a-tenants-people): its first
+  administrator and its accounts added, and moved, from the panel (0.71)
 
 ## Deployment
 

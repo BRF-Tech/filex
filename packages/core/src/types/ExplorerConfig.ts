@@ -1066,11 +1066,11 @@ export interface ExplorerConfig {
    * Present only when the explorer runs inside the filex desktop app; the
    * shell passes functions that talk to its sync engine, and the explorer
    * grows "Keep on this computer" / "Sync this folder…" / "Online only"
-   * entries on folder menus.
+   * entries on folder and file menus.
    * Absent (web admin, embeds): nothing about it renders.
    *
-   * Folders only, by design: the sync engine pairs directories, and a file
-   * rides along with the folder that holds it.
+   * A file is kept or synced as a single-file pair: the engine pairs it by
+   * itself, under the same name on both sides.
    */
   desktopSync?: {
     cancel?: () => void;
@@ -1093,8 +1093,18 @@ export interface ExplorerConfig {
      * this computer" (lib/keepMenu). Resolves once the pair is registered or
      * the person cancelled the host's folder dialog — re-read `kept`.
      * Optional: a host without it offers Keep only.
+     *
+     * `kind` is 'file' only where the host sets `syncToFiles` (#510): the
+     * host then asks for the folder the file goes in, and keeps the file there
+     * under its own name.
      */
-    syncTo?: (remote: string) => Promise<void>;
+    syncTo?: (remote: string, kind?: 'dir' | 'file') => Promise<void>;
+    /**
+     * #510 — `syncTo` takes a single file too (`kind` 'file'): file menus
+     * offer "Sync this file…". Without it the row is on folders only, so a
+     * host written for folders is never handed a file.
+     */
+    syncToFiles?: boolean;
     /** Live engine state, for the row badges and the bottom progress strip.
      *  `active` is the folder being worked on right now — the engine walks
      *  its pairs one at a time — or null between runs. */

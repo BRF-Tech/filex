@@ -22,3 +22,18 @@ export function tenancyOn(caps: Pick<Capabilities, 'multi_tenant' | 'realm'> | n
   if (typeof caps.multi_tenant === 'boolean') return caps.multi_tenant;
   return caps.realm?.enabled === true;
 }
+
+/**
+ * Whether a group or a custom role can be given to an account of tenant
+ * `tenantId`: an install-wide one (no tenant) can, one of that tenant can,
+ * another tenant's cannot. It is the server's rule (perm.GroupInScope; adding
+ * a member and giving a role refuse the rest, "belongs to another tenant"),
+ * applied here while the platform operator picks the tenant of a new account,
+ * so the form offers only what the server will take. Its cases are
+ * `tenant_scope` in backend/internal/api/handlers/testdata/rule-mirrors.json,
+ * which both sides test against.
+ */
+export function inTenant(item: { provider_id?: number | null }, tenantId: number | null | undefined): boolean {
+  if (item.provider_id === null || item.provider_id === undefined) return true;
+  return tenantId !== null && tenantId !== undefined && item.provider_id === tenantId;
+}

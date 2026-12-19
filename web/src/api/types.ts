@@ -43,6 +43,10 @@ export interface User {
   auth_directory?: string;
   /** An administrator because a group gives its members Administrator (00086). */
   admin_by_group?: boolean;
+  /** The tenant (provider) the account belongs to (docs/MULTI-TENANCY.md);
+   *  absent for an account of no tenant. Only the platform operator sees it
+   *  differ from row to row. */
+  provider_id?: number | null;
 }
 
 export interface MeResponse {

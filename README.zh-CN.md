@@ -189,7 +189,7 @@ docker run -p 5212:5212 \
 </td>
 <td width="50%" valign="top">
 
-![在文件夹中搜索](https://filex.sh/shots/driveshell/driveshell-search-1440.ae30290735c6.png)
+![在文件夹中搜索](https://filex.sh/shots/driveshell/driveshell-search-1440.2536c373425f.png)
 
 <sub>在这个文件夹中搜索；`⌘K` / `Ctrl K` 把查询交给命令面板</sub>
 
@@ -324,7 +324,7 @@ docker run -p 5212:5212 \
 </td>
 <td width="50%" valign="top">
 
-![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.5702700accc5.png)
+![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.0c63b20d75ff.png)
 
 <sub>API keys（API 密钥）：在资源管理器或嵌入端里签发你自己的密钥（凭某个人的会话或令牌；用一个共享的*应用*令牌做代理的嵌入端没有这个条目）</sub>
 
@@ -500,7 +500,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![账户被锁定时的登录表单](https://filex.sh/shots/loginsecurity/login-locked-1440.7d1debdc2d95.png)
+![账户被锁定时的登录表单](https://filex.sh/shots/loginsecurity/login-locked-1440.2c8df0d4b8c2.png)
 
 <sub>…以及账户被锁定时登录表单显示的内容，锁定的倒计时就在按钮上</sub>
 

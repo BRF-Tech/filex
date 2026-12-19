@@ -18,6 +18,12 @@ export interface UserCreateRequest {
    * (startingQuota).
    */
   quota_bytes?: number;
+  /**
+   * The tenant it belongs to (docs/MULTI-TENANCY.md). The platform operator
+   * names one; left out, the server puts it in the caller's own tenant - a
+   * tenant's administrator never names another (403).
+   */
+  provider_id?: number;
 }
 
 /** A new account and — invited — whether the letter went out, or its first
@@ -35,6 +41,13 @@ export interface UserUpdateRequest {
   /** Remove the account's SSO bind: its next SSO sign-in is matched by its
    *  email address again (docs/SSO.md). */
   sso_unlink?: boolean;
+  /**
+   * Move the account to another tenant - the platform operator's alone (403
+   * for anybody else). The server takes it out of the groups of the tenant it
+   * leaves and removes its SSO bind (handlers/users.go Update,
+   * db SetUserProvider).
+   */
+  provider_id?: number;
 }
 
 export interface UserListParams {

@@ -38,6 +38,7 @@ const { tenantsApi, tenantRow } = vi.hoisted(() => {
 });
 vi.mock('@/api/tenants', async (orig) => ({ ...(await orig<object>()), TenantsApi: tenantsApi }));
 vi.mock('@/api/storages', () => ({ StoragesApi: { list: vi.fn(async () => []) } }));
+vi.mock('@/api/users', () => ({ UsersApi: { list: vi.fn(async () => ({ items: [], total: 0, page: 1, page_size: 1 })) } }));
 vi.mock('@/api/tenantSelf', async (orig) => ({
   ...(await orig<object>()),
   TenantSelfApi: {
@@ -92,6 +93,8 @@ describe('a tenant’s own OIDC', () => {
       routes: [
         { path: '/tenants', name: 'tenants', component: { template: '<div />' } },
         { path: '/tenants/:id', name: 'tenants.edit', component: TenantEdit },
+        { path: '/users', name: 'users', component: { template: '<div />' } },
+        { path: '/users/:id', name: 'users.edit', component: { template: '<div />' } },
       ],
     });
     await router.push('/tenants/2');

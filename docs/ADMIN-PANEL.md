@@ -33,7 +33,7 @@ People, Settings, Maintenance & records:
 
 ![The Settings panel open over Admin → Settings → General: three columns, a line under every page](https://filex.sh/shots/megamenu/settings-panel-1440.c7c20eb23133.png)
 
-![The Settings panel in Turkish, in the dark theme](https://filex.sh/shots/megamenu/settings-dark-tr-1440.abcb5a9551a1.png)
+![The Settings panel in Turkish, in the dark theme](https://filex.sh/shots/megamenu/settings-dark-tr-1440.7d56953e4946.png)
 
 Every page is two clicks away: the panel's button, then the page. The
 page's own sub-pages (a storage's settings, a person's page, a file's
@@ -77,6 +77,11 @@ the same rule the server applies to each page's API:
 - On a **multi-tenant** install, *Tenants* is the platform operator's and *My
   tenant* is a tenant administrator's; a single-tenant install shows neither,
   and their addresses lead to the dashboard ([Multi-tenancy](MULTI-TENANCY.md)).
+  The operator's *Users* page also names each account's tenant (a Tenant
+  column and filter), *Add user* asks which tenant, and an account's page
+  moves it to another; a tenant's administrator sees none of it, and every
+  account they add is their own tenant's
+  ([A tenant's people](TENANT-ADMIN.md#a-tenants-people)).
 - A **tenant's administrator** is not offered the pages about the instance,
   whose every call the server refuses them (`403 supertenant_only`) - on
   read and on write:

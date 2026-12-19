@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.71.0] - 2026-12-19
+
+### Added
+
+- **Sync a single file where it belongs on this computer** (requested by
+  @LandStander27 in [GitHub #188](https://github.com/BRF-Tech/filex/issues/188);
+  task #510). In the desktop app, **right-click a file → Sync this file…**, or
+  click a file in *App settings → Sync a folder…* (the picker lists files now)
+  and press **Sync this file**: the app asks for a folder and keeps the file in
+  it under its own name, so a settings file can stay where its program reads
+  it, the same on every computer. It is the single-file pair `filex sync add
+  --file` has made from a terminal: only the file's folder is watched, one
+  level deep, and a file of that name already there is kept if it matches and
+  kept beside the server's copy if it does not. In the Snap package, hidden
+  files and folders at the top of the home folder (`~/.bashrc`, `~/.config/…`)
+  are out of a snap's reach: the app says so instead of pairing them, for
+  folders too ([DESKTOP.md](docs/DESKTOP.md#a-single-file)).
+- Embedding: `desktopSync.syncToFiles` tells the explorer that the host's
+  `syncTo` takes a file too (`syncTo(remote, 'file')`); only then do file menus
+  offer *Sync this file…*.
+- **The platform operator adds and moves a tenant's people on the panel**
+  (GitHub #189; task #511). On a multi-tenant install **Users** has a
+  **Tenant** column and a tenant filter kept in the address
+  (`/admin/users?tenant=<id>`), and **Add user** asks which tenant the account
+  belongs to, starting at the platform's own; it offers only the groups and
+  custom roles an account of that tenant can be given. A tenant's page shows
+  its **People** - its administrators, or that it has none yet - with **Show
+  its people** and **Add administrator**, which opens the same Add user form
+  with the Administrator role and the tenant chosen, so a new tenant gets its
+  first administrator without the API. An account's page moves it to another
+  tenant after a dialog that says what the move does to it: the new tenant's
+  storages only, out of other tenants' groups and their roles, a custom role
+  of another tenant switched off, its SSO bind removed, its sessions left
+  open, and a tenant left without administrator. A tenant's administrator sees
+  none of this, and runs their own tenant's people, groups, roles and folder
+  access as before ([TENANT-ADMIN.md](./docs/TENANT-ADMIN.md#a-tenants-people)).
+
 ## [0.70.1] - 2026-12-17
 
 ### Added

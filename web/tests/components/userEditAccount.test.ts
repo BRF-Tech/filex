@@ -53,8 +53,9 @@ vi.mock('@/api/quota', () => ({
   quotaApi: { adminGet: vi.fn(async () => ({ quota_bytes: 0, used_bytes: 0, percent_used: 0, unlimited: true })) },
 }));
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { id: '7' } }),
+  useRoute: () => ({ params: { id: '7' }, query: {} }),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  RouterLink: { template: '<a><slot /></a>' },
 }));
 
 import UserEdit from '@/views/UserEdit.vue';

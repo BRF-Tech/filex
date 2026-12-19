@@ -50,7 +50,7 @@ import {
 import { beginBrowserAuth, exchangeCode, parseAuthDeepLink, revokeToken, type PendingAuth } from './browser-auth.js';
 import { failureOf, signInView, type SignInFailure } from './signin-flow.js';
 import { keychainAdvice, keychainCommand } from './keychain.js';
-import { snapPlugState, syncFolderAdvice, type PlugAdvice, type PlugState } from './snap-plugs.js';
+import { hiddenInSnapHome, snapPlugState, syncFolderAdvice, type PlugAdvice, type PlugState } from './snap-plugs.js';
 import {
   APPIMAGE_DESKTOP_ENTRY,
   CURRENT_CHANNEL,
@@ -1993,6 +1993,24 @@ const SYNC_STRINGS: Bilingual = {
     'Bağlandığında filex /media, /run/media ve /mnt altındaki her klasörü okuyup yazabilir - yalnızca bunu değil, hepsini. Buna razıysan bir terminalde bunu bir kez çalıştır, sonra klasörü yeniden seç:\n\n{command}',
   ],
   mediaCopy: ['Copy the command', 'Komutu kopyala'],
+  // A place hidden at the top of the home folder (`~/.bashrc`, `~/.config/…`),
+  // chosen in the snap: its `home` interface never reaches those, and there is
+  // no plug to connect for them (src/snap-plugs.ts → hiddenInSnapHome).
+  snapHiddenTitle: ['filex cannot sync this here', 'filex bunu burada eşitleyemez'],
+  snapHiddenMessage: [
+    '{target} is hidden at the top of your home folder, and the filex snap cannot read or write hidden files and folders there.',
+    '{target} ev klasörünün en üstünde gizli; filex snap paketi oradaki gizli dosya ve klasörleri okuyup yazamaz.',
+  ],
+  snapHiddenDetail: [
+    'Snap packages are kept away from them, and no setting of this snap opens them. Choose a place that is not hidden, or install filex from the .deb, .rpm or AppImage package, which can sync it.',
+    'Snap paketleri onlardan uzak tutulur ve bu snap\'in hiçbir ayarı onları açmaz. Gizli olmayan bir yer seç ya da filex\'i bunu eşitleyebilen .deb, .rpm veya AppImage paketinden kur.',
+  ],
+  syncFileTitle: ['Choose the folder to keep “{name}” in', '“{name}” dosyasının tutulacağı klasörü seç'],
+  syncFileButton: ['Keep it here', 'Burada tut'],
+  syncFileStorageRoot: [
+    'Choose a file on the server, not a storage.',
+    'Bir depolama değil, sunucudaki bir dosya seç.',
+  ],
   unexpectedTitle: ['filex hit an unexpected error', 'filex beklenmedik bir hatayla karşılaştı'],
   discardTitle: ['Delete held items from this computer', 'Bekleyen öğeleri bu bilgisayardan sil'],
   discardMessageOne: ['Delete the 1 held item from this computer?', 'Bekleyen 1 öğe bu bilgisayardan silinsin mi?'],
@@ -2463,6 +2481,7 @@ async function askHttpConsent(server: string, parent: BrowserWindow | null): Pro
 async function pickSyncFolder(opts: { title?: string; buttonLabel?: string; defaultPath?: string } = {}): Promise<string | null> {
   const dir = await pickDirectory(opts);
   if (!dir) return null;
+  if (!(await snapReaches(dir))) return null;
   const advice = await syncFolderAdvice(dir, CURRENT_CHANNEL, process.env);
   if (!advice) return dir;
   await explainRemovableMedia(dir, advice);
@@ -2497,6 +2516,34 @@ async function explainRemovableMedia(dir: string, advice: PlugAdvice): Promise<v
     () => ({ response: -1 }),
   );
   if (command && response === 0) clipboard.writeText(command);
+}
+
+/**
+ * False — after saying why — when `target` is a place the snap's `home`
+ * interface cannot reach: hidden at the top of the home folder (#510,
+ * src/snap-plugs.ts → hiddenInSnapHome). Every other copy of the app, and
+ * every other place, is true. Logged, and no dialog under the automated-run
+ * flag (the same convention as explainRemovableMedia).
+ */
+async function snapReaches(target: string): Promise<boolean> {
+  const home = userHome(CURRENT_CHANNEL, process.env, app.getPath('home'));
+  if (!hiddenInSnapHome(target, CURRENT_CHANNEL, home)) return true;
+  log('sync', 'a place hidden at the top of the home folder was chosen in the snap, which cannot reach it; nothing paired', {
+    target,
+  });
+  if (process.env.FILEX_NO_BROWSER === '1') return false;
+  const opts: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title: syncText('snapHiddenTitle'),
+    message: syncText('snapHiddenMessage', { target }),
+    detail: syncText('snapHiddenDetail'),
+    buttons: [openText('ok')],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  };
+  await (mainWindow ? dialog.showMessageBox(mainWindow, opts) : dialog.showMessageBox(opts)).catch(() => undefined);
+  return false;
 }
 
 /** `~/filex/<host>`, in the home the user's file manager opens — not a
@@ -5261,14 +5308,17 @@ function wireIpc(): void {
       files?: { basename: string; type: string }[];
     };
     // At the root the server lists storages, not files; inside one it lists
-    // entries. Both are folders as far as this picker is concerned.
+    // entries. A storage is a folder as far as this picker is concerned.
+    // #510: files are listed too (`dir: false`, after the folders): one can
+    // be synced by itself (sync:add with kind 'file').
     if (!remotePath) {
-      return (body.storages ?? []).map((s) => ({ name: s, path: `${s}://` }));
+      return (body.storages ?? []).map((s) => ({ name: s, path: `${s}://`, dir: true }));
     }
     const base = remotePath.endsWith('://') || remotePath.endsWith('/') ? remotePath : `${remotePath}/`;
-    return (body.files ?? [])
-      .filter((f) => f.type === 'dir')
-      .map((f) => ({ name: f.basename, path: `${base}${f.basename}` }));
+    const entries = (body.files ?? [])
+      .filter((f) => f.type === 'dir' || f.type === 'file')
+      .map((f) => ({ name: f.basename, path: `${base}${f.basename}`, dir: f.type === 'dir' }));
+    return [...entries.filter((e) => e.dir), ...entries.filter((e) => !e.dir)];
   });
 
   // ── "Mount as a drive" (WebDAV) ────────────────────────────────────────
@@ -5527,7 +5577,15 @@ function wireIpc(): void {
   // App settings' "Sync a folder…" (the active account) and the explorer's
   // "Sync this folder…" (#481: the account its window was mounted for, as
   // the keep hooks do, so a rail switch cannot pair it with another one).
-  ipcMain.handle('sync:add', async (_e, remotePath: string, accountId?: string) => {
+  //
+  // #510 (GitHub #188), kind 'file': the explorer's "Sync this file…" or a
+  // file picked in App settings. The person picks the FOLDER here and the file
+  // is kept in it under its own name: a file pair keeps its name on both sides
+  // (the engine refuses anything else, filesync Store.AddPair). A file of that
+  // name already there is never overwritten blindly: the first pass adopts an
+  // identical copy and keeps both of two different ones (the server's beside
+  // it under a conflict name, this one uploaded; filesync plan.go).
+  ipcMain.handle('sync:add', async (_e, remotePath: string, accountId?: string, kind?: string) => {
     const acc = accountId ? state.accounts.find((a) => a.id === String(accountId)) : activeAccount(state);
     if (!acc) throw new Error(accountId ? 'unknown account' : 'no active account');
     const remote = String(remotePath || '').trim();
@@ -5535,6 +5593,24 @@ function wireIpc(): void {
     // a server hosts more than one, and guessing would pair the wrong folder.
     if (!remote.includes('://')) {
       throw new Error('Enter the server folder as storage://path, for example docs://reports');
+    }
+    if (kind === 'file') {
+      const file = normRemote(remote);
+      const rel = file.slice(file.indexOf('://') + 3);
+      // Refused here as well as in the engine, and before any dialog: the wire
+      // path comes from the server's listing (see sync:keep).
+      if (rel.split('/').includes('..')) throw new Error(`not a server file: ${file}`);
+      const name = rel.slice(rel.lastIndexOf('/') + 1);
+      if (!name) throw new Error(syncText('syncFileStorageRoot'));
+      const dir = await pickSyncFolder({ title: syncText('syncFileTitle', { name }), buttonLabel: syncText('syncFileButton') });
+      if (!dir) return publicState();
+      const local = path.join(dir, fsSegment(name));
+      // The folder may be reachable while the file is not: `~/.bashrc` in the
+      // snap (src/snap-plugs.ts → hiddenInSnapHome).
+      if (!(await snapReaches(local))) return publicState();
+      await addPair(local, file, acc.id, true);
+      await refreshPairs();
+      return publicState();
     }
     const localDir = await pickSyncFolder();
     if (!localDir) return publicState();

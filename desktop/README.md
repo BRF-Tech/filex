@@ -18,8 +18,9 @@ app adds the five things a browser tab cannot do:
    counts as no keychain).
 3. **Folder sync in the background, live.** `filex sync run --watch` runs per
    account, supervised by the app and shipped inside it (`build/bin/filex`), so
-   the app and a terminal act on one implementation and one pairing file. The
-   engine follows the server's change stream and the local file system, so an
+   the app and a terminal act on one implementation and one pairing file. A
+   single file pairs too - *Sync this file…* keeps it in a folder you pick,
+   under its own name (0.71). The engine follows the server's change stream and the local file system, so an
    edit on either side arrives in about a second. Since 0.54 the app starts it
    with `--json` (and no `--lang`: the engine asks the server for the
    account's language) and reads its **events**, one JSON object per line
@@ -691,7 +692,7 @@ a server and credentials (`FILEX_SERVER`, `FILEX_EMAIL`, `FILEX_PASSWORD`), and
 | `files-e2e.mjs` · `share-e2e.mjs` | Listing, upload, preview; share links |
 | `share-limit-e2e.mjs` | A capped link hands out exactly that many downloads |
 | `sync-e2e.mjs` | A paired folder actually syncs, both directions |
-| `keep-e2e.mjs` | *Keep on this computer* from a folder's and a file's menu: one pair under the account's filex folder, files on disk without a restart, a kept parent absorbing a kept child, a server path that climbs out refused, the filex folder moved, *Keep online only* with both answers; *Sync this folder…* pairing a folder with one picked elsewhere on the disk, offered only where nothing synced covers it; and an account's own folder kept by itself, named after its owner, kept again after its local copy was left without a second download (makes its own fixture account: run it as the platform administrator) |
+| `keep-e2e.mjs` | *Keep on this computer* from a folder's and a file's menu: one pair under the account's filex folder, files on disk without a restart, a kept parent absorbing a kept child, a server path that climbs out refused, the filex folder moved, *Keep online only* with both answers; *Sync this folder…* pairing a folder with one picked elsewhere on the disk, offered only where nothing synced covers it; *Sync this file…* keeping one file in a folder picked on the disk under its own name, its neighbour left on the server; and an account's own folder kept by itself, named after its owner, kept again after its local copy was left without a second download (makes its own fixture account: run it as the platform administrator) |
 | `update-e2e.mjs` | The updater downloads and stages a newer version - and installs silently |
 | `portable-e2e.mjs` | The portable `.exe` is named so it neither overwrites the installer nor carries a version; the real self-extracting `.exe` starts and loads a page; its data lands in one folder beside it; and Settings says this copy does not update itself instead of sitting at “Checking…” |
 | `lang-e2e.mjs` | The language setting writes the account on the server and moves the shell and the file list; it survives a restart; a signed-out account cannot choose |

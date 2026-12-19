@@ -910,8 +910,8 @@ is one right-click away:
   the same place its folder would (`<root>/<storage>/<path>`), syncs both ways,
   and *Open local folder* shows it among its neighbours rather than opening it.
 - **Somewhere else on the disk?** *Sync this folder…*, next to *Keep on this
-  computer*, asks where instead of using the filex folder
-  ([Syncing folders by hand](#syncing-folders-by-hand)).
+  computer*, asks where instead of using the filex folder; on a file it is
+  *Sync this file…* ([Syncing folders by hand](#syncing-folders-by-hand)).
 - Kept folders offer **📂 Open local folder** and **☁ Keep online only**. Online
   only asks whether the local copy moves to the Trash or stays where it is,
   naming the folder it means; Cancel cancels. When the copy goes to the Trash,
@@ -1153,6 +1153,28 @@ short:
 - Anything sync deletes from this computer was deleted on the server, and is
   restored from the server's **Trash** in the file list (since 0.57 there is no
   local copy: see [SYNC.md](SYNC.md#deletions-are-restored-from-the-servers-trash)).
+
+### A single file
+
+A file can be synced by itself, where it belongs on this computer - a settings
+file where its program reads it, say, kept the same on every computer you use.
+**Right-click the file → Sync this file…**, or choose the file in *App settings
+⚙ → Sync a folder…* (the picker lists files too: click one, then **Sync this
+file**). The app then asks for a **folder**, and the file is kept in it under
+its own name: a file pair has the same name on both sides. To sync
+`docs://settings/.bashrc` as `~/.bashrc`, choose your home folder.
+
+- A file of that name already in the folder is not overwritten: if it is the
+  same as the server's it is simply kept, and if it differs both are kept - the
+  server's copy beside it under a conflict name, yours sent to the server.
+- Only the file's folder is watched, not what is below it.
+- ⚠ **Snap:** the filex snap cannot reach hidden files and folders at the top
+  of your home folder (`~/.bashrc`, `~/.config/…`) - no snap can, and there is
+  nothing to connect for them. The app says so instead of syncing. Hidden names
+  further down (`~/projects/.env`) are fine. To sync settings files there, use
+  the `.deb`, `.rpm` or AppImage package.
+- From a terminal it is `filex sync add <local-file> <storage://path> --file`
+  ([SYNC.md](SYNC.md#commands)).
 
 ---
 

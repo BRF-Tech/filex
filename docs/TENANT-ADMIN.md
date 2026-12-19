@@ -12,6 +12,7 @@
 > | [Sign-in providers bound to tenants](#sign-in-providers-bound-to-tenants) | built; measured in `e2e/realenv` against Keycloak 26.8 (the operator's OIDC bound to two tenants, a tenant's own OIDC, the first sign-in rule, group links, the admin group) and OpenLDAP over ldaps with a pasted CA (a tenant's own LDAP through the guard, and the guard's refusals) |
 > | [The sign-in page per realm](#the-sign-in-page-per-realm) | built; measured in a browser against Keycloak in `e2e/realenv` (the buttons with and without a realm, `/api/auth/oidc/start?instance=&realm=`) |
 > | [Addresses and own domains](#addresses-and-own-domains) (platform subdomain, CNAME proof, TLS) | built; measured against real servers in `e2e/realenv` (2026-10-02): filex's own ACME against Pebble, Let's Encrypt's test authority (TLS-ALPN-01, HTTP-01, a CNAME'd own domain, renewal, refusals), and `ask` / `get_certificate http` against a real Caddy issuing from the same Pebble |
+> | [A tenant's people](#a-tenants-people) (the Tenant column and filter on Users, the Tenant field of Add user, moving an account, the People card of a tenant's page) and [what a tenant's administrator manages](#what-a-tenants-administrator-manages) | built; measured in a browser against two tenants (`e2e/tests/428-tenant-admins.spec.ts`) |
 >
 > Every design decision below was taken by the owner (2026-09-30 and
 > 2026-10-01); where one was a choice between options, the option not taken
@@ -492,7 +493,9 @@ filex's own TLS in `acme` mode).
 **Admin → People → Tenants** (the platform operator's; an administrator of a
 tenant is refused like the API refuses them, and the menu shows it only to the
 operator of a multi-tenant install). One table (the shared `DataTable`, remembered as
-`admin.tenants`): name, realm, address, sign-in, storages, people, state.
+`admin.tenants`): name, realm, address, sign-in, storages, people, state. The
+platform's own tenant is listed first, and a tenant's number of people opens
+Users narrowed to that tenant.
 
 **Admin → Settings → My tenant** (the General column) is the same for a
 tenant's administrator, for their own tenant: its own OIDC and LDAP (`/api/admin/tenant/auth-providers`), the
@@ -518,7 +521,9 @@ out ([ADMIN-PANEL.md → Who sees which page](ADMIN-PANEL.md#who-sees-which-page
   variant `acme-2` when `acme` is taken) and may be edited until the tenant is
   created. Refusals are the API's (`realm_invalid`, `realm_reserved`,
   `realm_taken`, `slug_taken`) shown on the field.
-- **A tenant's page**: name, slug, address (`host`), cookie domain, the
+- **A tenant's page** starts with its **People**: who administers it (or that
+  nobody does yet), **Show its people** and **Add administrator**
+  ([A tenant's people](#a-tenants-people)). Then its name, slug, address (`host`), cookie domain, the
   tenant's own OIDC (the provider row's, with **Trust this provider's email
   addresses**, `oidc_trust_email`:
   [SSO.md](SSO.md#trust-this-providers-email-addresses)), suspend / resume, storages
@@ -535,6 +540,76 @@ out ([ADMIN-PANEL.md → Who sees which page](ADMIN-PANEL.md#who-sees-which-page
   unique index (migration 00014) and `GetProviderByHost` answers one row, so
   the API refuses the second (`409 host_taken`, `409 slug_taken`), a suspended
   tenant's address included.
+
+### A tenant's people
+
+The platform operator adds, finds and moves the people of every tenant on the
+pages they already use for people; there is no second form for it.
+
+- **Users** says whose each account is: a **Tenant** column (the platform's own
+  tenant is named "*name* (platform)") and a tenant filter beside the role
+  filter. The filter is kept in the address (`/admin/users?tenant=<id>`), which
+  is where a tenant's page and its number of people on Tenants lead.
+- **Add user** asks the operator which tenant the account belongs to. It starts
+  at the tenant the list is narrowed to, else the platform's own, and sends it
+  as `provider_id` (`POST /api/admin/users`). The groups and custom roles it
+  offers are the ones an account of that tenant can be given - that tenant's
+  and the install-wide ones; another tenant's would be refused once the
+  account exists ("this person belongs to another tenant than the group",
+  "this role belongs to another tenant than the account"), and one chosen
+  before the tenant was changed is taken off the form. The rule is the server's
+  (`perm.GroupInScope`), mirrored in `rule-mirrors.json` (`tenant_scope`).
+- **Add administrator**, on a tenant's page, is that same form, opened with the
+  Administrator role and the tenant chosen (`/admin/users?tenant=<id>&add=admin`).
+  It is how a new tenant gets its first administrator, who then signs in
+  through the tenant's realm. The page says so while the tenant has no
+  administrator.
+- **Move to another tenant**, on an account's page (the **Tenant** card), sends
+  `PATCH /api/admin/users/{id}` with `provider_id` after a dialog that says,
+  for that account, what the server will do:
+  - it reaches only the storages linked to the new tenant and signs in through
+    it; folder access it was given on other storages is kept, but no longer
+    reaches it (it still shows on that storage's Access section and on Folder
+    access, where it can be revoked);
+  - it leaves the groups of other tenants (an install-wide group keeps it), and
+    the role or folder access those groups gave it goes with them;
+  - a custom role of its own from another tenant stops applying: it holds no
+    role's permissions until it is given a role in the new tenant;
+  - its SSO bind is removed, so its next SSO sign-in is matched by its email
+    address, as a first sign-in is;
+  - its open sessions are not ended: from then on they reach only the new
+    tenant's storages;
+  - when it was the tenant's only administrator, the dialog says that tenant
+    is left without one (the move is not refused for it).
+
+  The account's page then offers only the groups and custom roles of its
+  tenant. Moving is the operator's alone: the server refuses a tenant's
+  administrator (`403`), and their pages do not offer it.
+
+None of this is drawn for a tenant's administrator or on a single-tenant
+install: their Users page has no Tenant column, filter or field, and every
+account they add is their own tenant's (the server decides it,
+`resolveProvider`).
+
+### What a tenant's administrator manages
+
+A tenant's administrator signs in through their tenant's realm and manages
+their own tenant from the same pages, with no help from the operator:
+
+- **Users**: the accounts of their tenant only (another tenant's account is
+  neither listed nor opened). They add people - local accounts with a
+  password, an invitation, or none - change their roles, reset passwords,
+  switch them off and delete them; every account they add is their tenant's.
+- **Groups**: their tenant's groups (the operator's install-wide groups are
+  not listed to them); a group they make is their tenant's, and only their
+  tenant's people can be put in it.
+- **Roles**: their tenant's custom roles, given to their tenant's people.
+- **Folder access**: grants on the storages linked to their tenant, to their
+  tenant's people and groups.
+
+What they cannot do is the operator's: see or move another tenant's people,
+link storages to their tenant, or change the instance's settings
+([ADMIN-PANEL.md → Who sees which page](ADMIN-PANEL.md#who-sees-which-page)).
 
 ### MCP tools
 

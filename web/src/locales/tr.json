@@ -719,7 +719,8 @@
       "lastLogin": "Son oturum açma",
       "sendInvite": "Davet e-postası gönder",
       "source": "Kaynak",
-      "groups": "Gruplar"
+      "groups": "Gruplar",
+      "tenant": "Kiracı"
     },
     "roles": {
       "admin": "Yönetici",
@@ -814,7 +815,26 @@
       },
       "noneHint": "SSO ile oturum açarlar ya da API anahtarı kullanırlar. Parola daha sonra kişinin sayfasından belirlenebilir."
     },
-    "adminByGroup": "Bir grup aracılığıyla yönetici. Rolünü değiştirmek için kişiyi o gruptan (veya LDAP / SSO grubundan) çıkarın."
+    "adminByGroup": "Bir grup aracılığıyla yönetici. Rolünü değiştirmek için kişiyi o gruptan (veya LDAP / SSO grubundan) çıkarın.",
+    "tenant": {
+      "all": "Tüm kiracılar",
+      "platformName": "{name} (platform)",
+      "addHint": "Bu kiracı üzerinden oturum açar ve yalnızca onun depolarına erişir. Aşağıdaki gruplar ve roller, bu kiracının bir hesabına verilebilenlerdir.",
+      "choose": "Bir kiracı seçin…",
+      "belongsTo": "Bu hesap {tenant} kiracısına ait.",
+      "none": "Bu hesap hiçbir kiracıya ait değil.",
+      "moveTo": "Başka bir kiracıya taşı",
+      "move": "Taşı",
+      "moveTitle": "{name}, {tenant} kiracısına taşınsın mı?",
+      "moveAbout": "Bu hesap için değişenler:",
+      "moveReach": "Yalnızca {tenant} kiracısına bağlı depolara erişir ve {tenant} üzerinden oturum açar. Başka depolarda ona verilen yetkiler silinmez ama artık işlemez.",
+      "moveGroups": "Üyesi olduğu, başka kiracılara ait gruplardan çıkar: {groups}. Bu grupların verdiği rol ya da yetkiler de onlarla gider.",
+      "moveRole": "“{role}” rolü başka bir kiracının: {tenant} içinde kapalı sayılır ve siz orada bir rol verene kadar hesabın hiçbir rol izni olmaz.",
+      "moveSso": "SSO bağı kaldırılır: bir sonraki SSO oturum açışı, ilk oturum açışta olduğu gibi e-posta adresiyle eşleştirilir.",
+      "moveSessions": "Açık oturumları kapatılmaz; bundan sonra yalnızca yeni kiracının depolarına erişir.",
+      "moveLastAdmin": "{tenant} kiracısının tek yöneticisi: siz yenisini ekleyene kadar o kiracının yöneticisi olmaz.",
+      "movedOk": "{tenant} kiracısına taşındı"
+    }
   },
   "profile": {
     "saved": "Profil kaydedildi",
@@ -4505,7 +4525,12 @@
       "realm_taken": "Bu realm başka bir kiracıda.",
       "realm_immutable": "Realm asla değişmez.",
       "realm_none": "Bu kısa addan realm olabilecek bir şey çıkmadı: bir realm yazın."
-    }
+    },
+    "peopleTitle": "Kişiler",
+    "adminsLabel": "Yöneticiler:",
+    "noAdmin": "Henüz yöneticisi yok. Kiracının yöneticisi, kiracının realm'i üzerinden oturum açar ve kendi kişilerini, gruplarını ve klasör erişimini yönetir. İlk yöneticiyi buradan ekleyin.",
+    "showPeople": "Kişilerini göster",
+    "addAdmin": "Yönetici ekle"
   },
   "tenantSelf": {
     "title": "Kiracım",

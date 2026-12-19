@@ -17,7 +17,7 @@ import { useI18n } from 'vue-i18n';
 import { Building2, Plus } from 'lucide-vue-next';
 import { DataTable, type ContextAction, type DataColumn } from '@brftech/filex-core';
 
-import { TenantsApi, tenantRefusal, type Tenant } from '@/api/tenants';
+import { TenantsApi, platformFirst, tenantRefusal, type Tenant } from '@/api/tenants';
 import { extractError } from '@/api/client';
 import { useToastStore } from '@/stores/toast';
 import { useTenancy } from '@/composables/useTenancy';
@@ -57,10 +57,7 @@ const shown = computed(() => {
     : tenants.value.filter((p) =>
         [p.name, p.slug, p.realm, p.host ?? ''].some((s) => s.toLocaleLowerCase().includes(term)),
       );
-  // The platform's own tenant first, then by name.
-  return [...list].sort(
-    (a, b) => Number(b.is_supertenant) - Number(a.is_supertenant) || a.name.localeCompare(b.name),
-  );
+  return [...list].sort(platformFirst);
 });
 
 /* The explorer's table (DataTable), remembered under `admin.tenants`
@@ -217,8 +214,13 @@ async function create() {
       <template #cell-storages="{ row }">
         <span>{{ t('tenants.storageCount', { count: (row as Tenant).storage_ids.length }, (row as Tenant).storage_ids.length) }}</span>
       </template>
+      <!-- The tenant's people: Users, narrowed to this tenant. -->
       <template #cell-people="{ row }">
-        <span>{{ t('tenants.peopleCount', { count: (row as Tenant).user_count }, (row as Tenant).user_count) }}</span>
+        <RouterLink
+          :to="{ name: 'users', query: { tenant: String((row as Tenant).id) } }"
+          class="hover:underline"
+          :data-testid="`tenant-people-${(row as Tenant).id}`"
+        >{{ t('tenants.peopleCount', { count: (row as Tenant).user_count }, (row as Tenant).user_count) }}</RouterLink>
       </template>
       <template #cell-state="{ row }">
         <div>

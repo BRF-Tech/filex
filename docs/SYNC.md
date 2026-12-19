@@ -239,7 +239,10 @@ type any of it there. Right-click a folder, a single file, or a whole storage in
 per account, chosen once (and movable later from Settings), with every kept item
 mirrored under it as `<root>/<storage>/<path…>`. **Sync this folder…**, beside it
 on a folder's menu, makes the pair with a local folder you pick instead - the
-same `filex sync add` as Settings' *Sync a folder…*. Every row then carries a badge
+same `filex sync add` as Settings' *Sync a folder…*. **Sync this file…** on a
+file's menu does the same for one file (`filex sync add … --file`): you pick the
+folder, and the file is kept there under its own name, so a settings file can
+live where its program reads it. Every row then carries a badge
 saying where it lives - ✓ here, ◐ holding kept items below, ⟳ syncing now,
 ☁ online-only. Keeping a parent absorbs kept children into a single
 pair; **Keep online only** removes the pair and asks whether the local copy
@@ -355,7 +358,13 @@ the first time you pair a folder that already has files in it.
 `--file` pairs **one file** instead of a folder: `filex sync add ~/notes.md
 docs://team/notes.md --file`. Same planner, same rules - the snapshots simply
 carry one entry. Both sides keep the file's name (a pair that renamed across
-would sync the wrong entry, so it is refused).
+would sync the wrong entry, so it is refused). Only the file's folder is
+watched, one level deep, so pairing `~/.bashrc` does not watch your whole home
+folder. If a file of that name is already on both sides, the first run keeps
+an identical copy as it is, and keeps both of two different ones (the server's
+beside it under a conflict name). In the desktop app this is **Sync this file…**
+on a file's menu, or a file picked in *App settings → Sync a folder…*
+([DESKTOP.md](DESKTOP.md#syncing-folders-by-hand)).
 
 `--account` limits a run to the pairs recorded against one signed-in server. One
 token authenticates against exactly one server, so the desktop app runs one

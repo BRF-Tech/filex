@@ -719,7 +719,8 @@
       "lastLogin": "Last sign-in",
       "sendInvite": "Send invitation email",
       "source": "Source",
-      "groups": "Groups"
+      "groups": "Groups",
+      "tenant": "Tenant"
     },
     "roles": {
       "admin": "Administrator",
@@ -814,7 +815,26 @@
       },
       "noneHint": "They sign in through SSO, or use API keys. A password can be set later from their page."
     },
-    "adminByGroup": "Administrator through a group. To change their role, take them out of that group (or its LDAP / SSO group)."
+    "adminByGroup": "Administrator through a group. To change their role, take them out of that group (or its LDAP / SSO group).",
+    "tenant": {
+      "all": "All tenants",
+      "platformName": "{name} (platform)",
+      "addHint": "They sign in through this tenant and reach only its storages. The groups and roles below are the ones an account of this tenant can be given.",
+      "choose": "Choose a tenant…",
+      "belongsTo": "This account belongs to {tenant}.",
+      "none": "This account belongs to no tenant.",
+      "moveTo": "Move to another tenant",
+      "move": "Move",
+      "moveTitle": "Move {name} to {tenant}?",
+      "moveAbout": "What changes for this account:",
+      "moveReach": "It reaches only the storages linked to {tenant}, and signs in through {tenant}. Folder access it was given in other storages is kept, but no longer reaches it.",
+      "moveGroups": "It leaves the groups of other tenants it is in: {groups}. A role or folder access those groups gave it goes with them.",
+      "moveRole": "Its role “{role}” is another tenant's: in {tenant} it is switched off, and the account has no role's permissions until you give it a role there.",
+      "moveSso": "Its SSO bind is removed: its next SSO sign-in is matched by its email address, as a first sign-in is.",
+      "moveSessions": "Its open sessions stay signed in, and from then on reach only the new tenant's storages.",
+      "moveLastAdmin": "It is the only administrator of {tenant}: that tenant has none until you add one.",
+      "movedOk": "Moved to {tenant}"
+    }
   },
   "profile": {
     "saved": "Profile saved",
@@ -4505,7 +4525,12 @@
       "realm_taken": "Another tenant already has this realm.",
       "realm_immutable": "A realm never changes.",
       "realm_none": "Nothing realm-shaped is left of this slug: type a realm."
-    }
+    },
+    "peopleTitle": "People",
+    "adminsLabel": "Administered by",
+    "noAdmin": "No administrator yet. A tenant's administrator signs in through its realm and manages its own people, groups and folder access. Add the first one here.",
+    "showPeople": "Show its people",
+    "addAdmin": "Add administrator"
   },
   "tenantSelf": {
     "title": "My tenant",

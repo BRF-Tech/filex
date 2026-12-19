@@ -18,6 +18,8 @@ import (
 	"github.com/brf-tech/filex/backend/internal/appstore"
 	"github.com/brf-tech/filex/backend/internal/archivecli"
 	"github.com/brf-tech/filex/backend/internal/editkind"
+	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/wasmplugin"
 	"github.com/brf-tech/filex/backend/pkg/pluginkit/wire"
 )
@@ -56,6 +58,11 @@ type ruleVectors struct {
 		Values map[string]any  `json:"values"`
 		Met    bool            `json:"met"`
 	} `json:"conditions"`
+	TenantScope []struct {
+		Item   *int64 `json:"item"`
+		Tenant *int64 `json:"tenant"`
+		In     bool   `json:"in"`
+	} `json:"tenant_scope"`
 }
 
 func loadRuleVectors(t *testing.T) ruleVectors {
@@ -136,5 +143,17 @@ func TestRuleVectors_Conditions(t *testing.T) {
 			values = map[string]any{}
 		}
 		assert.Equal(t, c.Met, surfaceConditionMet(c.Cond, values), "condition case %d", i)
+	}
+}
+
+// TenantScope: whether a group (or a custom role, the same rule:
+// perm.inScope) of one tenant can be given to an account of another -
+// what adding a member and giving a role refuse, and what the Add user
+// form offers once the platform operator picked a tenant (GitHub #189).
+func TestRuleVectors_TenantScope(t *testing.T) {
+	cases := loadRuleVectors(t).TenantScope
+	require.NotEmpty(t, cases)
+	for i, c := range cases {
+		assert.Equal(t, c.In, perm.GroupInScope(&model.Group{ProviderID: c.Item}, c.Tenant), "tenant scope case %d", i)
 	}
 }

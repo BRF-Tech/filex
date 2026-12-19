@@ -26,6 +26,7 @@ export const tr: Record<string, string> = {
   'ctx.hide_hidden': 'Gizli dosyaları gizle',
   'ctx.keep_local': 'Bilgisayarda tut',
   'ctx.sync_to': 'Bu klasörü eşitle…',
+  'ctx.sync_to_file': 'Bu dosyayı eşitle…',
   'ctx.keep_online': 'Yalnızca çevrimiçi tut',
   'ctx.keep_reveal': 'Yerel klasörü aç',
   'ctx.keep_inherited': 'Üst klasörle bilgisayarda tutuluyor',

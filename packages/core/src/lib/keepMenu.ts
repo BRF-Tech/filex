@@ -15,9 +15,14 @@
  *     a folder the person picks on this computer: App settings → Synced
  *     folders → "Sync a folder…", with the server folder already chosen (the
  *     host's `syncTo`). People who never opened App settings did not find
- *     that flow, and asked for it on the right-click. Folders only, and only
- *     a folder nothing synced covers yet: inside a synced folder it is synced
- *     already, and above one it would sync that one twice.
+ *     that flow, and asked for it on the right-click. Only where nothing
+ *     synced covers it yet: inside a synced folder it is synced already, and
+ *     above one it would sync that one twice.
+ *   - **Sync this file…** (task #510, GitHub #188) - the same for one file,
+ *     where the host says its `syncTo` takes files (`syncToFiles`): the person
+ *     picks the folder on this computer, and the file is kept there under its
+ *     own name (a file pair keeps its name on both sides). A config file can
+ *     then live where its program reads it, not under the filex folder.
  *   - Online only / kept with its parent / open the local folder, by state.
  */
 
@@ -40,14 +45,21 @@ export interface KeepMenuTarget {
   dir: boolean;
   /** The host can sync a folder with one the person picks (`desktopSync.syncTo`). */
   syncTo: boolean;
+  /** Its `syncTo` takes a single file too (`desktopSync.syncToFiles`). */
+  syncToFiles?: boolean;
 }
 
 export function keepMenuRows(t: (key: string) => string, row: KeepMenuTarget): KeepMenuRow[] {
   const st = row.state;
+  const syncable = row.syncTo && (row.dir || row.syncToFiles === true);
   return [
     { divider: true, key: 'sep-keep', label: '' },
     { key: 'keep-local', label: t('ctx.keep_local'), hidden: st === 'kept' || st === 'inherited' },
-    { key: 'sync-to', label: t('ctx.sync_to'), hidden: !row.syncTo || !row.dir || st !== 'none' },
+    {
+      key: 'sync-to',
+      label: t(row.dir ? 'ctx.sync_to' : 'ctx.sync_to_file'),
+      hidden: !syncable || st !== 'none',
+    },
     { key: 'keep-online', label: t('ctx.keep_online'), hidden: st !== 'kept' },
     { key: 'keep-inherited', label: t('ctx.keep_inherited'), disabled: true, hidden: st !== 'inherited' },
     { key: 'keep-reveal', label: t('ctx.keep_reveal'), hidden: st !== 'kept' && st !== 'inherited' },

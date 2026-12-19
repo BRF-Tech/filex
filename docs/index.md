@@ -67,7 +67,7 @@ features:
     linkText: How dragging out works
   - icon: 🔁
     title: Folder sync
-    details: A folder on your PC kept in step with a folder on the server, both ways, live - an edit on either side arrives in about a second instead of on the next 30-second lap - from the desktop menu or the CLI, with a bandwidth limit and a sync window when you want them. The first sync deletes nothing, holds back a big re-upload and asks first, and a delete never beats an edit.
+    details: A folder on your PC kept in step with a folder on the server, both ways, live - an edit on either side arrives in about a second instead of on the next 30-second lap - from the desktop menu or the CLI, with a bandwidth limit and a sync window when you want them. A single file, such as a settings file, can be synced where it belongs too. The first sync deletes nothing, holds back a big re-upload and asks first, and a delete never beats an edit.
     link: /SYNC
     linkText: Sync docs
   - icon: 🔍
@@ -167,7 +167,7 @@ features:
     linkText: How it works
   - icon: 🏙️
     title: Tenants that run themselves
-    details: One instance, many tenants, each isolated, each with its own sign-in name (its realm). A tenant's administrator adds the tenant's own OIDC or LDAP, the operator binds shared sign-in providers to one tenant or several, every tenant gets a platform subdomain, and a tenant's own domain is proven by a CNAME and served with a certificate from your proxy, from filex itself through ACME, or its own. The operator can cap what a tenant's accounts store together. Multi-tenant mode itself is one switch in the admin panel - off, no screen shows a tenant, and turning it off deletes none.
+    details: One instance, many tenants, each isolated, each with its own sign-in name (its realm). A tenant's administrator adds the tenant's own OIDC or LDAP, the operator binds shared sign-in providers to one tenant or several, every tenant gets a platform subdomain, and a tenant's own domain is proven by a CNAME and served with a certificate from your proxy, from filex itself through ACME, or its own. The operator can cap what a tenant's accounts store together, and gives a new tenant its first administrator - and its people - from its page in the panel. Multi-tenant mode itself is one switch in the admin panel - off, no screen shows a tenant, and turning it off deletes none.
     link: /TENANT-ADMIN
     linkText: Tenant self-service
   - icon: 🏢

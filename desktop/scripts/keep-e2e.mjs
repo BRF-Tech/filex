@@ -13,7 +13,9 @@
 // a kept child, a server path that climbs out of the root is refused, and
 // unkeeping can leave the local copy alone. And "Sync this folder…" (#481)
 // pairs a folder with one picked OUTSIDE the account root, through the same
-// IPC as App settings' "Sync a folder…".
+// IPC as App settings' "Sync a folder…". And "Sync this file…" (#510, GitHub
+// #188) pairs ONE file into a folder picked on this computer, under its own
+// name, and nothing else of its server folder comes with it.
 //
 // And an account's own folder kept by itself (#483): named after its owner on
 // the disk (the engine's choice, `filex sync keep-name`), and kept again after
@@ -43,6 +45,10 @@ const OTHER_REMOTE = `${STORAGE}://${OTHER}`;
 // #481 - synced through "Sync this folder…" into a folder the person picks.
 const PICK = 'keep-e2e-pick';
 const PICK_REMOTE = `${STORAGE}://${PICK}`;
+// #510 - one file of this folder synced through "Sync this file…"; its
+// neighbour stays on the server.
+const FILEONE = 'keep-e2e-file';
+const FILEONE_REMOTE = `${STORAGE}://${FILEONE}`;
 // #483 - the parent the run's own folders are made in, and their owner. The
 // owner's name is a plain one every OS holds as it is, so the leaf the engine
 // must choose IS that name: nothing of the naming rule is written here.
@@ -66,6 +72,8 @@ const nestedRoot = path.join(root2, 'nested');
 // The fourth answer: where "Sync this folder…" is told to sync, anywhere on
 // the computer (outside the account root on purpose).
 const pickedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'filex-picked-'));
+// The fifth: the folder "Sync this file…" keeps its file in.
+const fileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'filex-filepick-'));
 const UNKEEP_CHOICE = process.env.FILEX_TEST_DIALOG_CHOICE ?? '1';
 
 const cli = path.join(DESKTOP, 'build', 'bin', process.platform === 'win32' ? 'filex.exe' : 'filex');
@@ -76,7 +84,7 @@ if (!fs.existsSync(cli)) {
 
 const { app } = await launchApp({
   env: {
-    FILEX_TEST_PICK_DIR: [root, root2, nestedRoot, pickedDir].join(path.delimiter),
+    FILEX_TEST_PICK_DIR: [root, root2, nestedRoot, pickedDir, fileDir].join(path.delimiter),
     // The unkeep question: 0 = move the local copy to the Trash, 1 = leave it.
     // Both branches matter, so the run takes the answer from the environment
     // and asserts whichever one it was given.
@@ -273,7 +281,12 @@ try {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ items: [{ path: PICK_REMOTE, type: 'dir' }] }),
   }, token).catch(() => {});
-  for (const [parent, name] of [[`${STORAGE}://`, DIR], [REMOTE, 'sub'], [`${STORAGE}://`, OTHER], [`${STORAGE}://`, PICK]]) {
+  await api('/api/files/manager?action=delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items: [{ path: FILEONE_REMOTE, type: 'dir' }] }),
+  }, token).catch(() => {});
+  for (const [parent, name] of [[`${STORAGE}://`, DIR], [REMOTE, 'sub'], [`${STORAGE}://`, OTHER], [`${STORAGE}://`, PICK], [`${STORAGE}://`, FILEONE]]) {
     const mk = await api('/api/files/manager?action=newfolder', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -287,6 +300,8 @@ try {
     [OTHER_REMOTE, 'solo.txt', 'just me\n'],
     [OTHER_REMOTE, 'ignored.txt', 'not kept\n'],
     [PICK_REMOTE, 'picked.txt', 'synced where I chose\n'],
+    [FILEONE_REMOTE, 'app.conf', 'setting = 1\n'],
+    [FILEONE_REMOTE, 'other.conf', 'stays on the server\n'],
   ]) {
     const form = new FormData();
     form.append('path', `${dir}/`);
@@ -473,6 +488,37 @@ try {
   check('synced, it offers the way back like a kept folder',
     !labels.includes('Sync this folder…') && labels.includes('Keep online only'), labels.join(' | '));
 
+  // ── "Sync this file…": one file synced where the person picks (#510) ──
+  await rowEvent(win, FILEONE, ['dblclick']);
+  await win.waitForTimeout(1600);
+  await openMenuOn(win, 'app.conf');
+  labels = await menuLabels(win);
+  check('a file nothing synced covers offers "Sync this file…" beside Keep',
+    labels.includes('Sync this file…') && labels.includes('Keep on this computer'), labels.join(' | '));
+  check('the entry opens the sync flow for that file', await clickMenuItem(win, 'Sync this file…'));
+  await win.waitForTimeout(1200);
+  st = await win.evaluate(() => window.filexApp.getState());
+  const fileLocal = path.join(fileDir, 'app.conf');
+  check('the file is paired under its own name in the folder picked on this computer',
+    st.syncFolders.some((p) => p.remotePath === `${FILEONE_REMOTE}/app.conf` && p.localPath === fileLocal),
+    pairsOf(st).join(' | '));
+  waited = 0;
+  while (waited < 90_000 && !fs.existsSync(fileLocal)) {
+    await sleep(2000);
+    waited += 2000;
+  }
+  check('the file lands in the picked folder - and its neighbour does not',
+    fs.existsSync(fileLocal) && fs.readFileSync(fileLocal, 'utf8') === 'setting = 1\n'
+      && !fs.existsSync(path.join(fileDir, 'other.conf')),
+    `${Math.round(waited / 1000)}s ${fs.readdirSync(fileDir).join(',')}`);
+  await openMenuOn(win, 'app.conf');
+  labels = await menuLabels(win);
+  check('synced, the file offers the way back and not the sync again',
+    !labels.includes('Sync this file…') && labels.includes('Keep online only'), labels.join(' | '));
+  await openMenuOn(win, 'other.conf');
+  labels = await menuLabels(win);
+  check('its neighbour is still offered "Sync this file…"', labels.includes('Sync this file…'), labels.join(' | '));
+
   // ── unkeep, choosing to leave the local copy ─────────────────────
   // Back to the parent listing. A reload rather than history.back(): the
   // shell mounts the explorer fresh, which is also one more proof that the
@@ -510,13 +556,14 @@ try {
     await api('/api/files/manager?action=delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: [{ path: REMOTE, type: 'dir' }, { path: OTHER_REMOTE, type: 'dir' }, { path: PICK_REMOTE, type: 'dir' }] }),
+      body: JSON.stringify({ items: [{ path: REMOTE, type: 'dir' }, { path: OTHER_REMOTE, type: 'dir' }, { path: PICK_REMOTE, type: 'dir' }, { path: FILEONE_REMOTE, type: 'dir' }] }),
     }, token).catch(() => {});
   }
   await app.close().catch(() => {});
   fs.rmSync(root, { recursive: true, force: true });
   fs.rmSync(root2, { recursive: true, force: true });
   fs.rmSync(pickedDir, { recursive: true, force: true });
+  fs.rmSync(fileDir, { recursive: true, force: true });
 }
 
 finish();

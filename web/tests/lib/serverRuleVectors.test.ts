@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { THEME_KEY_RE } from '@/lib/themeTokens';
+import { inTenant } from '@/lib/tenancy';
 import { appliesMatches, type AppliesItem } from '@brftech/filex-core/src/lib/pluginApplies';
 import { conditionMet } from '@brftech/filex-core/src/lib/surfaceConditions';
 import { pluginActionNeed } from '@brftech/filex-core/src/lib/pluginMenu';
@@ -44,6 +45,7 @@ interface Vectors {
   applies: Array<{ rule: PluginApplies; items: AppliesItem[]; match: boolean }>;
   action_need: Array<{ min_role: string; output_mode: string; need: string }>;
   conditions: Array<{ cond: PluginCondition | null; values: Record<string, unknown>; met: boolean }>;
+  tenant_scope: Array<{ item: number | null; tenant: number | null; in: boolean }>;
 }
 
 const V = JSON.parse(read('backend/internal/api/handlers/testdata/rule-mirrors.json')) as Vectors;
@@ -95,6 +97,15 @@ describe('what an app action and a surface field decide', () => {
 
   it('a field’s condition (lib/surfaceConditions conditionMet ↔ handlers surfaceConditionMet)', () => {
     V.conditions.forEach((c, i) => expect(conditionMet(c.cond, c.values), `condition case ${i}`).toBe(c.met));
+  });
+});
+
+describe('what a tenant’s account can be given', () => {
+  it('a group or a custom role of a tenant (lib/tenancy inTenant ↔ perm.GroupInScope)', () => {
+    expect(V.tenant_scope.length).toBeGreaterThan(0);
+    V.tenant_scope.forEach((c, i) =>
+      expect(inTenant({ provider_id: c.item }, c.tenant), `tenant scope case ${i}`).toBe(c.in),
+    );
   });
 });
 

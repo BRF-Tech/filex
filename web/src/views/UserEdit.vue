@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { ArrowLeft, Save, KeyRound, Trash2, Database, RefreshCcw, ShieldCheck, Unlink } from 'lucide-vue-next';
+import { ArrowLeft, Save, KeyRound, Trash2, Database, RefreshCcw, ShieldCheck, Unlink, Building2, ArrowRightLeft } from 'lucide-vue-next';
 
 import { UsersApi } from '@/api/users';
 import { quotaApi, type QuotaSnapshot } from '@/api/quota';
@@ -25,6 +25,9 @@ import UserRolesCard from '@/components/UserRolesCard.vue';
 import UserGroupsCard from '@/components/UserGroupsCard.vue';
 import { RolesApi, type GroupRole, type PermissionRule } from '@/api/roles';
 import { roleName } from '@/lib/roleName';
+import { GroupsApi, type Group, type UserGroup } from '@/api/groups';
+import { inTenant } from '@/lib/tenancy';
+import { useOperatorTenants } from '@/composables/useOperatorTenants';
 import Spinner from '@/components/ui/Spinner.vue';
 
 const { t, locale } = useI18n();
@@ -34,6 +37,8 @@ const users = useUsersStore();
 const toast = useToastStore();
 
 const id = computed(() => Number(route.params.id));
+/** The platform operator's view of tenants (GitHub #189): see "the tenant" below. */
+const { operator, tenants, load: loadTenants, tenantOf, label: tenantLabel, options: tenantOptions } = useOperatorTenants();
 const user = ref<User | null>(null);
 const loading = ref(true);
 const saving = ref(false);
@@ -226,7 +231,11 @@ const roleOptions = computed(() => [
   { value: 'admin', label: t('users.roles.admin') },
   { value: 'user', label: t('users.roles.user') },
   { value: 'viewer', label: t('users.roles.viewer') },
-  ...customRoles.value.map((r) => ({ value: `${CUSTOM}${r.id}`, label: roleName(r, locale.value) })),
+  // The platform operator sees every tenant's roles: only those the account
+  // can be given are offered (and the one it holds, to show it).
+  ...customRoles.value
+    .filter((r) => !operator.value || r.id === heldRoleId.value || inTenant(r, user.value?.provider_id ?? null))
+    .map((r) => ({ value: `${CUSTOM}${r.id}`, label: roleName(r, locale.value) })),
 ]);
 
 // ── koru:k3 — storage quota card ─────────────────────────────────
@@ -301,9 +310,82 @@ async function recomputeQuota() {
   }
 }
 
+// ── the tenant (GitHub #189) ─────────────────────────────────────
+// The platform operator moves an account to another tenant
+// (PATCH provider_id). What the move does is the server's
+// (handlers/users.go Update, db SetUserProvider), and the dialog says it
+// before anything is sent, for this account:
+//   - it reaches the new tenant's storages only, and signs in through it;
+//   - it leaves the groups of other tenants (install-wide ones keep it), and
+//     what they gave it goes with them;
+//   - a custom role of its own from another tenant stops applying, and it
+//     holds no permission until it is given a role there (perm.Resolve: a held
+//     role out of the account's tenant is switched off, never "no role");
+//   - its SSO bind is removed: its next SSO sign-in is matched by its address;
+//   - its open sessions are not ended;
+//   - the tenant it leaves is said to have no administrator left, when so.
+const currentTenant = computed(() => tenantOf(user.value?.provider_id));
+const moveChoice = ref<string>('');
+const moveOptions = computed(() => [
+  { value: '', label: t('users.tenant.choose') },
+  ...tenantOptions.value
+    .filter((o) => o.value !== user.value?.provider_id)
+    .map((o) => ({ value: String(o.value), label: o.label })),
+]);
+const moveTarget = computed(() => tenantOf(Number(moveChoice.value) || null));
+const showMove = ref(false);
+/** Bumped after a move: the groups and permissions cards read the account again. */
+const cardsKey = ref(0);
+const moving = ref(false);
+const moveFacts = ref<{ leaves: string[]; role: string; lastAdmin: boolean } | null>(null);
+async function openMove() {
+  const to = moveTarget.value;
+  if (!to || !user.value) return;
+  const from = user.value.provider_id ?? null;
+  const [mine, all, people] = await Promise.all([
+    GroupsApi.forUser(id.value).catch((): UserGroup[] => []),
+    GroupsApi.list().catch((): Group[] => []),
+    user.value.role === 'admin' && from !== null
+      ? UsersApi.list()
+          .then((p) => p.items)
+          .catch((): User[] => [])
+      : Promise.resolve<User[]>([]),
+  ]);
+  const tenantOfGroup = new Map(all.map((g): [number, number | null] => [g.id, g.provider_id ?? null]));
+  const own = heldRole.value;
+  moveFacts.value = {
+    leaves: mine.filter((g) => !inTenant({ provider_id: tenantOfGroup.get(g.id) ?? null }, to.id)).map((g) => g.name),
+    role: own && user.value.role !== 'admin' && !inTenant(own, to.id) ? roleName(own, locale.value) : '',
+    lastAdmin:
+      user.value.role === 'admin' &&
+      from !== null &&
+      !people.some((p) => p.id !== id.value && p.role === 'admin' && p.provider_id === from),
+  };
+  showMove.value = true;
+}
+async function confirmMove() {
+  const to = moveTarget.value;
+  if (!to) return;
+  moving.value = true;
+  try {
+    await UsersApi.update(id.value, { provider_id: to.id });
+    showMove.value = false;
+    moveChoice.value = '';
+    await refreshRole();
+    // Its groups and the permissions they gave changed on the server.
+    cardsKey.value++;
+    toast.success(t('users.tenant.movedOk', { tenant: tenantLabel(to) }));
+  } catch (e: unknown) {
+    toast.error(extractError(e, t('errors.generic')));
+  } finally {
+    moving.value = false;
+  }
+}
+
 onMounted(() => {
   load();
   loadQuota();
+  void loadTenants();
 });
 </script>
 
@@ -357,6 +439,39 @@ onMounted(() => {
       </div>
     </form>
 
+    <!-- The tenant it belongs to, and moving it (the platform operator's;
+         GitHub #189). -->
+    <div v-if="operator && tenants.length" class="card card-body space-y-3" data-testid="user-tenant">
+      <h2 class="flex items-center gap-2 text-base font-semibold">
+        <Building2 class="h-4 w-4" /> {{ t('users.fields.tenant') }}
+      </h2>
+      <p class="text-sm text-zinc-600 dark:text-zinc-300" data-testid="user-tenant-current">
+        <i18n-t v-if="currentTenant" keypath="users.tenant.belongsTo" tag="span">
+          <template #tenant>
+            <RouterLink
+              :to="{ name: 'tenants.edit', params: { id: currentTenant.id } }"
+              class="font-medium underline"
+            ><bdi>{{ tenantLabel(currentTenant) }}</bdi></RouterLink>
+          </template>
+        </i18n-t>
+        <span v-else>{{ t('users.tenant.none') }}</span>
+      </p>
+      <div class="flex items-end gap-2 flex-wrap">
+        <Select
+          v-model="moveChoice"
+          :options="moveOptions"
+          :label="t('users.tenant.moveTo')"
+          class="min-w-64"
+          name="user-tenant-choice"
+          data-testid="user-tenant-choice"
+        />
+        <Button type="button" variant="outline" :disabled="!moveTarget" data-testid="user-tenant-move" @click="openMove">
+          <ArrowRightLeft class="h-4 w-4" />
+          {{ t('users.tenant.move') }}
+        </Button>
+      </div>
+    </div>
+
     <div
       v-if="user.enabled === false"
       class="card card-body space-y-3"
@@ -385,11 +500,17 @@ onMounted(() => {
 
     <!-- Per-user permissions (backend internal/perm). Keyed on the SAVED
          role, not the form's: the card describes what the server holds. -->
-    <UserRolesCard :user-id="user.id" :role="user.role" :custom-role="user.role !== 'admin' ? roleInForce : null" />
+    <UserRolesCard :key="`roles-${cardsKey}`" :user-id="user.id" :role="user.role" :custom-role="user.role !== 'admin' ? roleInForce : null" />
 
     <!-- Groups (backend internal/group): folder access and a role for
          everyone in them. Changing them can move the role in force. -->
-    <UserGroupsCard :user-id="user.id" :user-name="personName(user)" @changed="refreshRole" />
+    <UserGroupsCard
+      :key="`groups-${cardsKey}`"
+      :user-id="user.id"
+      :user-name="personName(user)"
+      :tenant-id="operator ? (user.provider_id ?? null) : undefined"
+      @changed="refreshRole"
+    />
 
     <!-- koru:k3 — storage quota -->
     <div class="card card-body space-y-3">
@@ -458,6 +579,32 @@ onMounted(() => {
         <Button variant="ghost" @click="showUnlink = false">{{ t('common.cancel') }}</Button>
         <Button :loading="unlinking" data-testid="user-sso-unlink-confirm" @click="unlinkSSO">
           {{ t('users.sso.unlink') }}
+        </Button>
+      </template>
+    </Modal>
+
+    <Modal v-model="showMove" :title="t('users.tenant.moveTitle', { name: personName(user), tenant: moveTarget ? tenantLabel(moveTarget) : '' })" size="md">
+      <div v-if="moveTarget && moveFacts" class="space-y-2 text-sm" data-testid="user-tenant-move-facts">
+        <p>{{ t('users.tenant.moveAbout') }}</p>
+        <ul class="list-disc ps-5 space-y-1">
+          <li data-testid="user-tenant-move-reach">{{ t('users.tenant.moveReach', { tenant: tenantLabel(moveTarget) }) }}</li>
+          <li v-if="moveFacts.leaves.length" data-testid="user-tenant-move-groups">
+            {{ t('users.tenant.moveGroups', { groups: moveFacts.leaves.join(', ') }) }}
+          </li>
+          <li v-if="moveFacts.role" data-testid="user-tenant-move-role">
+            {{ t('users.tenant.moveRole', { role: moveFacts.role, tenant: tenantLabel(moveTarget) }) }}
+          </li>
+          <li v-if="user.sso_linked" data-testid="user-tenant-move-sso">{{ t('users.tenant.moveSso') }}</li>
+          <li data-testid="user-tenant-move-sessions">{{ t('users.tenant.moveSessions') }}</li>
+          <li v-if="moveFacts.lastAdmin && currentTenant" class="text-amber-700 dark:text-amber-300" data-testid="user-tenant-move-last-admin">
+            {{ t('users.tenant.moveLastAdmin', { tenant: tenantLabel(currentTenant) }) }}
+          </li>
+        </ul>
+      </div>
+      <template #footer>
+        <Button variant="ghost" @click="showMove = false">{{ t('common.cancel') }}</Button>
+        <Button :loading="moving" data-testid="user-tenant-move-confirm" @click="confirmMove">
+          {{ t('users.tenant.move') }}
         </Button>
       </template>
     </Modal>

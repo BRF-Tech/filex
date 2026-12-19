@@ -13,6 +13,7 @@ import { UsersRound, Plus } from 'lucide-vue-next';
 import { DataTable, type ContextAction, type DataColumn } from '@brftech/filex-core';
 
 import { GroupsApi, type Group, type UserGroup } from '@/api/groups';
+import { inTenant } from '@/lib/tenancy';
 import { extractError } from '@/api/client';
 import { useToastStore } from '@/stores/toast';
 import Button from '@/components/ui/Button.vue';
@@ -20,7 +21,14 @@ import SourceBadge from '@/components/SourceBadge.vue';
 import Select from '@/components/ui/Select.vue';
 import Spinner from '@/components/ui/Spinner.vue';
 
-const props = defineProps<{ userId: number; userName: string }>();
+const props = defineProps<{
+  userId: number;
+  userName: string;
+  /** The account's tenant, given on the platform operator's page (who sees
+   *  every tenant's groups): only the groups the account can be put in are
+   *  offered - another tenant's is refused by the server (GitHub #189). */
+  tenantId?: number | null;
+}>();
 const emit = defineEmits<{ (e: 'changed'): void }>();
 
 const { t } = useI18n();
@@ -51,7 +59,9 @@ const options = computed(() => {
   const inIds = new Set(mine.value.map((g) => g.id));
   return [
     { value: '', label: t('groups.userCard.pick') },
-    ...all.value.filter((g) => !inIds.has(g.id)).map((g) => ({ value: String(g.id), label: g.name })),
+    ...all.value
+      .filter((g) => !inIds.has(g.id) && (props.tenantId === undefined || inTenant(g, props.tenantId)))
+      .map((g) => ({ value: String(g.id), label: g.name })),
   ];
 });
 
@@ -130,7 +140,7 @@ async function remove(g: UserGroup) {
         </template>
       </DataTable>
       <div v-if="options.length > 1" class="flex items-end gap-2 flex-wrap">
-        <Select v-model="pick" :options="options" :label="t('groups.userCard.add')" size="sm" class="w-60 max-w-full" />
+        <Select v-model="pick" :options="options" :label="t('groups.userCard.add')" size="sm" class="w-60 max-w-full" data-testid="user-group-pick" />
         <Button type="button" size="sm" variant="outline" :disabled="!pick" :loading="busy" data-testid="user-group-add" @click="add">
           <Plus class="h-4 w-4" /> {{ t('groups.userCard.addButton') }}
         </Button>

@@ -308,7 +308,10 @@ A group belongs to **one tenant**, like a custom role
 - Only people of the group's tenant can be members - by hand, through SSO or
   through LDAP. So the same SSO group name (`finance`) in two tenants fills two separate
   groups. An account moved to another tenant leaves its old tenant's groups,
-  and the role and level they gave it.
+  and the role and level they gave it. The platform operator's panel offers
+  only the groups an account can join: **Add user** those of the tenant it
+  picked, an account's page those of the account's tenant
+  ([TENANT-ADMIN.md → A tenant's people](TENANT-ADMIN.md#a-tenants-people)).
 - Its role must be install-wide or of the same tenant; it can be given
   folders only on its tenant's storages, and only its tenant's people see it
   in the sharing panel.

@@ -76,6 +76,8 @@ const { tenantsApi, rows } = vi.hoisted(() => {
 });
 
 vi.mock('@/api/tenants', async (orig) => ({ ...(await orig<object>()), TenantsApi: tenantsApi }));
+// The tenant page's People card (best effort; tenantPeople.test.ts pins it).
+vi.mock('@/api/users', () => ({ UsersApi: { list: vi.fn(async () => ({ items: [], total: 0, page: 1, page_size: 1 })) } }));
 vi.mock('@/api/storages', () => ({
   StoragesApi: {
     list: vi.fn(async () => [
@@ -120,6 +122,9 @@ function setup(locale: 'en' | 'tr' = 'en', multiTenant = true) {
     routes: [
       { path: '/tenants', name: 'tenants', component: Tenants },
       { path: '/tenants/:id', name: 'tenants.edit', component: TenantEdit },
+      // Where a tenant's people lead (GitHub #189: tenantPeople.test.ts).
+      { path: '/users', name: 'users', component: { template: '<div />' } },
+      { path: '/users/:id', name: 'users.edit', component: { template: '<div />' } },
     ],
   });
   const i18n = createI18n({ legacy: false, locale, fallbackLocale: 'en', messages: { en, tr } });

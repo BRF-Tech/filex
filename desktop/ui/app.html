@@ -667,6 +667,8 @@
       }
       #pk-list li { cursor: pointer; }
       #pk-list li:hover { background: var(--fe-bg-hover); }
+      /* #510: a file is chosen, not opened; the chosen one stays marked. */
+      #pk-list li[aria-current="true"] { background: var(--fe-bg-selected); }
       .dlg li .muted { margin-left: auto; }
     </style>
   </head>
@@ -689,7 +691,7 @@
     </div>
 
     <div id="picker" class="dlg"><div class="panel">
-      <div class="between"><strong id="pk-title">Choose a folder on the server</strong><button class="icon-btn" id="pk-close" aria-label="Close"></button></div>
+      <div class="between"><strong id="pk-title">Choose a folder or a file on the server</strong><button class="icon-btn" id="pk-close" aria-label="Close"></button></div>
       <div class="muted" id="pk-path"></div>
       <ul id="pk-list"></ul>
       <div class="row" style="justify-content:flex-end">
@@ -1186,12 +1188,15 @@
                                  'eşitleme motoru başlatılamadı (çıkış {code}) - bu uygulamadan eski olabilir'],
         'sync.restarting':      ['- starting it again shortly', '- birazdan yeniden başlatılıyor'],
 
-        'pick.title':           ['Choose a folder on the server', 'Sunucuda bir klasör seç'],
+        'pick.title':           ['Choose a folder or a file on the server', 'Sunucuda bir klasör ya da dosya seç'],
         'pick.storages':        ['Storages on this server', 'Bu sunucudaki depolar'],
         'pick.loading':         ['Loading…', 'Yükleniyor…'],
-        'pick.empty':           ['No folders here.', 'Burada klasör yok.'],
+        'pick.empty':           ['Nothing here.', 'Burada bir şey yok.'],
         'pick.up':              ['Up', 'Üst klasör'],
         'pick.use':             ['Sync this folder', 'Bu klasörü eşitle'],
+        // #510 (GitHub #188): a file is chosen with a click, and the button
+        // says what it will sync.
+        'pick.use_file':        ['Sync this file', 'Bu dosyayı eşitle'],
         'pick.close':           ['Close', 'Kapat'],
         'pick.pick_storage':    ['Open a storage first, then choose a folder inside it.',
                                  'Önce bir depo aç, sonra içindeki klasörü seç.'],
@@ -1607,7 +1612,10 @@
             reveal: (remote) => window.filexApp.syncReveal(account.id, remote),
             // #481 - "Sync this folder…": App settings' Sync a folder…, with
             // the server folder given; the app asks where on this computer.
-            syncTo: (remote) => window.filexApp.addSync(remote, account.id),
+            // #510 - "Sync this file…" too: the app asks for the folder and
+            // keeps the file there under its own name.
+            syncTo: (remote, kind) => window.filexApp.addSync(remote, account.id, kind === 'file' ? 'file' : 'dir'),
+            syncToFiles: true,
             status: () => window.filexApp.syncStatus(account.id),
             // One subscriber — the mounted explorer. A rail switch remounts
             // and overwrites it, so a stale component never gets poked.
@@ -2680,9 +2688,21 @@
       // ── remote folder picker ──────────────────────────────────
       // Typing `storage://some/path` by hand is a guess about someone else's
       // server. This walks the real listing instead.
+      //
+      // #510 (GitHub #188): files are listed too. A folder opens on a click;
+      // a file is CHOSEN on a click (marked, the button turns into "Sync this
+      // file") and synced as a single-file pair into a folder picked on this
+      // computer. Nothing chosen: the open folder is what gets synced, as
+      // before.
       let pkPath = '';
+      let pkFile = '';
+      function pickUseLabel() {
+        $('#pk-use').textContent = T(pkFile ? 'pick.use_file' : 'pick.use');
+      }
       async function openPicker(path = '') {
         pkPath = path;
+        pkFile = '';
+        pickUseLabel();
         $('#picker').classList.add('open');
         const list = $('#pk-list');
         list.innerHTML = `<li class="muted">${esc(T('pick.loading'))}</li>`;
@@ -2693,8 +2713,20 @@
           if (!entries.length) list.innerHTML = `<li class="muted">${esc(T('pick.empty'))}</li>`;
           for (const e of entries) {
             const li = document.createElement('li');
-            li.textContent = `📁 ${e.name}`;
-            li.addEventListener('click', () => openPicker(e.path));
+            if (e.dir === false) {
+              li.textContent = `📄 ${e.name}`;
+              li.dataset.file = e.path;
+              li.addEventListener('click', () => {
+                pkFile = pkFile === e.path ? '' : e.path;
+                for (const other of list.querySelectorAll('li[data-file]')) {
+                  other.setAttribute('aria-current', String(other.dataset.file === pkFile));
+                }
+                pickUseLabel();
+              });
+            } else {
+              li.textContent = `📁 ${e.name}`;
+              li.addEventListener('click', () => openPicker(e.path));
+            }
             list.appendChild(li);
           }
         } catch (e) {
@@ -2710,7 +2742,9 @@
       $('#pk-use').addEventListener('click', async () => {
         if (!pkPath) { alert(T('pick.pick_storage')); return; }
         try {
-          state = await window.filexApp.addSync(pkPath);
+          state = pkFile
+            ? await window.filexApp.addSync(pkFile, undefined, 'file')
+            : await window.filexApp.addSync(pkPath);
           $('#picker').classList.remove('open');
           render(); renderSettings();
         } catch (e) { alert(String(e.message || e)); }
@@ -2760,7 +2794,7 @@
       function relabelStatic() {
         $('#pk-title').textContent = T('pick.title');
         $('#pk-up').textContent = T('pick.up');
-        $('#pk-use').textContent = T('pick.use');
+        pickUseLabel();
         for (const id of ['#pk-close']) {
           const b = $(id);
           b.innerHTML = ICON_X;

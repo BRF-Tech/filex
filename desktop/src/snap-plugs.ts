@@ -108,6 +108,29 @@ export function removableMediaAdvice(plug: PlugState, env: Record<string, string
 }
 
 /**
+ * True in the snap when `target` is a hidden entry at the top of the home
+ * folder, or lies inside one: `~/.bashrc`, `~/.config/app/settings.json`.
+ *
+ * The snap's `home` interface reaches only the home folder's NON-hidden
+ * entries (its AppArmor rule is `@{HOME}/[^.]…`), and no plug of this snap
+ * opens the hidden ones: unlike removable-media there is nothing to connect.
+ * A pair there would end in a permission error that does not say why, so the
+ * place is refused up front with the reason (task #510: single files are
+ * synced where their program reads them, which for settings is exactly here).
+ * A hidden name deeper down (`~/projects/.env`) sits in a non-hidden folder
+ * and is reachable. `home` is the real one (src/channel.ts → userHome), never
+ * the snap's private `HOME`.
+ */
+export function hiddenInSnapHome(target: string, channel: string | null, home: string): boolean {
+  if (channel !== 'snap') return false;
+  if (typeof target !== 'string' || !target.startsWith('/')) return false;
+  if (typeof home !== 'string' || !home.startsWith('/')) return false;
+  const rel = path.posix.relative(path.posix.normalize(home), path.posix.normalize(target));
+  if (!rel || rel === '..' || rel.startsWith('../') || path.posix.isAbsolute(rel)) return false;
+  return rel.split('/')[0]!.startsWith('.');
+}
+
+/**
  * Whether a sync folder chosen at `dir` can be used as it is, or what the
  * person has to connect first. snapctl is asked only in the snap, and only
  * for a folder under the removable-media roots.
