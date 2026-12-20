@@ -1060,6 +1060,13 @@ func (h *Grants) Invite(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a viewer account can only be granted viewer access"})
 			return
 		}
+		// The one rule every new account's address passes (account_rules.go):
+		// a mailbox's shape, the tenant's allowed email domains, not another
+		// account's.
+		if p := emailProblem(r.Context(), h.Store, email, 0); p != nil {
+			p.write(w, r)
+			return
+		}
 		tempPw := randomPIN(12)
 		hash, herr := local.HashPassword(tempPw)
 		if herr != nil {
@@ -1074,6 +1081,10 @@ func (h *Grants) Invite(w http.ResponseWriter, r *http.Request) {
 		// mail below.
 		loc := srvtext.Pick(req.Locale)
 		newU, cerr := h.Store.CreateUser(r.Context(), email, hash, role, loc, model.TimezoneUnset)
+		if isUniqueViolation(cerr) {
+			emailTaken(email).write(w, r) // taken since the check above
+			return
+		}
 		if cerr != nil {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "could not create user: " + cerr.Error()})
 			return

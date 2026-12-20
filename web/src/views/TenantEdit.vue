@@ -7,15 +7,19 @@
  * the field it is about.
  *
  * Its people (GitHub #189): how many, who administers it, a way to Users
- * narrowed to this tenant (`?tenant=`), and "Add administrator" - Users' own
- * Add user form, opened with the Administrator role and this tenant chosen
- * (`?add=admin`). There is one form for a new account, and it is that one.
+ * narrowed to this tenant (`?tenant=`) and to Groups the same way, and "Add
+ * administrator" - Users' own Add user form, opened with the Administrator
+ * role and this tenant chosen (`?add=admin`). There is one form for a new
+ * account, and it is that one.
+ *
+ * The email domains it accepts (GitHub #193): typed here, kept and judged by
+ * the server, read by the tenant's administrator on My tenant.
  */
-import { computed, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ArrowLeft, Building2, Database, Save, Trash2, Link2, UserPlus, Users as UsersIcon } from 'lucide-vue-next';
-import { DataTable, personName, type ContextAction, type DataColumn } from '@brftech/filex-core';
+import { DataTable, foreignText, personName, refusalField, type ContextAction, type DataColumn } from '@brftech/filex-core';
 
 import { TenantsApi, tenantRefusal, type Tenant, type TenantInput } from '@/api/tenants';
 import { StoragesApi } from '@/api/storages';
@@ -27,6 +31,7 @@ import { useToastStore } from '@/stores/toast';
 import Button from '@/components/ui/Button.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Checkbox from '@/components/ui/Checkbox.vue';
+import ChipInput from '@/components/ui/ChipInput.vue';
 import QuotaField from '@/components/QuotaField.vue';
 import Input from '@/components/ui/Input.vue';
 import SecurityOffNote from '@/components/ui/SecurityOffNote.vue';
@@ -36,7 +41,7 @@ import Modal from '@/components/ui/Modal.vue';
 import Spinner from '@/components/ui/Spinner.vue';
 import TenantSelfService from '@/components/TenantSelfService.vue';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const toast = useToastStore();
@@ -47,6 +52,7 @@ const storages = ref<StorageRef[]>([]);
 const loading = ref(true);
 const saving = ref(false);
 const errors = ref<Record<string, string>>({});
+const formEl = ref<HTMLFormElement | null>(null);
 
 const form = ref({
   name: '',
@@ -60,6 +66,7 @@ const form = ref({
   role_claim: '',
   admin_group: '',
   oidc_trust_email: false,
+  allowed_email_domains: [] as string[],
   quota_bytes: 0,
   enabled: true,
 });
@@ -104,6 +111,7 @@ function apply(p: Tenant) {
     role_claim: p.role_claim ?? '',
     admin_group: p.admin_group ?? '',
     oidc_trust_email: p.oidc_trust_email === true,
+    allowed_email_domains: [...(p.allowed_email_domains ?? [])],
     quota_bytes: p.quota_bytes ?? 0,
     enabled: p.enabled,
   };
@@ -140,19 +148,34 @@ async function save() {
     // "" keeps the stored secret: the page never has it to send back.
     oidc_client_secret: f.oidc_client_secret,
   };
-  if (!platform.value) input.enabled = f.enabled;
+  if (!platform.value) {
+    input.enabled = f.enabled;
+    input.allowed_email_domains = f.allowed_email_domains;
+  }
   try {
     apply(await TenantsApi.update(id.value, input));
     toast.success(t('tenants.savedOk'));
   } catch (e) {
     const r = tenantRefusal(e);
     const needed = secretNeededOf(e, t('errors.generic'));
-    if (r) errors.value = { [r.field]: t(`tenants.errors.${r.code}`) };
+    // The server's own sentence: it names the entry it could not read.
+    const said = refusalField(e);
+    if (said?.field === 'allowed_email_domains') errors.value = { [said.field]: foreignText(String(locale.value), said.message) };
+    else if (r) errors.value = { [r.field]: t(`tenants.errors.${r.code}`) };
     else if (needed) errors.value = { [needed.field]: needed.message };
     else toast.error(extractError(e, t('errors.generic')));
+    if (Object.keys(errors.value).length) void showRefused();
   } finally {
     saving.value = false;
   }
+}
+
+/** Save is at the foot of a long form: back to the field a refusal is about. */
+async function showRefused() {
+  await nextTick();
+  const field = formEl.value?.querySelector<HTMLElement>('[aria-invalid="true"]');
+  field?.focus({ preventScroll: true });
+  field?.scrollIntoView?.({ block: 'center' });
 }
 
 // ── storages ──
@@ -262,6 +285,12 @@ async function confirmDelete() {
           @click="router.push({ name: 'users', query: peopleQuery })"
         >{{ t('tenants.showPeople') }}</Button>
         <Button
+          variant="outline"
+          size="sm"
+          data-testid="tenant-groups-link"
+          @click="router.push({ name: 'groups', query: peopleQuery })"
+        >{{ t('tenants.showGroups') }}</Button>
+        <Button
           size="sm"
           data-testid="tenant-add-admin"
           @click="router.push({ name: 'users', query: { ...peopleQuery, add: 'admin' } })"
@@ -271,7 +300,7 @@ async function confirmDelete() {
       </div>
     </div>
 
-    <form class="space-y-5" data-testid="tenant-form" @submit.prevent="save">
+    <form ref="formEl" class="space-y-5" data-testid="tenant-form" @submit.prevent="save">
       <div class="card card-body space-y-3">
         <h2 class="text-base font-semibold">{{ t('tenants.generalTitle') }}</h2>
         <Input v-model="form.name" :label="t('tenants.fields.name')" required data-testid="tenant-name" />
@@ -301,6 +330,19 @@ async function confirmDelete() {
           :label="t('tenants.fields.quota')"
           :error="errors.quota_bytes || null"
           check
+        />
+        <!-- Not for the platform's own tenant: no list binds the operators. -->
+        <ChipInput
+          v-if="!platform"
+          v-model="form.allowed_email_domains"
+          :label="t('tenants.fields.emailDomains')"
+          :hint="t('tenants.fields.emailDomainsHint')"
+          :error="errors.allowed_email_domains || null"
+          placeholder="acme.com"
+          split
+          name="tenant-email-domains"
+          data-testid="tenant-email-domains"
+          @update:model-value="errors.allowed_email_domains = ''"
         />
         <Toggle
           v-model="form.enabled"

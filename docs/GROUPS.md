@@ -312,6 +312,11 @@ A group belongs to **one tenant**, like a custom role
   only the groups an account can join: **Add user** those of the tenant it
   picked, an account's page those of the account's tenant
   ([TENANT-ADMIN.md → A tenant's people](TENANT-ADMIN.md#a-tenants-people)).
+- The platform operator's **Groups** page lists every tenant's groups (since
+  0.73): a **Tenant** column says whose each one is, an install-wide group
+  reads **Whole installation**, a filter narrows the list to either, and
+  **New group** asks whose the group is. A tenant's administrator sees none of
+  it: their list holds their tenant's groups alone.
 - Its role must be install-wide or of the same tenant; it can be given
   folders only on its tenant's storages, and only its tenant's people see it
   in the sharing panel.

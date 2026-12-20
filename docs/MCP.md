@@ -982,7 +982,9 @@ opened stay in the panel too. Examples:
 `admin_users_update` also switches an account on - approving one an SSO
 sign-in opened waiting for approval - and removes an account's SSO bind
 (`sso_unlink: true`); `admin_tenants_create` / `_update` take
-`oidc_trust_email`, and an OIDC's `trust_email` goes in the provider's config
+`allowed_email_domains` ([the email domains a tenant
+accepts](TENANT-ADMIN.md#allowed-email-domains), which `admin_users_create`
+then holds the tenant's administrator to) and `oidc_trust_email`, and an OIDC's `trust_email` goes in the provider's config
 ([SSO.md](SSO.md#which-account-an-sso-sign-in-opens)).
 `admin_storages_create` and `admin_storages_update` answer with the storage and
 its `interval_advice`: what the saved scan interval would cost, measured on the

@@ -73,6 +73,7 @@ export const CLI_PACKAGES = [
   'cloudfiles/internal/winrt/storage/provider',
   'compat',
   'dailycheck',
+  'davlock',
   'db',
   'dbsetting',
   'e2e',

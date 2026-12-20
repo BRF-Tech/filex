@@ -8,8 +8,8 @@
 #   sh packaging/windows-lab/assemble.sh <filex checkout> <empty output dir> [backend file list]
 #
 # With a backend file list (`git ls-files -z backend`, NUL-separated), the
-# whole backend goes to backend/ as well, for e2e.yml: the tracked files
-# only, rewritten the way scripts/export-public.sh (section 3, convert())
+# whole backend goes to backend/ as well, for e2e.yml, mount.yml and webdav.yml: the
+# tracked files only, rewritten the way scripts/export-public.sh (section 3, convert())
 # rewrites the public repository's, so it builds as github.com/brf-tech/filex.
 # Before pushing, `scripts/export-public.sh --scan-only <lab checkout>`
 # must pass: the same refusals as a release export.
@@ -99,7 +99,11 @@ if [ -n "$BACKEND_LIST" ]; then
   : > "$OUT/backend/embed/web/.keep"
   (cd "$OUT/backend" && env CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go vet ./cmd/filex/ ./internal/ondemand/ ./internal/cloudfiles/... && env CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -o /dev/null ./cmd/filex/)
   cp "$SRC/packaging/windows-lab/e2e.yml" "$OUT/.github/workflows/e2e.yml"
-  cp "$SRC/packaging/windows-lab/e2e.ps1" "$SRC/packaging/windows-lab/msix.ps1" "$OUT/"
+  cp "$SRC/packaging/windows-lab/mount.yml" "$OUT/.github/workflows/mount.yml"
+  cp "$SRC/packaging/windows-lab/webdav.yml" "$OUT/.github/workflows/webdav.yml"
+  cp "$SRC/packaging/windows-lab/e2e.ps1" "$SRC/packaging/windows-lab/msix.ps1" "$SRC/packaging/windows-lab/mount.ps1" "$OUT/"
+  cp "$SRC/packaging/windows-lab/webdav.ps1" "$SRC/packaging/windows-lab/savedialog.ps1" "$OUT/"
+  cp -R "$SRC/packaging/windows-lab/davlog" "$OUT/davlog"
 fi
 cp "$SRC/LICENSE" "$OUT/LICENSE"
 

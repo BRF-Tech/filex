@@ -1528,6 +1528,10 @@ type Store interface {
 	// SetProviderAllowInsecureAuth is the operator's per-tenant switch;
 	// UpdateProvider never writes the column.
 	SetProviderAllowInsecureAuth(ctx context.Context, providerID int64, allow bool) error
+	// SetProviderAllowedEmailDomains writes the email domains a tenant accepts
+	// (model.Provider.AllowedEmailDomains), already normalised; none = every
+	// address. UpdateProvider never writes the column.
+	SetProviderAllowedEmailDomains(ctx context.Context, providerID int64, domains []string) error
 
 	// A tenant's own domains (one tenant per domain).
 	ListProviderDomains(ctx context.Context, providerID int64) ([]*model.ProviderDomain, error)

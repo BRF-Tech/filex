@@ -32,6 +32,29 @@ And the desktop app on Windows:
 - `keep.ps1`: starts the server, makes its storage (`keep-storage.mjs`),
   runs keep-e2e and writes how many checks passed to the job's summary.
 
+And `filex mount`, the server as a drive letter:
+
+- `.github/workflows/mount.yml`: two mounts of one server on `windows-latest`
+  (x64) and `windows-11-arm` with [WinFsp](https://winfsp.dev), and on Linux
+  with the kernel's FUSE - filex's own tests of `backend/internal/mountfs`,
+  where a missing driver is a failure.
+- `mount.ps1`: the program itself, two drive letters, used by PowerShell, cmd,
+  robocopy and .NET: what one drive saves is what the other one opens, and two
+  edits at once keep both.
+
+And filex's WebDAV, as Windows' own network drive uses it:
+
+- `.github/workflows/webdav.yml`: a drive mapped with `net use` (the WebClient
+  service) on `windows-11-arm`; `windows-latest` is Windows Server, which has no
+  WebClient until a feature is installed and the computer restarted. The server
+  is `backend/` here, or the published release it is given
+  (`gh workflow run webdav.yml -f release=v1.2.3`).
+- `webdav.ps1`: what programs do to such a drive, with the same Win32 calls - a
+  save window that tries the name first, Office's way of saving, renames, folders -
+  and, for each, the requests Windows sent and the locks the server still holds
+  after it. `savedialog.ps1` is the real save window, `davlog/` the proxy that
+  writes the requests down (never the `Authorization` header).
+
 The workflows use no secrets: every server, account and password is made up
 for the job. The code is assembled from filex's own tree; changes are made
 there, not here. License: MIT, as filex.

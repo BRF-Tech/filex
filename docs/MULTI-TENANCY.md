@@ -418,7 +418,7 @@ the form has no field):
 
 | The platform's page: the Realm field empty and free | A tenant's own address: the field filled in and read-only |
 |---|---|
-| ![The platform's sign-in page with an empty Realm field](https://filex.sh/shots/realm/login-realm-1440.f9774a5a5287.png) | ![A tenant's own sign-in page, its realm filled in](https://filex.sh/shots/realm/login-realm-locked-1440.a2833c6ae7a8.png) |
+| ![The platform's sign-in page with an empty Realm field](https://filex.sh/shots/realm/login-realm-1440.e6e145447c37.png) | ![A tenant's own sign-in page, its realm filled in](https://filex.sh/shots/realm/login-realm-locked-1440.793e5b13d615.png) |
 
 **The handoff to a tenant's own address.** The session cookie belongs to the
 host it was set on. A realm typed on the platform's page for a tenant that has
@@ -832,6 +832,14 @@ section 16.
   account: the new tenant's storages only, out of other tenants' groups, its
   SSO bind removed, its sessions left open
   ([TENANT-ADMIN.md → A tenant's people](TENANT-ADMIN.md#a-tenants-people)).
+  The Groups page names and narrows the same way
+  (`/admin/groups?tenant=<id>`, or `install` for the install-wide groups).
+- **Email domains (0.73):** the operator can list the domains a tenant accepts
+  (`allowed_email_domains`; none = every address). The tenant's administrators
+  then open accounts, and its people change their own address, at those domains
+  only. The operator, SSO and LDAP sign-ins and the accounts already there are
+  not bound
+  ([TENANT-ADMIN.md → Allowed email domains](TENANT-ADMIN.md#allowed-email-domains)).
 - **Suspend:** disable login, keep data (billing/hold). What the tenant's
   people already hold stops too: a session and an API key answer
   `403 {"error":"sign-in is temporarily limited to the platform operator","maintenance":true,"reason":"tenant_suspended"}`,

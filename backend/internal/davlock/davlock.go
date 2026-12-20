@@ -35,6 +35,9 @@
 // coordinate polite clients, they do not stop the S3 endpoint or the web
 // explorer from writing the same file. That is the protocol's design, not a gap
 // here.
+//
+// When a lock ends without an UNLOCK or its time running out - what it is on
+// was deleted or moved - is Handler's (handler.go).
 package davlock
 
 import (
@@ -45,6 +48,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -70,6 +74,12 @@ type Lock struct {
 	// every later Confirm on it would fail — a durable lock that can never be
 	// used again is worse than no durability.
 	held bool `json:"-"`
+
+	// passing is one request's own hold on a path, for a request that
+	// presented no lock (hold). ⚠ Never persisted either, for the same reason:
+	// nobody has its token and it has no end, so one read back after a restart
+	// in the middle of an upload kept that path locked for good.
+	passing bool `json:"-"`
 }
 
 func (l *Lock) details() webdav.LockDetails {
@@ -163,6 +173,16 @@ func (s *System) Confirm(now time.Time, name0, name1 string, conditions ...webda
 
 // Create takes a new lock, or refuses with ErrLocked (→ 423).
 func (s *System) Create(now time.Time, details webdav.LockDetails) (string, error) {
+	return s.create(now, details, false)
+}
+
+// hold is Create for a request's own hold on a path: it stops everybody else
+// as a lock does, ends with the request, and is never written down.
+func (s *System) hold(now time.Time, details webdav.LockDetails) (string, error) {
+	return s.create(now, details, true)
+}
+
+func (s *System) create(now time.Time, details webdav.LockDetails, passing bool) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expire(now)
@@ -181,12 +201,15 @@ func (s *System) Create(now time.Time, details webdav.LockDetails) (string, erro
 		Duration:  int64(details.Duration),
 		OwnerXML:  details.OwnerXML,
 		ZeroDepth: details.ZeroDepth,
+		passing:   passing,
 	}
 	if details.Duration >= 0 {
 		l.Expiry = now.Add(details.Duration)
 	}
 	s.locks[token] = l
-	s.save()
+	if !passing {
+		s.save()
+	}
 	return token, nil
 }
 
@@ -227,8 +250,44 @@ func (s *System) Unlock(now time.Time, token string) error {
 		return webdav.ErrLocked
 	}
 	delete(s.locks, token)
-	s.save()
+	if !l.passing {
+		s.save()
+	}
 	return nil
+}
+
+// end destroys the locks rooted at name or below it: the request that took
+// away what was there calls it (Handler). gone, when given, is asked for each
+// root first, outside the mutex - it is a question to a storage.
+//
+// ⚠ A HELD lock goes too, unlike in Unlock and expire. The request that holds
+// it is this one (its own token for what it deleted), or one still writing
+// under a folder that was deleted around it; either way what the lock was on
+// is gone. Its release only lets go of a lock no longer in the table. Another
+// request's passing hold is left alone: it ends with that request.
+func (s *System) end(name string, gone func(root string) bool) {
+	name = slashClean(name)
+	s.mu.Lock()
+	var on []*Lock
+	for _, l := range s.locks {
+		if !l.passing && (l.Root == name || isDescendant(l.Root, name)) {
+			on = append(on, l)
+		}
+	}
+	s.mu.Unlock()
+	if gone != nil {
+		// Root and Token never change once a lock is made.
+		on = slices.DeleteFunc(on, func(l *Lock) bool { return !gone(l.Root) })
+	}
+	if len(on) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, l := range on {
+		delete(s.locks, l.Token)
+	}
+	s.save()
 }
 
 // ───────────────────────────────── the rules ─────────────────────────────────
@@ -323,7 +382,9 @@ func (s *System) save() {
 	}
 	out := make([]*Lock, 0, len(s.locks))
 	for _, l := range s.locks {
-		out = append(out, l)
+		if !l.passing {
+			out = append(out, l)
+		}
 	}
 	buf, err := json.Marshal(out)
 	if err != nil {
@@ -363,6 +424,13 @@ func (s *System) load() {
 			continue
 		}
 		if l.Duration >= 0 && !l.Expiry.IsZero() && !now.Before(l.Expiry) {
+			continue
+		}
+		// A request's own hold, written down by a filex older than `passing`
+		// and left behind when it was stopped: its request is over, and
+		// nothing else would ever end it.
+		if l.Duration < 0 && l.ZeroDepth && l.OwnerXML == "" {
+			slog.Info("davlock: dropped the hold of a request that was interrupted", slog.String("root", l.Root))
 			continue
 		}
 		l.held = false

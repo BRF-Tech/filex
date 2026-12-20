@@ -215,7 +215,7 @@ Todas las funciones del explorador, en detalle: [docs/FEATURES.md → The explor
 </td>
 <td width="50%" valign="top">
 
-![Búsqueda en una carpeta](https://filex.sh/shots/driveshell/driveshell-search-1440.ae30290735c6.png)
+![Búsqueda en una carpeta](https://filex.sh/shots/driveshell/driveshell-search-1440.2536c373425f.png)
 
 <sub>Buscar en esta carpeta; `⌘K` / `Ctrl K` pasa la consulta a la paleta</sub>
 
@@ -288,7 +288,7 @@ Todas las funciones del explorador, en detalle: [docs/FEATURES.md → The explor
 <tr>
 <td width="50%" valign="top">
 
-![La página de inicio de sesión con el tema del operador](https://filex.sh/shots/appearance/themed-signin-1440.5ae8570f7cd8.png)
+![La página de inicio de sesión con el tema del operador](https://filex.sh/shots/appearance/themed-signin-1440.99c1182da3c1.png)
 
 <sub>…y la página de inicio de sesión, antes de que nadie haya iniciado sesión</sub>
 
@@ -339,7 +339,9 @@ Todas las funciones del explorador, en detalle: [docs/FEATURES.md → The explor
   grupo y carpeta), la misma papelera y la misma cuota que en la interfaz web; los bits POSIX y
   las ACL del disco no se asignan a usuarios de filex.
 - `filex mount` conecta un servidor remoto por HTTPS corriente: una carpeta en Linux, una letra de
-  unidad en Windows (macOS no es compatible).
+  unidad en Windows (macOS no es compatible). Al abrir un archivo se abre siempre la versión
+  actual del servidor, y si al guardar hay allí una más nueva de otra persona,
+  [se conservan las dos](docs/CLI.md#files-other-people-work-on).
 
 Todas las funciones de almacenamiento y protocolos, en detalle: [docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols).
 
@@ -359,7 +361,7 @@ Todas las funciones de almacenamiento y protocolos, en detalle: [docs/FEATURES.m
 </td>
 <td width="50%" valign="top">
 
-![Claves de API](https://filex.sh/shots/sidenav/apikeys-minted-1440.e41a46b1ce95.png)
+![Claves de API](https://filex.sh/shots/sidenav/apikeys-minted-1440.c815e76cdb46.png)
 
 <sub>Claves de API - cree las suyas, en el explorador o en una integración (la sesión o el token de una persona; una integración servida a través de un proxy con un único token compartido de tipo *app* no recibe esta entrada)</sub>
 
@@ -433,7 +435,7 @@ Todas las funciones de uso compartido y protección, en detalle: [docs/FEATURES.
 <tr>
 <td width="50%" valign="top">
 
-![Cuadro de diálogo Compartir](https://filex.sh/shots/share-modal.b2b1c91b89d7.png)
+![Cuadro de diálogo Compartir](https://filex.sh/shots/share-modal.1bea5cb6b065.png)
 
 <sub>Uso compartido - PIN, caducidad, límite de descargas, `curl` de una línea</sub>
 
@@ -465,7 +467,7 @@ Todas las funciones de uso compartido y protección, en detalle: [docs/FEATURES.
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Enlaces compartidos, con el menú Acciones de una fila abierto](https://filex.sh/shots/signing/admin-table-actions-1440.d3e5a4d402fb.png)
+![Admin → Enlaces compartidos, con el menú Acciones de una fila abierto](https://filex.sh/shots/signing/admin-table-actions-1440.d4440f614252.png)
 
 <sub>Cada tabla de administración - un único menú **Acciones** fijado por fila, el mismo menú que abre el ⋮ del explorador</sub>
 
@@ -510,8 +512,9 @@ Todas las funciones de uso compartido y protección, en detalle: [docs/FEATURES.
   (Cloudflare Turnstile o reCAPTCHA) puede proteger el inicio de sesión, el PIN de un enlace y
   la subida a una solicitud de archivos.
 - Multiinquilino por diseño, tras un solo interruptor: cada inquilino tiene sus propios proveedores
-  de inicio de sesión, su propio dominio y certificado, y se gestiona a sí mismo. Desactivado,
-  ninguna pantalla muestra un inquilino.
+  de inicio de sesión, su propio dominio y certificado, y se gestiona a sí mismo; si usted lo
+  decide, solo agrega personas de los [dominios de correo que permita](docs/TENANT-ADMIN.md#allowed-email-domains).
+  Desactivado, ninguna pantalla muestra un inquilino.
 
 Todas las funciones de personas y acceso, en detalle: [docs/FEATURES.md → People and access](docs/FEATURES.md#people-and-access).
 
@@ -556,14 +559,14 @@ Todas las funciones de personas y acceso, en detalle: [docs/FEATURES.md → Peop
 <tr>
 <td width="50%" valign="top">
 
-![El formulario de inicio de sesión de una cuenta bloqueada](https://filex.sh/shots/loginsecurity/login-locked-1440.65124ae93514.png)
+![El formulario de inicio de sesión de una cuenta bloqueada](https://filex.sh/shots/loginsecurity/login-locked-1440.d6357f9890eb.png)
 
 <sub>…y lo que dice el formulario de inicio de sesión de una cuenta bloqueada, con el tiempo restante del bloqueo en su botón</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Panel principal de administración](https://filex.sh/shots/admin-dashboard.3becd8ffe998.png)
+![Panel principal de administración](https://filex.sh/shots/admin-dashboard.33ad20f321b8.png)
 
 <sub>Panel de administración</sub>
 
@@ -579,7 +582,7 @@ Todas las funciones de personas y acceso, en detalle: [docs/FEATURES.md → Peop
 </td>
 <td width="50%" valign="top">
 
-![El formulario de inicio de sesión con la verificación sobre su botón](https://filex.sh/shots/botprotection/login-captcha-dark-1440.767448fc4fa7.png)
+![El formulario de inicio de sesión con la verificación sobre su botón](https://filex.sh/shots/botprotection/login-captcha-dark-1440.22133921fca7.png)
 
 <sub>…y el formulario de inicio de sesión, con la verificación sobre su botón</sub>
 
@@ -588,7 +591,7 @@ Todas las funciones de personas y acceso, en detalle: [docs/FEATURES.md → Peop
 <tr>
 <td width="50%" valign="top">
 
-![Página de inicio de la demo](https://filex.sh/shots/demo-landing.7ed4f3b4d20b.png)
+![Página de inicio de la demo](https://filex.sh/shots/demo-landing.74e0bea83381.png)
 
 <sub>Página de inicio de la demo</sub>
 
@@ -842,7 +845,7 @@ la genera filex, y el enlace que recibe el socio es un enlace compartido corrien
 <tr>
 <td width="50%" valign="top">
 
-![El documento bloqueado, con su panel Firmas abierto](https://filex.sh/shots/signing/sign-status-1440.65d3f5357d54.png)
+![El documento bloqueado, con su panel Firmas abierto](https://filex.sh/shots/signing/sign-status-1440.03e8f9125862.png)
 
 <sub>Mientras está en curso - el documento congelado para todos y, en sus detalles, quién ha firmado</sub>
 
@@ -906,7 +909,7 @@ la genera filex, y el enlace que recibe el socio es un enlace compartido corrien
 <tr>
 <td width="50%" valign="top">
 
-![La lista Aplicaciones, con un paquete de idioma entre las aplicaciones](https://filex.sh/shots/langpack/apps-list-1440.99086f591d07.png)
+![La lista Aplicaciones, con un paquete de idioma entre las aplicaciones](https://filex.sh/shots/langpack/apps-list-1440.dbbcf1c0679b.png)
 
 <sub>Todas las aplicaciones de la instancia, y un **paquete de idioma** entre ellas - un manifiesto sin nada que se ejecute, que dice cuánto de este filex traduce y cuyo idioma se va con él</sub>
 
@@ -922,7 +925,7 @@ la genera filex, y el enlace que recibe el socio es un enlace compartido corrien
 <tr>
 <td width="50%" valign="top">
 
-![Carpetas mostradas con sus archivos más recientes](https://filex.sh/shots/thumbnails/folders-grid-1440.dd7653d6edca.png)
+![Carpetas mostradas con sus archivos más recientes](https://filex.sh/shots/thumbnails/folders-grid-1440.47b07144270d.png)
 
 <sub>Vistas previas de carpetas - cada carpeta mostrada con los tres últimos archivos que entraron en ella; los SVG los genera el motor integrado de filex ([docs/thumbnails.md](docs/thumbnails.md#folder-previews))</sub>
 

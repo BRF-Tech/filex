@@ -214,7 +214,7 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 </td>
 <td width="50%" valign="top">
 
-![Searching a folder](https://filex.sh/shots/driveshell/driveshell-search-1440.ae30290735c6.png)
+![Searching a folder](https://filex.sh/shots/driveshell/driveshell-search-1440.2536c373425f.png)
 
 <sub>Searching this folder; `⌘K` / `Ctrl K` hands the query to the palette</sub>
 
@@ -255,7 +255,7 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 <tr>
 <td width="50%" valign="top">
 
-![Folders in their own colors and emblems](https://filex.sh/shots/folderlooks/looks-grid-1440.940b8c3da19b.png)
+![Folders in their own colors and emblems](https://filex.sh/shots/folderlooks/looks-grid-1440.2f990143b317.png)
 
 <sub>Folder colors and emblems - yours alone or the team's, kept by filex and drawn the same in every view ([Folder appearance](docs/thumbnails.md#for-the-person))</sub>
 
@@ -303,7 +303,7 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 <tr>
 <td width="50%" valign="top">
 
-![The sign-in page wearing the operator's theme](https://filex.sh/shots/appearance/themed-signin-1440.5ae8570f7cd8.png)
+![The sign-in page wearing the operator's theme](https://filex.sh/shots/appearance/themed-signin-1440.99c1182da3c1.png)
 
 <sub>…and the sign-in page, before anybody has signed in</sub>
 
@@ -357,7 +357,9 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
   folder as its whole bucket under a bucket name of its own, for an application that expects a
   bucket of its own.
 - `filex mount` attaches a remote server over ordinary HTTPS: a folder on Linux, a drive
-  letter on Windows (macOS is not supported).
+  letter on Windows (macOS is not supported). Opening a file always opens the server's
+  current version, and a save that meets somebody else's newer one
+  [keeps both](docs/CLI.md#files-other-people-work-on).
 
 Every storage and protocol feature in full: [docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols).
 
@@ -377,7 +379,7 @@ Every storage and protocol feature in full: [docs/FEATURES.md → Storage and pr
 </td>
 <td width="50%" valign="top">
 
-![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.e41a46b1ce95.png)
+![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.c815e76cdb46.png)
 
 <sub>API keys - mint your own, in the explorer or in an embed (a person's session or token; an embed proxied with one shared *app* token does not get this entry)</sub>
 
@@ -450,7 +452,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 <tr>
 <td width="50%" valign="top">
 
-![Share modal](https://filex.sh/shots/share-modal.b2b1c91b89d7.png)
+![Share modal](https://filex.sh/shots/share-modal.1bea5cb6b065.png)
 
 <sub>Sharing - PIN, expiry, download limit, one-line `curl`</sub>
 
@@ -482,7 +484,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Shares, a row's Actions menu open](https://filex.sh/shots/signing/admin-table-actions-1440.d3e5a4d402fb.png)
+![Admin → Shares, a row's Actions menu open](https://filex.sh/shots/signing/admin-table-actions-1440.d4440f614252.png)
 
 <sub>Every admin table - one pinned **Actions** menu per row, the same menu the explorer's ⋮ opens</sub>
 
@@ -505,7 +507,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 </td>
 <td width="50%" valign="top">
 
-![An uploader's key, shown once, with Download ShareX settings and the curl line](https://filex.sh/shots/uploaders/uploaders-key-dark-1440.5843b8bfc36b.png)
+![An uploader's key, shown once, with Download ShareX settings and the curl line](https://filex.sh/shots/uploaders/uploaders-key-dark-1440.8e61fd9e202c.png)
 
 <sub>Uploaders - a key for ShareX, curl or a script, shown once: ShareX's settings file is made for you, and every upload answers with a public or a private link and a deletion link ([docs/UPLOADERS.md](docs/UPLOADERS.md))</sub>
 
@@ -549,7 +551,9 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
   can guard the sign-in, a link's PIN and a file request's upload.
 - Multi-tenant by design, behind one switch: each tenant has its own sign-in providers, its
   own domain and certificate and a [storage quota](docs/QUOTAS.md) for all its accounts
-  together, gets its first administrator from its page on the panel, and runs itself.
+  together, gets its first administrator from its page on the panel, and runs itself -
+  adding people only at the [email domains you allow](docs/TENANT-ADMIN.md#allowed-email-domains),
+  if you list any.
   Switched off, no screen shows a tenant.
 
 Every feature for people and access in full: [docs/FEATURES.md → People and access](docs/FEATURES.md#people-and-access).
@@ -595,14 +599,14 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 <tr>
 <td width="50%" valign="top">
 
-![The sign-in form on a locked account](https://filex.sh/shots/loginsecurity/login-locked-1440.65124ae93514.png)
+![The sign-in form on a locked account](https://filex.sh/shots/loginsecurity/login-locked-1440.d6357f9890eb.png)
 
 <sub>…and what a locked account's sign-in form says, counting the lock down on its button</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin dashboard](https://filex.sh/shots/admin-dashboard.3becd8ffe998.png)
+![Admin dashboard](https://filex.sh/shots/admin-dashboard.33ad20f321b8.png)
 
 <sub>Admin panel</sub>
 
@@ -618,7 +622,7 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 </td>
 <td width="50%" valign="top">
 
-![The sign-in form with the bot check above its button](https://filex.sh/shots/botprotection/login-captcha-dark-1440.767448fc4fa7.png)
+![The sign-in form with the bot check above its button](https://filex.sh/shots/botprotection/login-captcha-dark-1440.22133921fca7.png)
 
 <sub>…and the sign-in form, the bot check above its button</sub>
 
@@ -627,7 +631,7 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 <tr>
 <td width="50%" valign="top">
 
-![Demo landing](https://filex.sh/shots/demo-landing.7ed4f3b4d20b.png)
+![Demo landing](https://filex.sh/shots/demo-landing.74e0bea83381.png)
 
 <sub>Demo landing</sub>
 
@@ -892,7 +896,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![The document locked, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.65d3f5357d54.png)
+![The document locked, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.03e8f9125862.png)
 
 <sub>While it is out - the document frozen for everybody, who has signed in its details</sub>
 
@@ -956,7 +960,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![The Apps list, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.99086f591d07.png)
+![The Apps list, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.dbbcf1c0679b.png)
 
 <sub>Every app on the instance, and a **language pack** among them - a manifest with nothing that runs, which says how much of this filex it translates and leaves with it</sub>
 
@@ -972,7 +976,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![Folders drawn with their newest files](https://filex.sh/shots/thumbnails/folders-grid-1440.dd7653d6edca.png)
+![Folders drawn with their newest files](https://filex.sh/shots/thumbnails/folders-grid-1440.47b07144270d.png)
 
 <sub>Folder previews - each folder drawn with the three files that came into it last; the SVGs are drawn by filex's built-in engine ([docs/thumbnails.md](docs/thumbnails.md#folder-previews))</sub>
 
@@ -1011,7 +1015,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 </td>
 <td width="50%" valign="top">
 
-![The share dialog after Get short link: the short address leads, the full link one copy away](https://filex.sh/shots/shortlinks/share-short-dark-1440.3ab41e9f2e78.png)
+![The share dialog after Get short link: the short address leads, the full link one copy away](https://filex.sh/shots/shortlinks/share-short-dark-1440.58e0aa9f27d8.png)
 
 <sub>Short links - an app holding the link-shortener role puts **Get short link** in the share dialog, file requests, My shares and uploaders ([Short links](docs/APP-PLUGINS.md#short-links))</sub>
 

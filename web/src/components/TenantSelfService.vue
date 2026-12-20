@@ -5,12 +5,12 @@
  * component for both doors - a tenant's administrator on their own tenant
  * (no `tenantId`), the platform operator on any tenant's page (`tenantId`,
  * `operator`) - so the two see the same thing; what only the operator may do
- * (allow insecure and internal-network providers) is the server's to refuse
- * and this component's to not offer.
+ * (allow insecure and internal-network providers, the email domains it
+ * accepts) is the server's to refuse and this component's to not offer.
  */
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Activity, Globe, KeyRound, Plus, Save, ShieldCheck, Trash2 } from 'lucide-vue-next';
+import { Activity, AtSign, Globe, KeyRound, Plus, Save, ShieldCheck, Trash2 } from 'lucide-vue-next';
 import { DataTable, type ContextAction, type DataColumn } from '@brftech/filex-core';
 
 import { TenantSelfApi, domainRefusal, type TenantDomain, type TenantOverview } from '@/api/tenantSelf';
@@ -303,6 +303,20 @@ async function saveCert() {
 <template>
   <div v-if="loading" class="card card-body text-center text-zinc-500"><Spinner /></div>
   <div v-else-if="view" class="space-y-5" data-testid="tenant-self">
+    <!-- ── the email domains it accepts: the operator's to set (on the same
+         page, TenantEdit), the administrator's to read ── -->
+    <div
+      v-if="!operator && view.tenant.allowed_email_domains?.length"
+      class="card card-body space-y-2"
+      data-testid="tenant-self-email-domains"
+    >
+      <h2 class="flex items-center gap-2 text-base font-semibold"><AtSign class="h-4 w-4" /> {{ t('tenants.fields.emailDomains') }}</h2>
+      <p class="text-sm text-zinc-500 dark:text-zinc-400">{{ t('tenantSelf.emailDomainsHint') }}</p>
+      <ul class="flex flex-wrap gap-1">
+        <li v-for="d in view.tenant.allowed_email_domains" :key="d"><Badge><bdi>{{ d }}</bdi></Badge></li>
+      </ul>
+    </div>
+
     <!-- ── sign-in ── -->
     <div class="card card-body space-y-3" data-testid="tenant-self-signin">
       <h2 class="flex items-center gap-2 text-base font-semibold"><KeyRound class="h-4 w-4" /> {{ t('tenantSelf.signinTitle') }}</h2>

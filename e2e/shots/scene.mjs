@@ -657,6 +657,30 @@ export async function dismissToasts(page) {
 }
 
 /**
+ * Let the operations badge go: open its panel and close it again, the way a
+ * person says "seen", and wait for the badge to leave.
+ *
+ * ⚠ Since 0.69 (#236) a job that ended in the last five minutes floats the
+ * badge on every page that opens, with a full ring and the number of them.
+ * A scene that runs jobs through the API (folder looks, thumbnails) then
+ * signs in a fresh browser found it in the corner of every picture: v0.73.0's
+ * first take of the folder looks had "8" on all six. The badge is about the
+ * jobs; the picture is about the folders. A job still RUNNING fails the
+ * scene instead - that picture would be taken too early.
+ */
+export async function seenEndedJobs(page) {
+  const badge = page.locator('.fe-opc__badge');
+  await badge.waitFor({ state: 'visible', timeout: 1_500 }).catch(() => {});
+  if (!(await badge.isVisible())) return;
+  await badge.click();
+  const panel = page.locator('.fe-opc__panel');
+  await panel.waitFor({ timeout: 5_000 });
+  if ((await panel.locator('.fe-opc__section[aria-live]').count()) > 0) throw new Error('a job is still running under the picture');
+  await panel.locator('.fe-opc__x').click();
+  await badge.waitFor({ state: 'hidden', timeout: 5_000 });
+}
+
+/**
  * Shoots a dialog whole: `dialog` (a locator) after the window is grown to
  * hold all of it, then the window back to `restore`.
  *

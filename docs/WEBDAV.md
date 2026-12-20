@@ -339,6 +339,20 @@ NFS**, [PROTOCOLS.md → NFSv3](PROTOCOLS.md#nfsv3)).
   in-memory behaviour rather than refusing to serve `/dav`. They exist to
   satisfy class-2 clients (Windows, Office); filex itself does not arbitrate
   concurrent edits beyond them.
+- A lock **ends with what it is on**: a `DELETE` ends the locks on what it
+  deleted and on everything below it, a `MOVE` those on what it moved (a lock
+  never travels to the new name). A lock on a folder above stays, a delete
+  that stopped half-way ends only the locks of what is gone, and a file put in
+  the place of a locked one is under that lock. Up to v0.72.0 the lock stayed
+  on the empty name until it ran out, so a program's *Save as* onto a mapped
+  Windows drive failed with `423`.
+- Whoever holds a file's lock may rename the file to a name **nobody has
+  locked**, presenting that one token; up to v0.72.0 this was `412`, which is
+  what Windows' `ReplaceFile` ran into.
+- ⚠ A file deleted or moved **outside WebDAV** (the web page, S3, SFTP, MCP)
+  keeps its lock until `UNLOCK` or its timeout: the program that has it open
+  can still save it back. Until then others get `423` at that name over
+  WebDAV; the other protocols do not ask WebDAV locks.
 - The filex-internal buckets (`.filex-trash`, `.versions`, `.thumbs` and the
   desktop app's open-with working area `.filex-open`) are hidden and
   unreachable over WebDAV.

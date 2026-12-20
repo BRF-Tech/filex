@@ -33,15 +33,22 @@ export interface AccountFieldRefusal {
 export interface AccountCheckAnswer {
   email?: AccountFieldRefusal;
   username?: AccountFieldRefusal;
+  /** What is worth saying about a value the save accepts: the platform
+   *  operator's address for `tenant` is at none of the email domains that
+   *  tenant accepts. Never a reason to hold a form back (`warningFor`). */
+  warnings?: { email?: AccountFieldRefusal };
 }
 
 /** What a form asks about: only the fields sent are checked. `for` is whose
  *  account the values are meant for - the caller's own (the default), or an
- *  account an administrator is about to create. */
+ *  account an administrator is about to create. `tenant` is the tenant the
+ *  account is or would be in: the platform operator's question alone, the
+ *  server reads it from nobody else. */
 export interface AccountCheckQuery {
   email?: string;
   username?: string;
   for?: 'self' | 'new';
+  tenant?: number;
 }
 
 /** How long typing must pause before the server is asked. */
@@ -112,6 +119,22 @@ export function refusalFor(
   const asked = result.asked[field];
   if (asked === undefined || normalizeUsername(asked) !== normalizeUsername(value)) return '';
   return result.answer[field]?.message ?? '';
+}
+
+/**
+ * The server's warning about an address, said while the form still holds the
+ * address AND the tenant it was asked about (`refusalFor`'s rule): one about
+ * another tenant is not about this account.
+ */
+export function warningFor(
+  result: AccountCheckResult | null | undefined,
+  email: string,
+  tenant: number | null | undefined,
+): string {
+  if (!result || tenant === null || tenant === undefined || result.asked.tenant !== tenant) return '';
+  const { email: asked } = result.asked;
+  if (asked === undefined || normalizeUsername(asked) !== normalizeUsername(email)) return '';
+  return result.answer.warnings?.email?.message ?? '';
 }
 
 /**

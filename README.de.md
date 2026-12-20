@@ -216,7 +216,7 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
 </td>
 <td width="50%" valign="top">
 
-![Einen Ordner durchsuchen](https://filex.sh/shots/driveshell/driveshell-search-1440.ae30290735c6.png)
+![Einen Ordner durchsuchen](https://filex.sh/shots/driveshell/driveshell-search-1440.2536c373425f.png)
 
 <sub>Diesen Ordner durchsuchen; `⌘K` / `Ctrl K` übergibt die Suchanfrage an die Befehlspalette</sub>
 
@@ -289,7 +289,7 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
 <tr>
 <td width="50%" valign="top">
 
-![Die Anmeldeseite trägt das Design des Betreibers](https://filex.sh/shots/appearance/themed-signin-1440.5ae8570f7cd8.png)
+![Die Anmeldeseite trägt das Design des Betreibers](https://filex.sh/shots/appearance/themed-signin-1440.99c1182da3c1.png)
 
 <sub>…und die Anmeldeseite, bevor sich irgendjemand angemeldet hat</sub>
 
@@ -342,7 +342,9 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
   dasselbe Kontingent wie in der Weboberfläche; die POSIX-Bits und ACLs auf dem Datenträger
   werden keinen filex-Benutzern zugeordnet.
 - `filex mount` bindet einen entfernten Server über gewöhnliches HTTPS ein: als Ordner unter
-  Linux, als Laufwerksbuchstabe unter Windows (macOS wird nicht unterstützt).
+  Linux, als Laufwerksbuchstabe unter Windows (macOS wird nicht unterstützt). Eine Datei
+  öffnet sich immer in der aktuellen Version des Servers, und trifft ein Speichern auf eine
+  neuere Version von jemand anderem, [bleiben beide erhalten](docs/CLI.md#files-other-people-work-on).
 
 Alle Funktionen zu Speicher und Protokollen im Detail: [docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols).
 
@@ -362,7 +364,7 @@ Alle Funktionen zu Speicher und Protokollen im Detail: [docs/FEATURES.md → Sto
 </td>
 <td width="50%" valign="top">
 
-![API-Schlüssel](https://filex.sh/shots/sidenav/apikeys-minted-1440.e41a46b1ce95.png)
+![API-Schlüssel](https://filex.sh/shots/sidenav/apikeys-minted-1440.c815e76cdb46.png)
 
 <sub>API-Schlüssel - erstellen Sie Ihre eigenen, im Explorer oder in einer Einbettung (Sitzung oder Schlüssel einer Person; eine Einbettung, die über einen Proxy mit einem gemeinsamen *App*-Schlüssel läuft, bekommt diesen Eintrag nicht)</sub>
 
@@ -437,7 +439,7 @@ Alle Funktionen zu Freigaben und Schutz im Detail: [docs/FEATURES.md → Sharing
 <tr>
 <td width="50%" valign="top">
 
-![Der Dialog „Teilen“](https://filex.sh/shots/share-modal.b2b1c91b89d7.png)
+![Der Dialog „Teilen“](https://filex.sh/shots/share-modal.1bea5cb6b065.png)
 
 <sub>Freigaben - PIN, Ablaufdatum, Download-Limit, `curl`-Einzeiler</sub>
 
@@ -469,7 +471,7 @@ Alle Funktionen zu Freigaben und Schutz im Detail: [docs/FEATURES.md → Sharing
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Freigaben, das Menü „Aktionen“ einer Zeile geöffnet](https://filex.sh/shots/signing/admin-table-actions-1440.d3e5a4d402fb.png)
+![Admin → Freigaben, das Menü „Aktionen“ einer Zeile geöffnet](https://filex.sh/shots/signing/admin-table-actions-1440.d4440f614252.png)
 
 <sub>Jede Tabelle im Adminbereich - ein angeheftetes Menü **Aktionen** pro Zeile, dasselbe Menü, das sich über das ⋮ des Explorers öffnet</sub>
 
@@ -514,7 +516,8 @@ Alle Funktionen zu Freigaben und Schutz im Detail: [docs/FEATURES.md → Sharing
   Turnstile oder reCAPTCHA) kann die Anmeldung, die PIN eines Links und den Upload in eine
   Dateianfrage schützen.
 - Von Grund auf mandantenfähig, hinter einem einzigen Schalter: Jeder Mandant hat eigene
-  Anmeldeanbieter, eine eigene Domain und ein eigenes Zertifikat und verwaltet sich selbst.
+  Anmeldeanbieter, eine eigene Domain und ein eigenes Zertifikat und verwaltet sich selbst -
+  auf Wunsch nur mit Personen aus den [E-Mail-Domänen, die Sie erlauben](docs/TENANT-ADMIN.md#allowed-email-domains).
   Ausgeschaltet zeigt keine Seite einen Mandanten.
 
 Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People and access](docs/FEATURES.md#people-and-access).
@@ -560,14 +563,14 @@ Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People 
 <tr>
 <td width="50%" valign="top">
 
-![Das Anmeldeformular bei einem gesperrten Konto](https://filex.sh/shots/loginsecurity/login-locked-1440.65124ae93514.png)
+![Das Anmeldeformular bei einem gesperrten Konto](https://filex.sh/shots/loginsecurity/login-locked-1440.d6357f9890eb.png)
 
 <sub>…und was das Anmeldeformular eines gesperrten Kontos sagt, während es die Sperre auf seiner Schaltfläche herunterzählt</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Übersicht im Adminbereich](https://filex.sh/shots/admin-dashboard.3becd8ffe998.png)
+![Übersicht im Adminbereich](https://filex.sh/shots/admin-dashboard.33ad20f321b8.png)
 
 <sub>Adminbereich</sub>
 
@@ -583,7 +586,7 @@ Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People 
 </td>
 <td width="50%" valign="top">
 
-![Das Anmeldeformular mit der Bot-Prüfung über der Schaltfläche](https://filex.sh/shots/botprotection/login-captcha-dark-1440.767448fc4fa7.png)
+![Das Anmeldeformular mit der Bot-Prüfung über der Schaltfläche](https://filex.sh/shots/botprotection/login-captcha-dark-1440.22133921fca7.png)
 
 <sub>…und das Anmeldeformular mit der Bot-Prüfung über der Schaltfläche</sub>
 
@@ -592,7 +595,7 @@ Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People 
 <tr>
 <td width="50%" valign="top">
 
-![Startseite der Demo](https://filex.sh/shots/demo-landing.7ed4f3b4d20b.png)
+![Startseite der Demo](https://filex.sh/shots/demo-landing.74e0bea83381.png)
 
 <sub>Startseite der Demo</sub>
 
@@ -845,7 +848,7 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Das gesperrte Dokument mit geöffnetem Bereich „Unterschriften“](https://filex.sh/shots/signing/sign-status-1440.65d3f5357d54.png)
+![Das gesperrte Dokument mit geöffnetem Bereich „Unterschriften“](https://filex.sh/shots/signing/sign-status-1440.03e8f9125862.png)
 
 <sub>Solange es im Umlauf ist - das Dokument ist für alle eingefroren, in seinen Details steht, wer unterschrieben hat</sub>
 
@@ -909,7 +912,7 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Die Liste „Apps“, ein Sprachpaket unter den Apps](https://filex.sh/shots/langpack/apps-list-1440.99086f591d07.png)
+![Die Liste „Apps“, ein Sprachpaket unter den Apps](https://filex.sh/shots/langpack/apps-list-1440.dbbcf1c0679b.png)
 
 <sub>Jede App auf der Instanz, darunter ein **Sprachpaket** - ein Manifest, in dem nichts läuft: Es sagt, wie viel von diesem filex es übersetzt, und mit ihm geht seine Sprache wieder</sub>
 
@@ -925,7 +928,7 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Ordner, gezeichnet mit ihren neuesten Dateien](https://filex.sh/shots/thumbnails/folders-grid-1440.dd7653d6edca.png)
+![Ordner, gezeichnet mit ihren neuesten Dateien](https://filex.sh/shots/thumbnails/folders-grid-1440.47b07144270d.png)
 
 <sub>Ordnervorschauen - jeder Ordner, gezeichnet mit den drei Dateien, die zuletzt hineingekommen sind; die SVGs zeichnet die integrierte Engine von filex ([docs/thumbnails.md](docs/thumbnails.md#folder-previews))</sub>
 

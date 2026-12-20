@@ -159,6 +159,10 @@ func (h *TenantSelf) overview(r *http.Request, p *model.Provider) map[string]any
 		"tenant": map[string]any{
 			"id": p.ID, "name": p.Name, "slug": p.Slug, "realm": p.LoginRealm(), "host": p.Host,
 			"allow_insecure_auth": p.AllowInsecureAuth,
+			// To read only: the platform operator's to change
+			// (/api/admin/providers), the tenant's administrators' to know,
+			// since their accounts are held to it.
+			"allowed_email_domains": tenantdomain.ReadableDomains(p.AllowedEmailDomains),
 		},
 		"platform_subdomain": db.PlatformSubdomain(p),
 		"tenant_domain":      db.TenantDomain(),

@@ -128,6 +128,31 @@ describe('A tenant running itself', () => {
     op.unmount();
   });
 
+  it('tells the tenant’s administrator which email domains it accepts, to read and not to change', async () => {
+    const tenant = { ...overview().tenant, allowed_email_domains: ['acme.example', 'bücher.example'] };
+    api.get.mockImplementation(async () => overview({ tenant }) as never);
+    const w = mountIt({}, 'tr');
+    await flushPromises();
+    const card = w.get('[data-testid="tenant-self-email-domains"]');
+    expect(card.findAll('li').map((l) => l.text())).toEqual(['acme.example', 'bücher.example']);
+    expect(card.text()).toContain(tr.tenantSelf.emailDomainsHint);
+    expect(card.find('input, button').exists()).toBe(false);
+    w.unmount();
+
+    // The operator sets them on the same page (TenantEdit): not said twice.
+    const op = mountIt({ tenantId: 2, operator: true });
+    await flushPromises();
+    expect(op.find('[data-testid="tenant-self-email-domains"]').exists()).toBe(false);
+    op.unmount();
+
+    // No list, nothing to say: every address, as before.
+    api.get.mockImplementation(async () => overview());
+    const none = mountIt();
+    await flushPromises();
+    expect(none.find('[data-testid="tenant-self-email-domains"]').exists()).toBe(false);
+    none.unmount();
+  });
+
   it('lists its domains in THE table, with what to point at and who certifies', async () => {
     const w = mountIt({}, 'tr');
     await flushPromises();

@@ -182,9 +182,14 @@ left open for a form that counts the lock down ([BACKEND.md →
 
 `POST /api/auth/account/check` says, while a form is typed, whether an e-mail
 address or a username would be accepted, with the save's codes
-(`email_required`, `email_invalid`, `email_taken`, `username_invalid`,
-`username_taken`) and sentences ([BACKEND.md →
+(`email_required`, `email_invalid`, `email_domain_not_allowed`, `email_taken`,
+`username_invalid`, `username_taken`) and sentences ([BACKEND.md →
 `POST /api/auth/account/check`](BACKEND.md#post-apiauthaccountcheck-)).
+`email_domain_not_allowed` (400) is an address at none of the email domains the
+caller's tenant accepts; the sentence names the accepted ones
+([TENANT-ADMIN.md](TENANT-ADMIN.md#allowed-email-domains)).
+`email_domains_unread` (503) says that list could not be read, and nothing was
+saved.
 
 ## App store refusals
 

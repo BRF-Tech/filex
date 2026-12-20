@@ -10,7 +10,7 @@ import { useCapabilitiesStore } from '@/stores/capabilities';
 import { useToastStore } from '@/stores/toast';
 import { extractError } from '@/api/client';
 import type { User, UserRole } from '@/api/types';
-import { accountChecker, foreignText, refusalField, refusalFor, type AccountCheckResult } from '@brftech/filex-core';
+import { accountChecker, foreignText, refusalField, refusalFor, warningFor, type AccountCheckQuery, type AccountCheckResult } from '@brftech/filex-core';
 import { AuthApi } from '@/api/auth';
 import { formatRelative } from '@/lib/format';
 
@@ -23,6 +23,8 @@ import { useAuthStore } from '@/stores/auth';
 import { roleDescription, roleName } from '@/lib/roleName';
 import { inTenant } from '@/lib/tenancy';
 import { useOperatorTenants } from '@/composables/useOperatorTenants';
+import { useTenantFilter } from '@/composables/useTenantFilter';
+import TenantName from '@/components/TenantName.vue';
 import Input from '@/components/ui/Input.vue';
 import Select from '@/components/ui/Select.vue';
 import Modal from '@/components/ui/Modal.vue';
@@ -64,14 +66,7 @@ const stateFilter = ref<string>('');
  * that tenant chosen (the tenant page's "Add administrator").
  */
 const { operator, tenants, load: loadTenants, platform, tenantOf, label: tenantLabel, options: tenantOptions } = useOperatorTenants();
-const tenantFilter = computed<string>({
-  get: () => (operator.value && typeof route.query.tenant === 'string' ? route.query.tenant : ''),
-  set: (v) => void router.replace({ query: { ...route.query, tenant: v || undefined } }),
-});
-const tenantFilterOptions = computed(() => [
-  { value: '', label: t('users.tenant.all') },
-  ...tenantOptions.value.map((o) => ({ value: String(o.value), label: o.label })),
-]);
+const { filter: tenantFilter, options: tenantFilterOptions, keeps: ofTenant } = useTenantFilter({ operator, options: tenantOptions });
 const page = ref(1);
 const pageSize = 25;
 
@@ -209,11 +204,18 @@ function scheduleSuggest(email: string) {
  */
 const checkedNew = ref<AccountCheckResult | null>(null);
 const checkNewAccount = accountChecker((q) => AuthApi.checkAccount(q));
-watch([newEmail, newUsername], ([email, username]) => {
-  const asked = { email, username, for: 'new' as const };
+function askAboutNew() {
+  // With the tenant the platform operator picked: a tenant's allowed email
+  // domains do not hold them, and the answer says when the address is at none.
+  const asked: AccountCheckQuery = { email: newEmail.value, username: newUsername.value, for: 'new' };
+  if (newTenant.value !== null) asked.tenant = newTenant.value;
   void checkNewAccount(asked).then((answer) => {
     if (answer) checkedNew.value = { asked, answer };
   });
+}
+watch([newEmail, newUsername], askAboutNew);
+watch(newTenant, () => {
+  if (newEmail.value.trim()) askAboutNew();
 });
 /** The server's sentence, isolated for the reader's direction. */
 const serverSentence = (text: string | undefined): string => (text ? foreignText(String(locale.value), text) : '');
@@ -251,6 +253,12 @@ const newEmailError = computed(() => {
   if (!createTried.value && !newEmail.value.trim()) return '';
   return serverSentence(refusalFor(checkedNew.value, 'email', newEmail.value));
 });
+
+/** What the operator should know about the address before going on (its
+ *  tenant's allowed email domains): said, never a refusal. */
+const newEmailWarning = computed(() =>
+  newEmailError.value ? '' : serverSentence(warningFor(checkedNew.value, newEmail.value, newTenant.value)),
+);
 
 function resetCreate() {
   newEmail.value = '';
@@ -440,11 +448,10 @@ const visibleRows = computed(() => {
   const f = role.value;
   const gf = groupFilter.value === '' ? null : Number(groupFilter.value);
   const waiting = stateFilter.value === 'waiting';
-  const tf = tenantFilter.value === '' ? null : Number(tenantFilter.value);
-  if (!f && gf === null && !waiting && tf === null) return users.page.items;
+  if (!f && gf === null && !waiting && tenantFilter.value === '') return users.page.items;
   return users.page.items.filter((u) => {
     if (waiting && !isWaiting(u)) return false;
-    if (tf !== null && u.provider_id !== tf) return false;
+    if (!ofTenant(u.provider_id)) return false;
     if (gf !== null && !(groupsOf.value.get(u.id) ?? []).some((g) => g.id === gf)) return false;
     if (!f) return true;
     const held = u.role !== 'admin' ? roleIdOf.value.get(u.id) : undefined;
@@ -831,13 +838,7 @@ function onRowAction(key: string, row: User) {
       </template>
 
       <template #cell-tenant="{ row }">
-        <RouterLink
-          v-if="tenantOf((row as User).provider_id)"
-          :to="{ name: 'tenants.edit', params: { id: (row as User).provider_id as number } }"
-          class="hover:underline"
-          :data-testid="`user-tenant-${(row as User).id}`"
-        ><bdi>{{ tenantLabel(tenantOf((row as User).provider_id)!) }}</bdi></RouterLink>
-        <span v-else class="text-xs text-zinc-500">-</span>
+        <TenantName :tenant="tenantOf((row as User).provider_id)" :label="tenantLabel" :data-testid="`user-tenant-${(row as User).id}`" />
       </template>
 
       <template #cell-auth_source="{ row }">
@@ -905,6 +906,12 @@ function onRowAction(key: string, row: User) {
           :error="newEmailError || null"
           name="new-user-email"
         />
+        <p
+          v-if="newEmailWarning"
+          class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200"
+          role="status"
+          data-testid="user-create-email-warning"
+        >{{ newEmailWarning }}</p>
         <!-- An address an LDAP directory owns: its people arrive by sign-in
              and sync. Said before anything is made; going on is a choice. -->
         <div

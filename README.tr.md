@@ -214,7 +214,7 @@ Gezginin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md → The explorer](
 </td>
 <td width="50%" valign="top">
 
-![Bir klasörde arama](https://filex.sh/shots/driveshell/driveshell-search-1440.ae30290735c6.png)
+![Bir klasörde arama](https://filex.sh/shots/driveshell/driveshell-search-1440.2536c373425f.png)
 
 <sub>Bu klasörde arama; `⌘K` / `Ctrl K` sorguyu palete devreder</sub>
 
@@ -287,7 +287,7 @@ Gezginin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md → The explorer](
 <tr>
 <td width="50%" valign="top">
 
-![İşletmecinin temasını taşıyan oturum açma sayfası](https://filex.sh/shots/appearance/themed-signin-1440.5ae8570f7cd8.png)
+![İşletmecinin temasını taşıyan oturum açma sayfası](https://filex.sh/shots/appearance/themed-signin-1440.99c1182da3c1.png)
 
 <sub>…oturum açma sayfası da, henüz kimse oturum açmadan</sub>
 
@@ -338,7 +338,9 @@ Gezginin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md → The explorer](
   ve klasör bazında), çöp kutusu ve kota web arayüzündeki gibi geçerlidir; diskteki POSIX izin
   bitleri ve ACL'ler filex kullanıcılarına eşlenmez.
 - `filex mount` uzak bir sunucuyu sıradan HTTPS üzerinden bağlar: Linux'ta bir klasör,
-  Windows'ta bir sürücü harfi olarak (macOS desteklenmez).
+  Windows'ta bir sürücü harfi olarak (macOS desteklenmez). Dosya hep sunucudaki güncel
+  sürümüyle açılır; siz kaydederken sunucuda başkasının daha yeni sürümü varsa
+  [ikisi de kalır](docs/CLI.md#files-other-people-work-on).
 
 Depolama ve protokollerin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols).
 
@@ -358,7 +360,7 @@ Depolama ve protokollerin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 </td>
 <td width="50%" valign="top">
 
-![API anahtarları](https://filex.sh/shots/sidenav/apikeys-minted-1440.e41a46b1ce95.png)
+![API anahtarları](https://filex.sh/shots/sidenav/apikeys-minted-1440.c815e76cdb46.png)
 
 <sub>API anahtarları - kendinizinkini oluşturun, gezginde ya da gömülü bir gezginde (bir kişinin oturumuyla ya da API anahtarıyla; tek bir ortak *uygulama* API anahtarıyla vekil sunucu üzerinden çalışan gömülü bir gezginde bu öğe yer almaz)</sub>
 
@@ -433,7 +435,7 @@ Paylaşım ve korumanın tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![Paylaşım iletişim kutusu](https://filex.sh/shots/share-modal.b2b1c91b89d7.png)
+![Paylaşım iletişim kutusu](https://filex.sh/shots/share-modal.1bea5cb6b065.png)
 
 <sub>Paylaşım - PIN, son kullanma tarihi, indirme limiti, tek satırlık `curl`</sub>
 
@@ -465,7 +467,7 @@ Paylaşım ve korumanın tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![Yönetim → Paylaşımlar, bir satırın Aksiyon menüsü açık](https://filex.sh/shots/signing/admin-table-actions-1440.d3e5a4d402fb.png)
+![Yönetim → Paylaşımlar, bir satırın Aksiyon menüsü açık](https://filex.sh/shots/signing/admin-table-actions-1440.d4440f614252.png)
 
 <sub>Her yönetim tablosu - satır başına sabitlenmiş tek bir **Aksiyon** menüsü, gezgindeki ⋮ ile açılan menünün aynısı</sub>
 
@@ -510,8 +512,9 @@ Paylaşım ve korumanın tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
   bir dosya isteğinin yüklemesini bir bot doğrulaması (Cloudflare Turnstile ya da reCAPTCHA)
   koruyabilir.
 - Tasarımı gereği çok kiracılı, tek bir anahtarın ardında: her kiracının kendi oturum açma
-  sağlayıcıları, kendi alan adı ve sertifikası vardır ve kiracı kendini yönetir. Anahtar
-  kapalıyken hiçbir ekran bir kiracı göstermez.
+  sağlayıcıları, kendi alan adı ve sertifikası vardır ve kiracı kendini yönetir; isterseniz
+  yöneticisinin yalnızca [sizin izin verdiğiniz e-posta alan adlarındaki](docs/TENANT-ADMIN.md#allowed-email-domains)
+  kişileri eklemesini sağlarsınız. Anahtar kapalıyken hiçbir ekran bir kiracı göstermez.
 
 Kişiler ve erişimle ilgili tüm özellikler ayrıntısıyla: [docs/FEATURES.md → People and access](docs/FEATURES.md#people-and-access).
 
@@ -556,14 +559,14 @@ Kişiler ve erişimle ilgili tüm özellikler ayrıntısıyla: [docs/FEATURES.md
 <tr>
 <td width="50%" valign="top">
 
-![Kilitli bir hesapta oturum açma formu](https://filex.sh/shots/loginsecurity/login-locked-1440.65124ae93514.png)
+![Kilitli bir hesapta oturum açma formu](https://filex.sh/shots/loginsecurity/login-locked-1440.d6357f9890eb.png)
 
 <sub>…ve kilitli bir hesabın oturum açma formunun söylediği; düğmesinde kilidin kalan süresi geri sayar</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Yönetim paneli](https://filex.sh/shots/admin-dashboard.3becd8ffe998.png)
+![Yönetim paneli](https://filex.sh/shots/admin-dashboard.33ad20f321b8.png)
 
 <sub>Yönetim paneli</sub>
 
@@ -579,7 +582,7 @@ Kişiler ve erişimle ilgili tüm özellikler ayrıntısıyla: [docs/FEATURES.md
 </td>
 <td width="50%" valign="top">
 
-![Düğmesinin üstünde bot doğrulamasıyla oturum açma formu](https://filex.sh/shots/botprotection/login-captcha-dark-1440.767448fc4fa7.png)
+![Düğmesinin üstünde bot doğrulamasıyla oturum açma formu](https://filex.sh/shots/botprotection/login-captcha-dark-1440.22133921fca7.png)
 
 <sub>…ve düğmesinin üstünde bot doğrulamasıyla oturum açma formu</sub>
 
@@ -588,7 +591,7 @@ Kişiler ve erişimle ilgili tüm özellikler ayrıntısıyla: [docs/FEATURES.md
 <tr>
 <td width="50%" valign="top">
 
-![Demo açılış sayfası](https://filex.sh/shots/demo-landing.7ed4f3b4d20b.png)
+![Demo açılış sayfası](https://filex.sh/shots/demo-landing.74e0bea83381.png)
 
 <sub>Demo açılış sayfası</sub>
 
@@ -838,7 +841,7 @@ her ekranı filex çizer, iş ortağının aldığı bağlantı da sıradan bir 
 <tr>
 <td width="50%" valign="top">
 
-![Belge kilitli, İmzalar paneli açık](https://filex.sh/shots/signing/sign-status-1440.65d3f5357d54.png)
+![Belge kilitli, İmzalar paneli açık](https://filex.sh/shots/signing/sign-status-1440.03e8f9125862.png)
 
 <sub>Belge imzadayken - herkes için dondurulmuş, kimin imzaladığı ayrıntılarında</sub>
 
@@ -902,7 +905,7 @@ her ekranı filex çizer, iş ortağının aldığı bağlantı da sıradan bir 
 <tr>
 <td width="50%" valign="top">
 
-![Uygulamalar listesi, uygulamaların arasında bir dil paketi](https://filex.sh/shots/langpack/apps-list-1440.99086f591d07.png)
+![Uygulamalar listesi, uygulamaların arasında bir dil paketi](https://filex.sh/shots/langpack/apps-list-1440.dbbcf1c0679b.png)
 
 <sub>Kurulumdaki her uygulama ve aralarında bir **dil paketi** - çalışan hiçbir şeyi olmayan bir manifest; bu filex kurulumunun ne kadarını çevirdiğini söyler, paket gidince dili de gider</sub>
 
@@ -918,7 +921,7 @@ her ekranı filex çizer, iş ortağının aldığı bağlantı da sıradan bir 
 <tr>
 <td width="50%" valign="top">
 
-![En yeni dosyalarıyla çizilmiş klasörler](https://filex.sh/shots/thumbnails/folders-grid-1440.dd7653d6edca.png)
+![En yeni dosyalarıyla çizilmiş klasörler](https://filex.sh/shots/thumbnails/folders-grid-1440.47b07144270d.png)
 
 <sub>Klasör önizlemeleri - her klasör, içine en son gelen üç dosyayla çizilir; SVG'leri filex'in yerleşik motoru çizer ([docs/thumbnails.md](docs/thumbnails.md#folder-previews))</sub>
 

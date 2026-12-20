@@ -77,7 +77,13 @@ export interface GroupDetail {
   grants: GroupGrant[];
 }
 
-export type GroupInput = Pick<Group, 'name' | 'description' | 'role_id' | 'links'> & { priority?: number; gives_admin?: boolean };
+export type GroupInput = Pick<Group, 'name' | 'description' | 'role_id' | 'links'> & {
+  priority?: number;
+  gives_admin?: boolean;
+  /** Whose the group is, on creation only and from the platform operator
+   *  only; absent = the whole installation's. It never changes. */
+  provider_id?: number;
+};
 
 /** One account's group, as its page lists it. */
 export interface UserGroup {

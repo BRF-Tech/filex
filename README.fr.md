@@ -216,7 +216,7 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 </td>
 <td width="50%" valign="top">
 
-![Recherche dans un dossier](https://filex.sh/shots/driveshell/driveshell-search-1440.ae30290735c6.png)
+![Recherche dans un dossier](https://filex.sh/shots/driveshell/driveshell-search-1440.2536c373425f.png)
 
 <sub>Recherche dans ce dossier ; `⌘K` / `Ctrl K` transmet la requête à la palette</sub>
 
@@ -289,7 +289,7 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![La page de connexion portant le thème de l’opérateur](https://filex.sh/shots/appearance/themed-signin-1440.5ae8570f7cd8.png)
+![La page de connexion portant le thème de l’opérateur](https://filex.sh/shots/appearance/themed-signin-1440.99c1182da3c1.png)
 
 <sub>…et la page de connexion, avant que quiconque ne se soit connecté</sub>
 
@@ -342,7 +342,9 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
   comme dans l’interface web ; les bits POSIX et les ACL du disque ne sont pas associés
   aux utilisateurs filex.
 - `filex mount` attache un serveur distant en HTTPS ordinaire : un dossier sous Linux, une
-  lettre de lecteur sous Windows (macOS n’est pas pris en charge).
+  lettre de lecteur sous Windows (macOS n’est pas pris en charge). Un fichier s’ouvre toujours
+  dans la version actuelle du serveur, et si un enregistrement y trouve la version plus récente
+  de quelqu’un d’autre, [les deux sont conservées](docs/CLI.md#files-other-people-work-on).
 
 Toutes les fonctionnalités de stockage et de protocoles en détail : [docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols).
 
@@ -362,7 +364,7 @@ Toutes les fonctionnalités de stockage et de protocoles en détail : [docs/FEA
 </td>
 <td width="50%" valign="top">
 
-![Clés d’API](https://filex.sh/shots/sidenav/apikeys-minted-1440.e41a46b1ce95.png)
+![Clés d’API](https://filex.sh/shots/sidenav/apikeys-minted-1440.c815e76cdb46.png)
 
 <sub>Clés d’API - créez les vôtres, dans l’explorateur ou dans une intégration (la session ou la clé d’une personne ; une intégration relayée par un proxy avec une seule clé partagée de type *app* n’a pas cette entrée)</sub>
 
@@ -436,7 +438,7 @@ Toutes les fonctionnalités de partage et de protection en détail : [docs/FEAT
 <tr>
 <td width="50%" valign="top">
 
-![Boîte de dialogue de partage](https://filex.sh/shots/share-modal.b2b1c91b89d7.png)
+![Boîte de dialogue de partage](https://filex.sh/shots/share-modal.1bea5cb6b065.png)
 
 <sub>Partage - PIN, expiration, limite de téléchargements, `curl` en une ligne</sub>
 
@@ -468,7 +470,7 @@ Toutes les fonctionnalités de partage et de protection en détail : [docs/FEAT
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Partages, le menu Actions d’une ligne ouvert](https://filex.sh/shots/signing/admin-table-actions-1440.d3e5a4d402fb.png)
+![Admin → Partages, le menu Actions d’une ligne ouvert](https://filex.sh/shots/signing/admin-table-actions-1440.d4440f614252.png)
 
 <sub>Chaque tableau d’administration - un menu **Actions** épinglé par ligne, le même menu qu’ouvre le ⋮ de l’explorateur</sub>
 
@@ -515,7 +517,8 @@ Toutes les fonctionnalités de partage et de protection en détail : [docs/FEAT
   et le dépôt dans une demande de fichiers.
 - Multilocataire par conception, derrière un seul interrupteur : chaque locataire a ses
   propres fournisseurs de connexion, son propre domaine et son propre certificat, et
-  s’administre lui-même. Désactivé, aucun écran ne montre de locataire.
+  s’administre lui-même - si vous le souhaitez, en n’ajoutant que des personnes des
+  [domaines e-mail que vous autorisez](docs/TENANT-ADMIN.md#allowed-email-domains). Désactivé, aucun écran ne montre de locataire.
 
 Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs/FEATURES.md → People and access](docs/FEATURES.md#people-and-access).
 
@@ -560,14 +563,14 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 <tr>
 <td width="50%" valign="top">
 
-![Le formulaire de connexion d’un compte verrouillé](https://filex.sh/shots/loginsecurity/login-locked-1440.65124ae93514.png)
+![Le formulaire de connexion d’un compte verrouillé](https://filex.sh/shots/loginsecurity/login-locked-1440.d6357f9890eb.png)
 
 <sub>…et ce que dit le formulaire de connexion d’un compte verrouillé, avec le compte à rebours du verrouillage sur son bouton</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Tableau de bord d’administration](https://filex.sh/shots/admin-dashboard.3becd8ffe998.png)
+![Tableau de bord d’administration](https://filex.sh/shots/admin-dashboard.33ad20f321b8.png)
 
 <sub>Panneau d’administration</sub>
 
@@ -583,7 +586,7 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 </td>
 <td width="50%" valign="top">
 
-![Le formulaire de connexion avec la vérification au-dessus de son bouton](https://filex.sh/shots/botprotection/login-captcha-dark-1440.767448fc4fa7.png)
+![Le formulaire de connexion avec la vérification au-dessus de son bouton](https://filex.sh/shots/botprotection/login-captcha-dark-1440.22133921fca7.png)
 
 <sub>…et le formulaire de connexion, la vérification au-dessus de son bouton</sub>
 
@@ -592,7 +595,7 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 <tr>
 <td width="50%" valign="top">
 
-![Page d’accueil de la démo](https://filex.sh/shots/demo-landing.7ed4f3b4d20b.png)
+![Page d’accueil de la démo](https://filex.sh/shots/demo-landing.74e0bea83381.png)
 
 <sub>Page d’accueil de la démo</sub>
 
@@ -853,7 +856,7 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![Le document verrouillé, son panneau Signatures ouvert](https://filex.sh/shots/signing/sign-status-1440.65d3f5357d54.png)
+![Le document verrouillé, son panneau Signatures ouvert](https://filex.sh/shots/signing/sign-status-1440.03e8f9125862.png)
 
 <sub>Tant que la demande est en cours - le document gelé pour tout le monde et, dans ses détails, qui a signé</sub>
 
@@ -917,7 +920,7 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![La liste Applications, un pack de langue parmi les applications](https://filex.sh/shots/langpack/apps-list-1440.99086f591d07.png)
+![La liste Applications, un pack de langue parmi les applications](https://filex.sh/shots/langpack/apps-list-1440.dbbcf1c0679b.png)
 
 <sub>Toutes les applications de l’instance, et parmi elles un **pack de langue** - un manifeste qui n’exécute rien, qui dit quelle part de ce filex il traduit et dont la langue s’en va avec lui</sub>
 
@@ -933,7 +936,7 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![Dossiers illustrés par leurs fichiers les plus récents](https://filex.sh/shots/thumbnails/folders-grid-1440.dd7653d6edca.png)
+![Dossiers illustrés par leurs fichiers les plus récents](https://filex.sh/shots/thumbnails/folders-grid-1440.47b07144270d.png)
 
 <sub>Aperçus de dossiers - chaque dossier illustré par les trois derniers fichiers qui y sont arrivés ; les SVG sont rendus par le moteur intégré de filex ([docs/thumbnails.md](docs/thumbnails.md#folder-previews))</sub>
 

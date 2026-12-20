@@ -30,18 +30,24 @@
 // partial upload committed under the real name would replace a good file with
 // a torn one. The cost is that a 4 GB write needs 4 GB of scratch space, which
 // is bounded and stated rather than discovered.
+//
+// Other people work on the same files. Every open asks the server which
+// version of the file it has, an open file reads that version and no other,
+// and a save replaces that version and no other (content.go, save.go). The two
+// bindings (fuse_linux.go, fuse_windows.go) only translate.
 package mountfs
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/cliclient"
@@ -97,7 +103,15 @@ type Config struct {
 	SpoolDir string
 	// MaxSpool caps one write. 0 uses the default.
 	MaxSpool int64
-	// AttrTTL is how long a listing or a stat is trusted.
+	// UnsavedDir is where a written file goes that could not be uploaded.
+	// Empty uses ~/.filex/unsaved.
+	UnsavedDir string
+	// Notice is told, in a sentence, what the person at this computer should
+	// know and no program will say: a file kept in two versions, a save that
+	// failed. nil logs it only.
+	Notice func(string)
+	// AttrTTL is how long a listing or a stat is trusted. Opening a file never
+	// trusts it.
 	//
 	// ⚠ Not zero. A filesystem call that always goes to the network makes `ls`
 	// on a large folder take seconds and a shell tab-completion feel broken;
@@ -124,6 +138,17 @@ type FS struct {
 	rootRel     string
 
 	blocks *blockCache
+
+	// moving serialises renames and deletes (hold).
+	moving sync.Mutex
+	// openMu guards the two maps. It is taken before a content's mu, never
+	// the other way round.
+	openMu sync.Mutex
+	// current is what a new open of a path may share; open is every open
+	// content, the ones on an older version of their path included.
+	current map[string]*content
+	open    map[*content]struct{}
+	nonce   atomic.Int64
 
 	mu    sync.Mutex
 	attrs map[string]attrEntry
@@ -162,7 +187,18 @@ func New(cfg Config) (*FS, error) {
 		cfg.AttrTTL = defaultAttrTTL
 	}
 
-	f := &FS{cfg: cfg, attrs: map[string]attrEntry{}, spaces: map[string]spaceEntry{}}
+	if cfg.UnsavedDir == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			cfg.UnsavedDir = filepath.Join(home, ".filex", "unsaved")
+		} else {
+			cfg.UnsavedDir = filepath.Join(os.TempDir(), "filex-unsaved")
+		}
+	}
+
+	f := &FS{
+		cfg: cfg, attrs: map[string]attrEntry{}, spaces: map[string]spaceEntry{},
+		current: map[string]*content{}, open: map[*content]struct{}{},
+	}
 	f.blocks = newBlockCache(cfg.CacheBlocks)
 
 	if strings.TrimSpace(cfg.Remote) != "" {
@@ -254,6 +290,9 @@ func (f *FS) isRoot(p string) bool {
 func (f *FS) Stat(ctx context.Context, p string) (*cliclient.Stat, error) {
 	if f.isRoot(p) {
 		return &cliclient.Stat{Name: "/", IsDir: true}, nil
+	}
+	if st := f.unsaved(p); st != nil {
+		return st, nil
 	}
 	if e, ok := f.cachedAttr(p); ok {
 		return e.stat, nil
@@ -390,16 +429,30 @@ func (f *FS) Remove(ctx context.Context, p string) error {
 	if f.isRoot(p) {
 		return os.ErrPermission
 	}
-	remote, _ := f.remoteOf(p)
-	if _, err := f.cfg.Client.Remove(ctx, remote); err != nil {
-		return err
+	f.moving.Lock()
+	defer f.moving.Unlock()
+	held, release := f.hold(p)
+	defer release()
+	local := false
+	for _, c := range held {
+		// Made here and never uploaded: the server has nothing to delete.
+		local = local || (c.path == normalize(p) && !c.there)
 	}
-	f.blocks.dropFile(remote)
+	if !local {
+		remote, _ := f.remoteOf(p)
+		_, err := f.cfg.Client.Remove(ctx, remote)
+		// Deleted there already, and open here: it must not be saved again.
+		if err != nil && (len(held) == 0 || Classify(err) != ErrNotFound) {
+			return err
+		}
+	}
+	f.forgetOpen(held)
 	f.Forget(p)
 	return nil
 }
 
-// Rename moves a path.
+// Rename moves a path. What is written there and not uploaded yet is uploaded
+// first, so that the server has the file it is asked to move.
 func (f *FS) Rename(ctx context.Context, oldPath, newPath string) error {
 	if f.cfg.ReadOnly {
 		return errReadOnly
@@ -407,12 +460,21 @@ func (f *FS) Rename(ctx context.Context, oldPath, newPath string) error {
 	if f.isRoot(oldPath) || f.isRoot(newPath) {
 		return os.ErrPermission
 	}
+	f.moving.Lock()
+	defer f.moving.Unlock()
+	held, release := f.hold(oldPath)
+	defer release()
+	for _, c := range held {
+		if err := c.save(ctx); err != nil {
+			return err
+		}
+	}
 	src, _ := f.remoteOf(oldPath)
 	dst, _ := f.remoteOf(newPath)
 	if _, err := f.cfg.Client.Move(ctx, src, dst); err != nil {
 		return err
 	}
-	f.blocks.dropFile(src)
+	f.moveOpen(oldPath, newPath)
 	f.Forget(oldPath)
 	f.Forget(newPath)
 	return nil
@@ -420,80 +482,20 @@ func (f *FS) Rename(ctx context.Context, oldPath, newPath string) error {
 
 // ─────────────────────────── reading ───────────────────────────
 
-// ReadAt fills p from the remote file at off, through the block cache.
-func (f *FS) ReadAt(ctx context.Context, mountPath string, dst []byte, off int64, size int64) (int, error) {
-	remote, _ := f.remoteOf(mountPath)
-	if off >= size {
-		return 0, io.EOF
-	}
-	n := 0
-	for n < len(dst) && off+int64(n) < size {
-		at := off + int64(n)
-		blk, err := f.block(ctx, remote, at/f.cfg.BlockSize, size)
-		if err != nil {
-			if n > 0 {
-				return n, nil
-			}
-			return 0, err
-		}
-		start := at % f.cfg.BlockSize
-		if start >= int64(len(blk)) {
-			break
-		}
-		copied := copy(dst[n:], blk[start:])
-		if copied == 0 {
-			break
-		}
-		n += copied
-	}
-	if n == 0 {
-		return 0, io.EOF
-	}
-	return n, nil
+// blockOf is one version of a remote file, to read blocks of.
+type blockOf struct {
+	key    string // its blocks in the cache
+	remote string
+	of     cliclient.FileVersion
 }
 
-// block returns one cached block.
-func (f *FS) block(ctx context.Context, remote string, idx, size int64) ([]byte, error) {
-	if b, ok := f.blocks.get(remote, idx); ok {
-		return b, nil
-	}
-	off := idx * f.cfg.BlockSize
-	length := f.cfg.BlockSize
-	if off+length > size {
-		length = size - off
-	}
-	if length <= 0 {
-		return nil, io.EOF
-	}
-	data, err := f.cfg.Client.ReadRange(ctx, remote, off, length)
-	if err != nil {
-		return nil, err
-	}
-	f.blocks.put(remote, idx, data)
-	return data, nil
+// block returns one block of one version of a file.
+func (f *FS) block(ctx context.Context, at blockOf, idx int64) ([]byte, error) {
+	return f.blocks.load(ctx, at.key, idx, func() ([]byte, error) {
+		off := idx * f.cfg.BlockSize
+		return f.cfg.Client.ReadRangeOf(ctx, at.remote, off, min(f.cfg.BlockSize, at.of.Size-off), at.of)
+	})
 }
-
-// Upload writes a whole local file to a remote path.
-func (f *FS) Upload(ctx context.Context, mountPath, localPath string) error {
-	if f.cfg.ReadOnly {
-		return errReadOnly
-	}
-	remote, _ := f.remoteOf(mountPath)
-	if _, _, err := f.cfg.Client.Upload(ctx, localPath, remote); err != nil {
-		return err
-	}
-	f.blocks.dropFile(remote)
-	f.Forget(mountPath)
-	return nil
-}
-
-// SpoolPath returns a scratch file for a write in flight.
-func (f *FS) SpoolPath() (*os.File, error) {
-	return os.CreateTemp(f.cfg.SpoolDir, "filex-mount-*")
-}
-
-// MaxSpool is the write ceiling.
-func (f *FS) MaxSpool() int64 { return f.cfg.MaxSpool }
 
 // Describe is what the command prints when the mount comes up.
 func (f *FS) Describe() string {

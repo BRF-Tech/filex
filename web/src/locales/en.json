@@ -4352,6 +4352,11 @@
   },
   "groups": {
     "title": "Groups",
+    "tenant": {
+      "install": "Whole installation",
+      "installHint": "Belongs to no tenant: people of every tenant can be added to it by hand.",
+      "addHint": "Only people of this tenant can be in it. A group's tenant cannot be changed later."
+    },
     "subtitle": "Named sets of people. Share a folder with a group like with a person, and give a group a role: everyone in it without a role of their own gets it. People join by hand here, or through an SSO or LDAP group their sign-in carries.",
     "editTitle": "Group",
     "add": "New group",
@@ -4521,6 +4526,8 @@
     "deleteConfirm": "Delete the tenant “{name}”? Its storages are unlinked, never deleted, and their files stay.",
     "deleteAccounts": "Also delete its {count} account (its open links close) | Also delete its {count} accounts (their open links close)",
     "fields": {
+      "emailDomains": "Allowed email domains",
+      "emailDomainsHint": "Its administrators add people, and its people change their own address, at one of these domains only. Press Enter after each; eu.acme.com is an entry of its own. Empty: every address. People who arrive through SSO, LDAP or directory sync are not affected, and you are warned, not stopped.",
       "name": "Name",
       "slug": "Slug",
       "slugHint": "A short name for the tenant, unique on this platform. The realm is suggested from it.",
@@ -4556,9 +4563,11 @@
     "adminsLabel": "Administered by",
     "noAdmin": "No administrator yet. A tenant's administrator signs in through its realm and manages its own people, groups and folder access. Add the first one here.",
     "showPeople": "Show its people",
+    "showGroups": "Show its groups",
     "addAdmin": "Add administrator"
   },
   "tenantSelf": {
+    "emailDomainsHint": "New accounts in your tenant, and changed addresses, must be at one of these domains. The platform operator sets the list. People who arrive through SSO, LDAP or directory sync are not affected.",
     "title": "My tenant",
     "subtitle": "Your tenant's own sign-in providers, the ones the platform gives it, and its own domains.",
     "signinTitle": "Sign-in",

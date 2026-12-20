@@ -5,12 +5,9 @@ package mountfs
 import (
 	"context"
 	"io"
-	"log/slog"
 	"os"
 	"path"
-	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/winfsp/cgofuse/fuse"
@@ -41,7 +38,7 @@ import (
 // # What is different from Linux
 //
 //   - No /proc, so a write spool cannot be an unlinked fd with a name. It is a
-//     real temp file, removed after the upload.
+//     real temp file, removed after the upload (spool_other.go).
 //   - The mountpoint may be a DRIVE LETTER (`Z:`) as well as a directory, and
 //     a drive letter is what most people want on Windows.
 //   - cgofuse's interface is path-based rather than a node tree, which happens
@@ -55,11 +52,7 @@ import (
 // something that failed a moment later would hand the user a drive letter that
 // is not there.
 func Mount(fsys *FS, mountpoint string, debug bool) (*Server, error) {
-	impl := &winFS{
-		fs:      fsys,
-		handles: map[uint64]*winHandle{},
-		pending: map[string]*winHandle{},
-	}
+	impl := &winFS{fs: fsys, handles: map[uint64]*File{}}
 	host := fuse.NewFileSystemHost(impl)
 	host.SetCapReaddirPlus(true)
 
@@ -73,6 +66,17 @@ func Mount(fsys *FS, mountpoint string, debug bool) (*Server, error) {
 		// `Report.PDF` after listing `report.pdf` must find it, and every
 		// installer and half the editors on the platform do exactly that.
 		"-o", "uid=-1", "-o", "gid=-1",
+		// ⚠⚠ WinFsp answers an open with the size it asked for a moment EARLIER,
+		// by name, which is a listing's - and by default repeats it for a second
+		// to whoever asks. A program that opens a file, takes its size and reads
+		// that much would get half of a file somebody has just made longer. With
+		// no such second, the size comes from the open file (Getattr), which has
+		// asked the server. The timeouts after it are what they were.
+		//
+		// It also must never be -1: that is what makes Windows keep a file's
+		// bytes in its own cache from one open to the next.
+		"-o", "FileInfoTimeout=0",
+		"-o", "DirInfoTimeout=1000", "-o", "VolumeInfoTimeout=1000", "-o", "EaTimeout=1000",
 	}
 	if debug {
 		opts = append(opts, "-d")
@@ -146,34 +150,7 @@ type winFS struct {
 
 	mu      sync.Mutex
 	next    uint64
-	handles map[uint64]*winHandle
-	// pending is the files this mount has created but not yet uploaded.
-	//
-	// ⚠⚠ Without it, creating a file FAILS. A write lands on the server only
-	// when the handle is closed, so between Create and Release the path does
-	// not exist remotely — and WinFsp asks Getattr about it immediately, unlike
-	// Linux where go-fuse takes the attributes from the Create reply. The
-	// server answers 404, Windows reports "Could not find file", and the write
-	// the user just made appears to fail. Measured 2026-08-17: every `Out-File`
-	// onto the mount.
-	pending map[string]*winHandle
-}
-
-// winHandle is one open file. Reads come from the block cache; writes spool to
-// a local temp file and land on the server when the handle is closed, for the
-// same reason as everywhere else: the REST API takes a whole object, and a
-// partial upload committed under the real name replaces a good file with a
-// torn one.
-type winHandle struct {
-	path    string
-	size    int64
-	write   bool
-	created bool
-
-	mu     sync.Mutex
-	spool  *os.File
-	dirty  bool
-	closed bool
+	handles map[uint64]*File
 }
 
 func (w *winFS) ctx() context.Context { return context.Background() }
@@ -204,6 +181,7 @@ func errc(err error) int {
 	case ErrNameTooLong:
 		return -fuse.ENAMETOOLONG
 	}
+	// ErrStale too: WinFsp has no word for ESTALE.
 	return -fuse.EIO
 }
 
@@ -243,14 +221,9 @@ func (w *winFS) fill(stat *fuse.Stat_t, st *cliclient.Stat) {
 // mountStarted is fixed at process start; see fill.
 var mountStarted = time.Now()
 
-func (w *winFS) Getattr(p string, stat *fuse.Stat_t, _ uint64) int {
-	// A file this mount created but has not uploaded yet is answered from the
-	// handle — see the note on `pending`.
-	if h := w.peekPending(p); h != nil {
-		h.mu.Lock()
-		size := h.size
-		h.mu.Unlock()
-		w.fill(stat, &cliclient.Stat{Name: path.Base(p), Size: size, ModTime: time.Now()})
+func (w *winFS) Getattr(p string, stat *fuse.Stat_t, fh uint64) int {
+	if h := w.get(fh); h != nil {
+		w.fill(stat, h.Stat())
 		return 0
 	}
 	st, err := w.fs.Stat(w.ctx(), p)
@@ -259,32 +232,6 @@ func (w *winFS) Getattr(p string, stat *fuse.Stat_t, _ uint64) int {
 	}
 	w.fill(stat, st)
 	return 0
-}
-
-func (w *winFS) peekPending(p string) *winHandle {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.pending[p]
-}
-
-// openPendingCopy returns a READ handle over the spool a pending write is
-// filling.
-//
-// ⚠ A second os.File on the same name, not the writer's own: two handles
-// sharing one *os.File would share its seek offset, and `write` is left false
-// so closing this one never commits or uploads anything.
-func (w *winFS) openPendingCopy(src *winHandle, p string) (*winHandle, bool) {
-	src.mu.Lock()
-	spool, size := src.spool, src.size
-	src.mu.Unlock()
-	if spool == nil {
-		return nil, false
-	}
-	f, err := os.Open(spool.Name())
-	if err != nil {
-		return nil, false
-	}
-	return &winHandle{path: p, size: size, spool: f}, true
 }
 
 func (w *winFS) Readdir(
@@ -323,84 +270,49 @@ func (w *winFS) Statfs(p string, stat *fuse.Statfs_t) int {
 	return 0
 }
 
-func (w *winFS) Open(p string, flags int) (int, uint64) {
-	// ⚠⚠ A file this mount created but has not uploaded yet is not on the
-	// server, so asking the server about it answers 404 and the open fails.
-	// Getattr already knows about `pending`; Open has to as well, or the
-	// sequence "write a file, read it straight back" — which is what every
-	// script and half the editors do — fails on a file that plainly exists.
-	// It reads from the same spool the writer is filling. Measured 2026-08-17:
-	// `Out-File` then `Get-Content` returned empty, and worked five seconds
-	// later once the attribute cache expired, which is the shape of bug that
-	// gets called "flaky" and shipped.
-	if h := w.peekPending(p); h != nil {
-		if rh, ok := w.openPendingCopy(h, p); ok {
-			return 0, w.put(rh)
-		}
+// openFlags says flags in Go's numbers.
+//
+// ⚠⚠ WinFsp's are the C runtime's, and Go's on Windows are not: O_EXCL, which is
+// on every file that is made, is the number Go calls O_APPEND. Handed on as it
+// is, a copied file had its pieces put one after the other behind the size the
+// copy had set first, and arrived twice as long as it was.
+func openFlags(flags int) int {
+	out := flags & fuse.O_ACCMODE
+	if flags&fuse.O_APPEND != 0 {
+		out |= os.O_APPEND
 	}
-	st, err := w.fs.Stat(w.ctx(), p)
+	if flags&fuse.O_TRUNC != 0 {
+		out |= os.O_TRUNC
+	}
+	return out
+}
+
+func (w *winFS) Open(p string, flags int) (int, uint64) {
+	h, err := w.fs.OpenFile(w.ctx(), p, openFlags(flags))
 	if err != nil {
 		return errc(err), ^uint64(0)
-	}
-	write := flags&(os.O_WRONLY|os.O_RDWR|os.O_APPEND|os.O_TRUNC) != 0
-	if write && w.fs.ReadOnly() {
-		return -fuse.EROFS, ^uint64(0)
-	}
-	h := &winHandle{path: p, size: st.Size, write: write}
-	if write {
-		if err := h.startWrite(w.ctx(), w.fs, flags&os.O_TRUNC == 0); err != nil {
-			return errc(err), ^uint64(0)
-		}
 	}
 	return 0, w.put(h)
 }
 
 func (w *winFS) Create(p string, flags int, _ uint32) (int, uint64) {
-	if w.fs.ReadOnly() {
-		return -fuse.EROFS, ^uint64(0)
-	}
-	h := &winHandle{path: p, write: true, created: true}
-	if err := h.startWrite(w.ctx(), w.fs, false); err != nil {
+	h, err := w.fs.CreateFile(w.ctx(), p, openFlags(flags)|os.O_RDWR)
+	if err != nil {
 		return errc(err), ^uint64(0)
 	}
-	// ⚠ Marked dirty at creation. A program that creates an empty file and
-	// closes it without writing still means to create it, and a commit gated
-	// only on "something was written" would silently drop it.
-	h.dirty = true
-	w.mu.Lock()
-	w.pending[p] = h
-	w.mu.Unlock()
 	return 0, w.put(h)
 }
 
-func (w *winFS) Read(p string, buff []byte, ofst int64, fh uint64) int {
+func (w *winFS) Read(_ string, buff []byte, ofst int64, fh uint64) int {
 	h := w.get(fh)
 	if h == nil {
 		return -fuse.EBADF
 	}
-	h.mu.Lock()
-	spool, size := h.spool, h.size
-	h.mu.Unlock()
-	// A handle open for writing reads back what it has written so far —
-	// otherwise a read-modify-write cycle sees the pre-edit file.
-	if spool != nil {
-		n, err := spool.ReadAt(buff, ofst)
-		if n > 0 {
-			return n
-		}
-		if err == io.EOF {
-			return 0
-		}
+	n, err := h.ReadAt(w.ctx(), buff, ofst)
+	if err != nil && err != io.EOF {
 		return errc(err)
 	}
-	n, err := w.fs.ReadAt(w.ctx(), p, buff, ofst, size)
-	if n > 0 {
-		return n
-	}
-	if err == nil || err == io.EOF {
-		return 0
-	}
-	return errc(err)
+	return n
 }
 
 func (w *winFS) Write(_ string, buff []byte, ofst int64, fh uint64) int {
@@ -408,38 +320,19 @@ func (w *winFS) Write(_ string, buff []byte, ofst int64, fh uint64) int {
 	if h == nil {
 		return -fuse.EBADF
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.spool == nil {
-		return -fuse.EBADF
-	}
-	if ofst+int64(len(buff)) > w.fs.MaxSpool() {
-		return -fuse.ENOSPC
-	}
-	n, err := h.spool.WriteAt(buff, ofst)
+	n, err := h.WriteAt(w.ctx(), buff, ofst)
 	if err != nil {
 		return errc(err)
-	}
-	h.dirty = true
-	if end := ofst + int64(n); end > h.size {
-		h.size = end
 	}
 	return n
 }
 
 func (w *winFS) Truncate(_ string, size int64, fh uint64) int {
 	h := w.get(fh)
-	if h == nil || h.spool == nil {
+	if h == nil {
 		return -fuse.EBADF
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if err := h.spool.Truncate(size); err != nil {
-		return errc(err)
-	}
-	h.size = size
-	h.dirty = true
-	return 0
+	return errc(h.Truncate(w.ctx(), size))
 }
 
 func (w *winFS) Flush(_ string, fh uint64) int {
@@ -447,41 +340,18 @@ func (w *winFS) Flush(_ string, fh uint64) int {
 	if h == nil {
 		return 0
 	}
-	return errc(h.commit(w.ctx(), w.fs))
+	return errc(h.Save(w.ctx()))
 }
 
+// Release ends an open file. ⚠ Nobody hears the answer: Windows closes the
+// file after CloseHandle has returned, and WinFsp throws the error away. What
+// went wrong is said on the mount's own terminal (Config.Notice).
 func (w *winFS) Release(_ string, fh uint64) int {
 	h := w.take(fh)
 	if h == nil {
 		return 0
 	}
-	err := h.commit(w.ctx(), w.fs)
-	h.mu.Lock()
-	if h.spool != nil {
-		name := h.spool.Name()
-		_ = h.spool.Close()
-		// ⚠ Only the WRITER owns the spool file. A read handle from
-		// openPendingCopy has its own fd on the same name, and removing it here
-		// would delete the file the writer is still filling.
-		if h.write {
-			_ = os.Remove(name)
-		}
-		h.spool = nil
-	}
-	h.mu.Unlock()
-	// ⚠ Dropped only when a WRITE handle committed successfully. A read handle
-	// over the same spool (openPendingCopy) commits nothing, and letting it
-	// clear the entry would make the file vanish while the writer still holds
-	// it. And on a failed upload the file is still not on the server, so
-	// forgetting it would pull the path out from under a program about to retry.
-	if err == nil && h.write {
-		w.mu.Lock()
-		if w.pending[h.path] == h {
-			delete(w.pending, h.path)
-		}
-		w.mu.Unlock()
-	}
-	return errc(err)
+	return errc(h.Close(w.ctx()))
 }
 
 func (w *winFS) Mkdir(p string, _ uint32) int {
@@ -524,7 +394,7 @@ func (w *winFS) Utimens(string, []fuse.Timespec) int { return 0 }
 
 // ─────────────────────────── handle table ───────────────────────────
 
-func (w *winFS) put(h *winHandle) uint64 {
+func (w *winFS) put(h *File) uint64 {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.next++
@@ -533,90 +403,18 @@ func (w *winFS) put(h *winHandle) uint64 {
 	return id
 }
 
-func (w *winFS) get(fh uint64) *winHandle {
+func (w *winFS) get(fh uint64) *File {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.handles[fh]
 }
 
-func (w *winFS) take(fh uint64) *winHandle {
+func (w *winFS) take(fh uint64) *File {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	h := w.handles[fh]
 	delete(w.handles, fh)
 	return h
-}
-
-// ─────────────────────────── write path ───────────────────────────
-
-// startWrite opens the spool, seeding it with the current contents unless the
-// caller asked to truncate.
-//
-// ⚠ Unlike Linux the spool is a NAMED temp file that stays named: Windows has
-// no /proc, so an unlinked fd could not be handed to Upload, and a file cannot
-// be deleted while it is open anyway. It is removed in Release.
-func (h *winHandle) startWrite(ctx context.Context, f *FS, seed bool) error {
-	spool, err := f.SpoolPath()
-	if err != nil {
-		return err
-	}
-	h.spool = spool
-
-	if !seed || h.created || h.size == 0 {
-		return nil
-	}
-	if h.size > f.MaxSpool() {
-		return syscall.EFBIG
-	}
-	// ⚠ The existing bytes have to be here before the first write: an editor
-	// that opens a file, changes one line and writes only that region would
-	// otherwise commit a file containing just that region.
-	buf := make([]byte, 1<<20)
-	var off int64
-	for off < h.size {
-		n, rerr := f.ReadAt(ctx, h.path, buf, off, h.size)
-		if n > 0 {
-			if _, werr := h.spool.WriteAt(buf[:n], off); werr != nil {
-				return werr
-			}
-			off += int64(n)
-		}
-		if rerr == io.EOF || n == 0 {
-			break
-		}
-		if rerr != nil {
-			return rerr
-		}
-	}
-	return nil
-}
-
-func (h *winHandle) commit(ctx context.Context, f *FS) error {
-	h.mu.Lock()
-	if h.closed || !h.write || !h.dirty || h.spool == nil {
-		h.mu.Unlock()
-		return nil
-	}
-	h.closed = true
-	spool := h.spool
-	h.mu.Unlock()
-
-	if err := spool.Sync(); err != nil {
-		return err
-	}
-	if err := f.Upload(ctx, h.path, spool.Name()); err != nil {
-		slog.Debug("mount: upload failed",
-			slog.String("path", h.path), slog.Any("err", err))
-		// ⚠ Re-armed on failure so a later Release tries again rather than
-		// silently dropping the user's edit.
-		h.mu.Lock()
-		h.closed = false
-		h.mu.Unlock()
-		return err
-	}
-	f.Forget(strings.TrimSuffix(path.Dir(h.path), "/"))
-	f.Forget(h.path)
-	return nil
 }
 
 // atomicBool is a tiny stand-in so this file needs no extra import.

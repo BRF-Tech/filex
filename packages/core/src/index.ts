@@ -208,6 +208,7 @@ export {
   normalizeUsername,
   refusalField,
   refusalFor,
+  warningFor,
   type AccountCheckAnswer,
   type AccountCheckQuery,
   type AccountCheckResult,

@@ -1,0 +1,77 @@
+# Windows' own WebDAV client (the WebClient service, `net use`) against a
+# real `filex serve` on the same runner: what Explorer, a program's save window
+# and Office do to a mapped drive, played with the same Win32 calls, with
+# every WebDAV request logged by davlog (GitHub #194).
+#
+# This file is .github/workflows/webdav.yml of the public lab repository
+# BRF-Tech/filex-windows-lab. backend/ there is filex's backend source,
+# assembled by packaging/windows-lab/assemble.sh in filex's private tree.
+# No secrets: the server, its account and its password are made up by
+# webdav.ps1 for the job and end with the runner.
+#
+#   gh workflow run webdav.yml -R BRF-Tech/filex-windows-lab
+#   gh workflow run webdav.yml -R BRF-Tech/filex-windows-lab -f release=v1.2.3
+name: WebDAV client
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: A published filex release to measure (v1.2.3). Empty, the source in backend/
+        required: false
+        default: ""
+  push:
+    branches: [main, webdav-client]
+
+permissions:
+  contents: read
+
+env:
+  CGO_ENABLED: "0"
+
+jobs:
+  webdav:
+    name: WebClient, windows-11-arm
+    # Not windows-latest: Server has no WebClient until the WebDAV Redirector
+    # feature is installed, and that asks for a restart.
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: filex.exe and davlog.exe
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          New-Item -ItemType Directory -Force bin, backend/embed/admin, backend/embed/web | Out-Null
+          Set-Content backend/embed/admin/.keep '' ; Set-Content backend/embed/web/.keep ''
+          go build -trimpath -o bin/davlog.exe ./davlog
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($env:RELEASE) {
+            gh release download $env:RELEASE -R BRF-Tech/filex -p filex-windows-arm64.exe -O bin/filex.exe
+          } else {
+            go build -C backend -trimpath -o ../bin/filex.exe ./cmd/filex
+          }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./bin/filex.exe --version
+      - name: the WebDAV client's checks
+        shell: pwsh
+        timeout-minutes: 15
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          $name = $env:RELEASE ? $env:RELEASE : 'from backend/'
+          ./webdav.ps1 -Bin "$env:GITHUB_WORKSPACE\bin" -Out "$env:GITHUB_WORKSPACE\out" -Server $name
+      - name: keep logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: webdav
+          path: out/
+          if-no-files-found: warn
+          retention-days: 30

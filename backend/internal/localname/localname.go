@@ -1,7 +1,8 @@
 // Package localname is the one rule for what a name becomes on the disk of
 // the computer a file is written to: whether that operating system can hold
 // it at all (Problem), what it is called there when it cannot (Safe, Alias,
-// Numbered), and when two different names are ONE file there (Key).
+// Numbered), when two different names are ONE file there (Key), and what the
+// second of two versions is called when both are kept (Conflict).
 //
 // filex keeps the name it is given (internal/leafname says which names a door
 // accepts), so a server holds names a person's own computer cannot:
@@ -26,6 +27,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"time"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -125,6 +127,23 @@ func Numbered(name string, n int, goos string) string {
 		ext = ""
 	}
 	return fitStem(strings.TrimSuffix(name, ext), fmt.Sprintf(" (%d)%s", n, ext), goos)
+}
+
+// Conflict is what the second copy of a file is called when it was changed in
+// two places at once and both are kept: `plan (conflict 2026-12-20 15.04).txt`,
+// and ` (2)` after it when that name is taken too. It fits every disk's and
+// every storage's limit.
+func Conflict(name string, at time.Time, n int) string {
+	ext := path.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	if stem == "" || len(ext) > 32 {
+		stem, ext = name, ""
+	}
+	tail := fmt.Sprintf(" (conflict %s)%s", at.Format("2006-01-02 15.04"), ext)
+	if n > 1 {
+		tail = fmt.Sprintf(" (conflict %s) (%d)%s", at.Format("2006-01-02 15.04"), n, ext)
+	}
+	return fitStem(stem, tail, "linux") // bytes: the shorter of the two limits
 }
 
 // Safe adapts a name to goos's rules: on Windows every forbidden character and

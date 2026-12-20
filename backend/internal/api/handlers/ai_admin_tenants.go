@@ -33,6 +33,9 @@ type tenantFieldsIn struct {
 	QuotaBytes       *int64  `json:"quota_bytes,omitempty" jsonschema:"Tenant storage ceiling in bytes; zero means unlimited"`
 	Enabled          *bool   `json:"enabled,omitempty" jsonschema:"false suspends the tenant (its people's sign-ins, sessions, keys and sockets stop; nothing is deleted), true resumes it. Changing it needs an administrator signed in to the panel: a key is refused session_required"`
 	OIDCTrustEmail   *bool   `json:"oidc_trust_email,omitempty" jsonschema:"trust every email address the tenant's own OIDC sends as verified, email_verified or not (default off). Off, an address it does not mark verified signs in to no account not yet bound to the person's SSO identity, and opens a new account switched off"`
+	// AllowedEmailDomains: an absent list is left as it is, an empty one
+	// accepts every address.
+	AllowedEmailDomains *[]string `json:"allowed_email_domains,omitempty" jsonschema:"the email domains the tenant accepts, e.g. [acme.com, acme.co.uk]: its administrators open accounts with an address at one of them only, and its people change their address to one of them only. Exact: mail.acme.com is another domain. An empty list accepts every address. The platform operator, a directory's people (SSO, LDAP) and the accounts already there are not bound"`
 }
 
 func (f tenantFieldsIn) body() map[string]any {
@@ -55,6 +58,9 @@ func (f tenantFieldsIn) body() map[string]any {
 	}
 	if f.OIDCTrustEmail != nil {
 		b["oidc_trust_email"] = *f.OIDCTrustEmail
+	}
+	if f.AllowedEmailDomains != nil {
+		b["allowed_email_domains"] = *f.AllowedEmailDomains
 	}
 	return b
 }

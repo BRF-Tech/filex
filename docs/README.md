@@ -213,10 +213,14 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   (0.67: a bucket name of its own, the only one it answers to); a file read
   over WebDAV or the S3 gateway [opens inert in a browser](PROTOCOLS.md#what-every-protocol-shares),
   like the preview (0.68)
-- [WebDAV](WEBDAV.md) - mapping a drive from Windows / macOS / Linux
+- [WebDAV](WEBDAV.md) - mapping a drive from Windows / macOS / Linux, and what
+  its locks do (0.73: a lock ends with the file it is on, so a program's *Save
+  as* works on a mapped Windows drive)
 - [`filex mount`](PROTOCOLS.md#filex-mount) - a remote server over ordinary
   HTTPS: a folder on Linux, a drive letter on Windows; ⚠ not a sync, and not
-  available on macOS
+  available on macOS. [Files other people work
+  on](CLI.md#files-other-people-work-on): an open reads the server's current
+  version, a save never replaces one you had not opened (0.73)
 - [CLI client](CLI.md) - `filex client` and `filex sync` against a remote server:
   [copy and move](CLI.md#mkdir--rm--mv--cp) across storages, [the trash and
   versions](CLI.md#trash--versions), [tags](CLI.md#tag), [app
@@ -489,7 +493,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   bound to tenants, a tenant's own OIDC and LDAP, platform subdomains, own
   domains proven by a CNAME and their certificates, and
   [a tenant's people](TENANT-ADMIN.md#a-tenants-people): its first
-  administrator and its accounts added, and moved, from the panel (0.71)
+  administrator and its accounts added, and moved, from the panel (0.71), whose
+  each group is, and the [email domains it
+  accepts](TENANT-ADMIN.md#allowed-email-domains) (0.73)
 
 ## Deployment
 

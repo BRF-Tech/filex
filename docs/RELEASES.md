@@ -19,14 +19,106 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.71.0, 19 December 2026
-A minor of two things people asked for. In the desktop app a single file can be synced where it belongs on this computer: right-click a file and choose Sync this file…, or pick a file in Settings, then the folder it goes in, and the file stays there under its own name, in step with the server - a settings file where its program reads it, the same on every computer. It is the single-file pair `filex sync add --file` already made from a terminal, and in the Snap package the app says why it cannot reach the hidden files at the top of the home folder instead of pairing them. On a multi-tenant install the platform operator now runs a tenant's people on the panel: Users names each account's tenant, Add user asks which tenant, a tenant's page shows its administrators with Add administrator, so a new tenant gets its first administrator without the API, and an account moves to another tenant after a dialog that says what the move does. A tenant's administrator sees none of it, and there is no migration.
+::: tip Latest - v0.72.0, 20 December 2026
+A minor for two reports from one person running a multi-tenant install. The text editor no longer saves an empty file: closing it, or moving to the next file, right after the last keystroke used to fire the autosave once the editor was gone, and the file was saved empty. A save now carries the text it was asked with, saves of one file go one at a time, the editor reads the file past the browser cache, and a save over a file somebody changed since it was opened is refused and said on the editor's bar instead of overwriting it. And there is a new page, Admin → Maintenance & records → File activity: one row for every file created, changed, renamed, moved, copied, put in the trash or deleted, every folder made, every download, every access given or taken away and every version restored - on every way in, from the explorer and the API to WebDAV, S3, SFTP, FTPS and NFS - with who, the key or link it came through, the address, the storage, the path and the size, filtered and exported as CSV. A tenant's administrator reads their tenant's rows, and nobody can change or delete one. The Audit log now carries the tenant of every row, so a tenant's administrator gets full pages of it, and it records the explorer's Permissions panel and names the file a version restore rolled back. The upgrade runs three migrations, one of them filling in the tenant of the audit rows already there.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.71.0
-docker pull ghcr.io/brf-tech/filex:full-v0.71.0
+docker pull ghcr.io/brf-tech/filex:slim-v0.72.0
+docker pull ghcr.io/brf-tech/filex:full-v0.72.0
 ```
+
+## v0.72.0
+
+<span class="filex-release-date">20 December 2026</span>
+
+A minor for two reports from one person running a multi-tenant install. The text editor no longer saves an empty file: closing it, or moving to the next file, right after the last keystroke used to fire the autosave once the editor was gone, and the file was saved empty. A save now carries the text it was asked with, saves of one file go one at a time, the editor reads the file past the browser cache, and a save over a file somebody changed since it was opened is refused and said on the editor's bar instead of overwriting it. And there is a new page, Admin → Maintenance & records → File activity: one row for every file created, changed, renamed, moved, copied, put in the trash or deleted, every folder made, every download, every access given or taken away and every version restored - on every way in, from the explorer and the API to WebDAV, S3, SFTP, FTPS and NFS - with who, the key or link it came through, the address, the storage, the path and the size, filtered and exported as CSV. A tenant's administrator reads their tenant's rows, and nobody can change or delete one. The Audit log now carries the tenant of every row, so a tenant's administrator gets full pages of it, and it records the explorer's Permissions panel and names the file a version restore rolled back. The upgrade runs three migrations, one of them filling in the tenant of the audit rows already there.
+
+## What changed
+
+### Added
+
+- **File activity** (GitHub #191; task #519). A log of what happened to
+  files, beside the Audit log: a file created, changed, deleted or put in the
+  trash, renamed, moved or copied, a folder made, a download, access to a
+  file or folder given or taken away and a version restored are each one row,
+  on every way in - the explorer and the apps, the REST API, MCP, WebDAV, S3,
+  SFTP, FTPS, NFS, public links, the office editor and app plugins. A row
+  says when, who (the account and the API key, S3 key, SSH key or link it
+  came through), from which address, through which protocol, which storage
+  and path (and where to, for a move), the size before and after, the
+  version and whether it succeeded. A download is one row however many
+  pieces the client read it in: a file read from its first byte; a resumed
+  transfer or a seek into a video is not a second one, and a transfer that
+  stopped short is recorded as failed. **Admin → Maintenance & records →
+  File activity** reads it in the explorer's table with filters for the
+  period, account, storage, path, action, protocol and result, and exports
+  the filter as CSV, written by the server as it reads. It is read under the
+  Audit log's permission (`admin.audit`); a tenant's administrator reads
+  their tenant's rows and the platform operator every row, narrowed to a
+  tenant if they like. Nothing changes or deletes a row. Rows are written in
+  batches off the request path: a server that falls behind drops rows rather
+  than slow a transfer down, counts them, and the page says how many
+  (`filex_file_activity_dropped_total` on `/metrics`). The MCP tool
+  `admin_file_activity_list` reads it too. Migration 00151.
+
+### Fixed
+
+- **A version restore's audit row names the file** (GitHub #191; task #519).
+  `version.restore` was written with an empty target and null metadata: the
+  file and the version are in the request body, which the audit log does not
+  read, so the log could not say which file had been rolled back. The row is
+  now filed under the file (its id and path, as the Audit page shows it) and
+  carries the version and the storage. The AI surface's
+  `ai.file.version_restore` and `ai.file.version_snapshot` rows come from the
+  same handler and name the file too. Rows written before stay as they were.
+- **A tenant administrator's Audit log comes in full pages** (GitHub #191;
+  task #519). The Audit page and the dashboard's *Recent activity* read a
+  page of the whole log and then kept the tenant's rows, so on a multi-tenant
+  install a page could come back short or empty and the total counted the
+  page, not the log. Every audit row now carries the tenant it was written
+  for (the acting account's tenant at that moment; none for a row nobody
+  signed in wrote, which only the platform operator reads), and the tenant is
+  a condition of the query. The upgrade fills it in for the rows already
+  there, from each account's tenant.
+  **Pre-upgrade audit rows of users moved between tenants are visible to the
+  platform operator only.**
+- **The explorer's Permissions panel is in the Audit log** (GitHub #191; task
+  #519). A person or a group given access to a file or folder, a level
+  changed and access taken away wrote no audit row from the explorer; only
+  the same change through an API key or MCP did (`ai.file.grant_set`), and
+  that row did not name the item. Both now write `file.grant_set` /
+  `file.grant_revoke` (`ai.file.*` through a key) with the file or folder,
+  the storage, who and which level. An invitation from the panel that ends in
+  a public link is recorded as the link it made (`share.create`).
+- **The Audit page's "What" filter works on MySQL** (GitHub #191; task #519).
+  On a MySQL database every choice in it answered an error instead of the
+  rows.
+- **The text editor no longer saves an empty file.** Closing the editor, or
+  moving to the next file, within a second and a half of the last keystroke
+  set off the autosave after the editor was gone, and it saved an empty text
+  (answered `200`, the file 0 bytes; the version kept the text before it).
+  Now a save carries the text taken when it was asked for, and leaving the
+  editor saves what it held to its own file. Ctrl+S and the Save button cancel
+  the autosave counting down, and saves go one at a time with the newest text,
+  so a burst of Ctrl+S is one save. The editor reads the file past the
+  browser cache, so a file opened again right after it was saved shows the
+  saved text, not the older one. The server refuses a save without `content`
+  (`400 MISSING_CONTENT`; `""` still empties a file on purpose), saves of one
+  file run one at a time, and a save over a file that changed since the
+  editor read it is refused (`412`) and said on the editor's bar; Save again
+  replaces it ([BACKEND.md](./BACKEND.md#post-apifilessave-text-))
+  (reported by @monster1991 in
+  [GitHub #190](https://github.com/BRF-Tech/filex/issues/190); task #518).
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0720---2026-12-20)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.72.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.72.0`
 
 ## v0.71.0
 
@@ -1886,59 +1978,13 @@ Security patch for every install that uses file requests (GHSA-rcrp-r83c-g8hv, r
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.61.3) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.61.3`
 
-## v0.61.2
-
-<span class="filex-release-date">18 November 2026</span>
-
-A patch for installs with an ONLYOFFICE Document Server, thanks to @trivnvdev-41 (PR #138). filex checks the Document Server's health before it offers the editor, and one slow answer used to hide the editor from everybody for two minutes: the check waited three seconds, once. It now waits up to five seconds, takes a second look after a quick failure such as a refused connection, and a failed check is trusted for 30 seconds instead of two minutes. A server that does not answer at all is not asked twice: it holds up the start of filex and the capabilities answer for one five-second wait, not two.
-
-## What changed
-
-### Changed
-
-- **A server patch is published only once the whole test suite passed on
-  it, and is offered to automatic updates at once** (task #361). Until now a
-  patch that changed the server alone went out as soon as GitHub had built
-  it, with the rest of the test suite still running behind it, and installs
-  that update themselves took it only once that suite had passed, usually
-  within the hour. Now every release, a server patch too, is tagged only
-  after GitHub's full test matrix and the release's dry run passed on its
-  commit, and the images it publishes are the ones that dry run built, pulled
-  by digest and checked again before the tag: they report the release, serve
-  the admin interface and the embeddable explorer, and refuse writes in demo
-  mode. [UPDATES.md → What "automatic" actually checks](./UPDATES.md#what-automatic-actually-checks).
-
-### Fixed
-
-- **One slow answer from the Document Server no longer hides ONLYOFFICE for
-  minutes** (by @trivnvdev-41 in
-  [PR #138](https://github.com/BRF-Tech/filex/pull/138)). The health probe
-  behind `/api/capabilities` and the admin page's **Test now** waited 3
-  seconds once, and a failed verdict was kept for two minutes for every
-  client, so one latency spike took the editor away from everybody. A probe
-  now waits up to 5 seconds, asks once more after a quick failure (a refused
-  connection or an error status) within those 5 seconds, and a failed verdict
-  is kept for 30 seconds. A probe that got no answer is not asked again, so a
-  silent service holds the capabilities answer and the server's start no
-  longer than one timeout. The probe's detail says `(2 attempts)` when it
-  asked twice.
-  [BACKEND.md → Test an external service](./BACKEND.md#post-apiadminexternalnametest-).
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0612---2026-11-18)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.61.2) · `ghcr.io/brf-tech/filex:slim-v0.61.2`
-
 ## Earlier releases
 
-The 158 releases before v0.61.2, in brief. Full notes are on GitHub.
+The 159 releases before v0.61.3, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.61.2](https://github.com/BRF-Tech/filex/releases/tag/v0.61.2) | 18 November 2026 | A patch for installs with an ONLYOFFICE Document Server, thanks to @trivnvdev-41 (PR #138). |
 | [v0.61.1](https://github.com/BRF-Tech/filex/releases/tag/v0.61.1) | 16 November 2026 | A patch for SQLite installs that were upgraded across many releases at once. Before 0.38 filex made its operations queue at start, outside the database migrations, and from 0.27 on added a column to it the same way; the migration… |
 | [v0.61.0](https://github.com/BRF-Tech/filex/releases/tag/v0.61.0) | 15 November 2026 | A file written into a storage's folder without filex now shows up without waiting for a scan. |
 | [v0.60.2](https://github.com/BRF-Tech/filex/releases/tag/v0.60.2) | 12 November 2026 | A patch for single sign-on set up in the environment. The OIDC provider filex builds from FILEX_OIDC_* asked the identity provider for openid, profile and email and nothing else, so an identity provider that sends a person's… |
@@ -2100,4 +2146,4 @@ The 158 releases before v0.61.2, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-19 from 178 published releases.</small>
+<small>Last refreshed 2026-12-20 from 179 published releases.</small>

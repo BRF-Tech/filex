@@ -102,7 +102,7 @@ features:
     linkText: Thumbnail docs
   - icon: 💾
     title: Mount it as a drive
-    details: filex mount attaches a remote server over ordinary HTTPS - a folder on Linux, a drive letter on Windows. Not a sync - it opens one file out of a hundred thousand without downloading the rest.
+    details: filex mount attaches a remote server over ordinary HTTPS - a folder on Linux, a drive letter on Windows. Not a sync - it opens one file out of a hundred thousand without downloading the rest. A file opens in the server's current version, and a save that meets somebody else's newer one keeps both.
     link: /PROTOCOLS#filex-mount
     linkText: How to mount
   - icon: 🌐
@@ -167,7 +167,7 @@ features:
     linkText: How it works
   - icon: 🏙️
     title: Tenants that run themselves
-    details: One instance, many tenants, each isolated, each with its own sign-in name (its realm). A tenant's administrator adds the tenant's own OIDC or LDAP, the operator binds shared sign-in providers to one tenant or several, every tenant gets a platform subdomain, and a tenant's own domain is proven by a CNAME and served with a certificate from your proxy, from filex itself through ACME, or its own. The operator can cap what a tenant's accounts store together, and gives a new tenant its first administrator - and its people - from its page in the panel. Multi-tenant mode itself is one switch in the admin panel - off, no screen shows a tenant, and turning it off deletes none.
+    details: One instance, many tenants, each isolated, each with its own sign-in name (its realm). A tenant's administrator adds the tenant's own OIDC or LDAP, the operator binds shared sign-in providers to one tenant or several, every tenant gets a platform subdomain, and a tenant's own domain is proven by a CNAME and served with a certificate from your proxy, from filex itself through ACME, or its own. The operator can cap what a tenant's accounts store together, and gives a new tenant its first administrator - and its people - from its page in the panel, where it can also list the email domains the tenant's administrators may add people at. Multi-tenant mode itself is one switch in the admin panel - off, no screen shows a tenant, and turning it off deletes none.
     link: /TENANT-ADMIN
     linkText: Tenant self-service
   - icon: 🏢

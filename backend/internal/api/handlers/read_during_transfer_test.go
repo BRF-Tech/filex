@@ -493,6 +493,39 @@ func TestReadDuringTransfer_AfterTransferReadsComeFromTheDriver(t *testing.T) {
 	require.True(t, bytes.Equal(body, readAll(t, dav)))
 }
 
+// GitHub #195: a client that keeps parts of a file tells versions apart by
+// X-Filex-Version, and an upload reaching its storage changes the date in it
+// without changing a byte. The read says which upload the bytes are still
+// arriving from, so that the client does not throw its parts away half-way
+// through a film.
+func TestReadDuringTransfer_TheReadSaysItsBytesAreStillArriving(t *testing.T) {
+	f := newTransferFixture(t)
+	body := transferPayload()
+	nodeID, opID := f.stageAndCommit(t, "", "film.bin", body, transferChunk)
+	f.gate.waitStarted(t)
+	tail := map[string]string{"Range": "bytes=-1"}
+
+	during := f.get(t, f.managerURL("download", "film.bin"), tail)
+	require.Equal(t, http.StatusPartialContent, during.StatusCode)
+	_ = readAll(t, during)
+	mark := during.Header.Get("X-Filex-Transfer")
+	require.NotEmpty(t, mark)
+	again := f.get(t, f.managerURL("download", "film.bin"), tail)
+	_ = readAll(t, again)
+	require.Equal(t, mark, again.Header.Get("X-Filex-Transfer"), "one upload, one mark")
+	shared := f.get(t, f.srv.URL+"/s/"+f.shareToken(t, nodeID), nil)
+	_ = readAll(t, shared)
+	require.Empty(t, shared.Header.Get("X-Filex-Transfer"), "not on a public link")
+
+	f.gate.let()
+	require.Equal(t, "ok", f.waitForOp(t, opID))
+	after := f.get(t, f.managerURL("download", "film.bin"), tail)
+	require.Equal(t, http.StatusPartialContent, after.StatusCode)
+	_ = readAll(t, after)
+	require.Empty(t, after.Header.Get("X-Filex-Transfer"))
+	require.NotEmpty(t, after.Header.Get("X-Filex-Version"))
+}
+
 // stagingDirsOnDisk lists the staging directories currently present under
 // <data>/uploads.
 func stagingDirsOnDisk(t *testing.T, dataDir string) []string {

@@ -189,7 +189,7 @@ docker run -p 5212:5212 \
 </td>
 <td width="50%" valign="top">
 
-![在文件夹中搜索](https://filex.sh/shots/driveshell/driveshell-search-1440.ae30290735c6.png)
+![在文件夹中搜索](https://filex.sh/shots/driveshell/driveshell-search-1440.2536c373425f.png)
 
 <sub>在这个文件夹中搜索；`⌘K` / `Ctrl K` 把查询交给命令面板</sub>
 
@@ -262,7 +262,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![套用了运维人员主题的登录页](https://filex.sh/shots/appearance/themed-signin-1440.5ae8570f7cd8.png)
+![套用了运维人员主题的登录页](https://filex.sh/shots/appearance/themed-signin-1440.99c1182da3c1.png)
 
 <sub>…登录页也是，这时还没有任何人登录</sub>
 
@@ -304,7 +304,7 @@ docker run -p 5212:5212 \
 - 把本地磁盘、S3、FTP、SFTP、WebDAV 和 SMB/NAS 共享并排挂载，在一个中复制或剪切，在另一个中粘贴；对于 filex 没有内置的存储，从管理面板或应用商店的链接安装一个插件。
 - 绕过 filex 写入的内容也会显示：本地文件夹实时监视，NAS 共享或其他应用写入的文件在打开其文件夹时即会列出，而不必等到下一次扫描；如果磁盘在另一台机器上，就在那里运行 [filex-watch](docs/FILEX-WATCH.md)，它会在几秒钟内报告发生变化的文件夹。
 - 把同一棵文件树当作 **S3**、**SFTP**、**FTPS**、**NFSv3** 和 **WebDAV** 来访问：把 `rclone`、`restic`、`aws s3`、WinSCP 或 FileZilla 指向它。同样的 filex 权限（按人、组和文件夹）、回收站和配额与 Web 界面中一样生效；磁盘上的 POSIX 权限位和 ACL 不会映射到 filex 用户。
-- `filex mount` 通过普通的 HTTPS 挂载远程服务器：在 Linux 上是一个文件夹，在 Windows 上是一个盘符（不支持 macOS）。
+- `filex mount` 通过普通的 HTTPS 挂载远程服务器：在 Linux 上是一个文件夹，在 Windows 上是一个盘符（不支持 macOS）。打开文件时得到的始终是服务器上的当前版本；保存时若服务器上已有他人更新的版本，[两份都会保留](docs/CLI.md#files-other-people-work-on)。
 
 存储与协议的全部功能：[docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols)。
 
@@ -324,7 +324,7 @@ docker run -p 5212:5212 \
 </td>
 <td width="50%" valign="top">
 
-![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.e41a46b1ce95.png)
+![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.c815e76cdb46.png)
 
 <sub>API keys（API 密钥）：在资源管理器或嵌入端里签发你自己的密钥（凭某个人的会话或令牌；用一个共享的*应用*令牌做代理的嵌入端没有这个条目）</sub>
 
@@ -388,7 +388,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![共享对话框](https://filex.sh/shots/share-modal.b2b1c91b89d7.png)
+![共享对话框](https://filex.sh/shots/share-modal.1bea5cb6b065.png)
 
 <sub>共享：PIN、过期时间、下载次数上限、单行 `curl` 命令</sub>
 
@@ -420,7 +420,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Shares，其中一行的 Actions 菜单已打开](https://filex.sh/shots/signing/admin-table-actions-1440.d3e5a4d402fb.png)
+![Admin → Shares，其中一行的 Actions 菜单已打开](https://filex.sh/shots/signing/admin-table-actions-1440.d4440f614252.png)
 
 <sub>管理面板里的每张表格：每行一个固定的 **Actions**（操作）菜单，与资源管理器的 ⋮ 打开的是同一个菜单</sub>
 
@@ -455,7 +455,7 @@ docker run -p 5212:5212 \
 - 用本地密码、OIDC、LDAP / Active Directory、认证代理，或者运行 filex 的那台机器上的 Windows 或 Linux 账户登录。新账户从你选定的角色、群组和存储开始，也可以拥有一个属于自己的文件夹；登录页上的注册在你开启之前一直关闭，开启后需要你的批准和一次邮件确认。
 - 每个人都有一个角色：Administrator（管理员）、User（用户）、Viewer（查看者），或者你自己定义的角色，由具名权限构成。群组带有文件夹访问权限和一个角色，可以跟随你目录中的群组；针对个人的例外优先于角色。
 - 猜密码快不起来：输错的密码按账户、按地址分别计数，Web 表单、WebDAV、FTPS 和 SFTP 都一样；登录、链接的 PIN 和文件请求的上传还可以加上机器人校验（Cloudflare Turnstile 或 reCAPTCHA）。
-- 从设计上就是多租户，由一个开关控制：每个租户有自己的登录提供方、自己的域名和证书，并且自己管理自己。关闭时，任何界面都不显示租户。
+- 从设计上就是多租户，由一个开关控制：每个租户有自己的登录提供方、自己的域名和证书，并且自己管理自己；您还可以限定租户管理员只能添加[您允许的邮箱域名](docs/TENANT-ADMIN.md#allowed-email-domains)下的人员。关闭时，任何界面都不显示租户。
 
 人员与访问的全部功能：[docs/FEATURES.md → People and access](docs/FEATURES.md#people-and-access)。
 
@@ -500,14 +500,14 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![账户被锁定时的登录表单](https://filex.sh/shots/loginsecurity/login-locked-1440.65124ae93514.png)
+![账户被锁定时的登录表单](https://filex.sh/shots/loginsecurity/login-locked-1440.d6357f9890eb.png)
 
 <sub>…以及账户被锁定时登录表单显示的内容，锁定的倒计时就在按钮上</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![管理仪表盘](https://filex.sh/shots/admin-dashboard.3becd8ffe998.png)
+![管理仪表盘](https://filex.sh/shots/admin-dashboard.33ad20f321b8.png)
 
 <sub>管理面板</sub>
 
@@ -523,7 +523,7 @@ docker run -p 5212:5212 \
 </td>
 <td width="50%" valign="top">
 
-![按钮上方带机器人校验的登录表单](https://filex.sh/shots/botprotection/login-captcha-dark-1440.767448fc4fa7.png)
+![按钮上方带机器人校验的登录表单](https://filex.sh/shots/botprotection/login-captcha-dark-1440.22133921fca7.png)
 
 <sub>……以及登录表单，按钮上方是机器人校验</sub>
 
@@ -532,7 +532,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![演示首页](https://filex.sh/shots/demo-landing.7ed4f3b4d20b.png)
+![演示首页](https://filex.sh/shots/demo-landing.74e0bea83381.png)
 
 <sub>演示首页</sub>
 
@@ -735,7 +735,7 @@ Dana 请同一个 filex 上的一位同事和 filex 之外的一位合作伙伴�
 <tr>
 <td width="50%" valign="top">
 
-![文档已锁定，Signatures 面板已打开](https://filex.sh/shots/signing/sign-status-1440.65d3f5357d54.png)
+![文档已锁定，Signatures 面板已打开](https://filex.sh/shots/signing/sign-status-1440.03e8f9125862.png)
 
 <sub>等待签署期间：文档对每个人都是冻结的，谁已签署，在文档的详细信息里可以看到</sub>
 
@@ -799,7 +799,7 @@ Dana 请同一个 filex 上的一位同事和 filex 之外的一位合作伙伴�
 <tr>
 <td width="50%" valign="top">
 
-![Apps 列表，其中有一个语言包](https://filex.sh/shots/langpack/apps-list-1440.99086f591d07.png)
+![Apps 列表，其中有一个语言包](https://filex.sh/shots/langpack/apps-list-1440.dbbcf1c0679b.png)
 
 <sub>实例上的每个应用，其中有一个**语言包**：一份没有任何可运行内容的清单，会说明自己翻译了这个 filex 的多少内容；语言包一走，它的语言也跟着走</sub>
 
@@ -815,7 +815,7 @@ Dana 请同一个 filex 上的一位同事和 filex 之外的一位合作伙伴�
 <tr>
 <td width="50%" valign="top">
 
-![用最新文件绘制的文件夹](https://filex.sh/shots/thumbnails/folders-grid-1440.dd7653d6edca.png)
+![用最新文件绘制的文件夹](https://filex.sh/shots/thumbnails/folders-grid-1440.47b07144270d.png)
 
 <sub>文件夹预览：每个文件夹用最近进入其中的三个文件绘制；这些 SVG 由 filex 的内置引擎绘制（[docs/thumbnails.md](docs/thumbnails.md#folder-previews)）</sub>
 

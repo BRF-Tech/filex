@@ -28,6 +28,9 @@ export interface Tenant {
   oidc_trust_email?: boolean;
   /** The value above is the one the upgrade to 0.50 set; nobody saved it since. */
   oidc_trust_email_by_upgrade?: boolean;
+  /** The email domains the tenant's administrators may open accounts at
+   *  (GitHub #193), as they are read; none = every address. */
+  allowed_email_domains?: string[];
   is_supertenant: boolean;
   enabled: boolean;
   created_at?: string;
@@ -54,6 +57,8 @@ export interface TenantInput {
   role_claim?: string;
   admin_group?: string;
   oidc_trust_email?: boolean;
+  /** In any spelling; the server keeps one. [] accepts every address. */
+  allowed_email_domains?: string[];
   enabled?: boolean;
 }
 

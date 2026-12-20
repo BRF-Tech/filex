@@ -53,6 +53,7 @@ import {
   log,
   mustSay,
   newContext,
+  seenEndedJobs,
   shootWhole,
   shot,
   signIn,
@@ -283,6 +284,7 @@ async function main() {
           });
           if (!dark) throw new Error(`the dark ${v} came out light`);
         }
+        await seenEndedJobs(vpage);
         await vpage.mouse.move(4, 4);
         await sleep(800);
         await shot(vpage, SET, `looks-${v}${scheme === 'dark' ? '-dark' : ''}-1440.png`);

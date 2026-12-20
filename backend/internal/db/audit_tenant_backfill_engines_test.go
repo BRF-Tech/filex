@@ -50,12 +50,22 @@ func TestAuditTenantBackfillOnEveryEngine(t *testing.T) {
 			require.NoError(t, goose.UpToContext(ctx, sqlDB, ".", versionBeforeAuditTenant))
 			store := drv.NewStore(sqlDB)
 
-			super, err := store.GetSupertenant(ctx)
-			require.NoError(t, err, e.name)
-			acme, err := store.CreateProvider(ctx, &model.Provider{Slug: "acme", Name: "Acme", Enabled: true})
-			require.NoError(t, err, e.name)
-			globex, err := store.CreateProvider(ctx, &model.Provider{Slug: "globex", Name: "Globex", Enabled: true})
-			require.NoError(t, err, e.name)
+			// The tenants in plain SQL: today's store reads every column of today's
+			// table, and this one is the table of 00148.
+			providerID := func(where string) *model.Provider {
+				t.Helper()
+				p := &model.Provider{}
+				require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT id FROM providers WHERE `+where).Scan(&p.ID), e.name)
+				return p
+			}
+			tenantRow := func(slug string) *model.Provider {
+				t.Helper()
+				_, err := sqlDB.ExecContext(ctx, `INSERT INTO providers (slug, realm, name, auth_type) VALUES ('`+slug+`', '`+slug+`', '`+slug+`', 'local')`)
+				require.NoError(t, err, e.name)
+				return providerID(`slug = '` + slug + `'`)
+			}
+			super := providerID(`is_supertenant = ` + boolLit(e.driver, true))
+			acme, globex := tenantRow("acme"), tenantRow("globex")
 			mk := func(email string, p *model.Provider) int64 {
 				u, err := store.CreateUser(ctx, email, "", model.RoleUser, "en", "UTC")
 				require.NoError(t, err, e.name)

@@ -4,17 +4,20 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/authsetup"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/tenant"
+	"github.com/brf-tech/filex/backend/internal/tenantdomain"
 )
 
 // Providers handles /api/admin/providers — the tenant lifecycle API
@@ -94,6 +97,54 @@ type providerReq struct {
 	// addresses" (docs/SSO.md): written by its own statement
 	// (setTrustEmail), never by UpdateProvider.
 	OIDCTrustEmail *bool `json:"oidc_trust_email"`
+	// AllowedEmailDomains are the email domains the tenant accepts (GitHub
+	// #193, docs/TENANT-ADMIN.md "Allowed email domains"), in any spelling;
+	// absent leaves them, an empty list accepts every address. Checked before
+	// anything is written (newEmailDomains), written by its own statement
+	// (setEmailDomains), never by UpdateProvider.
+	AllowedEmailDomains *[]string `json:"allowed_email_domains"`
+}
+
+// newEmailDomains normalises the allowed email domains the request carries
+// (nil when it carries none), or answers why one cannot be saved. The
+// platform's own tenant takes none: its people are the platform's operators,
+// whom no list binds.
+func newEmailDomains(w http.ResponseWriter, r *http.Request, req *providerReq, platform bool) ([]string, bool) {
+	if req.AllowedEmailDomains == nil {
+		return nil, true
+	}
+	const field = "allowed_email_domains"
+	out, err := tenantdomain.EmailDomains(*req.AllowedEmailDomains)
+	var bad *tenantdomain.EmailDomainError
+	switch {
+	case errors.As(err, &bad):
+		writeError(w, r, http.StatusBadRequest, "email_domain_invalid", apierr.Params{"domain": clipRunes(bad.Value, 100)}, "field", field)
+		return nil, false
+	case err != nil:
+		writeError(w, r, http.StatusBadRequest, "email_domains_too_many",
+			apierr.Params{"max": strconv.Itoa(tenantdomain.MaxEmailDomains)}, "field", field)
+		return nil, false
+	case platform && len(out) > 0:
+		writeError(w, r, http.StatusBadRequest, "email_domains_platform", nil, "field", field)
+		return nil, false
+	}
+	return out, true
+}
+
+// setEmailDomains writes the allowed email domains when the request carries
+// them, and records a change in the request's audit row. The accounts already
+// there are not looked at: the list is about the next ones.
+func (h *Providers) setEmailDomains(r *http.Request, p *model.Provider, req *providerReq, domains []string) error {
+	if req.AllowedEmailDomains == nil || slices.Equal(p.AllowedEmailDomains, domains) {
+		return nil
+	}
+	if err := h.Store.SetProviderAllowedEmailDomains(r.Context(), p.ID, domains); err != nil {
+		return err
+	}
+	said := func(d []string) string { return strings.Join(tenantdomain.ReadableDomains(d), ", ") }
+	auth.AddAuditDetail(r.Context(), "allowed_email_domains_before", said(p.AllowedEmailDomains))
+	auth.AddAuditDetail(r.Context(), "allowed_email_domains_after", said(domains))
+	return nil
 }
 
 // setTrustEmail writes the trust setting when the request carries it, and
@@ -171,10 +222,14 @@ type providerOut struct {
 	// stored. The secret itself is never sent (model.Provider has it as `-`),
 	// so a form can say "set - type a new one to replace it".
 	OIDCClientSecretSet bool `json:"oidc_client_secret_set"`
+	// AllowedEmailDomains in place of the row's: the way they are read
+	// (tenantdomain.ReadableDomains), and a list when there are none.
+	AllowedEmailDomains []string `json:"allowed_email_domains"`
 }
 
 func (h *Providers) out(r *http.Request, p *model.Provider) providerOut {
-	o := providerOut{Provider: p, OIDCClientSecretSet: p.OIDCClientSecret != ""}
+	o := providerOut{Provider: p, OIDCClientSecretSet: p.OIDCClientSecret != "",
+		AllowedEmailDomains: tenantdomain.ReadableDomains(p.AllowedEmailDomains)}
 	p.OIDCTrustEmailByUpgrade = p.OIDCTrustEmail && authsetup.ReadTrustUpgrade(r.Context(), h.Store).Tenant(p.ID)
 	o.StorageIDs, _ = h.Store.ListProviderStorageIDs(r.Context(), p.ID)
 	if users, err := h.Store.ListUsersByProvider(r.Context(), p.ID); err == nil {
@@ -265,6 +320,10 @@ func (h *Providers) Create(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "negative quota", "field": "quota_bytes"})
 		return
 	}
+	domains, ok := newEmailDomains(w, r, &req, req.IsSupertenant != nil && *req.IsSupertenant)
+	if !ok {
+		return
+	}
 	req.apply(p)
 	if p.Slug == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "slug required", "field": "slug"})
@@ -289,6 +348,10 @@ func (h *Providers) Create(w http.ResponseWriter, r *http.Request) {
 	auth.SetAuditTarget(r.Context(), strconv.FormatInt(created.ID, 10), created.Slug)
 	if err := h.setTrustEmail(r, created, &req); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := h.setEmailDomains(r, created, &req, domains); err != nil {
+		writeInternal(w, r, "Create", err)
 		return
 	}
 	if req.IsSupertenant != nil && *req.IsSupertenant {
@@ -356,6 +419,10 @@ func (h *Providers) Update(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "negative quota", "field": "quota_bytes"})
 		return
 	}
+	domains, ok := newEmailDomains(w, r, &req, p.IsSupertenant || (req.IsSupertenant != nil && *req.IsSupertenant))
+	if !ok {
+		return
+	}
 	req.apply(p)
 	if p.Slug == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "slug required", "field": "slug"})
@@ -370,6 +437,10 @@ func (h *Providers) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.setTrustEmail(r, p, &req); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := h.setEmailDomains(r, p, &req, domains); err != nil {
+		writeInternal(w, r, "Update", err)
 		return
 	}
 	if req.IsSupertenant != nil && *req.IsSupertenant && !p.IsSupertenant {

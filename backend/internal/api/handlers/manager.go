@@ -3,6 +3,8 @@ package handlers
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -630,6 +632,20 @@ func (h *Manager) ServeLinkedFile(w http.ResponseWriter, r *http.Request, s *mod
 	h.streamBody(w, r, s, rel, bodyMode{attachment: true, linked: true})
 }
 
+// transferHeader is on a read whose bytes come out of filex's staging area,
+// because the upload they arrived in is still on its way to the storage. Its
+// value names that upload. The file gets the storage's own date when it
+// arrives, so a client that keeps parts of it (`filex mount`, GitHub #195)
+// would otherwise take the same bytes for a new version in the middle of
+// reading them.
+const transferHeader = "X-Filex-Transfer"
+
+// transferMark names an upload to a reader without handing out its id.
+func transferMark(uploadID string) string {
+	sum := sha256.Sum256([]byte(uploadID))
+	return hex.EncodeToString(sum[:8])
+}
+
 func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.Storage, rel string, mode bodyMode) {
 	asAttachment := mode.attachment
 	if h.StorageResolver == nil {
@@ -764,8 +780,14 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 	// written over with the older text. Said only with the bytes (never on a
 	// refusal below), and not on a shared link: nobody saves through one.
 	version := func() {
-		if !mode.linked && !stat.Mtime.IsZero() {
+		if mode.linked {
+			return
+		}
+		if !stat.Mtime.IsZero() {
 			w.Header().Set(uiVersionHeader, expectOf(stat.Size, stat.Mtime))
+		}
+		if src.Staged {
+			w.Header().Set(transferHeader, transferMark(src.UploadID))
 		}
 	}
 

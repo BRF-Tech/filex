@@ -1,0 +1,97 @@
+# `filex mount` on real file system drivers: WinFsp on Windows (x64 and arm64),
+# the kernel's FUSE on Linux (GitHub #195).
+#
+# This file is .github/workflows/mount.yml of the public lab repository
+# BRF-Tech/filex-windows-lab. backend/ there is filex's backend source,
+# assembled by packaging/windows-lab/assemble.sh in filex's private tree.
+# No secrets: the server, its account and its password are made up by
+# mount.ps1 for the job and die with the runner.
+#
+#   gh workflow run mount.yml -R BRF-Tech/filex-windows-lab
+name: filex mount
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, mount]
+
+permissions:
+  contents: read
+
+env:
+  CGO_ENABLED: "0"
+  # A missing driver is a failure here, not a skipped test.
+  FILEX_MOUNT_TEST: "1"
+
+jobs:
+  windows:
+    name: WinFsp, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: install WinFsp
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2.1 -R winfsp/winfsp -p 'winfsp-2.1.25156.msi' -D $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $msi = Join-Path $env:RUNNER_TEMP 'winfsp-2.1.25156.msi'
+          $hash = (Get-FileHash $msi).Hash
+          if ($hash -ne '073a70e00f77423e34bed98b86e600def93393ba5822204fac57a29324db9f7a') { throw "another installer: sha256 $hash" }
+          $p = Start-Process msiexec -ArgumentList '/i', $msi, '/qn', '/norestart' -Wait -PassThru
+          if ($p.ExitCode -notin 0, 3010) { throw "msiexec exited $($p.ExitCode)" }
+      - name: two mounts of one server, in Go
+        shell: pwsh
+        timeout-minutes: 15
+        working-directory: backend
+        run: |
+          New-Item -ItemType Directory -Force embed/admin, embed/web | Out-Null
+          Set-Content embed/admin/.keep '' ; Set-Content embed/web/.keep ''
+          go test -count=1 -v -timeout 10m ./internal/mountfs/
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: two mounts of one server, the program itself
+        if: always()
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          Push-Location backend
+          go build -trimpath -o ../bin/filex.exe ./cmd/filex
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
+          ./mount.ps1 -Filex "$env:GITHUB_WORKSPACE\bin\filex.exe" -Out "$env:GITHUB_WORKSPACE\out"
+      - name: keep logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mount-${{ matrix.os }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 30
+
+  linux:
+    name: FUSE, ubuntu-24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: the driver, for the record
+        run: ls -l /dev/fuse; command -v fusermount3 fusermount || true; uname -r
+      - name: two mounts of one server, in Go
+        working-directory: backend
+        run: |
+          mkdir -p embed/admin embed/web && touch embed/admin/.keep embed/web/.keep
+          CGO_ENABLED=1 go test -race -count=1 -v -timeout 10m ./internal/mountfs/

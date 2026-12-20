@@ -28,6 +28,7 @@ import (
 	"golang.org/x/net/webdav"
 
 	"github.com/brf-tech/filex/backend/internal/cliclient"
+	"github.com/brf-tech/filex/backend/internal/davlock"
 	"github.com/brf-tech/filex/backend/internal/e2e"
 	"github.com/brf-tech/filex/backend/internal/e2edecrypt"
 )
@@ -250,7 +251,7 @@ type vaultMount struct {
 	reader  *e2edecrypt.VaultReader
 	cache   *vaultChunkCache
 	secret  string
-	dav     *webdav.Handler
+	dav     http.Handler
 	spool   string
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -315,10 +316,10 @@ func newVaultMount(s *vaultSession, st *e2edecrypt.VaultState, cfg vaultMountCon
 	m.adoptLocked(st.Index)
 	now := cfg.Now()
 	m.lastActivity, m.lastFollow = now, now
-	m.dav = &webdav.Handler{
+	m.dav = &davlock.Handler{
 		Prefix:     "/" + m.secret,
 		FileSystem: &vaultFS{m: m},
-		LockSystem: webdav.NewMemLS(),
+		Locks:      davlock.NewMemory(),
 		Logger: func(r *http.Request, err error) {
 			if cfg.Debug {
 				m.logf("%s %s: %v", r.Method, strings.TrimPrefix(r.URL.Path, "/"+m.secret), err)

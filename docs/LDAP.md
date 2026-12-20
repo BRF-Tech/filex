@@ -294,6 +294,10 @@ files.
   to the addresses it may sign in or make accounts for, and the Users page
   makes no local account at them - asking only the directories that sign
   people in to the tenant the account is made in, never another tenant's.
+  It is not a tenant's own list of
+  [allowed email domains](TENANT-ADMIN.md#allowed-email-domains): that one is
+  about accounts an administrator opens, and never holds back the people a
+  directory brings.
 - **Sync** counts only a directory's own accounts as no longer listed, and
   flags only its own groups as removed (a synced group's id starts with its
   directory's slug: `ldap:…`, `partner:…`). An address another directory owns

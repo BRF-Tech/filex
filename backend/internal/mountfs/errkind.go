@@ -48,6 +48,11 @@ const (
 	// ErrNameTooLong — the storage could not hold a name that long
 	// (ENAMETOOLONG, the errno a local disk gives for the same name).
 	ErrNameTooLong
+	// ErrStale — the file open here is no longer the server's: somebody else
+	// saved or deleted it meanwhile. ESTALE, "stale file handle", what a
+	// network file system has always said for this; Windows has no such word
+	// and gets an I/O error.
+	ErrStale
 )
 
 // nameTooLongCode is the code the server's refusal carries for a name the
@@ -64,8 +69,12 @@ func Classify(err error) ErrKind {
 		return ErrNone
 	case errors.Is(err, errReadOnly):
 		return ErrReadOnlyFS
+	case errors.Is(err, errStale):
+		return ErrStale
 	case errors.Is(err, ErrTooLarge):
 		return ErrTooBig
+	case errors.Is(err, cliclient.ErrTargetExists):
+		return ErrExists
 	case os.IsNotExist(err):
 		return ErrNotFound
 	case os.IsExist(err):

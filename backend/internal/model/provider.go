@@ -75,6 +75,17 @@ type Provider struct {
 	// by the API from the upgrade's record, not a column.
 	OIDCTrustEmailByUpgrade bool `json:"oidc_trust_email_by_upgrade,omitempty"`
 
+	// AllowedEmailDomains are the email domains the tenant accepts (migration
+	// 00152, docs/TENANT-ADMIN.md "Allowed email domains"): an administrator
+	// of the tenant opens accounts with an address at one of them only, and an
+	// account of the tenant changes its address to one of them only. Empty:
+	// every address. Each in the spelling tenantdomain.NormalizeEmailDomain
+	// gives; the API answers them the way they are read (providerOut). Only
+	// the platform operator sets them
+	// (db.Store.SetProviderAllowedEmailDomains), and UpdateProvider never
+	// writes them.
+	AllowedEmailDomains []string `json:"allowed_email_domains"`
+
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }

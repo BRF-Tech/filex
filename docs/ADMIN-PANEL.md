@@ -77,11 +77,13 @@ the same rule the server applies to each page's API:
 - On a **multi-tenant** install, *Tenants* is the platform operator's and *My
   tenant* is a tenant administrator's; a single-tenant install shows neither,
   and their addresses lead to the dashboard ([Multi-tenancy](MULTI-TENANCY.md)).
-  The operator's *Users* page also names each account's tenant (a Tenant
-  column and filter), *Add user* asks which tenant, and an account's page
-  moves it to another; a tenant's administrator sees none of it, and every
-  account they add is their own tenant's
-  ([A tenant's people](TENANT-ADMIN.md#a-tenants-people)).
+  The operator's *Users* and *Groups* pages also name each account's and each
+  group's tenant (a Tenant column and filter), *Add user* and *New group* ask
+  which tenant, and an account's page moves it to another; a tenant's
+  administrator sees none of it, and every account and group they add is their
+  own tenant's ([A tenant's people](TENANT-ADMIN.md#a-tenants-people)). The
+  operator can also limit the email domains a tenant's administrators add
+  people at ([Allowed email domains](TENANT-ADMIN.md#allowed-email-domains)).
 - A **tenant's administrator** is not offered the pages about the instance,
   whose every call the server refuses them (`403 supertenant_only`) - on
   read and on write:

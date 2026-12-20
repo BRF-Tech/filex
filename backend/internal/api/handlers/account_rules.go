@@ -32,7 +32,9 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/identity"
+	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
+	"github.com/brf-tech/filex/backend/internal/tenantdomain"
 )
 
 // accountProblem is one refused account field: its sentence is a
@@ -79,14 +81,93 @@ func validEmailAddress(s string) bool {
 // emailProblem checks an e-mail address about to be written to account
 // `self` (0 = a new account). The address is expected normalised (trimmed,
 // lower-case).
+//
+// ⚠⚠ Every door that opens an account for somebody, or changes an account's
+// address, asks HERE: the admin API (a key and the MCP tool call the same
+// handler), an invitation, a folder invitation that makes an account, the
+// profile, and the check a form makes while it is typed. It is the one place
+// the tenant's allowed email domains are enforced (GitHub #193), so a door
+// added later is bound by them on the day it is written - and one that skips
+// it is not. Accounts a directory opens (SSO, LDAP, PAM, a proxy's header) and
+// the operator's command line do not ask: there, the directory or the operator
+// decides.
 func emailProblem(ctx context.Context, store db.Store, email string, self int64) *accountProblem {
 	if p := emailFormatProblem(email); p != nil {
 		return p
 	}
-	if other, err := store.GetUserByEmail(ctx, email); err == nil && other != nil && other.ID != self {
+	other, err := store.GetUserByEmail(ctx, email)
+	found := err == nil && other != nil
+	if found && other.ID == self {
+		return nil // the address the account holds: no change, whatever the list says now
+	}
+	// Before "taken": an address at a domain the tenant does not accept is
+	// refused for that, and says nothing about another tenant's accounts.
+	if p := emailDomainProblem(ctx, store, email); p != nil {
+		return p
+	}
+	if found {
 		return emailTaken(email)
 	}
 	return nil
+}
+
+// emailDomainProblem refuses an address outside the email domains the
+// caller's tenant accepts (model.Provider.AllowedEmailDomains,
+// docs/TENANT-ADMIN.md "Allowed email domains").
+//
+// It binds whoever is confined to a tenant - its administrators, full or
+// delegated, and everybody changing their own address, or an administrator
+// would open an account at an accepted domain and have it changed to another.
+// The platform operator is not bound (emailDomainWarning tells them), and a
+// single-tenant install has no such list.
+func emailDomainProblem(ctx context.Context, store db.Store, email string) *accountProblem {
+	scope, confined := confinedScope(ctx)
+	if !confined {
+		return nil
+	}
+	p, err := store.GetProvider(ctx, scope.ProviderID)
+	if err != nil || p == nil {
+		// ⚠ Closed: a rule that could not be read is not a rule that passes.
+		return &accountProblem{status: http.StatusServiceUnavailable, code: "email_domains_unread", field: "email",
+			key: "server.account.email_domains_unread"}
+	}
+	if tenantdomain.EmailAllowed(p.AllowedEmailDomains, email) {
+		return nil
+	}
+	return &accountProblem{status: http.StatusBadRequest, code: "email_domain_not_allowed", field: "email",
+		key: "server.account.email_domain_not_allowed", vars: emailDomainVars(p, email)}
+}
+
+// emailDomainWarning is what the platform operator is told about an address at
+// a domain the tenant they picked does not accept: never a refusal (nil when
+// there is nothing to say).
+func emailDomainWarning(ctx context.Context, store db.Store, tenantID int64, email string) *accountProblem {
+	if emailFormatProblem(email) != nil {
+		return nil
+	}
+	p, err := store.GetProvider(ctx, tenantID)
+	if err != nil || p == nil || p.IsSupertenant || tenantdomain.EmailAllowed(p.AllowedEmailDomains, email) {
+		return nil
+	}
+	vars := emailDomainVars(p, email)
+	vars["tenant"] = p.Name
+	if strings.TrimSpace(p.Name) == "" {
+		vars["tenant"] = p.Slug
+	}
+	return &accountProblem{status: http.StatusOK, code: "email_domain_outside", field: "email",
+		key: "server.account.email_domain_outside", vars: vars}
+}
+
+// emailDomainsSaid is how many accepted domains a sentence names.
+const emailDomainsSaid = 10
+
+func emailDomainVars(p *model.Provider, email string) srvtext.Vars {
+	accepted := tenantdomain.ReadableDomains(p.AllowedEmailDomains)
+	list := strings.Join(accepted, ", ")
+	if len(accepted) > emailDomainsSaid {
+		list = strings.Join(accepted[:emailDomainsSaid], ", ") + ", …"
+	}
+	return srvtext.Vars{"domain": email[strings.LastIndexByte(email, '@')+1:], "domains": list}
 }
 
 // emailFormatProblem is emailProblem without asking whether the address is

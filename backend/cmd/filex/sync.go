@@ -91,14 +91,8 @@ func (a apiAdapter) Upload(ctx context.Context, localPath, remote, expect string
 
 // listedIn finds name in an upload answer that carries a folder listing.
 func listedIn(raw []byte, name string) *filesync.ListedFile {
-	var res cliclient.ListResult
-	if json.Unmarshal(raw, &res) != nil {
-		return nil
-	}
-	for _, f := range res.Files {
-		if f.Basename == name && f.Type != "dir" {
-			return &filesync.ListedFile{Basename: f.Basename, Size: f.Size, LastModified: f.LastModified}
-		}
+	if f := cliclient.ListedIn(raw, name); f != nil {
+		return &filesync.ListedFile{Basename: f.Basename, Size: f.Size, LastModified: f.LastModified}
 	}
 	return nil
 }

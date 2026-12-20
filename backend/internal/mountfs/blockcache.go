@@ -1,6 +1,8 @@
 package mountfs
 
 import (
+	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,12 +16,19 @@ import (
 // plays at a few hundred kilobytes a second. Blocks turn a sequential read into
 // a handful of large requests and a seek into exactly one.
 //
-// ⚠⚠ It is keyed by (file, block) and dropped wholesale when the file changes
-// through this mount. What it CANNOT see is somebody else changing the file on
-// the server: a block held here is stale until it is evicted, which is the
-// trade every network filesystem makes and the reason AttrTTL exists next to
-// it. A mount is not a substitute for the app when two people edit the same
-// file at once.
+// ⚠⚠ It is keyed by (file, VERSION, block): a block belongs to the version of
+// the file it was read from, and is only ever handed to an open file of that
+// version (content.go). Somebody else's save therefore needs no invalidation
+// here - the next open asks the server for the version, gets another key, and
+// the old version's blocks are found by nobody and fall out with age. Before
+// 0.73 the key was (file, block), and a block stayed until sixty-four others
+// had pushed it out: a file changed on another computer kept its old bytes on
+// this one for as long as the mount lived, and an edit made over them went
+// back to the server (issue #195).
+//
+// A version is told by its size and date. Right after a save that is not
+// proof yet (cliclient.FileVersion.Settled), and the blocks read then are keyed
+// for that one open file and are gone when it closes.
 
 type blockCache struct {
 	mu     sync.Mutex
@@ -29,30 +38,70 @@ type blockCache struct {
 	// LRU because the access pattern is overwhelmingly sequential: the block
 	// that has been in the cache longest is nearly always the right one to drop.
 	order []string
+	// loads are the blocks being fetched: the kernel reads ahead with several
+	// requests at once, and they are for one block far more often than not.
+	loads map[string]*load
+}
+
+type load struct {
+	done chan struct{}
+	data []byte
+	err  error
 }
 
 func newBlockCache(max int) *blockCache {
 	if max < 4 {
 		max = 4
 	}
-	return &blockCache{max: max, blocks: map[string][]byte{}}
+	return &blockCache{max: max, blocks: map[string][]byte{}, loads: map[string]*load{}}
 }
 
-func blockKey(remote string, idx int64) string {
-	return remote + "\x00" + strconv.FormatInt(idx, 10)
+func blockKey(version string, idx int64) string {
+	return version + "\x00#" + strconv.FormatInt(idx, 10)
 }
 
-func (c *blockCache) get(remote string, idx int64) ([]byte, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	b, ok := c.blocks[blockKey(remote, idx)]
-	return b, ok
+// load returns a block of a version, from the cache or from fetch. Callers
+// that ask for a block while it is being fetched share the one fetch.
+func (c *blockCache) load(ctx context.Context, version string, idx int64, fetch func() ([]byte, error)) ([]byte, error) {
+	k := blockKey(version, idx)
+	for {
+		c.mu.Lock()
+		if b, ok := c.blocks[k]; ok {
+			c.mu.Unlock()
+			return b, nil
+		}
+		l, busy := c.loads[k]
+		if !busy {
+			l = &load{done: make(chan struct{})}
+			c.loads[k] = l
+		}
+		c.mu.Unlock()
+		if busy {
+			select {
+			case <-l.done:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			if errors.Is(l.err, context.Canceled) {
+				continue // the other caller gave up, this one has not
+			}
+			return l.data, l.err
+		}
+
+		l.data, l.err = fetch()
+		c.mu.Lock()
+		delete(c.loads, k)
+		if l.err == nil {
+			c.put(k, l.data)
+		}
+		c.mu.Unlock()
+		close(l.done)
+		return l.data, l.err
+	}
 }
 
-func (c *blockCache) put(remote string, idx int64, data []byte) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	k := blockKey(remote, idx)
+// put keeps a block, pushing the oldest out. The caller holds mu.
+func (c *blockCache) put(k string, data []byte) {
 	if _, exists := c.blocks[k]; exists {
 		return
 	}
@@ -64,15 +113,11 @@ func (c *blockCache) put(remote string, idx int64, data []byte) {
 	}
 }
 
-// dropFile forgets every block of one file.
-//
-// ⚠ Called after ANY change to that file through this mount — a write, a
-// delete, a rename. Skipping it is how a file reads back as its previous
-// contents right after being written, which looks like the write was lost.
-func (c *blockCache) dropFile(remote string) {
+// drop forgets every block of one version: one that no later open can ask for.
+func (c *blockCache) drop(version string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	prefix := remote + "\x00"
+	prefix := version + "\x00#"
 	kept := c.order[:0]
 	for _, k := range c.order {
 		if strings.HasPrefix(k, prefix) {

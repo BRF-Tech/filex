@@ -2,18 +2,25 @@
 /**
  * ChipInput — a short list of tokens (extensions, MIME types, tags) typed one
  * at a time. Enter, comma or space commits the token; Backspace on an empty
- * box removes the last one; each chip has its own ×.
+ * box removes the last one; each chip has its own ×. With `split`, a pasted
+ * list ("acme.com, acme.co.uk") becomes a chip each; without it the paste is
+ * one token, for lists whose items may hold a space or a comma (a folder's
+ * path, a directory group's name).
  */
 import { computed, ref, useId } from 'vue';
 import { X } from 'lucide-vue-next';
-import { isListSeparatorKey } from '@brftech/filex-core';
+import { isListSeparatorKey, splitList } from '@brftech/filex-core';
 
 interface Props {
   modelValue: string[];
   label?: string;
   hint?: string;
+  /** What is wrong with the list: said under the box, in place of the hint. */
+  error?: string | null;
   placeholder?: string;
   disabled?: boolean;
+  /** Break a pasted list into its items. */
+  split?: boolean;
   /** Applied to every token before it is kept (lower-casing, trimming a dot…). */
   normalize?: (raw: string) => string;
   name?: string;
@@ -32,10 +39,11 @@ function clean(raw: string): string {
 }
 
 function commit() {
-  const token = clean(draft.value);
+  const tokens = (props.split ? splitList(draft.value, { spaces: true, semicolons: true }) : [draft.value]).map(clean);
   draft.value = '';
-  if (!token || props.modelValue.includes(token)) return;
-  emit('update:modelValue', [...props.modelValue, token]);
+  const next = [...props.modelValue];
+  for (const token of tokens) if (token && !next.includes(token)) next.push(token);
+  if (next.length !== props.modelValue.length) emit('update:modelValue', next);
 }
 
 function remove(idx: number) {
@@ -57,8 +65,8 @@ function onKey(e: KeyboardEvent) {
   <div class="space-y-1">
     <label v-if="label" :for="id" class="label-base">{{ label }}</label>
     <div
-      class="flex min-h-[38px] flex-wrap items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-sm focus-within:ring-2 focus-within:ring-brand-500 dark:border-zinc-700 dark:bg-zinc-900"
-      :class="disabled && 'opacity-60'"
+      class="flex min-h-[38px] flex-wrap items-center gap-1 rounded-lg border bg-white px-2 py-1 text-sm focus-within:ring-2 focus-within:ring-brand-500 dark:bg-zinc-900"
+      :class="[error ? 'border-rose-500' : 'border-zinc-300 dark:border-zinc-700', disabled && 'opacity-60']"
     >
       <span
         v-for="(chip, i) in modelValue"
@@ -85,10 +93,13 @@ function onKey(e: KeyboardEvent) {
         :placeholder="placeholder"
         :disabled="disabled"
         :name="name"
+        :aria-invalid="error ? 'true' : undefined"
+        :aria-describedby="error ? `${id}-err` : hint ? `${id}-hint` : undefined"
         @keydown="onKey"
         @blur="commit"
       />
     </div>
-    <p v-if="hint" class="text-xs text-zinc-500">{{ hint }}</p>
+    <p v-if="error" :id="`${id}-err`" class="error-text" data-testid="field-error">{{ error }}</p>
+    <p v-else-if="hint" :id="`${id}-hint`" class="text-xs text-zinc-500">{{ hint }}</p>
   </div>
 </template>

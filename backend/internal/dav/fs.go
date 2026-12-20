@@ -475,6 +475,34 @@ func (f *davFS) Stat(ctx context.Context, name string) (os.FileInfo, error) {
 	return newFileInfo(obj), nil
 }
 
+// exists says whether something is at name, for the lock table alone
+// (davlock.Handler.Exists): a lock ends when what it is on is gone, which is
+// not the caller's to see or not. Unlike Stat it therefore asks no grant,
+// answers "gone" only to the storage's own "not found", and leaves no note on
+// the request for a status of its own (refusal.go).
+func (f *davFS) exists(ctx context.Context, name string) (bool, error) {
+	sname, rel := f.split(name)
+	st, err := storageref.Resolve(ctx, f.h.cfg.Store, sname)
+	if err != nil {
+		return false, err
+	}
+	if st == nil || rel == "" {
+		return st != nil, nil
+	}
+	drv, err := f.h.cfg.Resolver(st.ID)
+	if err != nil {
+		return false, err
+	}
+	src, err := f.h.cfg.Body.Resolve(ctx, drv, st.ID, rel, nil)
+	if err != nil {
+		return false, err
+	}
+	if _, err = src.Stat(ctx); errors.Is(err, storage.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // ─────────────────────────── directory listings ───────────────────────────
 
 // rootDir lists the storages visible to the caller as collections.

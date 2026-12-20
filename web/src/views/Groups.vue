@@ -6,6 +6,13 @@
  * are added here by hand, or by linking the group to an SSO or LDAP group
  * their sign-in carries; LDAP directory sync brings the directory's groups in
  * as groups of their own. Each group is edited on its own page.
+ *
+ * The platform operator of a multi-tenant install sees every tenant's groups
+ * here (GitHub #193), so the list says whose each one is, narrows to one
+ * tenant or to the whole installation's own (`?tenant=`, useTenantFilter), and
+ * New group asks which: a group's tenant never changes. A tenant's own
+ * administrator sees none of it: the server lists only their tenant's groups
+ * and makes every new one there.
  */
 import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
@@ -16,10 +23,13 @@ import { DataTable, type ContextAction, type DataColumn } from '@brftech/filex-c
 import { GroupsApi, type Group } from '@/api/groups';
 import { RolesApi, type PermissionRule } from '@/api/roles';
 import { extractError } from '@/api/client';
+import { useOperatorTenants } from '@/composables/useOperatorTenants';
+import { INSTALL_WIDE, useTenantFilter } from '@/composables/useTenantFilter';
 import { useToastStore } from '@/stores/toast';
 import Button from '@/components/ui/Button.vue';
 import Badge from '@/components/ui/Badge.vue';
 import SourceBadge from '@/components/SourceBadge.vue';
+import TenantName from '@/components/TenantName.vue';
 import Select from '@/components/ui/Select.vue';
 import Input from '@/components/ui/Input.vue';
 import Modal from '@/components/ui/Modal.vue';
@@ -37,6 +47,11 @@ const q = ref('');
  *  synced (brought in by directory sync) or removed (its directory group is
  *  gone). */
 const kind = ref('');
+const { operator, tenants, load: loadTenants, tenantOf, label: tenantLabel, options: tenantOptions } = useOperatorTenants();
+const { filter: tenantFilter, options: tenantFilterOptions, keeps: ofTenant } = useTenantFilter(
+  { operator, options: tenantOptions },
+  () => t('groups.tenant.install'),
+);
 
 async function load() {
   loading.value = true;
@@ -45,6 +60,7 @@ async function load() {
       GroupsApi.list(q.value.trim() || undefined),
       // Best effort: without it a group's role shows as its number.
       RolesApi.listRules().catch(() => ({ rules: [] as PermissionRule[] })),
+      loadTenants(),
     ]);
     groups.value = gs;
     roles.value = rs.rules;
@@ -74,7 +90,7 @@ watch(q, () => {
 });
 
 const shown = computed(() => {
-  const list = groups.value.filter((g) => ofKind(g, kind.value));
+  const list = groups.value.filter((g) => ofKind(g, kind.value) && ofTenant(g.provider_id));
   return [...list].sort((a, b) => a.name.localeCompare(b.name));
 });
 
@@ -84,6 +100,10 @@ const shown = computed(() => {
  * Actions control. */
 const columns = computed<DataColumn<Group>[]>(() => [
   { id: 'name', label: t('groups.fields.name'), sortable: true, width: 260, sortValue: (g) => g.name.toLocaleLowerCase() },
+  // Whose group it is: the platform operator's list holds every tenant's.
+  ...(operator.value && tenants.value.length
+    ? [{ id: 'tenant', label: t('users.fields.tenant'), sortable: true, width: 160, sortValue: (g: Group) => tenantName(g) }]
+    : []),
   { id: 'source', label: t('groups.kindColumn'), sortable: true, width: 130, sortValue: (g) => kindsOf(g).join(',') },
   { id: 'role', label: t('groups.fields.role'), sortable: true, width: 200, sortValue: (g) => roleName(g) || null },
   { id: 'members', label: t('groups.membersTitle'), sortable: true, width: 130, sortValue: (g) => g.member_count ?? 0 },
@@ -97,6 +117,11 @@ function onRowAction(key: string, g: Group) {
   if (key === 'edit') router.push({ name: 'groups.edit', params: { id: g.id } });
 }
 
+function tenantName(g: Group): string | null {
+  const p = tenantOf(g.provider_id);
+  if (p) return tenantLabel(p);
+  return g.provider_id === null || g.provider_id === undefined ? t('groups.tenant.install') : null;
+}
 function roleName(g: Group): string {
   if (g.gives_admin) return t('users.roles.admin');
   if (g.role_id == null) return '';
@@ -150,19 +175,24 @@ function originLine(g: Group): string {
   return links.length ? links.join(' · ') : t('groups.card.byHand');
 }
 
-// ── new group: a name, then its page ──
+// ── new group: a name (and whose it is, asked of the operator), then its page ──
 const creating = ref(false);
 const newName = ref('');
+/** A tenant's id, or INSTALL_WIDE: the list's tenant to start with. */
+const newTenant = ref(INSTALL_WIDE);
+const newTenantOptions = computed(() => tenantFilterOptions.value.filter((o) => o.value !== ''));
 const saving = ref(false);
 function openNew() {
   newName.value = '';
+  newTenant.value = newTenantOptions.value.some((o) => o.value === tenantFilter.value) ? tenantFilter.value : INSTALL_WIDE;
   creating.value = true;
 }
 async function create() {
   if (!newName.value.trim()) return;
   saving.value = true;
   try {
-    const d = await GroupsApi.create({ name: newName.value.trim(), description: '', role_id: null, links: [] });
+    const tenant = operator.value && newTenant.value !== INSTALL_WIDE ? { provider_id: Number(newTenant.value) } : {};
+    const d = await GroupsApi.create({ name: newName.value.trim(), description: '', role_id: null, links: [], ...tenant });
     creating.value = false;
     router.push({ name: 'groups.edit', params: { id: d.group.id } });
   } catch (e) {
@@ -202,6 +232,14 @@ async function create() {
     >
       <template #toolbar>
         <Input v-model="q" type="search" :placeholder="t('groups.search')" size="sm" class="w-64 max-w-full" />
+        <Select
+          v-if="operator && tenants.length"
+          v-model="tenantFilter"
+          :options="tenantFilterOptions"
+          size="sm"
+          :aria-label="t('users.fields.tenant')"
+          data-testid="groups-tenant-filter"
+        />
         <Select v-if="hasDirectory" v-model="kind" :options="kindOptions" size="sm" data-testid="groups-kind" />
       </template>
       <!-- ⚠ Each cell is ONE root: a DataTable cell is a flex row. -->
@@ -217,6 +255,15 @@ async function create() {
           >{{ t('groups.directory.removed') }}</Badge>
           <span v-if="(row as Group).description" class="tbl-sub tbl-clamp" :title="(row as Group).description">{{ (row as Group).description }}</span>
         </div>
+      </template>
+      <template #cell-tenant="{ row }">
+        <TenantName
+          :tenant="tenantOf((row as Group).provider_id)"
+          :label="tenantLabel"
+          :none="tenantName(row as Group)"
+          :none-hint="t('groups.tenant.installHint')"
+          :data-testid="`group-tenant-${(row as Group).id}`"
+        />
       </template>
       <template #cell-source="{ row }">
         <div class="flex gap-1 flex-wrap">
@@ -247,6 +294,15 @@ async function create() {
     <Modal v-model="creating" :title="t('groups.add')" size="sm">
       <form class="space-y-3" @submit.prevent="create">
         <Input v-model="newName" :label="t('groups.fields.name')" required data-testid="group-new-name" />
+        <Select
+          v-if="operator && tenants.length"
+          v-model="newTenant"
+          :options="newTenantOptions"
+          :label="t('users.fields.tenant')"
+          :hint="newTenant === INSTALL_WIDE ? t('groups.tenant.installHint') : t('groups.tenant.addHint')"
+          name="group-new-tenant"
+          data-testid="group-new-tenant"
+        />
       </form>
       <template #footer>
         <Button variant="ghost" @click="creating = false">{{ t('common.cancel') }}</Button>

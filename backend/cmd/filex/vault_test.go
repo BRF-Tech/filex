@@ -630,6 +630,32 @@ func TestVaultMount_HTTP(t *testing.T) {
 	require.Zero(t, f.locks)
 }
 
+// Windows' save window on the mounted vault: it makes the file, locks it and
+// deletes it to see whether the name can be written, and then the program
+// saves. The deleted file's lock ends with it, so the save lands (GitHub #194;
+// internal/davlock, the same handler /dav has).
+func TestVaultMount_AFileCanBeSavedAfterTheSaveWindowTriedItsName(t *testing.T) {
+	m, _, _, _ := newTestMount(t, newFakeVault(t, vaultFixtureDir))
+	do := func(method, name, body string, hdr map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/"+m.secret+name, strings.NewReader(body))
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		m.ServeHTTP(rec, req)
+		return rec
+	}
+	const lockinfo = `<?xml version="1.0"?><D:lockinfo xmlns:D="DAV:"><D:lockscope><D:exclusive/></D:lockscope><D:locktype><D:write/></D:locktype><D:owner>alice</D:owner></D:lockinfo>`
+	require.Equal(t, http.StatusCreated, do(http.MethodPut, "/yeni.txt", "", nil).Code)
+	l := do("LOCK", "/yeni.txt", lockinfo, map[string]string{"Timeout": "Second-3600"})
+	require.Equal(t, http.StatusOK, l.Code)
+	token := "(" + l.Header().Get("Lock-Token") + ")"
+	require.Equal(t, http.StatusLocked, do(http.MethodDelete, "/yeni.txt", "", nil).Code)
+	require.Equal(t, http.StatusNoContent, do(http.MethodDelete, "/yeni.txt", "", map[string]string{"If": token}).Code)
+	require.Equal(t, http.StatusCreated, do(http.MethodPut, "/yeni.txt", "saved", nil).Code)
+	require.Equal(t, "saved", string(mountRead(t, m, "yeni.txt")))
+}
+
 // ─────────────────────────── filex vault prune ────────────────────────────
 
 func TestVaultPrune_CollectsAndRepacks(t *testing.T) {

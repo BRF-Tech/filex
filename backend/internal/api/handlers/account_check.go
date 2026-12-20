@@ -8,6 +8,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/identity"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/tenant"
 )
 
 // POST /api/auth/account/check - "would this e-mail address / username be
@@ -22,16 +23,26 @@ import (
 // already drifted - the browser let `a,b@x` and `ada.@x` through, the save
 // refused them. Now there is one rule and one sentence, the server's.
 //
-// Request: {"email"?: "...", "username"?: "...", "for"?: "self"|"new"}. Only
+// Request: {"email"?: "...", "username"?: "...", "for"?: "self"|"new",
+// "tenant"?: id}. Only
 // the fields sent are checked. `for` is whose account the values are meant
 // for: the caller's own (the default) - where keeping the address or the
 // name the account already holds is no change and never a refusal - or an
-// account an administrator is about to create.
+// account an administrator is about to create. `tenant` is the tenant an
+// account is or would be in, read from the platform operator alone (below).
 //
 // Answer: 200 {"email"?: {error, message}, "username"?: {error, message}} - a
 // field is present only when it would be refused; the code is the save's
 // (email_invalid, username_invalid, email_taken…) and the message the
 // reader's language. It never writes anything.
+//
+// And "warnings": {"email"?: {error, message}} when there is something to say
+// about a value the save accepts: the platform operator is not bound by a
+// tenant's allowed email domains, and is told when the address is at none of
+// the ones `tenant` accepts (email_domain_outside) - while adding an account
+// there, and before moving one there. Everybody else is in one tenant, whose
+// list refuses (emailProblem): a `tenant` they send is not looked at, so
+// nobody learns another tenant's list.
 //
 // Who learns what: the format of a value is no secret, so any signed-in
 // account asks. Whether an address or a name is TAKEN is told only to whoever
@@ -48,6 +59,7 @@ func (h *AuthSelf) CheckAccount(w http.ResponseWriter, r *http.Request) {
 		Email    *string `json:"email"`
 		Username *string `json:"username"`
 		For      string  `json:"for"`
+		Tenant   int64   `json:"tenant"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": "bad json"})
@@ -66,6 +78,11 @@ func (h *AuthSelf) CheckAccount(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{}
 	if req.Email != nil {
 		email := strings.ToLower(strings.TrimSpace(*req.Email))
+		if req.Tenant != 0 && operatesTenants(r) {
+			if warn := emailDomainWarning(r.Context(), h.Store, req.Tenant, email); warn != nil {
+				out["warnings"] = map[string]any{"email": warn.said(lang)}
+			}
+		}
 		// The profile's own rule: an account with no address may keep none,
 		// and its own address is no change.
 		keep := !forNew && (email == u.Email || (email == "" && u.Email == ""))
@@ -98,6 +115,13 @@ func (h *AuthSelf) CheckAccount(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// operatesTenants reports whether the caller is the platform operator of a
+// multi-tenant install: a full administrator in the platform's own tenant.
+func operatesTenants(r *http.Request) bool {
+	s, ok := tenant.FromContext(r.Context())
+	return ok && s != nil && s.IsSupertenant && auth.CallerMayAdminister(r.Context())
 }
 
 // said is a problem as the check answers it: its code and its sentence.

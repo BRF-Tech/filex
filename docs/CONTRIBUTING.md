@@ -209,6 +209,17 @@ nothing; deadlines of 3 to 20 s sized on a quiet machine went red under
 a row, each time in another test. A wait that measures how soon something
 happens keeps its own bound.
 
+**`filex mount` is tested on a real mount where there is a driver.** The
+`TestLive_` tests of `internal/mountfs` mount one server twice, as two
+computers would, and read and write through both: on Linux with `/dev/fuse`
+and `fusermount3` (the `fuse3` package), on Windows with WinFsp. Without a
+driver they skip; `FILEX_MOUNT_TEST=1` makes that a failure, as the public
+CI's Go parts do. A change to `internal/mountfs` is not tested until they ran.
+Windows with WinFsp, and Windows' own WebDAV client (a drive mapped with
+`net use`, for a change to `internal/dav` or `internal/davlock`), run in the
+public lab, started by hand: `mount.yml` and `webdav.yml`
+([packaging/windows-lab](../packaging/windows-lab/README.md)).
+
 For driver tests, we have integration suites under `internal/storage/*/integration_test.go`
 guarded by `//go:build integration`. Run with:
 
@@ -4096,6 +4107,16 @@ ones not yet published apply on top of one another in this order:
     gate it replaces ran on the build host alone, and the Windows rows ran
     only by hand in the lab. `ciFullMatrix.test.ts` holds it; its guard
     runs in the export gate and on a public `ci.yml` that has the part.
+29. `ci-mount-live.patch` (#528, 0.73), on top of 28: `FILEX_MOUNT_TEST: "1"`
+    in the `go` and `race` jobs of `ci.yml`. The live tests of
+    `backend/internal/mountfs` mount one server twice through the kernel's
+    FUSE and use both mounts as programs do; without a driver they skip, and
+    a skip looks like a pass in a shard's log. GitHub's ubuntu-24.04 runner
+    has `/dev/fuse` and `fusermount3`, so there a mount that fails is red.
+    The build host's chain runs Go in a container without the device, so it
+    skips them, and WinFsp is checked in the public lab
+    (`packaging/windows-lab/mount.yml`). `ciFullMatrix.test.ts` holds it; its
+    guard runs in the export gate and on a public `ci.yml` that has the line.
 
 Apply them in the public checkout **after** the first preflight of
 `pnpm release X.Y.Z` passed (it wants that checkout in step with GitHub) and

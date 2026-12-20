@@ -4352,6 +4352,11 @@
   },
   "groups": {
     "title": "Gruplar",
+    "tenant": {
+      "install": "Tüm kurulum",
+      "installHint": "Hiçbir kiracıya ait değil: her kiracının kişileri buna elle eklenebilir.",
+      "addHint": "Yalnızca bu kiracının kişileri üye olabilir. Grubun kiracısı sonradan değiştirilemez."
+    },
     "subtitle": "Adlandırılmış kişi grupları. Bir klasörü bir grupla, bir kişiyle paylaşır gibi paylaşın; bir gruba rol verin: kendi rolü olmayan her üye o rolü alır. Kişiler buradan elle ya da oturum açarken gelen SSO ya da LDAP grubu üzerinden katılır.",
     "editTitle": "Grup",
     "add": "Yeni grup",
@@ -4521,6 +4526,8 @@
     "deleteConfirm": "“{name}” kiracısı silinsin mi? Depoları silinmez, yalnızca bağları kaldırılır; dosyaları kalır.",
     "deleteAccounts": "{count} hesabını da sil (açık bağlantıları kapanır)",
     "fields": {
+      "emailDomains": "İzinli e-posta alan adları",
+      "emailDomainsHint": "Yöneticileri yalnızca bu alan adlarından birindeki adreslerle kişi ekleyebilir; kişileri de kendi adreslerini yalnızca bunlardan birine değiştirebilir. Her birinden sonra Enter'a basın; eu.acme.com ayrı bir girdidir. Boş: her adres. SSO, LDAP ya da dizin senkronu üzerinden gelen kişiler etkilenmez; siz engellenmez, yalnızca uyarılırsınız.",
       "name": "Ad",
       "slug": "Kısa ad",
       "slugHint": "Kiracının bu platformda benzersiz kısa adı. Realm bundan önerilir.",
@@ -4556,9 +4563,11 @@
     "adminsLabel": "Yöneticiler:",
     "noAdmin": "Henüz yöneticisi yok. Kiracının yöneticisi, kiracının realm'i üzerinden oturum açar ve kendi kişilerini, gruplarını ve klasör erişimini yönetir. İlk yöneticiyi buradan ekleyin.",
     "showPeople": "Kişilerini göster",
+    "showGroups": "Gruplarını göster",
     "addAdmin": "Yönetici ekle"
   },
   "tenantSelf": {
+    "emailDomainsHint": "Kiracınızdaki yeni hesapların ve değiştirilen adreslerin bu alan adlarından birinde olması gerekir. Listeyi platform işletmecisi belirler. SSO, LDAP ya da dizin senkronu üzerinden gelen kişiler etkilenmez.",
     "title": "Kiracım",
     "subtitle": "Kiracınızın kendi oturum açma sağlayıcıları, platformun ona verdikleri ve kendi alan adları.",
     "signinTitle": "Oturum açma",

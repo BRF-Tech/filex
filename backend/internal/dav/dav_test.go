@@ -16,7 +16,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/net/webdav"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/auth/drivers/apitoken"
@@ -655,7 +654,7 @@ func TestALockSurvivesARestart(t *testing.T) {
 		"a restart made a locked file writable by anybody")
 }
 
-func mustLocks(t *testing.T, dir string) webdav.LockSystem {
+func mustLocks(t *testing.T, dir string) *davlock.System {
 	t.Helper()
 	ls, err := davlock.New(dir)
 	require.NoError(t, err)

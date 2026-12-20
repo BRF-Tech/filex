@@ -522,8 +522,9 @@ out ([ADMIN-PANEL.md → Who sees which page](ADMIN-PANEL.md#who-sees-which-page
   created. Refusals are the API's (`realm_invalid`, `realm_reserved`,
   `realm_taken`, `slug_taken`) shown on the field.
 - **A tenant's page** starts with its **People**: who administers it (or that
-  nobody does yet), **Show its people** and **Add administrator**
-  ([A tenant's people](#a-tenants-people)). Then its name, slug, address (`host`), cookie domain, the
+  nobody does yet), **Show its people**, **Show its groups** and **Add administrator**
+  ([A tenant's people](#a-tenants-people)). Then its name, slug, the
+  [allowed email domains](#allowed-email-domains) (since 0.73), address (`host`), cookie domain, the
   tenant's own OIDC (the provider row's, with **Trust this provider's email
   addresses**, `oidc_trust_email`:
   [SSO.md](SSO.md#trust-this-providers-email-addresses)), suspend / resume, storages
@@ -550,6 +551,14 @@ pages they already use for people; there is no second form for it.
   tenant is named "*name* (platform)") and a tenant filter beside the role
   filter. The filter is kept in the address (`/admin/users?tenant=<id>`), which
   is where a tenant's page and its number of people on Tenants lead.
+- **Groups** says the same of each group (since 0.73): a **Tenant** column and
+  the same filter, kept in the address (`/admin/groups?tenant=<id>`), where a
+  tenant's page leads with **Show its groups**. An
+  [install-wide group](GROUPS.md#tenants) belongs to no tenant and reads
+  **Whole installation**, which is a choice of its own in the filter
+  (`?tenant=install`). **New group** asks the operator whose the group is,
+  starting at what the list is narrowed to, else the whole installation; a
+  group's tenant cannot be changed afterwards.
 - **Add user** asks the operator which tenant the account belongs to. It starts
   at the tenant the list is narrowed to, else the platform's own, and sends it
   as `provider_id` (`POST /api/admin/users`). The groups and custom roles it
@@ -580,16 +589,66 @@ pages they already use for people; there is no second form for it.
   - its open sessions are not ended: from then on they reach only the new
     tenant's storages;
   - when it was the tenant's only administrator, the dialog says that tenant
-    is left without one (the move is not refused for it).
+    is left without one (the move is not refused for it);
+  - when its address is at none of the new tenant's
+    [allowed email domains](#allowed-email-domains), the dialog says so (nor is
+    it refused for that).
 
   The account's page then offers only the groups and custom roles of its
   tenant. Moving is the operator's alone: the server refuses a tenant's
   administrator (`403`), and their pages do not offer it.
 
 None of this is drawn for a tenant's administrator or on a single-tenant
-install: their Users page has no Tenant column, filter or field, and every
-account they add is their own tenant's (the server decides it,
-`resolveProvider`).
+install: their Users and Groups pages have no Tenant column, filter or field,
+and every account and group they add is their own tenant's (the server decides
+it, `resolveProvider`).
+
+![Admin → Groups as the platform operator sees it: a Tenant column, the tenant filter, and the whole installation's group among the tenants'](https://filex.sh/shots/tenants/groups-by-tenant-1440.559a2cbc59d2.png)
+
+### Allowed email domains
+
+Since 0.73. On a tenant's page the platform operator can list the email
+domains the tenant accepts, such as `acme.com` and `acme.co.uk`. It keeps a
+tenant's administrator from opening an account at the wrong address. Leave it
+empty, as every tenant is after the upgrade, and every address is accepted.
+
+![A tenant's page: who administers it, its name, slug and realm, and the email domains it accepts](https://filex.sh/shots/tenants/tenant-page-1440.adacd088be80.png)
+
+| Who | With a list |
+|---|---|
+| The tenant's administrators, full or delegated, on the panel or with an API key or an MCP tool | open accounts, with a password, an invitation or neither, only with an address at one of the domains. Inviting an address to a folder and making it an account is the same act and the same rule |
+| Everybody in the tenant | changes their own address only to one at those domains |
+| The platform operator | is not bound. **Add user** and **Move to another tenant** warn when the address is at none of the domains, and go on |
+| People an identity provider or a directory brings (OIDC, LDAP and directory sync, PAM, Windows, a header proxy) | are not affected: there the provider decides. An LDAP directory has a list of its own ([`email_domains`](LDAP.md#several-directories)) |
+| Accounts that already exist | are not affected: they sign in and work as before, and their other fields are saved as before |
+| Public links and file requests sent to an address with no account | are not affected: they open no account |
+
+The server decides it, in one place for every way in (`emailProblem` in
+`handlers/account_rules.go`), and a refusal names the domains it accepts:
+
+> globex.com is not one of the email domains this tenant accepts. Accepted:
+> acme.com, acme.co.uk.
+
+![Add user as the tenant's own administrator: an address outside the list, refused under the box with the domains it accepts](https://filex.sh/shots/tenants/add-user-refused-1440.dc7426313565.png)
+
+- **Any spelling is one domain.** `Acme.COM`, `@acme.com` and `acme.com.` are
+  kept as `acme.com`, and an internationalized name is the same domain written
+  as `bücher.example` or as `xn--bcher-kva.example`.
+- **A subdomain is another domain.** `mail.acme.com` is not accepted because
+  `acme.com` is; list it as well if it should be. There are no wildcards.
+- An entry that is not a domain is refused (`400 email_domain_invalid`, naming
+  it) and nothing of the request is saved. A tenant can have 100 at most
+  (`400 email_domains_too_many`).
+- The platform's own tenant takes no list (`400 email_domains_platform`): its
+  administrators are the platform operators, whom no list binds.
+- The tenant's administrators read the list on **My tenant** and cannot change
+  it. Every change is in the Audit log with the list before and after
+  (`allowed_email_domains_before`, `allowed_email_domains_after`).
+- A single-tenant install has no such list, and one kept from when the
+  multi-tenant mode was on does nothing while it is off.
+
+In the API it is `allowed_email_domains` on the tenant
+([BACKEND.md](BACKEND.md#admin-tenants)).
 
 ### What a tenant's administrator manages
 
@@ -599,7 +658,8 @@ their own tenant from the same pages, with no help from the operator:
 - **Users**: the accounts of their tenant only (another tenant's account is
   neither listed nor opened). They add people - local accounts with a
   password, an invitation, or none - change their roles, reset passwords,
-  switch them off and delete them; every account they add is their tenant's.
+  switch them off and delete them; every account they add is their tenant's,
+  at one of its [allowed email domains](#allowed-email-domains) when it has any.
 - **Groups**: their tenant's groups (the operator's install-wide groups are
   not listed to them); a group they make is their tenant's, and only their
   tenant's people can be put in it.
@@ -608,7 +668,8 @@ their own tenant from the same pages, with no help from the operator:
   tenant's people and groups.
 
 What they cannot do is the operator's: see or move another tenant's people,
-link storages to their tenant, or change the instance's settings
+link storages to their tenant, change the email domains it accepts, or change
+the instance's settings
 ([ADMIN-PANEL.md → Who sees which page](ADMIN-PANEL.md#who-sees-which-page)).
 
 ### MCP tools
@@ -618,7 +679,8 @@ link storages to their tenant, or change the instance's settings
 deletes the tenant's accounts too), `admin_tenants_link_storage`,
 `admin_tenants_unlink_storage`. They run the same handler as the screen
 (`/api/ai/admin/providers`), with the same guards: platform operator only,
-realm given at creation and never a field afterwards, the platform's tenant
+realm given at creation and never a field afterwards, `allowed_email_domains`
+on create and update ([above](#allowed-email-domains)), the platform's tenant
 never deleted or suspended, every write audited (`ai.providers.*`), a demo's
 writes refused by the handler itself (the in-process call never passes
 `api.DemoGuard`). Moving the platform flag (`is_supertenant`) has no tool.

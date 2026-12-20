@@ -228,6 +228,9 @@ test('the platform operator reads every row and narrows to a tenant', async ({ b
 });
 
 test('pictures: the page in English and Turkish, light and dark', async ({ browser }) => {
+  // Four sign-ins and eight pictures, the first behind the writer's batch: 30 s
+  // was the whole budget, and a busy WebKit ran out of it at the last click.
+  test.setTimeout(90_000);
   for (const [who, lang] of [
     [undefined, 'en'],
     [DENETCI, 'tr'],

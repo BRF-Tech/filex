@@ -712,16 +712,18 @@ func (s *Store) SetNodeMtime(ctx context.Context, id int64, mtime *time.Time) er
 const providerCols = `id, slug, COALESCE(realm,''), name, COALESCE(host,''), auth_type, ` +
 	`COALESCE(oidc_issuer,''), COALESCE(oidc_client_id,''), COALESCE(oidc_client_secret,''), ` +
 	`COALESCE(oidc_redirect_url,''), COALESCE(role_claim,''), COALESCE(admin_group,''), ` +
-	`COALESCE(cookie_domain,''), is_supertenant, enabled, allow_insecure_auth, oidc_trust_email, created_at, updated_at, quota_bytes`
+	`COALESCE(cookie_domain,''), is_supertenant, enabled, allow_insecure_auth, oidc_trust_email, allowed_email_domains, created_at, updated_at, quota_bytes`
 
 func scanProvider(r rowScanner) (*model.Provider, error) {
 	p := &model.Provider{}
+	var emailDomains string
 	if err := r.Scan(&p.ID, &p.Slug, &p.Realm, &p.Name, &p.Host, &p.AuthType,
 		&p.OIDCIssuer, &p.OIDCClientID, &p.OIDCClientSecret, &p.OIDCRedirectURL,
 		&p.RoleClaim, &p.AdminGroup, &p.CookieDomain, &p.IsSupertenant, &p.Enabled,
-		&p.AllowInsecureAuth, &p.OIDCTrustEmail, &p.CreatedAt, &p.UpdatedAt, &p.QuotaBytes); err != nil {
+		&p.AllowInsecureAuth, &p.OIDCTrustEmail, &emailDomains, &p.CreatedAt, &p.UpdatedAt, &p.QuotaBytes); err != nil {
 		return nil, err
 	}
+	p.AllowedEmailDomains = strings.Fields(emailDomains)
 	return p, nil
 }
 

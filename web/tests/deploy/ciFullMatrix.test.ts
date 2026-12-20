@@ -80,6 +80,15 @@ const keepLanded = () => /\n {2}keep:\s*\n/.test(fs.readFileSync(path.join(DIR!,
 /** MATRIX_JOBS, and the keep part once ci.yml has it. */
 const matrixJobs = (): Record<string, string> => (DIR && keepLanded() ? { ...MATRIX_JOBS, [KEEP_JOB]: 'keep' } : MATRIX_JOBS);
 
+/**
+ * #528: the Go parts mount for real (packaging/ci/ci-mount-live.patch): the
+ * live tests of backend/internal/mountfs skip where there is no FUSE, and
+ * FILEX_MOUNT_TEST=1 makes that a failure.
+ */
+const MOUNT_LINE = 'FILEX_MOUNT_TEST: "1"';
+/** Whether the public ci.yml has it yet (it lands with a release's workflow commits). */
+const mountLanded = () => fs.readFileSync(path.join(DIR!, 'ci.yml'), 'utf8').includes(MOUNT_LINE);
+
 /** ci.yml without comment-only lines, LF. */
 const ciCode = () =>
   fs
@@ -828,6 +837,36 @@ describe('ci.yml: the full matrix', () => {
       expect([...all.matchAll(/\.key == "([\w-]+)"/g)].map((m) => m[1]), 'a pull request may skip it').not.toContain(KEEP_JOB);
     },
   );
+
+  // GitHub #195 (#528): `filex mount` served a file's old bytes, and no test
+  // mounted anything. Strict where the release tool points it, like the keep
+  // part above.
+  it.runIf(!!DIR && (!!process.env.FILEX_WORKFLOWS_DIR || mountLanded()))(
+    "mounts for real in the Go parts, with and without -race: a runner that cannot is red, not skipped",
+    () => {
+      const ci = ciCode();
+      for (const key of ['go', 'race']) {
+        const b = job(ci, key);
+        // The job's env, so every shard has it, whichever one runs mountfs.
+        expect(b.slice(0, b.indexOf('\n    steps:')), key).toContain(`\n      ${MOUNT_LINE}`);
+        expect(b, `${key} runs on the machine itself: no container, where /dev/fuse is missing`).not.toMatch(/\n {4}container:/);
+        expect(b, key).toMatch(/\n {4}runs-on: ubuntu-/);
+      }
+    },
+  );
+
+  it('the patch that makes a missing FUSE red adds that variable to the two Go jobs and changes nothing else', () => {
+    const patch = fs.readFileSync(path.join(REPO, 'packaging', 'ci', 'ci-mount-live.patch'), 'utf8').replace(/\r\n/g, '\n');
+    expect(patch.startsWith('diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n')).toBe(true);
+    expect(patch.match(/^diff --git /gm), 'one file').toHaveLength(1);
+    const lines = patch.split('\n');
+    expect(lines.filter((l) => l.startsWith('-') && !l.startsWith('---')), 'it removes nothing').toEqual([]);
+    const added = lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).map((l) => l.slice(1).trim()).filter((l) => !l.startsWith('#'));
+    expect(added).toEqual([MOUNT_LINE, MOUNT_LINE]);
+    // The variable is the one the tests read.
+    const live = fs.readFileSync(path.join(REPO, 'backend', 'internal', 'mountfs', 'live_test.go'), 'utf8');
+    expect(live).toContain(`const liveEnv = "${MOUNT_LINE.split(':')[0]}"`);
+  });
 
   it('the patch that lands the keep part adds the job, its plan output and the verdict\'s wait, and changes nothing else', () => {
     const patch = fs.readFileSync(path.join(REPO, 'packaging', 'ci', 'ci-desktop-keep.patch'), 'utf8').replace(/\r\n/g, '\n');

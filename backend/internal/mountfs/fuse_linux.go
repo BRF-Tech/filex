@@ -4,10 +4,12 @@ package mountfs
 
 import (
 	"context"
+	"errors"
 	"io"
-	"log/slog"
 	"os"
 	"path"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -31,7 +33,7 @@ import (
 
 // Mount attaches fsys at mountpoint and blocks until it is unmounted.
 func Mount(fsys *FS, mountpoint string, debug bool) (*Server, error) {
-	root := &node{fs: fsys, path: "/"}
+	root := &node{fs: fsys}
 	sec := time.Duration(fsys.cfg.AttrTTL)
 	opts := &fs.Options{
 		AttrTimeout:  &sec,
@@ -80,11 +82,19 @@ func (s *Server) Mountpoint() string { return s.mountpoint }
 
 // ─────────────────────────── nodes ───────────────────────────
 
-// node is one path in the mounted tree.
+// node is one file or folder of the mounted tree, as the kernel knows it.
+//
+// ⚠⚠ To the kernel an inode has one size and one set of cached pages, whoever
+// has it open. So all the open files of one node are one content (content.go):
+// when the file has changed on the server and is opened while a program still
+// has the old version open, that open is for another node (Open, Lookup).
 type node struct {
 	fs.Inode
-	fs   *FS
-	path string
+	fs *FS
+
+	mu sync.Mutex
+	// open are the open files, all of them one content.
+	open []*File
 }
 
 var (
@@ -101,7 +111,46 @@ var (
 	_ fs.NodeStatfser  = (*node)(nil)
 )
 
-func (n *node) child(name string) string { return path.Join(n.path, name) }
+// path is where the node is now: a rename moves it.
+func (n *node) path() string { return "/" + n.Path(n.Root()) }
+
+func (n *node) child(name string) string { return path.Join(n.path(), name) }
+
+// held is one of the open files, or nil.
+func (n *node) held() *File {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if len(n.open) == 0 {
+		return nil
+	}
+	return n.open[0]
+}
+
+// took adds an open file, unless the node has another content open.
+func (n *node) took(h *File) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if len(n.open) > 0 && !n.open[0].Shares(h) {
+		return false
+	}
+	n.open = append(n.open, h)
+	return true
+}
+
+func (n *node) gave(h *File) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.open = slices.DeleteFunc(n.open, func(o *File) bool { return o == h })
+}
+
+// anyway is a call that goes on when the program is interrupted.
+//
+// ⚠ The kernel interrupts a call for ANY signal its program gets - a window
+// that was resized, a child that exited, the one the Go runtime sends its own
+// threads - and no program expects to be told that a file on a disk could not
+// be opened because of it. Passing the interruption on to the request made
+// opens and saves fail at random with "input/output error".
+func anyway(ctx context.Context) context.Context { return context.WithoutCancel(ctx) }
 
 // modeOf synthesises the permission bits.
 //
@@ -126,8 +175,9 @@ func (n *node) fill(out *fuse.Attr, st *cliclient.Stat) {
 	out.Mode = n.modeOf(st)
 	out.Size = uint64(st.Size)
 	if !st.ModTime.IsZero() {
-		t := uint64(st.ModTime.Unix())
+		t, ns := uint64(st.ModTime.Unix()), uint32(st.ModTime.Nanosecond())
 		out.Mtime, out.Ctime, out.Atime = t, t, t
+		out.Mtimensec, out.Ctimensec, out.Atimensec = ns, ns, ns
 	}
 	// The mount belongs to whoever ran the command; there is nobody else to
 	// attribute it to, and a foreign uid would make every file unopenable.
@@ -140,7 +190,11 @@ func (n *node) fill(out *fuse.Attr, st *cliclient.Stat) {
 }
 
 func (n *node) Getattr(ctx context.Context, _ fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	st, err := n.fs.Stat(ctx, n.path)
+	if h := n.held(); h != nil {
+		n.fill(&out.Attr, h.Stat())
+		return 0
+	}
+	st, err := n.fs.Stat(anyway(ctx), n.path())
 	if err != nil {
 		return errnoOf(err)
 	}
@@ -149,22 +203,28 @@ func (n *node) Getattr(ctx context.Context, _ fs.FileHandle, out *fuse.AttrOut) 
 }
 
 func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	p := n.child(name)
-	st, err := n.fs.Stat(ctx, p)
+	st, err := n.fs.Stat(anyway(ctx), n.child(name))
 	if err != nil {
 		return nil, errnoOf(err)
 	}
-	child := &node{fs: n.fs, path: p}
 	n.fill(&out.Attr, st)
 	mode := uint32(fuse.S_IFREG)
 	if st.IsDir {
 		mode = fuse.S_IFDIR
 	}
-	return n.NewInode(ctx, child, fs.StableAttr{Mode: mode}), 0
+	// The node it already has - unless that one is open in another version.
+	if ch := n.GetChild(name); ch != nil && ch.Mode() == mode {
+		if known, ok := ch.Operations().(*node); ok {
+			if h := known.held(); h == nil || h.Is(st) {
+				return ch, 0
+			}
+		}
+	}
+	return n.NewInode(ctx, &node{fs: n.fs}, fs.StableAttr{Mode: mode}), 0
 }
 
 func (n *node) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
-	entries, err := n.fs.ReadDir(ctx, n.path)
+	entries, err := n.fs.ReadDir(anyway(ctx), n.path())
 	if err != nil {
 		return nil, errnoOf(err)
 	}
@@ -180,11 +240,10 @@ func (n *node) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 }
 
 func (n *node) Mkdir(ctx context.Context, name string, _ uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	p := n.child(name)
-	if err := n.fs.Mkdir(ctx, p); err != nil {
+	if err := n.fs.Mkdir(anyway(ctx), n.child(name)); err != nil {
 		return nil, errnoOf(err)
 	}
-	child := &node{fs: n.fs, path: p}
+	child := &node{fs: n.fs}
 	out.Attr.Mode = fuse.S_IFDIR | 0o755
 	out.Attr.Owner.Uid = uint32(os.Getuid())
 	out.Attr.Owner.Gid = uint32(os.Getgid())
@@ -192,11 +251,11 @@ func (n *node) Mkdir(ctx context.Context, name string, _ uint32, out *fuse.Entry
 }
 
 func (n *node) Unlink(ctx context.Context, name string) syscall.Errno {
-	return errnoOf(n.fs.Remove(ctx, n.child(name)))
+	return errnoOf(n.fs.Remove(anyway(ctx), n.child(name)))
 }
 
 func (n *node) Rmdir(ctx context.Context, name string) syscall.Errno {
-	return errnoOf(n.fs.Remove(ctx, n.child(name)))
+	return errnoOf(n.fs.Remove(anyway(ctx), n.child(name)))
 }
 
 func (n *node) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, _ uint32) syscall.Errno {
@@ -204,7 +263,7 @@ func (n *node) Rename(ctx context.Context, name string, newParent fs.InodeEmbedd
 	if !ok {
 		return syscall.EXDEV
 	}
-	return errnoOf(n.fs.Rename(ctx, n.child(name), target.child(newName)))
+	return errnoOf(n.fs.Rename(anyway(ctx), n.child(name), target.child(newName)))
 }
 
 // Setattr accepts what it cannot keep.
@@ -216,14 +275,25 @@ func (n *node) Rename(ctx context.Context, name string, newParent fs.InodeEmbedd
 // decide the content — rather than failing an operation the user's tool
 // considers routine.
 func (n *node) Setattr(ctx context.Context, fh fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
-	if h, ok := fh.(*handle); ok {
-		if sz, ok := in.GetSize(); ok {
-			if err := h.truncate(int64(sz)); err != nil {
-				return errnoOf(err)
-			}
+	if sz, ok := in.GetSize(); ok {
+		if err := n.truncate(anyway(ctx), fh, int64(sz)); err != nil {
+			return errnoOf(err)
 		}
 	}
 	return n.Getattr(ctx, fh, out)
+}
+
+// truncate sets the size through the open file, or - truncate(2), which names
+// a path - through one opened for it.
+func (n *node) truncate(ctx context.Context, fh fs.FileHandle, size int64) error {
+	if h, ok := fh.(*handle); ok && h.file.write {
+		return h.file.Truncate(ctx, size)
+	}
+	h, err := n.fs.OpenFile(ctx, n.path(), os.O_WRONLY)
+	if err != nil {
+		return err
+	}
+	return errors.Join(h.Truncate(ctx, size), h.Close(ctx))
 }
 
 // Statfs answers `df`, with the server's figures (FS.Space).
@@ -231,7 +301,7 @@ func (n *node) Statfs(ctx context.Context, out *fuse.StatfsOut) syscall.Errno {
 	const blockSize = 4096
 	out.Bsize = blockSize
 	out.Frsize = blockSize
-	out.Blocks, out.Bfree, out.Bavail = n.fs.Space(ctx, n.path).Blocks(blockSize)
+	out.Blocks, out.Bfree, out.Bavail = n.fs.Space(anyway(ctx), n.path()).Blocks(blockSize)
 	out.Files = 1 << 30
 	out.Ffree = 1 << 30
 	out.NameLen = 255
@@ -241,56 +311,40 @@ func (n *node) Statfs(ctx context.Context, out *fuse.StatfsOut) syscall.Errno {
 // ─────────────────────────── file handles ───────────────────────────
 
 func (n *node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
-	write := flags&(syscall.O_WRONLY|syscall.O_RDWR|syscall.O_APPEND|syscall.O_TRUNC) != 0
-	if write && n.fs.ReadOnly() {
-		return nil, 0, syscall.EROFS
-	}
-	st, err := n.fs.Stat(ctx, n.path)
+	ctx = anyway(ctx)
+	h, err := n.fs.OpenFile(ctx, n.path(), int(flags))
 	if err != nil {
 		return nil, 0, errnoOf(err)
 	}
-	h := &handle{node: n, size: st.Size, write: write}
-	if write {
-		if err := h.startWrite(ctx, flags&syscall.O_TRUNC == 0); err != nil {
-			return nil, 0, errnoOf(err)
-		}
+	if !n.took(h) {
+		// A program has the old version open. ESTALE makes the kernel look the
+		// name up again and open what it finds then: a node of the new one.
+		_ = h.Close(ctx)
+		return nil, 0, syscall.ESTALE
 	}
-	return h, 0, 0
+	// The size the kernel remembers is a listing's. It reads no further than
+	// that, and shows it to the program, so it has to ask again.
+	_ = n.NotifyContent(-1, 0)
+	return &handle{node: n, file: h, opener: processOf(ctx)}, 0, 0
 }
 
 func (n *node) Create(ctx context.Context, name string, flags uint32, _ uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
-	if n.fs.ReadOnly() {
-		return nil, nil, 0, syscall.EROFS
-	}
-	p := n.child(name)
-	child := &node{fs: n.fs, path: p}
-	h := &handle{node: child, write: true, created: true}
-	if err := h.startWrite(ctx, false); err != nil {
+	h, err := n.fs.CreateFile(anyway(ctx), n.child(name), int(flags))
+	if err != nil {
 		return nil, nil, 0, errnoOf(err)
 	}
-	out.Attr.Mode = fuse.S_IFREG | 0o644
-	out.Attr.Owner.Uid = uint32(os.Getuid())
-	out.Attr.Owner.Gid = uint32(os.Getgid())
+	child := &node{fs: n.fs, open: []*File{h}}
+	n.fill(&out.Attr, h.Stat())
 	inode := n.NewInode(ctx, child, fs.StableAttr{Mode: fuse.S_IFREG})
-	return inode, h, 0, 0
+	return inode, &handle{node: child, file: h, opener: processOf(ctx)}, 0, 0
 }
 
-// handle is one open file.
-//
-// A read handle answers from the block cache. A write handle spools locally and
-// uploads on release, because the REST API takes a whole file — there is no
-// ranged write on the wire, and committing a partial upload under the real name
-// would replace a good file with a torn one.
+// handle is one open file (File), as the kernel holds it.
 type handle struct {
-	node    *node
-	size    int64
-	write   bool
-	created bool
-
-	mu     sync.Mutex
-	spool  *os.File
-	dirty  bool
-	closed bool
+	node *node
+	file *File
+	// opener is the process that opened it, 0 when that is not known.
+	opener int
 }
 
 var (
@@ -300,183 +354,70 @@ var (
 	_ fs.FileFlusher  = (*handle)(nil)
 )
 
-// startWrite opens the spool, seeding it with the current contents unless the
-// caller asked to truncate.
-func (h *handle) startWrite(ctx context.Context, seed bool) error {
-	spool, err := h.node.fs.SpoolPath()
-	if err != nil {
-		return err
-	}
-	// Unlinked at once: the bytes stay reachable through the handle and a crash
-	// leaves nothing behind.
-	os.Remove(spool.Name())
-	h.spool = spool
-
-	if !seed || h.created || h.size == 0 {
-		return nil
-	}
-	if h.size > h.node.fs.MaxSpool() {
-		return syscall.EFBIG
-	}
-	// ⚠ The existing bytes have to be here before the first write: an editor
-	// that opens a file, changes one line and writes only that region would
-	// otherwise commit a file containing just that region.
-	buf := make([]byte, 1<<20)
-	var off int64
-	for off < h.size {
-		n, err := h.node.fs.ReadAt(ctx, h.node.path, buf, off, h.size)
-		if n > 0 {
-			if _, werr := h.spool.WriteAt(buf[:n], off); werr != nil {
-				return werr
-			}
-			off += int64(n)
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			break
-		}
-	}
-	return nil
-}
-
 func (h *handle) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
-	h.mu.Lock()
-	spool, size := h.spool, h.size
-	h.mu.Unlock()
-
-	// A handle open for writing reads back what it has written so far — a
-	// program that writes and then reads the same file (every editor doing a
-	// safe save) must see its own bytes.
-	if spool != nil {
-		n, err := spool.ReadAt(dest, off)
-		if err != nil && err != io.EOF {
-			return nil, errnoOf(err)
-		}
-		return fuse.ReadResultData(dest[:n]), 0
+	was := h.file.Generation()
+	n, err := h.file.ReadAt(anyway(ctx), dest, off)
+	if h.file.Generation() != was {
+		_ = h.node.NotifyContent(-1, 0) // another size than Open said
 	}
-	n, err := h.node.fs.ReadAt(ctx, h.node.path, dest, off, size)
 	if err != nil && err != io.EOF {
 		return nil, errnoOf(err)
 	}
 	return fuse.ReadResultData(dest[:n]), 0
 }
 
-func (h *handle) Write(_ context.Context, data []byte, off int64) (uint32, syscall.Errno) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if !h.write || h.spool == nil {
-		return 0, syscall.EBADF
-	}
-	if off+int64(len(data)) > h.node.fs.MaxSpool() {
-		return 0, syscall.EFBIG
-	}
-	n, err := h.spool.WriteAt(data, off)
+func (h *handle) Write(ctx context.Context, data []byte, off int64) (uint32, syscall.Errno) {
+	n, err := h.file.WriteAt(anyway(ctx), data, off)
 	if err != nil {
 		return 0, errnoOf(err)
 	}
-	if end := off + int64(n); end > h.size {
-		h.size = end
-	}
-	h.dirty = true
 	return uint32(n), 0
 }
 
-func (h *handle) truncate(size int64) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.spool == nil {
-		return syscall.EBADF
-	}
-	if err := h.spool.Truncate(size); err != nil {
-		return err
-	}
-	h.size = size
-	h.dirty = true
-	return nil
-}
-
-// Flush runs on close(2). It is where the upload happens, so that a program
-// which closes the file and immediately reads it back sees its own bytes.
+// Flush runs on close(2), where the upload happens and where its answer still
+// reaches the program.
+//
+// ⚠ On EVERY close of every copy of the descriptor, and a shell script that
+// writes to `exec >log` hands one to each command it runs. Those closes are not
+// the end of anything, and uploading the file after each command would leave
+// the server a version per line. The process that opened the file says when it
+// is done; failing that, Release does.
 func (h *handle) Flush(ctx context.Context) syscall.Errno {
-	return errnoOf(h.commit(ctx))
+	if who := processOf(ctx); who != 0 && h.opener != 0 && who != h.opener {
+		return 0
+	}
+	return errnoOf(h.file.Save(anyway(ctx)))
 }
 
 // Release runs when the last reference goes.
 func (h *handle) Release(ctx context.Context) syscall.Errno {
-	err := h.commit(ctx)
-	h.mu.Lock()
-	if h.spool != nil {
-		_ = h.spool.Close()
-		h.spool = nil
-	}
-	h.mu.Unlock()
-	return errnoOf(err)
+	h.node.gave(h.file)
+	return errnoOf(h.file.Close(anyway(ctx)))
 }
 
-func (h *handle) commit(ctx context.Context) error {
-	h.mu.Lock()
-	if h.closed || !h.write || !h.dirty || h.spool == nil {
-		h.mu.Unlock()
-		return nil
+// processOf is the process a call came from. The kernel names the thread, and
+// a program may well open and close a file in two.
+func processOf(ctx context.Context) int {
+	c, ok := fuse.FromContext(ctx)
+	if !ok || c.Pid == 0 {
+		return 0
 	}
-	h.closed = true
-	spool, size := h.spool, h.size
-	h.mu.Unlock()
-
-	if err := spool.Sync(); err != nil {
-		return err
+	status, err := os.ReadFile("/proc/" + strconv.Itoa(int(c.Pid)) + "/status")
+	if err != nil {
+		return 0
 	}
-	// Upload takes a path, and the spool is unlinked — so it is republished
-	// through /proc, which is the one place an unlinked fd has a name.
-	tmpName := procPath(spool)
-	if tmpName == "" {
-		return syscall.EIO
-	}
-	if err := h.node.fs.Upload(ctx, h.node.path, tmpName); err != nil {
-		slog.Debug("mount: upload failed",
-			"path", h.node.path, "bytes", size, "err", err)
-		return err
-	}
-	h.mu.Lock()
-	h.dirty = false
-	h.mu.Unlock()
-	return nil
+	_, rest, _ := strings.Cut(string(status), "\nTgid:")
+	line, _, _ := strings.Cut(rest, "\n")
+	pid, _ := strconv.Atoi(strings.TrimSpace(line))
+	return pid
 }
 
-// procPath names an unlinked file through /proc/self/fd.
-func procPath(f *os.File) string {
-	if f == nil {
-		return ""
-	}
-	return "/proc/self/fd/" + strings.TrimSpace(itoa(int(f.Fd())))
-}
-
-func itoa(i int) string {
-	if i == 0 {
-		return "0"
-	}
-	var b [20]byte
-	p := len(b)
-	for i > 0 {
-		p--
-		b[p] = byte('0' + i%10)
-		i /= 10
-	}
-	return string(b[p:])
-}
-
-// errnoOf maps an error onto what the kernel expects.
+// errnoOf turns an error into the Linux errno the kernel expects.
 //
 // ⚠ The mapping matters more than it looks: a client behaves completely
 // differently on ENOENT (create it) than on EACCES (tell the user) or EIO
 // (retry, then give up). Collapsing everything to EIO makes a permission
 // problem look like a broken disk.
-// errnoOf turns an error into the Linux errno the kernel expects.
 //
 // ⚠ The JUDGEMENT of what each error means lives in Classify (errkind.go),
 // shared with the Windows binding. Only the vocabulary is here: two copies of
@@ -503,6 +444,8 @@ func errnoOf(err error) syscall.Errno {
 		return syscall.EINVAL
 	case ErrNameTooLong:
 		return syscall.ENAMETOOLONG
+	case ErrStale:
+		return syscall.ESTALE
 	}
 	return syscall.EIO
 }

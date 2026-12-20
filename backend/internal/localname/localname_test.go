@@ -3,6 +3,7 @@ package localname
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brf-tech/filex/backend/internal/testutil/hostilenames"
 )
@@ -153,6 +154,32 @@ func TestImage_WhatWindowsWritesForAName(t *testing.T) {
 		}
 		if _, ok := Image(name, "linux"); ok {
 			t.Errorf("Image(%q) on linux", name)
+		}
+	}
+}
+
+// The copy of `filex mount` and of Files On-Demand has one name (issue #195).
+func TestConflict_IsANameEverywhere(t *testing.T) {
+	at := time.Date(2026, 12, 20, 15, 4, 5, 0, time.Local)
+	for _, c := range []struct {
+		name string
+		n    int
+		want string
+	}{
+		{"plan.txt", 1, "plan (conflict 2026-12-20 15.04).txt"},
+		{"plan.txt", 2, "plan (conflict 2026-12-20 15.04) (2).txt"},
+		{".env", 1, ".env (conflict 2026-12-20 15.04)"},
+		{"LICENSE", 1, "LICENSE (conflict 2026-12-20 15.04)"},
+		{strings.Repeat("ş", 120) + ".docx", 1, ""},
+	} {
+		got := Conflict(c.name, at, c.n)
+		if c.want != "" && got != c.want {
+			t.Errorf("Conflict(%q, %d) = %q, want %q", c.name, c.n, got, c.want)
+		}
+		for _, goos := range []string{"linux", "darwin", "windows"} {
+			if p := Problem(got, goos); p != "" {
+				t.Errorf("%q on %s: %s", got, goos, p)
+			}
 		}
 	}
 }

@@ -65,6 +65,9 @@ export interface TenantOverview {
     realm: string;
     host?: string;
     allow_insecure_auth: boolean;
+    /** The email domains its administrators may open accounts at, set by the
+     *  platform operator (GitHub #193); none = every address. */
+    allowed_email_domains?: string[];
   };
   /** `<realm>.<tenant domain>`, "" when the installation gives none. */
   platform_subdomain: string;

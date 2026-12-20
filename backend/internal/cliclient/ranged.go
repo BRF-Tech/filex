@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -97,20 +96,7 @@ func (c *Client) ReadRange(ctx context.Context, remote string, off, length int64
 	if off < 0 || length <= 0 {
 		return nil, fmt.Errorf("cliclient: bad range %d+%d", off, length)
 	}
-	rp, err := ParseRemotePath(remote)
-	if err != nil {
-		return nil, err
-	}
-	q := url.Values{}
-	q.Set("action", "download")
-	q.Set("path", rp.String())
-	req, err := c.newRequest(ctx, http.MethodGet, managerPath, q, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", off, off+length-1))
-
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.rangeRequest(ctx, remote, fmt.Sprintf("bytes=%d-%d", off, off+length-1))
 	if err != nil {
 		return nil, err
 	}
@@ -144,19 +130,7 @@ func (c *Client) ReadRange(ctx context.Context, remote string, off, length int64
 // HEAD, but a Content-Range header is the only place the TOTAL size appears in
 // a partial response, and this is the same request the read path makes.
 func (c *Client) SizeOf(ctx context.Context, remote string) (int64, error) {
-	rp, err := ParseRemotePath(remote)
-	if err != nil {
-		return 0, err
-	}
-	q := url.Values{}
-	q.Set("action", "download")
-	q.Set("path", rp.String())
-	req, err := c.newRequest(ctx, http.MethodGet, managerPath, q, nil)
-	if err != nil {
-		return 0, err
-	}
-	req.Header.Set("Range", "bytes=0-0")
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.rangeRequest(ctx, remote, "bytes=0-0")
 	if err != nil {
 		return 0, err
 	}

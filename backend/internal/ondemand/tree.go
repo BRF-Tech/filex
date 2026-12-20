@@ -558,15 +558,8 @@ func (p *Provider) keepBoth(ctx context.Context, lc local, wasPlaceholder bool) 
 	p.markChanged(filepath.Dir(lc.path))
 }
 
-// conflictName is `<stem> (conflict <date> <time>)<ext>`.
-func conflictName(name string, t time.Time) string {
-	ext := filepath.Ext(name)
-	stem := strings.TrimSuffix(name, ext)
-	if stem == "" {
-		stem, ext = name, ""
-	}
-	return fmt.Sprintf("%s (conflict %s)%s", stem, t.Format("2006-01-02 15.04"), ext)
-}
+// conflictName is `<stem> (conflict <date> <time>)<ext>` (localname.Conflict).
+func conflictName(name string, t time.Time) string { return localname.Conflict(name, t, 1) }
 
 // Populate lists a folder Windows has not listed yet and marks it listed
 // (what "Always keep on this device" on such a folder needs: its files

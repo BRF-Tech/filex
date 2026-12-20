@@ -118,6 +118,9 @@ func (o *mountOpts) run(ctx context.Context, mountpoint string) error {
 		CacheBlocks: o.cacheBlocks,
 		AttrTTL:     o.attrTTL,
 		SpoolDir:    o.spoolDir,
+		Notice: func(msg string) {
+			fmt.Fprintf(os.Stderr, "%s  %s\n", time.Now().Format("15:04:05"), msg)
+		},
 	})
 	if err != nil {
 		return err

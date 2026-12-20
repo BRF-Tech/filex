@@ -673,7 +673,8 @@ map natively.
 - Class-2 locking, which those clients require before they will write. **The locks are
   durable**: they are written to `<data>/dav/dav-locks.json` and read back at boot with
   their tokens intact, so a restart or a deploy does not silently drop a lock a client
-  still believes it holds.
+  still believes it holds. A lock ends with the file or folder it is on: deleting or
+  moving that over WebDAV ends it ([WEBDAV.md](WEBDAV.md)).
 - Quota enforced with a proper **507 Insufficient Storage** before the upload starts,
   and at the end of a `PUT` that declared no `Content-Length`.
 - A file larger than the storage takes (an object store's own limit, a FAT32 disk's
@@ -715,6 +716,10 @@ yet shows a large empty drive.
 **It is not a sync.** Nothing is copied to the machine except a bounded read cache, so it
 opens one file out of a hundred thousand without downloading the rest. If you want the
 files when you are offline, use folder sync ([SYNC.md](SYNC.md)) instead.
+
+Other people can work on the same files: opening a file always opens the server's
+current version, and a save never replaces a version you had not opened - both are kept
+([CLI.md → Files other people work on](CLI.md#files-other-people-work-on)).
 
 On **Windows** the mountpoint is usually a drive letter, and WinFsp
 ([winfsp.dev](https://winfsp.dev), free) has to be installed once:

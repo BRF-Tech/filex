@@ -345,6 +345,9 @@ const WORKFLOW_GUARDS = [
   // #483: the desktop app end to end on the real Electron, a part of its own
   // on Linux and both Windows architectures (packaging/ci/ci-desktop-keep.patch).
   'runs the desktop app end to end on the real Electron, on Linux and both Windows architectures, with no secret, and the verdict waits for it',
+  // #528: the live tests of `filex mount` skip where there is no FUSE; the Go
+  // parts ask for them (packaging/ci/ci-mount-live.patch).
+  'mounts for real in the Go parts, with and without -race: a runner that cannot is red, not skipped',
   // #181: the browser parts' preparation is the script CircleCI calls too
   // (packaging/ci/ci-browser-prep.patch).
   'every browser part is prepared by the script CircleCI calls too, and runs e2e/run.mjs',

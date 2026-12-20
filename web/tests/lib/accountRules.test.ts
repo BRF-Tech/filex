@@ -25,7 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { normalizeUsername, refusalField, refusalFor } from '@brftech/filex-core/src/lib/accountRules';
+import { normalizeUsername, refusalField, refusalFor, warningFor } from '@brftech/filex-core/src/lib/accountRules';
 import { en as coreEn } from '@brftech/filex-core/src/locales/en';
 import { tr as coreTr } from '@brftech/filex-core/src/locales/tr';
 import en from '@/locales/en.json';
@@ -125,5 +125,29 @@ describe('refusalFor', () => {
     expect(refusalFor(emptyRefused, 'email', 'new@corp.example')).toBe('');
     expect(refusalFor({ asked: { username: 'ada' }, answer: {} }, 'email', '')).toBe('');
     expect(refusalFor(null, 'username', '')).toBe('');
+  });
+});
+
+describe('warningFor', () => {
+  const said = 'globex.example is not one of the email domains Acme accepts (acme.example).';
+  const answered = {
+    asked: { email: 'bob@globex.example', username: 'bob', for: 'new' as const, tenant: 2 },
+    answer: { warnings: { email: { error: 'email_domain_outside', message: said } } },
+  };
+
+  it('says the warning while the form holds the address and the tenant it was about', () => {
+    expect(warningFor(answered, ' Bob@Globex.example ', 2)).toBe(said);
+    expect(warningFor(answered, 'bob@acme.example', 2)).toBe('');
+    expect(warningFor(answered, 'bob@globex.example', 3)).toBe('');
+  });
+
+  it('says nothing where no tenant is asked about, nothing was answered, or nothing is wrong', () => {
+    expect(warningFor(answered, 'bob@globex.example', null)).toBe('');
+    expect(warningFor(null, 'bob@globex.example', 2)).toBe('');
+    expect(warningFor({ asked: answered.asked, answer: {} }, 'bob@globex.example', 2)).toBe('');
+  });
+
+  it('a warning is not a refusal', () => {
+    expect(refusalFor(answered, 'email', 'bob@globex.example')).toBe('');
   });
 });

@@ -867,7 +867,8 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 				urlParams: idParam(in.ID)}
 		})
 	regAdminTool(r, "admin_users_create", "Create a user. body: {email, password?, display_name?, role?, locale?, timezone?, quota_bytes?}. Without a password the account signs in through SSO or an API token only. "+
-		"quota_bytes is the account's storage quota (0 = unlimited); without it the account starts with the quota Admin, Settings, New accounts gives its role (else every new account).",
+		"quota_bytes is the account's storage quota (0 = unlimited); without it the account starts with the quota Admin, Settings, New accounts gives its role (else every new account). "+
+		"A tenant's administrator is refused (email_domain_not_allowed, naming the domains accepted) when the tenant accepts certain email domains and the address is at none of them.",
 		func(in adminBodyIn) reqSpec {
 			return reqSpec{handler: a.users.Create, method: http.MethodPost, path: "/api/ai/admin/users", body: in.Body}
 		})

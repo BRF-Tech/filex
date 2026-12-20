@@ -250,6 +250,17 @@ func (s *TenantAuthSQL) UnbindAuthInstance(ctx context.Context, providerID, inst
 	return err
 }
 
+// SetProviderAllowedEmailDomains writes the email domains a tenant accepts
+// (providers.allowed_email_domains, migration 00152), already normalised by
+// the caller (tenantdomain.EmailDomains). Its own statement: UpdateProvider
+// never writes the column, so a caller that rebuilds a provider from a form
+// cannot clear it by accident.
+func (s *TenantAuthSQL) SetProviderAllowedEmailDomains(ctx context.Context, providerID int64, domains []string) error {
+	_, err := s.db(ctx).ExecContext(ctx, s.q(`UPDATE providers SET allowed_email_domains=?, updated_at=`+s.now()+` WHERE id=?`),
+		strings.Join(domains, " "), providerID)
+	return err
+}
+
 // SetProviderAllowInsecureAuth is the platform operator's per-tenant switch
 // (providers.allow_insecure_auth). Its own statement: UpdateProvider never
 // writes the column, so a tenant edit cannot carry it along.

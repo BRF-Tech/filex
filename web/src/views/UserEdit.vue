@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ArrowLeft, Save, KeyRound, Trash2, Database, RefreshCcw, ShieldCheck, Unlink, Building2, ArrowRightLeft } from 'lucide-vue-next';
 
+import { AuthApi } from '@/api/auth';
 import { UsersApi } from '@/api/users';
 import { quotaApi, type QuotaSnapshot } from '@/api/quota';
 import { useUsersStore } from '@/stores/users';
@@ -11,7 +12,7 @@ import { useToastStore } from '@/stores/toast';
 import { extractError } from '@/api/client';
 import type { User, UserRole } from '@/api/types';
 import { formatBytes, formatPercent } from '@/lib/format';
-import { personName } from '@brftech/filex-core';
+import { foreignText, personName, type AccountCheckAnswer } from '@brftech/filex-core';
 
 import Button from '@/components/ui/Button.vue';
 import Badge from '@/components/ui/Badge.vue';
@@ -323,7 +324,9 @@ async function recomputeQuota() {
 //     role out of the account's tenant is switched off, never "no role");
 //   - its SSO bind is removed: its next SSO sign-in is matched by its address;
 //   - its open sessions are not ended;
-//   - the tenant it leaves is said to have no administrator left, when so.
+//   - the tenant it leaves is said to have no administrator left, when so;
+//   - its address may be at none of the email domains the new tenant accepts
+//     (GitHub #193): the server's warning, never a reason not to move it.
 const currentTenant = computed(() => tenantOf(user.value?.provider_id));
 const moveChoice = ref<string>('');
 const moveOptions = computed(() => [
@@ -337,12 +340,12 @@ const showMove = ref(false);
 /** Bumped after a move: the groups and permissions cards read the account again. */
 const cardsKey = ref(0);
 const moving = ref(false);
-const moveFacts = ref<{ leaves: string[]; role: string; lastAdmin: boolean } | null>(null);
+const moveFacts = ref<{ leaves: string[]; role: string; lastAdmin: boolean; email: string } | null>(null);
 async function openMove() {
   const to = moveTarget.value;
   if (!to || !user.value) return;
   const from = user.value.provider_id ?? null;
-  const [mine, all, people] = await Promise.all([
+  const [mine, all, people, check] = await Promise.all([
     GroupsApi.forUser(id.value).catch((): UserGroup[] => []),
     GroupsApi.list().catch((): Group[] => []),
     user.value.role === 'admin' && from !== null
@@ -350,6 +353,7 @@ async function openMove() {
           .then((p) => p.items)
           .catch((): User[] => [])
       : Promise.resolve<User[]>([]),
+    AuthApi.checkAccount({ email: user.value.email, for: 'new', tenant: to.id }).catch((): AccountCheckAnswer => ({})),
   ]);
   const tenantOfGroup = new Map(all.map((g): [number, number | null] => [g.id, g.provider_id ?? null]));
   const own = heldRole.value;
@@ -360,6 +364,8 @@ async function openMove() {
       user.value.role === 'admin' &&
       from !== null &&
       !people.some((p) => p.id !== id.value && p.role === 'admin' && p.provider_id === from),
+    // Its refusals are about a NEW account (the address is this one's): not read.
+    email: foreignText(String(locale.value), check.warnings?.email?.message ?? ''),
   };
   showMove.value = true;
 }
@@ -599,6 +605,7 @@ onMounted(() => {
           <li v-if="moveFacts.lastAdmin && currentTenant" class="text-amber-700 dark:text-amber-300" data-testid="user-tenant-move-last-admin">
             {{ t('users.tenant.moveLastAdmin', { tenant: tenantLabel(currentTenant) }) }}
           </li>
+          <li v-if="moveFacts.email" class="text-amber-700 dark:text-amber-300" data-testid="user-tenant-move-email">{{ moveFacts.email }}</li>
         </ul>
       </div>
       <template #footer>

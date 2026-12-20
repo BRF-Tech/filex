@@ -80,7 +80,7 @@ in its own shape:
 | **Gallery** | The same folder large behind, and up to three prints fanned out in front of it from their foot. |
 | **List** | The row's small folder, with the newest file rising out of its mouth. |
 
-![The grid: each folder drawn with the files that came into it last](https://filex.sh/shots/thumbnails/folders-grid-1440.dd7653d6edca.png)
+![The grid: each folder drawn with the files that came into it last](https://filex.sh/shots/thumbnails/folders-grid-1440.47b07144270d.png)
 
 **Which files.** The three files directly in the folder that came in last:
 for each file, the later of when it entered the catalogue and its own
@@ -884,17 +884,17 @@ it judges every field.
 
 ![An app's Folder color dialog on a folder: who sees it, filex's colors with a HEX box, and filex's emblems](https://filex.sh/shots/folderlooks/look-dialog-1440.126e64eb27c7.png)
 
-![The grid with folder previews: each folder in its color with its emblem on the front, one left as filex draws it](https://filex.sh/shots/folderlooks/looks-grid-1440.940b8c3da19b.png)
+![The grid with folder previews: each folder in its color with its emblem on the front, one left as filex draws it](https://filex.sh/shots/folderlooks/looks-grid-1440.2f990143b317.png)
 
-![The same grid in the dark theme](https://filex.sh/shots/folderlooks/looks-grid-dark-1440.5bba89f7db2a.png)
+![The same grid in the dark theme](https://filex.sh/shots/folderlooks/looks-grid-dark-1440.612234ce08d7.png)
 
-![The list: the same colors and emblems on each row's small folder](https://filex.sh/shots/folderlooks/looks-list-1440.da1e493ff497.png)
+![The list: the same colors and emblems on each row's small folder](https://filex.sh/shots/folderlooks/looks-list-1440.63f2457a0721.png)
 
-![The list in the dark theme](https://filex.sh/shots/folderlooks/looks-list-dark-1440.dd1848a3208a.png)
+![The list in the dark theme](https://filex.sh/shots/folderlooks/looks-list-dark-1440.28989c88e267.png)
 
-![The gallery: each folder drawn large in its color, its newest files fanned out in front and its emblem on a badge at the front's corner](https://filex.sh/shots/folderlooks/looks-gallery-1440.c829cfb3bac1.png)
+![The gallery: each folder drawn large in its color, its newest files fanned out in front and its emblem on a badge at the front's corner](https://filex.sh/shots/folderlooks/looks-gallery-1440.72277829cb7c.png)
 
-![The gallery in the dark theme](https://filex.sh/shots/folderlooks/looks-gallery-dark-1440.5b82f5fe8130.png)
+![The gallery in the dark theme](https://filex.sh/shots/folderlooks/looks-gallery-dark-1440.b968ff22fff5.png)
 
 ![The folder chooser behind Move to: each folder row in its color with its emblem, as the listing draws it, one left plain](https://filex.sh/shots/folderlooks/looks-picker-1440.cfb1129593cc.png)
 

@@ -7,6 +7,103 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.73.0] - 2026-12-20
+
+### Added
+
+- **The email domains a tenant accepts** (GitHub #193; task #530). On a
+  multi-tenant install the platform operator can list them on the tenant's
+  page (**Allowed email domains**), such as `acme.com` and `acme.co.uk`, so a
+  tenant's administrator does not open an account at the wrong address by
+  accident: they add and invite people, on the panel, with an API key or
+  through MCP, at those domains only, and everybody in the tenant changes their
+  own address to those only. The refusal names the accepted domains. The
+  operator is not bound and is warned instead, in **Add user** and before
+  moving an account. People who arrive through SSO, LDAP, directory sync, PAM
+  or a header proxy are not affected, and neither are the accounts already
+  there. Spelling does not matter (`@Acme.COM` is `acme.com`, `bücher.example`
+  is its `xn--` form); a subdomain is another domain and needs its own entry.
+  The tenant's administrators read the list on **My tenant** and cannot change
+  it; every change is audited with the list before and after. API and MCP:
+  `allowed_email_domains` on the tenant. Migration 00152 adds the column,
+  empty: nothing changes for anybody until an operator fills it in.
+  ([docs/TENANT-ADMIN.md](docs/TENANT-ADMIN.md#allowed-email-domains))
+- **Groups says whose each group is** (GitHub #193; task #530). The platform
+  operator's Groups page has the Tenant column and filter Users has had since
+  0.71, kept in the address (`/admin/groups?tenant=<id>`), and a tenant's page
+  leads there with **Show its groups**. A group of no tenant reads **Whole
+  installation** and is a choice of its own in the filter. **New group** asks
+  the operator whose the group is; it could only make one for the whole
+  installation before. A tenant's administrator and a single-tenant install
+  see the page they had.
+
+### Changed
+
+- **A read says when its bytes are still on their way to the storage** (task
+  #528). While an upload is being moved to its storage, `GET
+  /api/files/manager?action=download` and `preview` carry `X-Filex-Transfer`
+  with a mark of that upload beside `X-Filex-Version`. The file gets the
+  storage's date when it arrives; with the mark, a client that keeps parts of a
+  file can tell that from a change.
+
+### Fixed
+
+- **New files can be saved onto a mapped Windows drive** (GitHub #194; task
+  #529). Windows' save window makes the file, locks it and deletes it again to
+  see whether the name can be written, and then the program saves. The deleted
+  file's WebDAV lock stayed on the name, so that save was refused with `423`
+  for up to an hour. A `DELETE` now ends the locks on what it deleted and on
+  everything below it, and a `MOVE` those on what it moved, as RFC 4918 asks
+  for. A lock on a folder above or beside it stays, a delete that stopped
+  half-way ends only the locks of what is gone, and a file locked by somebody
+  else is still not deleted. `filex vault mount` had the same fault and has
+  the same fix.
+- **A program that replaces a file on a mapped Windows drive can** (task
+  #529). Windows' `ReplaceFile` locks the new file and renames it with that
+  lock's token. The server asked for a token for the destination too, at a
+  name nobody had locked, and answered `412`. Renaming a locked file to a name
+  locked by somebody else is refused as before.
+- **An upload cut off by a restart no longer locks its path for good** (task
+  #529). A request that presents no WebDAV lock holds its path while it runs;
+  that hold was written to `dav-locks.json` with the clients' locks, without
+  an end and with a token nobody had. It is no longer written down, and one
+  left behind by an older version is dropped at the next start.
+- **`filex mount` no longer serves a file's old content** (GitHub #195; task
+  #528). On a mounted drive, a file that had been read once kept coming back
+  with its old bytes after somebody had changed it on another computer, for as
+  long as the mount ran: the blocks of a file were kept by its name, whatever
+  had happened to the file. The folder's listing did show the new size and
+  date, and an edit made over the old bytes was uploaded over the other
+  person's change. Now every open asks the server which version it holds, the
+  blocks belong to the version they were read from, and an open file is one
+  version until it is closed: a part of it that is no longer on the server is
+  an error, never bytes of another version. An open costs one small request
+  more than before; reading on in a file, listing folders and the size of the
+  read cache are as they were.
+- **A save through `filex mount` never overwrites a version you had not opened**
+  (GitHub #195; task #528). If the file has changed on the server since it was
+  opened, both are kept: the server's file under its name, yours beside it as
+  `plan (conflict 2026-12-20 15.04).txt`. On Linux the program's close reports
+  an error, and the window `filex mount` runs in names the second file.
+- **`filex mount` loses no writes** (task #528). Found on the way: what a
+  program wrote after a first copy of the open file had been closed
+  (`exec 5>log`, `{ one; two; } > file`) never reached the server; a file
+  renamed while it was open was saved under its old name, and one deleted while
+  it was open came back; a download that broke off half-way was taken for the
+  end of the file; a signal to the program (a resized window) could fail an open
+  with an input/output error on Linux. A file that cannot be uploaded when its
+  last program closes it is kept in `~/.filex/unsaved` and the mount says so;
+  before, it was gone.
+- **A folder invitation that makes an account checks the address like Add
+  user** (task #530). `POST /api/files/permissions/invite` with `create_user`
+  opened an account for an address Add user refuses as malformed, and answered
+  a raw database error for one another tenant's account holds. It now refuses
+  both with the same codes and sentences (`email_invalid`, `email_taken`).
+- **A refused save on a tenant's page shows where** (task #530). Save is at the
+  foot of a long form and the reason stands under the field, so a taken slug
+  or address looked as if nothing had happened. The page now goes back to the
+  field and puts the cursor in it.
+
 ## [0.72.0] - 2026-12-20
 
 ### Added

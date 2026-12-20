@@ -421,7 +421,9 @@ with `read` may ask. Since 0.54.
 
 Only the fields sent are checked. `for` is whose account the values are for:
 `self` (the default; the address and the name the account already holds are no
-change) or `new` (an account an administrator is about to create).
+change) or `new` (an account an administrator is about to create). `tenant`
+(since 0.73) is the id of the tenant an account is or would be in; it is read
+from the platform operator only.
 
 **Response 200** - a field is present only when it would be refused, with the
 save's code and the sentence in the reader's language:
@@ -435,6 +437,17 @@ Whether an address or a name is **taken** (`email_taken`, `username_taken`) is
 said only where the save would say it: about your own account when you may edit
 it (`account.edit`), and to a full administrator about a new one. Anybody else
 is told about the format only.
+
+An address at none of the [email domains the caller's tenant
+accepts](TENANT-ADMIN.md#allowed-email-domains) is `email_domain_not_allowed`,
+with the accepted ones in the sentence. The platform operator is not bound by a
+tenant's list, so for the `tenant` they ask about the answer says it beside the
+refusals, as something to know and not to stop at:
+
+```json
+{ "warnings": { "email": { "error": "email_domain_outside",
+    "message": "globex.com is not one of the email domains Acme accepts (acme.com). You can still use this address." } } }
+```
 
 ### `GET|POST /api/auth/s3-keys` ![user](https://img.shields.io/badge/-user-blue)
 The caller's own S3 access keys, which the panel under **Connections → S3**
@@ -817,6 +830,20 @@ parsing the response - Electron's `net.fetch` raises
 `Cannot convert argument to a ByteString …` from inside its response handler,
 which no caller's try/catch can catch. The ASCII `filename` is the fallback;
 `filename*` carries the real name and is what every current browser uses.
+
+### Which version a read is of
+
+`GET /api/files/manager?action=download` and `preview` answer with the file's
+version, on a `206` as on a `200`:
+
+| Header | Value |
+|--------|-------|
+| `X-Filex-Version` | `<size>:<mtime ms>`, the form an upload's and a text save's `expect` takes. Not on a linked file or where the storage keeps no date |
+| `X-Filex-Transfer` | only while the bytes come from an upload that is still on its way to its storage (0.73): a mark of that upload. The file gets the storage's date when it arrives, so its version changes while its bytes do not |
+
+A client that reads a file in pieces compares them on every piece: another
+version means another file. The cheap question "which version is it now" is
+`Range: bytes=-1`, which is not recorded as a download.
 
 ### `GET /api/files/read` ![user](https://img.shields.io/badge/-user-blue)
 Stream one file's bytes, addressed by its catalogue id or by storage and path:
@@ -3779,7 +3806,7 @@ Multi-tenant installs. A tenant is a provider row, managed at
 | `GET /api/admin/providers/{id}` | one tenant |
 | `GET /api/admin/providers/realm-suggestion?slug=` | the realm the tenant screen offers for a slug: marks dropped, the first free variant ([TENANT-ADMIN.md](TENANT-ADMIN.md#the-tenant-screen)) |
 | `POST /api/admin/providers` | create a tenant - the provider row only |
-| `PATCH /api/admin/providers/{id}` | edit one; `is_supertenant: true` moves the platform flag to it; `quota_bytes` is the [tenant storage quota](QUOTAS.md) (since 0.69; `0` none, negative `400` with `field: quota_bytes`); `oidc_trust_email` is its own OIDC's "trust this provider's email addresses" ([SSO.md](SSO.md#trust-this-providers-email-addresses)), audited when it changes; the answer's `oidc_trust_email_by_upgrade` says the value is the one the upgrade to 0.50 set. A new `oidc_issuer` with `oidc_client_secret` empty or absent: **400** `SECRET_NEEDED`, nothing saved (a new `oidc_redirect_url` asks for nothing: no secret goes there). Changing `enabled` - suspending or resuming the tenant - needs an administrator signed in to the panel: an API key gets `403 session_required` and nothing of the request is written ([MULTI-TENANCY.md](MULTI-TENANCY.md#11-tenant-lifecycle)) |
+| `PATCH /api/admin/providers/{id}` | edit one; `is_supertenant: true` moves the platform flag to it; `quota_bytes` is the [tenant storage quota](QUOTAS.md) (since 0.69; `0` none, negative `400` with `field: quota_bytes`); `oidc_trust_email` is its own OIDC's "trust this provider's email addresses" ([SSO.md](SSO.md#trust-this-providers-email-addresses)), audited when it changes; the answer's `oidc_trust_email_by_upgrade` says the value is the one the upgrade to 0.50 set; `allowed_email_domains` (since 0.73; also on create) is the list of [email domains the tenant accepts](TENANT-ADMIN.md#allowed-email-domains), replaced whole, `[]` for every address, audited when it changes, and answered as it is read (`bücher.example`, not its `xn--` form) - `400 email_domain_invalid`, `email_domains_too_many` or `email_domains_platform` with `field: allowed_email_domains` and nothing saved. A new `oidc_issuer` with `oidc_client_secret` empty or absent: **400** `SECRET_NEEDED`, nothing saved (a new `oidc_redirect_url` asks for nothing: no secret goes there). Changing `enabled` - suspending or resuming the tenant - needs an administrator signed in to the panel: an API key gets `403 session_required` and nothing of the request is written ([MULTI-TENANCY.md](MULTI-TENANCY.md#11-tenant-lifecycle)) |
 | `DELETE /api/admin/providers/{id}` | `409` while it has users, unless `?force=1`, which deletes its users too and needs an administrator signed in to the panel (an API key: `403 session_required`, nothing deleted). Storages are unlinked, never deleted |
 | `POST /api/admin/providers/{id}/storages` · `DELETE …/storages/{storageID}` | link a storage (`{"storage_id": 4}`), unlink one |
 
@@ -3803,7 +3830,7 @@ admin-scoped key where its page says so.
 | Routes | What | Described in |
 |---|---|---|
 | `GET` · `POST /api/admin/auth-providers`, `PATCH` · `DELETE …/{name}`, `PUT …/{name}/tenants`, `POST …/{name}/test`, `GET` · `POST …/{name}/sync` | the sign-in providers: list, another instance of a driver, change, delete, the tenants that sign in through one, the test, (a save or a test with a new `url` or `issuer`, LDAP `start_tls` turned off on `ldap://`, or a new `ca_pem`/`ca_file`, and a stored secret left empty, `***` or absent: **400** `SECRET_NEEDED`, nothing sent; a new `redirect_url` asks for nothing), an LDAP directory sync's state and starting one (`POST` 202, 409 while one runs; an administrator signed in to the panel, an API key is refused - [LDAP.md](LDAP.md#directory-sync)). An OIDC's `config.trust_email` ([SSO.md](SSO.md#trust-this-providers-email-addresses)); a provider's `set_by_upgrade` names the fields whose value the upgrade to 0.50 set | [TENANT-ADMIN.md](TENANT-ADMIN.md#sign-in-providers-bound-to-tenants), [OS-LOGIN.md](OS-LOGIN.md#api), [SSO.md](SSO.md), [LDAP.md](LDAP.md) |
-| `GET /api/admin/tenant`, `POST /api/admin/tenant/auth-providers`, `PATCH` · `DELETE …/auth-providers/{name}`, `POST …/auth-providers/{name}/test`, `POST /api/admin/tenant/domains`, `POST …/domains/{id}/check`, `PUT` · `DELETE …/domains/{id}/certificate`, `DELETE …/domains/{id}`, `PUT /api/admin/tenant/insecure` | a tenant's own screen: its own OIDC and LDAP, its domains and certificates, the operator's insecure switch | [TENANT-ADMIN.md](TENANT-ADMIN.md#the-tenant-screen) |
+| `GET /api/admin/tenant`, `POST /api/admin/tenant/auth-providers`, `PATCH` · `DELETE …/auth-providers/{name}`, `POST …/auth-providers/{name}/test`, `POST /api/admin/tenant/domains`, `POST …/domains/{id}/check`, `PUT` · `DELETE …/domains/{id}/certificate`, `DELETE …/domains/{id}`, `PUT /api/admin/tenant/insecure` | a tenant's own screen: its own OIDC and LDAP, its domains and certificates, the operator's insecure switch; `tenant.allowed_email_domains` is the [email domains it accepts](TENANT-ADMIN.md#allowed-email-domains), to read | [TENANT-ADMIN.md](TENANT-ADMIN.md#the-tenant-screen) |
 | `GET /api/tls/ask`, `GET /api/tls/certificate` | the reverse proxy's questions about the tenants' addresses (`FILEX_TLS_MODE=proxy`); the proxy itself only | [TENANT-ADMIN.md](TENANT-ADMIN.md#tls-an-installation-setting-plus-a-tenants-own-certificate) |
 | `GET /api/auth/methods?realm=` | public: how a sign-in for the address's tenant (or the realm named) may go - the password form, the recovery form, its SSO buttons | [TENANT-ADMIN.md](TENANT-ADMIN.md#the-sign-in-page-per-realm) |
 | `GET` · `POST /api/admin/tools/thumbnails/repair`, `GET …/problems`, `GET …/generators`, `GET` · `PATCH …/settings` | Admin → Tools → Thumbnail repair, the files without a thumbnail, who drew what, folder previews and the SVG limits | [thumbnails.md](thumbnails.md#admin--tools--thumbnail-repair) |

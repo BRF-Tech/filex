@@ -126,11 +126,24 @@ test.describe.serial('a .csv opens in ONLYOFFICE', () => {
 
   const fileName = (page: Page) => page.locator(`[data-fe-path="${path}"]`).first().getByText(name, { exact: true });
 
-  /** ONLYOFFICE's spreadsheet is drawn: its frame, and its cell name box inside. */
+  /**
+   * ONLYOFFICE's spreadsheet is OPEN: its frame, its cell name box naming a
+   * cell, and no "Loading" over the sheet.
+   *
+   * The box is drawn, empty and taking clicks, about two seconds before the
+   * sheet is open (the "Loading" comes over it only after the first half
+   * second); the sheet's arrival writes A1 into it. A test that started at the
+   * box's visibility typed into those two seconds (task #527): "B2" was
+   * overwritten, or its Enter moved nothing and 42 went to A1, on the first
+   * attempt of most Firefox runs of ci.yml.
+   */
   async function spreadsheetReady(page: Page) {
     await expect(page.locator('iframe[name^="frameEditor"]')).toBeVisible({ timeout: 30_000 });
     const frame = page.frameLocator('iframe[name^="frameEditor"]');
-    await expect(frame.locator('#ce-cell-name')).toBeVisible({ timeout: 60_000 });
+    const nameBox = frame.locator('#ce-cell-name');
+    await expect(nameBox).toBeVisible({ timeout: 60_000 });
+    await expect(nameBox, 'the sheet is open: the name box names its cell').toHaveValue(/^[A-Z]+[0-9]+$/, { timeout: 60_000 });
+    await expect(frame.locator('.asc-loadmask').filter({ visible: true }), 'nothing is loading over the sheet').toHaveCount(0, { timeout: 60_000 });
     return frame;
   }
 
@@ -180,6 +193,7 @@ test.describe.serial('a .csv opens in ONLYOFFICE', () => {
     // 37606303144 and 37661356185). Each step waits for what it needs, not
     // for a number of milliseconds.
     const nameBox = frame.locator('#ce-cell-name');
+    await expect(nameBox, 'the name box takes an address').toBeEnabled();
     await nameBox.click();
     await nameBox.fill('');
     await expect(nameBox, 'the name box is empty before the address').toHaveValue('');

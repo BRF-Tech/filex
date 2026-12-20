@@ -680,7 +680,7 @@ Stop it by unmounting (`fusermount -u ~/filex`) or with Ctrl-C on Windows.
 | `--read-only` | refuse every write through this mount |
 | `--block-size` | read granularity (default 4 MiB) - one HTTPS request per block |
 | `--cache-blocks` | how many blocks to keep in memory (default 64) |
-| `--attr-ttl` | how long a listing is trusted before it is re-fetched (default 5s) |
+| `--attr-ttl` | how long a folder's listing is trusted before it is re-fetched (default 5s). Opening a file never relies on it |
 | `--spool-dir` | where in-flight writes are spooled |
 | `--debug` | log every filesystem call |
 
@@ -689,6 +689,37 @@ while it is being written - the REST API takes a whole object, and a partial
 upload committed under the real name would replace a good file with a torn one.
 Editing a very large file in place is therefore slower here than on a local
 disk; copying it in and out is not.
+
+### Files other people work on
+
+- **Opening a file always opens the server's current version.** Every open asks
+  the server which version it holds - one small request - and the bytes in the
+  read cache belong to the version they were read from, so a file somebody
+  changed on another computer is never served from them. A folder's *listing* can
+  still be up to `--attr-ttl` old: a new file may show up, or a size change in
+  `ls`, a few seconds late.
+- **An open file stays one version.** What a program has open does not change
+  under it. If somebody saves a new version while it is still reading, it can go
+  on with what the mount already has; a part it has not read yet fails
+  (`Stale file handle` or an input/output error on Linux, a device error on
+  Windows) instead of mixing the two. Opening the file again gives the new version.
+- **Nobody's save is overwritten.** A file is saved over the version it was
+  opened as, and over no other. If the server has a newer one by then, both are
+  kept: the server's file keeps the name, and yours is saved beside it as
+  `plan (conflict 2026-12-20 15.04).txt`, the name Files On-Demand uses too. On
+  Linux closing the file reports an error; Windows gives programs no answer to a
+  close, so the window `filex mount` runs in says which file was kept twice. A
+  newer date with the same bytes is not a conflict (they are compared up to
+  64 MiB), and a file that was deleted on the server while you were editing it is
+  saved again.
+- **What cannot be uploaded is not thrown away.** If the server cannot be reached
+  or refuses the file when the last program closes it, it is kept in
+  `~/.filex/unsaved`, and the window `filex mount` runs in says where.
+
+⚠ The comparison is with the version a program *opened*. One that reads a file,
+closes it, and writes it back an hour later replaces what is there by then, on this
+drive as on any network drive. The storage's version history, where it is on, has
+the version that was replaced.
 
 The drive's size and free space (`df`, Explorer) are the server's figures for the
 mounted path: the storage's disk, or your storages added up when the whole list is

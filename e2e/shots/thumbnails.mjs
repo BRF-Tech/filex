@@ -37,7 +37,7 @@
 import { copyFileSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { chromium } from '@playwright/test';
-import { addLocalStorage, bootInstance, client, index, log, mustSay, newContext, shot, signIn, sleep } from './scene.mjs';
+import { addLocalStorage, bootInstance, client, index, log, mustSay, newContext, seenEndedJobs, shot, signIn, sleep } from './scene.mjs';
 import { encodePNG } from './fixtures.mjs';
 
 const SET = 'thumbnails';
@@ -164,6 +164,7 @@ async function main() {
     // Every print has its picture, not its fallback.
     await page.waitForFunction(() => document.querySelectorAll('.fe-fmosaic__print img').length >= 6, null, { timeout: 30_000 });
     await mustSay(page.locator('main'), 'the grid', ['Summer 2026', 'Logos', 'Minutes', 'Maps', 'Phone', 'cover.png']);
+    await seenEndedJobs(page);
     await page.mouse.move(4, 4);
     await sleep(800);
     await shot(page, SET, 'folders-grid-1440.png');
@@ -198,6 +199,7 @@ async function main() {
       return n.length >= 3 && (n[0] + n[1] + n[2]) / 3 < 128;
     });
     if (!dark) throw new Error('the dark grid came out light');
+    await seenEndedJobs(dpage);
     await dpage.mouse.move(4, 4);
     await sleep(800);
     await shot(dpage, SET, 'folders-grid-dark-1440.png');
@@ -220,6 +222,7 @@ async function main() {
       const shape = view === 'gallery' ? 'fan' : 'mini';
       await vpage.waitForFunction((cls) => document.querySelectorAll(`.fe-fmosaic--${cls}`).length >= 5, shape, { timeout: 20_000 });
       await vpage.waitForFunction(() => document.querySelectorAll('.fe-fmosaic__print img').length >= 3, null, { timeout: 30_000 });
+      await seenEndedJobs(vpage);
       await vpage.mouse.move(4, 4);
       await sleep(800);
       await shot(vpage, SET, file);
