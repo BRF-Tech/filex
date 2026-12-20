@@ -1,0 +1,123 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 4d45554..2e28917 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -75,6 +75,7 @@ jobs:
+       playwright: ${{ steps.m.outputs.playwright }}
+       ds: ${{ steps.m.outputs.ds }}
+       extra: ${{ steps.m.outputs.extra }}
++      keep: ${{ steps.m.outputs.keep }}
+       ds_grep: ${{ steps.m.outputs.ds_grep }}
+       e2e_shards: ${{ steps.m.outputs.e2e_shards }}
+       e2e_engines: ${{ steps.m.outputs.e2e_engines }}
+@@ -879,6 +880,101 @@ jobs:
+       - name: Build the slim image
+         run: docker build -f docker/Dockerfile.slim -t filex:ci-slim .
+ 
++  # ── The desktop app, end to end on the real Electron ────────────────────
++  # #483 (the owner: no release while the desktop app's tests are red, and
++  # nobody has to ask for them). The desktop app, driven by Playwright, keeps
++  # folders and files of a fresh `filex serve` of the binary this part built
++  # (desktop/scripts/keep-e2e.mjs): Keep on this computer, a kept parent
++  # taking in a kept child, the root moved, "Sync this folder..." and "Sync
++  # this file...", unkeeping, an account's own folder kept by itself. Once
++  # per answer to the unkeep question, each against a server of its own.
++  # Linux runs the build host's job script (scripts/chain/job/desktop.sh: a
++  # Secret Service unlocked with a throwaway password, xvfb, gio for the
++  # Trash), Windows the lab's runner (packaging/windows-lab/keep.ps1). The
++  # server, its administrator and every password are made up for the run:
++  # no secret, so a pull request runs it too (the Linux row alone,
++  # scripts/ci-parts.mjs KEEP_ROWS).
++  keep:
++    name: ${{ matrix.name }}
++    needs: plan
++    runs-on: ${{ matrix.os }}
++    timeout-minutes: 40
++    strategy:
++      fail-fast: false
++      matrix: ${{ fromJSON(needs.plan.outputs.keep) }}
++    steps:
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
++      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
++        with:
++          version: "9.12.0"
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
++        with:
++          node-version: "22"
++          cache: pnpm
++      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
++        with:
++          go-version-file: backend/go.mod
++          cache-dependency-path: backend/go.sum
++      # Cypress is the browser suite's, not this part's, and has no Windows
++      # arm64 build: its postinstall fails the install there.
++      - name: The UI and the server binary
++        shell: bash
++        env:
++          NODE_OPTIONS: "--max-old-space-size=4096"
++          CGO_ENABLED: "0"
++          CYPRESS_INSTALL_BINARY: "0"
++          EXE: ${{ runner.os == 'Windows' && '.exe' || '' }}
++        run: |
++          set -euo pipefail
++          pnpm install --frozen-lockfile
++          pnpm -r --filter './packages/*' build
++          pnpm --filter ./web build
++          node scripts/sync-embed.mjs
++          node scripts/build-backend.mjs --out "bin/filex$EXE"
++      # The job script installs these itself only as root; here it runs as
++      # the runner's user.
++      - name: A Secret Service, xvfb and gio
++        if: runner.os == 'Linux'
++        timeout-minutes: 10
++        run: |
++          set -euo pipefail
++          sudo apt-get update -qq
++          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends dbus-x11 gnome-keyring libsecret-1-0 libglib2.0-bin xvfb xauth
++      - name: keep-e2e, both unkeep answers (Linux)
++        if: runner.os == 'Linux'
++        env:
++          JOB: desktop
++          JOB_OUT: ${{ runner.temp }}/keep-out
++          DESKTOP_SRC: ${{ github.workspace }}
++          DESKTOP_WORK: ${{ runner.temp }}/keep-work
++        run: bash scripts/chain/job/desktop.sh
++      - name: The desktop app and its CLI (Windows)
++        if: runner.os == 'Windows'
++        shell: bash
++        working-directory: desktop
++        run: |
++          set -euo pipefail
++          EDIR=$(node -p 'require("path").dirname(require.resolve("electron/package.json"))')
++          if [ ! -f "$EDIR/path.txt" ]; then node "$EDIR/install.js"; fi
++          pnpm run build
++          FILEX_CLI_BIN="$PWD/../bin/filex.exe" node scripts/fetch-cli.mjs --platform win32
++      - name: keep-e2e, unkeep leaves the local copy (Windows)
++        if: runner.os == 'Windows'
++        shell: pwsh
++        run: ./packaging/windows-lab/keep.ps1 -Filex "$env:GITHUB_WORKSPACE" -Choice 1 -Out "$env:RUNNER_TEMP\keep-out\unkeep1" -Root2Base "$env:RUNNER_TEMP\keeproot2-1"
++      - name: keep-e2e, unkeep moves it to the Recycle Bin (Windows)
++        if: ${{ !cancelled() && runner.os == 'Windows' }}
++        shell: pwsh
++        run: ./packaging/windows-lab/keep.ps1 -Filex "$env:GITHUB_WORKSPACE" -Choice 0 -Out "$env:RUNNER_TEMP\keep-out\unkeep0" -Root2Base "$env:RUNNER_TEMP\keeproot2-0"
++      - name: Keep what it printed
++        if: always()
++        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
++        with:
++          name: keep-e2e-${{ matrix.slug }}
++          path: ${{ runner.temp }}/keep-out
++          if-no-files-found: warn
++          retention-days: 7
++
+   # ── The verdict ─────────────────────────────────────────────────────────
+   # One job that is green only when every part of this run's profile was:
+   # what the release gate and a tag's `verify` ask for by name
+@@ -886,7 +982,7 @@ jobs:
+   # this red, not skip it - a skipped verdict reads as no verdict.
+   all:
+     name: All tests (${{ needs.plan.outputs.profile }})
+-    needs: [plan, vet, go, race, shards, engines, frontend, typecheck, desktop, docs, build, browser, playwright, playwright-ds, playwright-extra, docker]
++    needs: [plan, vet, go, race, shards, engines, frontend, typecheck, desktop, docs, build, browser, playwright, playwright-ds, playwright-extra, docker, keep]
+     if: always()
+     runs-on: ubuntu-latest
+     steps:

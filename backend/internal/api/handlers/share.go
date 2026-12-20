@@ -21,6 +21,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/basepath"
 	"github.com/brf-tech/filex/backend/internal/captcha"
@@ -1062,6 +1063,7 @@ func (h *Share) HandleDownload(w http.ResponseWriter, r *http.Request) {
 		h.renderErrorPage(w, r, http.StatusNotFound, "notfound")
 		return
 	}
+	r = r.WithContext(shareActivity(r.Context(), sh))
 	if sh.IsExpired(time.Now()) {
 		h.renderErrorPage(w, r, http.StatusNotFound, "expired")
 		return
@@ -1254,6 +1256,14 @@ func (h *Share) HandleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	if pres, ok := drv.(storage.Presigner); ok && !src.Staged && drv.Capabilities().Presign {
 		if u, err := presignShareDownload(r.Context(), pres, node, disposition); err == nil && redirectableDownload(u) {
+			if disposition == "attachment" {
+				// The bytes go from the storage; the download is the link's
+				// all the same.
+				activity.Record(context.WithoutCancel(r.Context()), activity.Entry{
+					StorageID: activity.Int64(node.StorageID), Action: activity.ActionDownload, Path: node.Path,
+					SizeAfter: activity.Int64(node.Size), Detail: map[string]any{"presigned": true},
+				})
+			}
 			http.Redirect(w, r, u, http.StatusFound)
 			return
 		}
@@ -1278,6 +1288,11 @@ func (h *Share) HandleDownload(w http.ResponseWriter, r *http.Request) {
 	httpx.ProtectServedFile(w.Header(), mime)
 	w.Header().Set("Content-Disposition", httpx.ContentDisposition(disposition, node.Name))
 	declareBodyLength(r.Context(), w, src, node)
+	if disposition == "attachment" {
+		var done func()
+		w, done = trackDownload(w, r, node.StorageID, node.Path, func() int64 { return node.Size })
+		defer done()
+	}
 	// The slot is already claimed; a transfer that dies half-way still counts
 	// (the visitor got bytes, and a refund here would reopen the very gap this
 	// claim closes).
@@ -1417,16 +1432,20 @@ func (h *Share) serveFolderZip(ctx context.Context, w http.ResponseWriter, r *ht
 		}
 		// streamFolderZip writes its headers up front, so a failure part-way
 		// through has already handed bytes over — the claim stands.
-		_ = h.streamFolderZip(ctx, w, drv, storageID, root, name, keep)
+		err := h.streamFolderZip(ctx, w, drv, storageID, root, name, keep)
+		recordShareZip(r.Context(), storageID, root, name, err)
 	}
 	serve := func(cachePath string) {
 		if !h.claimDownload(w, r, shareID) {
 			return
 		}
-		if err := serveZipFile(w, cachePath, name); err != nil && errors.Is(err, errZipUnopened) {
+		err := serveZipFile(w, cachePath, name)
+		if err != nil && errors.Is(err, errZipUnopened) {
 			// The cache file could not even be opened — nothing was served.
 			_ = h.Service.ReleaseDownload(ctx, shareID)
+			return
 		}
+		recordShareZip(r.Context(), storageID, root, name, err)
 	}
 
 	if h.Zip == nil || !h.Zip.Enabled() {

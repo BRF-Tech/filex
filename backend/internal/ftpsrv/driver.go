@@ -177,7 +177,7 @@ func (d *driver) AuthUser(cc ftpserver.ClientContext, user, pass string) (ftpser
 	d.live[cc.ID()] = ls
 	d.liveMu.Unlock()
 
-	return newFS(d.srv, p), nil
+	return newFS(d.srv, p).from(clientip.PeerOf(cc.RemoteAddr().String())), nil
 }
 
 var errAuth = errors.New("authentication failed")

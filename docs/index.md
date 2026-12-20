@@ -190,6 +190,11 @@ features:
     details: Optional ClamAV scanning on every write, including the built-in editor and files the storage sync discovers - through a local binary or a clamd container over the network - with quarantine, retention windows and infected-file events.
     link: /PROTECTION
     linkText: Protection docs
+  - icon: 🧾
+    title: Who did what to which file
+    details: The File activity page keeps one row for every file operation - created, changed, renamed, moved, copied, put in the trash, deleted, downloaded, access granted or removed, a version restored - on every door, from the explorer and the API to WebDAV, S3, SFTP, FTPS and NFS, with the account, the API key or link it came through, the address, the storage, the path and the size. Filter it, export it as CSV, or read it through the API and MCP. A tenant's administrator sees their tenant's rows; nobody can change or delete one.
+    link: /ADMIN-PANEL#file-activity
+    linkText: File activity docs
 ---
 
 <!-- This file is the docs.filex.sh home page (VitePress `layout: home`).

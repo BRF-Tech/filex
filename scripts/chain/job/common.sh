@@ -9,7 +9,9 @@
 
 set -u
 set -f
-OUT="/w/run/out/${JOB:?JOB is not set}"
+# JOB_OUT: where a job started outside the chain keeps its output (the
+# release's keep-e2e gate runs job/desktop.sh so).
+OUT="${JOB_OUT:-/w/run/out/${JOB:?JOB is not set}}"
 mkdir -p "$OUT"
 
 summary() { echo "SUMMARY $*"; }

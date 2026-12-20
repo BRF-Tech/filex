@@ -244,7 +244,7 @@ func (h *Handler) putDirectoryMarker(w http.ResponseWriter, r *http.Request, p *
 		h.storageFailed(w, r, true, err)
 		return
 	}
-	h.sync().Mkdir(context.WithoutCancel(ctx), st, dir)
+	h.sync().FolderMade(context.WithoutCancel(ctx), st, dir)
 
 	w.Header().Set("ETag", `"`+emptyMD5+`"`)
 	w.Header().Set("x-amz-request-id", requestID(r))

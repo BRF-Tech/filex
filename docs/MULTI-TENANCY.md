@@ -418,7 +418,7 @@ the form has no field):
 
 | The platform's page: the Realm field empty and free | A tenant's own address: the field filled in and read-only |
 |---|---|
-| ![The platform's sign-in page with an empty Realm field](https://filex.sh/shots/realm/login-realm-1440.92ee6e9ac5a1.png) | ![A tenant's own sign-in page, its realm filled in](https://filex.sh/shots/realm/login-realm-locked-1440.dd8bca074a37.png) |
+| ![The platform's sign-in page with an empty Realm field](https://filex.sh/shots/realm/login-realm-1440.f9774a5a5287.png) | ![A tenant's own sign-in page, its realm filled in](https://filex.sh/shots/realm/login-realm-locked-1440.a2833c6ae7a8.png) |
 
 **The handoff to a tenant's own address.** The session cookie belongs to the
 host it was set on. A realm typed on the platform's page for a tenant that has
@@ -583,6 +583,31 @@ Today `admin` is RBAC-exempt and sees **all** storages. In mode-on, a
 supertenant sees all. So `storages.list`, the user directory, audit, etc. filter
 by the requester's provider. Gate this behind the mode so single-tenant admins
 are unchanged.
+
+**The audit log (0.72).** Every audit row carries the tenant it was written
+for (`audit_log.tenant_id`): the tenant of the account that acted, at that
+moment. A row nobody signed in wrote (a scheduled job, a refused sign-in) has
+none and only the platform operator reads it. The Audit page and the
+dashboard's *Recent activity* give a tenant administrator their tenant's rows,
+filtered in the query, so pages are full and the total counts the tenant's
+rows; the platform operator reads every row. Moving an account to another
+tenant does not move the rows it wrote before. Rows from before 0.72 got the
+tenant of their account at the upgrade, except those of an account a platform
+operator had changed from another tenant (a move between tenants is such a
+change), which the platform operator alone reads.
+
+**File activity (0.72).** The file activity log
+([ADMIN-PANEL.md → File activity](ADMIN-PANEL.md#file-activity)) works the
+same way: each row carries the tenant it was written for
+(`file_activity.tenant_id`), the acting account's at that moment, and a public
+link's download - nobody signed in - the tenant of the account that made the
+link. A row with no account and no link (a scheduled job, an anonymous read of
+a public S3 bucket) has none and only the platform operator reads it. The
+tenant is a condition of the query: a tenant administrator's pages are full,
+their total and their CSV export hold their tenant's rows only, and a
+`tenant_id` they send is ignored. The platform operator reads every row and
+may narrow to one tenant. An account moved to another tenant leaves its rows
+with the tenant they were written for.
 
 ## 10. Isolation checklist (the periphery that leaks if forgotten)
 

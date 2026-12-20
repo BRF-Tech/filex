@@ -1,0 +1,103 @@
+# keep-e2e on GitHub's Windows runners: filex's desktop app, the real
+# Electron driven by Playwright, against a real `filex serve` (SQLite, a local
+# storage) on the same runner. desktop/scripts/keep-e2e.mjs of the filex
+# commit asked for, every phase of it (keep.ps1 says which).
+#
+# This file is .github/workflows/keep.yml of the public lab repository
+# BRF-Tech/filex-windows-lab, beside keep.ps1 and keep-storage.mjs. It checks
+# filex out from its public repository at the ref it is given (a tag, a
+# branch or a commit), so nothing of filex is copied here for it. No secrets:
+# the server, its accounts and their passwords are made up by keep.ps1 for
+# the job and end with the runner.
+#
+#   gh workflow run keep.yml -R BRF-Tech/filex-windows-lab -f ref=v0.71.0
+name: Desktop keep e2e
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "The BRF-Tech/filex ref to test: a tag (v1.2.3), a branch or a commit."
+        type: string
+        required: true
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/keep.yml
+      - keep.ps1
+      - keep-storage.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  keep:
+    name: keep-e2e ${{ matrix.os }} unkeep=${{ matrix.choice }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+        # The unkeep question's two answers: 1 leaves the local copy, 0 moves
+        # it to the Recycle Bin.
+        choice: ["1", "0"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: lab
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: BRF-Tech/filex
+          ref: ${{ inputs.ref || 'main' }}
+          path: filex
+      - name: The filex commit under test
+        shell: bash
+        run: |
+          echo "BRF-Tech/filex ${{ inputs.ref || 'main' }} = $(git -C filex rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          package_json_file: filex/package.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: filex/backend/go.mod
+          cache-dependency-path: filex/backend/go.sum
+      # What the desktop app needs to run from its source: the packages and
+      # the web build (the app's explorer), the server binary with its UI
+      # embedded, the desktop app's own build and its CLI.
+      - name: The UI, filex.exe, the desktop app and its CLI
+        shell: bash
+        working-directory: filex
+        env:
+          NODE_OPTIONS: "--max-old-space-size=4096"
+          CGO_ENABLED: "0"
+          # Cypress is filex's browser suite, not this one, and has no
+          # Windows arm64 build: its postinstall fails the install there.
+          CYPRESS_INSTALL_BINARY: "0"
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm -r --filter './packages/*' build
+          pnpm --filter ./web build
+          node scripts/sync-embed.mjs
+          node scripts/build-backend.mjs --out bin/filex.exe
+          cd desktop
+          EDIR=$(node -p 'require("path").dirname(require.resolve("electron/package.json"))')
+          if [ ! -f "$EDIR/path.txt" ]; then node "$EDIR/install.js"; fi
+          pnpm run build
+          FILEX_CLI_BIN="$PWD/../bin/filex.exe" node scripts/fetch-cli.mjs --platform win32
+      - name: keep-e2e
+        shell: pwsh
+        timeout-minutes: 30
+        run: ./lab/keep.ps1 -Filex "$env:GITHUB_WORKSPACE\filex" -Choice ${{ matrix.choice }} -Out "$env:GITHUB_WORKSPACE\out" -Root2Base "$env:RUNNER_TEMP\keeproot2"
+      - name: Keep what it printed
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: keep-e2e-${{ matrix.os }}-unkeep${{ matrix.choice }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 30

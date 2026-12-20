@@ -19,14 +19,65 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.70.1, 17 December 2026
-A patch for files served over S3, with thanks to Max Garmash (PR #187). The type a client declares now reaches a storage that keeps its files in S3 - an upload, a multipart upload, a copy or a transfer used to drop it - and a storage on a disk answers with the type filex recorded instead of guessing from the bytes. A public storage can let its pages, scripts and SCORM lessons run on the dedicated S3 address: one switch on its storage page, off by default and the install's operator's alone, with its same-site risk spelled out beside it, and an answer that runs is never cached, so turning it off takes effect at the next load. The Umbrel package is gone: Umbrel's App Store closed the pull request that proposed filex. There is no migration.
+::: tip Latest - v0.71.0, 19 December 2026
+A minor of two things people asked for. In the desktop app a single file can be synced where it belongs on this computer: right-click a file and choose Sync this file…, or pick a file in Settings, then the folder it goes in, and the file stays there under its own name, in step with the server - a settings file where its program reads it, the same on every computer. It is the single-file pair `filex sync add --file` already made from a terminal, and in the Snap package the app says why it cannot reach the hidden files at the top of the home folder instead of pairing them. On a multi-tenant install the platform operator now runs a tenant's people on the panel: Users names each account's tenant, Add user asks which tenant, a tenant's page shows its administrators with Add administrator, so a new tenant gets its first administrator without the API, and an account moves to another tenant after a dialog that says what the move does. A tenant's administrator sees none of it, and there is no migration.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.70.1
-docker pull ghcr.io/brf-tech/filex:full-v0.70.1
+docker pull ghcr.io/brf-tech/filex:slim-v0.71.0
+docker pull ghcr.io/brf-tech/filex:full-v0.71.0
 ```
+
+## v0.71.0
+
+<span class="filex-release-date">19 December 2026</span>
+
+A minor of two things people asked for. In the desktop app a single file can be synced where it belongs on this computer: right-click a file and choose Sync this file…, or pick a file in Settings, then the folder it goes in, and the file stays there under its own name, in step with the server - a settings file where its program reads it, the same on every computer. It is the single-file pair `filex sync add --file` already made from a terminal, and in the Snap package the app says why it cannot reach the hidden files at the top of the home folder instead of pairing them. On a multi-tenant install the platform operator now runs a tenant's people on the panel: Users names each account's tenant, Add user asks which tenant, a tenant's page shows its administrators with Add administrator, so a new tenant gets its first administrator without the API, and an account moves to another tenant after a dialog that says what the move does. A tenant's administrator sees none of it, and there is no migration.
+
+## What changed
+
+### Added
+
+- **Sync a single file where it belongs on this computer** (requested by
+  @LandStander27 in [GitHub #188](https://github.com/BRF-Tech/filex/issues/188);
+  task #510). In the desktop app, **right-click a file → Sync this file…**, or
+  click a file in *App settings → Sync a folder…* (the picker lists files now)
+  and press **Sync this file**: the app asks for a folder and keeps the file in
+  it under its own name, so a settings file can stay where its program reads
+  it, the same on every computer. It is the single-file pair `filex sync add --file` has made from a terminal: only the file's folder is watched, one
+  level deep, and a file of that name already there is kept if it matches and
+  kept beside the server's copy if it does not. In the Snap package, hidden
+  files and folders at the top of the home folder (`~/.bashrc`, `~/.config/…`)
+  are out of a snap's reach: the app says so instead of pairing them, for
+  folders too ([DESKTOP.md](./DESKTOP.md#a-single-file)).
+- Embedding: `desktopSync.syncToFiles` tells the explorer that the host's
+  `syncTo` takes a file too (`syncTo(remote, 'file')`); only then do file menus
+  offer *Sync this file…*.
+- **The platform operator adds and moves a tenant's people on the panel**
+  (GitHub #189; task #511). On a multi-tenant install **Users** has a
+  **Tenant** column and a tenant filter kept in the address
+  (`/admin/users?tenant=<id>`), and **Add user** asks which tenant the account
+  belongs to, starting at the platform's own; it offers only the groups and
+  custom roles an account of that tenant can be given. A tenant's page shows
+  its **People** - its administrators, or that it has none yet - with **Show
+  its people** and **Add administrator**, which opens the same Add user form
+  with the Administrator role and the tenant chosen, so a new tenant gets its
+  first administrator without the API. An account's page moves it to another
+  tenant after a dialog that says what the move does to it: the new tenant's
+  storages only, out of other tenants' groups and their roles, a custom role
+  of another tenant switched off, its SSO bind removed, its sessions left
+  open, and a tenant left without administrator. A tenant's administrator sees
+  none of this, and runs their own tenant's people, groups, roles and folder
+  access as before ([TENANT-ADMIN.md](./TENANT-ADMIN.md#a-tenants-people)).
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0710---2026-12-19)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.71.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.71.0`
 
 ## v0.70.1
 
@@ -1882,48 +1933,13 @@ A patch for installs with an ONLYOFFICE Document Server, thanks to @trivnvdev-41
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.61.2) · `ghcr.io/brf-tech/filex:slim-v0.61.2`
 
-## v0.61.1
-
-<span class="filex-release-date">16 November 2026</span>
-
-A patch for SQLite installs that were upgraded across many releases at once. Before 0.38 filex made its operations queue at start, outside the database migrations, and from 0.27 on added a column to it the same way; the migration that took the table over in 0.38 assumed every install had that column. An install whose last start was 0.26.1 or older and that was taken straight to 0.38 or later - a v0.10.0 install upgraded to 0.61.0, for one - kept the table without it, and the operations list answered 500 while the server reported itself healthy. Such an install is now repaired at start: the column is added with its default, the queue's rows are kept, and the log says so in one line. PostgreSQL and MySQL installs were never affected, and the upgrade runs no database migration.
-
-## What changed
-
-### Fixed
-
-- **An install upgraded from 0.26.1 or older lists its operations again**
-  (task #356). Before 0.38 filex made its operations queue (`pending_ops`) at
-  start, outside the migrations, and 0.27 to 0.37 added its `dest_storage_id`
-  column the same way; migration 00036 took the table over assuming every
-  install had that column. A SQLite install whose last start was 0.26.1 or
-  older and that was upgraded straight to 0.38 or later kept the table
-  without it, and every `GET /api/files/ops` answered 500 with
-  `no such column: dest_storage_id` while `/healthz` was fine. **Upgrade note:
-  v0.10.0-era SQLite installs upgraded to 0.38 or later (0.61.0 included) are
-  fixed automatically on start**: the column is added with its default, the
-  rows are kept, and the log says so in one INFO line (`db: schema repaired`).
-  An install that added the column by hand is left as it is. PostgreSQL and
-  MySQL were never affected. The repair is not a migration, so this is a
-  patch. A test now takes the schema six releases left (0.1.57 to 0.61.0) to
-  this one and compares it with a fresh install's, table, column and index.
-  [DATABASES.md → Upgrading an old SQLite install](./DATABASES.md#upgrading-an-old-sqlite-install).
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0611---2026-11-15)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.61.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.61.1`
-
 ## Earlier releases
 
-The 157 releases before v0.61.1, in brief. Full notes are on GitHub.
+The 158 releases before v0.61.2, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.61.1](https://github.com/BRF-Tech/filex/releases/tag/v0.61.1) | 16 November 2026 | A patch for SQLite installs that were upgraded across many releases at once. Before 0.38 filex made its operations queue at start, outside the database migrations, and from 0.27 on added a column to it the same way; the migration… |
 | [v0.61.0](https://github.com/BRF-Tech/filex/releases/tag/v0.61.0) | 15 November 2026 | A file written into a storage's folder without filex now shows up without waiting for a scan. |
 | [v0.60.2](https://github.com/BRF-Tech/filex/releases/tag/v0.60.2) | 12 November 2026 | A patch for single sign-on set up in the environment. The OIDC provider filex builds from FILEX_OIDC_* asked the identity provider for openid, profile and email and nothing else, so an identity provider that sends a person's… |
 | [v0.60.1](https://github.com/BRF-Tech/filex/releases/tag/v0.60.1) | 12 November 2026 | A patch: the pages of an app's public address are templates, and the per-address limits hold under a flood. |
@@ -2084,4 +2100,4 @@ The 157 releases before v0.61.1, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-17 from 177 published releases.</small>
+<small>Last refreshed 2026-12-19 from 178 published releases.</small>

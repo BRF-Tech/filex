@@ -1157,6 +1157,33 @@ whose catalogue row calls its bytes text (`text/*`, or JSON/XML/YAML). Anything
 else answers `415`: a binary file under an unknown name, and a path with no
 catalogue row that no known extension vouches for.
 
+The body is `{"path": "<storage>://<path>", "content": "…", "expect": "…"}`
+(GitHub #190, 0.72.0):
+
+- **`content` is required and must be a string.** A body without it, with
+  `null` or with another type answers `400 MISSING_CONTENT` and writes nothing
+  (before, a missing `content` saved an empty file). `""` is still a
+  deliberate empty save.
+- **`expect` (optional) is the file as the editor read it**, `<size>:<mtime
+  ms>`: the `X-Filex-Version` header of the editor's read (the preview answer
+  carries it), then the `expect` of each save's own answer. If the file is no
+  longer that - somebody else saved it, another tab, an app - nothing is
+  written and the answer is `412 PRECONDITION_FAILED`, the same answer and the
+  same rule as an upload's `expect` (`none` = the file must not exist yet).
+  Without `expect` the save is unconditioned, as before.
+- **Saves of one file run one at a time** on the server: the version snapshot
+  and the write of one save finish before the next one's start, so two saves
+  arriving together keep two whole versions and a whole file.
+- The answer is `{"ok": true, "size": <bytes>, "expect": "<size>:<mtime ms>"}`.
+
+The built-in editor (every host: the explorer, `/files/edit`, the embeds)
+sends one save at a time, Ctrl+S and the Save button cancel the autosave that
+is counting down, a save carries the text taken when it was asked for (closing
+the editor or moving to the next file saves what it held to its own file,
+never an empty editor), and it reads the text past the browser cache. A save
+refused with `412` is said in words on the editor's bar; autosave stops, and
+the next Save replaces the file.
+
 ⚠ Creating and saving are **different events** and get **different scans**:
 
 | | event | antivirus |
@@ -4505,7 +4532,8 @@ dashboard's `recent_activity` rows as `user_name`, and permission grants as
 
 `auth_provider.test` · `auth_provider.update` · `doctor.run` · `external.test` ·
 `external.update` · `file.archive_add` · `file.archive_extract` ·
-`file.delete` · `file.restore` · `file.star` · `file.tags_set` ·
+`file.delete` · `file.grant_revoke` · `file.grant_set` · `file.restore` ·
+`file.star` · `file.tags_set` ·
 `profile.password_change` ·
 `profile.update` · `search.rebuild` · `settings.update` · `share.create` ·
 `share.delete` · `share.revoke` · `sharex.upload` · `storage.create` ·
@@ -4563,6 +4591,90 @@ used to list and no code ever writes (`auth.login`, `auth.logout`,
 are **not audited** today; do not build an alert on them. Wrong attempts,
 locks and their releases are - the `login.` family above
 ([CONFIGURATION.md → Sign-in attempt limits](CONFIGURATION.md#sign-in-attempt-limits)).
+
+### File activity
+
+The file activity log (0.72, GitHub #191), beside the audit log: one row per
+file operation on every protocol - what the panel's *File activity* page reads
+([ADMIN-PANEL.md → File activity](ADMIN-PANEL.md#file-activity)). Read-only:
+no route changes or deletes a row. Both routes are `admin.audit`'s.
+
+### `GET /api/admin/file-activity` ![admin](https://img.shields.io/badge/-admin-red)
+**Query**: `?from=&to=` (RFC 3339) `&user=` (part of the account's address)
+`&user_id=&storage_id=&path=` (part of the path or the destination)
+`&action=&protocol=` (comma lists) `&result=ok|error&tenant_id=&page=1&page_size=50`
+(at most 500), `&lang=` for the words.
+
+**Response 200**
+```json
+{
+  "items": [
+    {
+      "id": 4211,
+      "at": "2026-12-20T09:14:03.512Z",
+      "tenant_id": 3,
+      "storage_id": 2,
+      "user_id": 14,
+      "user": "alice@acme.example",
+      "credential": "token:laptop",
+      "ip": "203.0.113.24",
+      "protocol": "webdav",
+      "action": "modify",
+      "path": "/Reports/q1.xlsx",
+      "size_before": 18211,
+      "size_after": 19004,
+      "result": "ok",
+      "user_name": "Alice",
+      "storage_name": "Documents",
+      "action_label": "changed",
+      "protocol_label": "WebDAV",
+      "result_label": "OK"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "page_size": 50,
+  "actions": [{ "value": "create", "label": "created" }],
+  "protocols": [{ "value": "web", "label": "Web" }],
+  "results": [{ "value": "ok", "label": "OK" }],
+  "storages": [{ "id": 2, "name": "Documents" }],
+  "stats": { "written": 90321, "dropped": 0, "queued": 0 }
+}
+```
+
+- `action`: `create` · `modify` · `delete` · `trash` · `rename` · `move` ·
+  `copy` · `mkdir` · `download` · `permission_set` · `permission_revoke` ·
+  `version_restore`. `protocol`: `web` · `api` · `mcp` · `webdav` · `s3` ·
+  `sftp` · `ftps` · `nfs` · `share` · `office` · `plugin` · `system`.
+- `credential` is what the operation came through beside the account:
+  `token:<label>` (an API key; ` (<identity>)` when it acts as one),
+  `s3:<access key id>`, `ssh-key:<name>`, `share:<link id>`,
+  `nfs-export:<label>`; empty for a session or a password.
+- `dest_path` is a move's, rename's or copy's destination; `version` the
+  version a restore rolled back to; `detail` what else the row knows (a
+  grant's `user_id` / `group_id` and `level`, a failed download's
+  `bytes_sent`, `cross_storage`, `presigned`).
+- `tenant_id` is the tenant the row was written for. A tenant's
+  administrator gets their tenant's rows whatever `tenant_id` says; the
+  platform operator gets every row, or one tenant's with `tenant_id`, and is
+  sent `tenants` (`[{id, name}]`) for the filter. `storages` is the storages
+  the caller's tenant reaches.
+- `stats` counts since the server started: rows written, rows dropped
+  because the writer fell behind (also `filex_file_activity_dropped_total`),
+  rows waiting.
+- On a demo every `ip` reads `hidden on the demo`, as on the audit log.
+
+### `GET /api/admin/file-activity.csv` ![admin](https://img.shields.io/badge/-admin-red)
+The same filter (without `page`), every row as CSV, newest first, at most a
+million: `id, time, tenant_id, user, credential, ip, protocol, action,
+storage, path, destination, size_before, size_after, version, result`.
+Written as it is read (`Content-Disposition: attachment;
+filename="file-activity-<UTC time>.csv"`). A cell that starts with `=`, `+`,
+`-`, `@` or a tab or carriage return is prefixed with `'`, so a spreadsheet
+does not run it.
+
+`GET /api/ai/admin/file-activity` (and the MCP tool `admin_file_activity_list`)
+answers the first route's JSON for an API key with the `admin` scope.
 
 ---
 

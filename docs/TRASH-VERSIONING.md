@@ -674,7 +674,14 @@ non-default state is visible without reading the config.
 
 `save-text` has its own guardrails:
 
-- **Body:** `{ "path": "<adapter>://<relative/path>", "content": "…" }`.
+- **Body:** `{ "path": "<adapter>://<relative/path>", "content": "…", "expect": "<size>:<mtime ms>" }`.
+  `content` is required (a body without it answers **400 `MISSING_CONTENT`**
+  and writes nothing; `""` empties the file on purpose); `expect` is optional
+  and refuses a save over a file that changed since the editor read it
+  (**412 `PRECONDITION_FAILED`**, nothing written, no version taken).
+  Saves of one file are serialised, so each one's snapshot is the whole file
+  it replaced ([BACKEND.md → save-text](BACKEND.md#post-apifilessave-text-),
+  GitHub #190).
 - **Extension whitelist:** only text/code types round-trip here - `txt`, `md`,
   `json`, `jsonc`, `yaml`/`yml`, `toml`, `ini`, `env`, `csv`, `xml`, `svg`,
   `html`, CSS/SCSS/LESS, JS/TS/JSX/Vue/Svelte, and common source languages

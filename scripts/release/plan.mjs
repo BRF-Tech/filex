@@ -129,6 +129,24 @@ const STORE_COPY_SH = 'cd desktop && pnpm run build && node scripts/fetch-cli.mj
 // #252: a server patch sends nothing to the Microsoft Store - nothing to
 // check on Windows, and nothing to defer off it.
 const STORE_COPY_SERVER_SKIP = 'a server patch sends nothing to the Microsoft Store';
+// #483 (the owner, 2026-12-19: no release while the desktop app's tests are
+// red, and nobody has to ask for them): the desktop app, the real Electron,
+// keeps folders and files of the binary the release built.
+const KEEP_E2E = 'desktop: Keep on this computer, end to end on the real Electron (keep-e2e)';
+
+/**
+ * The keep-e2e gate's commands where it runs on this machine (`full`, or a
+ * gate source without the part): on Linux the chain's own job script in the
+ * chain's Playwright image (scripts/release/gates/desktop-keep.mjs runs
+ * scripts/chain/job/desktop.sh); on Windows the runner ci.yml's Windows parts
+ * run (packaging/windows-lab/keep.ps1), once per answer to the unkeep
+ * question. Both start a fresh `filex serve` of `bin` for every run.
+ */
+function keepE2e(win, bin) {
+  if (!win) return { cmd: ['node', 'scripts/release/gates/desktop-keep.mjs', bin] };
+  const ps = (choice) => `pwsh -NoProfile -File packaging/windows-lab/keep.ps1 -Filex . -Server ${bin} -Choice ${choice} -Out "\${TEMP:-/tmp}/filex-keep-e2e-${choice}"`;
+  return { sh: `(cd desktop && pnpm run build && FILEX_CLI_BIN="$PWD/../${bin}" node scripts/fetch-cli.mjs --platform win32) && ${ps(1)} && ${ps(0)}` };
+}
 
 /**
  * #248 (the bridge until a Windows machine runs it for the release tool): on
@@ -324,6 +342,9 @@ const WORKFLOW_GUARDS = [
   // request; an error fails it, a warning does not
   // (packaging/ci/ci-web-lint.patch).
   'lints the admin app in the typecheck part, on a pull request too and with no secret: an ESLint error fails it, a warning does not',
+  // #483: the desktop app end to end on the real Electron, a part of its own
+  // on Linux and both Windows architectures (packaging/ci/ci-desktop-keep.patch).
+  'runs the desktop app end to end on the real Electron, on Linux and both Windows architectures, with no secret, and the verdict waits for it',
   // #181: the browser parts' preparation is the script CircleCI calls too
   // (packaging/ci/ci-browser-prep.patch).
   'every browser part is prepared by the script CircleCI calls too, and runs e2e/run.mjs',
@@ -1018,6 +1039,16 @@ export default function plan({ repo, version, tag, platform = process.platform }
         cacheExtra: (c) => workflowsTree(c.exportDir),
         vitest: { cwd: 'web', files: [], env: (c) => ({ FILEX_WORKFLOWS_DIR: workflowsOf(c.exportDir) }), mustPass: WORKFLOW_GUARDS, maxWorkers: vitestWorkers },
       },
+      // #483: Keep on this computer, end to end, on the real Electron: the
+      // shared explorer's menu reaching the desktop shell, the pairs, the
+      // files on disk, unkeeping both ways, and an account's own folder kept
+      // by itself under its owner's name (desktop/scripts/keep-e2e.mjs).
+      // ci.yml's keep parts run it on Linux, Windows x64 and Windows arm64
+      // (packaging/ci/ci-desktop-keep.patch; until 2026-12-19 it was a pretag
+      // gate here, in a container of its own). The build host's chain runs
+      // the Linux script too, as its `desktop` job: the quick answer before
+      // a release, not the gate.
+      { name: KEEP_E2E, lane: 'desktop', github: 'ci.yml', githubJobs: (c) => gateParts(c.repo).keep, after: [BUILD_BIN], inputs: ALL, ...keepE2e(win, bin) },
       // The suite release.yml waits for, and the journeys it does not walk.
       { name: 'e2e: Cypress (whole)', lane: 'e2e', github: 'ci.yml', githubJobs: (c) => gateParts(c.repo).cypress, after: [BUILD_BIN], inputs: E2E_INPUTS, cmd: ['node', 'e2e/run.mjs', 'cypress', '--binary', bin] },
       {

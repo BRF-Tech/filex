@@ -198,31 +198,21 @@ func (h *Dashboard) Get(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	recent, _ := h.Store.ListAuditRecent(ctx, 10)
+	// The rows the Audit page shows this caller (handlers/audit.go
+	// auditTenant): a tenant admin their tenant's, system rows the platform
+	// operator's. Without it the dashboard's "recent activity" panel was a
+	// live feed of other customers' file operations; filtered after the read
+	// it came back empty whenever the last ten rows were another tenant's.
+	recent := []*model.AuditEntry{}
+	if page, _, perr := h.Store.ListAuditPage(ctx, db.AuditQuery{TenantID: auditTenant(ctx), Limit: 10}); perr == nil {
+		for _, e := range page {
+			if e != nil && e.Entry != nil {
+				recent = append(recent, e.Entry)
+			}
+		}
+	}
 	if h.DemoMode {
 		newDemoMask(ctx, h.Store).recent(recent)
-	}
-	if recent == nil {
-		recent = []*model.AuditEntry{}
-	}
-	// Same filter the audit list itself applies (handlers/audit.go): a tenant
-	// admin sees its own users' activity, and system entries with no user stay
-	// supertenant-only. Without this the dashboard's "recent activity" panel
-	// was a live feed of other customers' file operations.
-	if scope, confined := confinedScope(ctx); confined {
-		allowed := map[int64]bool{}
-		if users, uerr := h.Store.ListUsersByProvider(ctx, scope.ProviderID); uerr == nil {
-			for _, u := range users {
-				allowed[u.ID] = true
-			}
-		}
-		kept := recent[:0]
-		for _, e := range recent {
-			if e != nil && e.UserID != nil && allowed[*e.UserID] {
-				kept = append(kept, e)
-			}
-		}
-		recent = kept
 	}
 
 	emails := map[int64]string{}

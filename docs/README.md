@@ -43,9 +43,12 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   lives (Files & storage, People, Settings, Maintenance & records), who is offered which
   page, the keyboard, screen readers and the phone's drawer; and the panel's
   [search](ADMIN-PANEL.md#search) (pages, settings, people, API keys, apps, storages, shares, files,
-  the `file:` / `user:` … prefixes, recent searches), and the warning under
+  the `file:` / `user:` … prefixes, recent searches), the warning under
   [every setting that turns a protection off](ADMIN-PANEL.md#settings-that-turn-a-protection-off) (0.59),
-  and [the public address](ADMIN-PANEL.md#the-public-address) card (0.64)
+  [the public address](ADMIN-PANEL.md#the-public-address) card (0.64), and
+  [File activity](ADMIN-PANEL.md#file-activity) (0.72): one row per file operation
+  and download on every protocol, with who, from where and through what,
+  filtered and exported as CSV
 - [Databases](DATABASES.md) - SQLite, PostgreSQL, MySQL/MariaDB: which to pick,
   what each needs, and what "supported" is checked to mean
 - [Releases](RELEASES.md) - every release with a plain-English summary
@@ -285,6 +288,11 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 
 ## Integrations
 
+- [Bulwark Mail](INTEGRATION.md#example-bulwark-mail) - the filex plugin for the
+  Bulwark webmail ([BRF-Tech/filex-bulwark](https://github.com/BRF-Tech/filex-bulwark),
+  MIT): attach files from filex, save attachments and messages to filex, send
+  large files as links; it connects with **Allow**, and the key stays on the
+  Bulwark server
 - [AI assistant](AI-ASSISTANT.md) - the assistant in the explorer (0.57): Anthropic,
   OpenAI or an OpenAI-compatible server, or a fully local Ollama; it works
   through the MCP tools as the person who asks, a change that can be undone
@@ -491,7 +499,8 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 - [Docker](DOCKER.md) - images, compose details, and which user the container runs as
 - [Metrics](METRICS.md) - the Prometheus surface, how to scrape it, and
   the handful of alerts worth having; [the row gate's](METRICS.md#the-row-gate)
-  changes, fences and deferred scan judgements (0.55)
+  changes, fences and deferred scan judgements (0.55); the rows
+  [the file activity log](METRICS.md#file-activity-log) dropped (0.72)
 - Packaging in the repo: [`deploy/compose/`](../deploy/compose/) (minimal + full)
   and [`deploy/helm/filex/`](../deploy/helm/filex/) (Kubernetes; published as
   `brf-tech/filex` at `https://helm.brf.sh` -

@@ -276,6 +276,36 @@ var (
 	}, []string{"storage"})
 )
 
+// ── file activity log (GitHub #191) ─────────────────────────────────────────
+//
+// "Is the log keeping up?" The log is written off the request path through a
+// bounded queue (internal/activity): a row that finds the queue full is
+// dropped rather than slow the request down, and this is where that shows.
+var (
+	// FileActivityQueued counts rows put on the writer's queue.
+	FileActivityQueued = prometheus.NewCounter(prometheus.CounterOpts{
+		Namespace: "filex", Name: "file_activity_queued_total",
+		Help: "File activity rows put on the writer's queue.",
+	})
+	// FileActivityWritten counts rows written to the database.
+	FileActivityWritten = prometheus.NewCounter(prometheus.CounterOpts{
+		Namespace: "filex", Name: "file_activity_written_total",
+		Help: "File activity rows written to the database.",
+	})
+	// FileActivityDropped counts rows lost, by why: queue_full (the writer
+	// was behind) or write_failed (the database refused the row).
+	FileActivityDropped = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "filex", Name: "file_activity_dropped_total",
+		Help: "File activity rows not written, by reason (queue_full, write_failed).",
+	}, []string{"reason"})
+	// FileActivityBatchSeconds is how long one batch insert takes.
+	FileActivityBatchSeconds = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Namespace: "filex", Name: "file_activity_batch_seconds",
+		Help:    "Time to write one batch of file activity rows.",
+		Buckets: prometheus.ExponentialBuckets(0.001, 4, 8),
+	})
+)
+
 func init() {
 	Registry.MustRegister(
 		StagedInFlight, StagedBytes, StagedBegun, StagedBytesStaged,
@@ -288,6 +318,7 @@ func init() {
 		QuotaUsageBytes, QuotaAccountedBytes,
 		PluginOps, PluginOpDuration, PluginInFlight, PluginRestarts, PluginUp,
 		LazyFolders, LazyWatches, LazyReconciles, LazyHeldBack,
+		FileActivityQueued, FileActivityWritten, FileActivityDropped, FileActivityBatchSeconds,
 		throughputCollector{},
 		rowgateCollector{},
 		// Go runtime + process metrics: goroutines, heap, GC pause, open FDs.
@@ -304,6 +335,8 @@ func init() {
 	CaptchaFallbacks.WithLabelValues("misconfigured")
 	Swept.WithLabelValues("row")
 	Swept.WithLabelValues("orphan")
+	FileActivityDropped.WithLabelValues("queue_full")
+	FileActivityDropped.WithLabelValues("write_failed")
 
 	// One observation at the transfer site feeds BOTH the rolling rate and
 	// these counters. The alternative — asking every call site to report

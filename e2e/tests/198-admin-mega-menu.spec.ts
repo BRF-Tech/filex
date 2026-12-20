@@ -24,7 +24,7 @@ const EVERY_PAGE = [
   '/admin/auth-providers', '/admin/login-security', '/admin/bot-protection', '/admin/encryption', '/admin/protection', '/admin/api-mcp',
   '/admin/plugins', '/admin/external', '/admin/webhooks', '/admin/notifications', '/admin/ai-assistant',
   '/admin/settings', '/admin/tenancy', '/admin/branding', '/admin/templates', '/admin/appearance', '/admin/archives',
-  '/admin/queue', '/admin/tools', '/admin/audit', '/admin/doctor', '/admin/updates', '/admin/about',
+  '/admin/queue', '/admin/tools', '/admin/audit', '/admin/file-activity', '/admin/doctor', '/admin/updates', '/admin/about',
 ];
 
 /** The four top entries, in the bar's order: the bar reads Dashboard, Files &

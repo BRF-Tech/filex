@@ -135,6 +135,11 @@ type Node struct {
 	// carries no `size` at all (handlers shownSize), never a 0 that is not
 	// the size.
 	SizeWithheld bool `json:"-"`
+	// PrevSize is the size the file had before the write that hands this row
+	// to the write hook replaced its bytes, where that write knew it - the
+	// file activity log's "size before" (internal/activity). Never stored,
+	// never served.
+	PrevSize *int64 `json:"-"`
 }
 
 // Thumbnail references a generated thumbnail asset.

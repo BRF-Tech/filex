@@ -27,6 +27,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -241,7 +242,8 @@ func (h *Versions) Snapshot(w http.ResponseWriter, r *http.Request) {
 	// storage. A foreign node_id here was a way to burn another tenant's quota
 	// on demand, and a read-only account's node_id a way to make a read-only
 	// account write.
-	if _, ok := h.authorizedNode(w, r, req.NodeID, 0, perm.FilesModify, "not found"); !ok {
+	n, ok := h.authorizedNode(w, r, req.NodeID, 0, perm.FilesModify, "not found")
+	if !ok {
 		return
 	}
 	v, err := h.Service.Snapshot(r.Context(), req.NodeID)
@@ -249,7 +251,34 @@ func (h *Versions) Snapshot(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "Snapshot", err)
 		return
 	}
+	var versionID int64
+	if v != nil {
+		versionID = v.ID
+	}
+	auditVersionTarget(r.Context(), n, versionID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": v})
+}
+
+// auditVersionTarget names the file a restore or a snapshot acted on, on the
+// request's audit row: the file's id and path, the version and the storage.
+//
+// ⚠ Both rows named nothing (GitHub #191): the node and the version are in the
+// body, which the audit middleware never reads, so `version.restore` was
+// written with an empty target and null metadata, and nobody could tell from
+// the log which file had been rolled back. The AI surface's rows
+// (`ai.file.version_restore`, `ai.file.version_snapshot`, REST and MCP) run
+// this handler with the same recorder and get the same answer. A snapshot
+// through the explorer writes no row (auth.ActionForPath has none for it), so
+// this is a no-op there.
+func auditVersionTarget(ctx context.Context, n *model.Node, versionID int64) {
+	if n == nil {
+		return
+	}
+	auth.SetAuditTarget(ctx, strconv.FormatInt(n.ID, 10), n.Path)
+	auth.AddAuditDetail(ctx, "storage_id", n.StorageID)
+	if versionID > 0 {
+		auth.AddAuditDetail(ctx, "version_id", versionID)
+	}
 }
 
 // Restore replaces the live content with a recorded version.
@@ -306,7 +335,10 @@ func (h *Versions) Restore(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "Restore", err)
 		return
 	}
+	auditVersionTarget(r.Context(), node, req.VersionID)
 	if fresh, gerr := h.Store.GetNode(r.Context(), req.NodeID); gerr == nil && fresh != nil {
+		prev := node.Size
+		fresh.PrevSize = &prev
 		protocolsync.New(h.Store, h.Index, nil, "").IndexNode(r.Context(), fresh)
 		dispatchThumb(h.Thumbs, fresh)
 		// ⚠⚠ The bytes in `.versions/` were never scanned. queue's Eligible()

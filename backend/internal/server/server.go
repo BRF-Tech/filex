@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/antivirus"
 	"github.com/brf-tech/filex/backend/internal/api"
 	"github.com/brf-tech/filex/backend/internal/api/handlers"
@@ -112,6 +113,7 @@ type Server struct {
 	addr            *publicaddr.Address
 	store           db.Store
 	sqlDB           *sql.DB
+	activity        *activity.Recorder
 	worker          *syncpkg.Worker
 	ops             *ops.Service
 	queue           queue.Driver
@@ -223,6 +225,11 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	if err := db.Migrate(ctx, dbDrv, sqlDB); err != nil {
 		return nil, fmt.Errorf("server: migrate: %w", err)
 	}
+	// The file activity log's writer (GitHub #191): every surface that
+	// changes or serves a file hands it a row (activity.Record) and goes on;
+	// it writes them in batches behind the request. Started before anything
+	// that can touch a file.
+	fileActivity := activity.Start(sqlDB, cfg.DB.Driver)
 	// Every consumer below — handlers, background workers, the trash purge,
 	// the CLI — takes the QUOTA-ACCOUNTING store, not the raw one. That
 	// wrapper is where users.usage_bytes is kept true: it owns node creation,
@@ -884,6 +891,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		appPlugins:   appPlugins,
 		store:        store,
 		sqlDB:        sqlDB,
+		activity:     fileActivity,
 		worker:       worker,
 		idx:          idx,
 		pipeline:     pipeline,
@@ -1662,6 +1670,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		Share:                    shareSvc,
 		OnlyOffice:               ooSvc,
 		Ops:                      opsSvc,
+		Activity:                 fileActivity,
 		Doctor:                   newDoctorHandler(doctorCfg, dbDrv, sqlDB, store),
 		Trash:                    trashSvc,
 		Quota:                    quotaSvc,
@@ -2521,6 +2530,9 @@ func (s *Server) Start(ctx context.Context) error {
 		if s.idx != nil {
 			_ = s.idx.Close()
 		}
+		// After everything that writes a file has stopped: its last rows
+		// are written before the database closes.
+		s.activity.Close()
 		_ = s.sqlDB.Close()
 	}()
 

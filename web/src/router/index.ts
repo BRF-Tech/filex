@@ -562,6 +562,14 @@ const routes: RouteRecordRaw[] = [
         meta: { adminPerm: 'admin.audit', breadcrumb: 'nav.audit' },
       },
       {
+        // The file activity log (GitHub #191): read under the audit log's
+        // permission.
+        path: 'file-activity',
+        name: 'file-activity',
+        component: () => import('@/views/FileActivity.vue'),
+        meta: { adminPerm: 'admin.audit', breadcrumb: 'nav.fileActivity' },
+      },
+      {
         path: 'sync',
         name: 'sync',
         component: () => import('@/views/Sync.vue'),

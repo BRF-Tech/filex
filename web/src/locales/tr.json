@@ -130,6 +130,7 @@
     "apiMcp": "API / MCP",
     "grants": "Klasör erişimi",
     "audit": "Denetim kaydı",
+    "fileActivity": "Dosya etkinliği",
     "sync": "Senkron çalışmaları",
     "shares": "Paylaşımlar",
     "trash": "Çöp kutusu",
@@ -220,6 +221,7 @@
       "queue": "Arka plan işleri, ilerleme ve yeniden deneme",
       "tools": "Bilerek başlattığınız bakım işleri",
       "audit": "Yönetim panelinde yapılan her değişiklik",
+      "fileActivity": "Dosyalara her protokolden ne yapıldığı",
       "updates": "Yeni sürümler ve güncelleme kuralı",
       "about": "Sürüm ve derleme bilgisi",
       "aiAssistant": "Gezgindeki asistan: sağlayıcı, model, sınırlar",
@@ -1504,6 +1506,29 @@
     "filterResource": "Ne",
     "rawRecord": "Ham kayıt"
   },
+  "fileActivity": {
+    "title": "Dosya etkinliği",
+    "subtitle": "Her protokolden oluşturulan, değiştirilen, silinen, taşınan, indirilen ya da paylaşılan her dosya",
+    "fields": {
+      "time": "Zaman",
+      "user": "Kullanıcı",
+      "action": "İşlem",
+      "storage": "Depo",
+      "path": "Yol",
+      "size": "Boyut",
+      "protocol": "Protokol",
+      "ip": "IP",
+      "result": "Sonuç",
+      "from": "Başlangıç",
+      "to": "Bitiş",
+      "tenant": "Kiracı",
+      "version": "Sürüm"
+    },
+    "noResults": "Eşleşen dosya etkinliği yok",
+    "any": "{field}: tümü",
+    "exportCsv": "CSV olarak dışa aktar",
+    "dropped": "Sunucu başladığından beri {count} satır kaydedilemedi: günlük dosya işlemlerinin gerisinde kaldı."
+  },
   "sync": {
     "title": "Senkron çalışmaları",
     "subtitle": "Her depo için ETag-diff bazlı periyodik tarama",
@@ -1749,6 +1774,7 @@
       "queue": "işler, arka plan görevleri",
       "tools": "bakım, onarım",
       "audit": "kayıt, geçmiş, değişiklikler",
+      "fileActivity": "dosya günlüğü, dosya denetimi, indirmeler, yüklemeler, dosyayı kim değiştirdi, erişim günlüğü, CSV",
       "updates": "yükseltme, yeni sürüm",
       "about": "sürüm, derleme, lisans",
       "smtp": "e-posta sunucusu, giden posta",
@@ -4069,7 +4095,7 @@
         },
         "audit": {
           "label": "Denetim kaydını okuma",
-          "hint": "Denetim kaydını görme."
+          "hint": "Denetim kaydını ve dosya etkinliği günlüğünü görme."
         },
         "monitor": {
           "label": "İzleme",

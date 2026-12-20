@@ -111,6 +111,11 @@ func (h *AI) Download(w http.ResponseWriter, r *http.Request) {
 	if size > 0 {
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	}
+	if s, rel, err := h.ops.resolveStorage(r.Context(), r.URL.Query().Get("path")); err == nil {
+		var done func()
+		w, done = trackDownload(w, r, s.ID, rel, func() int64 { return size })
+		defer done()
+	}
 	_, _ = io.Copy(w, rc)
 }
 

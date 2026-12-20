@@ -109,6 +109,7 @@ describe('every admin page has one place in the menu', () => {
       queue: '/queue',
       tools: '/tools',
       audit: '/audit',
+      'file-activity': '/file-activity',
       doctor: '/doctor',
       updates: '/updates',
       about: '/about',
@@ -142,7 +143,7 @@ describe('the owner’s grouping', () => {
           ['integrations', ['archives', 'plugins', 'external', 'webhooks', 'notifications', 'api-mcp', 'ai-assistant']],
         ],
       ],
-      ['maintenance', [['maintenance', ['queue', 'tools', 'audit', 'doctor', 'updates', 'about']]]],
+      ['maintenance', [['maintenance', ['queue', 'tools', 'audit', 'file-activity', 'doctor', 'updates', 'about']]]],
     ]);
   });
 
@@ -198,6 +199,7 @@ const META: Record<string, { requiresAdmin?: boolean; adminPerm?: string }> = {
   grants: { requiresAdmin: true, adminPerm: 'admin.grants' },
   shares: { requiresAdmin: true, adminPerm: 'admin.shares' },
   audit: { requiresAdmin: true, adminPerm: 'admin.audit' },
+  'file-activity': { requiresAdmin: true, adminPerm: 'admin.audit' },
 };
 const metaOf = (route: string) => META[route] ?? { requiresAdmin: true };
 
@@ -242,7 +244,7 @@ describe('who sees what - the router guard’s rule, per page', () => {
     expect(all).toContain('tenancy');
     expect(all).not.toContain('tenants');
     expect(all).not.toContain('tenant-self');
-    expect(all).toHaveLength(1 + 41 - 2); // dashboard link + 41 pages (the AI assistant's since #269, Bot protection since #294, Templates since #314) - the two tenant pages
+    expect(all).toHaveLength(1 + 42 - 2); // dashboard link + 42 pages (the AI assistant's since #269, Bot protection since #294, Templates since #314, File activity since #519) - the two tenant pages
   });
 
   it('Multi-tenant mode to whoever may configure the instance (#167), under Settings → General', () => {
@@ -264,9 +266,9 @@ describe('who sees what - the router guard’s rule, per page', () => {
     expect(d).toEqual({ dashboard: ['(link)'], files: ['explore', 'sync', 'usage'], maintenance: ['queue'] });
   });
 
-  it('a delegated administrator holding admin.audit: the Audit log alone under Maintenance & records', () => {
+  it('a delegated administrator holding admin.audit: the Audit log and File activity alone under Maintenance & records', () => {
     const d = drawn(buildAdminNav(ctx({ isAdmin: false, perms: ['admin.audit'], platform: true })));
-    expect(d.maintenance).toEqual(['audit']);
+    expect(d.maintenance).toEqual(['audit', 'file-activity']);
     expect(d.people).toBeUndefined();
     expect(d.settings).toBeUndefined();
   });
@@ -295,7 +297,7 @@ describe('who sees what - the router guard’s rule, per page', () => {
       files: ['explore', 'admin-files', 'shares', 'trash', 'tagged', 'duplicates', 'storages', 'connections', 'sync'],
       people: ['users', 'groups', 'roles', 'grants'],
       settings: ['branding', 'templates', 'tenant-self', 'encryption', 'notifications', 'api-mcp'],
-      maintenance: ['tools', 'audit', 'about'],
+      maintenance: ['tools', 'audit', 'file-activity', 'about'],
     });
     expect(Object.keys(d)).toEqual(['dashboard', 'files', 'people', 'settings', 'maintenance']);
   });

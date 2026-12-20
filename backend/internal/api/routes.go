@@ -22,6 +22,7 @@ import (
 	"github.com/go-chi/cors"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/api/handlers"
 	"github.com/brf-tech/filex/backend/internal/appstore"
 	"github.com/brf-tech/filex/backend/internal/archivecli"
@@ -105,10 +106,13 @@ type Deps struct {
 	Thumbs   *thumb.Pipeline
 	// ThumbRefresh draws what a listing finds missing or stale. Nil: listings
 	// draw nothing (thumbnails off, or a test router).
-	ThumbRefresh    *thumb.Refresher
-	Share           *share.Service
-	OnlyOffice      *onlyoffice.Service
-	Ops             *ops.Service
+	ThumbRefresh *thumb.Refresher
+	Share        *share.Service
+	OnlyOffice   *onlyoffice.Service
+	Ops          *ops.Service
+	// Activity is the file activity log's writer and reader
+	// (internal/activity). Nil: the File activity page reads an empty log.
+	Activity        *activity.Recorder
 	Trash           *trash.Service
 	Quota           *quota.Service
 	Versions        *versioning.Service
@@ -485,6 +489,10 @@ func BuildRouter(d *Deps) http.Handler {
 
 	r.Use(LoggerAt(d.Cfg.BasePath))
 	r.Use(Recoverer)
+	// The file activity log's "from where" (internal/activity): the client's
+	// address as filex believes it (trusted proxies only), on every request,
+	// for the rows a handler or the write hook records further down.
+	r.Use(activitySource)
 	// Task #92: the ONLYOFFICE editor's frame on its own origin
 	// (FILEX_ONLYOFFICE_FRAME_ORIGIN, normally the document server's). On that
 	// host filex answers /filex-frame/editor and nothing else - never the SPA,
@@ -562,7 +570,9 @@ func BuildRouter(d *Deps) http.Handler {
 	// (X-Filex-Accept-Prepare) has to be able to read how long to wait.
 	// X-Filex-Text-Dialect: how a .csv an app reads is written (app_ui_csv.go),
 	// read by the explorer embedded on another origin too; X-Filex-Version:
-	// the version an app read, its next save's `expect` (app_ui_beside.go).
+	// the version an app read, its next save's `expect` (app_ui_beside.go), and
+	// the version of the text the built-in editor read (manager.go streamBody,
+	// save-text's `expect`, GitHub #190).
 	// WWW-Authenticate and Mcp-Session-Id: an MCP client running in a
 	// browser on a listed origin reads the OAuth challenge of a 401 and the
 	// session the MCP endpoint opened (docs/MCP.md, OAuth).
@@ -1066,6 +1076,7 @@ func BuildRouter(d *Deps) http.Handler {
 	// A demo's audit page is a public page. Hide the addresses of the people
 	// reading it — see handlers/demo_redact.go.
 	auditH.DemoMode = d.Cfg.Demo.Mode
+	activityH := &handlers.FileActivity{Store: d.Store, Rec: d.Activity, DemoMode: d.Cfg.Demo.Mode}
 	syncAdmH := handlers.NewSyncAdmin(d.Store)
 	sharesAdmH := handlers.NewSharesAdmin(d.Store)
 	sharesAdmH.AttachTenants(tenants)
@@ -2456,6 +2467,10 @@ func BuildRouter(d *Deps) http.Handler {
 				audit := handlers.RequireAdminPermission(d.ACL, perm.AdminAudit)
 				r.With(audit).Get("/audit", auditH.List)
 				r.With(audit).Get("/audit/", auditH.List)
+				// The file activity log (GitHub #191): read under the same
+				// permission as the audit log, never written through here.
+				r.With(audit).Get("/file-activity", activityH.List)
+				r.With(audit).Get("/file-activity.csv", activityH.CSV)
 
 				// Read-only views of the instance. Instance-wide ones keep
 				// their own requireSupertenant inside the handler.
@@ -3055,6 +3070,7 @@ func BuildRouter(d *Deps) http.Handler {
 	}
 	aiAdmin := handlers.NewAIAdmin(handlers.AIAdminDeps{
 		Store:           d.Store,
+		Activity:        d.Activity,
 		Caps:            d.Caps,
 		Worker:          d.Worker,
 		Queue:           d.Queue,

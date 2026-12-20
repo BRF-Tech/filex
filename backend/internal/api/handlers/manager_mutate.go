@@ -246,6 +246,7 @@ func (h *Manager) vfNewFolder(w http.ResponseWriter, r *http.Request) {
 		writeDriverErr(w, r, "mkdir", err)
 		return
 	}
+	writehook.OnFolderCreated(r.Context(), current.ID, normalizeDBPath(fullRel), writehook.OriginManager)
 
 	// Mirror into DB cache so the very next index call shows the dir.
 	parentID, err := h.lookupDirID(r.Context(), current.ID, parentRel)
@@ -1147,6 +1148,8 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 			// Refresh the row pointer so the index entry carries the
 			// new size/mime — IndexNode keys off node fields.
 			if fresh, _ := h.Store.GetNode(r.Context(), existing.ID); fresh != nil {
+				prev := existing.Size
+				fresh.PrevSize = &prev
 				h.indexNode(r.Context(), fresh)
 				// Re-upload of an existing node — the bytes changed so
 				// the stored thumb is stale. Mark it pending and let

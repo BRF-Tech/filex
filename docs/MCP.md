@@ -889,6 +889,14 @@ and the operator's addresses as the panel does.
   `admin_grant_set` (`user_id` or `group_id`), `admin_grant_revoke` (a
   person's grant) and `admin_group_grant_revoke` (a group's - the two are
   numbered apart).
+- **File activity** (0.72): `admin_file_activity_list` reads the file
+  activity log - one row per file operation on every protocol, newest first,
+  with who, the credential, the address, the protocol, the path, the sizes
+  and the result - with the page's filters (`from`, `to`, `user`, `user_id`,
+  `storage_id`, `path`, `action`, `protocol`, `result`, `tenant_id`, `page`,
+  `page_size`). A tenant's key reads its tenant's rows. Read-only, and an
+  `admin_audit_list` sibling: the audit log is the administrative trail, this
+  is what happened to files ([BACKEND.md](BACKEND.md#file-activity)).
 - **Storages** (0.50): `admin_storages_sync` takes `path` to rescan one
   folder instead of the whole storage (REST `?path=`), `admin_storages_sync_runs`
   and `admin_storages_drift` read a storage's own runs and drift report, and

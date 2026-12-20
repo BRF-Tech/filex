@@ -102,6 +102,11 @@ export const WEIGHTS = {
   ds: 0.75,
   db: 1,
   shots: 2.75,
+  // The desktop app on the real Electron (job/desktop.sh, #483): 0.8 GiB held,
+  // 1.45 at its peak (targeted-20261219-191355Z: the desktop build, a filex
+  // serve, the app and its CLI, the kept folders on the job's tmpfs /tmp),
+  // budgeted with room for a slower run's bigger /tmp.
+  desktop: 2.5,
 };
 
 /**
@@ -218,6 +223,9 @@ export const EXPECTED_MINUTES = {
   // The extra: shots as `pnpm shots` took on the host (8.6-9.9 min,
   // 0.50-0.52).
   shots: 10,
+  // keep-e2e twice (both unkeep answers, a server each) after the desktop
+  // app's build: 2 min on the build host (targeted-20261219-191355Z).
+  desktop: 3,
 };
 
 /**
@@ -453,13 +461,30 @@ export function fastGates(profile, env = {}) {
 }
 
 /**
+ * Whether a run plans the `desktop` job: the desktop app on the real Electron
+ * (job/desktop.sh, desktop/scripts/keep-e2e.mjs, #483 - the owner,
+ * 2026-12-19: no release while the desktop app's tests are red). The full and
+ * nightly profiles always do; a targeted run when CHAIN_DESKTOP=1 asks for
+ * it (with CHAIN_TARGETED_GATES=0: the build, then this job alone). Anything
+ * but unset, 1 or 0 is refused, and 0 is for a targeted run only: a full run
+ * without the desktop app is no full run.
+ */
+export function desktopJob(profile, env = {}) {
+  const v = String(env.CHAIN_DESKTOP ?? '').trim();
+  if (!['', '0', '1'].includes(v)) throw new Error(`CHAIN_DESKTOP=${v}: 1 or 0`);
+  if (v === '0' && profile !== 'targeted') throw new Error(`CHAIN_DESKTOP=0 is for a targeted run, not ${profile}: a ${profile} run always runs the desktop app`);
+  return profile === 'targeted' ? v === '1' : true;
+}
+
+/**
  * The plan of a profile.
  *
  *   full      the build; the web, docs and e2e-typecheck gates; the shard
- *             list's own check (scripts/test-shards.mjs check); the Go jobs
- *             (with PostgreSQL, MySQL, Redis, SMB); the migrations up and
- *             down on SQLite, PostgreSQL and MySQL; the -race jobs; and the
- *             browser list.
+ *             list's own check (scripts/test-shards.mjs check); the desktop
+ *             app on the real Electron (desktopJob); the Go jobs (with
+ *             PostgreSQL, MySQL, Redis, SMB); the migrations up and down on
+ *             SQLite, PostgreSQL and MySQL; the -race jobs; and the browser
+ *             list.
  *   nightly   what full runs, and the NIGHTLY_EXTRAS CHAIN_NIGHTLY_EXTRAS
  *             asks for in the browser round - one that needs the Document
  *             Server (DS_EXTRAS) right after the last line with it. A
@@ -470,7 +495,8 @@ export function fastGates(profile, env = {}) {
  *             the build alone, fastGates), then only what is asked
  *             for: CHAIN_GO_PKGS, CHAIN_RACE_PKGS, CHAIN_MIGRATE=1,
  *             CHAIN_CY_SPECS, CHAIN_E2E_GREP (on CHAIN_E2E_BROWSERS, with
- *             the Document Server unless CHAIN_E2E_DS=0), and the extras
+ *             the Document Server unless CHAIN_E2E_DS=0), CHAIN_DESKTOP=1
+ *             (the desktop app on the real Electron), and the extras
  *             CHAIN_EXTRAS names (targetedExtras: shots, a release's
  *             pictures).
  *
@@ -521,6 +547,7 @@ export function buildPlan({ profile, lists, env = {}, src = path.resolve(CHAIN_D
     }
   }
   if (shardsCheck) add({ name: 'shards-check', kind: 'shards-check', prio: 13, weight: WEIGHTS['shards-check'] });
+  if (desktopJob(profile, env)) add({ name: 'desktop', kind: 'desktop', prio: 90, weight: WEIGHTS.desktop });
 
   goList.forEach((g, i) =>
     add({ name: `go-${g.name}`, kind: 'go', prio: 20 + i, weight: weightOf(`go-${g.name}`, 'go'), db: true, env: testEnv(g) }),

@@ -564,6 +564,7 @@ func (a *Archive) DownloadArchive(w http.ResponseWriter, r *http.Request) {
 			slog.String("entry", s.Name), slog.Bool("partial", s.Partial),
 			slog.String("err", s.Err.Error()))
 	}
+	recordArchiveDownload(r.Context(), t.Name, t.Members, len(skips), err)
 	if err != nil {
 		// The body is already part-written, so there is no status left to
 		// send: the client sees a short archive, which is the signal. Release

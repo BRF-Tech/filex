@@ -214,7 +214,7 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 </td>
 <td width="50%" valign="top">
 
-![Searching a folder](https://filex.sh/shots/driveshell/driveshell-search-1440.2536c373425f.png)
+![Searching a folder](https://filex.sh/shots/driveshell/driveshell-search-1440.ae30290735c6.png)
 
 <sub>Searching this folder; `⌘K` / `Ctrl K` hands the query to the palette</sub>
 
@@ -377,7 +377,7 @@ Every storage and protocol feature in full: [docs/FEATURES.md → Storage and pr
 </td>
 <td width="50%" valign="top">
 
-![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.0c63b20d75ff.png)
+![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.e41a46b1ce95.png)
 
 <sub>API keys - mint your own, in the explorer or in an embed (a person's session or token; an embed proxied with one shared *app* token does not get this entry)</sub>
 
@@ -444,7 +444,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 <p align="center"><img src="https://filex.sh/shots/public-share.0e3ba07f7c88.png" alt="A public share link, as its recipient sees it" width="860"></p>
 
 <details>
-<summary><b>Screenshots of sharing and protection</b> - the Share dialog, what the recipient sees, My shares, who may encrypt, uploaders, mail and page templates</summary>
+<summary><b>Screenshots of sharing and protection</b> - the Share dialog, what the recipient sees, My shares, who may encrypt, uploaders, mail and page templates, the file activity log</summary>
 
 <table>
 <tr>
@@ -519,6 +519,13 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 <sub>Templates - every mail filex sends and every page a link opens is HTML and CSS you can rewrite, with a live preview and a test mail; a tenant's administrator rewrites their own tenant's, and an edited template runs in a sandbox and carries no script ([docs/TEMPLATES.md](docs/TEMPLATES.md))</sub>
 
 </td>
+<td width="50%" valign="top">
+
+![Admin → File activity: a folder made, files created, renamed, downloaded through an API key, written over WebDAV and moved to the trash](https://filex.sh/shots/fileactivity/file-activity-1440.a0064c74885e.png)
+
+<sub>File activity - one row for every file created, changed, moved, deleted or downloaded and every access given or taken away, on every protocol, with who, the key or link it came through and from where; filtered, exported as CSV, and a tenant's administrator reads their tenant's rows ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md#file-activity))</sub>
+
+</td>
 </tr>
 </table>
 
@@ -588,7 +595,7 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 <tr>
 <td width="50%" valign="top">
 
-![The sign-in form on a locked account](https://filex.sh/shots/loginsecurity/login-locked-1440.2c8df0d4b8c2.png)
+![The sign-in form on a locked account](https://filex.sh/shots/loginsecurity/login-locked-1440.65124ae93514.png)
 
 <sub>…and what a locked account's sign-in form says, counting the lock down on its button</sub>
 
@@ -1166,7 +1173,7 @@ Cloudflare Access.
 | **Sign-in** | OIDC, LDAP / Active Directory, Windows and Linux accounts, sign-in attempt limits, and a bot check on the sign-in and the public forms - Turnstile or reCAPTCHA, with a local proof of work when the provider is down ([SSO](docs/SSO.md), [LDAP](docs/LDAP.md), [OS accounts](docs/OS-LOGIN.md), [Bot protection](docs/BOT-PROTECTION.md)) |
 | **People and access** | Roles and per-person permissions, groups, per-folder access, what a new account starts with - its role, access and storage quota, for everyone or per role - open sign-up and native multi-tenancy, with a storage quota per tenant and its people added and moved on the panel ([Permissions](docs/PERMISSIONS.md), [Groups](docs/GROUPS.md), [New accounts](docs/RBAC.md#what-a-new-account-starts-with), [Quotas](docs/QUOTAS.md#the-quota-a-new-account-starts-with), [Multi-tenancy](docs/MULTI-TENANCY.md), [A tenant's people](docs/TENANT-ADMIN.md#a-tenants-people)) |
 | **Sharing** | Public links with a PIN, an expiry and a download limit, file requests and share invites by email ([Sharing](docs/SHARING.md)); screenshot tools and scripts that upload and get a link back ([Uploaders](docs/UPLOADERS.md)); short links through an app ([Short links](docs/APP-PLUGINS.md#short-links)); every mail and public page an editable template ([Templates](docs/TEMPLATES.md)) |
-| **Protection** | Trash and version history, optional ClamAV scanning, end-to-end encrypted folders, replication to a second storage (with an initial copy of what is already there) and an audit log ([Trash & versioning](docs/TRASH-VERSIONING.md), [Protection](docs/PROTECTION.md), [E2E encryption](docs/E2E-ENCRYPTION.md), [Replication](docs/REPLICATION.md), [Audit log](docs/BACKEND.md#admin-audit-log)) |
+| **Protection** | Trash and version history, optional ClamAV scanning, end-to-end encrypted folders, replication to a second storage (with an initial copy of what is already there), an audit log and a file activity log - every file operation and download on every protocol, with who and from where, filtered and exported as CSV ([Trash & versioning](docs/TRASH-VERSIONING.md), [Protection](docs/PROTECTION.md), [E2E encryption](docs/E2E-ENCRYPTION.md), [Replication](docs/REPLICATION.md), [Audit log](docs/BACKEND.md#admin-audit-log), [File activity](docs/ADMIN-PANEL.md#file-activity)) |
 | **Viewers and editors** | Images, video, audio, PDF, Markdown, code (Monaco), Office documents in the office editor app or through ONLYOFFICE, draw.io diagrams, Mermaid diagrams drawn and edited as text, 3D models, and archives in ZIP, 7z and TAR; a video the browser cannot play says so and opens in the video player app, which converts it on the server ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archives](docs/ARCHIVES.md), [GPU installation](docs/INSTALLATION.md#gpu-installation-for-videos)) |
 | **Search and thumbnails** | Permission-aware full-text search, searches saved to your account, optional OCR for scanned PDFs, and thumbnails for images, video, PDF, folders and Office documents - drawn on the server by the office editor app's engine or a connected ONLYOFFICE ([Search](docs/SEARCH.md), [Saved searches](docs/SEARCH.md#saved-searches), [OCR](docs/SEARCH.md#scanned-pdf-indexing), [Thumbnails](docs/thumbnails.md)) |
 | **Real-time** | Presence and live file updates over WebSocket, and editing a file together in an app, through filex's relay ([Realtime](docs/REALTIME.md), [Editing together](docs/APP-PLUGINS-API.md#editing-together-coedit-056)) |

@@ -2283,9 +2283,12 @@ func (s *Store) ResolveConflict(ctx context.Context, id int64, resolution string
 
 func (s *Store) InsertAuditEntry(ctx context.Context, e *model.AuditEntry) error {
 	mj, _ := json.Marshal(e.Metadata)
+	// The row's tenant is fixed now (model.AuditEntry.TenantID): the one
+	// given, else the acting account's tenant at this moment.
 	_, err := s.conn(ctx).ExecContext(ctx,
-		`INSERT INTO audit_log (user_id, action, target_type, target_id, metadata_json, ip) VALUES ($1,$2,$3,$4,$5::jsonb,$6)`,
-		e.UserID, e.Action, e.TargetType, e.TargetID, string(mj), e.IP)
+		`INSERT INTO audit_log (user_id, action, target_type, target_id, metadata_json, ip, tenant_id)
+		 VALUES ($1,$2,$3,$4,$5::jsonb,$6, COALESCE($7::bigint, (SELECT provider_id FROM users WHERE id = $1)))`,
+		e.UserID, e.Action, e.TargetType, e.TargetID, string(mj), e.IP, e.TenantID)
 	return err
 }
 
@@ -2294,7 +2297,7 @@ func (s *Store) ListAuditRecent(ctx context.Context, limit int) ([]*model.AuditE
 		limit = 100
 	}
 	rows, err := s.conn(ctx).QueryContext(ctx,
-		`SELECT id, user_id, action, COALESCE(target_type,''), COALESCE(target_id,''), metadata_json::text, COALESCE(ip,''), created_at FROM audit_log ORDER BY created_at DESC LIMIT $1`, limit)
+		`SELECT id, user_id, action, COALESCE(target_type,''), COALESCE(target_id,''), metadata_json::text, COALESCE(ip,''), created_at, tenant_id FROM audit_log ORDER BY created_at DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -2303,7 +2306,7 @@ func (s *Store) ListAuditRecent(ctx context.Context, limit int) ([]*model.AuditE
 	for rows.Next() {
 		e := &model.AuditEntry{}
 		var meta string
-		if err := rows.Scan(&e.ID, &e.UserID, &e.Action, &e.TargetType, &e.TargetID, &meta, &e.IP, &e.CreatedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.UserID, &e.Action, &e.TargetType, &e.TargetID, &meta, &e.IP, &e.CreatedAt, &e.TenantID); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(meta), &e.Metadata)
@@ -2885,6 +2888,13 @@ func (s *Store) CountQueueDepth(ctx context.Context) (int64, error) {
 
 // ListAuditFiltered returns paginated audit entries with user_email join + filters.
 func (s *Store) ListAuditFiltered(ctx context.Context, userID *int64, action string, from, to *time.Time, limit, offset int) ([]*db.AuditEntryWithUser, int64, error) {
+	return s.ListAuditPage(ctx, db.AuditQuery{UserID: userID, Action: action, From: from, To: to, Limit: limit, Offset: offset})
+}
+
+// ListAuditPage implements db.Store: the tenant is a condition of the query,
+// so the page is full and the total counts the tenant's rows.
+func (s *Store) ListAuditPage(ctx context.Context, q db.AuditQuery) ([]*db.AuditEntryWithUser, int64, error) {
+	limit, offset, action, from, to := q.Limit, q.Offset, q.Action, q.From, q.To
 	if limit <= 0 || limit > 500 {
 		limit = 50
 	}
@@ -2894,9 +2904,14 @@ func (s *Store) ListAuditFiltered(ctx context.Context, userID *int64, action str
 	cond := "1=1"
 	args := []any{}
 	idx := 1
-	if userID != nil {
+	if q.TenantID != nil {
+		cond += fmt.Sprintf(" AND a.tenant_id = $%d", idx)
+		args = append(args, *q.TenantID)
+		idx++
+	}
+	if q.UserID != nil {
 		cond += fmt.Sprintf(" AND a.user_id = $%d", idx)
-		args = append(args, *userID)
+		args = append(args, *q.UserID)
 		idx++
 	}
 	if prefixes, ok := db.AuditActionPrefixes(action); ok {
@@ -2934,7 +2949,7 @@ func (s *Store) ListAuditFiltered(ctx context.Context, userID *int64, action str
 	args = append(args, limit, offset)
 	rows, err := s.conn(ctx).QueryContext(ctx, `
 		SELECT a.id, a.user_id, COALESCE(u.email,''), a.action, COALESCE(a.target_type,''),
-		       COALESCE(a.target_id,''), COALESCE(a.metadata_json::text,''), COALESCE(a.ip,''), a.created_at
+		       COALESCE(a.target_id,''), COALESCE(a.metadata_json::text,''), COALESCE(a.ip,''), a.created_at, a.tenant_id
 		FROM audit_log a
 		LEFT JOIN users u ON u.id = a.user_id
 		WHERE `+cond+`
@@ -2949,7 +2964,7 @@ func (s *Store) ListAuditFiltered(ctx context.Context, userID *int64, action str
 		entry := &model.AuditEntry{}
 		var metaJSON string
 		row := &db.AuditEntryWithUser{Entry: entry}
-		if err := rows.Scan(&entry.ID, &entry.UserID, &row.UserEmail, &entry.Action, &entry.TargetType, &entry.TargetID, &metaJSON, &entry.IP, &entry.CreatedAt); err != nil {
+		if err := rows.Scan(&entry.ID, &entry.UserID, &row.UserEmail, &entry.Action, &entry.TargetType, &entry.TargetID, &metaJSON, &entry.IP, &entry.CreatedAt, &entry.TenantID); err != nil {
 			return nil, 0, err
 		}
 		if metaJSON != "" {

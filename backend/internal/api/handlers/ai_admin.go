@@ -17,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/archivecli"
 	"github.com/brf-tech/filex/backend/internal/assoc"
 	"github.com/brf-tech/filex/backend/internal/auth"
@@ -84,6 +85,7 @@ type AIAdmin struct {
 	queue       *Queue
 	notif       *Notifications
 	audit       *Audit
+	activity    *FileActivity
 	loginSec    *LoginSecurity
 	grants      *Grants
 	// Plugins: READ and REQUEST only (plugin_requests.go). The install,
@@ -195,6 +197,9 @@ type AIAdminDeps struct {
 	// page's card (one record of each key's agent). Nil = a handler of its own
 	// with no agent heard (tests that build the surface alone).
 	Watch *StorageWatch
+	// Activity reads the file activity log for admin_file_activity_list.
+	// Nil = an empty log.
+	Activity *activity.Recorder
 }
 
 // newTrashWithOps is the trash handler with the queue "empty the trash now"
@@ -229,6 +234,7 @@ func NewAIAdmin(d AIAdminDeps) *AIAdmin {
 		queue:       newQueueWithStore(d.Queue, d.Store),
 		notif:       NewNotifications(d.Notify, d.Store, acl.New(d.Store)),
 		audit:       newDemoAwareAudit(d),
+		activity:    &FileActivity{Store: d.Store, Rec: d.Activity, DemoMode: d.DemoMode},
 		loginSec:    newDemoAwareLoginSecurity(d),
 		grants:      NewGrants(d.Store, acl.New(d.Store)),
 		plugins:     NewPlugins(d.Plugins, false),
@@ -492,6 +498,7 @@ func (a *AIAdmin) Register(r chi.Router) {
 	r.Route("/audit", func(r chi.Router) {
 		r.Get("/", a.audit.List)
 	})
+	r.Get("/file-activity", a.activity.List)
 
 	// Sign-in security: settings, locks, the sign-in trail.
 	r.Route("/login-security", func(r chi.Router) {
@@ -1260,6 +1267,12 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 	regAdminTool(r, "admin_audit_list", "List audit log entries. filters: {user_id, action, from, to, limit, offset}. Each entry carries label (the action in words, e.g. \"User: password reset\") and target_label (which thing, in words) beside the raw action and target; resources lists the values the action filter takes, each with its label.",
 		func(in adminFiltersIn) reqSpec {
 			return reqSpec{handler: a.audit.List, method: http.MethodGet, path: "/api/ai/admin/audit", query: filtersToQuery(in.Filters)}
+		})
+
+	// ── file activity (GitHub #191) ──
+	regAdminTool(r, "admin_file_activity_list", "List the file activity log: one row per file operation on every protocol (create, modify, delete, trash, rename, move, copy, mkdir, download, permission_set, permission_revoke, version_restore), newest first, with who (user, credential), from where (ip, protocol: web, api, mcp, webdav, s3, sftp, ftps, nfs, share, office, plugin), the storage, path and destination, size before and after, version and result. filters: {from, to (RFC 3339), user (part of the address), user_id, storage_id, path (part of the path), action, protocol (comma lists), result (ok|error), tenant_id (platform operator only), page, page_size}. A tenant administrator reads their tenant's rows only. stats counts the rows the writer dropped. Read-only: nothing changes or deletes a row.",
+		func(in adminFiltersIn) reqSpec {
+			return reqSpec{handler: a.activity.List, method: http.MethodGet, path: "/api/ai/admin/file-activity", query: filtersToQuery(in.Filters)}
 		})
 
 	// ── sign-in security ──

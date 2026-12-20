@@ -221,6 +221,9 @@ func (h *Share) HandleBrowseFile(w http.ResponseWriter, r *http.Request) {
 
 	// A read door: a file request is a blind drop and lists nothing (linkAt).
 	resolved, err := linkAt(r.Context(), h.Store, tok, model.DoorRead)
+	if err == nil {
+		r = r.WithContext(shareActivity(r.Context(), resolved))
+	}
 	if err != nil || resolved.IsExpired(time.Now()) ||
 		!linkCreatorAllows(r.Context(), h.ACL, h.Store, resolved, h.Tenants.MultiTenant) {
 		http.Error(w, "not found", http.StatusNotFound)
@@ -356,6 +359,10 @@ func (h *Share) HandleBrowseFile(w http.ResponseWriter, r *http.Request) {
 	}
 	if thumb {
 		w.Header().Set("Cache-Control", "private, max-age=3600")
+	} else if disposition == "attachment" {
+		var done func()
+		w, done = trackDownload(w, r, node.StorageID, full, func() int64 { return obj.Size })
+		defer done()
 	}
 	// Slot already claimed above; a half-finished transfer still counts.
 	_, _ = io.Copy(w, rc)

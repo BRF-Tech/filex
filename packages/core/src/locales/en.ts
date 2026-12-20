@@ -213,6 +213,8 @@ export const en: Record<string, string> = {
   'viewer.save': 'Save (Ctrl+S)',
   'viewer.saved': 'Saved',
   'viewer.save_error': 'Error',
+  'viewer.save_conflict': 'Changed elsewhere since you opened it. Save again to replace it with your text.',
+  'viewer.save_lost': 'Your last changes to {name} could not be saved.',
   'viewer.editor_loading': 'Loading editor…',
   'viewer.no_preview': 'No preview for this file type yet.',
   /* A video this browser cannot play (#145, VideoPreview): the reason is the

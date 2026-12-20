@@ -522,4 +522,10 @@ type AuditEntry struct {
 	Metadata   map[string]interface{} `json:"metadata,omitempty"`
 	IP         string                 `json:"ip,omitempty"`
 	CreatedAt  time.Time              `json:"created_at"`
+	// TenantID is the tenant the row belongs to (audit_log.tenant_id), fixed
+	// when it is written. Left nil, the store writes the acting account's
+	// tenant at that moment; a row with no account stays nil and only the
+	// platform operator reads it. A tenant administrator's Audit page reads
+	// rows by this (GitHub #191).
+	TenantID *int64 `json:"tenant_id,omitempty"`
 }

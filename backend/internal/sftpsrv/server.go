@@ -47,6 +47,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2epolicy"
 	"github.com/brf-tech/filex/backend/internal/filebody"
@@ -309,6 +310,7 @@ func (s *Server) handleConn(nc net.Conn) {
 	// deleting the token it logged in with did exactly nothing to the session
 	// that token had already opened. Closing the ssh.ServerConn is the hang-up:
 	// it tears down every channel on it, so a transfer in flight stops too.
+	sess.remote = remote
 	sess.live = s.cfg.Auth.Enter(sess.principal, "sftp", remote, sess.login, func() {
 		_ = sconn.Close()
 	})
@@ -485,6 +487,17 @@ func (b *banList) ok(host string) {
 
 // ctxFor returns a context carrying the session's identity and tenant scope,
 // exactly as an HTTP handler that went through the middleware chain would have.
+//
+// And the file activity log's source: the client's address, the protocol and
+// the credential (an API key or a registered SSH key; a password names none).
 func (s *Server) ctxFor(sess *session) context.Context {
-	return sess.principal.WithContext(context.Background())
+	ctx := sess.principal.WithContext(context.Background())
+	cred := ""
+	switch p := sess.principal; {
+	case p.Token != nil:
+		cred = "token:" + p.Token.Label
+	case p.SSHKey != nil:
+		cred = "ssh-key:" + p.SSHKey.Name
+	}
+	return activity.WithSource(ctx, activity.Source{IP: sess.remote, Protocol: activity.ProtocolSFTP, Credential: cred})
 }

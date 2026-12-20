@@ -201,9 +201,16 @@ func (h *file) ReadAt(p []byte, off int64) (int, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if off >= h.size {
+		if off == 0 && !h.write {
+			h.fs.downloaded(h.target, 0)
+		}
 		return 0, io.EOF
 	}
-	return h.spool.ReadAt(p, off)
+	n, err := h.spool.ReadAt(p, off)
+	if off == 0 && n > 0 && !h.write {
+		h.fs.downloaded(h.target, h.size)
+	}
+	return n, err
 }
 
 func (h *file) Write(p []byte) (int, error) {

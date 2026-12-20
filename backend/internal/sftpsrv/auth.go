@@ -35,6 +35,8 @@ type session struct {
 	// connection is accepted. Nil until then, and nil in tests that drive the
 	// handlers directly — every use must tolerate that.
 	live *protocolauth.LiveSession
+	// remote is the client's address (no port), for the file activity log.
+	remote string
 }
 
 // permissionsKey is where the session is stashed between the auth callback and

@@ -55,6 +55,10 @@ fi
 mkdir -p "$OUT/.github/workflows"
 cp "$SRC/packaging/windows-lab/spike.yml" "$OUT/.github/workflows/spike.yml"
 cp "$SRC/packaging/windows-lab/spike.ps1" "$SRC/packaging/windows-lab/verb.ps1" "$SRC/packaging/windows-lab/README.md" "$OUT/"
+# The desktop app's keep-e2e (keep.yml) checks filex out from its public
+# repository at the ref it is given: only its runner goes here.
+cp "$SRC/packaging/windows-lab/keep.yml" "$OUT/.github/workflows/keep.yml"
+cp "$SRC/packaging/windows-lab/keep.ps1" "$SRC/desktop/scripts/lib/keep-storage.mjs" "$OUT/"
 
 if [ -n "$BACKEND_LIST" ]; then
   [ -f "$BACKEND_LIST" ] || { echo "no backend file list $BACKEND_LIST" >&2; exit 2; }

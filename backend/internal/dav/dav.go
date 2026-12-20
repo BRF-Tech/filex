@@ -37,6 +37,7 @@ import (
 	"golang.org/x/net/webdav"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/auth/drivers/apitoken"
 	"github.com/brf-tech/filex/backend/internal/basepath"
@@ -219,6 +220,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 2026-08-05). Both halves come from protocolauth now, so a protocol
 	// cannot attach one and forget the other.
 	r = r.WithContext(p.WithContext(r.Context()))
+	// The file activity log's source for what this request does, and - for a
+	// GET of the whole file - the mark that the file it opens is a download
+	// (readFile.Close). A ranged GET is a player or a resumed transfer asking
+	// for a piece: not a download of its own.
+	r = r.WithContext(activity.WithSource(r.Context(), activity.Source{
+		IP: clientip.FromRequest(r), Protocol: activity.ProtocolWebDAV, Credential: davCredential(p),
+	}))
+	if r.Method == http.MethodGet {
+		if rg := strings.TrimSpace(r.Header.Get("Range")); rg == "" || rg == "bytes=0-" {
+			r = r.WithContext(context.WithValue(r.Context(), downloadKey{}, true))
+		}
+	}
 
 	if status, msg := h.preGate(r, p); status != 0 {
 		http.Error(w, msg, status)

@@ -13,6 +13,7 @@ import (
 
 	ftpserver "github.com/fclairamb/ftpserverlib"
 
+	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/protoperm"
@@ -55,6 +56,9 @@ func (f *fs) openRead(name string, offset int64) (ftpserver.FileTransfer, error)
 		return nil, os.ErrInvalid
 	}
 	r := &download{fs: f, size: stat.Size}
+	// A REST resume (offset > 0) is the rest of a download, not a new one:
+	// only a transfer from the first byte is a row (activity.Read).
+	r.act = activity.NewRead(f.ctx, t.Storage.ID, t.Rel, stat.Size)
 	r.open = func(at int64) (io.ReadCloser, error) {
 		if at <= 0 {
 			return src.Open(context.WithoutCancel(f.ctx))
@@ -85,6 +89,8 @@ type download struct {
 	mu  sync.Mutex
 	rc  io.ReadCloser
 	pos int64
+
+	act *activity.Read
 }
 
 func (d *download) Read(p []byte) (int, error) {
@@ -98,6 +104,7 @@ func (d *download) Read(p []byte) (int, error) {
 		d.rc = rc
 	}
 	n, err := d.rc.Read(p)
+	d.act.Saw(d.pos, n)
 	d.pos += int64(n)
 	return n, err
 }
@@ -136,6 +143,7 @@ func (d *download) Seek(offset int64, whence int) (int64, error) {
 }
 
 func (d *download) Close() error {
+	d.act.Done()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.rc != nil {

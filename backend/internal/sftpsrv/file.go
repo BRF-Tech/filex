@@ -16,6 +16,7 @@ import (
 
 	"github.com/pkg/sftp"
 
+	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/filebody"
 	"github.com/brf-tech/filex/backend/internal/perm"
@@ -71,7 +72,8 @@ func (f *fs) Fileread(r *sftp.Request) (io.ReaderAt, error) {
 	if stat.Kind == storage.KindDirectory {
 		return nil, os.ErrInvalid
 	}
-	return &reader{fs: f, src: src, size: stat.Size, name: t.Rel}, nil
+	return &reader{fs: f, src: src, size: stat.Size, name: t.Rel,
+		act: activity.NewRead(f.ctx, t.Storage.ID, t.Rel, stat.Size)}, nil
 }
 
 // reader serves ReadAt from a backend that may only be able to stream.
@@ -88,9 +90,19 @@ type reader struct {
 	// answer an arbitrary offset, so the object is pulled once into a temp file
 	// and served from there.
 	seq *os.File
+
+	// act is the download the file activity log records when the handle
+	// closes: the client asks for pieces in any order, from several workers.
+	act *activity.Read
 }
 
 func (r *reader) ReadAt(p []byte, off int64) (int, error) {
+	n, err := r.readAt(p, off)
+	r.act.Saw(off, n)
+	return n, err
+}
+
+func (r *reader) readAt(p []byte, off int64) (int, error) {
 	if off >= r.size {
 		return 0, io.EOF
 	}
@@ -218,6 +230,7 @@ func (r *reader) readViaSpill(p []byte, off int64) (int, error) {
 }
 
 func (r *reader) Close() error {
+	r.act.Done()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.blocks = nil

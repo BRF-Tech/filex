@@ -26,8 +26,9 @@
 //   3. A run that promises nothing comes on screen (the Store package run,
 //      its step 7) hides every program it starts, waited for or not.
 // A file that stops before its work anywhere but Linux
-// (`if (process.platform !== 'linux') { ... return }`, scripts/chain) is
-// left out: nothing it starts runs on Windows.
+// (`if (process.platform !== 'linux') { ... return }`, scripts/chain, and
+// the release's Linux gates in scripts/release/gates) is left out: nothing
+// it starts runs on Windows.
 //
 // Run:  cd web && npx vitest run tests/quality/hiddenConsoleWindows.test.ts
 
@@ -117,7 +118,7 @@ describe('no script or test puts a console window on the screen (#197)', () => {
   it('leaves out only files that stop anywhere but Linux before their work', () => {
     const left = [...sources].filter(([, src]) => readLaunches(src).linuxOnly).map(([rel]) => rel);
     expect(left).toEqual(expect.arrayContaining(['scripts/chain/nightly.mjs', 'scripts/chain/run.mjs']));
-    for (const rel of left) expect(rel, 'a file outside the Linux build host tooling').toMatch(/^scripts\/(?:chain|gitlab-runner)\//);
+    for (const rel of left) expect(rel, 'a file outside the Linux build host tooling').toMatch(/^scripts\/(?:chain|gitlab-runner|release\/gates)\//);
   });
 
   it('the scan would catch the launches #197 found, and only those', () => {

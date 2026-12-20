@@ -525,7 +525,19 @@ by side:
   PostgreSQL, MySQL, Redis and Samba; the migrations up, down three steps and
   up again on SQLite, PostgreSQL and MySQL through the real CLI; and the
   `-race` shards, where the -race binary of `internal/api/handlers` and of
-  `internal/wasmplugin` is built once and every shard of it runs it.
+  `internal/wasmplugin` is built once and every shard of it runs it;
+- **the desktop app on the real Electron** (the `desktop` job,
+  `scripts/chain/job/desktop.sh`, #483): `desktop/scripts/keep-e2e.mjs`
+  under Xvfb, once for each answer to the unkeep question, against a
+  `filex serve` of the binary the build made, started fresh for each answer
+  with a storage of its own. Electron keeps its secrets in a real
+  gnome-keyring there (unlocked with a throwaway password), so the job runs
+  a copy of `playwright-core` whose Electron loader leaves out
+  `--password-store=basic` and `--use-mock-keychain`
+  (`FILEX_E2E_PLAYWRIGHT_CORE`; the tree's package is never edited).
+  `ci.yml`'s Linux keep part runs this same script, and its two Windows
+  parts the lab's runner (Release process, step 6); here it is the quick
+  answer before a release, not the gate.
 
 The Go and `-race` jobs are the shards of `scripts/test-shards.json` (Shards,
 above): the chain asks `node scripts/test-shards.mjs go --profile go|race
@@ -544,10 +556,13 @@ gone to GitHub (The nightly run, below: a person's run since #361);
 `targeted` runs the build and
 its fast gates, then only what is asked for (`CHAIN_GO_PKGS`,
 `CHAIN_RACE_PKGS`, `CHAIN_MIGRATE=1`, `CHAIN_CY_SPECS`, `CHAIN_E2E_GREP` on
-`CHAIN_E2E_BROWSERS`, and `CHAIN_EXTRAS` - extras by name: `shots` for a
+`CHAIN_E2E_BROWSERS`, `CHAIN_DESKTOP=1` for the desktop app, and
+`CHAIN_EXTRAS` - extras by name: `shots` for a
 release's pictures, which `CHAIN_SHOTS_ONLY` narrows to some shot scripts;
 `CHAIN_TARGETED_GATES=0` leaves the fast gates out, so the pictures of a
-commit those gates passed on take the build and the shots job alone). `CHAIN_E2E_GREP` reaches Playwright's `--grep`
+commit those gates passed on take the build and the shots job alone). The
+full and nightly profiles always run the desktop job; `CHAIN_DESKTOP=0` is
+refused there. `CHAIN_E2E_GREP` reaches Playwright's `--grep`
 as one argument, spaces and all (a test title, or `01-smoke 02-`): a browser
 line's arguments travel to its job one a line (split into words, as they
 were before #244, every word after the first became a file filter).
@@ -2675,7 +2690,8 @@ red run spends no version number: fix `main` and resume.
 GitHub built** (#361, the owner's rule of 2026-11-18). Here the tool runs the
 builds with vue-tsc, `go vet`, the embedded UI check, the desktop typecheck
 and - in a release that reaches the desktop app - the Store copy (step 6);
-every test suite and both image builds are parts of `ci.yml`'s full matrix on
+every test suite, the desktop app's end-to-end run on the real Electron
+(keep-e2e) included, and both image builds are parts of `ci.yml`'s full matrix on
 the export commit, which the gate waits for with the release's dry run, in
 every profile (step 7); and the images that dry run built are pulled by digest
 and run here before the tag (step 7, the candidate).
@@ -3063,6 +3079,28 @@ waits for it (`scripts/train/when-done.mjs`) instead of being watched.
    (cd desktop && pnpm run build && node scripts/fetch-cli.mjs --platform win32 && pnpm e2e:store)  # Windows, Developer Mode: the Store package as a Store copy; no window comes on screen (--keep-windows-hidden), only a test toast
    ```
 
+   **keep-e2e holds every release** (#483, the owner on 2026-12-19: no
+   release while the desktop app's tests are red, and nobody has to ask for
+   them). The desktop app, the real Electron driven by Playwright, keeps
+   folders and files of the binary just built: *Keep on this computer*, the
+   filex folder moved, *Sync this folder…* and *Sync this file…*, *Keep
+   online only* with both answers, an account's own folder kept by itself.
+   It is three parts of `ci.yml`'s full matrix (`Desktop keep-e2e (Linux
+   x64)`, `(Windows x64)`, `(Windows arm64)`; a pull request runs the
+   Linux one), read at the gate stage like every suite (step 7) - nobody
+   starts it by hand. Linux runs the chain's own job script
+   (`scripts/chain/job/desktop.sh`), Windows `packaging/windows-lab/keep.ps1`,
+   both answers each. Until 2026-12-19 it was a pretag gate here; a `full`
+   release still runs it here: on Linux
+   `node scripts/release/gates/desktop-keep.mjs bin/filex-release-e2e` (the
+   job script in the chain's Playwright image, a container of its own:
+   `FILEX_RELEASE_CPUS` CPUs, 6 GiB, at most 45 minutes, as the user that
+   cuts the release; in the release workspace the checkout is mounted from
+   the workspace's volume at its subpath, read with `docker inspect`, and
+   `FILEX_RELEASE_CONTAINER` names the workspace's container if
+   `/proc/self/mountinfo` cannot), on Windows the desktop app's build and
+   `keep.ps1` for both answers.
+
    **The Store copy runs only in a release that reaches the desktop app**
    (#361): when no file changed since the last tag reaches the desktop
    surface (`scripts/release/surfaces.mjs`), the Store package carries
@@ -3093,7 +3131,7 @@ waits for it (`scripts/train/when-done.mjs`) instead of being watched.
 
    | Profile | Here, in `pretag` (before the export) | Here, during the `gate` stage | GitHub, on the export commit (step 7) |
    |---|---|---|---|
-   | `minor` (the default) | the light gates: the builds with vue-tsc, `go vet`, the embedded UI check, the desktop typecheck, and the Store copy when the release reaches the desktop app | the candidate: the dry run's images by digest, their binary, the shop window (with `--gate circleci`: what CircleCI does not run) | every heavy suite, in `ci.yml`'s full matrix: both images, the unit suites in UTC and on Istanbul's clock, the desktop unit suite, the docs site, the Go suite in shards and again under `-race`, the migrations on three engines and through the CLI, Cypress, Playwright on three engines in parts and the Document Server specs with one, the store and S3 lines; and the dry run of the whole release |
+   | `minor` (the default) | the light gates: the builds with vue-tsc, `go vet`, the embedded UI check, the desktop typecheck, and the Store copy when the release reaches the desktop app | the candidate: the dry run's images by digest, their binary, the shop window (with `--gate circleci`: what CircleCI does not run) | every heavy suite, in `ci.yml`'s full matrix: both images, the unit suites in UTC and on Istanbul's clock, the desktop unit suite, the docs site, the Go suite in shards and again under `-race`, the migrations on three engines and through the CLI, Cypress, Playwright on three engines in parts and the Document Server specs with one, the store and S3 lines, the desktop app end to end on the real Electron (keep-e2e) on Linux, Windows x64 and Windows arm64; and the dry run of the whole release |
    | `patch` (X.Y.Z+1 only) | the same light gates | the same | the same as a minor: every suite |
    | `server` (X.Y.Z+1 that reaches the server alone, chosen by itself) | the server's light gates: the builds, `go vet`, the embedded UI check; nothing of the desktop app | the same | the same as a minor: every suite, before the tag ([A server patch](#a-server-patch)) |
    | `full` | everything here as well, as every release did up to 0.52: a person's choice, for a day no CI can be trusted | the same | the same |
@@ -4042,6 +4080,22 @@ ones not yet published apply on top of one another in this order:
     `ciFullMatrix.test.ts` holds it; its guard runs in the export gate and on
     a public `ci.yml` that has the step, so the nights between the merge and
     the release that lands it stay green.
+28. `ci-desktop-keep.patch` (#483, #514, after 0.71), on top of 27: a
+    `keep` part in `ci.yml` - the desktop app end to end on the real
+    Electron (`desktop/scripts/keep-e2e.mjs`), both answers to the unkeep
+    question, against a fresh `filex serve` of the binary the part built.
+    Its rows come from `scripts/ci-parts.mjs` (`KEEP_ROWS`, the plan job's
+    new `keep` output): `Desktop keep-e2e (Linux x64)` on ubuntu-24.04
+    runs `scripts/chain/job/desktop.sh` after installing what that script
+    installs only as root (dbus-x11, gnome-keyring, libsecret, gio, xvfb);
+    `(Windows x64)` on windows-latest and `(Windows arm64)` on
+    windows-11-arm build the desktop app and run
+    `packaging/windows-lab/keep.ps1` twice. No secret, so a pull request
+    runs it too (the Linux row); the verdict job waits for it, and the
+    release gate reads all three by name (`gateParts().keep`): the pretag
+    gate it replaces ran on the build host alone, and the Windows rows ran
+    only by hand in the lab. `ciFullMatrix.test.ts` holds it; its guard
+    runs in the export gate and on a public `ci.yml` that has the part.
 
 Apply them in the public checkout **after** the first preflight of
 `pnpm release X.Y.Z` passed (it wants that checkout in step with GitHub) and
@@ -4386,8 +4440,9 @@ alone: the CLI binary links them, but no command runs them.
   (`auditAsks` in `scripts/release/stages.mjs`).
 - **pretag**: the server's light gates - the builds with vue-tsc, `go vet`,
   the embedded UI check (step 6). No desktop typecheck, no Store copy: a
-  server patch publishes neither (`serverSkip`), so nothing is deferred to a
-  Windows machine either.
+  server patch publishes no desktop app (`serverSkip`), so nothing is
+  deferred to a Windows machine either. ci.yml's keep-e2e parts run on its
+  commit all the same, and the gate waits for them like every part.
 - **gate**: what every release waits for (step 7) - ci.yml's full matrix on
   the export commit, part by part, the dry run of everything and what it
   kept - then the candidate: the dry run's images, pulled by digest and

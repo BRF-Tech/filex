@@ -1466,7 +1466,7 @@ func (a *aiOps) Mkdir(ctx context.Context, p string) (*aiEntry, error) {
 	if err := mk.Mkdir(ctx, rel); err != nil {
 		return nil, err
 	}
-	a.cacheUpsertDir(ctx, s, rel)
+	a.sync().FolderMade(ctx, s, rel)
 	e := &aiEntry{
 		Path: joinAdapterPath(s.Name, rel),
 		Name: path.Base(rel),

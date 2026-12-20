@@ -17,7 +17,7 @@
 //
 //   node scripts/ci-parts.mjs github-output [--profile full|pr]
 //       key=value lines for $GITHUB_OUTPUT: profile, go, race, frontend,
-//       playwright, ds, extra (each a {"include":[…]} matrix).
+//       playwright, ds, extra, keep (each a {"include":[…]} matrix).
 //   node scripts/ci-parts.mjs list [--profile full|pr]
 //       every job a run of that profile has, by name, one per line.
 //
@@ -83,6 +83,23 @@ export const EXTRA = [
   { kind: 's3', grep: '(26-s3|70-multi-storage)\\.spec', flag: '--s3' },
 ];
 
+/**
+ * #483 (the owner, 2026-12-19: no release while the desktop app's tests are
+ * red, and nobody has to ask for them): the desktop app end to end on the
+ * real Electron (desktop/scripts/keep-e2e.mjs), one part per platform the
+ * app ships for and GitHub has a runner of. Linux runs the build host's own
+ * job script (scripts/chain/job/desktop.sh), Windows the runner the public
+ * lab ran it with first (packaging/windows-lab/keep.ps1); every part both
+ * answers to the unkeep question. A pull request runs the first row: a
+ * desktop change gets its answer before it lands, and the two Windows
+ * runners stay free for the push that lands it.
+ */
+export const KEEP_ROWS = [
+  { platform: 'Linux x64', os: 'ubuntu-24.04', slug: 'linux-x64' },
+  { platform: 'Windows x64', os: 'windows-latest', slug: 'windows-x64' },
+  { platform: 'Windows arm64', os: 'windows-11-arm', slug: 'windows-arm64' },
+];
+
 /** The unit suite runs once on CI's clock and once on the maintainer's. */
 export const TIMEZONES = ['UTC', 'Europe/Istanbul'];
 
@@ -130,6 +147,7 @@ export const frontendName = (tz) => `Frontend (pnpm, TZ=${tz})`;
 export const playwrightName = (engine, i, n) => `Playwright (${engine} ${i}/${n})`;
 export const dsName = (engine) => `Playwright + Document Server (${engine})`;
 export const extraName = (kind) => `Playwright (${kind}, ${E2E_ENGINES.join(' + ')})`;
+export const keepName = (platform) => `Desktop keep-e2e (${platform})`;
 /** The last job of a run: green only when every part of its profile was. */
 export const completeName = (profile) => `All tests (${profile})`;
 
@@ -168,8 +186,12 @@ export function ciMatrix(repo = REPO, profile = 'full') {
     playwright: include(playwright),
     ds: include(E2E_ENGINES.map((engine) => ({ name: dsName(engine), engine }))),
     extra: include(EXTRA.map((x) => ({ name: extraName(x.kind), kind: x.kind, grep: x.grep, flag: x.flag }))),
+    keep: include((p === 'full' ? KEEP_ROWS : KEEP_ROWS.slice(0, 1)).map((r) => ({ name: keepName(r.platform), os: r.os, slug: r.slug }))),
   };
 }
+
+/** The matrices of ci.yml, by their key in the plan job's outputs, in order. */
+export const MATRIX_KEYS = ['go', 'race', 'frontend', 'playwright', 'ds', 'extra', 'keep'];
 
 /** Whether a matrix key runs in a profile (the rest are switched off by `if:`). */
 export function runsIn(key, profile) {
@@ -184,7 +206,7 @@ export function ciParts(repo = REPO, profile = 'full') {
   const p = profileOf(profile);
   const m = ciMatrix(repo, p);
   const rows = [];
-  for (const key of ['go', 'race', 'frontend', 'playwright', 'ds', 'extra']) {
+  for (const key of MATRIX_KEYS) {
     if (runsIn(key, p)) rows.push(...m[key].include.map((r) => r.name));
   }
   return [...Object.values(FIXED), ...rows, completeName(p)];
@@ -205,6 +227,7 @@ export function gateParts(repo = REPO) {
     webLocalClock: [frontendName('Europe/Istanbul')],
     cypress: [FIXED.browser],
     playwright: [...names('playwright'), ...names('ds'), ...names('extra')],
+    keep: names('keep'),
   };
 }
 
@@ -216,7 +239,7 @@ export function gateParts(repo = REPO) {
 export function githubOutput(repo = REPO, profile = 'full') {
   const m = ciMatrix(repo, profile);
   const lines = [`profile=${m.profile}`];
-  for (const key of ['go', 'race', 'frontend', 'playwright', 'ds', 'extra']) lines.push(`${key}=${JSON.stringify(m[key])}`);
+  for (const key of MATRIX_KEYS) lines.push(`${key}=${JSON.stringify(m[key])}`);
   lines.push(`ds_grep=${DS_GREP}`, `e2e_shards=${E2E_SHARDS}`, `e2e_engines=${E2E_ENGINES.join(',')}`);
   return lines;
 }

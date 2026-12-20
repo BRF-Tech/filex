@@ -1213,6 +1213,34 @@ address.
 The endpoints (the browser half is the signed-in page's; an app calls only the
 exchange): [BACKEND.md → Connecting an app](BACKEND.md#connecting-an-app).
 
+### Example: Bulwark Mail
+
+The filex plugin for [Bulwark Mail](https://bulwarkmail.org), the webmail for
+Stalwart, connects this way. Its source and releases are in
+[BRF-Tech/filex-bulwark](https://github.com/BRF-Tech/filex-bulwark) (MIT).
+People attach files from filex, save attachments and whole messages to a
+folder they choose, and send a large file as a filex link. The key stays on
+the Bulwark server: Bulwark's credential proxy captures `token` from the
+exchange, and the plugin's code never sees it. On filex's side:
+
+- Bulwark's origin is on the **trusted return addresses**
+  (`https://mail.example.com`); without it the plugin's *Connect filex* says
+  `connect_not_enabled`.
+- A filex under a path ([`FILEX_BASE_PATH`](CONFIGURATION.md#base-path)),
+  on Bulwark's own origin or another, is set in the plugin's *filex server*
+  with its path (`https://mail.example.com/filex`). Bulwark keeps only the
+  origin of a connected account, so a browser the person did not connect in
+  takes the path from that setting (plugin 0.2.3 and later).
+- To show filex's own interface inside Bulwark too, Bulwark's origin is in
+  `FILEX_FRAME_ANCESTORS`
+  ([CONFIGURATION.md → Security headers and framing](CONFIGURATION.md#security-headers-and-framing)).
+  A framed filex signs in through a window of its own
+  ([SSO.md → Signing in inside a frame](SSO.md#signing-in-inside-a-frame)).
+
+How to install it in Bulwark (a ZIP upload in Bulwark's admin panel) and which
+Bulwark settings it needs are in the plugin's
+[README → Install](https://github.com/BRF-Tech/filex-bulwark#install).
+
 ## 4i. A shell around the explorer: Download, Share and Back
 
 Since 0.70. A host that wraps the explorer in an app of its own (the filex

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/httpx"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
@@ -135,6 +136,21 @@ func (h *Handler) serveObject(w http.ResponseWriter, r *http.Request, st *model.
 		// HTTP server does, and refusing would break clients that send a
 		// header we simply do not understand.
 		rng = nil
+	}
+
+	// A GET of the object from its first byte is a download, and a row of
+	// the file activity log once the body is out (a ranged read further in
+	// is a piece of one).
+	if bodyWanted && r.Method == http.MethodGet && (rng == nil || !src.CanRange() || rng.off == 0) {
+		read := activity.NewRead(ctx, st.ID, key, stat.Size)
+		if rng != nil && src.CanRange() {
+			// A client that downloads in parts asks for the first one from
+			// byte 0: that request is the download, and complete when its
+			// part is.
+			read.Expect(rng.length)
+		}
+		w = activity.ReadWriter(w, read, 0)
+		defer read.Done()
 	}
 
 	if rng != nil && src.CanRange() {

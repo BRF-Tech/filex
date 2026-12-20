@@ -1,7 +1,22 @@
 {
   "repo": "BRF-Tech/filex",
-  "generatedAt": "2026-12-17",
+  "generatedAt": "2026-12-19",
   "releases": [
+    {
+      "tag": "v0.71.0",
+      "date": "2026-12-19T17:20:47Z",
+      "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.71.0",
+      "prerelease": false,
+      "headline": null,
+      "groups": [],
+      "prose": "## What changed\n\n### Added\n\n- **Sync a single file where it belongs on this computer** (requested by\n  @LandStander27 in [GitHub #188](https://github.com/BRF-Tech/filex/issues/188);\n  task #510). In the desktop app, **right-click a file → Sync this file…**, or\n  click a file in *App settings → Sync a folder…* (the picker lists files now)\n  and press **Sync this file**: the app asks for a folder and keeps the file in\n  it under its own name, so a settings file can stay where its program reads\n  it, the same on every computer. It is the single-file pair `filex sync add\n  --file` has made from a terminal: only the file's folder is watched, one\n  level deep, and a file of that name already there is kept if it matches and\n  kept beside the server's copy if it does not. In the Snap package, hidden\n  files and folders at the top of the home folder (`~/.bashrc`, `~/.config/…`)\n  are out of a snap's reach: the app says so instead of pairing them, for\n  folders too ([DESKTOP.md](docs/DESKTOP.md#a-single-file)).\n- Embedding: `desktopSync.syncToFiles` tells the explorer that the host's\n  `syncTo` takes a file too (`syncTo(remote, 'file')`); only then do file menus\n  offer *Sync this file…*.\n- **The platform operator adds and moves a tenant's people on the panel**\n  (GitHub #189; task #511). On a multi-tenant install **Users** has a\n  **Tenant** column and a tenant filter kept in the address\n  (`/admin/users?tenant=<id>`), and **Add user** asks which tenant the account\n  belongs to, starting at the platform's own; it offers only the groups and\n  custom roles an account of that tenant can be given. A tenant's page shows\n  its **People** - its administrators, or that it has none yet - with **Show\n  its people** and **Add administrator**, which opens the same Add user form\n  with the Administrator role and the tenant chosen, so a new tenant gets its\n  first administrator without the API. An account's page moves it to another\n  tenant after a dialog that says what the move does to it: the new tenant's\n  storages only, out of other tenants' groups and their roles, a custom role\n  of another tenant switched off, its SSO bind removed, its sessions left\n  open, and a tenant left without administrator. A tenant's administrator sees\n  none of this, and runs their own tenant's people, groups, roles and folder\n  access as before ([TENANT-ADMIN.md](./docs/TENANT-ADMIN.md#a-tenants-people)).\n\n[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0710---2026-12-19)\n\n- **Documentation** - <https://docs.filex.sh>\n- **Report a bug** - <https://github.com/BRF-Tech/filex/issues>\n- **Full changelog** - <https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>\n- **Every release** - <https://github.com/BRF-Tech/filex/releases>",
+      "images": [
+        "ghcr.io/brf-tech/filex:slim-v0.71.0",
+        "ghcr.io/brf-tech/filex:full-v0.71.0"
+      ],
+      "hasDesktop": true,
+      "assetCount": 37
+    },
     {
       "tag": "v0.70.1",
       "date": "2026-12-17T21:00:36Z",

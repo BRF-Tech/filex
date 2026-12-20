@@ -27,7 +27,7 @@ func (h *Handler) syncWrite(ctx context.Context, st *model.Storage, rel string, 
 }
 
 func (h *Handler) syncMkdir(ctx context.Context, st *model.Storage, rel string) {
-	h.sync.Mkdir(ctx, st, rel)
+	h.sync.FolderMade(ctx, st, rel)
 }
 
 // A delete and a MOVE are not here: their bytes and their rows go together

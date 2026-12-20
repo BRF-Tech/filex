@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/e2e"
@@ -787,19 +788,43 @@ func (s *Service) insertOp(ctx context.Context, kind string, storageID, destStor
 		id := u.ID
 		actor = &id
 	}
-	const cols = `INSERT INTO pending_ops (kind, storage_id, dest_storage_id, sources_json, dest, total, status, actor_id) VALUES (?,?,?,?,?,?,?,?)`
+	// And how they asked (the address, the protocol, the credential): the
+	// file activity log's row is written by the worker, and the request's
+	// context is gone by then (activity.Capture).
+	var source any
+	if src := activity.Capture(ctx); src != (activity.Source{}) {
+		if b, err := json.Marshal(src); err == nil {
+			source = string(b)
+		}
+	}
+	const cols = `INSERT INTO pending_ops (kind, storage_id, dest_storage_id, sources_json, dest, total, status, actor_id, source_json) VALUES (?,?,?,?,?,?,?,?,?)`
 	if s.dialect == "postgres" {
 		var id int64
 		err := s.db.QueryRowContext(ctx, s.q(cols+` RETURNING id`),
-			kind, storageID, destStorageID, srcJSON, dest, total, StatusPending, actor).Scan(&id)
+			kind, storageID, destStorageID, srcJSON, dest, total, StatusPending, actor, source).Scan(&id)
 		return id, err
 	}
 	res, err := s.db.ExecContext(ctx, cols,
-		kind, storageID, destStorageID, srcJSON, dest, total, StatusPending, actor)
+		kind, storageID, destStorageID, srcJSON, dest, total, StatusPending, actor, source)
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+// withSource puts back how the op was asked for (insertOp), for the file
+// activity rows its work writes. A row queued before the column, or by
+// nothing that asked, has none.
+func (s *Service) withSource(ctx context.Context, id int64) context.Context {
+	var raw sql.NullString
+	if err := s.db.QueryRowContext(ctx, s.q(`SELECT source_json FROM pending_ops WHERE id = ?`), id).Scan(&raw); err != nil || !raw.Valid || raw.String == "" {
+		return ctx
+	}
+	var src activity.Source
+	if json.Unmarshal([]byte(raw.String), &src) != nil {
+		return ctx
+	}
+	return activity.WithSource(ctx, src)
 }
 
 // Get returns the current state of an op.
@@ -1220,6 +1245,9 @@ func (s *Service) execute(ctx context.Context, op *Op) {
 	if op != nil && op.ActorID != nil && *op.ActorID > 0 {
 		ctx = quotastore.WithOwner(ctx, *op.ActorID)
 		ctx = quotastore.WithActor(ctx, *op.ActorID)
+	}
+	if op != nil {
+		ctx = s.withSource(ctx, op.ID)
 	}
 	if op.Kind == OpArchiveCreate || op.Kind == OpArchiveExtract {
 		ctx, cancelOp := context.WithCancel(ctx)

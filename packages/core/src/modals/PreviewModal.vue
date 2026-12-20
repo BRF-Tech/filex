@@ -71,6 +71,8 @@ import OutsideChangeModal from './OutsideChangeModal.vue';
 import RemoteImageDialog from './RemoteImageDialog.vue';
 import { provideRemoteImages, useRemoteImages } from '../composables/useRemoteImages';
 import { renderMermaid } from '../lib/mermaidRender';
+import { createSaveQueue } from '../lib/textSaveQueue';
+import { VERSION_HEADER, versionOf } from '../lib/appSaveAside';
 import {
   officeSession,
   officeSessionEndpoint,
@@ -985,24 +987,115 @@ function onMdInput() {
     renderMarkdown(rawText.value);
   }, 250);
   // Autosave 1.5s after last keystroke — the manual Save button + Ctrl+S
-  // still work; saveMarkdown() guards against overlap.
+  // still work, and all three go through the one line (textQueue).
   if (mdAutosaveTimer) clearTimeout(mdAutosaveTimer);
   mdAutosaveTimer = setTimeout(() => {
-    void saveMarkdown();
+    mdAutosaveTimer = undefined;
+    void mdSave(false);
   }, 1500);
 }
-async function saveMarkdown() {
-  if (!props.saveTextEndpoint || !props.file || mdSaving.value) return;
-  mdSaving.value = true;
-  const sent = rawText.value;
-  fetchError.value = null;
-  fetchErrorDetail.value = null;
+/** The split editor's Save and Ctrl+S. */
+function saveMarkdown(): Promise<void> {
+  return mdSave(true);
+}
+async function mdSave(manual: boolean): Promise<void> {
+  const s = textSession;
+  if (!props.saveTextEndpoint || !props.file) return;
+  // A file whose text was never read is not saved over (codeSave).
+  if (!s) {
+    if (manual) showFetchError({ text: t('err.load_failed') });
+    return;
+  }
+  if (mdAutosaveTimer) {
+    clearTimeout(mdAutosaveTimer);
+    mdAutosaveTimer = undefined;
+  }
+  // A file that changed elsewhere is not autosaved over; Save says "mine".
+  if (!manual && s.conflict) return;
+  await textQueue.push({ session: s, text: rawText.value, force: manual && s.conflict, which: 'md' });
+}
+
+/**
+ * GitHub #190 - the document a text editor holds, from the read that filled
+ * it to the moment the editor goes away (another file, closed, another mode).
+ *
+ * Every save names the session it is for and carries the text taken when it
+ * was asked for. The bug this exists for: the autosave a keystroke started
+ * was still counting down when the editor was closed, went off after
+ * disposeMonaco() and read `monacoEditor ? getValue() : ''` - and saved an
+ * empty file, which the server answered 200. A save now has no editor to
+ * read later: leaving sends what the editor held, to the file it came from,
+ * and cancels what was counting down.
+ */
+interface TextSession {
+  /** Where its saves go: the file it was read from, or where a draft's Save
+   *  moved it (afterSave). */
+  path: string;
+  /** The file as the server last named it (the read's X-Filex-Version, then
+   *  each save's `expect`), sent back as the save's precondition. null: not
+   *  known (an older server, a draft just moved) - saves go unconditioned. */
+  version: string | null;
+  /** The text the server holds as far as this session knows. A save of
+   *  exactly that is not sent (the click after a Ctrl+S). */
+  saved: string;
+  /** The last save was refused: the file changed elsewhere since it was
+   *  read (412). Autosave stops; the next Save replaces it. */
+  conflict: boolean;
+}
+let textSession: TextSession | null = null;
+/** The editor on screen says the file changed elsewhere (TextSession.conflict). */
+const saveConflict = ref(false);
+
+interface TextJob {
+  session: TextSession;
+  text: string;
+  /** Save over a file that changed elsewhere (a Save after a conflict). */
+  force: boolean;
+  which: 'code' | 'md';
+}
+
+/** The one line every text save goes through (lib/textSaveQueue): one
+ *  request at a time, the newest text of a document once. */
+const textQueue = createSaveQueue<TextJob>(
+  (j) => j.session,
+  (j) => sendText(j),
+  (waiting, next) => ({ ...next, force: waiting.force || next.force }),
+);
+
+/** The version a read or a save's answer names, as sent back; null if none. */
+function versionSaid(v: unknown): string | null {
+  return typeof v === 'string' && versionOf(v) ? v.trim() : null;
+}
+
+async function sendText(job: TextJob): Promise<void> {
+  const s = job.session;
+  const endpoint = props.saveTextEndpoint;
+  if (!endpoint) return;
+  // Whether this is still the editor on screen: a save of the one that was
+  // left (leaveText) says nothing on the next one's bar.
+  const here = () => s === textSession;
+  const busy = job.which === 'md' ? mdSaving : saving;
+  if (!job.force && !s.conflict && job.text === s.saved) {
+    if (here()) settleSaved(job);
+    return;
+  }
+  const marked = here();
+  if (marked) {
+    busy.value = true;
+    if (job.which === 'code') {
+      saveOk.value = false;
+      saveError.value = null;
+    } else {
+      fetchError.value = null;
+      fetchErrorDetail.value = null;
+    }
+  }
   try {
-    const headers = {
-      'Content-Type': 'application/json',
-      ...(await (props.authHeaders ?? (() => ({})))()),
-    };
-    const res = await fetch(props.saveTextEndpoint, {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (props.authHeaders) Object.assign(headers, await props.authHeaders());
+    const body: Record<string, unknown> = { path: s.path, content: job.text };
+    if (s.version && !job.force) body.expect = s.version;
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers,
       credentials: props.authCredentials || 'same-origin',
@@ -1010,21 +1103,106 @@ async function saveMarkdown() {
       // save-text then resolved the bare path against the FIRST storage — an
       // edit to a file on any other storage was written to the first one
       // (found with drafts, issue #71, which live on every storage).
-      body: JSON.stringify({ path: livePath.value, content: rawText.value }),
+      body: JSON.stringify(body),
     });
-    if (!res.ok) {
-      throw requestFailure(res.status, await res.text().catch(() => ''), props.locale);
+    const raw = await res.text().catch(() => '');
+    if (res.status === 412 && body.expect) s.conflict = true;
+    if (!res.ok) throw requestFailure(res.status, raw, props.locale);
+    let answer: { expect?: unknown } | null = null;
+    try {
+      answer = JSON.parse(raw);
+    } catch {
+      answer = null;
     }
-    noteSaved(livePath.value, utf8Size(sent));
-    if (sent === rawText.value) mdDirty.value = false;
+    s.version = versionSaid(answer?.expect);
+    s.saved = job.text;
+    s.conflict = false;
+    noteSaved(s.path, utf8Size(job.text));
+    if (here()) settleSaved(job);
   } catch (err) {
-    showFetchError(said(err, 'err.save_failed'));
+    if (here()) {
+      saveConflict.value = s.conflict;
+      const f: { text: string; detail?: string } = s.conflict ? { text: t('viewer.save_conflict') } : said(err, 'err.save_failed');
+      if (job.which === 'code') saveError.value = f.detail ? `${f.text}\n${f.detail}` : f.text;
+      else showFetchError(f);
+    } else {
+      // The editor it came from is gone: say it where the person is.
+      emit('toast', t('viewer.save_lost', { name: s.path.slice(s.path.lastIndexOf('/') + 1) }));
+    }
   } finally {
-    mdSaving.value = false;
+    if (marked) busy.value = false;
   }
 }
 
+/** A save of `job` landed (or had nothing to write): the editor is clean if
+ *  it still holds that text. */
+function settleSaved(job: TextJob): void {
+  saveConflict.value = false;
+  if (job.which === 'md') {
+    if (rawText.value === job.text) mdDirty.value = false;
+    return;
+  }
+  if (!monacoEditor || monacoEditor.getValue() === job.text) codeDirty.value = false;
+  saveError.value = null;
+  saveOk.value = true;
+  setTimeout(() => {
+    saveOk.value = false;
+  }, 2500);
+}
+
+/** Nothing counts down towards a save any more. */
+function clearTextTimers(): void {
+  if (mdAutosaveTimer) {
+    clearTimeout(mdAutosaveTimer);
+    mdAutosaveTimer = undefined;
+  }
+  if (codeAutosaveTimer) {
+    clearTimeout(codeAutosaveTimer);
+    codeAutosaveTimer = undefined;
+  }
+}
+
+/**
+ * The editor is going away. What it holds that is not saved yet is lined up
+ * now, taken from it here, for the file it came from - before the next file's
+ * path, or an empty editor, can stand in for either (#190).
+ */
+function leaveText(): void {
+  clearTextTimers();
+  const s = textSession;
+  textSession = null;
+  saveConflict.value = false;
+  let text: string | null = null;
+  let which: TextJob['which'] = 'code';
+  if (codeDirty.value && monacoEditor) text = monacoEditor.getValue();
+  else if (mdDirty.value) {
+    text = rawText.value;
+    which = 'md';
+  }
+  codeDirty.value = false;
+  mdDirty.value = false;
+  if (s && text !== null && props.saveTextEndpoint) {
+    void textQueue.push({ session: s, text, force: false, which });
+  }
+}
+
+/** The editor's text is thrown away (a draft discarded): nothing is saved. */
+function dropText(): void {
+  clearTextTimers();
+  textSession = null;
+  saveConflict.value = false;
+  codeDirty.value = false;
+  mdDirty.value = false;
+}
+
+/** Each read of a text file; an answer for an older one is not shown. */
+let textGen = 0;
+
 async function fetchText(url: string): Promise<void> {
+  const gen = ++textGen;
+  // The file this read is of (livePath now: a draft's own path, before any
+  // Save moves it).
+  const path = livePath.value;
   loading.value = true;
   fetchError.value = null;
   fetchErrorDetail.value = null;
@@ -1036,7 +1214,15 @@ async function fetchText(url: string): Promise<void> {
     const res = await fetch(url, {
       credentials: props.authCredentials || 'same-origin',
       headers,
+      // ⚠ #190: never the browser's copy. The preview is answered `private,
+      // max-age=60`, right for a picture and wrong for the text an editor
+      // will save back: a file closed and opened again within the minute
+      // showed the text from before its saves, and the next save wrote that
+      // older text over them. (A draft was answered no-store for the same
+      // reason, #71; every file is now read this way.)
+      cache: 'no-store',
     });
+    if (gen !== textGen) return;
     if (!res.ok) {
       throw requestFailure(res.status, await res.text().catch(() => ''), props.locale);
     }
@@ -1046,16 +1232,19 @@ async function fetchText(url: string): Promise<void> {
       return;
     }
     const text = await res.text();
+    if (gen !== textGen) return;
     if (text.length > MAX_TEXT_BYTES) {
       tooLarge.value = true;
       rawText.value = text.slice(0, MAX_TEXT_BYTES);
     } else {
       rawText.value = text;
+      textSession = { path, version: versionSaid(res.headers.get(VERSION_HEADER)), saved: text, conflict: false };
     }
   } catch (err) {
+    if (gen !== textGen) return;
     showFetchError(said(err, 'err.load_failed'));
   } finally {
-    loading.value = false;
+    if (gen === textGen) loading.value = false;
   }
 }
 
@@ -1298,15 +1487,17 @@ async function tryMountMonaco(text: string, extension: string): Promise<boolean>
         () => void saveCode(),
       );
       // Autosave: 1.5s after the last keystroke we POST the buffer.
-      // Ctrl+S still works for the impatient — saveCode() guards against
-      // overlap, so a manual save during the debounce window just wins
-      // and the queued autosave becomes a no-op.
+      // Ctrl+S still works for the impatient: it cancels the countdown and
+      // saves now, and every save goes through the one line (textQueue) -
+      // a burst of Ctrl+S, a click and an autosave sends the newest text
+      // once, after whatever is already on its way (#190).
       monacoEditor.onDidChangeModelContent(() => {
         codeDirty.value = true;
         draftTouched.value = true;
         if (codeAutosaveTimer) clearTimeout(codeAutosaveTimer);
         codeAutosaveTimer = setTimeout(() => {
-          void saveCode();
+          codeAutosaveTimer = undefined;
+          void codeSave(false);
         }, 1500);
       });
     }
@@ -1318,47 +1509,43 @@ async function tryMountMonaco(text: string, extension: string): Promise<boolean>
   }
 }
 
-async function saveCode(): Promise<void> {
+/** The code editor's Save and Ctrl+S. */
+function saveCode(): Promise<void> {
+  return codeSave(true);
+}
+async function codeSave(manual: boolean): Promise<void> {
   if (!props.saveTextEndpoint || !props.file) return;
   if (props.openMode === 'view') return;
-  if (saving.value) return;
-  saving.value = true;
-  saveOk.value = false;
-  saveError.value = null;
-  try {
-    const text = monacoEditor ? monacoEditor.getValue() : '';
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (props.authHeaders) Object.assign(headers, await props.authHeaders());
-    const res = await fetch(props.saveTextEndpoint, {
-      method: 'POST',
-      headers,
-      credentials: props.authCredentials || 'same-origin',
-      // ⚠ Adapter-qualified — see saveMarkdown.
-      body: JSON.stringify({
-        path: livePath.value,
-        content: text,
-      }),
-    });
-    if (!res.ok) {
-      throw requestFailure(res.status, await res.text().catch(() => ''), props.locale);
-    }
-    noteSaved(livePath.value, utf8Size(text));
-    if (!monacoEditor || monacoEditor.getValue() === text) codeDirty.value = false;
-    saveOk.value = true;
-    setTimeout(() => {
-      saveOk.value = false;
-    }, 2500);
-  } catch (err) {
-    const f = said(err, 'err.save_failed');
-    saveError.value = f.detail ? `${f.text}\n${f.detail}` : f.text;
-  } finally {
-    saving.value = false;
+  const s = textSession;
+  // ⚠⚠ #190: no editor, no save. This read `monacoEditor ? getValue() : ''`,
+  // and an autosave that went off after the editor was disposed saved an
+  // empty file - answered 200, the person's text gone.
+  if (!monacoEditor) return;
+  // Nor over a file whose text was never read (the read failed): what is in
+  // the editor is not the file, and saving it would replace the file.
+  if (!s) {
+    if (manual) saveError.value = t('err.load_failed');
+    return;
   }
+  if (codeAutosaveTimer) {
+    clearTimeout(codeAutosaveTimer);
+    codeAutosaveTimer = undefined;
+  }
+  // A file that changed elsewhere is not autosaved over; Save says "mine".
+  if (!manual && s.conflict) return;
+  await textQueue.push({ session: s, text: monacoEditor.getValue(), force: manual && s.conflict, which: 'code' });
 }
 
 // --- Orchestration: fetch + render when modal opens ---
 
+/** Each orchestration; one that a newer one overtook stops where it is. */
+let orchGen = 0;
+
 async function runOrchestration(open: boolean, url: string, k: string): Promise<void> {
+  // ⚠ First: what the editor holds goes to the file it came from, before
+  // anything below empties it (#190).
+  leaveText();
+  const og = ++orchGen;
   // Another opening: a picture allowed for the last file is asked about again.
   remoteImages.reset();
   rawText.value = '';
@@ -1388,7 +1575,7 @@ async function runOrchestration(open: boolean, url: string, k: string): Promise<
   }
   if (k === 'markdown' || k === 'code' || k === 'text') {
     await fetchText(url);
-    if (tooLarge.value) return;
+    if (og !== orchGen || tooLarge.value) return;
     if (k === 'markdown') {
       await renderMarkdown(rawText.value);
       return;
@@ -1401,6 +1588,7 @@ async function runOrchestration(open: boolean, url: string, k: string): Promise<
     const monacoCached = getMonaco();
     if (monacoCached) {
       await new Promise<void>((r) => setTimeout(r, 0));
+      if (og !== orchGen) return;
       const ok = await tryMountMonaco(rawText.value, ext(props.file));
       if (!ok) await highlightCode(rawText.value, lang);
     } else {
@@ -1412,9 +1600,10 @@ async function runOrchestration(open: boolean, url: string, k: string): Promise<
         // without ever reaching tryMountMonaco, so a build with no Monaco left
         // the toolbar saying "Editor loading…" indefinitely.
         if (!m) { monacoUnavailable.value = true; return; }
-        if (!props.open) return;
+        if (!props.open || og !== orchGen) return;
         // Wait one tick so the placeholder DOM exists before swapping.
         await new Promise<void>((r) => setTimeout(r, 0));
+        if (og !== orchGen) return;
         await tryMountMonaco(rawText.value, ext(props.file));
       });
     }
@@ -2133,19 +2322,14 @@ watch(
  * saves on every change.)
  */
 async function flushEditors(): Promise<void> {
-  if (mdAutosaveTimer) {
-    clearTimeout(mdAutosaveTimer);
-    mdAutosaveTimer = undefined;
+  clearTextTimers();
+  const s = textSession;
+  if (s && props.saveTextEndpoint) {
+    if (mdDirty.value && kind.value === 'markdown') void textQueue.push({ session: s, text: rawText.value, force: false, which: 'md' });
+    if (codeDirty.value && monacoEditor) void textQueue.push({ session: s, text: monacoEditor.getValue(), force: false, which: 'code' });
   }
-  if (codeAutosaveTimer) {
-    clearTimeout(codeAutosaveTimer);
-    codeAutosaveTimer = undefined;
-  }
-  for (let i = 0; i < 100 && (saving.value || mdSaving.value); i++) {
-    await new Promise<void>((r) => setTimeout(r, 50));
-  }
-  if (mdDirty.value && kind.value === 'markdown') await saveMarkdown();
-  if (codeDirty.value && monacoEditor) await saveCode();
+  // Every save already on its way, and these, have landed.
+  await textQueue.idle();
   // An app's interface keeps its document to itself until it saves: ask it
   // to save into the draft (it does not know it is one) before the draft is
   // saved where it belongs or kept.
@@ -2166,6 +2350,13 @@ async function requestClose(): Promise<void> {
 
 function afterSave(saved: SavedDraft): void {
   draftSaved.value = saved;
+  // The editor goes on with the document where the Save put it. Its version
+  // is the old place's: a move can give it a new date, so the next save goes
+  // unconditioned rather than refused (#190).
+  if (textSession) {
+    textSession.path = saved.path;
+    textSession.version = null;
+  }
   draftSavedNote.value = true;
   if (draftNoteTimer) clearTimeout(draftNoteTimer);
   draftNoteTimer = setTimeout(() => {
@@ -2218,11 +2409,15 @@ async function onCloseDiscard(): Promise<void> {
   if (!d || !api || draftBusy.value) return;
   draftBusy.value = true;
   draftError.value = null;
-  // Nothing more goes into a draft that is on its way to the trash.
-  if (mdAutosaveTimer) clearTimeout(mdAutosaveTimer);
-  if (codeAutosaveTimer) clearTimeout(codeAutosaveTimer);
+  // Nothing more goes into a draft that is on its way to the trash, and a
+  // save already on its way lands before it goes (not after, into the trash).
+  clearTextTimers();
   try {
+    await textQueue.idle();
     await api.discard(d.key);
+    // What the editor held went with the draft: nothing is saved on the
+    // way out (leaveText would write it back into the trashed draft).
+    dropText();
     showDraftClose.value = false;
     draft.value = null;
     emit('draft-discarded');
@@ -2250,7 +2445,7 @@ function onBeforeUnload(e: BeforeUnloadEvent): void {
     return;
   }
   if (!draftActive.value) return;
-  const edited = draftTouched.value || mdDirty.value || codeDirty.value || saving.value || mdSaving.value || appDirty.value;
+  const edited = draftTouched.value || mdDirty.value || codeDirty.value || textQueue.busy() || appDirty.value;
   if (!edited) return;
   e.preventDefault();
   // Chrome and Edge still want the legacy field set to show the question.
@@ -2260,13 +2455,19 @@ function onBeforeUnload(e: BeforeUnloadEvent): void {
 /** On the way out: what the text editors hold, sent with `keepalive` so the
  *  request outlives the page. */
 function onPageHide(): void {
-  if (!props.open || !props.saveTextEndpoint || !props.file) return;
+  const s = textSession;
+  if (!props.open || !props.saveTextEndpoint || !props.file || !s) return;
   let content: string | null = null;
   if (codeDirty.value && monacoEditor) content = monacoEditor.getValue();
   else if (mdDirty.value && kind.value === 'markdown') content = rawText.value;
   if (content === null) return;
   const endpoint = props.saveTextEndpoint;
-  const body = JSON.stringify({ path: livePath.value, content });
+  // With the precondition the editor holds (#190): a page left behind on a
+  // file that changed since does not write its older text over it. Not while
+  // a save of its own is still on its way: that one is about to change the
+  // version, and this text is newer than the one it carries.
+  const sure = s.version && !s.conflict && !textQueue.busy();
+  const body = JSON.stringify({ path: s.path, content, ...(sure ? { expect: s.version } : {}) });
   const send = (h: Record<string, string>) => {
     try {
       void fetch(endpoint, {
@@ -2291,6 +2492,9 @@ onMounted(() => {
   window.addEventListener('pagehide', onPageHide);
 });
 onBeforeUnmount(() => {
+  // The host took the viewer away with the editor in it: what it holds goes
+  // to its file, as on any other way out (#190).
+  leaveText();
   window.removeEventListener('beforeunload', onBeforeUnload);
   window.removeEventListener('pagehide', onPageHide);
   if (draftNoteTimer) clearTimeout(draftNoteTimer);
@@ -2528,7 +2732,12 @@ onBeforeUnmount(() => {
             >
               <div class="fe-preview__md-split-bar">
                 <span class="fe-preview__md-split-label">MARKDOWN</span>
-                <span v-if="fetchError" class="fe-preview__md-split-error">{{ fetchError }}</span>
+                <span
+                  v-if="fetchError"
+                  class="fe-preview__md-split-error"
+                  :role="saveConflict ? 'alert' : undefined"
+                  :data-testid="saveConflict ? 'save-conflict' : undefined"
+                >{{ fetchError }}</span>
                 <!-- A draft is written as it is typed; its one Save is the
                      bar's, which puts it where it belongs. Two "Save" buttons
                      meaning two different things is one too many. -->
@@ -2679,7 +2888,19 @@ onBeforeUnmount(() => {
                   <span class="fe-icon" aria-hidden="true" v-html="actionIconSvg('check')"></span>
                   {{ draftActive ? t('draft.kept') : t('viewer.saved') }}
                 </span>
-                <span v-if="saveError" class="fe-preview__code-status fe-preview__code-status--err" :title="saveError">
+                <!-- #190: the file changed elsewhere since it was read. Said in
+                     words, not "Error": the next Save replaces it. -->
+                <span
+                  v-if="saveConflict"
+                  class="fe-preview__code-status fe-preview__code-status--conflict"
+                  role="alert"
+                  data-testid="save-conflict"
+                >
+                  <!-- eslint-disable-next-line vue/no-v-html -- static markup from lib/actionIcons -->
+                  <span class="fe-icon" aria-hidden="true" v-html="actionIconSvg('close')"></span>
+                  {{ t('viewer.save_conflict') }}
+                </span>
+                <span v-else-if="saveError" class="fe-preview__code-status fe-preview__code-status--err" :title="saveError">
                   <!-- eslint-disable-next-line vue/no-v-html -- static markup from lib/actionIcons -->
                   <span class="fe-icon" aria-hidden="true" v-html="actionIconSvg('close')"></span>
                   {{ t('viewer.save_error') }}

@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/afero"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -65,6 +66,18 @@ type fs struct {
 
 func newFS(srv *Server, p *protocolauth.Principal) *fs {
 	return &fs{srv: srv, principal: p, ctx: p.WithContext(context.Background()), sets: map[int64]*acl.Set{}}
+}
+
+// from puts the file activity log's source on the session: the client's
+// address, the protocol and the API key it signed in with (a password names
+// none).
+func (f *fs) from(remote string) *fs {
+	cred := ""
+	if f.principal != nil && f.principal.Token != nil {
+		cred = "token:" + f.principal.Token.Label
+	}
+	f.ctx = activity.WithSource(f.ctx, activity.Source{IP: remote, Protocol: activity.ProtocolFTPS, Credential: cred})
+	return f
 }
 
 func (f *fs) Name() string { return "filex" }
@@ -349,7 +362,7 @@ func (f *fs) Mkdir(name string, _ os.FileMode) error {
 	if err := mk.Mkdir(f.ctx, t.Rel); err != nil {
 		return mapStorageErr(err)
 	}
-	f.srv.syncer.Mkdir(f.ctx, t.Storage, t.Rel)
+	f.srv.syncer.FolderMade(f.ctx, t.Storage, t.Rel)
 	return nil
 }
 

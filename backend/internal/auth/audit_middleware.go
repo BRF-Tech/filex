@@ -173,6 +173,7 @@ func shouldAudit(r *http.Request) bool {
 		// /api/files/ops are noise — skip.
 		switch {
 		case strings.HasPrefix(p, "/api/files/share"),
+			strings.HasPrefix(p, "/api/files/permissions"),
 			strings.HasPrefix(p, "/api/files/manager"),
 			strings.HasPrefix(p, "/api/files/versions"),
 			strings.HasPrefix(p, "/api/files/archive/extract"),
@@ -454,6 +455,25 @@ func ActionForPath(method, p, id, name string) (string, string, string) {
 	case method == http.MethodDelete && strings.HasPrefix(p, "/api/admin/shares/") && id != "":
 		return "share.delete", "share", id
 
+	// ── who may open an item: the explorer's Permissions panel ──
+	// The same row its AI twin writes (ai.file.grant_set, below): the item as
+	// a "node", named by the handler (handlers/grants.go auditGrant) - the
+	// route has no id of it - with the storage, who and which level. A
+	// level changed is a grant set again; a revoke names the grant, a group's
+	// under its own numbering. Mailing a link that already exists changes
+	// nothing and writes no row. An invitation that falls back to a public
+	// link renames its row share.create (SetAuditAction).
+	case method == http.MethodPost && (p == "/api/files/permissions" || p == "/api/files/permissions/invite"):
+		return "file.grant_set", "node", ""
+	case method == http.MethodPatch && strings.HasPrefix(p, "/api/files/permissions/"):
+		return "file.grant_set", "node", ""
+	case method == http.MethodDelete && strings.HasPrefix(p, "/api/files/permissions/groups/") && id != "":
+		return "file.grant_revoke", "group_grant", id
+	case method == http.MethodDelete && strings.HasPrefix(p, "/api/files/permissions/") && id != "":
+		return "file.grant_revoke", "grant", id
+	case strings.HasPrefix(p, "/api/files/permissions"):
+		return "", "", ""
+
 	// ── files ──
 	case method == http.MethodDelete && p == "/api/files/manager":
 		return "file.delete", "node", ""
@@ -471,8 +491,13 @@ func ActionForPath(method, p, id, name string) (string, string, string) {
 		return "file.star", "node", ""
 
 	// ── versions ──
+	// A restore is about the FILE whose bytes it replaced: the handler names
+	// it (node id, path) and puts the version in the row's detail, as the AI
+	// surface's twin (ai.file.version_restore, below) has always been filed
+	// under "node". Filed under "version" with no id, the row could not say
+	// which file was rolled back (GitHub #191).
 	case method == http.MethodPost && p == "/api/files/versions/restore":
-		return "version.restore", "version", ""
+		return "version.restore", "node", ""
 	case method == http.MethodDelete && strings.HasPrefix(p, "/api/files/versions/") && id != "":
 		return "version.delete", "version", id
 

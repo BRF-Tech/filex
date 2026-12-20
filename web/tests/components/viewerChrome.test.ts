@@ -262,6 +262,10 @@ describe('viewer overlay chrome', () => {
     // Fake timers: the editor saves 1.5 s after the last keystroke, and that
     // timer must not outlive the test (it would reach for the network later).
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // A real answer to the read: since #190 the editor saves only a text it
+    // has read (this file's stand-in, without headers, made the read fail,
+    // and the old editor saved over a file it had never loaded).
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 200 })));
     try {
       const file = node({ extension: 'md', basename: 'notes.md', path: 'qldemo://docs/notes.md', size: 252_211 });
       const w = mountViewer({ file, openMode: 'edit', saveTextEndpoint: '/api/files/save-text' });

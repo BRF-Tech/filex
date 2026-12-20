@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"os"
 	"path"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	nfs "github.com/willscott/go-nfs"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -51,6 +54,10 @@ type fs struct {
 	export    *model.NFSExport
 	ctx       context.Context
 	readOnly  bool
+	// reads is when each file was last read from its first byte, for the
+	// activity log's one row per download (downloaded).
+	readsMu sync.Mutex
+	reads   map[string]time.Time
 	// rootStorage is set when the export names one storage: the mount is then
 	// rooted inside it and the storage name never appears in a path.
 	rootStorage string
@@ -82,6 +89,46 @@ func newFS(srv *Server, p *protocolauth.Principal, e *model.NFSExport) *fs {
 		rootPrefix:  e.Prefix,
 	}
 }
+
+// downloaded records a read of t from its first byte as a download in the
+// file activity log - once a window per file. ⚠ NFS has no open and no close
+// the server sees: a client reads in READ calls, re-reads the start of a file
+// whenever its cache lets go of it, and a handle here lives for one call. The
+// window keeps a file read once from becoming a row per READ.
+func (f *fs) downloaded(t target, size int64) {
+	if t.Storage == nil {
+		return
+	}
+	key := strconv.FormatInt(t.Storage.ID, 10) + ":" + t.Rel
+	now := time.Now()
+	f.readsMu.Lock()
+	if f.reads == nil {
+		f.reads = map[string]time.Time{}
+	}
+	if last, ok := f.reads[key]; ok && now.Sub(last) < readWindow {
+		f.readsMu.Unlock()
+		return
+	}
+	f.reads[key] = now
+	if len(f.reads) > 4096 {
+		for k, v := range f.reads {
+			if now.Sub(v) >= readWindow {
+				delete(f.reads, k)
+			}
+		}
+	}
+	f.readsMu.Unlock()
+	activity.Record(f.ctx, activity.Entry{
+		StorageID: activity.Int64(t.Storage.ID),
+		Action:    activity.ActionDownload,
+		Path:      t.Rel,
+		SizeAfter: activity.Int64(size),
+	})
+}
+
+// readWindow is how long a file read from its first byte over NFS stays one
+// download (fs.downloaded).
+const readWindow = 10 * time.Minute
 
 func (f *fs) Root() string { return "/" }
 
@@ -468,7 +515,7 @@ func (f *fs) MkdirAll(name string, _ os.FileMode) error {
 	if err := mk.Mkdir(f.ctx, t.Rel); err != nil {
 		return mapErr(err)
 	}
-	f.srv.syncer.Mkdir(f.ctx, t.Storage, t.Rel)
+	f.srv.syncer.FolderMade(f.ctx, t.Storage, t.Rel)
 	return nil
 }
 

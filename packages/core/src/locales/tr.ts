@@ -207,6 +207,8 @@ export const tr: Record<string, string> = {
   'viewer.save': 'Kaydet (Ctrl+S)',
   'viewer.saved': 'Kaydedildi',
   'viewer.save_error': 'Hata',
+  'viewer.save_conflict': 'Siz açtıktan sonra başka yerde değişti. Kendi metninizle değiştirmek için yeniden kaydedin.',
+  'viewer.save_lost': '{name} dosyasındaki son değişiklikleriniz kaydedilemedi.',
   'viewer.editor_loading': 'Editör yükleniyor…',
   'viewer.no_preview': 'Bu dosya tipi için önizleme henüz yok.',
   'viewer.video.unplayable': 'Bu tarayıcı bu videoyu oynatamıyor',

@@ -263,6 +263,8 @@ func (s *Syncer) WriteRows(ctx context.Context, st *model.Storage, rel string, s
 			s.warn("node meta update", slog.String("path", clean), slog.String("err", err.Error()))
 			return nil, writehook.Replaced, false
 		}
+		prev := existing.Size
+		existing.PrevSize = &prev
 		existing.Size = size
 		existing.Mime = mime
 		existing.Etag = etag
@@ -326,6 +328,16 @@ func (s *Syncer) Touch(ctx context.Context, st *model.Storage, rel string, mtime
 	if err := s.Store.UpdateNodeMeta(ctx, node.ID, node.Size, node.Mime, node.Etag, mtime); err != nil {
 		s.warn("node touch", slog.String("path", clean), slog.String("err", err.Error()))
 	}
+}
+
+// FolderMade is Mkdir for a folder somebody asked for by name (WebDAV MKCOL,
+// SFTP/FTP/NFS mkdir, an S3 folder marker, the agent API's mkdir): the rows,
+// and the file activity log's row for the operation. The folders a copy, an
+// extraction or an upload makes on the way are Mkdir's: they are part of
+// that operation's one row.
+func (s *Syncer) FolderMade(ctx context.Context, st *model.Storage, rel string) {
+	writehook.OnFolderCreated(ctx, st.ID, NormalizePath(rel), s.Origin)
+	s.Mkdir(ctx, st, rel)
 }
 
 // Mkdir upserts the dir node chain for a created collection.

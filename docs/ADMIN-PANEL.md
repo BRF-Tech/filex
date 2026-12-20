@@ -29,11 +29,11 @@ People, Settings, Maintenance & records:
 | **Settings** | General | General (the [public address](#the-public-address), the server's defaults - default language, sync interval, unfinished uploads, file cache, thumbnail cache upkeep - the thumbnail settings, the search settings, New accounts (sign-up on the sign-in page and what every new account starts with: a role, groups, access, a folder of its own and a storage quota, for every new account and per role, [RBAC.md](RBAC.md#what-a-new-account-starts-with), [QUOTAS.md](QUOTAS.md#the-quota-a-new-account-starts-with)) and the mail server), Branding, Templates (every mail and public page), Appearance (themes, the default folder view, the stylesheet), Multi-tenant mode, My tenant - see [Configuration](CONFIGURATION.md), [Templates](TEMPLATES.md), [Thumbnails](thumbnails.md), [Multi-tenancy](MULTI-TENANCY.md), [Tenant self-service](TENANT-ADMIN.md) |
 | | Security & data | Identity providers, Sign-in security, Bot protection, Encryption, Protection - see [SSO](SSO.md), [LDAP](LDAP.md), [Bot protection](BOT-PROTECTION.md), [End-to-end encryption](E2E-ENCRYPTION.md), [Protection](PROTECTION.md) |
 | | File processing & integrations | Archives, Plugins (with Install requests, the trusted stores and who sees [the store screen](APP-PLUGINS.md#the-store-screen)), External services, Webhooks, Notifications (the history and the [notification digest](NOTIFICATIONS.md#the-digest)'s defaults), API / MCP, AI assistant - see [Archives](ARCHIVES.md), [Storage plugins](PLUGINS.md), [Apps](APP-PLUGINS.md), [OnlyOffice](ONLYOFFICE.md), [Notifications & webhooks](NOTIFICATIONS.md), [MCP](MCP.md), [AI assistant](AI-ASSISTANT.md) |
-| **Maintenance & records** | Maintenance & records | Queue, Tools, Audit log, [Diagnostics](CLI.md#filex-doctor---check-a-local-installation) (platform operators), Updates, About - see [Updates](UPDATES.md) |
+| **Maintenance & records** | Maintenance & records | Queue, Tools, Audit log, [File activity](#file-activity), [Diagnostics](CLI.md#filex-doctor---check-a-local-installation) (platform operators), Updates, About - see [Updates](UPDATES.md) |
 
 ![The Settings panel open over Admin → Settings → General: three columns, a line under every page](https://filex.sh/shots/megamenu/settings-panel-1440.c7c20eb23133.png)
 
-![The Settings panel in Turkish, in the dark theme](https://filex.sh/shots/megamenu/settings-dark-tr-1440.7d56953e4946.png)
+![The Settings panel in Turkish, in the dark theme](https://filex.sh/shots/megamenu/settings-dark-tr-1440.d71f2a9f79e8.png)
 
 Every page is two clicks away: the panel's button, then the page. The
 page's own sub-pages (a storage's settings, a person's page, a file's
@@ -72,7 +72,7 @@ the same rule the server applies to each page's API:
   | `admin.users` | Users, Groups |
   | `admin.grants` | Folder access |
   | `admin.shares` | Shares |
-  | `admin.audit` | Audit log |
+  | `admin.audit` | Audit log, File activity |
 
 - On a **multi-tenant** install, *Tenants* is the platform operator's and *My
   tenant* is a tenant administrator's; a single-tenant install shows neither,
@@ -98,7 +98,8 @@ the same rule the server applies to each page's API:
   tenant's own), My tenant (their
   own sign-in and domains), Encryption, API / MCP and Notifications - where
   they see their tenant's [summary defaults](NOTIFICATIONS.md#the-digest),
-  not the instance's history; and Tools, Audit log, About. The capability behind it is `caller_platform` (true on a
+  not the instance's history; and Tools, Audit log, File activity (their
+  tenant's rows), About. The capability behind it is `caller_platform` (true on a
   single-tenant install and for the supertenant's people).
 - *Multi-tenant mode* is the administrator's who may configure the instance:
   every administrator of a single-tenant install, the platform operator of a
@@ -147,6 +148,70 @@ It is the instance's setting: on a multi-tenant install a tenant's own links
 are built on the tenant's host, and a tenant's administrator is not offered
 the card. Which value wins, and what is checked before one is saved:
 [CONFIGURATION.md → Public URL](CONFIGURATION.md#public-url).
+
+## File activity
+
+*Maintenance & records → File activity* (0.72, GitHub #191) is what happened
+to files, beside the Audit log's administrative trail: one row per operation,
+newest first.
+
+![Admin → File activity: eight operations by two people, from the explorer, an API key and WebDAV](https://filex.sh/shots/fileactivity/file-activity-1440.a0064c74885e.png)
+
+A row opens its details, with the raw record:
+
+![One row opened: a file Deniz Kaya wrote over WebDAV with the API key "laptop"](https://filex.sh/shots/fileactivity/file-activity-detail-1440.46b05ef08eec.png)
+
+| Column | What it says |
+|---|---|
+| Time | when |
+| User | the account, and the credential it came through: `token:<label>` (an API key, with the identity it acts as), `s3:<access key>`, `ssh-key:<name>`, `share:<link id>`, `nfs-export:<label>` |
+| Action | created, changed, deleted, moved to trash, renamed, moved, copied, folder created, downloaded, access granted, access removed, version restored |
+| Storage, Path | the storage and the path in it; for a move, rename or copy, `from → to` |
+| Size | the size after, or `before → after` for a change |
+| Protocol | Web (the explorer and the apps, the desktop app), API key, MCP, WebDAV, S3, SFTP, FTPS, NFS, Share link, Office editor, App, System |
+| IP | the client's address, as [the trusted-proxy rule](CONFIGURATION.md#trusted-proxies) reads it |
+| Result | OK, or Failed: a download that stopped before the last byte |
+
+One row is one **operation**, not one I/O call:
+
+- **A download** is a file read from its first byte to its end, however many
+  pieces the client asked for (an SFTP client's thousands of reads, a WebDAV
+  `GET`, an S3 multipart download). A read that starts further in - a resumed
+  transfer, a player seeking - is not a second download; one that stops
+  short is a *Failed* download with the bytes sent. A file opened in the
+  browser's viewer (a preview, a thumbnail) is not a download; *Download* and
+  a link's download button are. NFS has no open and close the server sees, so
+  a file read from its start over NFS is one download per ten minutes, and
+  its address is the one the export was first mounted from.
+- **A folder** moved, deleted, put in the trash or copied within its storage
+  is one row for the folder; a copy to another storage travels file by file
+  and is a row per file it wrote.
+- **An operation from the queue** (a large copy or move, a move between
+  storages) is written when the queue runs it, with the address and the
+  credential of the request that asked for it.
+
+The filters are the period, part of an account's address, the storage, part
+of a path (the destination counts), the action, the protocol and the result.
+**Export CSV** downloads every row of the filter (up to a million: export a
+longer log a period at a time), written by the server as it reads; a cell a
+spreadsheet would run as a formula starts with an apostrophe.
+
+It is read under the Audit log's permission, `admin.audit`; nothing on the
+page or in the API changes or deletes a row. On a multi-tenant install a
+tenant's administrator reads their tenant's rows and the platform operator
+reads every row, with a Tenant filter
+([Multi-tenancy → Admin scoping](MULTI-TENANCY.md#9-admin-scoping-change-biggest-behaviour-delta)).
+
+Rows are written off the request path, in batches: a file operation never
+waits for its row. A server that falls behind (a database far slower than
+its traffic) drops rows rather than slow transfers down, counts them, and the
+page says how many were lost since the server started
+(`filex_file_activity_dropped_total`, [METRICS.md](METRICS.md#file-activity-log)).
+The log grows with the traffic and filex does not prune it.
+
+The same rows: `GET /api/admin/file-activity` and
+`GET /api/admin/file-activity.csv` ([BACKEND.md](BACKEND.md#file-activity)),
+and the MCP tool `admin_file_activity_list` ([MCP.md](MCP.md)).
 
 ## Settings that turn a protection off
 

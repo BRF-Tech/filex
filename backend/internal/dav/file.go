@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/net/webdav"
 
+	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/filebody"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -144,10 +145,34 @@ type readFile struct {
 	rc   io.ReadCloser
 	pos  int64 // logical read position
 	rpos int64 // underlying stream position
+
+	act *activity.Read // the download being recorded, or nil
 }
 
 func newReadFile(ctx context.Context, src *filebody.Source, fi os.FileInfo) *readFile {
 	return &readFile{ctx: ctx, src: src, fi: fi, size: fi.Size()}
+}
+
+// downloadKey marks a GET that reads a file from its first byte (ServeHTTP):
+// the file it opens is a download, and the file activity log gets its row
+// when the handle closes. A PROPFIND opens files too, and is no download.
+type downloadKey struct{}
+
+// tracked is readFile counting what it hands over, for the activity log.
+func (r *readFile) tracked(storageID int64, rel string) *readFile {
+	if v, _ := r.ctx.Value(downloadKey{}).(bool); v {
+		r.act = activity.NewRead(r.ctx, storageID, rel, r.size)
+	}
+	return r
+}
+
+// davCredential names the API key a WebDAV client signed in with; a password
+// sign-in names none.
+func davCredential(p *principal) string {
+	if p == nil || p.Token == nil {
+		return ""
+	}
+	return "token:" + p.Token.Label
 }
 
 func (r *readFile) Stat() (os.FileInfo, error)         { return r.fi, nil }
@@ -155,6 +180,7 @@ func (r *readFile) Readdir(int) ([]os.FileInfo, error) { return nil, fs.ErrInval
 func (r *readFile) Write([]byte) (int, error)          { return 0, os.ErrPermission }
 
 func (r *readFile) Close() error {
+	r.act.Done()
 	if r.rc != nil {
 		err := r.rc.Close()
 		r.rc = nil
@@ -199,6 +225,7 @@ func (r *readFile) Read(p []byte) (int, error) {
 		r.rpos = r.pos
 	}
 	n, err := r.rc.Read(p)
+	r.act.Saw(r.pos, n)
 	r.pos += int64(n)
 	r.rpos += int64(n)
 	return n, err

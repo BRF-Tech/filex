@@ -813,6 +813,9 @@ type Store interface {
 	InsertAuditEntry(ctx context.Context, e *model.AuditEntry) error
 	ListAuditRecent(ctx context.Context, limit int) ([]*model.AuditEntry, error)
 	ListAuditFiltered(ctx context.Context, userID *int64, action string, from, to *time.Time, limit, offset int) ([]*AuditEntryWithUser, int64, error)
+	// ListAuditPage is ListAuditFiltered with the tenant in the query: one
+	// page of AuditQuery's rows, newest first, and how many rows match.
+	ListAuditPage(ctx context.Context, q AuditQuery) ([]*AuditEntryWithUser, int64, error)
 
 	// Settings
 	GetSetting(ctx context.Context, key string) (string, error)
@@ -1668,6 +1671,23 @@ type AppLink struct {
 	// ?section=`). Empty View when the app has no home page to open.
 	View    string `json:"view,omitempty"`
 	Section string `json:"section,omitempty"`
+}
+
+// AuditQuery is one page of the Audit log (Store.ListAuditPage).
+type AuditQuery struct {
+	UserID *int64
+	// Action is an exact action, or resource prefixes (AuditActionPrefixes).
+	Action   string
+	From, To *time.Time
+	// TenantID confines the page to the rows of one tenant
+	// (audit_log.tenant_id): a tenant administrator's view. nil reads every
+	// row - the platform operator, or an install without tenants.
+	//
+	// ⚠⚠ In the query, never after it: a page read first and filtered in Go
+	// came back short or empty and its total counted the page, not the log
+	// (GitHub #191).
+	TenantID      *int64
+	Limit, Offset int
 }
 
 // AuditEntryWithUser is an audit row joined with the user.email column

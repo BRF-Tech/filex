@@ -130,6 +130,7 @@
     "apiMcp": "API / MCP",
     "grants": "Folder access",
     "audit": "Audit log",
+    "fileActivity": "File activity",
     "sync": "Sync runs",
     "shares": "Shares",
     "trash": "Trash",
@@ -220,6 +221,7 @@
       "queue": "Background jobs, progress and retries",
       "tools": "Maintenance you run on purpose",
       "audit": "Every change made in the admin panel",
+      "fileActivity": "What happened to files, on every protocol",
       "updates": "New releases and the update policy",
       "about": "Version and build",
       "aiAssistant": "The assistant in the explorer: provider, model, limits",
@@ -1504,6 +1506,29 @@
     "filterResource": "What",
     "rawRecord": "Raw record"
   },
+  "fileActivity": {
+    "title": "File activity",
+    "subtitle": "Every file created, changed, deleted, moved, downloaded or shared, on every protocol",
+    "fields": {
+      "time": "Time",
+      "user": "User",
+      "action": "Action",
+      "storage": "Storage",
+      "path": "Path",
+      "size": "Size",
+      "protocol": "Protocol",
+      "ip": "IP",
+      "result": "Result",
+      "from": "From",
+      "to": "To",
+      "tenant": "Tenant",
+      "version": "Version"
+    },
+    "noResults": "No matching file activity",
+    "any": "{field}: all",
+    "exportCsv": "Export CSV",
+    "dropped": "{count} row could not be recorded since the server started: the log fell behind the file operations. | {count} rows could not be recorded since the server started: the log fell behind the file operations."
+  },
   "sync": {
     "title": "Sync runs",
     "subtitle": "Periodic ETag-diff polls of each storage",
@@ -1749,6 +1774,7 @@
       "queue": "jobs, background tasks",
       "tools": "maintenance, repair",
       "audit": "log, history",
+      "fileActivity": "file log, file audit, downloads, uploads, who changed a file, access log, CSV",
       "updates": "upgrade, new version, release",
       "about": "version, build, license",
       "smtp": "email server, outgoing mail",
@@ -4069,7 +4095,7 @@
         },
         "audit": {
           "label": "Read the audit log",
-          "hint": "See the audit log."
+          "hint": "See the audit log and the file activity log."
         },
         "monitor": {
           "label": "Monitor",

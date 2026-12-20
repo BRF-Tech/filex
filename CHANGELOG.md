@@ -7,6 +7,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-20
+
+### Added
+
+- **File activity** (GitHub #191; task #519). A log of what happened to
+  files, beside the Audit log: a file created, changed, deleted or put in the
+  trash, renamed, moved or copied, a folder made, a download, access to a
+  file or folder given or taken away and a version restored are each one row,
+  on every way in - the explorer and the apps, the REST API, MCP, WebDAV, S3,
+  SFTP, FTPS, NFS, public links, the office editor and app plugins. A row
+  says when, who (the account and the API key, S3 key, SSH key or link it
+  came through), from which address, through which protocol, which storage
+  and path (and where to, for a move), the size before and after, the
+  version and whether it succeeded. A download is one row however many
+  pieces the client read it in: a file read from its first byte; a resumed
+  transfer or a seek into a video is not a second one, and a transfer that
+  stopped short is recorded as failed. **Admin → Maintenance & records →
+  File activity** reads it in the explorer's table with filters for the
+  period, account, storage, path, action, protocol and result, and exports
+  the filter as CSV, written by the server as it reads. It is read under the
+  Audit log's permission (`admin.audit`); a tenant's administrator reads
+  their tenant's rows and the platform operator every row, narrowed to a
+  tenant if they like. Nothing changes or deletes a row. Rows are written in
+  batches off the request path: a server that falls behind drops rows rather
+  than slow a transfer down, counts them, and the page says how many
+  (`filex_file_activity_dropped_total` on `/metrics`). The MCP tool
+  `admin_file_activity_list` reads it too. Migration 00151.
+
+### Fixed
+
+- **A version restore's audit row names the file** (GitHub #191; task #519).
+  `version.restore` was written with an empty target and null metadata: the
+  file and the version are in the request body, which the audit log does not
+  read, so the log could not say which file had been rolled back. The row is
+  now filed under the file (its id and path, as the Audit page shows it) and
+  carries the version and the storage. The AI surface's
+  `ai.file.version_restore` and `ai.file.version_snapshot` rows come from the
+  same handler and name the file too. Rows written before stay as they were.
+- **A tenant administrator's Audit log comes in full pages** (GitHub #191;
+  task #519). The Audit page and the dashboard's *Recent activity* read a
+  page of the whole log and then kept the tenant's rows, so on a multi-tenant
+  install a page could come back short or empty and the total counted the
+  page, not the log. Every audit row now carries the tenant it was written
+  for (the acting account's tenant at that moment; none for a row nobody
+  signed in wrote, which only the platform operator reads), and the tenant is
+  a condition of the query. The upgrade fills it in for the rows already
+  there, from each account's tenant.
+  **Pre-upgrade audit rows of users moved between tenants are visible to the
+  platform operator only.**
+- **The explorer's Permissions panel is in the Audit log** (GitHub #191; task
+  #519). A person or a group given access to a file or folder, a level
+  changed and access taken away wrote no audit row from the explorer; only
+  the same change through an API key or MCP did (`ai.file.grant_set`), and
+  that row did not name the item. Both now write `file.grant_set` /
+  `file.grant_revoke` (`ai.file.*` through a key) with the file or folder,
+  the storage, who and which level. An invitation from the panel that ends in
+  a public link is recorded as the link it made (`share.create`).
+- **The Audit page's "What" filter works on MySQL** (GitHub #191; task #519).
+  On a MySQL database every choice in it answered an error instead of the
+  rows.
+- **The text editor no longer saves an empty file.** Closing the editor, or
+  moving to the next file, within a second and a half of the last keystroke
+  set off the autosave after the editor was gone, and it saved an empty text
+  (answered `200`, the file 0 bytes; the version kept the text before it).
+  Now a save carries the text taken when it was asked for, and leaving the
+  editor saves what it held to its own file. Ctrl+S and the Save button cancel
+  the autosave counting down, and saves go one at a time with the newest text,
+  so a burst of Ctrl+S is one save. The editor reads the file past the
+  browser cache, so a file opened again right after it was saved shows the
+  saved text, not the older one. The server refuses a save without `content`
+  (`400 MISSING_CONTENT`; `""` still empties a file on purpose), saves of one
+  file run one at a time, and a save over a file that changed since the
+  editor read it is refused (`412`) and said on the editor's bar; Save again
+  replaces it ([BACKEND.md](docs/BACKEND.md#post-apifilessave-text-))
+  (reported by @monster1991 in
+  [GitHub #190](https://github.com/BRF-Tech/filex/issues/190); task #518).
+
 ## [0.71.0] - 2026-12-19
 
 ### Added

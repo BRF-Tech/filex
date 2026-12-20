@@ -242,6 +242,9 @@ function settings(env, args) {
     requireApps: env.CHAIN_REQUIRE_APPS !== '0',
     dsSubnet: env.CHAIN_DS_SUBNET || '172.30.81.0/24',
     e2ePort: num('CHAIN_E2E_PORT', 5212),
+    // The desktop job's filex serve (job/desktop.sh): every job shares the
+    // run's network, and the browser lines take CHAIN_E2E_PORT upwards.
+    desktopPort: num('CHAIN_DESKTOP_PORT', 5290),
     migDown: num('CHAIN_MIG_DOWN', 3),
     goP: num('CHAIN_GO_P', 6),
     temp: {
@@ -269,7 +272,8 @@ function settings(env, args) {
   };
 }
 
-function playwrightImageOf(src) {
+/** The Playwright image of the tree in `src` (its pnpm-lock.yaml): the chain's, and the release's keep-e2e gate's. */
+export function playwrightImageOf(src) {
   const lock = readOr(path.join(src, 'pnpm-lock.yaml'));
   const m = /^ {2}playwright@(\d+\.\d+\.\d+):/m.exec(lock);
   if (!m) throw new Error(`no playwright@<version> in ${src}/pnpm-lock.yaml: set CHAIN_PW_IMAGE`);
@@ -468,6 +472,11 @@ export const KIND = {
   // harness (`browserTmp` above). ds-go, the Document Server's Go test, left
   // the chain in #367: ci.yml's playwright-ds runs it.
   shots: { image: 'pw', script: 'shots.sh', mem: '9g', shares: 4096, browser: true, goroot: true, browserTmp: true },
+  // The desktop app on the real Electron (plan.mjs desktopJob, #483): a
+  // browser's CPU weight (keep-e2e waits on the app with wall-clock timeouts),
+  // and its /tmp a tmpfs as a browser line's: the servers' data, the kept
+  // folders, the app's profile and Chromium's shared memory go there.
+  desktop: { image: 'pw', script: 'desktop.sh', mem: '6g', shares: 4096, browserTmp: true },
 };
 
 /**
@@ -832,6 +841,7 @@ class Chain {
       ...job.env,
     };
     if (job.kind === 'web' && c.webWorkers > 0) env.VITEST_WORKERS = String(c.webWorkers);
+    if (job.kind === 'desktop') env.DESKTOP_PORT = String(c.desktopPort);
     // The Go build directory on the run's disk, as before /tmp became a tmpfs (KIND `tmp`).
     if (k.tmp && k.image === 'go' && c.tmpfsGb > 0) env.GOTMPDIR = '/w/run/tmp';
     if (job.kind === 'go') {

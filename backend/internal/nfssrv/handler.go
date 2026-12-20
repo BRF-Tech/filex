@@ -10,6 +10,8 @@ import (
 	nfs "github.com/willscott/go-nfs"
 	nfshelper "github.com/willscott/go-nfs/helpers"
 
+	"github.com/brf-tech/filex/backend/internal/activity"
+	"github.com/brf-tech/filex/backend/internal/clientip"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
@@ -106,6 +108,12 @@ func (h *handler) Mount(ctx context.Context, conn net.Conn, req nfs.MountRequest
 		// so that deleting an export stops the mount that export opened instead
 		// of only the next one.
 		fsys.live = h.srv.cfg.Auth.Enter(p, "nfs", addrOf(conn), export.Label, nil)
+		// The file activity log's source. ⚠ One fs serves the export to every
+		// client that mounts it (above), so its rows carry the address the
+		// export was first mounted from.
+		fsys.ctx = activity.WithSource(fsys.ctx, activity.Source{
+			IP: clientip.PeerOf(addrOf(conn)), Protocol: activity.ProtocolNFS, Credential: "nfs-export:" + export.Label,
+		})
 		m = &mount{fs: fsys, principal: p, export: export}
 		h.mounts[export.ID] = m
 	}

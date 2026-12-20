@@ -53,6 +53,7 @@ const BUILD_BIN = 'build: server binary';
 const GO_VET = 'go: vet';
 const DESKTOP_TSC = 'desktop: typecheck';
 const STORE_COPY = 'desktop: the Store package works as a Store copy';
+const KEEP_E2E = 'desktop: Keep on this computer, end to end on the real Electron (keep-e2e)';
 const MIGRATIONS = 'go: migrations on sqlite, postgres AND mysql';
 
 /** gate-name fragment → why it is in the plan */
@@ -89,6 +90,7 @@ const REQUIRED: Record<string, Record<string, string>> = {
     "web unit (this machine's clock)": 'CI runs the unit suite in UTC only',
     'e2e: Cypress': 'the suite release.yml waits for',
     'e2e: Playwright': 'the journeys Cypress does not walk',
+    'end to end on the real Electron (keep-e2e)': "#483: no release while the desktop app's tests are red (the owner, 2026-12-19)",
   },
   // #361: the images the release ships, pulled by digest from the dry run
   // that built them, looked into before the tag.
@@ -208,10 +210,38 @@ describe("this repository's release plan", () => {
     expect(audit.builtin.join('\n')).toContain('bound to the release commit');
   });
 
+  // #483 (the owner, 2026-12-19: no release while the desktop app's tests
+  // are red, and nobody has to ask for them): the desktop app's end-to-end
+  // run holds every release as ci.yml's keep parts - Linux, Windows x64 and
+  // Windows arm64 - read at the gate stage like every suite (#361), and a
+  // `full` release runs it here with the script those parts run, not a copy.
+  it('holds the release on keep-e2e, the real Electron: ci.yml\'s keep parts at the gate, the same scripts here in a full release, both unkeep answers', () => {
+    const on = (platform: string) => (plan({ repo: REPO, version: '9.9.9', tag: 'v9.9.9', platform }).heavy as Gate[]).find((g) => g.name === KEEP_E2E)!;
+    for (const platform of ['linux', 'win32']) {
+      expect(on(platform), platform).toMatchObject({ lane: 'desktop', github: 'ci.yml', after: [BUILD_BIN], inputs: ['**'] });
+      expect((on(platform) as Gate & { githubJobs: (c: object) => string[] }).githubJobs({ repo: REPO }), platform).toEqual(gateParts(REPO).keep);
+    }
+    expect(gateParts(REPO).keep).toEqual(['Desktop keep-e2e (Linux x64)', 'Desktop keep-e2e (Windows x64)', 'Desktop keep-e2e (Windows arm64)']);
+    expect(names(pretag), 'no longer a pretag gate here').not.toContain(KEEP_E2E);
+    for (const profile of ['minor', 'patch', 'server']) expect(names(selectGates(p, profile, null).github), profile).toContain(KEEP_E2E);
+    expect(names(selectGates(p, 'full', null).pretag)).toContain(KEEP_E2E);
+    expect((on('linux') as { cmd?: unknown }).cmd).toEqual(['node', 'scripts/release/gates/desktop-keep.mjs', 'bin/filex-release-e2e']);
+    const gateScript = fs.readFileSync(path.join(REPO, 'scripts', 'release', 'gates', 'desktop-keep.mjs'), 'utf8');
+    expect(gateScript).toContain("'scripts/chain/job/desktop.sh'");
+    const job = fs.readFileSync(path.join(REPO, 'scripts', 'chain', 'job', 'desktop.sh'), 'utf8');
+    expect(job).toContain('node scripts/keep-e2e.mjs');
+    expect(job).toMatch(/ANSWERS="\$\{DESKTOP_UNKEEP:-1 0\}"/);
+    const win = String(on('win32').sh);
+    expect(win).toContain('node scripts/fetch-cli.mjs --platform win32');
+    expect(win).toContain('packaging/windows-lab/keep.ps1 -Filex . -Server bin/filex-release-e2e.exe -Choice 1');
+    expect(win).toContain('-Choice 0');
+    expect(fs.existsSync(path.join(REPO, 'packaging', 'windows-lab', 'keep.ps1'))).toBe(true);
+  });
+
   // ⚠⚠ #361 (the owner, 2026-11-18): the build host builds, lints and looks
   // into what GitHub built; every suite runs on GitHub. 0.61.2's six rounds
   // went red on the build host's -race gate, each on another timing test.
-  it('the pretag is the light one: the builds, vue-tsc, go vet, the embedded UI, the desktop typecheck, the Store copy - no suite, no image', () => {
+  it('the pretag is the light one: the builds, vue-tsc, go vet, the embedded UI, the desktop typecheck, the Store copy - no suite of GitHub\'s, no image', () => {
     for (const profile of ['minor', 'patch', 'server']) {
       const sel = selectGates(p, profile, null);
       for (const g of sel.pretag) {

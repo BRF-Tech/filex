@@ -25,6 +25,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/notify"
@@ -219,6 +220,7 @@ func EmitWritten(ctx context.Context, storageID int64, node *model.Node, origin 
 		return
 	}
 	notifyObservers(ctx, storageID, node, origin, kind == Replaced)
+	recordWritten(ctx, storageID, node, origin, kind, 0, meta)
 
 	emit(ctx, notify.Event{
 		Event:  kind.Event(),
@@ -246,6 +248,7 @@ func EmitWrittenFor(ctx context.Context, storageID int64, node *model.Node, orig
 		return
 	}
 	notifyObservers(ctx, storageID, node, origin, kind == Replaced)
+	recordWritten(ctx, storageID, node, origin, kind, userIDs[0], meta)
 	for i, uid := range userIDs {
 		id := uid
 		emit(ctx, notify.Event{
@@ -330,6 +333,7 @@ func OnUploadFailed(ctx context.Context, storageID int64, userID int64, p, name,
 // trash purge or a hard delete on drivers without move support). For a
 // soft delete into the trash use OnFileTrashed instead.
 func OnFileDeleted(ctx context.Context, storageID int64, path, name, origin string, meta ...map[string]any) {
+	recordGone(ctx, storageID, path, origin, activity.ActionDelete)
 	emit(ctx, notify.Event{
 		Event: notify.EventFileDeleted,
 		Body:  path,
@@ -346,6 +350,7 @@ func OnFileDeleted(ctx context.Context, storageID int64, path, name, origin stri
 // the new location; meta carries from/to (+ any extra pairs, e.g.
 // {"rename": true}).
 func OnFileMoved(ctx context.Context, storageID int64, oldPath, newPath, name, origin string, meta ...map[string]any) {
+	recordMoved(ctx, storageID, oldPath, newPath, origin, meta)
 	m := mergeMeta(origin, meta)
 	m["from"] = oldPath
 	m["to"] = newPath
@@ -365,6 +370,7 @@ func OnFileMoved(ctx context.Context, storageID int64, oldPath, newPath, name, o
 // frozen three-function contract but the manager parity event for every
 // soft delete; trashPath is the in-trash location.
 func OnFileTrashed(ctx context.Context, storageID int64, path, name, trashPath, origin string, meta ...map[string]any) {
+	recordGone(ctx, storageID, path, origin, activity.ActionTrash)
 	m := mergeMeta(origin, meta)
 	m["trash_path"] = trashPath
 	emit(ctx, notify.Event{

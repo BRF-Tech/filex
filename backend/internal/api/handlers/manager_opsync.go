@@ -319,6 +319,9 @@ func (h *Manager) SyncCopy(ctx context.Context, storageID int64, src, dst string
 		   itself skips directories, so folder-copy rows stay silent. */
 		writehook.OnFileWritten(ctx, storageID, created, writehook.OriginOps, writehook.Created,
 			map[string]any{"copy": true, "from": srcClean})
+		if created.Type == model.NodeTypeDirectory {
+			writehook.OnFolderCopied(ctx, storageID, srcClean, dstClean, writehook.OriginOps, false)
+		}
 		emitFolderChange(storageID, path.Dir(dstClean), realtime.ChangeEvent{
 			Action: "upload", Name: created.Name,
 		})

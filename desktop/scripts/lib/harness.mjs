@@ -24,11 +24,23 @@ export const EMAIL = process.env.FILEX_EMAIL ?? '';
 export const PASSWORD = process.env.FILEX_PASSWORD ?? '';
 export const STORAGE = process.env.FILEX_STORAGE ?? 'docs';
 
+// FILEX_E2E_PLAYWRIGHT_CORE: a copy of the playwright-core package to drive
+// the app with instead of the workspace's. On Linux the runner
+// (scripts/chain/job/desktop.sh) hands one whose Electron loader leaves out
+// the two switches that make safeStorage plain text (lesson #2266), so the
+// workspace's own package is never edited. The copy must find the app's
+// Electron from where it lies (desktop.sh links it beside the copy): an
+// executablePath would launch the app without Playwright's loader, and the
+// app would read its own directory as a file to open.
 const PNPM = path.join(REPO, 'node_modules/.pnpm');
 const pwDir = readdirSync(PNPM).find((d) => d.startsWith('playwright-core@'));
-if (!pwDir) throw new Error('playwright-core is not installed — run pnpm install at the repo root');
+if (!pwDir && !process.env.FILEX_E2E_PLAYWRIGHT_CORE) throw new Error('playwright-core is not installed — run pnpm install at the repo root');
 export const { _electron } = await import(
-  pathToFileURL(path.join(PNPM, pwDir, 'node_modules/playwright-core/index.mjs')).href
+  pathToFileURL(
+    process.env.FILEX_E2E_PLAYWRIGHT_CORE
+      ? path.join(process.env.FILEX_E2E_PLAYWRIGHT_CORE, 'index.mjs')
+      : path.join(PNPM, pwDir, 'node_modules/playwright-core/index.mjs'),
+  ).href
 );
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

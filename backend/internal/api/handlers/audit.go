@@ -4,12 +4,12 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/db"
-	"github.com/brf-tech/filex/backend/internal/tenant"
 )
 
 // Audit handles /api/admin/audit.
@@ -24,6 +24,28 @@ type Audit struct {
 
 // NewAudit constructs the handler.
 func NewAudit(store db.Store) *Audit { return &Audit{Store: store} }
+
+// auditTenant is the tenant whose rows a caller of the Audit page (and the
+// dashboard's Recent activity) reads: a tenant administrator their own
+// tenant's - rows written for it (audit_log.tenant_id), with their system
+// rows staying the platform operator's (docs/MULTI-TENANCY.md §9) - and nil,
+// every row, for the platform operator and an install without tenants. A
+// request whose tenant could not be resolved carries tenant.DenyAll, whose
+// provider 0 matches no row.
+//
+// ⚠⚠ The tenant is a condition of the query (db.AuditQuery.TenantID), and
+// it is the tenant the row was written for, never who the account belongs to
+// today. The page used to be read first and then cut down to "today's users
+// of my tenant" in Go: it came back short or empty and its total counted the
+// page (GitHub #191).
+func auditTenant(ctx context.Context) *int64 {
+	scope, confined := confinedScope(ctx)
+	if !confined {
+		return nil
+	}
+	id := scope.ProviderID
+	return &id
+}
 
 // List returns paginated audit entries with optional filters.
 func (h *Audit) List(w http.ResponseWriter, r *http.Request) {
@@ -63,32 +85,16 @@ func (h *Audit) List(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	entries, total, err := h.Store.ListAuditFiltered(ctx, userID, action, from, to, limit, offset)
+	entries, total, err := h.Store.ListAuditPage(ctx, db.AuditQuery{
+		UserID: userID, Action: action, From: from, To: to,
+		TenantID: auditTenant(ctx), Limit: limit, Offset: offset,
+	})
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	if entries == nil {
 		entries = []*db.AuditEntryWithUser{}
-	}
-	// Multi-tenant: a tenant-admin only sees its own users' audit trail
-	// (docs/MULTI-TENANCY.md §9). System entries (no user) stay
-	// supertenant-only. Total is recomputed from the filtered page.
-	if scope, ok := tenant.FromContext(ctx); ok && !scope.IsSupertenant {
-		allowed := map[int64]bool{}
-		if users, err := h.Store.ListUsersByProvider(ctx, scope.ProviderID); err == nil {
-			for _, u := range users {
-				allowed[u.ID] = true
-			}
-		}
-		kept := entries[:0]
-		for _, e := range entries {
-			if e.Entry != nil && e.Entry.UserID != nil && allowed[*e.Entry.UserID] {
-				kept = append(kept, e)
-			}
-		}
-		entries = kept
-		total = int64(len(entries))
 	}
 	// Who acted, as every screen names a person (model.PersonLabel), and
 	// WHICH thing the row is about, in words (handlers/audit_targets.go).

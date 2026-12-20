@@ -8264,7 +8264,13 @@
                     "example": "docs://reports/q3.xlsx"
                   },
                   "content": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "The whole new text. Required, and a string: a body without it (or with null, or another type) is refused with 400 `MISSING_CONTENT` and writes nothing. An empty string empties the file."
+                  },
+                  "expect": {
+                    "type": "string",
+                    "description": "Optional precondition: the file as the editor read it, `<size>:<mtime ms>` (the read's `X-Filex-Version` header, or the previous save's answer `expect`), or `none` for a file that must not exist yet. When the file is no longer that, nothing is written and the answer is 412 `PRECONDITION_FAILED`. Omitted: the save is unconditioned.",
+                    "example": "1024:1766102400000"
                   }
                 },
                 "required": [
@@ -8277,12 +8283,45 @@
         },
         "responses": {
           "200": {
-            "description": "Saved.",
+            "description": "Saved. `expect` names the file as it now is, for the next save's precondition.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": true
+                  "additionalProperties": true,
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "size": {
+                      "type": "integer",
+                      "description": "Bytes written."
+                    },
+                    "expect": {
+                      "type": "string",
+                      "description": "`<size>:<mtime ms>` of the file as written."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No path, or no content (`MISSING_CONTENT`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "`expect` was given and the file changed since (`PRECONDITION_FAILED`). Nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }

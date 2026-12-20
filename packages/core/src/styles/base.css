@@ -1470,6 +1470,9 @@ filex-explorer {
 }
 .fe-preview__code-status--ok { color: #059669; }
 .fe-preview__code-status--err { color: #dc2626; cursor: help; }
+/* #190: a save refused because the file changed elsewhere - a sentence, not a
+   tooltip, so it may wrap rather than push the Save button off the bar. */
+.fe-preview__code-status--conflict { color: var(--fe-danger, #dc2626); min-width: 0; }
 .fe-preview__code-editor {
   flex: 1;
   min-height: 0;

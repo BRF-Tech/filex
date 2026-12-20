@@ -228,7 +228,18 @@ those surfaces answer an **error**, never an empty listing: a mirroring client
 that saw an empty success would delete the user's local copy.
 
 Everything lands in the **same tree**, with the same RBAC grants, the same trash,
-the same quota, the same search index and the same audit trail as the web UI. Those
+the same quota, the same search index and the same file events as the web UI (the
+notification history and the webhooks, with the protocol in `meta.origin`; a file's
+upload, change, move or deletion is not written to the Audit log from any of them)
+and the same **file activity log** (0.72): every file created, changed, deleted,
+renamed, moved or copied, every folder made and every download over WebDAV, S3,
+SFTP, FTPS and NFS is a row on *Admin → File activity*, with the protocol, the
+account, the credential (`token:<label>`, `s3:<access key>`, `ssh-key:<name>`,
+`nfs-export:<label>`) and the client's address. A download is one row per file
+read from its first byte, however many pieces the client asks for; over NFS,
+which has no open and close the server sees, one per file per ten minutes,
+with the address the export was first mounted from
+([ADMIN-PANEL.md → File activity](ADMIN-PANEL.md#file-activity)). Those
 grants are filex's own (per person, group and folder): filex talks to each storage as a
 single service account and does not map the disk's POSIX bits or ACLs to filex users.
 A file uploaded over FTPS is thumbnailed, indexed and counted exactly like one dropped

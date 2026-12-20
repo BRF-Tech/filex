@@ -206,6 +206,28 @@ wait behind a queue or be retried - which means a large staged upload into a
 plugin storage moves bytes without moving `filex_plugin_ops_total`. Use the
 transfer metrics above for that.
 
+### File activity log
+
+The [file activity log](ADMIN-PANEL.md#file-activity) is written off the
+request path: a file operation puts its row on a bounded queue (8,192 rows)
+and goes on, and one writer inserts the queue in batches of up to 100, every
+half second. A row that finds the queue full is **dropped and counted**, never
+waited for - a transfer is not slowed down by its log. Putting a row on the
+queue costs the request about 0.14 µs and one small allocation
+(`BenchmarkRecord` in `internal/activity`, on a laptop CPU).
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `filex_file_activity_queued_total` | counter | rows put on the queue |
+| `filex_file_activity_written_total` | counter | rows written to the database |
+| `filex_file_activity_dropped_total{reason="queue_full"\|"write_failed"}` | counter | rows lost: the writer was behind, or the database refused the row (a batch that fails is retried row by row first) |
+| `filex_file_activity_batch_seconds` | histogram | time to write one batch (buckets 1 ms → 16 s) |
+
+A dropped row is a hole in the log. The File activity page says how many
+were lost since the server started; anything above zero is a database too
+slow for the traffic, or one refusing writes. `queued - written - dropped` is
+what is waiting.
+
 ## Alerts worth having
 
 ```yaml
@@ -234,6 +256,11 @@ groups:
         for: 15m
         annotations:
           summary: "storage {{ $labels.storage }} is under 1 MB/s ({{ $labels.direction }})"
+
+      - alert: FilexFileActivityDropping
+        expr: increase(filex_file_activity_dropped_total[15m]) > 0
+        annotations:
+          summary: "the file activity log is losing rows ({{ $labels.reason }})"
 
       - alert: FilexPluginDown
         expr: filex_plugin_up == 0

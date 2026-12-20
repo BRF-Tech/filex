@@ -717,6 +717,12 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 			return
 		}
 	}
+	// A download is a row of the file activity log; a preview is not.
+	if asAttachment {
+		var done func()
+		w, done = trackDownload(w, r, s.ID, rel, func() int64 { return stat.Size })
+		defer done()
+	}
 
 	// MIME — extension lookup wins so svg/md/csv/html render the right
 	// way in the browser (DB cached + driver-reported mime is often
@@ -751,6 +757,17 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 	} else {
 		w.Header().Set("Cache-Control", "private, max-age=60")
 	}
+	// GitHub #190: the file these bytes are, in the form save-text's
+	// precondition takes (`expect`) - the header an app's read answers with
+	// too (uiVersionHeader). The text editor sends it back with its first
+	// save, so a file changed since it was read is refused instead of being
+	// written over with the older text. Said only with the bytes (never on a
+	// refusal below), and not on a shared link: nobody saves through one.
+	version := func() {
+		if !mode.linked && !stat.Mtime.IsZero() {
+			w.Header().Set(uiVersionHeader, expectOf(stat.Size, stat.Mtime))
+		}
+	}
 
 	// Ranged path — the driver can start a transfer at an offset, so
 	// http.ServeContent gets a real seeker and answers 206 /
@@ -776,6 +793,7 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 			}
 			seek.Adopt(rc)
 		}
+		version()
 		http.ServeContent(w, r, path.Base(rel), stat.Mtime, seek)
 		return
 	}
@@ -789,6 +807,7 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 		return
 	}
 	defer rc.Close()
+	version()
 	w.Header().Set("Accept-Ranges", "none")
 	if stat.Size > 0 {
 		w.Header().Set("Content-Length", strconv.FormatInt(stat.Size, 10))
@@ -1726,6 +1745,11 @@ func (h *Manager) Read(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", httpx.ContentDisposition(disposition, nodeName))
 	if nodeSize > 0 {
 		w.Header().Set("Content-Length", strconv.FormatInt(nodeSize, 10))
+	}
+	if disposition == "attachment" {
+		var done func()
+		w, done = trackDownload(w, r, storageID, aclRel, func() int64 { return nodeSize })
+		defer done()
 	}
 	if _, err := io.Copy(w, rc); err != nil {
 		// Headers are already flushed; nothing to do but log.

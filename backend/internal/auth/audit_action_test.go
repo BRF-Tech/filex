@@ -72,6 +72,15 @@ func TestActionForPath(t *testing.T) {
 		{"recent search kept", http.MethodPost, "/api/admin/panel-search/recent", "", "", "", "", ""},
 		{"recent search removed", http.MethodDelete, "/api/admin/panel-search/recent/4", "4", "", "", "", ""},
 		{"recent searches cleared", http.MethodDelete, "/api/admin/panel-search/recent", "", "", "", "", ""},
+		// The explorer's Permissions panel (GitHub #191): its AI twin's
+		// family under the file resource, the item named by the handler.
+		{"explorer grant", http.MethodPost, "/api/files/permissions", "", "", "file.grant_set", "node", ""},
+		{"explorer invite", http.MethodPost, "/api/files/permissions/invite", "", "", "file.grant_set", "node", ""},
+		{"explorer level", http.MethodPatch, "/api/files/permissions/7", "7", "", "file.grant_set", "node", ""},
+		{"explorer group level", http.MethodPatch, "/api/files/permissions/groups/7", "7", "", "file.grant_set", "node", ""},
+		{"explorer revoke", http.MethodDelete, "/api/files/permissions/7", "7", "", "file.grant_revoke", "grant", "7"},
+		{"explorer group revoke", http.MethodDelete, "/api/files/permissions/groups/7", "7", "", "file.grant_revoke", "group_grant", "7"},
+		{"explorer share mail", http.MethodPost, "/api/files/permissions/share-mail", "", "", "", "", ""},
 		// Non-admin, non-mutating-significant path → empty.
 		{"unmapped path", http.MethodPost, "/api/files/nope", "", "", "", "", ""},
 	}

@@ -41,10 +41,14 @@ import {
   EXTRA,
   FIXED,
   GO_SERVICES,
+  KEEP_ROWS,
+  MATRIX_KEYS,
   ciMatrix,
   ciParts,
   completeName,
+  gateParts,
   githubOutput,
+  keepName,
   runsIn,
 } from '../../../scripts/ci-parts.mjs';
 import { findBash, slash } from '../../../scripts/release/engine.mjs';
@@ -62,6 +66,19 @@ const lintLanded = () => fs.readFileSync(path.join(DIR!, 'ci.yml'), 'utf8').incl
 
 /** The matrix jobs of ci.yml, and the plan output each one reads its rows from. */
 const MATRIX_JOBS: Record<string, string> = { go: 'go', race: 'race', frontend: 'frontend', playwright: 'playwright', 'playwright-ds': 'ds', 'playwright-extra': 'extra' };
+
+/**
+ * #483: the desktop app's keep-e2e part (packaging/ci/ci-desktop-keep.patch).
+ * scripts/ci-parts.mjs has its matrix from the merge on; the public ci.yml
+ * has the job from the release that lands the patch. Until then the nightly
+ * export's run reads a ci.yml without it, and the guards below hold the
+ * workflow to it only where it landed, or where the release tool points them
+ * (FILEX_WORKFLOWS_DIR, the export gate, where a skip is red).
+ */
+const KEEP_JOB = 'keep';
+const keepLanded = () => /\n {2}keep:\s*\n/.test(fs.readFileSync(path.join(DIR!, 'ci.yml'), 'utf8'));
+/** MATRIX_JOBS, and the keep part once ci.yml has it. */
+const matrixJobs = (): Record<string, string> => (DIR && keepLanded() ? { ...MATRIX_JOBS, [KEEP_JOB]: 'keep' } : MATRIX_JOBS);
 
 /** ci.yml without comment-only lines, LF. */
 const ciCode = () =>
@@ -124,7 +141,10 @@ describe('scripts/ci-parts.mjs: the parts of the matrix', () => {
     for (const n of left) expect(pr, n).not.toContain(n);
     const onlyFirstEngine = m.playwright.include.filter((r) => r.engine !== E2E_ENGINES[0]).map((r) => r.name);
     for (const n of onlyFirstEngine) expect(pr, n).not.toContain(n);
-    for (const n of full.filter((x) => !left.includes(x) && !onlyFirstEngine.includes(x) && x !== completeName('full'))) expect(pr, n).toContain(n);
+    // keep-e2e: the Linux row alone (#483; the Windows runners stay free).
+    const onlyFirstKeep = m.keep.include.slice(1).map((r: { name: string }) => r.name);
+    for (const n of onlyFirstKeep) expect(pr, n).not.toContain(n);
+    for (const n of full.filter((x) => !left.includes(x) && !onlyFirstEngine.includes(x) && !onlyFirstKeep.includes(x) && x !== completeName('full'))) expect(pr, n).toContain(n);
     expect(['race', 'ds', 'extra'].map((k) => runsIn(k, 'pr'))).toEqual([false, false, false]);
     expect(() => ciParts(REPO, 'nightly')).toThrow('profile "nightly"');
   });
@@ -158,14 +178,35 @@ describe('scripts/ci-parts.mjs: the parts of the matrix', () => {
     for (const profile of ['full', 'pr']) {
       const lines = githubOutput(REPO, profile);
       const keys = lines.map((l) => l.slice(0, l.indexOf('=')));
-      expect(keys).toEqual(['profile', 'go', 'race', 'frontend', 'playwright', 'ds', 'extra', 'ds_grep', 'e2e_shards', 'e2e_engines']);
+      expect(keys).toEqual(['profile', ...MATRIX_KEYS, 'ds_grep', 'e2e_shards', 'e2e_engines']);
+      expect(MATRIX_KEYS).toEqual([...Object.values(MATRIX_JOBS), 'keep']);
       for (const l of lines) expect(l, 'a value on one line').not.toMatch(/\n/);
-      for (const key of Object.values(MATRIX_JOBS)) {
+      for (const key of MATRIX_KEYS) {
         const v = JSON.parse(lines.find((l) => l.startsWith(`${key}=`))!.slice(key.length + 1));
         expect(v.include.length, `${profile} ${key}`).toBeGreaterThan(0);
         for (const row of v.include) expect(typeof row.name, `${key}: a row without its job's name`).toBe('string');
       }
     }
+  });
+});
+
+describe('scripts/ci-parts.mjs: the desktop app end to end (#483)', () => {
+  // The owner, 2026-12-19: no release while the desktop app's tests are red,
+  // and nobody has to ask for them. Linux and both Windows architectures on a
+  // push and a run by hand, Linux on a pull request; the release gate waits
+  // for every one of them by name.
+  it('runs keep-e2e on Linux, Windows x64 and Windows arm64 in a full run, on Linux in a pull request, and the release gate reads all three', () => {
+    expect(KEEP_ROWS.map((r) => r.os)).toEqual(['ubuntu-24.04', 'windows-latest', 'windows-11-arm']);
+    const full = ciMatrix(REPO, 'full').keep.include;
+    expect(full.map((r: { name: string }) => r.name)).toEqual(['Desktop keep-e2e (Linux x64)', 'Desktop keep-e2e (Windows x64)', 'Desktop keep-e2e (Windows arm64)']);
+    for (const r of full) expect(r, r.name).toEqual({ name: keepName(KEEP_ROWS.find((k) => k.os === r.os)!.platform), os: r.os, slug: expect.stringMatching(/^[a-z0-9-]+$/) });
+    expect(new Set(full.map((r: { slug: string }) => r.slug)).size, 'one artifact name a row').toBe(full.length);
+    expect(ciMatrix(REPO, 'pr').keep.include).toEqual([full[0]]);
+    expect(runsIn('keep', 'pr')).toBe(true);
+    for (const r of full) expect(ciParts(REPO, 'full'), r.name).toContain(r.name);
+    expect(ciParts(REPO, 'pr')).toContain(full[0].name);
+    for (const r of full.slice(1)) expect(ciParts(REPO, 'pr'), r.name).not.toContain(r.name);
+    expect(gateParts(REPO).keep).toEqual(full.map((r: { name: string }) => r.name));
   });
 });
 
@@ -179,18 +220,20 @@ describe('ci.yml: the full matrix', () => {
   it.runIf(!!DIR)('names every part as scripts/ci-parts.mjs does: the fixed jobs, and every matrix job by its row', () => {
     const ci = ciCode();
     for (const [key, name] of Object.entries(FIXED)) expect(nameOf(job(ci, key)), key).toBe(name);
-    for (const [key, out] of Object.entries(MATRIX_JOBS)) {
+    const matrices = matrixJobs();
+    for (const [key, out] of Object.entries(matrices)) {
       const block = job(ci, key);
       expect(nameOf(block), `${key} is named by its row`).toBe('${{ matrix.name }}');
       expect(block, key).toContain(`matrix: \${{ fromJSON(needs.plan.outputs.${out}) }}`);
     }
     expect(nameOf(job(ci, 'all'))).toBe('All tests (${{ needs.plan.outputs.profile }})');
     // A job ci-parts does not know is a part the release never reads.
-    expect(jobNames(ci).sort()).toEqual([...Object.keys(FIXED), ...Object.keys(MATRIX_JOBS), 'all'].sort());
+    expect(jobNames(ci).sort()).toEqual([...Object.keys(FIXED), ...Object.keys(matrices), 'all'].sort());
     const plan = job(ci, 'plan');
     expect(plan).toContain('node scripts/ci-parts.mjs github-output --profile "$PROFILE"');
     for (const line of githubOutput(REPO, 'full')) {
       const key = line.slice(0, line.indexOf('='));
+      if (key === 'keep' && !(KEEP_JOB in matrices)) continue;
       expect(plan, `the plan job hands on ${key}`).toContain(`${key}: \${{ steps.m.outputs.${key} }}`);
     }
   });
@@ -582,7 +625,7 @@ describe('ci.yml: the full matrix', () => {
     expect(ifOf(all), 'a red part turns it red, not skipped').toBe('always()');
     const heavy = jobs.filter((j) => ifOf(job(ci, j)) === "needs.plan.outputs.profile == 'full'").sort();
     expect(heavy).toEqual(['playwright-ds', 'playwright-extra', 'race']);
-    for (const [key, out] of Object.entries(MATRIX_JOBS)) expect(runsIn(out, 'pr'), key).toBe(!heavy.includes(key));
+    for (const [key, out] of Object.entries(matrixJobs())) expect(runsIn(out, 'pr'), key).toBe(!heavy.includes(key));
     const mayBeSkipped = [...all.matchAll(/\.key == "([\w-]+)"/g)].map((m) => m[1]).sort();
     expect(mayBeSkipped, 'what a pull request may leave out').toEqual(heavy);
     for (const j of jobs.filter((x) => !heavy.includes(x) && x !== 'all')) expect(ifOf(job(ci, j)), `${j} can be switched off`).toBe('');
@@ -745,6 +788,61 @@ describe('ci.yml: the full matrix', () => {
     expect(added).toEqual(LINT_STEP_LINES);
     expect(patch.split('\n').filter((l) => l.startsWith('-') && !l.startsWith('---')), 'it removes nothing').toEqual([]);
     expect(patch).toMatch(/\n {9}working-directory: e2e\n {9}run: pnpm exec tsc -p tsconfig\.json\n\+/);
+  });
+
+  // #483: the desktop app's keep-e2e part (packaging/ci/ci-desktop-keep.patch).
+  // Strict where the release tool points it (FILEX_WORKFLOWS_DIR, the export
+  // gate) and wherever the job already is; a night between the merge and the
+  // release that lands the patch stays green (keepLanded above).
+  it.runIf(!!DIR && (!!process.env.FILEX_WORKFLOWS_DIR || keepLanded()))(
+    'runs the desktop app end to end on the real Electron, on Linux and both Windows architectures, with no secret, and the verdict waits for it',
+    () => {
+      const ci = ciCode();
+      const keep = job(ci, KEEP_JOB);
+      expect(nameOf(keep)).toBe('${{ matrix.name }}');
+      expect(keep).toContain('matrix: ${{ fromJSON(needs.plan.outputs.keep) }}');
+      expect(keep).toMatch(/\n {4}runs-on: \$\{\{ matrix\.os \}\}\n/);
+      expect(keep).toMatch(/\n {6}fail-fast: false\n/);
+      expect(needsOf(keep)).toEqual(['plan']);
+      expect(ifOf(keep), 'the keep part can be switched off').toBe('');
+      expect(job(ci, 'plan')).toContain('keep: ${{ steps.m.outputs.keep }}');
+      const limit = Number(/\n {4}timeout-minutes: (\d+)\n/.exec(keep)?.[1]);
+      expect(limit, 'a time limit of its own').toBeGreaterThanOrEqual(30);
+      expect(limit).toBeLessThanOrEqual(60);
+      // Linux: the build host's job script, with the Secret Service, xvfb and
+      // gio it installs only as root (scripts/chain/job/desktop.sh).
+      const apt = stepScript(keep, 'A Secret Service, xvfb and gio');
+      for (const pkg of ['dbus-x11', 'gnome-keyring', 'libsecret-1-0', 'libglib2.0-bin', 'xvfb', 'xauth']) expect(apt, pkg).toMatch(new RegExp(`(^|\\s)${pkg.replace(/\./g, '\\.')}(\\s|$)`, 'm'));
+      expect(keep).toContain('run: bash scripts/chain/job/desktop.sh');
+      expect(keep).toMatch(/\n {10}JOB: desktop\n/);
+      // Windows: the lab's runner, once per answer to the unkeep question.
+      for (const choice of ['1', '0']) expect(keep).toContain(`./packaging/windows-lab/keep.ps1 -Filex "$env:GITHUB_WORKSPACE" -Choice ${choice} `);
+      expect(keep).toContain('node scripts/fetch-cli.mjs --platform win32');
+      expect(keep, 'Cypress has no Windows arm64 build').toContain('CYPRESS_INSTALL_BINARY: "0"');
+      for (const f of ['scripts/chain/job/desktop.sh', 'packaging/windows-lab/keep.ps1', 'desktop/scripts/keep-e2e.mjs', 'desktop/scripts/lib/keep-storage.mjs']) expect(fs.existsSync(path.join(REPO, f)), f).toBe(true);
+      // No secret: a fork's pull request runs it with a read-only token.
+      expect(keep).not.toMatch(/secrets\./);
+      expect(keep).not.toMatch(/\n {4}environment:/);
+      const all = job(ci, 'all');
+      expect(needsOf(all)).toContain(KEEP_JOB);
+      expect([...all.matchAll(/\.key == "([\w-]+)"/g)].map((m) => m[1]), 'a pull request may skip it').not.toContain(KEEP_JOB);
+    },
+  );
+
+  it('the patch that lands the keep part adds the job, its plan output and the verdict\'s wait, and changes nothing else', () => {
+    const patch = fs.readFileSync(path.join(REPO, 'packaging', 'ci', 'ci-desktop-keep.patch'), 'utf8').replace(/\r\n/g, '\n');
+    expect(patch.startsWith('diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n')).toBe(true);
+    expect(patch.match(/^diff --git /gm), 'one file').toHaveLength(1);
+    const added = patch.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).map((l) => l.slice(1));
+    const removed = patch.split('\n').filter((l) => l.startsWith('-') && !l.startsWith('---')).map((l) => l.slice(1));
+    expect(added).toContain('      keep: ${{ steps.m.outputs.keep }}');
+    expect(added).toContain('  keep:');
+    expect(added).toContain('      matrix: ${{ fromJSON(needs.plan.outputs.keep) }}');
+    // The one line it takes out is the verdict's needs, given back with keep.
+    expect(removed).toHaveLength(1);
+    expect(removed[0]).toMatch(/^ {4}needs: \[plan, .*\]$/);
+    expect(added).toContain(removed[0].replace(/\]$/, ', keep]'));
+    for (const l of added.filter((x) => /\buses: /.test(x))) expect(l, 'pinned to a commit, its tag beside it').toMatch(/uses: [\w./-]+@[0-9a-f]{40} # v\d/);
   });
 
   it.runIf(!!DIR && !!bash)('migrate-roundtrip.sh is red when a down does not undo exactly one migration, or an up does not bring them all back', () => {

@@ -400,9 +400,53 @@ func (h *Grants) Create(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "Create", err)
 		return
 	}
+	h.auditGrant(r.Context(), g, false)
 	// #196 - the person's open explorers ask their menu answers again.
 	emitAccessChanged(req.UserID)
 	writeJSON(w, http.StatusOK, g)
+}
+
+// auditGrant names, for the request's audit row, the item a change of who may
+// open it is about: the explorer's Permissions panel (file.grant_set,
+// file.grant_revoke) and its AI twin (ai.file.grant_set through an API key or
+// an MCP tool, which runs this handler with the same recorder) write the same
+// row - the file or folder as a "node" (its id and catalogue path), the
+// storage, and who was given or lost which level. A no-op when the request is
+// not audited.
+//
+// ⚠ The route carries no id of the item (a create names it in its body, a
+// change or a revoke names the grant), and the middleware never reads a body:
+// without this the explorer's row would say "a file" and nothing else, which
+// is what the AI twin's row said until GitHub #191.
+//
+// It also writes the file activity log's row (recordGrant): revoke says the
+// access was taken away.
+func (h *Grants) auditGrant(ctx context.Context, g *model.FileGrant, revoke bool) {
+	if g == nil {
+		return
+	}
+	recordGrant(ctx, g, revoke)
+	if !auth.Audited(ctx) {
+		return
+	}
+	rel := acl.CleanRel(g.PathPrefix)
+	id, name := "", "/"+rel
+	if n, err := h.Store.GetNodeByPath(ctx, g.StorageID, pathkey.Hash(g.StorageID, rel)); err == nil && n != nil {
+		id, name = strconv.FormatInt(n.ID, 10), n.Path
+	}
+	auth.SetAuditTarget(ctx, id, name)
+	auth.AddAuditDetail(ctx, "storage_id", g.StorageID)
+	if g.GroupID > 0 {
+		auth.AddAuditDetail(ctx, "group_id", g.GroupID)
+	} else if g.UserID > 0 {
+		auth.AddAuditDetail(ctx, "user_id", g.UserID)
+	}
+	if g.Level != "" {
+		auth.AddAuditDetail(ctx, "level", g.Level)
+	}
+	if g.ID > 0 {
+		auth.AddAuditDetail(ctx, "grant_id", g.ID)
+	}
 }
 
 // createGroupGrant is Create for a group. The group must be one the
@@ -427,6 +471,7 @@ func (h *Grants) createGroupGrant(w http.ResponseWriter, r *http.Request, st *mo
 		writeInternal(w, r, "createGroupGrant", err)
 		return
 	}
+	h.auditGrant(r.Context(), created, false)
 	created.GroupName = g.Name
 	emitGroupAccessChanged(r.Context(), h.Store, g.ID) // #196
 	writeJSON(w, http.StatusOK, created)
@@ -491,6 +536,9 @@ func (h *Grants) Update(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "Update", err)
 		return
 	}
+	changed := *g
+	changed.Level = req.Level
+	h.auditGrant(r.Context(), &changed, false)
 	emitAccessChanged(g.UserID) // #196
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -516,6 +564,7 @@ func (h *Grants) Delete(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "Delete", err)
 		return
 	}
+	h.auditGrant(r.Context(), g, true)
 	emitAccessChanged(g.UserID) // #196
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -563,6 +612,9 @@ func (h *Grants) UpdateGroup(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "UpdateGroup", err)
 		return
 	}
+	changed := *g
+	changed.Level = req.Level
+	h.auditGrant(r.Context(), &changed, false)
 	emitGroupAccessChanged(r.Context(), h.Store, g.GroupID) // #196
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -582,6 +634,7 @@ func (h *Grants) DeleteGroup(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "DeleteGroup", err)
 		return
 	}
+	h.auditGrant(r.Context(), g, true)
 	emitGroupAccessChanged(r.Context(), h.Store, g.GroupID) // #196
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -786,6 +839,7 @@ func (h *Grants) AdminDeleteGroup(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "AdminDeleteGroup", err)
 		return
 	}
+	recordGrant(r.Context(), g, true)
 	emitGroupAccessChanged(r.Context(), h.Store, g.GroupID) // #196
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -829,6 +883,7 @@ func (h *Grants) AdminDelete(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "AdminDelete", err)
 		return
 	}
+	recordGrant(r.Context(), g, true)
 	emitAccessChanged(g.UserID) // #196
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -964,12 +1019,15 @@ func (h *Grants) Invite(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a viewer account can only be granted viewer access"})
 			return
 		}
-		if _, gerr := h.Store.CreateFileGrant(r.Context(), &model.FileGrant{
+		made, gerr := h.Store.CreateFileGrant(r.Context(), &model.FileGrant{
 			StorageID: st.ID, PathPrefix: rel, IsDir: isDir, UserID: u.ID, Level: req.Level, CreatedBy: createdBy,
-		}); gerr != nil {
+		})
+		if gerr != nil {
 			writeInternal(w, r, "Invite", gerr)
 			return
 		}
+		h.auditGrant(r.Context(), made, false)
+		auth.AddAuditDetail(r.Context(), "invited", true)
 		emitAccessChanged(u.ID) // #196
 		// The recipient's own language: an account reads its owner's choice
 		// (translated at the last stop, never in the sender's).
@@ -1040,12 +1098,16 @@ func (h *Grants) Invite(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if _, gerr := h.Store.CreateFileGrant(r.Context(), &model.FileGrant{
+		made, gerr := h.Store.CreateFileGrant(r.Context(), &model.FileGrant{
 			StorageID: st.ID, PathPrefix: rel, IsDir: isDir, UserID: newU.ID, Level: req.Level, CreatedBy: createdBy,
-		}); gerr != nil {
+		})
+		if gerr != nil {
 			writeInternal(w, r, "Invite", gerr)
 			return
 		}
+		h.auditGrant(r.Context(), made, false)
+		auth.AddAuditDetail(r.Context(), "invited", true)
+		auth.AddAuditDetail(r.Context(), "user_created", true)
 		// The storage quota a new account of this role starts with (Admin →
 		// Settings → New accounts, GitHub #152): every new account gets it,
 		// one made by an invitation too. 0, unlimited, writes nothing.
@@ -1096,6 +1158,12 @@ func (h *Grants) Invite(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "Invite", serr)
 		return
 	}
+	// What this invitation did is make a link: its row is the one a link made
+	// in the Share dialog gets (POST /api/files/share), naming the link and
+	// the item, not a grant that was never given.
+	auth.SetAuditAction(r.Context(), "share.create", "share")
+	auth.SetAuditTarget(r.Context(), strconv.FormatInt(sh.ID, 10), node.Path)
+	auth.AddAuditDetail(r.Context(), "invited", true)
 	url := publicLinkOf(h.Tenants.FromRequest(r), sh)
 	// Translated at the last stop: the recipient's language (recipientLang),
 	// never the sender's.

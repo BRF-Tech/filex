@@ -333,6 +333,25 @@ describe('the profiles', () => {
     expect(jobImages(new Set(['shots', 'race', 'go', 'build']), images).sort()).toEqual(['go:1', 'node:1', 'pw:1']);
   });
 
+  // #483 (the owner, 2026-12-19): the desktop app on the real Electron in
+  // every full and nightly run, and a targeted run by asking.
+  it('runs the desktop app on the real Electron in a full and a nightly run, and in a targeted run on CHAIN_DESKTOP=1', () => {
+    for (const plan of [full, buildPlan({ profile: 'nightly', lists, src: REPO })]) {
+      // Last in the pool: it fills the room the Go and -race jobs leave, and
+      // the full run ends when it did without it.
+      expect(plan.pool.find((j: Job) => j.name === 'desktop')).toMatchObject({ kind: 'desktop', needs: ['build'], weight: WEIGHTS.desktop, io: 'light' });
+      expect(Math.max(...plan.pool.filter((j: Job) => j.name !== 'desktop').map((j: Job) => j.prio))).toBeLessThan(plan.pool.find((j: Job) => j.name === 'desktop').prio);
+    }
+    expect(KIND.desktop).toMatchObject({ image: 'pw', script: 'desktop.sh', browserTmp: true });
+    expect(fs.existsSync(path.join(CHAIN, 'job', 'desktop.sh'))).toBe(true);
+    expect(names(buildPlan({ profile: 'targeted', lists, env: { CHAIN_DESKTOP: '1' } }).pool)).toEqual(['build', 'web', 'docs', 'e2etsc', 'desktop']);
+    expect(names(buildPlan({ profile: 'targeted', lists, env: { CHAIN_DESKTOP: '1', CHAIN_TARGETED_GATES: '0' } }).pool)).toEqual(['build', 'desktop']);
+    expect(names(buildPlan({ profile: 'targeted', lists, env: { CHAIN_DESKTOP: '0' } }).pool)).not.toContain('desktop');
+    expect(() => buildPlan({ profile: 'full', lists, src: REPO, env: { CHAIN_DESKTOP: '0' } })).toThrow(/CHAIN_DESKTOP=0 is for a targeted run/);
+    expect(() => buildPlan({ profile: 'targeted', lists, env: { CHAIN_DESKTOP: 'yes' } })).toThrow(/CHAIN_DESKTOP=yes/);
+    expect(fs.readFileSync(path.join(CHAIN, 'chain.env.example'), 'utf8')).toContain('# CHAIN_DESKTOP=1');
+  });
+
   it('targeted runs the build and its fast gates, then only what is asked for', () => {
     const bare = buildPlan({ profile: 'targeted', lists, env: {} });
     expect(names(bare.pool)).toEqual(['build', 'web', 'docs', 'e2etsc']);
@@ -527,6 +546,9 @@ describe('the weights (#194)', () => {
     'race-wasmplugin-1': 0.59, 'race-wasmplugin-2': 0.53, 'race-wasmplugin-3': 0.95,
     'e2e-cypress': 1.7, 'e2e-chromium': 4.15, 'e2e-firefox': 5.64, 'e2e-webkit': 5.31, 'e2e-nods': 1.6, 'e2e-nopub': 1.74, 'e2e-s3': 0.71,
     shots: 2.52,
+    // #483: the desktop app on the real Electron, both unkeep answers
+    // (targeted-20261219-191355Z on the build host; 1.45 at its peak).
+    desktop: 0.8,
   };
   // Jobs cut since those nights, each held to the most its siblings were
   // measured to hold until a night measures it (it then moves up into

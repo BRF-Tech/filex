@@ -262,7 +262,7 @@ func (f *davFS) OpenFile(ctx context.Context, name string, flag int, _ os.FileMo
 	if obj.Kind == storage.KindDirectory {
 		return f.storageDir(ctx, st, set, drv, rel)
 	}
-	return newReadFile(ctx, src, newFileInfo(obj)), nil
+	return newReadFile(ctx, src, newFileInfo(obj)).tracked(st.ID, rel), nil
 }
 
 func (f *davFS) RemoveAll(ctx context.Context, name string) error {

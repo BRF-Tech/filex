@@ -56,12 +56,15 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2epolicy"
 	"github.com/brf-tech/filex/backend/internal/editkind"
+	"github.com/brf-tech/filex/backend/internal/keylock"
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
@@ -124,17 +127,47 @@ func (h *SaveText) AttachVersions(v VersionSnapshotter) {
 	h.Versions = v
 }
 
+// saveTextReq is the editor's save.
+//
+// ⚠ Content is a pointer (GitHub #190). As a plain string, a body with no
+// `content` at all - or `"content": null` - decoded to "" and was written:
+// the file became 0 bytes and the answer was 200. A save of an empty file is
+// `"content": ""`, said in so many words; anything else is refused before a
+// byte moves.
+//
+// Expect is the optional precondition the upload path already takes
+// (upload_expect.go): `<size>:<last_modified ms>` of the file the editor
+// loaded or last saved, or `none` for a file that must not exist yet. A file
+// that is not that any more is refused 412 PRECONDITION_FAILED and keeps its
+// bytes. The preview hands the value out with the text it serves
+// (X-Filex-Version, the header an app's read carries for the same purpose,
+// app_ui_beside.go) and every save answers the next one (`expect`).
 type saveTextReq struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
+	Path    string  `json:"path"`
+	Content *string `json:"content"`
+	Expect  string  `json:"expect"`
+}
+
+// saveTextLocks puts the saves of one file in a line (GitHub #190): the
+// expectation, the version snapshot, the write and the catalogue row of one
+// save, then the next. Two saves of the same file that overlapped used to
+// interleave - the second could snapshot the file while the first had
+// truncated it, and the row could end up with the size of the other's bytes.
+// One map for the process, keyed by storage and path: a handler built twice
+// (a test, a tenant) still shares it.
+var saveTextLocks keylock.Map
+
+// expectOf is the precondition that names the file as it is now: what a
+// listing reports for it (listingMtimeMillis), the form upload_expect.go reads.
+func expectOf(size int64, mtime time.Time) string {
+	return strconv.FormatInt(size, 10) + ":" + strconv.FormatInt(mtime.UnixMilli(), 10)
 }
 
 // Save writes `content` as the new body of the addressed file.
 //
-// Body shape mirrors brf-mono's `FilesController::saveText`. We do
-// NOT version on save — the SFC's preview re-renders against the new
-// bytes immediately, and a future versions endpoint can snapshot the
-// previous payload before the write if requested.
+// The answer is `{ok, size, expect}`: `expect` names the file as the save
+// left it, for the next save's precondition (saveTextReq). The bytes it
+// replaced are kept as a version first (AttachVersions).
 func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 	if h.StorageResolver == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "storage offline"})
@@ -147,6 +180,10 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Path == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing path"})
+		return
+	}
+	if req.Content == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing content", "code": "MISSING_CONTENT"})
 		return
 	}
 
@@ -236,6 +273,10 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 	// post-write metadata refresh below.
 	clean := strings.TrimRight(path.Clean("/"+rel), "/")
 	hash := pathkey.Hash(storageID, clean)
+	// From here to the answer, this is the one save of this file in progress
+	// (saveTextLocks): the row read below is still the row when it is written.
+	unlock := saveTextLocks.Lock(strconv.FormatInt(storageID, 10) + "\x00" + clean)
+	defer unlock()
 	var existing *model.Node
 	if n, err := h.Store.GetNodeByPath(r.Context(), storageID, hash); err == nil {
 		existing = n
@@ -277,6 +318,13 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 	if refuseE2EWrite(w, r, h.E2EPolicy, drv, stRow, rel) {
 		return
 	}
+	// The editor's precondition (#190): the file is still the one its text
+	// came from. Asked after every refusal about who may write what, so a
+	// caller who may not write learns nothing about the file from a 412.
+	if strings.TrimSpace(req.Expect) != "" && !uploadExpectHolds(r.Context(), h.Store, h.StorageResolver, storageID, rel, req.Expect) {
+		writePreconditionFailed(w)
+		return
+	}
 	// This call predates writehook.BeforeOverwrite and still snapshots
 	// directly through h.Versions, because it already has the node row in
 	// hand. What it no longer does is proceed past a failure: it used to log
@@ -295,7 +343,7 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	body := []byte(req.Content)
+	body := []byte(*req.Content)
 	// The per-file limit, and the account's ceiling for what the save adds
 	// (an edit adds only what it grows the file by): the upload's question
 	// and its answer, 413 FILE_TOO_LARGE / QUOTA_EXCEEDED.
@@ -327,6 +375,10 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 		Action: "upload", Name: path.Base(clean),
 	})
 	sy := protocolsync.New(h.Store, h.Index, nil, "")
+	// What the file is now, for the answer's `expect`: the size and date the
+	// row below records, which is what the next save's precondition is read
+	// against.
+	var next string
 
 	// Refresh cache metadata so the next listing carries the new size.
 	if existing != nil {
@@ -334,6 +386,7 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 		// is the PRE-edit file's, and indexing against it below would leave the
 		// old text searchable (search.ContentFingerprint prefers the etag).
 		size, etag, mtime := storage.Landed(r.Context(), drv, rel, int64(len(body)))
+		next = expectOf(size, mtime)
 		_ = h.Store.UpdateNodeMeta(r.Context(), existing.ID, size, existing.Mime, etag, mtime)
 		existing.Size = size
 		existing.Etag = etag
@@ -367,6 +420,7 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 				slog.String("path", clean), slog.String("err", perr.Error()))
 		}
 		lsize, etag, mtime := storage.Landed(r.Context(), drv, rel, int64(len(body)))
+		next = expectOf(lsize, mtime)
 		created, cerr := h.Store.CreateNode(r.Context(), &model.Node{
 			StorageID:    storageID,
 			ParentID:     parentID,
@@ -403,8 +457,9 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":   true,
-		"size": len(body),
+		"ok":     true,
+		"size":   len(body),
+		"expect": next,
 	})
 }
 
