@@ -183,6 +183,9 @@ jobs:
       FILEX_TEST_REDIS_URL: redis://127.0.0.1:6379/0
       FILEX_SMB_TEST: 127.0.0.1:445
       FILEX_REQUIRE_WASM_FIXTURE: "1"
+      # `filex mount` on the kernel's FUSE: the runner has /dev/fuse and
+      # fusermount3. "1": a shard that cannot mount is red, not skipped.
+      FILEX_MOUNT_TEST: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -230,6 +233,8 @@ jobs:
     env:
       SHARD: ${{ matrix.shard }}
       FILEX_REQUIRE_WASM_FIXTURE: "1"
+      # As in the Go shards: no FUSE here is red, not a skip.
+      FILEX_MOUNT_TEST: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
