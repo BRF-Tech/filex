@@ -512,6 +512,11 @@ export const SCREENSHOTS = [
     depicts: ['web/src/views/Templates.vue', 'packages/core/src/components/CodeEditor.vue'],
   },
   {
+    // Admin → Maintenance & records → File activity (0.72): the log and its filters.
+    name: 'fileactivity/file-activity-1440.png',
+    depicts: ['web/src/views/FileActivity.vue', 'web/src/api/fileActivity.ts'],
+  },
+  {
     // The setup wizard's Addresses step.
     name: 'shortlinks/setup-addresses-1440.png',
     depicts: ['web/src/components/plugins/AppSetupWizard.vue', 'web/src/components/plugins/AppSetupAddresses.vue'],
