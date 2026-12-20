@@ -55,8 +55,14 @@ func TestAFullQueueDropsAndCounts(t *testing.T) {
 	require.Equal(t, activity.QueueSize, s.Queued)
 
 	defer activity.SetDefault(r)()
+	// Flush gives up after 10 s (the CSV export's "up to now" must not hang
+	// on a slow database). 8,192 rows into SQLite under -race take about that
+	// long on the build host and longer on a CI runner: 0.72.0's gate failed
+	// here after 15.7 s. What this test holds is that every kept row is
+	// written, so it waits for the writer itself.
 	r.Flush()
-	require.EqualValues(t, activity.QueueSize, r.Stats().Written)
+	require.Eventually(t, func() bool { return r.Stats().Written == int64(activity.QueueSize) }, 3*time.Minute, 20*time.Millisecond,
+		"every row the queue kept is written")
 	require.Zero(t, r.Stats().Queued)
 	r.Close()
 	r.Close() // twice is safe
