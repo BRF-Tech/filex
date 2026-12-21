@@ -13288,6 +13288,9 @@ function closeRecoveryKey() {
                reset on navigation by the one watcher that already does that and
                there is no second piece of filter state to keep in step. */"
         :thumb-src="thumbs.src"
+        :api-base="props.config.apiBase ?? ''"
+        :auth-headers="() => buildAuthHeaders()"
+        :auth-credentials="api.credentialsMode()"
         :ordinary-account="!!capabilitiesData && !callerAdmin /* task #400: the empty block says the account was given none */"
         @open-storage="openNavStorage"
         @open-node="openNode"

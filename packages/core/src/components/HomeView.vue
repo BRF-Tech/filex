@@ -79,6 +79,9 @@ const props = defineProps<{
   /** Authenticated thumb resolver (useThumbs.src) — the grid needs it in an
    *  embed, where a bare root-relative `thumb_url` is not authenticated. */
   thumbSrc?: (n: FileNode) => string | null;
+  apiBase?: string;
+  authHeaders?: () => Record<string, string> | Promise<Record<string, string>>;
+  authCredentials?: RequestCredentials;
   /**
    * Task #400: the person is known NOT to be an administrator of this server
    * (the capabilities answered `caller_admin: false`). Then an empty storage
@@ -308,6 +311,10 @@ function openNode(n: FileNode) {
         :selectable="false"
         :locale="locale"
         :thumb-src="thumbSrc"
+        :api-base="apiBase"
+        :auth-headers="authHeaders"
+        :auth-credentials="authCredentials"
+        :star-enabled="false"
         @click-card="openNode"
         @dbl-card="openNode"
         @context-card="(n: FileNode, ev: MouseEvent) => emit('context-node', n, ev)"
@@ -355,6 +362,10 @@ function openNode(n: FileNode) {
         :selectable="false"
         :locale="locale"
         :thumb-src="thumbSrc"
+        :api-base="apiBase"
+        :auth-headers="authHeaders"
+        :auth-credentials="authCredentials"
+        :star-enabled="false"
         @click-card="openNode"
         @dbl-card="openNode"
         @context-card="(n: FileNode, ev: MouseEvent) => emit('context-node', n, ev)"

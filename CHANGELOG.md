@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Home’s Recent and Starred grids show Unicode text previews the same way as
+  folder grids (GitHub #199).
+
 ## [0.73.1] - 2026-12-21
 
 ### Fixed
