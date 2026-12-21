@@ -213,6 +213,18 @@ describe('Thumbnail repair', () => {
     expect(w.find('[data-testid="thumb-problem-reason"]').text()).toMatch(/^SVG boyut sınırından büyük/);
   });
 
+  // GitHub #199 (task #543): a text in a script the embedded fonts do not
+  // draw is skipped as no_glyphs, and the row says so, not "Could not be drawn".
+  it('says a text in a script the thumbnail font cannot draw, in both languages', async () => {
+    const row = { node_id: 19, storage_id: 1, storage: 'arsiv', path: 'arsiv://toplanti-ko.txt', name: 'toplanti-ko.txt', size: 40, state: 'skipped', code: 'no_glyphs' };
+    api.thumbProblems.mockResolvedValue({ truncated: false, items: [row] });
+    const en = await mountTab();
+    expect(en.find('[data-testid="thumb-problem-reason"]').text()).toBe('Text in a script the thumbnail font cannot draw (Chinese, Japanese, Korean, Arabic, …)');
+    api.thumbProblems.mockResolvedValue({ truncated: false, items: [row] });
+    const tr = await mountTab('tr');
+    expect(tr.find('[data-testid="thumb-problem-reason"]').text()).toBe('Küçük resim yazı tipinin çizemediği bir yazı sisteminde metin (Çince, Japonca, Korece, Arapça, …)');
+  });
+
   it('says which program is missing in Turkish', async () => {
     api.thumbProblems.mockResolvedValue({
       truncated: false,

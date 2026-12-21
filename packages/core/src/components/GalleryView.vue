@@ -24,7 +24,7 @@ import { encryptedFolderTile, fileIconTile, isEncryptedFolder } from '../lib/fil
 import { useLookVars } from '../lib/folderLook';
 import {
   createFilePreviews,
-  drawsAsPage,
+  drawsOnPaper,
   drawsAsVideo,
   type FilePreview,
 } from '../lib/filePreview'; /* gorunum:v1-preview */
@@ -38,6 +38,7 @@ import {
 } from '../lib/dateGroups'; /* gruplama */
 import { useSortStore, type ListingOrder } from '../lib/sortOrder'; /* gruplama */
 import { contentDir } from '../lib/direction';
+import { rowKeyOf } from '../lib/rowKey'; /* GitHub #198 - which row, where a path repeats (the Trash) */
 
 /** Folder appearance (GitHub #157): the custom properties a folder tile's host takes. */
 const lookOf = useLookVars();
@@ -212,7 +213,7 @@ function canStar(n: FileNode): boolean {
 }
 
 function isSelected(n: FileNode): boolean {
-  return props.selected.has(n.path);
+  return props.selected.has(rowKeyOf(n));
 }
 
 /**
@@ -242,7 +243,7 @@ function onItemDragStart(n: FileNode, ev: DragEvent) {
   applyDragGhost(
     ev,
     nodeDisplayName(n),
-    props.selected.has(n.path) ? props.selected.size : 1,
+    props.selected.has(rowKeyOf(n)) ? props.selected.size : 1,
   );
   emit('item-drag-start', n, ev);
 }
@@ -336,7 +337,7 @@ defineExpose({ revealPath });
         'is-selected': isSelected(u.n),
         'is-dir': u.n.type === 'dir',
         'is-trash': u.n.trashed,
-        'is-clipped': clipped?.has(u.n.path),
+        'is-clipped': clipped?.has(rowKeyOf(u.n)),
         'is-droptarget': dropTargetPath === u.n.path,
         'is-springing': drop.springing(u.n) /* #230 */,
       }"
@@ -419,7 +420,7 @@ defineExpose({ revealPath });
           :video-badge="drawsAsVideo(u.n)"
           :note="thumbNoteOf(u.n)"
           :alt="u.n.basename"
-          :class="{ 'fe-thumb--page': drawsAsPage(u.n) /* gorunum:v1-preview — crop a page from its TOP */ }"
+          :class="{ 'fe-thumb--page': drawsOnPaper(u.n) /* gorunum:v1-preview — crop a sheet from its TOP */ }"
         >
           <!-- ikon:emoji — see GridView: the folder shape survives, the padlock
                is cut out of it, and the name the 🔒 never had is on the span. -->

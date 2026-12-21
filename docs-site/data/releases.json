@@ -3,6 +3,21 @@
   "generatedAt": "2026-12-21",
   "releases": [
     {
+      "tag": "v0.73.1",
+      "date": "2026-12-21T14:12:45Z",
+      "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.73.1",
+      "prerelease": false,
+      "headline": null,
+      "groups": [],
+      "prose": "## What changed\n\n### Fixed\n\n- **A file request takes a file larger than the proxy in front lets through**\n  (GitHub #196; task #538). The file request page sent every drop as one\n  request carrying every byte of it, so behind a proxy that caps a request\n  body, such as Cloudflare at 100 MB, a larger drop was refused with `413`\n  before filex saw it, while a signed-in upload through the same proxy went\n  through. A drop larger than one part (`FILEX_UPLOAD_CHUNK_SIZE`, 8 MiB by\n  default) now goes up in parts, through the same staging and part rules as a\n  signed-in upload, bound to the link: a part whose connection drops is sent\n  again, and no request is larger than a part. Every rule of the link is\n  checked before the first part (its PIN, the bot check, the size, type and\n  number of files, the owner's quota, end-to-end encryption, the address's rate\n  limit), and the drop lands as one whole drop does: one submission folder,\n  one notification to the owner. Open drops are bounded per address and per\n  link, and one left idle for an hour is removed with its parts. The page\n  without JavaScript and older clients keep sending a drop whole, unchanged.\n  ([docs/UPLOADS.md](docs/UPLOADS.md#a-file-request-drop-in-parts))\n\n[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0731---2026-12-21)\n\n- **Documentation** - <https://docs.filex.sh>\n- **Report a bug** - <https://github.com/BRF-Tech/filex/issues>\n- **Full changelog** - <https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>\n- **Every release** - <https://github.com/BRF-Tech/filex/releases>",
+      "images": [
+        "ghcr.io/brf-tech/filex:slim-v0.73.1",
+        "ghcr.io/brf-tech/filex:full-v0.73.1"
+      ],
+      "hasDesktop": true,
+      "assetCount": 37
+    },
+    {
       "tag": "v0.73.0",
       "date": "2026-12-21T02:39:44Z",
       "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.73.0",

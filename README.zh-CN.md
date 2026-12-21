@@ -303,7 +303,7 @@ docker run -p 5212:5212 \
 
 - 把本地磁盘、S3、FTP、SFTP、WebDAV 和 SMB/NAS 共享并排挂载，在一个中复制或剪切，在另一个中粘贴；对于 filex 没有内置的存储，从管理面板或应用商店的链接安装一个插件。
 - 绕过 filex 写入的内容也会显示：本地文件夹实时监视，NAS 共享或其他应用写入的文件在打开其文件夹时即会列出，而不必等到下一次扫描；如果磁盘在另一台机器上，就在那里运行 [filex-watch](docs/FILEX-WATCH.md)，它会在几秒钟内报告发生变化的文件夹。
-- 把同一棵文件树当作 **S3**、**SFTP**、**FTPS**、**NFSv3** 和 **WebDAV** 来访问：把 `rclone`、`restic`、`aws s3`、WinSCP 或 FileZilla 指向它。同样的 filex 权限（按人、组和文件夹）、回收站和配额与 Web 界面中一样生效；磁盘上的 POSIX 权限位和 ACL 不会映射到 filex 用户。
+- 把同一棵文件树当作 **S3**、**SFTP**、**FTPS**、**NFSv3** 和 **WebDAV** 来访问：把 `rclone`、`restic`、`aws s3`、WinSCP 或 FileZilla 指向它。同样的 filex 权限（按人、组和文件夹）、回收站、版本历史和配额与 Web 界面中一样生效，Excel 或 Word 在那里以替换方式保存的文档会保留它的历史；磁盘上的 POSIX 权限位和 ACL 不会映射到 filex 用户。
 - `filex mount` 通过普通的 HTTPS 挂载远程服务器：在 Linux 上是一个文件夹，在 Windows 上是一个盘符（不支持 macOS）。打开文件时得到的始终是服务器上的当前版本；保存时若服务器上已有他人更新的版本，[两份都会保留](docs/CLI.md#files-other-people-work-on)。
 
 存储与协议的全部功能：[docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols)。

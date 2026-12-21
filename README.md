@@ -351,7 +351,8 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
   and reports the folders that change in seconds.
 - Reach the same tree as **S3**, **SFTP**, **FTPS**, **NFSv3** and **WebDAV**: point `rclone`,
   `restic`, `aws s3`, WinSCP or FileZilla at it. The same filex permissions (per person, group
-  and folder), trash and quota apply as in the web UI; the POSIX bits and ACLs on the disk are
+  and folder), trash, version history and quota apply as in the web UI, and a document Excel or
+  Word saves there by replacing it keeps its history; the POSIX bits and ACLs on the disk are
   not mapped to filex users. An API key limited to one folder keeps a client - a backup tool,
   an emulator's save sync - in that folder on every one of them, and an S3 key can show that
   folder as its whole bucket under a bucket name of its own, for an application that expects a

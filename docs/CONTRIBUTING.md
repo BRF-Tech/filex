@@ -2653,7 +2653,7 @@ version and no tag.
 Maintainer-only. Reproducible, automated by CI.
 
 **When: one train a day, cut at 10:00 Istanbul time (07:00 UTC).** If `main`
-holds work the last tag does not, that day's minor is cut from `main` as it
+holds work the last tag does not, that day's release is cut from `main` as it
 stood at 10:00; if it holds nothing new, there is no release that day. Work that
 lands after the cut, pull requests from outside included, waits for the next
 day's train: a train that has left takes nothing new on board. Two kinds of
@@ -2666,6 +2666,36 @@ security work are told apart:
 - **Hardening with no live hole behind it** (a second layer, a consistency fix)
   is ordinary work: it lands on `main`, rides the next train, and the CHANGELOG
   says `Security` and nothing more.
+
+**Patch or minor: what breaks decides, not how much changed.** (The
+maintainer's rule, 2026-12-21.) A release with no breaking change is a patch
+(`X.Y.Z+1`), however large it is: a new feature, a new page or a reworked
+screen included. A release with a breaking change is a minor (`X.Y+1.0`). A
+change is breaking when an install, or something built against it, stops
+working or works differently after the upgrade, with nobody having changed a
+thing:
+
+- **The database:** a migration that drops or renames a table or a column,
+  changes a column's type, or converts data so that the release before it
+  can no longer run on the result and the way back is the backup. A migration
+  that only adds - a new table, a new column that may be empty or has a
+  default, a new index - is not breaking, provided the release before it still
+  starts and works on the new schema: on its start goose finds nothing of its
+  own left to run, and its queries have to leave the additions alone, so read
+  the ones on the tables the migration touches. Such a migration may ride a
+  patch. The update manifest still marks that release (`migrations`), so an
+  install takes it only once a person confirms, even under the `patch` policy
+  ([UPDATES.md](UPDATES.md#what-automatic-actually-checks), item 3), and the
+  patch never takes the server lane: it releases every surface
+  ([A server patch](#a-server-patch)).
+- **The API:** an endpoint, a field or a parameter that goes away or changes
+  meaning, an answer that changes shape.
+- **The configuration:** an environment variable or a setting that goes away,
+  is renamed or is read differently.
+- **Plugins and apps:** an old form refused at the end of its window
+  ([Compatibility window for plugins and apps](#compatibility-window-for-plugins-and-apps)),
+  or a host function or a manifest field that changes.
+- **A default** that changes what an existing install does after the upgrade.
 
 When GitHub's macOS runners are down, the release goes out without the macOS
 packages and its notes say so; once the runners are back, a run started by hand
@@ -4484,8 +4514,9 @@ alone: the CLI binary links them, but no command runs them.
   publishes and names the rest as not this release's (`surface` on each
   published gate of `scripts/release/plan.mjs`).
 - **the ship**: backup, proxies, deploy, the manifest (as for every release:
-  `auto_ok` is on unless the release carries a migration, which a patch never
-  does), the Releases page, the Helm chart, docs.filex.sh and the read-back;
+  `auto_ok` is on, and `migrations` is off, because a server patch carries no
+  migration: a patch that adds one releases every surface), the
+  Releases page, the Helm chart, docs.filex.sh and the read-back;
   the desktop feed, its purge, npm and the embeds are listed as not this
   release's and left as they are.
 

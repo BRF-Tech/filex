@@ -335,8 +335,9 @@ Gezginin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md → The explorer](
   çalışır ve değişen klasörleri saniyeler içinde bildirir.
 - Aynı ağaca **S3**, **SFTP**, **FTPS**, **NFSv3** ve **WebDAV** olarak erişin: `rclone`,
   `restic`, `aws s3`, WinSCP ya da FileZilla'yı ona yöneltin. Aynı filex izinleri (kişi, grup
-  ve klasör bazında), çöp kutusu ve kota web arayüzündeki gibi geçerlidir; diskteki POSIX izin
-  bitleri ve ACL'ler filex kullanıcılarına eşlenmez.
+  ve klasör bazında), çöp kutusu, sürüm geçmişi ve kota web arayüzündeki gibi geçerlidir ve
+  Excel ya da Word'ün orada dosyanın yerine koyarak kaydettiği bir belge geçmişini korur;
+  diskteki POSIX izin bitleri ve ACL'ler filex kullanıcılarına eşlenmez.
 - `filex mount` uzak bir sunucuyu sıradan HTTPS üzerinden bağlar: Linux'ta bir klasör,
   Windows'ta bir sürücü harfi olarak (macOS desteklenmez). Dosya hep sunucudaki güncel
   sürümüyle açılır; siz kaydederken sunucuda başkasının daha yeni sürümü varsa

@@ -338,9 +338,10 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
   [filex-watch](docs/FILEX-WATCH.md) y tourne et signale en quelques secondes les dossiers qui changent.
 - Accédez à la même arborescence en **S3**, **SFTP**, **FTPS**, **NFSv3** et **WebDAV** :
   pointez `rclone`, `restic`, `aws s3`, WinSCP ou FileZilla vers elle. Les mêmes autorisations
-  filex (par personne, groupe et dossier), la même corbeille et le même quota s’appliquent
-  comme dans l’interface web ; les bits POSIX et les ACL du disque ne sont pas associés
-  aux utilisateurs filex.
+  filex (par personne, groupe et dossier), la même corbeille, le même historique des versions
+  et le même quota s’appliquent comme dans l’interface web, et un document qu’Excel ou
+  Word y enregistre en le remplaçant garde son historique ; les bits POSIX et les ACL du
+  disque ne sont pas associés aux utilisateurs filex.
 - `filex mount` attache un serveur distant en HTTPS ordinaire : un dossier sous Linux, une
   lettre de lecteur sous Windows (macOS n’est pas pris en charge). Un fichier s’ouvre toujours
   dans la version actuelle du serveur, et si un enregistrement y trouve la version plus récente

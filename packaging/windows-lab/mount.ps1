@@ -2,7 +2,8 @@
 # processes on this one: what one drive saves is what the other one opens, and
 # nobody's save is written over (GitHub #195). The programs are the ones people
 # use - PowerShell's own Get-Content and Set-Content, cmd's type, robocopy and a
-# .NET FileStream - and not filex's tests.
+# .NET FileStream - and not filex's tests. A document saved the way Office saves
+# keeps its history (GitHub #197).
 #
 #   ./mount.ps1 -Filex <filex.exe> -Out <dir>
 #
@@ -114,6 +115,36 @@ try {
     # Until the close is done - Windows does it after Dispose - S: has its own bytes.
     WaitUntil 'S: says so in its window' { "$(Get-Content -Raw (Join-Path $Out 'second.stderr'))".Contains($copy) }
     Same 'S:, opened again' (Get-Content -LiteralPath 'S:\plan.txt' -Raw) 'somebody else'
+  }
+  # Excel, Word and PowerPoint save this way, with these names (GitHub #197):
+  # the new copy under a temporary name, the document renamed aside, the copy
+  # renamed onto its name, the old copy deleted. The document keeps its
+  # history: one node, a version per save, nothing in the trash.
+  Check 'a document Office saves by replacement keeps its history' {
+    $versions = Join-Path $store '.versions'
+    $trash = Join-Path $store '.filex-trash'
+    $before = @(if (Test-Path $versions) { Get-ChildItem $versions -Directory | ForEach-Object Name })
+    $drafts = @(('first draft ' * 500), ('second draft ' * 500), ('third draft ' * 500))
+    [IO.File]::WriteAllText('R:\report.xlsx', $drafts[0])
+    WaitUntil 'the document on the server' { (Test-Path (Join-Path $store 'report.xlsx')) -and (OnServer 'report.xlsx') -ceq $drafts[0] }
+    foreach ($text in $drafts[1..2]) {
+      [IO.File]::WriteAllText('R:\FB12D600', $text)
+      Move-Item -LiteralPath 'R:\report.xlsx' -Destination 'R:\70A59A43.tmp'
+      Move-Item -LiteralPath 'R:\FB12D600' -Destination 'R:\report.xlsx'
+      Remove-Item -LiteralPath 'R:\70A59A43.tmp'
+      WaitUntil 'the save on the server' { (Test-Path (Join-Path $store 'report.xlsx')) -and (OnServer 'report.xlsx') -ceq $text }
+    }
+    $histories = @(if (Test-Path $versions) { Get-ChildItem $versions -Directory | Where-Object { $before -notcontains $_.Name } })
+    Same 'documents with a new history' $histories.Count 1
+    $kept = @(Get-ChildItem $histories[0].FullName -File | Sort-Object { [int]$_.Name } | ForEach-Object { [IO.File]::ReadAllText($_.FullName) })
+    Same 'versions kept' $kept.Count 2
+    Same 'the first version' $kept[0] $drafts[0]
+    Same 'the second version' $kept[1] $drafts[1]
+    $binned = @(if (Test-Path $trash) { Get-ChildItem $trash -Recurse -File | Where-Object Name -like '*70A59A43.tmp' })
+    Same 'old copies in the trash' $binned.Count 0
+    $left = @(Get-ChildItem $store -File | Where-Object { $_.Name -in 'FB12D600', '70A59A43.tmp' })
+    Same 'temporary names left' $left.Count 0
+    Same 'R: after the saves' (Get-Content -LiteralPath 'R:\report.xlsx' -Raw) $drafts[2]
   }
   Check 'a file of 150 MB reads whole, and again from the cache' {
     $big = Join-Path $base 'big.bin'

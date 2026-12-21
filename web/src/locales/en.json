@@ -1966,6 +1966,7 @@
         },
         "archive_encrypted": "Encrypted archive: its contents are not listed",
         "archive_too_large": "Archive too large to list (past the listing limits)",
+        "no_glyphs": "Text in a script the thumbnail font cannot draw (Chinese, Japanese, Korean, Arabic, …)",
         "no_handler": "Every handler of this kind is switched off (Default apps)",
         "app_failed": "{app} could not draw it",
         "app_timeout": "{app} took longer than its time limit ({limit} s)",

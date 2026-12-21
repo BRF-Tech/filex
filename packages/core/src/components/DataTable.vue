@@ -67,6 +67,7 @@ import { useTableEnv } from '../lib/tableEnv';
 import { syncCutTitle } from '../lib/cutTitle';
 import { popupHost } from '../lib/popupLayer';
 import { containBidi } from '../lib/nameRule';
+import { distinctKeys } from '../lib/rowKey';
 import { clampAlongInline, dirOfElement, inlineKeyStep, inlineSign, inlineStartX, scrollEdges } from '../lib/direction';
 import ItemCheck from './ItemCheck.vue';
 import RowActions from './RowActions.vue';
@@ -756,13 +757,24 @@ type FlatItem =
   | { kind: 'group'; key: string; label: string }
   | { kind: 'row'; key: string; row: any; ord: number };
 
+/* ⚠⚠ Every row's key is its own (GitHub #198, task #542). A caller's key may
+ * repeat: the explorer keys a row by its path, and the Trash holds one path
+ * as often as it was deleted (87 entries on 57 paths in the report, one path
+ * twenty times). Vue's keyed update keeps one element per key, so with keys
+ * repeated a sort left stale rows in the body that nothing updated: the
+ * header sorted, resized and moved, the rows did not. `distinctKeys` keeps a
+ * unique key as it is and tells repeated ones apart by the row itself. */
 const flatItems = computed<FlatItem[]>(() => {
+  const keys = distinctKeys(
+    segments.value.flatMap((seg) => seg.items),
+    (row, i) => keyOf(row, i),
+  );
   const out: FlatItem[] = [];
   let ord = 0;
   for (const seg of segments.value) {
     if (seg.label) out.push({ kind: 'group', key: `g:${seg.id}`, label: seg.label });
     for (const row of seg.items) {
-      out.push({ kind: 'row', key: `r:${keyOf(row, ord)}`, row, ord });
+      out.push({ kind: 'row', key: `r:${keys[ord]}`, row, ord });
       ord++;
     }
   }

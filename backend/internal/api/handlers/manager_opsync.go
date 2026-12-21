@@ -14,6 +14,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/realtime"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	syncpkg "github.com/brf-tech/filex/backend/internal/sync"
+	"github.com/brf-tech/filex/backend/internal/thumb"
 	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
@@ -118,7 +119,6 @@ func emitMoved(storageID int64, srcClean, dstClean string) {
 // move the bytes back. Mirrors vfDelete's soft-delete DB branch.
 func (h *Manager) SyncSoftDelete(ctx context.Context, storageID int64, src, trashRel string) {
 	origClean := normalizeDBPath(src)
-	origHash := pathkey.Hash(storageID, origClean)
 	// ⚠ Deferred: the bytes are already in the trash, so every open listing of
 	// this folder is wrong whether or not we find a row to retag below.
 	defer emitFolderChange(storageID, path.Dir(origClean), realtime.ChangeEvent{
@@ -127,17 +127,14 @@ func (h *Manager) SyncSoftDelete(ctx context.Context, storageID int64, src, tras
 	/* bag:b3 event — the worker already moved the bytes into the trash */
 	writehook.OnFileTrashed(ctx, storageID, origClean, path.Base(origClean),
 		normalizeDBPath(trashRel), writehook.OriginOps)
-	existing, err := h.Store.GetNodeByPath(ctx, storageID, origHash)
-	if err != nil || existing == nil {
-		// No row to retag: the apps' records still go into the trash with
-		// the bytes (task #425; SoftDeleteAndRetag does it for a row).
-		h.Store.AppStateIntoTrash(ctx, storageID, origClean, normalizeDBPath(trashRel))
-		return
+	// The rows through the shared implementation (protocolsync.TrashRows),
+	// as vfDelete's: a folder's cached subtree leaves the search index with
+	// it, and the delete that ends a save by replacement is recognised.
+	st, err := h.Store.GetStorage(ctx, storageID)
+	if err != nil || st == nil {
+		st = &model.Storage{ID: storageID}
 	}
-	trashClean := normalizeDBPath(trashRel)
-	trashHash := pathkey.Hash(storageID, trashClean)
-	_ = h.Store.SoftDeleteAndRetag(ctx, existing.ID, trashClean, trashHash, origClean)
-	h.removeFromIndex(ctx, existing.ID)
+	h.syncer().TrashRows(ctx, st, src, trashRel)
 }
 
 // SyncHardDelete drops the rows of an item whose bytes are gone for good: the
@@ -395,4 +392,14 @@ func (h *Manager) describeLanded(ctx context.Context, storageID int64, n *model.
 		n.Size = 0
 	}
 	return true
+}
+
+// syncer is the catalogue bookkeeping the explorer's mutations share with
+// every protocol (protocolsync.Syncer), with this handler's index, resolver
+// and thumbnail pipeline. A plain move regenerates no thumbnail; a rename
+// that ends a save by replacement changes the document's bytes, and it does.
+func (h *Manager) syncer() *protocolsync.Syncer {
+	thumbs, _ := h.Thumbs.(*thumb.Pipeline)
+	return protocolsync.New(h.Store, h.Index, thumbs, writehook.OriginManager).
+		WithResolver(h.StorageResolver)
 }

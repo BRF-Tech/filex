@@ -27,9 +27,9 @@ import (
 //
 // A repair is not a migration. On an install whose schema already is what the
 // migrations make it changes nothing, and on a drifted one it adds exactly the
-// column a fresh install has, so a release that carries one is still a patch
-// (docs/UPDATES.md: a patch changes no schema) and the deploy's "the database
-// is at the newest migration" check still holds. Migrate runs the list after
+// column a fresh install has, so a release that carries one is not marked as
+// changing the schema (docs/UPDATES.md, `migrations`) and the deploy's "the
+// database is at the newest migration" check still holds. Migrate runs the list after
 // goose on every start, which costs one catalogue read per table named here.
 //
 // ⚠ Add an entry only for a column a fresh install of the same engine has,

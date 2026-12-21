@@ -338,9 +338,10 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
   läuft dort [filex-watch](docs/FILEX-WATCH.md) und meldet geänderte Ordner in Sekunden.
 - Erreichen Sie denselben Baum als **S3**, **SFTP**, **FTPS**, **NFSv3** und **WebDAV**:
   Lassen Sie `rclone`, `restic`, `aws s3`, WinSCP oder FileZilla darauf zeigen. Es gelten
-  dieselben filex-Berechtigungen (pro Person, Gruppe und Ordner), derselbe Papierkorb und
-  dasselbe Kontingent wie in der Weboberfläche; die POSIX-Bits und ACLs auf dem Datenträger
-  werden keinen filex-Benutzern zugeordnet.
+  dieselben filex-Berechtigungen (pro Person, Gruppe und Ordner), derselbe Papierkorb,
+  dieselbe Versionsgeschichte und dasselbe Kontingent wie in der Weboberfläche, und ein
+  Dokument, das Excel oder Word dort durch Ersetzen speichert, behält seine Geschichte; die
+  POSIX-Bits und ACLs auf dem Datenträger werden keinen filex-Benutzern zugeordnet.
 - `filex mount` bindet einen entfernten Server über gewöhnliches HTTPS ein: als Ordner unter
   Linux, als Laufwerksbuchstabe unter Windows (macOS wird nicht unterstützt). Eine Datei
   öffnet sich immer in der aktuellen Version des Servers, und trifft ein Speichern auf eine

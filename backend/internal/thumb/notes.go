@@ -16,8 +16,9 @@ import (
 // ⚠ Only reasons that are the file's, and that hold until the file changes.
 // A failure that may pass (the network, a busy or misconfigured document
 // server: oo_retry) gets no marker: it is asked again. Nor does a missing
-// program (no_tool) or an administrator's choice (no_handler): nothing is
-// wrong with the file, and the Thumbnail repair tab says what is.
+// program (no_tool), an administrator's choice (no_handler) or lines in a
+// script the embedded fonts do not draw (no_glyphs): nothing is wrong with the
+// file, and the Thumbnail repair tab says what is.
 
 // The notes a listing may carry.
 const (

@@ -80,7 +80,9 @@ export interface ThumbProblem {
   state: 'failed' | 'skipped' | 'ready';
   /**
    * svg_too_large (limit: bytes) · svg_timeout (limit: ms) · no_engine ·
-   * no_tool (tool) · failed (detail) · no_handler · app_failed (app) ·
+   * no_tool (tool) · archive_encrypted · archive_too_large · no_glyphs (a
+   * text file's lines or an archive's names in a script the embedded fonts
+   * do not draw) · failed (detail) · no_handler · app_failed (app) ·
    * app_timeout (app, limit: ms) · app_too_large (app, limit: bytes) ·
    * fell_back (generator) · the OnlyOffice document server's (0.50):
    * oo_corrupt (detail) · oo_password · oo_too_large (limit: bytes, 0 = the
@@ -93,6 +95,7 @@ export interface ThumbProblem {
     | 'no_tool'
     | 'archive_encrypted'
     | 'archive_too_large'
+    | 'no_glyphs'
     | 'failed'
     | 'no_handler'
     | 'app_failed'

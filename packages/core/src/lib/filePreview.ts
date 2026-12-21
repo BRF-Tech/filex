@@ -185,38 +185,6 @@ export function previewKindFor(node: FileNode): PreviewKind | null {
 }
 
 /**
- * Is this node's thumbnail a PAGE — the first page of a document, rather than
- * a picture that was already the shape it wanted to be?
- *
- * It matters because of where the card crops. A thumbnail box is landscape
- * (184×108 in the grid) and a page is portrait, so `object-fit: cover` has to
- * throw away most of the height, and WHICH part it throws away is the whole
- * question. Centred — the default, and what this did before — discards the
- * top, which on a document is the letterhead, the title and the date: the
- * only part that says which document it is. Measured on 2026-09-12 against a
- * reference deployment carrying the same defect, five different PDFs sharing
- * one template produced five cards nobody could tell apart, because the only
- * thing that differed between them was the title that had been cropped away.
- *
- * So pages anchor to the top and photographs stay centred, and this is the
- * one place that decides which is which. Built on `iconFamilyFor` rather than
- * a private extension list, for the same reason the preview kinds are: the
- * families ARE the taxonomy (filex lesson #67).
- */
-export function drawsAsPage(node: FileNode): boolean {
-  if (node.type !== 'file') return false;
-  switch (iconFamilyFor(node)) {
-    case 'pdf':
-    case 'doc':
-    case 'sheet':
-    case 'slides':
-      return true;
-    default:
-      return false;
-  }
-}
-
-/**
  * Is this node's thumbnail a still taken from a MOVING picture?
  *
  * A frame lifted out of a video is, on a card, indistinguishable from a
@@ -233,6 +201,18 @@ export function drawsAsVideo(node: FileNode): boolean {
  * with dark marks on it. The first page of an office document or a PDF, the
  * first lines of a text or Markdown file, the list of what an archive holds
  * (backend/internal/thumb: office.go, pdf.go, text.go, archive.go).
+ *
+ * A sheet is read from its TOP, so the views crop it from there (the
+ * `fe-thumb--page` class). A thumbnail box is landscape (184×108 in the grid)
+ * and `object-fit: cover` has to throw part of the height away; WHICH part is
+ * the whole question. Centred, the default, discards the top: on a document
+ * the letterhead, the title and the date, the only part that says which
+ * document it is (measured on 2026-09-12 against a reference deployment: five
+ * PDFs sharing one template made five cards nobody could tell apart). The
+ * server's sheet of lines is 320×240, so in the grid the centred crop took
+ * 26 of its pixels off the top: a text file's whole first line, and the strip
+ * naming an archive's kind and count (GitHub #199, task #543). Photographs
+ * keep the centred crop.
  *
  * ⚠ The ONE place this is decided. The folder peek pictures these (with
  * photographs and video frames) where it would otherwise show a type tile.

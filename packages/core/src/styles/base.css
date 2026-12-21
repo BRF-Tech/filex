@@ -10688,12 +10688,14 @@ filex-explorer {
  * which document it is. Measured on a reference deployment carrying exactly
  * this default: five PDFs built from one template produced five cards that
  * could not be told apart, because the sole difference between them was the
- * title that had been cropped away.
+ * title that had been cropped away. The server's sheet of lines (a text
+ * file's first lines, an archive's names) is read from its top too: centred,
+ * the grid lost a text file's whole first line (GitHub #199).
  *
  * Photographs keep the centred crop — a photo's subject is usually in the
  * middle, and a portrait photo cropped to its top is a picture of somebody's
- * forehead. `lib/filePreview.ts drawsAsPage()` is the one place that decides
- * which a file is, and both views ask it. */
+ * forehead. `lib/filePreview.ts drawsOnPaper()` is the one place that decides
+ * which a file is, and the views ask it. */
 .fe-grid__thumb img.fe-thumb--page,
 .fe-gal__thumb img.fe-thumb--page {
   object-position: 50% 0;

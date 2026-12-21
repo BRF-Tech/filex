@@ -8,13 +8,20 @@ it for you. What happens is decided by **which part of the version moved**:
 
 | Version part | Example | What filex does |
 |---|---|---|
-| **z** - patch | `0.7.5 → 0.7.6` | Applies it automatically (when the policy allows) |
+| **z** - patch | `0.7.5 → 0.7.6` | Applies it automatically (when the policy allows); asks first when it changes the database |
 | **y** - minor | `0.7.6 → 0.8.0` | Announces it; you upgrade with one click |
 | **x** - major | `0.9.0 → 1.0.0` | Announces it and shows the upgrade instructions |
 
-The asymmetry is the whole design. A patch is a fix on a shape that already
-works. A minor may add a migration or change an embedded API. A major is a
-decision you should read about before taking.
+The asymmetry is the whole design. What moves the version is whether a release
+breaks something, not how large it is. A patch breaks nothing: the database,
+the API, the configuration and the plugins you have keep working, and the
+release before it still runs on the database it leaves. A patch may still add
+to the database (a new table, a new column), and then it is applied only once
+you confirm, even under the `patch` policy, so a backup is taken first. A minor
+may break one of them: a migration that drops, renames or converts something,
+an API endpoint or a setting that goes away, a plugin interface that changes,
+a default that changes what an existing install does. A major is a decision
+you should read about before taking.
 
 > **Nothing moves until you opt in.** Out of the box filex only *checks* and
 > tells you (`policy: manual`). Automatic patching starts when you set
@@ -184,8 +191,11 @@ Before a patch is applied without asking, **all** of these must hold:
    tagged only once the whole test suite passed on it, so the release tooling
    holds none back with `auto_ok` off while tests still run.
 3. Neither the target nor any release being skipped over carries a schema
-   migration. A patch that changes the schema is a packaging mistake, and filex
-   treats it as "not really a patch" and asks.
+   migration. A patch may carry one, as long as it only adds (a new table, a
+   new column, a new index) and the release before it still runs on the
+   result; filex still asks before it takes it, even under the `patch`
+   policy, so that a backup is taken first. A patch without a migration is
+   the one that applies itself.
 4. The install can replace its own binary (not a container, not a package
    manager's).
 5. The current time is inside `FILEX_UPDATE_WINDOW`, if one is set.
@@ -293,9 +303,9 @@ Two fields are filex's own rather than GitHub's:
   patch with `auto_ok` off and turned it on once the full test suite had
   passed behind it; it now waits for that suite before the tag -
   [CONTRIBUTING.md → A server patch](CONTRIBUTING.md#a-server-patch).)
-- **`migrations`** - makes "patches carry no schema changes" checkable instead
-  of a promise, and makes an install confirm (so a backup is taken) before it
-  takes a release that changes the schema. `scripts/gen-update-manifest.py`
+- **`migrations`** - marks a release that changes the schema, a minor's or a
+  patch's that only adds, and makes an install confirm (so a backup is taken)
+  before it takes one, whatever its policy. `scripts/gen-update-manifest.py`
   **derives** it from the git tags - a tag whose tree holds a migration file no
   earlier tag held - so a mirror built from a checkout with its tags fetched
   gets it right without a list to maintain (`--print-migrations` shows the

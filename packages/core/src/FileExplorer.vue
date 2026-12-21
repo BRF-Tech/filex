@@ -394,6 +394,8 @@ import {
 import { personName } from './lib/personName';
 import { newId } from './lib/uid';
 import { lazySurface } from './lib/lazySurface';
+import { rowKeyOf } from './lib/rowKey';
+import { trashRowsOf as trashRowsFrom } from './lib/trashRows';
 
 /* wiring:e2 vault — the vault strip, loaded with the vault (see the import
    of useE2eVault above). */
@@ -1728,7 +1730,7 @@ async function revealNotification(dest: NotificationDestination): Promise<boolea
   if (pick) {
     const node = files.value.find((f) => sameRowPath(f.path, pick));
     if (node) {
-      selection.click(node.path);
+      selection.click(rowKeyOf(node));
       // A big folder draws only the rows near the viewport (useVirtualWindow):
       // the pane scrolls to the row's computed place first, so the element
       // looked up below exists however far down the folder it is.
@@ -2743,7 +2745,7 @@ async function onOpenOpOutput(_id: number, path: string) {
   await load(target);
   const node = files.value.find((f) => f.path === path);
   if (node) {
-    selection.click(node.path);
+    selection.click(rowKeyOf(node));
     return;
   }
   flashToast(t('plugin.output_missing'));
@@ -5777,53 +5779,10 @@ const trashShownText = computed(() => {
   return t('trash.shown_of', { shown: nf.format(trashLoaded.value), total: nf.format(trashTotal.value) });
 });
 
-/** Trash entries as explorer rows. Each row keeps its node `id` so restore
- *  and purge can target it. */
+/** Trash entries as explorer rows (lib/trashRows): each keeps its node `id`
+ *  so restore and purge can target it, and is known by it (`row_key`). */
 function trashRowsOf(entries: TrashEntry[]): FileNode[] {
-  return entries.map(
-    (e) =>
-      ({
-        type: 'file',
-        id: e.id,
-        /* Which storage's trash it is in: a permanent delete is one job per
-           storage, and each job's rows are the ones it deletes. */
-        storage_id: e.storage_id,
-        /* ⚠ The ORIGINAL path, which the server sends with its leading
-           slash: `depo:///x.txt` put an empty segment in the Location
-           column ("depo/"), so it is dropped here. */
-        path: e.storage_name ? `${e.storage_name}://${e.path.replace(/^\/+/, '')}` : e.path,
-        basename: e.name,
-        extension: e.name.includes('.') ? e.name.split('.').pop() || '' : '',
-        storage: e.storage_name || '',
-        visibility: 'private',
-        /* tablo:t1 — ⚠ BOTH. Every view reads `size` (the Size column, the
-           info panel); only the upload code reads `file_size`. Setting one of
-           the two left every trashed row with a blank Size cell. */
-        size: e.size,
-        file_size: e.size,
-        mime_type: e.mime || '',
-        /* The date the Trash's date column prints and sorts by — WHEN it was
-           deleted. A trashed row has no modification date to show, and the
-           column read "—" for every row. */
-        last_modified: Date.parse(e.deleted_at) || undefined,
-        extra_metadata: {
-          deleted_at: e.deleted_at,
-          ttl_days: e.ttl_days ?? null,
-          /* A permanent delete is on its way for it (purgeSelection). */
-          purging: trashPurging.value.has(e.id),
-          /* #71 — a discarded draft of the asker's: its Location reads
-             "Drafts" (ListView), which is where Restore puts it back. */
-          ...(e.draft ? { draft: true } : {}),
-        },
-        /* Who put it here — the Trash draws it where a folder draws the
-           owner. Keys absent when nobody is named, as the listing sends. */
-        ...(e.deleted_by_id !== undefined ? { deleted_by_id: e.deleted_by_id } : {}),
-        ...(e.deleted_by_name ? { deleted_by_name: e.deleted_by_name } : {}),
-        ...(e.deleted_by_self ? { deleted_by_self: true } : {}),
-        /* wiring:e2 names — the encrypted folder it was deleted from. */
-        ...((e as { e2e_root?: string }).e2e_root ? { e2e_root: (e as { e2e_root?: string }).e2e_root } : {}),
-      }) as unknown as FileNode,
-  );
+  return trashRowsFrom(entries, trashPurging.value);
 }
 
 async function loadTrash(options: LoadOptions = {}) {
@@ -6356,7 +6315,7 @@ async function openSearchHit(hit: GlobalSearchHit) {
   const name = String(hit.name ?? rel.slice(slash + 1));
   const node = files.value.find((f) => f.type === 'file' && f.basename === name);
   if (node) {
-    selection.click(node.path);
+    selection.click(rowKeyOf(node));
     openNode(node);
   }
 }
@@ -7225,8 +7184,8 @@ async function openCtxMenu(at: { clientX: number; clientY: number }, targets: Fi
 async function onContextTarget(node: FileNode, ev: MouseEvent) {
   ctxMode.value = 'selection';
   void refreshKept(); // menu labels react if the kept set changed since last look
-  if (!selection.has(node.path)) {
-    selection.click(node.path);
+  if (!selection.has(rowKeyOf(node))) {
+    selection.click(rowKeyOf(node));
     await nextTick();
   }
   // ⚠⚠ Fall back to the node that was actually clicked.
@@ -9405,13 +9364,14 @@ onBeforeUnmount(() => {
 });
 
 /** Rows drawn dimmed, as not-there-for-long: a cut waiting for its paste,
- *  and a Trash entry a permanent delete is on its way for. */
+ *  and a Trash entry a permanent delete is on its way for. By row key
+ *  (lib/rowKey), as the selection is: in the Trash a path is not one row. */
 const clippedPaths = computed<Set<string>>(() => {
-  const out = new Set<string>(clipboard.value.mode === 'cut' ? clipboard.value.items.map((n) => n.path) : []);
+  const out = new Set<string>(clipboard.value.mode === 'cut' ? clipboard.value.items.map((n) => rowKeyOf(n)) : []);
   if (trashMode.value && trashPurging.value.size) {
     for (const n of files.value) {
       const id = (n as { id?: number }).id;
-      if (typeof id === 'number' && trashPurging.value.has(id)) out.add(n.path);
+      if (typeof id === 'number' && trashPurging.value.has(id)) out.add(rowKeyOf(n));
     }
   }
   return out;
@@ -9446,7 +9406,7 @@ function onPaneClickRow(
   n: FileNode,
   mod: { ctrl: boolean; shift: boolean },
 ) {
-  (pane === 'split' ? splitSelection : selection).click(n.path, mod);
+  (pane === 'split' ? splitSelection : selection).click(rowKeyOf(n), mod);
 }
 
 function onPaneItemDragStart(pane: 'main' | 'split', node: FileNode, ev: DragEvent) {
@@ -9458,10 +9418,10 @@ function onPaneItemDragStart(pane: 'main' | 'split', node: FileNode, ev: DragEve
   const sel = pane === 'split' ? splitSelection.nodes.value : selection.nodes.value;
   const dirWire =
     pane === 'split' ? qualify(splitPaneRef.value?.getPath() ?? '') : qualify(currentPath.value);
-  const chosen = sel.some((n) => n.path === node.path) ? sel : [node];
+  const chosen = sel.some((n) => rowKeyOf(n) === rowKeyOf(node)) ? sel : [node];
   // The rows themselves (paths qualified): each says whether it may leave the
   // window (`encrypted` / `e2e_root` / `vault_root`, #243).
-  const rows = chosen.filter((n) => !clippedPaths.value.has(n.path)).filter((n) => n.basename !== '.trash');
+  const rows = chosen.filter((n) => !clippedPaths.value.has(rowKeyOf(n))).filter((n) => n.basename !== '.trash');
   if (rows.length === 0) return;
   // The pane's own folder: a row listed inside an encrypted folder or a vault
   // does not always say so itself (a subfolder's row), the listing does.
@@ -9628,8 +9588,8 @@ function onRowPointerPress(ev: PointerEvent) {
   const node = (pane === 'split' ? splitDisplayOrder.value : files.value).find((f) => f.path === p);
   if (!node) return;
   const sel = pane === 'split' ? splitSelection : selection;
-  const chosen = sel.has(p) ? sel.nodes.value : [node];
-  const rows = chosen.filter((n) => !clippedPaths.value.has(n.path)).filter((n) => n.basename !== '.trash');
+  const chosen = sel.has(rowKeyOf(node)) ? sel.nodes.value : [node];
+  const rows = chosen.filter((n) => !clippedPaths.value.has(rowKeyOf(n))).filter((n) => n.basename !== '.trash');
   archiveDragLinks.warm(rows, paneInEncrypted(pane));
 }
 onMounted(() => {
@@ -10000,7 +9960,7 @@ function quickLookNav(delta: number) {
   idx = idx === -1 ? (delta > 0 ? 0 : onlyFiles.length - 1) : (idx + delta + onlyFiles.length) % onlyFiles.length;
   const next = onlyFiles[idx];
   if (!next || next.path === cur?.path) return;
-  selection.click(next.path);
+  selection.click(rowKeyOf(next));
 }
 
 function quickLookOpenFull() {
@@ -13288,6 +13248,9 @@ function closeRecoveryKey() {
                reset on navigation by the one watcher that already does that and
                there is no second piece of filter state to keep in step. */"
         :thumb-src="thumbs.src"
+        :api-base="props.config.apiBase ?? ''"
+        :auth-headers="() => buildAuthHeaders()"
+        :auth-credentials="api.credentialsMode()"
         :ordinary-account="!!capabilitiesData && !callerAdmin /* task #400: the empty block says the account was given none */"
         @open-storage="openNavStorage"
         @open-node="openNode"

@@ -19,14 +19,50 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.73.0, 21 December 2026
-A minor for three reports, two of them about files that came back wrong on a mounted drive. With filex mount, a file that had been opened once kept its old content after somebody changed it on another computer, and an edit made over that old content replaced theirs: now every open asks the server which version it holds, an open file is one version until it is closed, and a save that meets a newer version keeps both, yours beside theirs under a name that says conflict. Writes the mount used to lose - after a program's first close, after a rename, when the server could not be reached - are saved, or kept on your computer with a message. On a drive mapped over WebDAV in Windows, saving a new file works: the lock Windows takes to test the name no longer outlives the file it was on, and a program that replaces a file through a temporary one can. On a multi-tenant install the platform operator can list the email domains a tenant accepts, so a tenant's administrator does not open an account at the wrong address by accident; the operator is warned, not stopped, and people who arrive through SSO or a directory are not affected. Groups now says whose each group is and narrows to one tenant, as Users has since 0.71. The upgrade runs one migration, which adds an empty column: nothing changes for a tenant until somebody fills the list in.
+::: tip Latest - v0.73.1, 21 December 2026
+A patch for a report about file requests behind Cloudflare (GitHub #196). The file request page sent each drop as one request carrying all of its bytes, so behind a proxy that caps a request body - Cloudflare refuses one over 100 MB - a large file never arrived, while a signed-in upload through the same proxy went through. A drop larger than one part (8 MiB by default) now goes up in parts, as a signed-in upload does: every rule of the link - its PIN, the bot check, the size, type and number of files, the owner's quota - is checked before the first part, a part whose connection drops is sent again, and the drop still lands as one submission with one notification to the link's owner. The page without JavaScript and older clients send a drop whole, as before. Nothing to configure, and there is no migration.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.73.0
-docker pull ghcr.io/brf-tech/filex:full-v0.73.0
+docker pull ghcr.io/brf-tech/filex:slim-v0.73.1
+docker pull ghcr.io/brf-tech/filex:full-v0.73.1
 ```
+
+## v0.73.1
+
+<span class="filex-release-date">21 December 2026</span>
+
+A patch for a report about file requests behind Cloudflare (GitHub #196). The file request page sent each drop as one request carrying all of its bytes, so behind a proxy that caps a request body - Cloudflare refuses one over 100 MB - a large file never arrived, while a signed-in upload through the same proxy went through. A drop larger than one part (8 MiB by default) now goes up in parts, as a signed-in upload does: every rule of the link - its PIN, the bot check, the size, type and number of files, the owner's quota - is checked before the first part, a part whose connection drops is sent again, and the drop still lands as one submission with one notification to the link's owner. The page without JavaScript and older clients send a drop whole, as before. Nothing to configure, and there is no migration.
+
+## What changed
+
+### Fixed
+
+- **A file request takes a file larger than the proxy in front lets through**
+  (GitHub #196; task #538). The file request page sent every drop as one
+  request carrying every byte of it, so behind a proxy that caps a request
+  body, such as Cloudflare at 100 MB, a larger drop was refused with `413`
+  before filex saw it, while a signed-in upload through the same proxy went
+  through. A drop larger than one part (`FILEX_UPLOAD_CHUNK_SIZE`, 8 MiB by
+  default) now goes up in parts, through the same staging and part rules as a
+  signed-in upload, bound to the link: a part whose connection drops is sent
+  again, and no request is larger than a part. Every rule of the link is
+  checked before the first part (its PIN, the bot check, the size, type and
+  number of files, the owner's quota, end-to-end encryption, the address's rate
+  limit), and the drop lands as one whole drop does: one submission folder,
+  one notification to the owner. Open drops are bounded per address and per
+  link, and one left idle for an hour is removed with its parts. The page
+  without JavaScript and older clients keep sending a drop whole, unchanged.
+  ([docs/UPLOADS.md](./UPLOADS.md#a-file-request-drop-in-parts))
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0731---2026-12-21)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.73.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.73.1`
 
 ## v0.73.0
 
@@ -1966,69 +2002,13 @@ A patch for draw.io and ONLYOFFICE behind a reverse proxy that ends TLS (issue #
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.62.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.62.1`
 
-## v0.62.0
-
-<span class="filex-release-date">27 November 2026</span>
-
-MCP clients can now connect to filex with OAuth, thanks to @benjaminstary (issue #140, PR #141). A client that takes only a server URL - Confer was the one asked for - is given filex's MCP address and nothing else: it finds filex's authorization server, registers itself and opens a browser on filex's own sign-in, a password, LDAP or whatever identity provider is behind it, so nothing is set up at the provider. The person then sees which app asks, at which address, as which account and for what, and allows it or not. The app gets a key of the person's, listed among their API keys as MCP OAuth with the app's name, that opens the MCP endpoint and nothing else and lasts an hour, with a refresh token that rotates; it never gets more than the person may do, never admin, and removing the key ends the connection. It needs FILEX_PUBLIC_URL set to the HTTPS address people use. On a multi-tenant install every address - the platform's and each tenant's own - is an issuer of its own, and what was issued at one is refused at every other. Under a base path the two discovery documents come before the base: the Helm chart's Ingress routes them, and so do the sub-path samples of the deployment guide. API keys work as before. MCP also answers behind a reverse proxy on the same machine now: with filex on 127.0.0.1 behind Caddy or nginx, every MCP request - with an API key or through OAuth - was refused with 403 (invalid Host header). The upgrade runs one database migration.
-
-## What changed
-
-### Added
-
-- **MCP clients connect with OAuth: the MCP address and a browser sign-in,
-  no API key to paste** (task #374; thanks @benjaminstary, #140/#141). A
-  client that takes only a server URL (Confer was the one asked for) finds
-  filex's authorization server from a `401` on `/api/ai/mcp`, registers
-  itself, opens the browser on filex's own sign-in (a password, LDAP, or an
-  identity provider such as Pocket ID: nothing changes there), and the
-  person sees which app asks, at which address, as which account, for what,
-  and where the browser goes back to, before **Allow access**. The client
-  gets an hour-long key of the person's, labelled **MCP OAuth: \&lt;client\>**
-  among their API keys, that opens `/api/ai/mcp` and nothing else, and a
-  refresh token that rotates (an old one coming back revokes the
-  connection). Authorization Code with S256 PKCE only, the exact registered
-  callback (a loopback one on any port), `read mcp` unless the client asks
-  for `write`, `delete` or a `root:` folder - never beyond what the person
-  may do, never `admin`; a connection lasts 30 days, and removing its key
-  ends it. On a **multi-tenant** install every address is its own issuer:
-  the platform's and each tenant's own, and a client, a code or a key made
-  at one is refused at every other; a sign-in handed to a tenant's address
-  takes the waiting connection along. Discovery (RFC 9728, RFC 8414),
-  dynamic registration (RFC 7591), revocation (RFC 7009), resource
-  indicators (RFC 8707). The API key way is unchanged. Under a base path
-  the discovery documents come before the base (`/.well-known/oauth-*/filex`):
-  the Helm chart's Ingress routes them when `basePath` is set, and the
-  sub-path samples in DEPLOYMENT.md do.
-  [MCP.md → Connecting with OAuth](./MCP.md#connecting-with-oauth-browser-sign-in).
-
-### Fixed
-
-- **MCP works behind a reverse proxy on the same machine** (task #374).
-  Caddy or nginx in front of filex on `127.0.0.1` sends every request over a
-  loopback connection with the public host name, and the MCP SDK's
-  DNS-rebinding guard refused each one with `403 Forbidden: invalid Host header` - after filex had accepted the key - so neither an API key nor an
-  OAuth client could use `/api/ai/mcp` there. The guard is off for this
-  endpoint: it answers nobody without an API key in a header, which a page
-  that rebinds a name to `127.0.0.1` cannot send; a request without one is
-  still a `401`.
-  [MCP.md → MCP endpoint](./MCP.md#mcp-endpoint-apiaimcp).
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0620---2026-11-27)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.62.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.62.0`
-
 ## Earlier releases
 
-The 160 releases before v0.62.0, in brief. Full notes are on GitHub.
+The 161 releases before v0.62.1, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.62.0](https://github.com/BRF-Tech/filex/releases/tag/v0.62.0) | 27 November 2026 | MCP clients can now connect to filex with OAuth, thanks to @benjaminstary (issue #140, PR #141). |
 | [v0.61.3](https://github.com/BRF-Tech/filex/releases/tag/v0.61.3) | 20 November 2026 | Security patch for every install that uses file requests (GHSA-rcrp-r83c-g8hv, reported by @rockmelodies). |
 | [v0.61.2](https://github.com/BRF-Tech/filex/releases/tag/v0.61.2) | 18 November 2026 | A patch for installs with an ONLYOFFICE Document Server, thanks to @trivnvdev-41 (PR #138). |
 | [v0.61.1](https://github.com/BRF-Tech/filex/releases/tag/v0.61.1) | 16 November 2026 | A patch for SQLite installs that were upgraded across many releases at once. Before 0.38 filex made its operations queue at start, outside the database migrations, and from 0.27 on added a column to it the same way; the migration… |
@@ -2192,4 +2172,4 @@ The 160 releases before v0.62.0, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-21 from 180 published releases.</small>
+<small>Last refreshed 2026-12-21 from 181 published releases.</small>

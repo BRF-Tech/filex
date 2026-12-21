@@ -336,8 +336,9 @@ Todas las funciones del explorador, en detalle: [docs/FEATURES.md → The explor
   [filex-watch](docs/FILEX-WATCH.md) se ejecuta allí e informa en segundos de las carpetas que cambian.
 - Acceda al mismo árbol como **S3**, **SFTP**, **FTPS**, **NFSv3** y **WebDAV**: apunte a él `rclone`,
   `restic`, `aws s3`, WinSCP o FileZilla. Se aplican los mismos permisos de filex (por persona,
-  grupo y carpeta), la misma papelera y la misma cuota que en la interfaz web; los bits POSIX y
-  las ACL del disco no se asignan a usuarios de filex.
+  grupo y carpeta), la misma papelera, el mismo historial de versiones y la misma cuota que en
+  la interfaz web, y un documento que Excel o Word guarda allí reemplazándolo conserva su
+  historial; los bits POSIX y las ACL del disco no se asignan a usuarios de filex.
 - `filex mount` conecta un servidor remoto por HTTPS corriente: una carpeta en Linux, una letra de
   unidad en Windows (macOS no es compatible). Al abrir un archivo se abre siempre la versión
   actual del servidor, y si al guardar hay allí una más nueva de otra persona,

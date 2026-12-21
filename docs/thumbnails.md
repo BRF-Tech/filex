@@ -603,8 +603,9 @@ shows a sentence. The listing carries the reason as `thumb_note`; one table
 
 Nothing else is marked: a failure that may pass (`oo_retry`, which is asked
 again), a missing program (`no_tool`), an administrator's choice
-(`no_handler`), a limit of time (`svg_timeout`, `app_timeout`) or a generator's
-own error (`failed`). Those say nothing wrong about the file; the repair tab
+(`no_handler`), a limit of time (`svg_timeout`, `app_timeout`), a generator's
+own error (`failed`) or a text in a script the thumbnail font does not have
+(`no_glyphs`). Those say nothing wrong about the file; the repair tab
 lists them with the reason. A file with a picture has no marker, and the
 list's type badge is drawn only on a picture, so the two never meet.
 
@@ -992,8 +993,8 @@ Cached JPEGs are released two ways, both described in
 | **PDF** | `application/pdf` | Ghostscript renders page 1 at 96 dpi (falls back to poppler), then the page is scaled down to thumbnail size | `gs` **or** `pdftoppm` |
 | **Office** | doc, docx, docm, dot, dotx, dotm, odt, ott, rtf, epub, pages; xls, xlsx, xlsm, xlsb, xlt, xltx, xltm, ods, ots, numbers; ppt, pptx, pptm, pps, ppsx, ppsm, pot, potx, potm, odp, otp, key (a Keynote package only, never a key file); odg, vsdx | **ONLYOFFICE** - the office engine the Office editor app brings, or a connected document server: a PNG of the first page, at most 320 px, a spreadsheet laid out as wide as its columns with gridlines ([Office through OnlyOffice](#office-through-onlyoffice)) | **none here**: the Office editor app installed, or OnlyOffice configured (*Settings → External services*) |
 | **SVG** | `image/svg+xml` | Built-in: resvg compiled to WebAssembly, run in-process by wazero, under the [SVG limits](#svg-limits); `rsvg-convert` only when the built-in engine could not draw a file | **none** (`rsvg-convert` optional, as a fallback) |
-| **Text** | txt, md, markdown, text | Built-in Go: the first lines (at most 8 KiB read, 16 lines) on a light page in the embedded Go Mono, a Markdown heading bold without its `#`; a picture the file names is a line of its text, never fetched | **none** |
-| **Archive** | zip, tar, tar.gz / tgz, tar.bz2 | Built-in Go: the top-level names (a folder bold, with its slash) under a strip with the kind and the number of entries. A ZIP's central directory only; a tar's headers in order, until the list is full. Nothing is unpacked, and every read is bounded (below) | **none** |
+| **Text** | txt, md, markdown, text | Built-in Go: the first lines (at most 8 KiB read, 16 lines) on a light page in the embedded Go Mono, a Markdown heading bold without its `#`; a picture the file names is a line of its text, never fetched. Go Mono has Latin, Greek and Cyrillic: a file whose drawn lines hold a letter in another script (Korean, Chinese, Japanese, Arabic, Hebrew, Thai, …) is `skipped` as `no_glyphs` and keeps its type icon (notes below) | **none** |
+| **Archive** | zip, tar, tar.gz / tgz, tar.bz2 | Built-in Go: the top-level names (a folder bold, with its slash) under a strip with the kind and the number of entries. A ZIP's central directory only; a tar's headers in order, until the list is full. Nothing is unpacked, and every read is bounded (below). A drawn name in a script Go Mono does not have: `skipped` as `no_glyphs`, like a text file | **none** |
 | **Placeholder** | everything else - 3D models, code, raw docs, … | Built-in Go - a tinted card with the extension centred (colour hashed from the extension) | **none** |
 
 Notes:
@@ -1067,11 +1068,16 @@ Notes:
   Pages now go through the same fit-to-320 step the image generator uses. In the
   card a page is anchored to its **top** rather than centre-cropped, so the
   letterhead and title - the only part that says *which* document it is - stay
-  visible.
+  visible. So is the server's sheet of lines (a text file's first lines, an
+  archive's names under its kind and count, 320×240): centred, the grid's
+  184×108 card took 26 of its pixels off the top, a text file's whole first
+  line (GitHub [#199](https://github.com/BRF-Tech/filex/issues/199)).
 - **Text, code and CSV never reach the placeholder in the explorer.** The
   grid, list and gallery draw a text file's card from the file's **own first
-  lines** in the browser: a ranged read of at most 8 KiB, only once the card
-  is on screen, only for files under 4 MB, cached per path and version. The
+  lines** in the browser, and so do Home's Recent and Starred since 0.73.2
+  (GitHub #199; before, they showed the server's picture): a ranged read of
+  at most 8 KiB, only once the card is on screen, only for files under 4 MB,
+  cached per path and version. The
   server draws txt and md the same way (0.50) for where the browser cannot: a
   folder's prints, and every other client of the thumbnail URL. Code files
   are left to the browser: a source tree has thousands of them.
@@ -1087,6 +1093,27 @@ Notes:
   ZIP is `skipped` as `archive_encrypted`; a damaged one `failed` with the
   reader's own words. All three keep their type icon and are listed on the
   repair tab with the reason.
+- **Text in a script the thumbnail font does not have** (GitHub
+  [#199](https://github.com/BRF-Tech/filex/issues/199)). The server draws a
+  text file's lines and an archive's names in the embedded Go Mono, which has
+  Latin, Greek and Cyrillic and no other script. Before 0.73.2 every letter it
+  lacked came out as the font's empty box: a Korean, Chinese or Japanese file
+  was a page of boxes. Now a file whose drawn lines hold such a letter (or a
+  combining mark or a digit of such a script) is `skipped` as `no_glyphs`,
+  keeps its type icon and carries no marker: nothing is wrong with the file.
+  The explorer's own cards for a text file under 4 MB are drawn by the
+  browser and show its lines in any script; the server's picture is what a
+  folder's prints, an archive's card and a larger text file show. Only what
+  is drawn counts: a letter past the sheet's width or below its last line
+  does not skip the file. A symbol the font lacks (an emoji, the lira sign, a
+  check mark) is still drawn as its box, so one symbol does not cost a file
+  its thumbnail. Characters that are invisible by definition (a byte order
+  mark, zero-width spaces and joiners, direction marks, variation selectors)
+  are not drawn, a letter written as a base and a combining accent (how a Mac
+  names files) is drawn composed, and a space the font lacks is a space. A
+  thumbnail drawn with boxes by an earlier version stays until its file
+  changes or an administrator rebuilds thumbnails (**Admin → Tools →
+  Thumbnail repair → Rebuild**).
 
 ---
 
@@ -1389,7 +1416,7 @@ API: `POST /api/admin/tools/thumbnails/repair` `{path, mode}` (`path` is
 `mode` is `fix` or `rebuild`), `GET` the same path for the latest run,
 `GET /api/admin/tools/thumbnails/problems` (each row's `code`:
 `svg_too_large` / `svg_timeout` with `limit`, `no_tool` with `tool` = `video`,
-`audio`, `pdf`, `heif`, `heic_codec` or `office` (no office engine runs), `archive_encrypted`, `archive_too_large`, `no_engine`,
+`audio`, `pdf`, `heif`, `heic_codec` or `office` (no office engine runs), `archive_encrypted`, `archive_too_large`, `no_glyphs`, `no_engine`,
 `no_handler`, `app_failed` with `app`, `app_timeout` / `app_too_large` with
 `app` and `limit` (milliseconds / bytes), the office engine's
 `oo_corrupt` (`detail`: what failed), `oo_password`, `oo_too_large` (`limit`

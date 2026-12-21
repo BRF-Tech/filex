@@ -111,6 +111,7 @@ import {
 } from '../composables/useSpringLoad';
 import { currentPrefs } from '../lib/prefs';
 import { visibleName } from '../lib/nameRule';
+import { rowKeyOf } from '../lib/rowKey'; /* GitHub #198 - which row, where a path repeats (the Trash) */
 
 /** The same literals the view components hardcode for the internal DnD
  *  channel; `-src` carries the ORIGIN DIRECTORY so the host can move across
@@ -737,8 +738,8 @@ function onRowDragStart(n: FileNode, ev: DragEvent) {
     return;
   }
   const items = paneRows.value
-    .filter((f) => props.selected.has(f.path) && !isStorageRow(f))
-    .filter((f) => !props.clipped?.has(f.path))
+    .filter((f) => props.selected.has(rowKeyOf(f)) && !isStorageRow(f))
+    .filter((f) => !props.clipped?.has(rowKeyOf(f)))
     .map((f) => ({ path: f.path, basename: f.basename, type: f.type }));
   const payload = items.length > 0 ? items : [{ path: n.path, basename: n.basename, type: n.type }];
   beginSpringDrag(payload.map((i) => i.path)); /* #230 — never opened under its own drag */

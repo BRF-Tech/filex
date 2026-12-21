@@ -8,9 +8,10 @@
 //	y (minor) → announced; the operator confirms with one click
 //	x (major) → announced only, with upgrade instructions
 //
-// The asymmetry is deliberate. A patch is a bugfix on a known-good shape; a
-// minor may add a migration or change an embedded API; a major is a migration
-// the operator should read about first. See docs/UPDATES.md.
+// The asymmetry is deliberate. A patch breaks nothing: a migration it carries
+// only adds, and is still confirmed before it is applied; a minor may break the
+// database, the API, the configuration or a plugin; a major is a change the
+// operator should read about first. See docs/UPDATES.md.
 package update
 
 import (

@@ -39,8 +39,9 @@ And `filex mount`, the server as a drive letter:
   with the kernel's FUSE - filex's own tests of `backend/internal/mountfs`,
   where a missing driver is a failure.
 - `mount.ps1`: the program itself, two drive letters, used by PowerShell, cmd,
-  robocopy and .NET: what one drive saves is what the other one opens, and two
-  edits at once keep both.
+  robocopy and .NET: what one drive saves is what the other one opens, two
+  edits at once keep both, and a document saved the way Office saves it keeps
+  its history.
 
 And filex's WebDAV, as Windows' own network drive uses it:
 

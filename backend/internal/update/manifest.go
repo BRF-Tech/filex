@@ -18,10 +18,10 @@ import (
 //   - AutoOK lets a bad release be pulled back from automatic distribution
 //     without deleting the tag — a kill switch. Once a version is out, the only
 //     other lever is asking every operator to act.
-//   - Migrations marks releases that change the schema. Patch releases must not
-//     carry migrations (see docs/UPDATES.md); the flag makes that checkable
-//     instead of a promise, and the policy engine refuses to auto-apply a patch
-//     that sets it.
+//   - Migrations marks releases that change the schema: a minor, or a patch
+//     whose migration only adds (see docs/UPDATES.md). The policy engine
+//     refuses to auto-apply a release that sets it, a patch included, so a
+//     person confirms and a backup is taken first.
 //
 // The document is served as static JSON, so it can live anywhere: a CDN, a
 // GitHub release asset, or an air-gapped mirror (FILEX_UPDATE_MANIFEST_URL).

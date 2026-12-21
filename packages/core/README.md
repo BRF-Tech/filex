@@ -130,6 +130,10 @@ import {
   // how far a queued copy/move/delete has got - bytes when a transfer between
   // two storages reports them, `null` when there is no honest percentage
   opPercent,
+  // the key useSelection holds for a row: its path, or the `row_key` its
+  // listing gave it where one path is on several rows (a file deleted twice
+  // is two Trash entries); since 0.73.2
+  rowKeyOf,
   // types
   type ExplorerConfig, type AuthConfig, type FileNode, type ShareInfo,
   type Capabilities,

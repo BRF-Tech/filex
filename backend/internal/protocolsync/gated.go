@@ -112,6 +112,14 @@ func (s *Syncer) Relocate(ctx context.Context, st *model.Storage, srcRel, dstRel
 	}
 	defer release()
 	defer cancel()
+	// A rename of a new copy over a document is a save (replacesave.go): the
+	// document's snapshot is taken before its bytes are replaced, and a
+	// snapshot that cannot be taken refuses the rename, as it refuses a
+	// write over the document.
+	work, err = s.planOverwrite(work, st, srcRel, dstRel)
+	if err != nil {
+		return err
+	}
 	if err := move(work); err != nil {
 		return err
 	}

@@ -107,8 +107,8 @@ func TestDecide_MinorAutoOnceStable(t *testing.T) {
 }
 
 func TestDecide_MigrationBlocksAutoPatch(t *testing.T) {
-	// A patch carrying a schema change is a packaging mistake; treat it as
-	// "not really a patch" and make a human take the backup decision.
+	// A patch may carry a migration that only adds (docs/UPDATES.md); it is
+	// still not applied unasked, so a human takes the backup decision.
 	d := decide(t, "v0.7.5", PolicyPatch, ModeBinary, rel("v0.7.6", withMigrations))
 	assert.Equal(t, ActionConfirm, d.Action)
 	assert.Contains(t, d.Reason, "schema")

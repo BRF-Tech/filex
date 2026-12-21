@@ -456,6 +456,9 @@ await api.newFile('main://projects', 'LICENSE', 'txt', { exactName: true });
 const { uploadFile, shouldChunk, threshold } = useUploadChunked(config, api);
 
 // Selection is computed against the rows on screen, so it takes a getter.
+// It holds each row's `rowKeyOf(row)`: the path, unless the row carries a
+// `row_key` because its path is on more than one row (the explorer's Trash:
+// one file deleted twice is two entries). `nodes` gives the rows back.
 const { selected, click, clear, selectAll, nodes } = useSelection(() => rows.value);
 
 // Locale takes a Ref or a getter, never a bare string - it has to stay
@@ -465,7 +468,7 @@ const { t, formatSize } = useLocale(() => resolveLocale(config.locale));
 // Shortcuts are bound to a root element so they stay inside the explorer, and
 // the handler keys are `on…` names, not the combos (which are remappable).
 useKeyboardShortcuts(rootEl, {
-  onDelete: () => api.deleteItems(cwd.value, [...selected.value]),
+  onDelete: () => api.deleteItems(cwd.value, nodes.value.map((n) => n.path)),
 });
 ```
 

@@ -274,10 +274,11 @@ func (s *Syncer) WriteRows(ctx context.Context, st *model.Storage, rel string, s
 		return existing, writehook.Replaced, true
 	}
 
-	parentID, err := s.EnsureDirChain(ctx, st, ParentOf(clean))
-	if err != nil {
-		s.warn("parent chain", slog.String("path", clean), slog.String("err", err.Error()))
-		return nil, writehook.Created, false
+	// A new file on a name a document of the same person's left for the
+	// trash a moment ago is that document's next save (replacesave.go): it
+	// takes its name back, and the write is recorded as a replacement.
+	if doc, ok := s.writtenAsSave(ctx, st, rel, size, mime); ok {
+		return doc, writehook.Replaced, true
 	}
 	// ⚠ What landed for a new row too, not the caller's number: a protocol
 	// write's size is the one its client declared, and the row is what the
@@ -285,12 +286,28 @@ func (s *Syncer) WriteRows(ctx context.Context, st *model.Storage, rel string, s
 	// above has asked the storage since the etag fix; a new file kept the
 	// declared size until 0.54.
 	size, etag, mtime := s.landed(ctx, st.ID, rel, size)
+	node, ok := s.createFileRow(ctx, st, clean, size, mime, etag, mtime)
+	if !ok {
+		return nil, writehook.Created, false
+	}
+	s.IndexNode(ctx, node)
+	s.DispatchThumb(node)
+	return node, writehook.Created, true
+}
+
+// createFileRow records a new file at clean: its folders' rows, then its own.
+func (s *Syncer) createFileRow(ctx context.Context, st *model.Storage, clean string, size int64, mime, etag string, mtime time.Time) (*model.Node, bool) {
+	parentID, err := s.EnsureDirChain(ctx, st, ParentOf(clean))
+	if err != nil {
+		s.warn("parent chain", slog.String("path", clean), slog.String("err", err.Error()))
+		return nil, false
+	}
 	node, err := s.Store.CreateNode(ctx, &model.Node{
 		StorageID:    st.ID,
 		ParentID:     parentID,
 		Name:         path.Base(clean),
 		Path:         clean,
-		PathHash:     hash,
+		PathHash:     pathkey.Hash(st.ID, clean),
 		StorageKey:   clean,
 		Type:         model.NodeTypeFile,
 		Size:         size,
@@ -303,11 +320,9 @@ func (s *Syncer) WriteRows(ctx context.Context, st *model.Storage, rel string, s
 		if err != nil {
 			s.warn("node create", slog.String("path", clean), slog.String("err", err.Error()))
 		}
-		return nil, writehook.Created, false
+		return nil, false
 	}
-	s.IndexNode(ctx, node)
-	s.DispatchThumb(node)
-	return node, writehook.Created, true
+	return node, true
 }
 
 // Touch records a new modification time for a file whose BYTES did not change.
@@ -399,6 +414,12 @@ func (s *Syncer) TrashRows(ctx context.Context, st *model.Storage, rel, trashRel
 	}
 	for _, n := range subtree {
 		s.RemoveFromIndex(ctx, n.ID)
+	}
+	// The delete that ends a save by replacement puts the document back
+	// where its new copy stands (replacesave.go); any other is one more step
+	// a save may still be made of.
+	if node.Type == model.NodeTypeFile && !s.trashedAsSave(ctx, st, node, clean, trashClean) {
+		s.note(ctx, st, stepTrashed, node.ID, clean, trashClean)
 	}
 	return node.Name, true
 }
@@ -560,6 +581,11 @@ func (s *Syncer) Move(ctx context.Context, st *model.Storage, srcRel, dstRel str
 func (s *Syncer) MoveRows(ctx context.Context, st *model.Storage, srcRel, dstRel string) bool {
 	srcClean := NormalizePath(srcRel)
 	dstClean := NormalizePath(dstRel)
+	// A rename of a new copy over a document that Relocate found to be a
+	// save keeps the document's row (replacesave.go).
+	if s.savedByRename(ctx, st, srcClean, dstClean) {
+		return true
+	}
 	s.moveGrants(ctx, st, srcClean, dstClean)
 	s.moveAppState(ctx, st, srcClean, dstClean)
 	node, _ := s.Store.GetNodeByPath(ctx, st.ID, pathkey.Hash(st.ID, srcClean))
@@ -633,7 +659,16 @@ func (s *Syncer) MoveRows(ctx context.Context, st *model.Storage, srcRel, dstRel
 		n.Name = path.Base(newPath)
 		s.IndexNode(ctx, n)
 	}
-	return node.Path == dstClean
+	if node.Path != dstClean {
+		return false
+	}
+	// A new copy renamed onto a name its document left for the trash a
+	// moment ago ends a save (replacesave.go); any other file's move is one
+	// more step a save may still be made of.
+	if node.Type == model.NodeTypeFile && !s.arrivedAsSave(ctx, st, node, srcClean, dstClean) {
+		s.note(ctx, st, stepMoved, node.ID, srcClean, dstClean)
+	}
+	return true
 }
 
 // ReclaimDestination drops a catalogue row that holds dstClean and so blocks
@@ -657,12 +692,24 @@ func (s *Syncer) ReclaimDestination(ctx context.Context, storageID int64, dstCle
 	if occupant == nil || occupant.ID == keepID || occupant.Type == model.NodeTypeDirectory {
 		return false
 	}
+	// Its snapshots' bytes go with it, as with every row dropped for good
+	// (issue #104): their rows cascade with the node's, and nothing would
+	// reach the bytes again.
+	var drv storage.Driver
+	if s.Resolver != nil {
+		drv, _ = s.Resolver(storageID)
+	}
+	var history []string
+	if drv != nil {
+		history = versioning.Keys(ctx, s.Store, occupant.ID)
+	}
 	if err := s.Store.HardDeleteNode(ctx, occupant.ID); err != nil {
 		s.warn("could not drop the stale row holding a move destination",
 			slog.Int64("id", occupant.ID), slog.String("path", dstClean), slog.String("err", err.Error()))
 		return false
 	}
 	s.RemoveFromIndex(ctx, occupant.ID)
+	versioning.Forget(ctx, drv, occupant.ID, history)
 	return true
 }
 

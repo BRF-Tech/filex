@@ -24,7 +24,6 @@ import (
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/perm"
-	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
 	"github.com/brf-tech/filex/backend/internal/realtime"
@@ -816,63 +815,15 @@ func (h *Manager) deleteItem(wait, ctx context.Context, current *model.Storage, 
 		return "trash", terr
 	}
 
-	// Update DB: store the original path in storage_key so Restore
-	// can find it; flip deleted_at; rewrite path/path_hash to the
-	// trash location so a fresh upload at the original path works.
-	// Directory rows drag their cached subtree into the trash inside
-	// SoftDeleteAndRetag (issue #5) — collect the subtree ids UP
-	// FRONT (children are still live) so the search index forgets
-	// them too.
-	origClean := normalizeDBPath(srcRel)
-	origHash := pathkey.Hash(current.ID, origClean)
-	if existing, err := h.Store.GetNodeByPath(ctx, current.ID, origHash); err == nil && existing != nil {
-		var subtreeIDs []int64
-		if existing.Type == model.NodeTypeDirectory {
-			subtreeIDs = h.collectSubtreeIDs(ctx, current.ID, existing.ID)
-		}
-		newClean := normalizeDBPath(out.Key)
-		newHash := pathkey.Hash(current.ID, newClean)
-		_ = h.Store.SoftDeleteAndRetag(ctx, existing.ID, newClean, newHash, origClean)
-		h.removeFromIndex(ctx, existing.ID)
-		for _, cid := range subtreeIDs {
-			h.removeFromIndex(ctx, cid)
-		}
-	} else {
-		// No row to retag: the apps' records still go into the trash with
-		// the bytes, or the next item made here would answer with them (task
-		// #425; SoftDeleteAndRetag does it for a row).
-		h.Store.AppStateIntoTrash(ctx, current.ID, origClean, normalizeDBPath(out.Key))
-	}
+	// The rows follow the bytes into the trash through the one
+	// implementation every delete surface shares (protocolsync.TrashRows):
+	// the original path kept in storage_key for Restore, the row and its
+	// cached subtree retagged to the trash key (issue #5), the search index
+	// told, the apps' records carried along when there is no row (task
+	// #425) - and the delete that ends a save by replacement recognised
+	// (GitHub #197), which a copy of these steps here never was.
+	h.syncer().TrashRows(ctx, current, srcRel, out.Key)
 	return "", nil
-}
-
-// collectSubtreeIDs walks the live cached descendants of a directory node
-// (DFS via ListNodesByParent) and returns their ids — used to purge the
-// search index when a folder is trashed (the DB rows themselves are
-// retagged inside Store.SoftDeleteAndRetag).
-func (h *Manager) collectSubtreeIDs(ctx context.Context, storageID, rootID int64) []int64 {
-	var out []int64
-	var walk func(parentID int64, depth int)
-	walk = func(parentID int64, depth int) {
-		if depth > 64 {
-			return
-		}
-		children, err := h.Store.ListNodesByParent(ctx, storageID, &parentID)
-		if err != nil {
-			return
-		}
-		for _, c := range children {
-			if c.DeletedAt != nil {
-				continue
-			}
-			out = append(out, c.ID)
-			if c.Type == model.NodeTypeDirectory {
-				walk(c.ID, depth+1)
-			}
-		}
-	}
-	walk(rootID, 0)
-	return out
 }
 
 // randHex6 returns a 6-char lowercase hex string for trash key uniqueness.
@@ -1413,10 +1364,7 @@ func (h *Manager) applyDBMove(ctx context.Context, storageID int64, srcRel, dstR
 			slog.String("from", srcRel), slog.String("to", dstRel))
 		return
 	}
-	// Thumbnails are deliberately not wired here: a move does not change the
-	// bytes, so there is nothing to regenerate.
-	protocolsync.New(h.Store, h.Index, nil, writehook.OriginManager).
-		MoveRows(ctx, st, srcRel, dstRel)
+	h.syncer().MoveRows(ctx, st, srcRel, dstRel)
 }
 
 // mapDriverErr normalizes driver errors into HTTP statuses for the

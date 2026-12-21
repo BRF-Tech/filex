@@ -51,9 +51,10 @@ import {
   type SortKey,
 } from '../lib/sortOrder'; /* surucu:d1-sort */
 import { matchedInContent, snippetSegments } from '../lib/snippet'; /* bul:s3 */
-import { drawsAsPage, previewKindFor, thumbTypeBadge } from '../lib/filePreview'; /* tablo:t1 */
+import { drawsOnPaper, previewKindFor, thumbTypeBadge } from '../lib/filePreview'; /* tablo:t1 */
 import { applyDragGhost } from '../lib/dragGhost'; /* wiring:c4 */
 import { trashTimeLeft } from '../lib/trashTimeLeft'; /* one "time left" sentence, shared with the admin Trash page */
+import { rowKeyOf } from '../lib/rowKey'; /* GitHub #198 - which row, where a path repeats (the Trash) */
 import {
   groupByDate,
   groupingActive,
@@ -235,7 +236,7 @@ function thumbNoteOf(n: FileNode) {
 }
 
 function isSelected(n: FileNode): boolean {
-  return props.selected.has(n.path);
+  return props.selected.has(rowKeyOf(n));
 }
 
 function onRowClick(n: FileNode, ev: MouseEvent) {
@@ -295,7 +296,7 @@ function onItemDragStart(n: FileNode, ev: DragEvent) {
   applyDragGhost(
     ev,
     nodeDisplayName(n),
-    props.selected.has(n.path) ? props.selected.size : 1,
+    props.selected.has(rowKeyOf(n)) ? props.selected.size : 1,
   );
   emit('item-drag-start', n, ev);
 }
@@ -643,7 +644,7 @@ function rowClass(n: FileNode) {
   return {
     'is-dir': n.type === 'dir',
     'is-trash': !!n.trashed,
-    'is-clipped': !!props.clipped?.has(n.path),
+    'is-clipped': !!props.clipped?.has(rowKeyOf(n)),
     'is-droptarget': dropTargetPath.value === n.path /* wiring:c4 */,
     'is-springing': drop.springing(n) /* #230 */,
   };
@@ -893,7 +894,7 @@ defineExpose({ revealPath });
           :type-badge="thumbTypeBadge(row)"
           :note="thumbNoteOf(row)"
           class="fe-list__icon fe-list__icon--img"
-          :class="{ 'fe-thumb--page': drawsAsPage(row) }"
+          :class="{ 'fe-thumb--page': drawsOnPaper(row) }"
           alt=""
           aria-hidden="true"
         >

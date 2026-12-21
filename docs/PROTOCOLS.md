@@ -259,6 +259,15 @@ A client that gives up while the verb waits for the gate changes nothing, and a 
 or rename that waited refuses a file that landed on its name meanwhile instead of
 replacing it ([ARCHITECTURE.md → The row gate](ARCHITECTURE.md#the-row-gate)).
 
+A program that **saves by replacing the document** - it writes a new copy and renames
+it over the document (an editor over sshfs, rclone), or moves the document aside, puts
+the new copy on its name and deletes the old one (Excel and Word through a WebDAV
+mount) - keeps the document over WebDAV, SFTP, FTPS and NFS: its row, versions, shares
+and comments stay, what it held becomes its newest version (over SFTP, FTPS and NFS the
+rename takes a snapshot, which a write over the file there does not), and the temporary
+copies do not stay behind in the trash. The S3 gateway is not included: S3 has no rename
+([TRASH-VERSIONING.md](TRASH-VERSIONING.md#programs-that-save-by-replacing-the-file)).
+
 A **new name** follows the same rule on every protocol as in the web UI: an
 empty name, a `/` or `\`, a NUL or other control character and a name of only
 dots are refused, everything else is kept byte for byte, and a name too long

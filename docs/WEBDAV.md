@@ -372,6 +372,13 @@ NFS**, [PROTOCOLS.md → NFSv3](PROTOCOLS.md#nfsv3)).
 - ⚠ A `PUT` that replaces a file over WebDAV **does** take a version snapshot
   first; the same operation over SFTP, FTPS or NFS does not. See
   [TRASH-VERSIONING.md](TRASH-VERSIONING.md#what-triggers-a-snapshot).
+- A program that **saves by replacing the document** (Excel and Word through
+  rclone, an editor that writes a new copy and `MOVE`s it over the document
+  with `Overwrite: T`, Windows' `ReplaceFile`) keeps the document: its row,
+  versions, shares and comments stay, what it held becomes its newest version,
+  and the temporary copies do not stay behind in the trash. What counts as such
+  a save:
+  [TRASH-VERSIONING.md](TRASH-VERSIONING.md#programs-that-save-by-replacing-the-file).
 - Multi-tenant installs: `/dav` is **tenant-scoped**. The scope comes from the
   authenticated user's provider - not the request Host - so it matches what
   the JSON API and the web UI apply. A caller sees only their own provider's

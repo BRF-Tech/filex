@@ -690,6 +690,16 @@ upload committed under the real name would replace a good file with a torn one.
 Editing a very large file in place is therefore slower here than on a local
 disk; copying it in and out is not.
 
+Office saves a document by replacing it: it writes the new copy under a
+temporary name, renames the document aside, renames the copy onto its name and
+deletes the old copy. filex takes those steps for one save, so the document
+keeps its version history, shares and comments, and what it held becomes its
+newest version instead of a file in the trash
+([TRASH-VERSIONING.md](TRASH-VERSIONING.md#programs-that-save-by-replacing-the-file)).
+A program that saves with one rename over the document gets an error on the
+mount: it renames through the explorer's rename, which refuses a name that is
+taken.
+
 ### Files other people work on
 
 - **Opening a file always opens the server's current version.** Every open asks

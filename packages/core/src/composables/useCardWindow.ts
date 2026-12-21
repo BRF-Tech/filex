@@ -23,6 +23,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { cssPx, findScrollParent, useVirtualWindow, VIRTUAL_MIN_ITEMS } from './useVirtualWindow';
+import { distinctKeys, rowKeyOf } from '../lib/rowKey';
 
 /** A card view's renderable unit: a section heading, or a card. */
 export type CardUnit<N> =
@@ -42,7 +43,7 @@ interface CardRow<N> {
 /** A track is never narrower than this, whatever the arithmetic says. */
 const MIN_TRACK_PX = 84;
 
-export interface CardWindowOptions<N extends { path: string }> {
+export interface CardWindowOptions<N extends { path: string; row_key?: string }> {
   /** The view's cards, in the order it draws them. */
   nodes: () => readonly N[];
   /** The section heading drawn before a card, if any. */
@@ -54,14 +55,20 @@ export interface CardWindowOptions<N extends { path: string }> {
   fallbackTrack: number;
 }
 
-export function useCardWindow<N extends { path: string }>(o: CardWindowOptions<N>) {
+export function useCardWindow<N extends { path: string; row_key?: string }>(o: CardWindowOptions<N>) {
+  /* ⚠ One key per card, whatever the paths (GitHub #198): a card is known by
+   * its row key (lib/rowKey), and `distinctKeys` keeps two cards apart even
+   * where that repeats - one key on two cards leaves a stale card behind
+   * after a re-sort, as it left stale rows in the list. */
   const units = computed<CardUnit<N>[]>(() => {
+    const nodes = o.nodes();
+    const keys = distinctKeys(nodes, (n) => rowKeyOf(n));
     const out: CardUnit<N>[] = [];
-    for (const n of o.nodes()) {
+    nodes.forEach((n, i) => {
       const h = o.headingBefore(n);
-      if (h) out.push({ kind: 'heading', key: `h:${n.path}`, label: h });
-      out.push({ kind: 'card', key: `c:${n.path}`, n });
-    }
+      if (h) out.push({ kind: 'heading', key: `h:${keys[i]}`, label: h });
+      out.push({ kind: 'card', key: `c:${keys[i]}`, n });
+    });
     return out;
   });
 

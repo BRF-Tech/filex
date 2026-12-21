@@ -229,6 +229,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			r = r.WithContext(context.WithValue(r.Context(), downloadKey{}, true))
 		}
 	}
+	// A MOVE or COPY onto a file the library replaces by trashing it first:
+	// that file is being replaced, not deleted, and a new copy moved onto a
+	// document's name this way is the document's next save
+	// (protocolsync.Replacing, GitHub #197).
+	if r.Method == "MOVE" || r.Method == "COPY" {
+		r = r.WithContext(protocolsync.Replacing(r.Context()))
+	}
 
 	if status, msg := h.preGate(r, p); status != 0 {
 		http.Error(w, msg, status)

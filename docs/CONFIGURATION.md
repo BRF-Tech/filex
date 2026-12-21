@@ -2070,7 +2070,7 @@ automatically, is in [UPDATES.md](./UPDATES.md).
 |---|---|---|
 | `FILEX_UPDATE_CHECK` | `1` | Master switch for the periodic check. `0` = no outbound request, ever. |
 | `FILEX_UPDATE_POLICY` | `manual` | `off` · `manual` · `patch` · `minor` - how far filex may move on its own. The default announces only. |
-| `AUTO_UPGRADE` | - | Shorthand for `FILEX_UPDATE_POLICY=patch` (z-moves apply themselves; y and x are announced). An explicit policy set afterwards wins. |
+| `AUTO_UPGRADE` | - | Shorthand for `FILEX_UPDATE_POLICY=patch` (z-moves apply themselves, except one that changes the database, which asks first; y and x are announced). An explicit policy set afterwards wins. |
 | `FILEX_UPDATE_CHANNEL` | `stable` | Release channel. |
 | `FILEX_UPDATE_MANIFEST_URL` | `https://filex.sh/updates/stable.json` | Release index location - point it at your own mirror for air-gapped installs. |
 | `FILEX_UPDATE_WINDOW` | - | Daily maintenance window for automatic upgrades, e.g. `03:00-05:00` (server local time). Empty = any time. |

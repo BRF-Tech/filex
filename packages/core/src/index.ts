@@ -866,6 +866,9 @@ export {
 export type { ResumeRecord, ResumeStorage } from './lib/uploadResume';
 
 export { useSelection } from './composables/useSelection';
+/* Which row a listing row is: its path, or its `row_key` where a path repeats
+   (the explorer's Trash, GitHub #198). `useSelection` holds these. */
+export { rowKeyOf } from './lib/rowKey';
 export { useKeyboardShortcuts } from './composables/useKeyboardShortcuts';
 export type { ShortcutHandlers } from './composables/useKeyboardShortcuts';
 export { useLocale, localeTag, formatByteSize, formatInstant, formatWhen, formatWhenFull, translate } from './composables/useLocale';

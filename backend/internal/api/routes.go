@@ -1209,6 +1209,11 @@ func BuildRouter(d *Deps) http.Handler {
 				}
 			}
 			writehook.ConfigureOverwriteGuard(guard)
+			// Its other half: a program that saves by replacement (Excel,
+			// Word, an editor over a mount; GitHub #197) leaves the
+			// document's previous content in the trash, and this makes it the
+			// document's version instead (protocolsync, replacesave.go).
+			writehook.ConfigureKeepAsVersion(d.Versions.KeepAsVersion)
 		} else {
 			// ⚠ Explicitly nil, not merely "skip wiring". The guard is
 			// process-wide state, so leaving whatever a previous BuildRouter
@@ -1217,6 +1222,7 @@ func BuildRouter(d *Deps) http.Handler {
 			// what happens in a test binary, where several routers are built
 			// in one process.
 			writehook.ConfigureOverwriteGuard(nil)
+			writehook.ConfigureKeepAsVersion(nil)
 			// The loudest of the two non-default states: the guard is not
 			// wired at all, so every overwrite on this instance destroys the
 			// prior bytes with no snapshot and no refusal. One line at boot,
@@ -1228,6 +1234,7 @@ func BuildRouter(d *Deps) http.Handler {
 		// No versioning service at all: same reasoning as the branch above --
 		// clear the process-wide guard rather than inheriting a stale one.
 		writehook.ConfigureOverwriteGuard(nil)
+		writehook.ConfigureKeepAsVersion(nil)
 	}
 	versionsH := handlers.NewVersions(d.Store, d.Versions)
 	versionsH.AttachSearchIndex(d.Index)

@@ -1,19 +1,34 @@
 package thumb
 
 import (
+	"errors"
 	"image"
 	"image/color"
 	"image/draw"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/gomono"
 	"golang.org/x/image/font/gofont/gomonobold"
 	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
+	"golang.org/x/text/unicode/norm"
 )
+
+// SkipNoGlyphs is the reason a text or archive thumbnail records when a line
+// it would draw holds a letter the embedded fonts have no glyph for: Korean,
+// Chinese, Japanese, Arabic, Hebrew, Thai, Devanagari and every other script
+// beyond Go Mono's Latin, Greek and Cyrillic (GitHub #199, task #543). Such a
+// file keeps its type icon. Nothing is wrong with the file, so it gets no
+// marker (notes.go); the repair tab lists it with the reason.
+const SkipNoGlyphs = "no_glyphs"
+
+// errNoGlyphs is drawLines' answer for such a line.
+var errNoGlyphs = errors.New("thumb: a letter the embedded fonts cannot draw")
 
 // A thumbnail made of lines of text: a text file's first lines (text.go), an
 // archive's entry names (archive.go). Landscape, the shape of the cards and of
@@ -84,34 +99,93 @@ func faces() (font.Face, font.Face, error) {
 // drawLines draws lines top down, each cut to the page's width with an
 // ellipsis, as many as fit. header, when not empty, is a strip across the
 // top (an archive's kind and count).
+//
+// ⚠ A letter the font has no glyph for is NOT drawn as the font's empty box:
+// drawLines answers errNoGlyphs and the file keeps its type icon (GitHub #199:
+// a Korean, Chinese and Japanese text file came out as rows of boxes on the
+// Home page, while the explorer's own cards, drawn by the browser, read
+// fine). A picture of boxes says the file is something it is not. Only the
+// part of a line that is drawn counts: a letter past the page's width, or
+// below its last line, is not asked about.
 func drawLines(header string, lines []textLine) (image.Image, error) {
 	reg, bld, err := faces()
 	if err != nil {
 		return nil, err
 	}
+	// One buffer per drawing, like the faces: sfnt's lookups are safe to run
+	// at once only with a buffer each.
+	var buf sfnt.Buffer
 	img := image.NewRGBA(image.Rect(0, 0, linesW, linesH))
 	draw.Draw(img, img.Bounds(), image.NewUniform(linesPaper), image.Point{}, draw.Src)
 	y := linesMargin
 	if header != "" {
+		s := fit(bld, drawable(boldFont, &buf, header), linesW-2*linesMargin)
+		if !legible(boldFont, &buf, s) {
+			return nil, errNoGlyphs
+		}
 		draw.Draw(img, image.Rect(0, 0, linesW, linesMargin+linesLead+4), image.NewUniform(linesRule), image.Point{}, draw.Src)
-		put(img, bld, linesMuted, linesMargin, y+linesSize-2, fit(bld, header, linesW-2*linesMargin))
+		put(img, bld, linesMuted, linesMargin, y+linesSize-2, s)
 		y += linesLead + 10
 	}
 	for _, ln := range lines {
 		if y+linesLead > linesH-linesMargin/2 {
 			break
 		}
-		face, ink := reg, linesInk
+		face, f, ink := reg, regularFont, linesInk
 		if ln.Bold {
-			face = bld
+			face, f = bld, boldFont
 		}
 		if ln.Muted {
 			ink = linesMuted
 		}
-		put(img, face, ink, linesMargin, y+linesSize-2, fit(face, ln.Text, linesW-2*linesMargin))
+		s := fit(face, drawable(f, &buf, ln.Text), linesW-2*linesMargin)
+		if !legible(f, &buf, s) {
+			return nil, errNoGlyphs
+		}
+		put(img, face, ink, linesMargin, y+linesSize-2, s)
 		y += linesLead
 	}
 	return img, nil
+}
+
+// drawable is s as the page draws it. Composed (NFC), so a letter written as
+// a base and a combining accent - how a Mac names files, and so a ZIP made on
+// one - is the one precomposed glyph the font has. Without the characters
+// that are invisible by definition (format characters: a byte order mark, a
+// zero-width space or joiner, a direction mark; variation selectors), which
+// the font has no glyph for and were drawn as a box at the start of every
+// text file saved with a byte order mark. A space the font lacks (a
+// no-break or an ideographic one) is a plain space.
+func drawable(f *opentype.Font, buf *sfnt.Buffer, s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case unicode.Is(unicode.Cf, r), unicode.Is(unicode.Variation_Selector, r):
+			return -1
+		case unicode.Is(unicode.Zs, r) && !hasGlyph(f, buf, r):
+			return ' '
+		}
+		return r
+	}, norm.NFC.String(s))
+}
+
+// legible: the font has a glyph for every letter, combining mark and digit
+// of s. A symbol it lacks (an emoji, a currency sign, a check mark) is still
+// drawn as the font's box, as before: one missing symbol leaves the line
+// readable, and a text file with an emoji in a heading keeps its thumbnail.
+func legible(f *opentype.Font, buf *sfnt.Buffer, s string) bool {
+	for _, r := range s {
+		if (unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsNumber(r)) && !hasGlyph(f, buf, r) {
+			return false
+		}
+	}
+	return true
+}
+
+// hasGlyph: the font maps r to a glyph of its own; glyph 0 is the font's
+// "missing" box.
+func hasGlyph(f *opentype.Font, buf *sfnt.Buffer, r rune) bool {
+	x, err := f.GlyphIndex(buf, r)
+	return err == nil && x != 0
 }
 
 func put(dst draw.Image, face font.Face, ink color.Color, x, baseline int, s string) {

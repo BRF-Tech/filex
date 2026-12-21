@@ -7,6 +7,75 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.73.2] - 2026-12-21
+
+### Fixed
+
+- **A document Excel, Word or PowerPoint saves through a mount keeps its
+  version history** (GitHub #197; task #541). These programs save by
+  replacement: they write the new copy under a temporary name, rename the
+  document aside, rename the copy onto its name and delete the old copy. Over
+  `filex mount` and rclone each save gave the document a new row, so it had no
+  versions, its shares, comments, tags and star stayed on the old row, and its
+  previous content went to the trash under the temporary name. filex now takes
+  those steps for one save on every surface that renames (the explorer's API
+  that `filex mount` uses, WebDAV, SFTP, FTPS, NFS): the document keeps its
+  row, what it held becomes its newest version, and nothing of it stays in the
+  trash. The same holds for rclone's file cache, which uploads the new copy
+  after the delete, for a WebDAV `MOVE` of a new copy over the document with
+  `Overwrite: T`, and for a rename of a new copy over the document over SFTP,
+  FTPS or NFS, which now takes the document's snapshot first instead of
+  destroying what it held. Steps are joined only when one person took them
+  within two minutes, on one storage, for files, the copy that takes the name
+  is new, and versions are kept on overwrite; the S3 gateway, which has no
+  rename, is not included.
+  ([docs/TRASH-VERSIONING.md](docs/TRASH-VERSIONING.md#programs-that-save-by-replacing-the-file))
+- **An SFTP, FTPS or NFS rename of a file over another no longer leaves the
+  replaced file's versions on the storage.** The replaced file's row was
+  dropped and its version rows with it, while their bytes stayed under
+  `.versions/` where nothing could reach them; they now go with the row, as
+  they do for every other row dropped for good (issue #104).
+- **The Trash with one file deleted many times sorts, resizes and selects
+  right** (GitHub #198; task #542). An Office temporary file saved and
+  deleted twenty times is twenty Trash entries on one path, and the explorer
+  knew a row by its path. In such a Trash the table kept stale rows after a
+  sort, so from then on the rows no longer followed the header, and a resized
+  or moved column changed the header only; a tick on one of those entries
+  picked all of them, and Restore or Delete permanently acted on all of them.
+  A Trash row is now known by its entry, every table and card view keeps rows
+  that share a key apart, and a tick picks the one entry it is on. The list,
+  grid and gallery views and every table built on the explorer's table get
+  the same fix.
+- **Home's Recent and Starred draw a text file's first lines in the browser,
+  in any script** (by @senarais in
+  [PR #200](https://github.com/BRF-Tech/filex/pull/200); GitHub #199; task #543).
+  Home's grids showed the server's picture of a text file, drawn in a font that
+  has Latin, Greek and Cyrillic only, where a folder's grid draws the file's
+  first lines in the browser. They now draw them the same way, for a text file
+  under 4 MB.
+  ([docs/thumbnails.md](docs/thumbnails.md#generators--required-tools))
+- **A text file's or an archive's thumbnail no longer loses its first line in
+  the grid** (GitHub #199; task #543). The server draws them on a 320×240
+  sheet, and the grid's 184×108 card cut it from the middle, taking a text
+  file's whole first line and an archive's kind and count off the top. They
+  are now cropped from the top, like a PDF's page.
+  ([docs/thumbnails.md](docs/thumbnails.md#generators--required-tools))
+- **A text file in Korean, Chinese, Japanese or another script the thumbnail
+  font does not have keeps its type icon instead of a page of boxes**
+  (GitHub #199; task #543). The server draws a text file's first lines and an
+  archive's names in the embedded Go Mono, which has Latin, Greek and Cyrillic
+  only, and every other letter came out as an empty box: on a folder's prints,
+  on an archive's card, for a text file over the browser preview's 4 MB and on
+  the Home page. Such a file is now `skipped` as `no_glyphs`, with no marker
+  on it (nothing is wrong with the file), and **Admin → Tools → Thumbnail
+  repair** says why. A symbol the font lacks, such as an emoji, is drawn as
+  before, so one symbol does not cost a file its thumbnail. A byte order mark
+  at the start of a file no longer draws a box, and a name written with a
+  Mac's combining accents is drawn composed. A thumbnail drawn with boxes by
+  an earlier version stays until its file changes or an administrator
+  rebuilds thumbnails.
+  ([docs/thumbnails.md](docs/thumbnails.md#generators--required-tools))
+
 ## [0.73.1] - 2026-12-21
 
 ### Fixed

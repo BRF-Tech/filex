@@ -20,6 +20,13 @@ export interface FileNode {
   id?: number;
   /** Full adapter-qualified path: `local://receipts/2024/invoice.pdf` */
   path: string;
+  /**
+   * Which row this is, where its path does not say it alone (lib/rowKey,
+   * GitHub #198): the Trash sets `trash:<entry id>`, because one path is in
+   * the Trash as often as it was deleted. Absent everywhere a path names one
+   * row. Read it through `rowKeyOf`, never directly.
+   */
+  row_key?: string;
   /** Relative basename: `invoice.pdf` */
   basename: string;
   /** Adapter-stripped relative path: `receipts/2024/invoice.pdf` */

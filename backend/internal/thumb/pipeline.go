@@ -408,6 +408,10 @@ func (p *Pipeline) drawBuiltin(ctx context.Context, node *model.Node, drv storag
 		return drawOutcome{state: "skipped", reason: SkipArchiveEncrypted}
 	case errors.Is(err, errArchiveLimits):
 		return drawOutcome{state: "skipped", reason: SkipArchiveTooLarge}
+	case errors.Is(err, errNoGlyphs):
+		// Lines in a script the embedded fonts do not have (textdraw.go):
+		// the type icon, not a page of boxes.
+		return drawOutcome{state: "skipped", reason: SkipNoGlyphs}
 	case errors.Is(err, errThumbBusy):
 		// Not the file's failure: left pending, drawn again once the row is
 		// older than pendingStale (Assess).

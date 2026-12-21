@@ -75,9 +75,14 @@ replaced it and for how an install that already took the damage repairs itself.
 ### What the trash holds
 
 The trash holds what was **deleted in filex**: its bytes wait in
-`.filex-trash/`, and a restore puts them back. A file or folder deleted
-**outside filex** - in a shell, by another program on the disk, in the bucket -
-is not in the trash: there is nothing of it there to restore. The next scan
+`.filex-trash/`, and a restore puts them back. The previous copy a program
+deletes when it saves a document by replacing it (Excel, Word, an editor over
+a mount) is the exception: it becomes the document's version, not a trash
+entry
+([Programs that save by replacing the file](#programs-that-save-by-replacing-the-file)).
+A file or folder deleted **outside filex** - in a shell, by another program
+on the disk, in the bucket - is not in the trash: there is nothing of it there
+to restore. The next scan
 that finds it gone removes it from the catalogue instead (see
 [STORAGE.md → Sync](STORAGE.md#sync)).
 
@@ -615,22 +620,29 @@ pre-write guard, which snapshots what is about to be lost:
 ⚠⚠ **`SFTP`, `FTPS` and `NFS` are not in that table, and their absence is
 real, not an omission in the writing.** Those three write through
 `internal/protocolsync`, which does not call the pre-write guard, so a client
-that replaces a file over SFTP, FTPS or NFS destroys the previous bytes with
-**no snapshot taken and no error**. Everything else those surfaces share with
-the rest of filex - the catalogue row, the search index, the realtime frame,
-the antivirus scan, trash on delete - they do have. Versioning is the one gap.
+that opens a file over SFTP, FTPS or NFS and writes over it destroys the
+previous bytes with **no snapshot taken and no error**. Everything else those
+surfaces share with the rest of filex - the catalogue row, the search index,
+the realtime frame, the antivirus scan, trash on delete - they do have.
+Versioning is the one gap. A client that saves by writing a new file and
+renaming it over the document (most editors, rclone) is the exception: that
+rename takes the snapshot
+([Programs that save by replacing the file](#programs-that-save-by-replacing-the-file)).
 If version history is what you are relying on, keep those three protocols out
 of the write path, or check the file's history after the first overwrite rather
 than assuming it.
 
-**Renames and moves are not in that table because they never overwrite.** A
-rename onto a name that is taken is refused (`409 NAME_TAKEN`); a move lands
-beside it as `name-copy`. ⚠ Until the rename was guarded it replaced the file
-that held the name with no snapshot, and the catalogue then dropped that file's
-row - so the versions it already had were lost with it. A WebDAV `MOVE` sent
-with `Overwrite: T` replaces the destination at the client's explicit request,
-and deletes it into the trash first (the protocol's delete-before-move), so it
-stays restorable from there.
+**The explorer's renames and moves are not in that table because they never
+overwrite.** A rename onto a name that is taken is refused (`409 NAME_TAKEN`);
+a move lands beside it as `name-copy`. ⚠ Until the rename was guarded it
+replaced the file that held the name with no snapshot, and the catalogue then
+dropped that file's row - so the versions it already had were lost with it. A
+WebDAV `MOVE` sent with `Overwrite: T` replaces the destination at the client's
+explicit request, and deletes it into the trash first (the protocol's
+delete-before-move), so it stays restorable from there. An SFTP, FTPS or NFS
+rename onto a file replaces its bytes. When what replaces a file this way is a
+new copy of it, both are a save:
+[Programs that save by replacing the file](#programs-that-save-by-replacing-the-file).
 
 A snapshot is taken **only when** there is something to lose: the path already
 holds a catalogued **file**. A brand-new file, a directory, and filex's own
@@ -694,6 +706,63 @@ non-default state is visible without reading the config.
 - **Permission:** requires **≥editor** on the file ([RBAC](RBAC.md)) → **403**
   otherwise.
 - **Read-only mount:** returns **403 `storage is read-only`**.
+
+### Programs that save by replacing the file
+
+Excel, Word and PowerPoint, most editors, and rclone's file cache do not write
+into the document they have open. They write the new copy under a temporary
+name, move the document aside, give the new copy the document's name and delete
+the old copy. filex takes those steps for one save of the document, whatever
+surface they arrive through (`filex mount`, WebDAV and rclone over it, SFTP,
+FTPS, NFS, the REST API):
+
+- the document keeps its place in the catalogue, so its version history,
+  shares, permissions, tags, comments and star stay with it;
+- what it held before the save becomes its newest version, as an upload over it
+  would make it;
+- the temporary copies do not stay behind, in the folder or in the trash;
+- the file activity log still lists each step as it came, and then one change
+  of the document, which webhooks see as `file.updated`.
+
+| How the program saves | What filex receives |
+|---|---|
+| Office over `filex mount`, or any client that sends the steps as they come | the new copy, a rename of the document aside, a rename of the copy onto its name, a delete of the old copy |
+| rclone with `--vfs-cache-mode writes` or `full` | a rename of the document aside and its delete, then, a few seconds later, the new copy uploaded to its name |
+| An editor over WebDAV, Windows' `ReplaceFile` | the new copy, then a `MOVE` onto the document with `Overwrite: T` |
+| An editor or rclone over SFTP, FTPS or NFS | the new copy, then a rename onto the document |
+
+The steps are joined only when every one of these holds. Otherwise each is
+recorded as what it is: a new file, a move, a delete into the trash.
+
+- One person took every step.
+- Within two minutes.
+- On one storage.
+- Files only, never folders.
+- The copy that takes the name is new: the same person made it within those two
+  minutes. Moving an existing file onto a document's name is a move, and the
+  document goes to the trash.
+- The document was renamed away and then deleted, or replaced by a WebDAV
+  `MOVE` or `COPY`. Deleting a file and then making a new one with the same
+  name keeps the two apart.
+- *Keep a version before overwriting* is on. With it off there is nowhere to
+  keep the previous content but the trash, and a save leaves it there. A rename
+  over the document on SFTP, FTPS or NFS still keeps the document's place.
+
+Two files whose names are swapped with three renames are never joined: nothing
+goes to the trash.
+
+Not joined:
+
+- **The S3 gateway.** S3 has no rename: rclone over S3 copies and deletes, and
+  the copy is a new object.
+- **Steps more than two minutes apart**, such as a new copy that takes longer
+  to upload over a slow link.
+- **A restart between the steps.** filex keeps the steps it has seen in memory
+  for those two minutes.
+- **A rename over a file on `filex mount`.** The mount renames through the
+  explorer's rename, which refuses a taken name, so a program that saves with
+  one rename over the document gets an error on `filex mount`. Office renames
+  onto free names and is not affected.
 
 ### Versioning endpoints
 

@@ -216,6 +216,10 @@ function reasonText(p: ReasonParts): string {
       return t('tools.thumbs.reason.archive_encrypted');
     case 'archive_too_large':
       return t('tools.thumbs.reason.archive_too_large');
+    // A text file or an archive's names in a script the embedded fonts do not
+    // draw (GitHub #199): the type icon, not a page of boxes.
+    case 'no_glyphs':
+      return t('tools.thumbs.reason.no_glyphs');
     case 'no_tool':
       // The kind whose program is missing (thumb/notool.go); a kind this
       // client does not know yet still says what happened.

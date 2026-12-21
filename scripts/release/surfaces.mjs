@@ -148,8 +148,10 @@ export const SURFACE_RULES = [
     ],
     surfaces: [],
   },
-  // The server's database: a server change, and one a patch may not carry
-  // (docs/UPDATES.md: a release with migrations is never applied unasked).
+  // The server's database: a server change, and one the server lane does not
+  // take. A patch may carry a migration that only adds (docs/CONTRIBUTING.md,
+  // "Patch or minor") and then releases every surface; an install takes a
+  // release with migrations only when asked (docs/UPDATES.md).
   { globs: ['backend/db/**'], surfaces: ['server'], migrations: true },
   // desktop/README.md is read in the repository and goes into no package
   // (#361: a line added to it kept 0.61.2 off the server lane); the Store
@@ -202,7 +204,7 @@ export function affectedSurfaces(files) {
 export function serverPatch(analysis, { patchStep = true } = {}) {
   if (!patchStep) return { ok: false, why: 'not a patch step: a minor or a major is a release of every surface' };
   if (analysis.unmatched.length) return { ok: false, why: `${analysis.unmatched.length} changed file(s) no rule places (in doubt, every surface): ${analysis.unmatched.slice(0, 5).join(', ')}` };
-  if (analysis.migrations) return { ok: false, why: 'it carries a migration: a patch never does (docs/UPDATES.md)' };
+  if (analysis.migrations) return { ok: false, why: 'it carries a migration: the server lane takes none, and installs take it only when asked (docs/UPDATES.md)' };
   const beyond = analysis.surfaces.filter((s) => s !== 'server' && s !== 'docs');
   if (beyond.length) {
     const files = Object.entries(analysis.byFile).filter(([, s]) => s.some((x) => beyond.includes(x))).map(([f]) => f);

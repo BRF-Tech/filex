@@ -326,8 +326,9 @@ func autoAllowed(in Input, step Step, target Release, skipped []Release) (bool, 
 	if !target.AutoOK {
 		return false, why{key: "not_auto_ok", en: "release is not marked auto_ok - apply it deliberately"}
 	}
-	// A patch must not carry schema changes. If one does, it is a packaging
-	// mistake, and the safe reading is "this is not really a patch".
+	// A release that changes the schema is never applied unasked, a patch
+	// included: a patch may carry a migration that only adds (docs/UPDATES.md),
+	// and a person still confirms it so that a backup is taken first.
 	for _, r := range append(append([]Release{}, skipped...), target) {
 		if r.Migrations {
 			return false, why{key: "migrations", en: "release changes the database schema - confirm so a backup is taken first"}

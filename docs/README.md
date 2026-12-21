@@ -411,6 +411,8 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   [folder appearance](thumbnails.md#design-notes-066-folder-appearance) (0.66:
   a folder's color and icon, the person's own or the team's, kept by filex
   and drawn the same in every listing and, since 0.67, in the folder chooser);
+  a text or an archive in a script the server's font does not have keeps its
+  type icon (0.73.2, `no_glyphs`, [Generators & required tools](thumbnails.md#generators--required-tools));
   and [Admin → Tools → Thumbnail repair](thumbnails.md#repair-catching-up-existing-files)
 - [Search](SEARCH.md) - an embedded full-text index with forgiving filename
   matching (separators, several words in any order, folders, typos), VS
@@ -441,7 +443,10 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   [deleted folders the trash cannot empty](TRASH-VERSIONING.md#deleted-folders-the-trash-cannot-empty)
   (0.63: **Put back** or **Move to trash**), and
   [access and the trash](TRASH-VERSIONING.md#access-and-the-trash) (0.64: a
-  deleted folder's grants go into the trash with it)
+  deleted folder's grants go into the trash with it), and
+  [programs that save by replacing the file](TRASH-VERSIONING.md#programs-that-save-by-replacing-the-file)
+  (0.73.2: a document Excel, Word or PowerPoint saves through `filex mount`,
+  WebDAV, rclone, SFTP, FTPS or NFS keeps its row and its history)
 - [Replication](REPLICATION.md) - primary→replica mirroring, the initial copy of a linked storage & reconcile
 - [Quotas](QUOTAS.md) - per-user ceilings and, in multi-tenant mode, a tenant's
   total across its accounts (0.69); the quota a new account starts

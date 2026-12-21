@@ -1966,6 +1966,7 @@
         },
         "archive_encrypted": "Şifreli arşiv: içindekiler listelenmez",
         "archive_too_large": "Arşiv listelenemeyecek kadar büyük (listeleme sınırları aşıldı)",
+        "no_glyphs": "Küçük resim yazı tipinin çizemediği bir yazı sisteminde metin (Çince, Japonca, Korece, Arapça, …)",
         "no_handler": "Bu türün tüm işleyicileri kapalı (Varsayılan uygulamalar)",
         "app_failed": "{app} çizemedi",
         "app_timeout": "{app} süre sınırını aştı ({limit} sn)",
