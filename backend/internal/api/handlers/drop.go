@@ -74,6 +74,11 @@ type Drop struct {
 	// The no-JavaScript page cannot carry it and says so while either is
 	// protected. Nil = none.
 	Captcha *Captcha
+
+	// parts holds the uploads arriving in parts (drop_chunked.go), made on
+	// first use.
+	partsOnce sync.Once
+	parts     *dropUploads
 }
 
 // AttachCaptcha wires the bot check.
@@ -131,7 +136,7 @@ func (h *Drop) pub(r *http.Request) (string, map[string]string, publicChrome, te
 // path (IngestFile / EnsureDir); notify + mailer are optional (nil disables
 // that channel).
 func NewDrop(store db.Store, mgr *Manager, svc *share.Service, nf notify.Service, ml *mailer.Service, publicURL string) *Drop {
-	return &Drop{
+	d := &Drop{
 		Store:     store,
 		Manager:   mgr,
 		Service:   svc,
@@ -141,6 +146,12 @@ func NewDrop(store db.Store, mgr *Manager, svc *share.Service, nf notify.Service
 		Tenants:   tenanturl.New(store, publicURL, false),
 		limiter:   newIPLimiter(40, time.Hour),
 	}
+	// An upload in parts holds staging the sweeper has no row for: it asks
+	// the drop before it takes one, and lets it end its idle uploads.
+	if mgr != nil && mgr.Staged != nil {
+		mgr.Staged.AttachTenant(d)
+	}
+	return d
 }
 
 // ─────────────────── limits / settings ───────────────────
@@ -374,6 +385,11 @@ const dropWriteCeiling = 2 * time.Hour
 // file into a fresh per-submission subfolder, notify the owner. Returns JSON
 // so the page's uploader script can show progress/success. It NEVER lists or
 // returns existing folder contents.
+//
+// ⚠ Its rules live in the helpers below (openDropLink, checkDropFiles,
+// dropUploader, submissionFolder, deliverDrop), and a file request's chunked
+// upload (drop_chunked.go) asks the same ones: a link holds a file to one set
+// of rules whichever way it arrives.
 func (h *Drop) handleDrop(w http.ResponseWriter, r *http.Request, tok string) {
 	// Rate-limit anonymous writers per source IP.
 	if !h.limiter.allow(clientIP(r)) {
@@ -410,7 +426,67 @@ func (h *Drop) handleDrop(w http.ResponseWriter, r *http.Request, tok string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), dropWriteCeiling)
 	defer cancel()
 	r = r.WithContext(ctx)
-	pin := r.FormValue("pin")
+	r, l, ok := h.openDropLink(w, r, tok, r.FormValue("pin"), true)
+	if !ok {
+		return
+	}
+
+	files := r.MultipartForm.File["file[]"]
+	if len(files) == 0 {
+		files = r.MultipartForm.File["file"]
+	}
+	sizes := make([]int64, len(files))
+	for i, fh := range files {
+		sizes[i] = fh.Size
+	}
+	// `name[]` carries each name as the person's browser had it
+	// (upload_names.go).
+	names, ok := h.checkDropFiles(w, r, l, uploadRawNames(r.MultipartForm, files), sizes, 0)
+	if !ok {
+		return
+	}
+	uploaderName, ok := h.dropUploader(w, r, r.FormValue("uploader_name"))
+	if !ok {
+		return
+	}
+	sub, subRel := h.submissionFolder(r.Context(), l, uploaderName)
+	// Who may encrypt, for the link creator — before the submission folder or
+	// a byte is written (e2e_policy_gate.go).
+	if h.refusesE2E(w, r, l.sh, l.st, subRel, names) {
+		return
+	}
+	h.deliverDrop(w, r, l, sub, subRel, uploaderName, r.FormValue("note"), len(files),
+		func(ctx context.Context, i int) (*model.Node, error) {
+			src, err := files[i].Open()
+			if err != nil {
+				return nil, err
+			}
+			defer src.Close()
+			return h.Manager.IngestFile(ctx, l.st, subRel, names[i], src, files[i].Size)
+		})
+}
+
+// dropLink is a file request that has passed every rule standing before its
+// files are looked at (openDropLink): the link, the folder it fills, that
+// folder's storage and the link's own limits.
+type dropLink struct {
+	sh   *model.Share
+	node *model.Node
+	st   *model.Storage
+	ds   dropSettings
+}
+
+// openDropLink holds a request to every rule of a file request that comes
+// before its files: a link of the upload door, not expired, whose creator may
+// still make one, answered (its PIN, when askPIN), a folder that is still
+// there, on a storage that takes writes. It answers a refusal itself.
+//
+// The request it returns bills the bytes to the link's creator and marks them
+// as having arrived from outside; every write of the upload goes through it.
+//
+// askPIN is false only for the later calls of a chunked upload, whose begin
+// asked it (drop_chunked.go): the upload id it holds is what proves it.
+func (h *Drop) openDropLink(w http.ResponseWriter, r *http.Request, tok, pin string, askPIN bool) (*http.Request, *dropLink, bool) {
 	// The upload door: only a file request writes here (linkAt).
 	sh, err := linkAt(r.Context(), h.Store, tok, model.DoorUpload)
 	switch {
@@ -420,37 +496,37 @@ func (h *Drop) handleDrop(w http.ResponseWriter, r *http.Request, tok string) {
 	// fixing their URL and a caller filing a bug.
 	case errors.Is(err, errWrongDoor):
 		h.refuse(w, r, http.StatusNotFound, map[string]any{"error": "not_a_drop_link"})
-		return
+		return r, nil, false
 	case err != nil:
 		h.refuse(w, r, http.StatusNotFound, map[string]any{"error": "not_found"})
-		return
+		return r, nil, false
 	}
 	if sh.IsExpired(time.Now()) {
 		h.refuse(w, r, http.StatusGone, map[string]any{"error": "expired"})
-		return
+		return r, nil, false
 	}
 	// A file request whose creator may no longer make one closes
 	// (link_creator.go): the same answer as an unknown token.
 	if !linkCreatorAllows(r.Context(), h.ACL, h.Store, sh, h.Tenants.MultiTenant) {
 		h.refuse(w, r, http.StatusNotFound, map[string]any{"error": "not_found"})
-		return
+		return r, nil, false
 	}
 	// The PIN may be in the form (the no-JS page embeds it) or already
 	// answered on this browser (the SPA's cookie). One gate, counted.
-	if !shareUnlocked(h.Service, r, sh) {
+	if askPIN && !shareUnlocked(h.Service, r, sh) {
 		// A PIN in the form cannot carry the bot check: while the PIN is
 		// protected, it is answered on /api/public/d/{token}/pin only.
 		if h.Captcha.Protected(r.Context(), captcha.FormSharePassword) {
 			writeCaptchaRefusal(w, r, captcha.Result{Status: captcha.StatusInvalid, Reason: captcha.ReasonMissingToken})
-			return
+			return r, nil, false
 		}
 		switch err := h.Service.CheckPIN(r.Context(), sh, pin); {
 		case errors.Is(err, share.ErrLocked):
 			h.refuse(w, r, http.StatusTooManyRequests, map[string]any{"error": "locked"})
-			return
+			return r, nil, false
 		case err != nil:
 			h.refuse(w, r, http.StatusUnauthorized, map[string]any{"error": "bad_pin"})
-			return
+			return r, nil, false
 		}
 	}
 
@@ -476,99 +552,125 @@ func (h *Drop) handleDrop(w http.ResponseWriter, r *http.Request, tok string) {
 	node, err := h.Store.GetNode(r.Context(), sh.NodeID)
 	if err != nil || node == nil || node.Type != model.NodeTypeDirectory {
 		h.refuse(w, r, http.StatusNotFound, map[string]any{"error": "folder_missing"})
-		return
+		return r, nil, false
 	}
 	st, err := h.Store.GetStorage(r.Context(), node.StorageID)
 	if err != nil || st == nil {
 		h.refuse(w, r, http.StatusInternalServerError, map[string]any{"error": "storage_error"})
-		return
+		return r, nil, false
 	}
 	if st.ReadOnly {
 		h.refuse(w, r, http.StatusForbidden, map[string]any{"error": "read_only"})
-		return
+		return r, nil, false
 	}
+	return r, &dropLink{sh: sh, node: node, st: st, ds: parseDropSettings(sh.DropSettings)}, true
+}
 
-	ds := parseDropSettings(sh.DropSettings)
-	files := r.MultipartForm.File["file[]"]
-	if len(files) == 0 {
-		files = r.MultipartForm.File["file"]
-	}
-	if len(files) == 0 {
+// checkDropFiles holds the files of one submission to the link's rules before
+// a byte of them is kept: how many, each name through the one name rule, each
+// size, each type (the link's list and its creator's blocked types), and the
+// room the link's total cap leaves, less `held` files that the link's open
+// chunked uploads already count on. raws are the names as the client sent
+// them, sizes the sizes it declared; it returns the names as they will be
+// saved, or answers the refusal itself.
+func (h *Drop) checkDropFiles(w http.ResponseWriter, r *http.Request, l *dropLink, raws []string, sizes []int64, held int) ([]string, bool) {
+	ds := l.ds
+	if len(raws) == 0 {
 		h.refuse(w, r, http.StatusBadRequest, map[string]any{"error": "no_files"})
-		return
+		return nil, false
 	}
-	if len(files) > ds.MaxFiles {
+	if len(raws) > ds.MaxFiles {
 		h.refuse(w, r, http.StatusUnprocessableEntity, map[string]any{"error": "too_many_files", "max_files": ds.MaxFiles})
-		return
+		return nil, false
 	}
 	// Every file's name through the one name rule (leafname, task #238),
 	// before anything is written: a name no door may create is the
 	// visitor's to change (400 bad_name), never "storage unavailable".
-	// `name[]` carries each name as the person's browser had it
-	// (upload_names.go).
 	// nil: every file of a drop is new (a fresh submission folder), so no
 	// refused name can be an existing file's.
-	names, nameErr := uploadNames(r.MultipartForm, files, nil)
+	names, nameErr := checkedUploadNames(raws, nil)
 	if nameErr != nil {
 		h.refuse(w, r, http.StatusBadRequest, map[string]any{"error": "bad_name", "reason": leafname.Reason(nameErr)})
-		return
+		return nil, false
 	}
 	maxBytes := int64(ds.MaxFileSizeMB) << 20
-	for i, fh := range files {
-		if fh.Size > maxBytes {
+	for i := range names {
+		if sizes[i] > maxBytes {
 			h.refuse(w, r, http.StatusRequestEntityTooLarge, map[string]any{"error": "file_too_large", "max_file_size_mb": ds.MaxFileSizeMB})
-			return
+			return nil, false
 		}
 		if !extAllowed(names[i], ds.AllowedExt) {
 			h.refuse(w, r, http.StatusUnsupportedMediaType, map[string]any{"error": "ext_not_allowed", "allowed_ext": ds.AllowedExt})
-			return
+			return nil, false
 		}
 		// The creator's own role may block the type outright (blocked
 		// extensions): the file lands in their storage as their file.
-		if ext := linkCreatorBlocksName(r.Context(), h.ACL, h.Store, sh, st, path.Join(node.Path, names[i])); ext != "" {
+		if ext := linkCreatorBlocksName(r.Context(), h.ACL, h.Store, l.sh, l.st, path.Join(l.node.Path, names[i])); ext != "" {
 			h.refuse(w, r, http.StatusUnsupportedMediaType, map[string]any{"error": "ext_not_allowed", "extension": ext})
-			return
+			return nil, false
 		}
 	}
 	// Total-files cap across the link's lifetime: the quick answer, from the
 	// row this request read. It is not the enforcement - the claim before the
 	// first write is.
-	if sh.MaxUploads != nil {
-		if remaining := *sh.MaxUploads - sh.UploadCount; len(files) > remaining {
+	if l.sh.MaxUploads != nil {
+		if remaining := *l.sh.MaxUploads - l.sh.UploadCount - held; len(names) > remaining {
 			h.refuseOverCap(w, r, remaining)
-			return
+			return nil, false
 		}
 	}
+	return names, true
+}
 
-	// One subfolder per submission: <YYYY-MM-DD_HHMMSS>_<name|anon>, with a
-	// random suffix on the rare same-second collision. Keeps submissions from
-	// overwriting each other and shows the owner who sent what.
-	//
-	// ⚠ A name longer than dropNameMax is REFUSED, not cut. The page's box
-	// stops at the same number (`limits.name_max`), so only a client that
-	// ignored it gets here - and it used to get a different name saved than
-	// the one it sent, without a word.
-	if utf8.RuneCountInString(strings.TrimSpace(r.FormValue("uploader_name"))) > dropNameMax {
+// dropUploader is the name the visitor gave, as the submission folder carries
+// it.
+//
+// ⚠ A name longer than dropNameMax is REFUSED, not cut. The page's box stops
+// at the same number (`limits.name_max`), so only a client that ignored it
+// gets here - and it used to get a different name saved than the one it
+// sent, without a word.
+func (h *Drop) dropUploader(w http.ResponseWriter, r *http.Request, raw string) (string, bool) {
+	if utf8.RuneCountInString(strings.TrimSpace(raw)) > dropNameMax {
 		h.refuse(w, r, http.StatusBadRequest, map[string]any{"error": "name_too_long", "name_max": dropNameMax})
-		return
+		return "", false
 	}
-	uploaderName := sanitizeSubName(r.FormValue("uploader_name"))
+	return sanitizeSubName(raw), true
+}
+
+// submissionFolder is the folder one submission lands in:
+// <YYYY-MM-DD_HHMMSS>_<name|anon>, with a random suffix on the rare
+// same-second collision. Keeps submissions from overwriting each other and
+// shows the owner who sent what.
+func (h *Drop) submissionFolder(ctx context.Context, l *dropLink, uploaderName string) (sub, subRel string) {
 	stamp := time.Now().Format("2006-01-02_150405")
 	who := uploaderName
 	if who == "" {
 		who = "anon"
 	}
-	sub := stamp + "_" + who
-	subRel := path.Join(node.Path, sub)
-	if existing, _ := h.Store.GetNodeByPath(r.Context(), node.StorageID, pathkey.Hash(node.StorageID, normalizeDBPath(subRel))); existing != nil {
+	sub = stamp + "_" + who
+	subRel = path.Join(l.node.Path, sub)
+	if existing, _ := h.Store.GetNodeByPath(ctx, l.node.StorageID, pathkey.Hash(l.node.StorageID, normalizeDBPath(subRel))); existing != nil {
 		sub = sub + "-" + randHex6()
-		subRel = path.Join(node.Path, sub)
+		subRel = path.Join(l.node.Path, sub)
 	}
-	// Who may encrypt, for the link creator — before the submission folder or
-	// a byte is written (e2e_policy_gate.go).
-	if h.refusesE2E(w, r, sh, st, subRel, names) {
-		return
-	}
+	return sub, subRel
+}
+
+// deliverDrop writes a submission whose files passed every rule: it claims
+// them against the link's cap, makes the submission folder, writes each file
+// (write, for i from 0 to count-1), keeps the note beside them, tells the
+// owner once and answers the visitor with how many landed and where. The
+// multipart upload and a chunked one end here alike, so a submission lands
+// the same way whichever way its bytes came.
+func (h *Drop) deliverDrop(
+	w http.ResponseWriter,
+	r *http.Request,
+	l *dropLink,
+	sub, subRel, uploaderName, note string,
+	count int,
+	write func(ctx context.Context, i int) (*model.Node, error),
+) {
+	sh, node, st := l.sh, l.node, l.st
 	// ⚠⚠ Claim the files against the cap BEFORE anything is written
 	// (GHSA-4pc6-66f4-q2x4). The check above reads the row this request
 	// loaded, and the count used to move only once the files had landed:
@@ -576,7 +678,7 @@ func (h *Drop) handleDrop(w http.ResponseWriter, r *http.Request, tok string) {
 	// was written - a link capped at ONE file took fifteen concurrent
 	// uploads. The database decides now, in one statement, and what could
 	// not be written is handed back (the deferred release below).
-	claim := len(files)
+	claim := count
 	got, err := h.Service.ReserveUpload(r.Context(), sh.ID, claim)
 	if err != nil {
 		h.refuse(w, r, http.StatusInternalServerError, map[string]any{"error": "storage_error"})
@@ -607,14 +709,8 @@ func (h *Drop) handleDrop(w http.ResponseWriter, r *http.Request, tok string) {
 	// Keep the LAST write error: with `saved == 0` it is the only account of
 	// why nothing landed, and it decides what the visitor is told.
 	var lastErr error
-	for i, fh := range files {
-		src, err := fh.Open()
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		ingested, err := h.Manager.IngestFile(r.Context(), st, subRel, names[i], src, fh.Size)
-		_ = src.Close()
+	for i := 0; i < count; i++ {
+		ingested, err := write(r.Context(), i)
 		if err != nil {
 			lastErr = err
 			continue
@@ -623,13 +719,13 @@ func (h *Drop) handleDrop(w http.ResponseWriter, r *http.Request, tok string) {
 		saved++
 	}
 	if saved == 0 {
-		h.failWrite(w, r, lastErr, "ingest", st, subRel, len(files))
+		h.failWrite(w, r, lastErr, "ingest", st, subRel, count)
 		return
 	}
 
 	// Persist the optional note alongside the files so the owner sees the
 	// message next to the drop.
-	if note := strings.TrimSpace(r.FormValue("note")); note != "" {
+	if note := strings.TrimSpace(note); note != "" {
 		var b strings.Builder
 		if uploaderName != "" {
 			b.WriteString(dropNoteHeader(h.ownerLocale(r.Context(), sh), uploaderName))
@@ -718,10 +814,16 @@ func (h *Drop) failWrite(w http.ResponseWriter, r *http.Request, err error, stag
 	if files > 0 {
 		attrs = append(attrs, slog.Int("files", files))
 	}
-	if status == http.StatusBadRequest {
+	switch {
+	case status == http.StatusBadRequest:
 		// The visitor's file name, not an outage: not an error to page on.
 		slog.Info("drop: upload refused for its name", attrs...)
-	} else {
+	case code != "storage_unavailable":
+		// The owner's room, a role's size limit, a reserved name: answers,
+		// not outages - not errors to page on either. A drop in parts meets
+		// them at begin, before a byte (drop_chunked.go).
+		slog.Info("drop: upload refused", attrs...)
+	default:
 		slog.Error("drop: upload could not be written", attrs...)
 	}
 	h.refuse(w, r, status, map[string]any{"error": code})

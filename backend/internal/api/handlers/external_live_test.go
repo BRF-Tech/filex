@@ -421,15 +421,20 @@ func TestExternalAdmin_PatchIgnoresTheRedactedSecretPlaceholder(t *testing.T) {
 	h.Patch(t, "/api/admin/external/onlyoffice", map[string]any{
 		"enabled": true, "url": "https://docs.example", "secret": "s3cr3t",
 	})
-	first := configToken(t, h, nodeID)
+	require.True(t, hs256Signed(configToken(t, h, nodeID), "s3cr3t"),
+		"the descriptor is signed with the secret just saved")
 
 	// A save that only changed the URL, with the redaction echoed back.
 	resp := h.Patch(t, "/api/admin/external/onlyoffice", map[string]any{
 		"enabled": true, "url": "https://docs.example", "secret": "***",
 	})
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	require.Equal(t, first, configToken(t, h, nodeID),
-		"the descriptor is still signed with the real secret")
+	// The signature is checked, not the whole token: the descriptor's fetch
+	// address expires to the second, so two descriptors asked for on either
+	// side of a second differ (the 0.73.0 gate, task #535).
+	tok := configToken(t, h, nodeID)
+	require.True(t, hs256Signed(tok, "s3cr3t"), "the descriptor is still signed with the real secret")
+	require.False(t, hs256Signed(tok, "***"), "the redaction was not stored as the secret")
 }
 
 // An env-pinned service is re-asserted from the environment at every boot, so a

@@ -189,7 +189,7 @@ hash); the server and the browser's solver are both tested against them.
 
 ## File requests: the upload pass
 
-A file request's upload is one multipart request carrying every file. A refusal
+A file request's whole upload is one multipart request carrying every file. A refusal
 sent while the browser is still sending the body cannot be read by it - the
 connection closes under the upload - so the check runs first, on a small
 request, and its yes is a **pass**:
@@ -200,7 +200,10 @@ request, and its yes is a **pass**:
 
 The pass is signed, names this one link, lives ten minutes and is spent by the
 upload. Without one the upload is refused (422 `missing_pass` / `bad_pass`)
-before a byte of its body is read.
+before a byte of its body is read. A drop larger than one part goes up in parts
+([UPLOADS.md](UPLOADS.md#a-file-request-drop-in-parts)): the pass goes with
+`POST /api/public/d/<token>/upload/begin` and is spent there, once for the
+whole drop; its parts and its finish ask for none.
 
 ## Alarms and metrics
 

@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.73.1] - 2026-12-21
+
+### Fixed
+
+- **A file request takes a file larger than the proxy in front lets through**
+  (GitHub #196; task #538). The file request page sent every drop as one
+  request carrying every byte of it, so behind a proxy that caps a request
+  body, such as Cloudflare at 100 MB, a larger drop was refused with `413`
+  before filex saw it, while a signed-in upload through the same proxy went
+  through. A drop larger than one part (`FILEX_UPLOAD_CHUNK_SIZE`, 8 MiB by
+  default) now goes up in parts, through the same staging and part rules as a
+  signed-in upload, bound to the link: a part whose connection drops is sent
+  again, and no request is larger than a part. Every rule of the link is
+  checked before the first part (its PIN, the bot check, the size, type and
+  number of files, the owner's quota, end-to-end encryption, the address's rate
+  limit), and the drop lands as one whole drop does: one submission folder,
+  one notification to the owner. Open drops are bounded per address and per
+  link, and one left idle for an hour is removed with its parts. The page
+  without JavaScript and older clients keep sending a drop whole, unchanged.
+  ([docs/UPLOADS.md](docs/UPLOADS.md#a-file-request-drop-in-parts))
+
 ## [0.73.0] - 2026-12-20
 
 ### Added

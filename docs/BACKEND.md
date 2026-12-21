@@ -2160,7 +2160,7 @@ The file request's state.
   "folder": "Gelen kutusu",
   "expires_at": "2026-10-01T09:00:00Z",
   "uploads_left": 18,
-  "limits": { "max_files": 20, "max_file_size_mb": 100, "allowed_ext": ["pdf"], "ask_name": true, "name_max": 40 }
+  "limits": { "max_files": 20, "max_file_size_mb": 100, "allowed_ext": ["pdf"], "ask_name": true, "name_max": 40, "chunk_size": 8388608 }
 }
 ```
 
@@ -2170,6 +2170,9 @@ never counted - a file request is a blind drop.
 `limits.name_max` is the longest uploader name the server keeps (40
 characters); the upload refuses a longer one with **400** `name_too_long`
 rather than cutting it. `pin_max` is present with `needs_pin`, as on a share.
+`limits.chunk_size` (since 0.73.1) is the part size: a drop larger than it
+goes up [in parts](#a-file-request-drop-in-parts) instead of in one
+request. A server that does not name it takes every drop whole.
 
 ### `POST /api/public/d/{token}/pin` ![public](https://img.shields.io/badge/-public-lightgrey)
 
@@ -2183,7 +2186,8 @@ of link (`model.Share.Opens`; GHSA-rcrp-r83c-g8hv).
 The [bot check](BOT-PROTECTION.md#file-requests-the-upload-pass) of one
 submission, before its upload: `{"captcha_token": "…"}` (or `captcha_local`)
 → **200** `{"pass": "…", "expires_at": "…"}` - signed, for this link only,
-ten minutes, spent by the upload - or the check's **422** / **409**. While
+ten minutes, spent by the upload (or by the `begin` of a drop in parts) - or
+the check's **422** / **409**. While
 `file_request` is not protected: **200** `{"pass": ""}`.
 
 ### `POST /api/public/d/{token}/upload` ![public](https://img.shields.io/badge/-public-lightgrey)
@@ -2199,8 +2203,8 @@ writes a `"` in a part's filename as `%22`; see
 [File names](FILE-NAMES.md#what-each-surface-does)), and `name` when
 `ask_name`. The PIN may be a form field or already answered on this browser
 (the cookie). Same ingest,
-limits, quota accounting and owner notification as the no-JS form - there is
-one upload path. **401** `bad_pin` · **429** `locked` / `rate_limited` ·
+limits, quota accounting and owner notification as the no-JS form and the
+drop in parts below - one set of rules. **401** `bad_pin` · **429** `locked` / `rate_limited` ·
 **410** `expired` · **404** `not_found` (also when the link's creator no longer
 holds `share.upload_links` there) · **413** `file_too_large` (the link's own
 limit, or its creator's largest file) · **415** `ext_not_allowed` (outside the
@@ -2209,6 +2213,25 @@ link's list, or a type its creator's role blocks) · **422** `too_many_files` /
 `limits.name_max`) · **400** `bad_name` (a file name no door accepts) ·
 **400** `file_name_too_long` (a file name longer than the storage holds). Every refusal carries `message`, the server's sentence in
 the visitor's language.
+
+### A file request drop in parts
+
+Public, like the requests above. Since 0.73.1 the file request page sends a drop larger than
+`limits.chunk_size` in parts, through the signed-in upload's staging and part
+rules, so no request is larger than one part and a proxy's body limit
+(Cloudflare's 100 MB) does not refuse it. The whole contract is in
+[Uploads → A file request drop in parts](UPLOADS.md#a-file-request-drop-in-parts).
+
+| Request | Body → answer |
+|---|---|
+| `POST /api/public/d/{token}/upload/begin` | JSON `{"files": [{"name", "size"}], "uploader_name", "note", "pin"}`, the bot check's pass in `X-Captcha-Pass` → **200** `{"batch", "files": [{"id", "size", "chunk_size"}], "expires_at"}`. Every rule of the link is asked here, before a byte, with the refusals of `POST …/upload` above; **429** `rate_limited` also when the address or the link has too many drops open |
+| `PUT /api/public/d/{token}/upload/{id}` | one part, `Content-Range: bytes a-b/total` → `{"id", "offset", "received", "total_size", "expires_at"}` |
+| `GET /api/public/d/{token}/upload/{id}` | how much of the file has arrived, to resume after a dropped part |
+| `POST /api/public/d/{token}/upload/{batch}/finish` | the rules again with what arrived, then one submission, as `POST …/upload` makes it; **409** `incomplete` (with the file's `id`) while a file is not all there |
+| `DELETE /api/public/d/{token}/upload/{batch}` | gives the drop up; its parts are removed |
+
+An upload id answers only on the link that began it (**404** elsewhere, and
+on `/api/files/upload/*`); no answer names a path, a storage or an owner.
 
 ### Which answer `/s/` and `/d/` give
 

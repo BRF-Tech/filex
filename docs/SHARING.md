@@ -451,8 +451,15 @@ On the page a JavaScript browser gets:
   above the drop area, because dropping sends;
 - a file the link does not take (its type, its size, one file too many) is
   **not sent**: its row says why, and the rest of the drop still goes;
-- everything one drop carries goes up in **one** request - one drop, one
+- everything one drop carries is **one** submission - one drop, one
   submission folder (it used to be one request, and one folder, per file);
+- a drop larger than one part (`FILEX_UPLOAD_CHUNK_SIZE`, 8 MiB by default,
+  `limits.chunk_size` in `GET /api/public/d/{token}`) goes up **in parts**, as a
+  signed-in upload does, so a proxy that caps a request body (Cloudflare at
+  100 MB) does not refuse it with `413`, and a part whose connection drops is
+  sent again. Every rule of the link is checked before the first part
+  ([UPLOADS.md](UPLOADS.md#a-file-request-drop-in-parts)); a smaller drop, the
+  page without JavaScript and older clients send one request, as before;
 - a refusal the server makes is shown in the server's own words (below);
 - once every byte is sent, the rows say **"Saving…"** while the server writes
   the files to the storage, one after another. The bar no longer sits at 100%;
@@ -474,7 +481,8 @@ it is sent reads exactly as the server's refusal of it would ("a.pdf is too big
 **Limits & safety** (enforced server-side): per-submission file count and
 per-file size, an optional extension allowlist, an optional PIN, an expiry, a
 lifetime `max_uploads` cap, and **per-IP rate limiting** on the anonymous upload
-endpoint: 40 submissions from one address in any hour, counted over the
+endpoint: 40 submissions from one address in any hour (a drop in parts counts
+once, at its begin), counted over the
 clock's hour and the one before it, so the turn of an hour is no fresh start
 (`429 rate_limited`; an address that reached it waits until the next hour
 ends). IPv6 addresses are counted per /64, the block one subscriber holds.

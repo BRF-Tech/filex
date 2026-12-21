@@ -192,6 +192,13 @@ export interface PublicDropLimits {
   /** The longest name the server keeps, in characters; a longer one is
    *  refused (`name_too_long`), so the name box stops here. */
   name_max?: number;
+  /**
+   * The part size a drop larger than one part is sent in (the server's
+   * FILEX_UPLOAD_CHUNK_SIZE; the upload in parts, task #538), so no request
+   * is larger than a proxy in front takes. Absent (a server before 0.73.1,
+   * or one that cannot take a drop in parts): every drop is sent whole.
+   */
+  chunk_size?: number;
 }
 
 /** `GET /api/public/d/{token}` — the drop box an outsider uploads into. */

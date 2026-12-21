@@ -55,7 +55,11 @@ it terminate TLS itself. Whatever proxy you pick must:
   uploads. For **S3** storages the browser PUTs multipart chunks straight to the
   bucket and only the small init/finalize JSON transits the proxy - but
   **local / SFTP / WebDAV / FTP** uploads stream the whole file through it, so the
-  limits have to be generous.
+  limits have to be generous. A proxy you cannot raise (Cloudflare caps a request
+  body at 100 MB on its Free and Pro plans) is fine for browsers as long as
+  `FILEX_UPLOAD_CHUNK_SIZE` (8 MiB by default) stays below it: the explorer and,
+  since 0.73.1, the file request page send anything larger in parts of that size
+  ([UPLOADS.md](UPLOADS.md#a-file-request-drop-in-parts)).
 - **Allow WebSocket / SSE upgrades - on `/api/ws` above all.** That is the
   socket an open explorer runs on, and an explorer that has one **does not
   poll**: the 12 s re-listing is the fallback for a socket that failed, not the

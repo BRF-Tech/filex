@@ -36,11 +36,11 @@
 
 import type { ExplorerConfig } from '../types/ExplorerConfig';
 import type { FileApi } from './useFileApi';
-import { networkFailure, requestFailure, wordsIn } from '../lib/errorWords';
+import { wordsIn } from '../lib/errorWords';
 // ⚠ An upload is an ACTION: it is never folded into the shared "no
 // connection" notice, because the person is waiting to be told whether their
-// file went (lib/connection).
-import { noteRequestFailed, noteRequestSucceeded } from '../lib/connection';
+// file went (lib/connection; lib/uploadParts notes each part's outcome).
+import { putPart, sendParts } from '../lib/uploadParts';
 import { resolveLocale } from '../locales/resolve';
 import { newId } from '../lib/uid';
 /* wiring:e2 stream — bytes made as they are sent (lib/uploadSource). */
@@ -385,79 +385,41 @@ export function useUploadChunked(
       report();
 
       // ── chunks ──────────────────────────────────────────────────────────
-      const MAX_ATTEMPTS = 4;
-      while (acked < total) {
-        if (cancelled) throw new DOMException('Aborted by user', 'AbortError');
-        const end = Math.min(acked + chunkSize, total);
-        // Safari can receive the entire response yet never finish a PUT whose
-        // body is a disk-backed File slice. Materialize only this chunk, once
-        // per retry group; sending the ArrayBuffer directly also stalls with
-        // upload progress listeners. Stream sources already make memory blobs.
-        const blob = src
-          ? await src.read(acked, end)
-          : new Blob([await opts.file.slice(acked, end).arrayBuffer()]);
-        if (cancelled) throw new DOMException('Aborted by user', 'AbortError');
-
-        let next = -1;
-        let lastErr: Error | null = null;
-        for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-          if (attempt > 0) {
-            await sleep(300 * attempt + Math.floor(Math.random() * 150));
-            if (cancelled) throw new DOMException('Aborted by user', 'AbortError');
-            // Re-ask before re-sending: the previous attempt may have landed
-            // and lost only its response.
-            try {
-              const st = await status(uploadId);
-              if ((st.offset ?? 0) >= end) {
-                next = st.offset ?? end;
-                break;
-              }
-              if ((st.offset ?? 0) !== acked) {
-                acked = st.offset ?? acked;
-                report();
-                next = -2; // grid moved — recompute the slice
-                break;
-              }
-            } catch {
-              /* keep retrying the chunk itself */
-            }
+      // The part loop is lib/uploadParts', shared with a file request's
+      // upload in parts (usePublicRequest): its retries and its re-read of
+      // the offset are one rule for both.
+      await sendParts({
+        total,
+        chunkSize,
+        acked,
+        // Stream sources already make memory blobs; a File's part is read
+        // into memory (lib/uploadParts says why).
+        read: async (start, end) =>
+          src ? await src.read(start, end) : new Blob([await opts.file.slice(start, end).arrayBuffer()]),
+        put: (blob, start, end) => putChunk(uploadId, blob, start, end, total),
+        status: () => status(uploadId),
+        cancelled: () => cancelled,
+        stalled: () => new Error(wordsIn(lang())('err.upload_stalled')),
+        onOffset: (offset, sent) => {
+          acked = offset;
+          if (!sent) {
+            report();
+            return;
           }
-          try {
-            if (cancelled) throw new DOMException('Aborted by user', 'AbortError');
-            next = await putChunk(uploadId, blob, acked, end, total);
-            break;
-          } catch (err) {
-            const e = err instanceof Error ? err : new Error(String(err));
-            if (cancelled || e.name === 'AbortError') throw e;
-            const st = (e as Error & { status?: number }).status;
-            // 403/404/413 will not become true by repeating them; a dropped
-            // body (400 SHORT_CHUNK) or a transient 5xx will.
-            if (st && st !== 400 && st !== 409 && st < 500) throw e;
-            lastErr = e;
-          }
-        }
-        if (next === -2) continue; // offset moved under us; re-slice
-        if (next < 0) throw lastErr ?? new Error('chunk upload failed');
-        // Said, not "upload stalled at byte 8388608": the row is read by a
-        // person, and the byte count is only for whoever is debugging.
-        if (next <= acked) {
-          console.warn('[filex] upload stalled at byte', acked);
-          throw new Error(wordsIn(lang())('err.upload_stalled'));
-        }
-        acked = next;
-        if (chunkExpiry !== undefined) expiresAt = chunkExpiry;
-        report();
-        saveResume(bookmarks, key, {
-          uploadId,
-          path: opts.path,
-          name: opts.file.name,
-          size: total,
-          lastModified: opts.file.lastModified,
-          chunkSize,
-          offset: acked,
-          expiresAt,
-        });
-      }
+          if (chunkExpiry !== undefined) expiresAt = chunkExpiry;
+          report();
+          saveResume(bookmarks, key, {
+            uploadId,
+            path: opts.path,
+            name: opts.file.name,
+            size: total,
+            lastModified: opts.file.lastModified,
+            chunkSize,
+            offset: acked,
+            expiresAt,
+          });
+        },
+      });
 
       if (cancelled) throw new DOMException('Aborted by user', 'AbortError');
 
@@ -517,94 +479,32 @@ export function useUploadChunked(
       throw asError;
     }
 
-    /** One chunk, over XHR because fetch cannot report upload progress. */
-    function putChunk(
+    /** One chunk (lib/uploadParts `putPart`): the signed-in protocol's URL
+     *  and credentials, this job's progress and its cancel. */
+    async function putChunk(
       uploadId: string,
       blob: Blob,
       start: number,
       end: number,
       total: number,
     ): Promise<number> {
-      return new Promise<number>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        // An inactivity limit, not a total-duration limit: slow uploads that
-        // keep moving must survive. A stalled success is reconciled by the
-        // existing GET-offset retry path, never by trusting progress alone.
-        const IDLE_MS = 120_000;
-        let idleTimer: ReturnType<typeof setTimeout>;
-        let sent = 0;
-        let received = 0;
-        const cleanup = () => {
-          clearTimeout(idleTimer);
-          inFlight = null;
-          xhr.onload = xhr.onerror = xhr.onabort = xhr.onprogress = null;
-          xhr.upload.onprogress = null;
-        };
-        const touch = () => {
-          clearTimeout(idleTimer);
-          idleTimer = setTimeout(() => {
-            cleanup();
-            xhr.abort();
-            reject(new Error(wordsIn(lang())('err.upload_stalled')));
-          }, IDLE_MS);
-        };
-        inFlight = xhr;
-        xhr.open('PUT', `${stagedBase()}/${encodeURIComponent(uploadId)}`);
-        const headers = api.authHeadersSync({
+      const answer = await putPart({
+        url: `${stagedBase()}/${encodeURIComponent(uploadId)}`,
+        headers: api.authHeadersSync({
           'Content-Type': 'application/octet-stream',
           'Content-Range': `bytes ${start}-${end - 1}/${total}`,
-        });
-        for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
-        xhr.withCredentials = api.credentialsMode() === 'include';
-        xhr.upload.onprogress = (ev) => {
-          if (ev.loaded > sent) {
-            sent = ev.loaded;
-            touch();
-          }
-          if (ev.lengthComputable) report(ev.loaded);
-        };
-        xhr.onprogress = (ev) => {
-          if (ev.loaded > received) {
-            received = ev.loaded;
-            touch();
-          }
-        };
-        xhr.onload = () => {
-          cleanup();
-          noteRequestSucceeded();
-          if (xhr.status >= 200 && xhr.status < 300) {
-            try {
-              const body = JSON.parse(xhr.responseText) as StatusResponse;
-              chunkExpiry = resumeExpiry(body.expires_at) ?? chunkExpiry;
-              resolve(body.offset ?? end);
-            } catch {
-              // A 2xx we cannot parse still means the bytes landed; the offset
-              // is re-read from the server rather than guessed.
-              resolve(end);
-            }
-            return;
-          }
-          // Said (lib/errorWords): the upload row used to read
-          // "chunk 0-8388607 → 500". Status and body still ride along.
-          reject(requestFailure(xhr.status, xhr.responseText || '', lang()));
-        };
-        xhr.onerror = () => {
-          cleanup();
-          noteRequestFailed('action');
-          reject(networkFailure(lang()));
-        };
-        xhr.onabort = () => {
-          cleanup();
-          reject(new DOMException('Aborted', 'AbortError'));
-        };
-        touch();
-        try {
-          xhr.send(blob);
-        } catch (err) {
-          cleanup();
-          reject(err);
-        }
+        }),
+        withCredentials: api.credentialsMode() === 'include',
+        blob,
+        end,
+        locale: lang(),
+        onSent: (loaded) => report(loaded),
+        onRequest: (xhr) => {
+          inFlight = xhr;
+        },
       });
+      chunkExpiry = resumeExpiry(answer.expires_at) ?? chunkExpiry;
+      return answer.offset;
     }
 
     /** Poll the shared ops tray until the transfer leaves the queue. */

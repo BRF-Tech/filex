@@ -36,6 +36,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
 	"github.com/brf-tech/filex/backend/internal/realtime"
+	"github.com/brf-tech/filex/backend/internal/staging"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/writehook"
 )
@@ -114,29 +115,7 @@ func (h *StagedUpload) IngestStream(
 		// call and there is nothing to gain from a background op.
 		return nil, ErrStagingUnavailable
 	}
-	drv, err := h.Manager.StorageResolver(storageID)
-	if err != nil {
-		return nil, fmt.Errorf("no driver: %w", err)
-	}
-	if _, isWriter := drv.(storage.Writer); !isWriter {
-		return nil, storage.ErrUnsupported
-	}
-	if err := storage.EnsureFileTarget(ctx, drv, storageKey); err != nil {
-		return nil, err
-	}
-	// The per-file limit and the account's ceiling, here as well as at every
-	// caller's door: this is the one place every whole-body surface's large
-	// file passes, before a byte of src is read.
-	if err := h.ingestQuota(ctx, storageID, storageKey, size); err != nil {
-		return nil, err
-	}
-	// The last moment at which the bytes we are about to replace still exist --
-	// see writehook/overwrite.go. This is the ONE guard call for the whole
-	// ingest-then-transfer sequence: the commit below publishes the node as
-	// transfer_state="staged", after which a snapshot would read the incoming
-	// bytes instead of the ones being replaced (same note as transfer() in
-	// upload_staged.go).
-	if err := writehook.BeforeOverwrite(ctx, storageID, storageKey); err != nil {
+	if err := h.ingestPreflight(ctx, storageID, storageKey, size); err != nil {
 		return nil, err
 	}
 	if err := h.Area.EnsureFree(size); err != nil {
@@ -179,7 +158,93 @@ func (h *StagedUpload) IngestStream(
 	if !m.Complete() {
 		return fail(fmt.Errorf("staged ingest: %d of %d bytes received", m.Offset(), m.TotalSize))
 	}
+	return h.publishIngest(ctx, id, m, storageID, storageKey, size, userID, declaredMime, hex.EncodeToString(digest.Sum(nil)))
+}
 
+// IngestStaged is IngestStream for bytes that are ALREADY in staging, under
+// id: a file request's chunked upload (drop_chunked.go), whose parts came in
+// through the same chunk path as every staged upload's. The staging is taken
+// over as it is - no byte is copied - and published, queued and transferred
+// exactly as IngestStream's own; the upload's id becomes the session's id.
+//
+// The staging is consumed whatever happens: the transfer owns it on success,
+// and every failure removes it. ErrStagingUnavailable (staging off, or a file
+// of no bytes) touches nothing, so the caller can still write it the
+// synchronous way from the staged bytes.
+func (h *StagedUpload) IngestStaged(ctx context.Context, storageID int64, storageKey, id string, size, userID int64) (*model.Node, error) {
+	if !h.StagedReady() || size <= 0 {
+		return nil, ErrStagingUnavailable
+	}
+	fail := func(err error) (*model.Node, error) {
+		if rerr := h.Area.Remove(id); rerr != nil {
+			slog.Warn("staged ingest: cleanup", slog.String("id", id), slog.String("err", rerr.Error()))
+		}
+		return nil, err
+	}
+	m, err := h.Area.Manifest(id)
+	if err != nil {
+		return fail(err)
+	}
+	if !m.Complete() || m.TotalSize != size {
+		return fail(fmt.Errorf("%w: %d of %d bytes received", staging.ErrIncomplete, m.Offset(), size))
+	}
+	if err := h.ingestPreflight(ctx, storageID, storageKey, size); err != nil {
+		return fail(err)
+	}
+	// The running digest of parts that came in order; "" otherwise, and the
+	// transfer works it out from the staged bytes (stagedDigest).
+	return h.publishIngest(ctx, id, m, storageID, storageKey, size, userID, "", m.SHA256())
+}
+
+// ingestPreflight is what a staged ingest asks before it takes the bytes on:
+// a driver that writes, a file (not a folder) at the key, the per-file limit
+// and the account's ceiling, and the version of what it is about to replace.
+func (h *StagedUpload) ingestPreflight(ctx context.Context, storageID int64, storageKey string, size int64) error {
+	drv, err := h.Manager.StorageResolver(storageID)
+	if err != nil {
+		return fmt.Errorf("no driver: %w", err)
+	}
+	if _, isWriter := drv.(storage.Writer); !isWriter {
+		return storage.ErrUnsupported
+	}
+	if err := storage.EnsureFileTarget(ctx, drv, storageKey); err != nil {
+		return err
+	}
+	// The per-file limit and the account's ceiling, here as well as at every
+	// caller's door: this is the one place every whole-body surface's large
+	// file passes, before a byte of src is read.
+	if err := h.ingestQuota(ctx, storageID, storageKey, size); err != nil {
+		return err
+	}
+	// The last moment at which the bytes we are about to replace still exist --
+	// see writehook/overwrite.go. This is the ONE guard call for the whole
+	// ingest-then-transfer sequence: the commit below publishes the node as
+	// transfer_state="staged", after which a snapshot would read the incoming
+	// bytes instead of the ones being replaced (same note as transfer() in
+	// upload_staged.go).
+	return writehook.BeforeOverwrite(ctx, storageID, storageKey)
+}
+
+// publishIngest is the second half of every staged ingest, once the bytes are
+// complete in staging under id: the session row, the node listed as staged,
+// the transfer queued. Every failure removes the staging and the row.
+func (h *StagedUpload) publishIngest(
+	ctx context.Context,
+	id string,
+	m *staging.Manifest,
+	storageID int64,
+	storageKey string,
+	size int64,
+	userID int64,
+	declaredMime string,
+	digest string,
+) (*model.Node, error) {
+	fail := func(err error) (*model.Node, error) {
+		if rerr := h.Area.Remove(id); rerr != nil {
+			slog.Warn("staged ingest: cleanup", slog.String("id", id), slog.String("err", rerr.Error()))
+		}
+		return nil, err
+	}
 	// Another writer may have reserved space while this body was streaming.
 	if owner := quotastore.OwnerFrom(ctx); owner > 0 && h.Quota != nil {
 		unlock, err := h.lockReservation(ctx, owner)
@@ -198,7 +263,7 @@ func (h *StagedUpload) IngestStream(
 		StorageKey: storageKey,
 		UserID:     userID,
 		TotalSize:  size,
-		ChunkSize:  chunk,
+		ChunkSize:  m.ChunkSize,
 		Mime:       declaredMime,
 		State:      model.StagedUploadStaging,
 		ExpiresAt:  time.Now().Add(h.TTL),
@@ -217,7 +282,7 @@ func (h *StagedUpload) IngestStream(
 	if sniffed := h.sniffMime(row); sniffed != "" {
 		mime = sniffed
 	}
-	node, err := h.publishStagedNode(ctx, row, mime, m, hex.EncodeToString(digest.Sum(nil)))
+	node, err := h.publishStagedNode(ctx, row, mime, m, digest)
 	if err != nil {
 		return remove(fmt.Errorf("node: %w", err))
 	}

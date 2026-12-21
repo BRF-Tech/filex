@@ -40,6 +40,13 @@ const uploadNameField = "name[]"
 // never half-written. exists (nil: never) answers whether a file of that name
 // is already where it would land (keepsExistingName).
 func uploadNames(form *multipart.Form, files []*multipart.FileHeader, exists func(name string) bool) ([]string, error) {
+	return checkedUploadNames(uploadRawNames(form, files), exists)
+}
+
+// uploadRawNames is the name of every file of a multipart upload as the
+// client sent it, in order: `name[]` when the form carries exactly one per
+// file, else each part's filename.
+func uploadRawNames(form *multipart.Form, files []*multipart.FileHeader) []string {
 	var given []string
 	if form != nil {
 		given = form.Value[uploadNameField]
@@ -47,10 +54,20 @@ func uploadNames(form *multipart.Form, files []*multipart.FileHeader, exists fun
 	useGiven := len(given) == len(files)
 	out := make([]string, len(files))
 	for i, fh := range files {
-		raw := fh.Filename
+		out[i] = fh.Filename
 		if useGiven {
-			raw = given[i]
+			out[i] = given[i]
 		}
+	}
+	return out
+}
+
+// checkedUploadNames is uploadNames for names a client sent some other way (a
+// file request's chunked upload sends them as JSON): each through the one
+// name rule, the first refusal returned.
+func checkedUploadNames(raws []string, exists func(name string) bool) ([]string, error) {
+	out := make([]string, len(raws))
+	for i, raw := range raws {
 		name, err := checkUploadName(raw)
 		if err != nil {
 			base := path.Base(raw)

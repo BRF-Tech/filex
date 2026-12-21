@@ -14,7 +14,17 @@
 //	GET  /api/public/s/{token}/file/{ref}      — a copy an app page exposed
 //	GET  /api/public/d/{token}                 — a file request's state
 //	POST /api/public/d/{token}/pin             — answer the PIN → unlock cookie
-//	POST /api/public/d/{token}/upload          — the drop itself (multipart)
+//	POST /api/public/d/{token}/upload          — the drop itself, whole (multipart)
+//	POST /api/public/d/{token}/upload/begin    — the drop in parts: its files → an id each
+//	PUT  /api/public/d/{token}/upload/{id}     — one part of a file (Content-Range)
+//	GET  /api/public/d/{token}/upload/{id}     — how much of a file has arrived
+//	POST /api/public/d/{token}/upload/{batch}/finish — the drop in parts, landed
+//	DELETE /api/public/d/{token}/upload/{batch} — the drop in parts, given up
+//
+// The drop in parts (drop_chunked.go, task #538) is how the page sends a
+// drop larger than one part (`limits.chunk_size`) through a proxy that caps a
+// request body. It holds a drop to the very rules the multipart one is held
+// to, and lands it the same way.
 //
 // ⚠ NOTHING HERE IS AUTHENTICATED, and nothing here leaks. The token is the
 // only capability; a wrong or unknown one is 404 with no other detail, and a
@@ -1156,6 +1166,11 @@ type dropLimits struct {
 	// (dropNameMax): the box stops there, and the upload refuses a longer
 	// one (name_too_long) rather than cutting it short without a word.
 	NameMax int `json:"name_max"`
+	// ChunkSize is the part size the page sends a drop larger than one part
+	// in (the upload in parts, drop_chunked.go): the instance's
+	// FILEX_UPLOAD_CHUNK_SIZE. Absent when this instance cannot take a drop
+	// in parts; the page then sends every drop whole, as before 0.73.1.
+	ChunkSize int64 `json:"chunk_size,omitempty"`
 }
 
 // DropState answers a file-request link's state.
@@ -1188,6 +1203,9 @@ func (h *PublicAPI) dropState(r *http.Request, sh *model.Share, unlocked bool) P
 	if out.NeedsPIN {
 		out.PinMax = share.PINMaxLen
 	}
+	if h.Drop != nil {
+		out.Limits.ChunkSize = h.Drop.ChunkSize()
+	}
 	if sh.MaxUploads != nil {
 		left := *sh.MaxUploads - sh.UploadCount
 		if left < 0 {
@@ -1214,6 +1232,43 @@ func (h *PublicAPI) DropUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.Drop.handleDrop(w, r, pathParam(r, "token"))
+}
+
+// The drop in parts (drop_chunked.go): the file-request handler's too, with
+// this surface's headers.
+
+// DropChunkBegin opens a drop in parts.
+func (h *PublicAPI) DropChunkBegin(w http.ResponseWriter, r *http.Request) {
+	h.dropChunk(w, r, (*Drop).ChunkBegin)
+}
+
+// DropChunkPut takes one part of a file.
+func (h *PublicAPI) DropChunkPut(w http.ResponseWriter, r *http.Request) {
+	h.dropChunk(w, r, (*Drop).ChunkPut)
+}
+
+// DropChunkStatus says how much of a file has arrived.
+func (h *PublicAPI) DropChunkStatus(w http.ResponseWriter, r *http.Request) {
+	h.dropChunk(w, r, (*Drop).ChunkStatus)
+}
+
+// DropChunkFinish lands a drop in parts.
+func (h *PublicAPI) DropChunkFinish(w http.ResponseWriter, r *http.Request) {
+	h.dropChunk(w, r, (*Drop).ChunkFinish)
+}
+
+// DropChunkAbort gives a drop in parts up.
+func (h *PublicAPI) DropChunkAbort(w http.ResponseWriter, r *http.Request) {
+	h.dropChunk(w, r, (*Drop).ChunkAbort)
+}
+
+func (h *PublicAPI) dropChunk(w http.ResponseWriter, r *http.Request, serve func(*Drop, http.ResponseWriter, *http.Request)) {
+	h.headers(w)
+	if h.Drop == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+		return
+	}
+	serve(h.Drop, w, r)
 }
 
 // ─────────────────── shared plumbing ───────────────────

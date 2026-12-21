@@ -474,6 +474,12 @@ the shape of "I upload a file and it shows up ten minutes later". The MCP
 stream at `/api/ai/mcp` needs the same. See
 [Realtime](REALTIME.md) and [Deployment](DEPLOYMENT.md).
 
+Cloudflare refuses a request body over 100 MB (Free and Pro plans) with `413`.
+Browsers stay under it - the explorer and the file request page send a larger
+file in parts of `FILEX_UPLOAD_CHUNK_SIZE` (8 MiB by default; keep it below the
+limit) - but a script's single-request upload (`POST /api/uploads`, an upload
+ticket) larger than that does not pass.
+
 ⚠ **Keep cache rules off filex's host.** Every `/api/` answer carries
 `Cache-Control: no-store` - thumbnails, file content and share downloads say
 `private, …`, and the four answers that say who the instance is (branding,

@@ -40,6 +40,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -94,6 +95,41 @@ type StagedUpload struct {
 	ChunkSize int64
 	// TTL is how long an idle staging directory survives the sweeper.
 	TTL time.Duration
+
+	// tenants are the other holders of staging directories this handler did
+	// not open and has no row for: a file request's chunked upload
+	// (drop_chunked.go). The sweeper asks them before it takes a directory
+	// it would call an orphan, and lets them end their own idle uploads.
+	tenantsMu sync.Mutex
+	tenants   []StagingTenant
+}
+
+// StagingTenant holds staging directories with no staged_uploads row behind
+// them: uploads still arriving, which become rows (or are removed) when they
+// end.
+type StagingTenant interface {
+	// HoldsStaging reports whether id is a directory the tenant still uses.
+	HoldsStaging(id string) bool
+	// ExpireStaging ends, and removes the staging of, every upload of the
+	// tenant idle for longer than it allows.
+	ExpireStaging(now time.Time)
+}
+
+// AttachTenant registers another holder of staging directories (see
+// StagingTenant). Nil-safe on both sides.
+func (h *StagedUpload) AttachTenant(t StagingTenant) {
+	if h == nil || t == nil {
+		return
+	}
+	h.tenantsMu.Lock()
+	defer h.tenantsMu.Unlock()
+	h.tenants = append(h.tenants, t)
+}
+
+func (h *StagedUpload) stagingTenants() []StagingTenant {
+	h.tenantsMu.Lock()
+	defer h.tenantsMu.Unlock()
+	return append([]StagingTenant(nil), h.tenants...)
 }
 
 // NewStagedUpload constructs the handler. mgr carries the post-write hooks
@@ -360,12 +396,24 @@ func (h *StagedUpload) Put(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	m, err := h.Area.Manifest(row.ID)
-	if err != nil {
-		h.writeStagingErr(w, r, err)
+	m, done := h.placeChunk(w, r, row.ID, func(w http.ResponseWriter) bool {
+		cur, err := h.Store.GetStagedUpload(r.Context(), row.ID)
+		if err != nil || cur == nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "upload not found"})
+			return false
+		}
+		if cur.State != model.StagedUploadStaging {
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"error": "upload is " + cur.State + "; no more chunks accepted",
+			})
+			return false
+		}
+		return true
+	}, h.writeStagingErr)
+	if done {
 		return
 	}
-	if m.TotalSize == 0 {
+	if m == nil {
 		// A zero-byte file has no parts; it is complete the moment it begins.
 		// A client that sends the empty body anyway gets an honest "nothing to
 		// do" rather than "there is no part 1".
@@ -375,59 +423,6 @@ func (h *StagedUpload) Put(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-
-	start, length, err := parseChunkRange(r.Header.Get("Content-Range"), m)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	if length > maxStagingChunk {
-		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "chunk too large"})
-		return
-	}
-	if start%m.ChunkSize != 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{
-			"error": fmt.Sprintf("chunk must start on a %d byte boundary, got %d", m.ChunkSize, start),
-		})
-		return
-	}
-	partNo := int(start/m.ChunkSize) + 1
-	// A part we already hold means the client is re-sending — a resumed
-	// upload, or a chunk whose response never arrived. Counted separately
-	// from failures: a rising retry line with a flat failure line is a flaky
-	// link, not a broken server, and the two get very different responses.
-	_, resent := m.Part(partNo)
-
-	pending, err := h.Area.StagePart(row.ID, partNo, r.Body, length, true)
-	if err != nil {
-		h.writeStagingErr(w, r, err)
-		return
-	}
-	defer pending.Discard()
-	unlock := h.sessions.Lock(row.ID)
-	defer unlock()
-	cur, err := h.Store.GetStagedUpload(r.Context(), row.ID)
-	if err != nil || cur == nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "upload not found"})
-		return
-	}
-	if cur.State != model.StagedUploadStaging {
-		writeJSON(w, http.StatusConflict, map[string]string{
-			"error": "upload is " + cur.State + "; no more chunks accepted",
-		})
-		return
-	}
-	m, err = h.Area.PlacePart(pending)
-	if err != nil {
-		h.writeStagingErr(w, r, err)
-		return
-	}
-	if resent {
-		metrics.StagedChunkRetries.Inc()
-	} else {
-		metrics.StagedBytes.Add(float64(length))
-	}
-	metrics.StagedBytesStaged.Add(float64(length))
 	// Persist progress with a context the client cannot cancel: it has just
 	// finished sending and may well hang up on the response, and losing the
 	// offset write would make the next resume re-send a chunk we hold.
@@ -448,6 +443,80 @@ func (h *StagedUpload) Put(w http.ResponseWriter, r *http.Request) {
 		// (packages/core lib/uploadResume) instead of a TTL of its own.
 		"expires_at": h.idleDeadline(time.Now()),
 	})
+}
+
+// placeChunk takes one chunk of upload id into its staging: the body's place
+// from Content-Range on the grid `begin` handed out, read with no lock held,
+// then placed under the session lock once stillOpen (asked under that lock)
+// says the upload still takes chunks. It is the one chunk path of both doors
+// that stage: the signed-in protocol (Put) and a file request's chunked
+// upload (drop_chunked.go), so neither can take a part the other would refuse.
+//
+// It returns the manifest after the part landed, or nil with done=false for an
+// upload of no bytes (nothing to place). done=true means an answer was written:
+// stillOpen's own, or refused's for a staging failure, or a 400/413 for a
+// range that does not fit the grid.
+func (h *StagedUpload) placeChunk(
+	w http.ResponseWriter,
+	r *http.Request,
+	id string,
+	stillOpen func(w http.ResponseWriter) bool,
+	refused func(w http.ResponseWriter, r *http.Request, err error),
+) (*staging.Manifest, bool) {
+	m, err := h.Area.Manifest(id)
+	if err != nil {
+		refused(w, r, err)
+		return nil, true
+	}
+	if m.TotalSize == 0 {
+		return nil, false
+	}
+
+	start, length, err := parseChunkRange(r.Header.Get("Content-Range"), m)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return nil, true
+	}
+	if length > maxStagingChunk {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "chunk too large"})
+		return nil, true
+	}
+	if start%m.ChunkSize != 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error": fmt.Sprintf("chunk must start on a %d byte boundary, got %d", m.ChunkSize, start),
+		})
+		return nil, true
+	}
+	partNo := int(start/m.ChunkSize) + 1
+	// A part we already hold means the client is re-sending — a resumed
+	// upload, or a chunk whose response never arrived. Counted separately
+	// from failures: a rising retry line with a flat failure line is a flaky
+	// link, not a broken server, and the two get very different responses.
+	_, resent := m.Part(partNo)
+
+	pending, err := h.Area.StagePart(id, partNo, r.Body, length, true)
+	if err != nil {
+		refused(w, r, err)
+		return nil, true
+	}
+	defer pending.Discard()
+	unlock := h.sessions.Lock(id)
+	defer unlock()
+	if !stillOpen(w) {
+		return nil, true
+	}
+	m, err = h.Area.PlacePart(pending)
+	if err != nil {
+		refused(w, r, err)
+		return nil, true
+	}
+	if resent {
+		metrics.StagedChunkRetries.Inc()
+	} else {
+		metrics.StagedBytes.Add(float64(length))
+	}
+	metrics.StagedBytesStaged.Add(float64(length))
+	return m, false
 }
 
 // idleDeadline is when a staging last written at `at` is swept if nothing
@@ -1282,6 +1351,10 @@ func (h *StagedUpload) Sweep(ctx context.Context) (int, int) {
 		return 0, 0
 	}
 	now := time.Now()
+	tenants := h.stagingTenants()
+	for _, t := range tenants {
+		t.ExpireStaging(now)
+	}
 	cutoff := now.Add(-h.TTL)
 	rows, err := h.Store.ListIdleStagedUploads(ctx, cutoff, 500)
 	if err != nil {
@@ -1315,6 +1388,11 @@ func (h *StagedUpload) Sweep(ctx context.Context) (int, int) {
 	orphans, err := h.Area.Sweep(h.TTL, now, func(id string) bool {
 		if live[id] {
 			return true
+		}
+		for _, t := range tenants {
+			if t.HoldsStaging(id) {
+				return true
+			}
 		}
 		row, err := h.Store.GetStagedUpload(ctx, id)
 		return err == nil && row != nil

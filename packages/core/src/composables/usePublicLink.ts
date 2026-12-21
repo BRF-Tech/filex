@@ -30,6 +30,8 @@ import { foreignText } from '../lib/direction';
 import { checkDropFiles, type DropRefusal } from '../lib/dropLimits';
 import { captchaAnswerOf, type CaptchaFields, type CaptchaReply } from '../lib/captcha';
 import { shareAppApi } from '../lib/shareAppApi';
+import { networkFailure, requestFailure, wordsIn } from '../lib/errorWords';
+import { putPart, sendParts } from '../lib/uploadParts';
 import type { CaptchaOutcome, CaptchaStore } from './useCaptcha';
 
 export type PublicStatus =
@@ -611,12 +613,20 @@ export interface PublicUploadOptions {
  * no indication that anything is happening will reload the page, and the
  * transfer starts over.
  *
- * ⚠⚠ ONE request per drop, carrying every file of it. The server makes ONE
- * submission folder per request (`<date>_<name>`, drop.go) and counts
- * `max_files` per request; sending the files one by one made three folders out
- * of one drop of three files, and let a person past the per-submission cap by
- * simply sending them separately. The no-JavaScript page always sent them
+ * ⚠⚠ ONE submission per drop, carrying every file of it. The server makes ONE
+ * submission folder per submission (`<date>_<name>`, drop.go) and counts
+ * `max_files` per submission; sending the files one by one made three folders
+ * out of one drop of three files, and let a person past the per-submission cap
+ * by simply sending them separately. The no-JavaScript page always sent them
  * together.
+ *
+ * ⚠⚠ A drop larger than one part (`limits.chunk_size`) is sent IN PARTS
+ * (task #538, GitHub #196): sent whole, one request carried every byte of it,
+ * and a proxy in front that caps a request body (Cloudflare's 100 MB) answered
+ * 413 before filex saw any of it. In parts it is still one submission - begin
+ * names every file, the parts follow, finish lands them together - and no
+ * request is larger than a part. A server that names no part size gets every
+ * drop whole, as before.
  */
 /** A proxy's own answer for a request it stopped WAITING on: 504 from nginx,
  *  524 from Cloudflare — filex had the drop and may well have saved it.
@@ -729,8 +739,140 @@ export function usePublicRequest(token: string, opts: PublicLinkOptions) {
     ];
     const pass = await passFor(from);
     if (pass === null) return;
-    await send(accepted, from, (o.name ?? '').trim(), pass);
+    const name = (o.name ?? '').trim();
+    const chunk = info?.limits?.chunk_size ?? 0;
+    const bytes = accepted.reduce((n, f) => n + f.size, 0);
+    if (chunk > 0 && bytes > chunk) await sendInParts(accepted, from, name, pass, chunk);
+    else await send(accepted, from, name, pass);
     await link.load();
+  }
+
+  /**
+   * The drop in parts (drop_chunked.go): begin names every file and spends
+   * the bot check's pass, each file goes up in the parts begin handed out
+   * (lib/uploadParts, the signed-in upload's own loop), and finish lands the
+   * submission. Each row shows its own file's progress.
+   */
+  async function sendInParts(files: File[], from: number, name: string, pass: string, chunk: number): Promise<void> {
+    const to = from + files.length;
+    const locale = opts.locale();
+    const said = (e: unknown): string => {
+      const own = (e as { server?: string } | null)?.server;
+      return own || opts.errorText();
+    };
+    const headers = (extra: Record<string, string> = {}): Record<string, string> => ({
+      Accept: 'application/json',
+      'Accept-Language': locale,
+      ...extra,
+    });
+    const doFetch = (...args: Parameters<typeof fetch>) => (opts.fetchImpl ?? fetch)(...args);
+    const call = async <T>(tail: string, method: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> => {
+      let res: Response;
+      try {
+        res = await doFetch(link.url(tail), {
+          method,
+          headers: headers(body !== undefined ? { 'Content-Type': 'application/json', ...extra } : extra),
+          // As the link's own calls (publicLinkClient): the PIN's unlock
+          // cookie is set same-origin, and a credentialed cross-origin call
+          // is refused under filex's wildcard CORS answer.
+          credentials: 'same-origin',
+          cache: 'no-store',
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+        });
+      } catch (e) {
+        throw networkFailure(locale, e);
+      }
+      const text = await res.text().catch(() => '');
+      if (!res.ok) throw requestFailure(res.status, text, locale);
+      try {
+        return JSON.parse(text) as T;
+      } catch {
+        return {} as T;
+      }
+    };
+
+    let began: { batch?: string; files?: Array<{ id: string; size: number; chunk_size?: number }> };
+    try {
+      began = await call('/upload/begin', 'POST', {
+        files: files.map((f) => ({ name: f.name, size: f.size })),
+        ...(name ? { uploader_name: name } : {}),
+      }, pass ? { 'X-Captcha-Pass': pass } : {});
+    } catch (e) {
+      patchRange(from, to, { state: 'failed', error: said(e) });
+      return;
+    }
+    const batch = began.batch ?? '';
+    const parts = began.files ?? [];
+    if (!batch || parts.length !== files.length) {
+      patchRange(from, to, { state: 'failed', error: opts.errorText() });
+      return;
+    }
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i]!;
+      const part = parts[i]!;
+      const row = from + i;
+      const id = encodeURIComponent(part.id);
+      const show = (offset: number) =>
+        patchRange(row, row + 1, { percent: file.size > 0 ? Math.min(100, Math.round((offset / file.size) * 100)) : 100 });
+      let acked = 0;
+      try {
+        await sendParts({
+          total: file.size,
+          chunkSize: part.chunk_size || chunk,
+          acked: 0,
+          read: async (start, end) => new Blob([await file.slice(start, end).arrayBuffer()]),
+          put: async (blob, start, end) => {
+            const answer = await putPart({
+              url: link.url(`/upload/${id}`),
+              headers: headers({
+                'Content-Type': 'application/octet-stream',
+                'Content-Range': `bytes ${start}-${end - 1}/${file.size}`,
+              }),
+              // A part needs no cookie: its upload id is what begin let in.
+              withCredentials: false,
+              blob,
+              end,
+              locale,
+              onSent: (loaded) => show(acked + loaded),
+            });
+            return answer.offset;
+          },
+          status: () => call<{ offset?: number }>(`/upload/${id}`, 'GET'),
+          cancelled: () => false,
+          stalled: () => new Error(wordsIn(locale)('err.upload_stalled')),
+          onOffset: (offset) => {
+            acked = offset;
+            show(offset);
+          },
+        });
+      } catch (e) {
+        patchRange(from, to, { state: 'failed', error: said(e) });
+        // Given up: the parts already sent are removed now rather than when
+        // the server would have swept them, and the places they held on the
+        // link come back.
+        await call(`/upload/${encodeURIComponent(batch)}`, 'DELETE').catch(() => undefined);
+        return;
+      }
+      patchRange(row, row + 1, { state: 'saving', percent: 100 });
+    }
+
+    patchRange(from, to, { state: 'saving', percent: 100 });
+    try {
+      await call(`/upload/${encodeURIComponent(batch)}/finish`, 'POST');
+      patchRange(from, to, { state: 'done', percent: 100 });
+    } catch (e) {
+      // Every byte is sent: a finish whose answer never came (a proxy that
+      // stopped waiting, a dropped connection) may well have landed the drop,
+      // as a whole drop's may (GATEWAY_GAVE_UP).
+      const status = (e as { status?: number }).status;
+      const server = (e as { server?: string }).server;
+      if (!server && (status === undefined || GATEWAY_GAVE_UP.has(status))) {
+        patchRange(from, to, { state: 'unconfirmed', error: (opts.unansweredText ?? opts.errorText)() });
+      } else {
+        patchRange(from, to, { state: 'failed', error: said(e) });
+      }
+    }
   }
 
   /**

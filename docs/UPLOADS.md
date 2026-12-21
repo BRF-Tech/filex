@@ -26,7 +26,7 @@ everywhere and works on **every** driver, including `local`, `sftp`, `ftp`,
 | Web explorer / desktop explorer / embeds (`@brftech/filex-core`) | `?action=upload` | staged, chunked | a dropped connection, **and a page reload** (see *Resuming in a browser*) |
 | CLI (`filex client upload`, `filex client upload -r`) | `?action=upload` | staged, chunked | a dropped connection **and a process restart** |
 | `filex sync` / the desktop app's folder sync | same code as the CLI - `cliclient.uploadFile` | | |
-| Public drop links (`/d/{token}`) | synchronous write | staged ingest | - (one request; staging removes the *wait*, not the retry) |
+| Public drop links (`/d/{token}`) | one request, synchronous write | staged, chunked, bound to the link (*A file request drop in parts*) | a dropped connection (the page; not a reload) |
 | Uploaders (`POST /api/uploads`, [UPLOADERS.md](UPLOADERS.md); the deprecated `/api/sharex/upload` the same) | synchronous write | staged ingest | - |
 | AI / REST (`/api/ai/upload`, MCP `file_write`) | synchronous write | staged ingest | - |
 | Upload tickets (`/u/{ticket}`, MCP `file_upload_ticket`) | synchronous write | staged ingest | - (one request, single-use ticket) |
@@ -74,7 +74,37 @@ whole file. They still get the second half of the contract through one shared
 helper (`StagedUpload.IngestStream`): the bytes land in staging, the node is
 created and listed at once, and the driver write happens afterwards in the ops
 worker. On an instance with no staging directory configured they fall back to
-the synchronous write, unchanged.
+the synchronous write, unchanged. ⚠ A whole-body request is as large as the
+file, so a proxy that caps a request body (Cloudflare's 100 MB) refuses a
+larger one with `413` before filex sees it. The file request page is the one
+whole-body surface a person uses from a browser, so since 0.73.1 it sends a
+drop larger than one part in parts (below); the others are for scripts and
+agents, which can send a ticket or a signed-in staged upload instead.
+
+### A file request drop in parts
+
+A drop larger than one part (`FILEX_UPLOAD_CHUNK_SIZE`) goes up from the file
+request page in parts, through the same staging and the same part rules as a
+signed-in upload, bound to the link ([GitHub #196](https://github.com/BRF-Tech/filex/issues/196)).
+The link's state (`GET /api/public/d/{token}`) names the part size in
+`limits.chunk_size`; a server that does not name one gets every drop whole, as
+before. One drop is still one submission:
+
+| Request | What it does |
+|---|---|
+| `POST /api/public/d/{token}/upload/begin` | JSON `{files:[{name,size}], uploader_name, note, pin}`. Every rule of the link is checked here, before a byte: the link's state, its PIN, the bot check's pass (spent here, once per drop), each file's size, type and name, how many files the link still takes (open drops count), the owner's quota with the drop's bytes, end-to-end encryption, a read-only storage, the address's rate limit and the staging disk. Answers `{batch, files:[{id, size, chunk_size}], expires_at}`. |
+| `PUT /api/public/d/{token}/upload/{id}` | one part, `Content-Range: bytes a-b/total`, exactly as a signed-in part; answers `{id, offset, received, total_size, expires_at}`. |
+| `GET /api/public/d/{token}/upload/{id}` | where a file stands, to resume after a dropped part. |
+| `POST /api/public/d/{token}/upload/{batch}/finish` | the rules again with the real bytes, then ONE submission folder, the note, the owner's notification and the activity rows, as a whole drop makes them. A file that is not all there answers `409 {error: "incomplete", id}` and the drop stays open to finish. |
+| `DELETE /api/public/d/{token}/upload/{batch}` | gives the drop up: its parts are removed at once. |
+
+The answers say no path, storage or owner, and refusals carry the codes a
+whole drop's carry. An upload id is a random UUID that answers only on the
+link that began it: on another link, or on the signed-in `/api/files/upload/*`,
+it is `404`. An open drop holds no catalogue row until it finishes, and is
+bounded: four per address, 32 per link, 512 in all; one idle for an hour (or
+`FILEX_UPLOAD_STAGING_TTL`, if shorter) is removed with its parts. A restart
+forgets open drops; their parts are swept as any abandoned staging is.
 
 ### Resuming in a browser
 

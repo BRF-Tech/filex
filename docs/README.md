@@ -384,7 +384,10 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   every driver, survives a dropped connection; the server's
   [commit](UPLOADS.md#commit) counts its bytes, so a row says how fast and how
   long is left (0.63); [folders that open under a drag](UPLOADS.md#folders-that-open-under-a-drag)
-  (0.67); a staged upload's SHA-256 digest, worked out as its chunks arrive (0.69)
+  (0.67); a staged upload's SHA-256 digest, worked out as its chunks arrive (0.69);
+  [a file request drop in parts](UPLOADS.md#a-file-request-drop-in-parts), so a
+  proxy that caps a request body (Cloudflare's 100 MB) no longer stops a large
+  file sent to a file request (0.73.1)
 - [File names](FILE-NAMES.md) - the names filex refuses (and the one rule every
   door asks), a name too long for its storage, invisible and right-to-left
   override characters, spaces at the ends, composed and decomposed spellings,

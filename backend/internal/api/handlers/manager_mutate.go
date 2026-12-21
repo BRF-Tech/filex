@@ -29,6 +29,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/quotastore"
 	"github.com/brf-tech/filex/backend/internal/realtime"
 	"github.com/brf-tech/filex/backend/internal/rowgate"
+	"github.com/brf-tech/filex/backend/internal/staging"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/syspath"
 	"github.com/brf-tech/filex/backend/internal/throughput"
@@ -1578,6 +1579,41 @@ func normalizeDBPath(rel string) string {
 // EnsureDir first when writing into a freshly-created folder so the new file's
 // node links to the right parent.
 func (h *Manager) IngestFile(ctx context.Context, st *model.Storage, destRel, filename string, src io.Reader, size int64) (*model.Node, error) {
+	return h.ingestFile(ctx, st, destRel, filename, src, "", size, nil)
+}
+
+// IngestStagedFile is IngestFile for a file whose bytes are already in
+// filex's staging under stagedID: a file request's chunked upload
+// (drop_chunked.go). It is the same write - the same name rule, quota,
+// freeze, kind guard, version of a replaced file, node, index and thumbnail -
+// with one difference only: a large file's staging is taken over by the
+// transfer as it is (StagedUpload.IngestStaged) instead of being copied into
+// a staging of its own, and a small one is written from it synchronously, as
+// IngestFile writes a small body.
+//
+// The staging is consumed whatever happens: taken over, or removed once the
+// write is done or refused.
+func (h *Manager) IngestStagedFile(ctx context.Context, st *model.Storage, destRel, filename, stagedID string, size int64) (*model.Node, error) {
+	if h.Staged == nil || h.Staged.Area == nil || !staging.ValidID(stagedID) {
+		return nil, ErrStagingUnavailable
+	}
+	adopted := false
+	defer func() {
+		if !adopted {
+			if err := h.Staged.Area.Remove(stagedID); err != nil {
+				slog.Warn("staged ingest: cleanup", slog.String("id", stagedID), slog.String("err", err.Error()))
+			}
+		}
+	}()
+	// adopted: the transfer owns the staging once IngestStaged took it, and
+	// it removes it itself on every failure of its own.
+	return h.ingestFile(ctx, st, destRel, filename, nil, stagedID, size, &adopted)
+}
+
+// ingestFile is IngestFile's one body. src is the body; stagedID, when set,
+// names bytes already staged, src is read from them, and adopted is set once
+// a staged ingest has taken them over.
+func (h *Manager) ingestFile(ctx context.Context, st *model.Storage, destRel, filename string, src io.Reader, stagedID string, size int64, adopted *bool) (*model.Node, error) {
 	name, err := checkUploadName(filename)
 	if err != nil {
 		return nil, err
@@ -1614,7 +1650,16 @@ func (h *Manager) IngestFile(ctx context.Context, st *model.Storage, destRel, fi
 	// ops queue) falls through to the synchronous write below, so an instance
 	// without staging behaves exactly as it did before.
 	if h.Staged.ShouldStage(size) {
-		node, serr := h.Staged.IngestStream(ctx, st.ID, fullRel, src, size, currentUserID(ctx), "")
+		var node *model.Node
+		var serr error
+		if stagedID != "" {
+			node, serr = h.Staged.IngestStaged(ctx, st.ID, fullRel, stagedID, size, currentUserID(ctx))
+			if serr == nil && adopted != nil {
+				*adopted = true
+			}
+		} else {
+			node, serr = h.Staged.IngestStream(ctx, st.ID, fullRel, src, size, currentUserID(ctx), "")
+		}
 		if serr == nil {
 			return node, nil
 		}
@@ -1625,6 +1670,19 @@ func (h *Manager) IngestFile(ctx context.Context, st *model.Storage, destRel, fi
 		// before touching src), so falling through here is safe. Any other
 		// error has already eaten part of the body and must NOT be retried
 		// synchronously — that would write a truncated file.
+	}
+	if stagedID != "" {
+		// A small file of a chunked upload: written as a small body is, from
+		// its staged bytes (a seekable reader, so the sniff below rewinds).
+		rd, err := h.Staged.Area.Open(stagedID)
+		if err != nil {
+			return nil, err
+		}
+		defer rd.Close()
+		if rd.Size() != size {
+			return nil, fmt.Errorf("%w: %d of %d bytes staged", staging.ErrIncomplete, rd.Size(), size)
+		}
+		src = rd
 	}
 
 	// Sniff the first 512 bytes for mime, then REWIND — see vfUpload for the

@@ -1309,6 +1309,15 @@ func BuildRouter(d *Deps) http.Handler {
 		// The bot check's pass for the upload below (handlers/captcha.go).
 		r.Post("/captcha", captchaH.DropPass)
 		r.Post("/upload", pubAPI.DropUpload)
+		// The same upload in parts, for a drop larger than one part behind a
+		// proxy that caps a request body (handlers/drop_chunked.go).
+		r.Post("/upload/begin", pubAPI.DropChunkBegin)
+		r.Put("/upload/{id}", pubAPI.DropChunkPut)
+		r.Get("/upload/{id}", pubAPI.DropChunkStatus)
+		// {id} is a file's id for a part, the upload's (`batch`) to finish
+		// or give it up: one parameter name for chi's one tree position.
+		r.Post("/upload/{id}/finish", pubAPI.DropChunkFinish)
+		r.Delete("/upload/{id}", pubAPI.DropChunkAbort)
 		r.Get("/slots", pubAPI.DropSlots)
 		r.Get("/branding", pubAPI.DropBranding)
 	})
