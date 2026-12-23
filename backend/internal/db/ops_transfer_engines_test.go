@@ -91,7 +91,9 @@ func TestTransferJournalAndPruneOnEveryEngine(t *testing.T) {
 			okOp, err := queue.SubmitTo(ctx, ops.OpCopy, stA.ID, stB.ID, []string{"x"}, "/")
 			require.NoError(t, err)
 			require.Equal(t, ops.StatusOK, finish(okOp).Status)
-			require.Zero(t, steps(okOp.ID), "an ok transfer forgets its steps")
+			// The row says ok first and the steps go right after it (execute in
+			// ops/service.go): counted at once, the 0.74.0 gate still saw them.
+			require.Eventually(t, func() bool { return steps(okOp.ID) == 0 }, 10*time.Second, 20*time.Millisecond, "an ok transfer forgets its steps")
 
 			partial, err := queue.SubmitTo(ctx, ops.OpCopy, stA.ID, stB.ID, []string{"missing", "dir"}, "/")
 			require.NoError(t, err)

@@ -62,6 +62,17 @@ async function open(page: Page, baseURL: string, name: string) {
   return { model, outside, asked };
 }
 
+/** A texture is decoded by the renderer, and there is none without WebGL:
+ *  Firefox on GitHub's runner refuses a context ("AllowWebgl2:false restricts
+ *  context creation on this system", run 51356600159). Firefox alone may skip,
+ *  and only after nothing was asked of another host; a Chromium or a WebKit
+ *  without WebGL is a red test. */
+async function needsWebGL(page: Page, browserName: string, outside: string[]) {
+  expect(outside).toEqual([]);
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2') || !!document.createElement('canvas').getContext('webgl'));
+  test.skip(browserName === 'firefox' && !webgl, 'this Firefox has no WebGL: no renderer, so no texture is decoded');
+}
+
 test('a Draco-compressed mesh', async ({ page, baseURL }) => {
   test.setTimeout(90_000);
   const { model, outside, asked } = await open(page, baseURL!, 'draco.glb');
@@ -73,9 +84,10 @@ test('a Draco-compressed mesh', async ({ page, baseURL }) => {
   expect(outside).toEqual([]);
 });
 
-test('a Basis Universal texture', async ({ page, baseURL }) => {
+test('a Basis Universal texture', async ({ page, baseURL, browserName }) => {
   test.setTimeout(90_000);
   const { model, outside, asked } = await open(page, baseURL!, 'basis.glb');
+  await needsWebGL(page, browserName, outside);
   // A texture that did not decode is left out of the material, not an error.
   expect(
     await model.evaluate((m) => !!(m as Model).model!.materials[0].pbrMetallicRoughness.baseColorTexture?.texture),
@@ -86,9 +98,10 @@ test('a Basis Universal texture', async ({ page, baseURL }) => {
 
 // filex itself makes no Lottie texture; a host that puts one on the element
 // it finds here does not reach the CDN either.
-test('a Lottie texture', async ({ page, baseURL }) => {
+test('a Lottie texture', async ({ page, baseURL, browserName }) => {
   test.setTimeout(90_000);
   const { model, outside, asked } = await open(page, baseURL!, 'draco.glb');
+  await needsWebGL(page, browserName, outside);
   const made = await model.evaluate(async (m) => {
     const animation = { v: '5.7.0', fr: 10, ip: 0, op: 10, w: 16, h: 16, nm: 'still', ddd: 0, assets: [], layers: [] };
     const url = URL.createObjectURL(new Blob([JSON.stringify(animation)], { type: 'application/json' }));
