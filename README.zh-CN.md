@@ -262,7 +262,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![套用了运维人员主题的登录页](https://filex.sh/shots/appearance/themed-signin-1440.99c1182da3c1.png)
+![套用了运维人员主题的登录页](https://filex.sh/shots/appearance/themed-signin-1440.ba8414f786b2.png)
 
 <sub>…登录页也是，这时还没有任何人登录</sub>
 
@@ -388,7 +388,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![共享对话框](https://filex.sh/shots/share-modal.1bea5cb6b065.png)
+![共享对话框](https://filex.sh/shots/share-modal.d5cc379442bd.png)
 
 <sub>共享：PIN、过期时间、下载次数上限、单行 `curl` 命令</sub>
 
@@ -500,7 +500,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![账户被锁定时的登录表单](https://filex.sh/shots/loginsecurity/login-locked-1440.d6357f9890eb.png)
+![账户被锁定时的登录表单](https://filex.sh/shots/loginsecurity/login-locked-1440.7e6c904d539f.png)
 
 <sub>…以及账户被锁定时登录表单显示的内容，锁定的倒计时就在按钮上</sub>
 
@@ -523,7 +523,7 @@ docker run -p 5212:5212 \
 </td>
 <td width="50%" valign="top">
 
-![按钮上方带机器人校验的登录表单](https://filex.sh/shots/botprotection/login-captcha-dark-1440.22133921fca7.png)
+![按钮上方带机器人校验的登录表单](https://filex.sh/shots/botprotection/login-captcha-dark-1440.8da42dcb14c0.png)
 
 <sub>……以及登录表单，按钮上方是机器人校验</sub>
 
@@ -532,7 +532,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![演示首页](https://filex.sh/shots/demo-landing.74e0bea83381.png)
+![演示首页](https://filex.sh/shots/demo-landing.2d43de12d159.png)
 
 <sub>演示首页</sub>
 

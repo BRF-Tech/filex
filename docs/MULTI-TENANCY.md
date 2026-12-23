@@ -995,9 +995,9 @@ The tenant's half is on **Admin → My tenant → Apps** (for the operator, on t
 tenant's page), the operator's on the app's page → **Tenants**. A
 single-tenant installation has neither, and reads none of it.
 
-<!-- shot: tenantapps/tenant-apps-1440.png | My tenant → Apps as the tenant's administrator sees it: an app with a server and a key of the tenant's own, the platform's currency, a setting the platform locked, and an app the tenant switched off -->
+![My tenant → Apps as the tenant's administrator sees it: an app with a server and a key of the tenant's own, the platform's currency, a setting the platform locked, and an app the tenant switched off](https://filex.sh/shots/tenantapps/tenant-apps-1440.c982fd01413e.png)
 
-<!-- shot: tenantapps/app-tenants-1440.png | An app's page → Tenants as the platform operator sees it: the tenants it may run in, one that switched it off, whose settings are their own, and the settings a tenant may change -->
+![An app's page → Tenants as the platform operator sees it: the tenants it may run in, one that switched it off, whose settings are their own, and the settings a tenant may change](https://filex.sh/shots/tenantapps/app-tenants-1440.0e3ea6dba0b0.png)
 
 ## 13. Deploy (Compose & Helm)
 

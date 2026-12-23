@@ -11,7 +11,7 @@
       "bytes": 230601,
       "scene": "capture.mjs",
       "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "admin-plugins.png": {
       "sha256": "6bd96bf65745441f8b76b325a6d65698b45decc6aa55c2d8b8c5174a0b104895",
@@ -20,7 +20,7 @@
       "bytes": 259534,
       "scene": "capture.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "appearance/theme-editor-1440.png": {
       "sha256": "867a94807e72aeda56b72af22c17c6ef54e867ffa4948ca35d19180ff07e5f93",
@@ -29,7 +29,7 @@
       "bytes": 288946,
       "scene": "appearance.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "appearance/themed-explorer-1440.png": {
       "sha256": "abc278616daaebcfa16cb4c2290e97a122769b248995c222ef52ed632b322d3b",
@@ -38,16 +38,16 @@
       "bytes": 303933,
       "scene": "appearance.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "appearance/themed-signin-1440.png": {
-      "sha256": "99c1182da3c1ec636fe392654bea6a45e60502696d54dbc6a94ede1a51a2f0c8",
+      "sha256": "ba8414f786b2d9af9db535c39608d7e50077513901a86fdfbfe04824cc1e72f5",
       "width": 2880,
       "height": 1800,
-      "bytes": 100094,
+      "bytes": 99912,
       "scene": "appearance.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-23T21:04:11.178Z",
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "apppermissions/person-delegated.png": {
       "sha256": "dbc7104cf194f4b3d70f04b8d761a080ed2110d51337333cdec533833fa8b1aa",
@@ -128,7 +128,7 @@
       "bytes": 407209,
       "scene": "apps.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "apps/app-interface-viewer-1440.png": {
       "sha256": "519b2361815628f54002e3548dc953a06f28c57028c4144a4e3e3bde43aabfb8",
@@ -137,7 +137,7 @@
       "bytes": 148840,
       "scene": "apps.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "apps/app-new-document-1440.png": {
       "sha256": "ce889271cba2ae13c144645b2dadfc8e68895bdd052fb6693d8ffe8b5b6a22c7",
@@ -146,7 +146,7 @@
       "bytes": 147652,
       "scene": "apps.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "apps/apps-detail-1440.png": {
       "sha256": "b7f6ec84545897604326839f074d650bcc6cbb90823a12f9c74c6d3066626a5e",
@@ -155,7 +155,7 @@
       "bytes": 611743,
       "scene": "apps.mjs",
       "taken": "2026-12-04T18:46:26.077Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "apps/apps-install-review-1440.png": {
       "sha256": "613dc297c7aa609f1289446ca028f8cbb634baa80232c35ea796755aefecfff5",
@@ -164,7 +164,7 @@
       "bytes": 663228,
       "scene": "apps.mjs",
       "taken": "2026-12-04T18:46:26.077Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "apps/convert-wizard-1440.png": {
       "sha256": "231ada006fd6bc7375e3e335725e6559991bd3c78ce4fec22bee21e84e138781",
@@ -173,7 +173,7 @@
       "bytes": 134940,
       "scene": "apps.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "assistant/approval-1440.png": {
       "sha256": "b154026fc149c36f29b334fe46c37bd74f4b1cd3c324df68a24ab9b3c8d602a0",
@@ -245,16 +245,16 @@
       "bytes": 413431,
       "scene": "botprotection.mjs",
       "taken": "2026-12-04T18:46:26.077Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "botprotection/login-captcha-dark-1440.png": {
-      "sha256": "22133921fca7fe3c5e64708d9f9886afe88f6791607d7c9afb26c72a3dba5843",
+      "sha256": "8da42dcb14c0c14639d0c0e4be97003db31644dea34a28eff1b30ef76ad3c3c3",
       "width": 2880,
       "height": 1800,
-      "bytes": 120723,
+      "bytes": 120768,
       "scene": "botprotection.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-23T21:04:11.178Z",
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "connections-guide.png": {
       "sha256": "3999cf32c3d95f586b991b020aafcee600547755175b0d1a0f41c9256dacb1fb",
@@ -263,7 +263,7 @@
       "bytes": 541357,
       "scene": "capture.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "csvoffice/csv-choose-app.png": {
       "sha256": "57b1ed93440f56e98d06f2430261ff62e11c7c8a9f716b9130ca4e74695cef6d",
@@ -326,7 +326,7 @@
       "bytes": 95777,
       "scene": "defaultapps.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "defaultapps/default-apps-1440.png": {
       "sha256": "0dd62b519f8f292da6828514ea5de103b2444f0b3401ed291305f9de72d7004f",
@@ -335,7 +335,7 @@
       "bytes": 380202,
       "scene": "defaultapps.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "defaultapps/explorer-app-thumbnails-1440.png": {
       "sha256": "3371e9e30aecb1105a873053cda0b1b4ab5da9a187294467fd82982d60b19f33",
@@ -344,7 +344,7 @@
       "bytes": 230627,
       "scene": "defaultapps.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "defaultapps/file-type-editor.png": {
       "sha256": "4c829bf6f9a8931814243a7c39cf02f127b02a2113dd0ada5e1b9ea461e5743e",
@@ -353,16 +353,16 @@
       "bytes": 68160,
       "scene": "defaultapps.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "defaultapps/install-file-types-1440.png": {
-      "sha256": "150cdd8777118e1722c3fe11f69a992f7d37105fe88e7ee4547db2194bfe25c4",
+      "sha256": "cd4265fa2493ab6d30e2ebdf3ad1d6e8eeb686292cd58d640463aa37bfbc27d2",
       "width": 1344,
       "height": 3498,
-      "bytes": 422496,
+      "bytes": 423245,
       "scene": "defaultapps.mjs",
-      "taken": "2026-12-08T15:57:35.351Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-23T21:04:11.178Z",
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "defaultapps/open-with-dialog.png": {
       "sha256": "ea9b92e6cc2f9bfc161b2742ee3d9a18ea3356aa8f4883416e38136a800dc9a6",
@@ -371,7 +371,7 @@
       "bytes": 51242,
       "scene": "defaultapps.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "defaultapps/open-with-menu.png": {
       "sha256": "725757be0400d94a33035efc4a17d1cf44c571a903c30dec2a8d7e4a4548d1f9",
@@ -380,16 +380,16 @@
       "bytes": 233533,
       "scene": "defaultapps.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "defaultapps/settings-default-apps.png": {
-      "sha256": "dcb5086f8f84db5fafec58717c8da819f283fa9c9c322ed654f1b86e92e50391",
+      "sha256": "866fb5c05be6a55158c36af52e6ed8eab4c4c9200b727e2d43f99252845977a3",
       "width": 1600,
       "height": 1240,
-      "bytes": 188152,
+      "bytes": 188005,
       "scene": "defaultapps.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-23T21:04:11.178Z",
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "defaultapps/thumb-repair-handlers-1440.png": {
       "sha256": "2da164361c6ee2eef874f380d89c296c46e0efd3b896508b702e6233d0223e95",
@@ -398,16 +398,16 @@
       "bytes": 283810,
       "scene": "defaultapps.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "demo-landing.png": {
-      "sha256": "74e0bea833817f32120f0c8e0b94e4a668485faab5184c3da741db4e3bec2a72",
+      "sha256": "2d43de12d15946216da6492fdb42dcf988e6f27767484c817dc3bc9d303aa0d6",
       "width": 3200,
       "height": 2568,
-      "bytes": 595586,
+      "bytes": 595415,
       "scene": "capture.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-23T21:04:11.178Z",
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "driveshell/admin-shell-1440.png": {
       "sha256": "4a0f25dec19766a6fb96d4d3c3fab8b74ebf600892c1145a008cde9ecb9b8457",
@@ -740,7 +740,7 @@
       "bytes": 287099,
       "scene": "capture.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "explorer-grid-light.png": {
       "sha256": "475b0b61faab5051a5fd9473d88813ed308a667afab82ffd1b0e8612fa36e273",
@@ -749,7 +749,7 @@
       "bytes": 289384,
       "scene": "capture.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "fileactivity/file-activity-1440.png": {
       "sha256": "a0064c74885e7404267a439d49a5ff2a9fbf7fba79532e8f124402807da4e2cc",
@@ -923,22 +923,22 @@
       "checked": "2026-12-20T22:34:36.804Z"
     },
     "loginsecurity/login-locked-1440.png": {
-      "sha256": "d6357f9890ebc5dbdaf5c9a75d5b1aa852cd3c0d9e99dd1b3a7c83fcb1230eec",
+      "sha256": "7e6c904d539f4d018706aac26c69b4d85d5ad841740c10c0ac4fddf7d89defca",
       "width": 2880,
       "height": 1800,
-      "bytes": 117572,
+      "bytes": 117394,
       "scene": "loginsecurity.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-23T21:04:11.178Z",
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "loginsecurity/login-remaining-1440.png": {
-      "sha256": "9dc18e4194a08a1e3eef3a43bf9213b5c2216145d064e3c8d7ef82531bec1d41",
+      "sha256": "d8a65ee48275c423755815d8fb4e7951d2cf6f3058411750c66eeb622dd32905",
       "width": 2880,
       "height": 1800,
-      "bytes": 115766,
+      "bytes": 115593,
       "scene": "loginsecurity.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-23T21:04:11.178Z",
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "loginsecurity/login-security-1440.png": {
       "sha256": "70f2a2a762571b74bda4aa654230b7bcdb745e2dd162de55ac20c4ac92a04ea3",
@@ -947,25 +947,25 @@
       "bytes": 286234,
       "scene": "loginsecurity.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "loginsecurity/login-security-958.png": {
-      "sha256": "5ad633e3d3a2f58aae01497d0ab5cd0c042c9f61290504d8e9ae589d089b88af",
+      "sha256": "b0dbe57ad15d4250206bff06b0a7cea253120afa99395677fdc1203a11d56ca1",
       "width": 1916,
       "height": 6336,
-      "bytes": 1283671,
+      "bytes": 1284154,
       "scene": "loginsecurity.mjs",
-      "taken": "2026-12-20T00:04:05.220Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-23T21:04:11.178Z",
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "loginsecurity/login-security-page-1440.png": {
-      "sha256": "cc5638d1f5d6e1c76a69be1ad2f476b9f90396db0ccb07bee16a8f31f3caeb5e",
+      "sha256": "3837d761021efd5fcb7f82f19ace022c5e1326ecd07a11faea08be9fec0e5942",
       "width": 2880,
       "height": 6232,
-      "bytes": 1347597,
+      "bytes": 1348085,
       "scene": "loginsecurity.mjs",
-      "taken": "2026-12-20T00:04:05.220Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-23T21:04:11.178Z",
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "mcpoauth/consent-800.png": {
       "sha256": "97678a0220553f5535cff56c31a2da4ccda1e21e06937b96b909d3d14ea0b672",
@@ -1244,7 +1244,7 @@
       "bytes": 664139,
       "scene": "capture.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "realm/login-realm-1440.png": {
       "sha256": "e6e145447c372716ab1e6492df532d4dc8c3137c3fd3cfd053d03ae16bc00626",
@@ -1328,13 +1328,13 @@
       "checked": "2026-12-20T22:34:36.804Z"
     },
     "share-modal.png": {
-      "sha256": "1bea5cb6b0659ef8d05149dae471cd56fcfbc6d0d20b7e0dd3fde34e0c53b2c7",
+      "sha256": "d5cc379442bd9a57833fe05ad5b01dcda1492245901eee5e84b05f6c442fd8e7",
       "width": 880,
       "height": 1620,
-      "bytes": 156586,
+      "bytes": 156709,
       "scene": "capture.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-23T21:04:11.178Z",
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "shortlinks/reconfigure-1440.png": {
       "sha256": "104ce0326db89963bdcd65669c72c6e988f1e46ac0ff53be96c65ae480757263",
@@ -2083,6 +2083,24 @@
       "taken": "2026-10-16T23:32:53.970Z",
       "checked": "2026-12-20T22:34:36.804Z"
     },
+    "tenantapps/app-tenants-1440.png": {
+      "sha256": "0e3ea6dba0b0f093e779ccba86665f997b9b1ff952d266e5dce5aa9dd5c7c6b0",
+      "width": 2560,
+      "height": 840,
+      "bytes": 140081,
+      "scene": "tenantapps.mjs",
+      "taken": "2026-12-23T21:04:11.178Z",
+      "checked": "2026-12-23T21:04:11.178Z"
+    },
+    "tenantapps/tenant-apps-1440.png": {
+      "sha256": "c982fd01413ec725326298e2269b0c2e536bd2e0c68945f3abbab54d8b6fb4cc",
+      "width": 1536,
+      "height": 1408,
+      "bytes": 186687,
+      "scene": "tenantapps.mjs",
+      "taken": "2026-12-23T21:04:11.178Z",
+      "checked": "2026-12-23T21:04:11.178Z"
+    },
     "tenants/add-user-refused-1440.png": {
       "sha256": "dc742631356594ef2dff28a98180507602c84e47b7d0591c764c13309d973b32",
       "width": 2880,
@@ -2171,34 +2189,34 @@
       "bytes": 558024,
       "scene": "uploaders.mjs",
       "taken": "2026-11-11T17:19:37.912Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "uploaders/uploaders-1440.png": {
-      "sha256": "49d608ce2dfbe8753fdaad9d5caa62e03b79e5d40a1109982e4adaa8b5984f0a",
+      "sha256": "26d741918354fb92dfd2429bf483a9c857b0ec34a23d154d3a524e092fae451e",
       "width": 1600,
       "height": 1240,
-      "bytes": 161129,
+      "bytes": 160989,
       "scene": "uploaders.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-23T21:04:11.178Z",
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "uploaders/uploaders-form-1440.png": {
-      "sha256": "0be8546cfb2f7277ac5d902c0ba078225fcfe1a3fb7ad8594e3db7db3dd04ad6",
+      "sha256": "f970409fc298fc99accf2b031ed988819e58259efc91a2a820b3edcc82a75784",
       "width": 1600,
       "height": 1240,
-      "bytes": 140612,
+      "bytes": 140463,
       "scene": "uploaders.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-23T21:04:11.178Z",
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "uploaders/uploaders-key-dark-1440.png": {
-      "sha256": "8e61fd9e202c0ba28179ad4e544b6e40aa68f208926d64aadbe649a71d26bd12",
+      "sha256": "af544eafbddbed392b54534a640124a4b6ee67dd22e8e14fc4d54216bef1f8d5",
       "width": 1600,
       "height": 1240,
-      "bytes": 184567,
+      "bytes": 184410,
       "scene": "uploaders.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-23T21:04:11.178Z",
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "usersettings/notifications-tr-dark-1440.png": {
       "sha256": "b94b799c79d4d3f1569a97296f690f17731852d9d5e84777235e5f7c672499a2",
@@ -2297,7 +2315,7 @@
       "bytes": 222145,
       "scene": "capture.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-23T21:04:11.178Z"
     },
     "viewer/image-fit-width-1280.png": {
       "sha256": "0cfd1217d7aeae50e5237343821c7cf592a6bc6e577f215821294ae5cee0504a",
@@ -2311,7 +2329,7 @@
   },
   "scenes": {
     "appearance.mjs": {
-      "digest": "2c443bd06e7e0183eba6c074dd9639526648f6f100827aeb7fb4d540c3d63949"
+      "digest": "781955a0d262ce29120a12970c5fbc44c7d577351dd8a308da5eff6c96c67357"
     },
     "apppermissions.mjs": {
       "digest": "641f80524b3093aad2e1771c2b3f8a696eb52d18fbdffb094c5c4ec27ccbd3a5"
@@ -2320,7 +2338,7 @@
       "digest": "27c1f0a7a6472b5858ea9a67642c387bf1a21b4e9fbf7468316f3516247e6c44"
     },
     "apps.mjs": {
-      "digest": "1ff760d9e5f65d037e77a956d34656ad5c414ce33779326995e4e2923bc2ccd3"
+      "digest": "4e1ceed6def4bd097bfe7a050a6f7410f3cef411c822c690c0db9d57c48f011d"
     },
     "assistant.mjs": {
       "digest": "414806eabebeaf82fdf344fd25f6d8db485cedbb0991456fc4eaabc83a5a60be"
@@ -2329,16 +2347,16 @@
       "digest": "b23d0dc01ffb019499ac460bd47981e962407e27117a859b9aae0f6273526ecd"
     },
     "botprotection.mjs": {
-      "digest": "4cef3ad6376c596cb60af9a20b0a8ddae87776d1347d24d1b980403685f76318"
+      "digest": "533b91df4bde98e9585c8296ef321f542068416a6d6ca585dbdc246b9cbe5102"
     },
     "capture.mjs": {
-      "digest": "017131f0f1e6e12fcabbf83be863235f2b7c09e514f91c016b9229418baa2658"
+      "digest": "3702a291aca01c121e2ee011fe8fc4bf7d24da7244d66500a14616bd46d044b5"
     },
     "csvoffice.mjs": {
       "digest": "e9e9cc485771aefd5ea6a1deae9199cc194fded96c85e0514116f9c13ef1d440"
     },
     "defaultapps.mjs": {
-      "digest": "9c659e7688837866b0d33560a1d79778601b223f68a47cb347ec9f46bd640b83"
+      "digest": "eb88f905f565d39c44844f94c05c09d21088a1e52238773b2621111240cc100a"
     },
     "driveshell.mjs": {
       "digest": "f3912489f083ea4ece9983de08c6c89ace978b77510b836db02d07503dec2311"
@@ -2368,7 +2386,7 @@
       "digest": "671671fac65a0ef9bf988e6458cf73e1acf05e295cd3f6a25d4bd1b7797b6d3f"
     },
     "loginsecurity.mjs": {
-      "digest": "293aa80c2d3062e8a8406c33dfdd6341baf32a33564da266e5639adf2435d1f0"
+      "digest": "9dbc4a1cd3d8d893037c46a10d6b07a8295124090080b10fba9cce583fb30e34"
     },
     "mcpoauth.mjs": {
       "digest": "fe2807b9affdadff9032b474e0dd51f6e0dad65a177fd3b49aecd8b5c91691b9"
@@ -2433,6 +2451,9 @@
     "tenancy.mjs": {
       "digest": "4f344646cffe06b49e4771dcc799d73b30fa3208b68ff44ef884ef4f9299a3e3"
     },
+    "tenantapps.mjs": {
+      "digest": "b106e4cdac0b3e633b5763fe3ff39464d285f7cfcd6e84e0e5e07a6079917445"
+    },
     "tenants.mjs": {
       "digest": "85276d67dd3c71d26b094c8cfb03b5878153a21072eb33b9945e74cef1ef883f"
     },
@@ -2440,7 +2461,7 @@
       "digest": "2cee0fc6d00d3aca088ccd37014adb90c9ead8ebdafad0dda59bb1b32e1846ab"
     },
     "uploaders.mjs": {
-      "digest": "8e804197502d4b79991eda08dbe87b8a1730c547328e6c2697473fb66275f032"
+      "digest": "e44c83e91d847df5c4d79000ee8ec9b4b5fdc5fbb72582de4d172ba65458b68e"
     },
     "usersettings.mjs": {
       "digest": "55b977efaacedb52977533b944c98f5d1f59059d97314b4415feefffa723e15b"

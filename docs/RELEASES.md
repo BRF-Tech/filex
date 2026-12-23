@@ -19,14 +19,146 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.73.3, 23 December 2026
-A security patch for installs that run several tenants. The archive routes - listing, extracting and adding to an archive - now check that the storage a request names belongs to the caller's tenant, and answer 404 when it does not, as every other route does. The check sits in the one place where all archive routes look their storage up. A queued archive job also leaves out a source whose storage has moved to another tenant since, and creating an API key limited to a folder no longer tells another tenant's storage name from one that does not exist. An install without tenants, which is the default, is not affected. If yours has tenants, please upgrade: updating the server is the whole fix, with nothing to configure and no migration.
+::: tip Latest - v0.74.0, 23 December 2026
+A minor for installs with several tenants, for phones, and for pages that embed the explorer. On a multi-tenant install a tenant's administrator now has an Apps card: they give an installed app the tenant's own settings, answer its setup questions and switch it off for the tenant, while the platform operator says where an app may run and which settings no tenant changes (GitHub Discussion #136). The server pushes notifications to phone apps, encrypted for the one phone - on Android through UnifiedPush, for an iPhone app through a relay to Apple that can read none of them - and takes uploads the phone's own system goes on with after a dropped connection. An embedded explorer can fill its page and tells the page light or dark; its PDF and 3D viewers fetch nothing from a CDN. An app's setup screen now answers administrators only, and Chinese, Japanese and Korean text files have thumbnails on the full image. If yours has tenants, read this before you upgrade: an app's scheduled work now keeps its data with the tenant whose storage it works on, and what it wrote before is not carried over. An install without tenants is not affected. Nothing to configure; the two migrations only add columns and tables.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.73.3
-docker pull ghcr.io/brf-tech/filex:full-v0.73.3
+docker pull ghcr.io/brf-tech/filex:slim-v0.74.0
+docker pull ghcr.io/brf-tech/filex:full-v0.74.0
 ```
+
+## v0.74.0
+
+<span class="filex-release-date">23 December 2026</span>
+
+A minor for installs with several tenants, for phones, and for pages that embed the explorer. On a multi-tenant install a tenant's administrator now has an Apps card: they give an installed app the tenant's own settings, answer its setup questions and switch it off for the tenant, while the platform operator says where an app may run and which settings no tenant changes (GitHub Discussion #136). The server pushes notifications to phone apps, encrypted for the one phone - on Android through UnifiedPush, for an iPhone app through a relay to Apple that can read none of them - and takes uploads the phone's own system goes on with after a dropped connection. An embedded explorer can fill its page and tells the page light or dark; its PDF and 3D viewers fetch nothing from a CDN. An app's setup screen now answers administrators only, and Chinese, Japanese and Korean text files have thumbnails on the full image. If yours has tenants, read this before you upgrade: an app's scheduled work now keeps its data with the tenant whose storage it works on, and what it wrote before is not carried over. An install without tenants is not affected. Nothing to configure; the two migrations only add columns and tables.
+
+## What changed
+
+A minor for three groups. If you run several tenants, a tenant's administrator
+can now give an installed app settings of the tenant's own, answer its setup
+questions and switch it off, while you decide where an app may run and which
+settings nobody changes. If you use filex from a phone, the server now pushes
+notifications to phone apps, encrypted for the one phone, and takes uploads the
+phone's own system carries on with after a dropped connection. If you embed the
+explorer, it can fill its page and tells your page light or dark, and its PDF
+and 3D viewers fetch nothing from a CDN.
+
+⚠ **Before you upgrade an installation with several tenants:** work an app does
+with nobody asking (a scheduled job) now keeps its data with the tenant whose
+storage it works on. What such jobs wrote before stays in the platform's scope
+and is not read any more, so an app that kept state there starts afresh for
+each tenant (see *Changed*). An installation without tenants is not affected.
+There is nothing to configure. Migrations 00153 and 00154 only add: two columns
+and three tables.
+
+### Security
+
+- **An app's setup screen answers administrators only**.
+
+### Added
+
+- **An app's settings, switch and setup per tenant** (GitHub Discussion #136).
+  On a multi-tenant installation a tenant's administrator has an
+  **Apps** card under Admin → My tenant: they give the tenant's own value of
+  the settings an app lets a tenant have (its manifest marks them
+  `tenant_scoped`), switch an app off for the tenant, and answer the app's
+  setup questions for it. A setting without a value of the tenant's own keeps
+  the platform's, and an app that marks none works as before. On an app's page
+  the platform operator says in which tenants it may run and which settings no
+  tenant changes. An app that is off for a tenant is offered to nobody there
+  and does no work on its storages, through no door. A tenant that typed an
+  address (or any other free text) of its own is given none of the platform's
+  passwords for that app, locked ones included. A single-tenant
+  installation shows and reads none of this. Migration 00154 adds three tables.
+  ([docs/MULTI-TENANCY.md](./MULTI-TENANCY.md#apps-in-a-tenant))
+
+- **Push notifications for filex's phone apps.** The Android app
+  registers through the UnifiedPush distributor the person chose, the iPhone
+  app (not published yet) through a relay to Apple that carries only encrypted
+  payloads
+  (`FILEX_APNS_RELAY_URL`, empty switches it off). Both are told exactly what a
+  browser with Web Push is told. The app registers with the person's own API
+  key: it sees and removes only the devices it registered, a key confined to a
+  folder and an app's key stay refused, and a revoked key takes its devices
+  with it. `GET /api/files/capabilities` lists the kinds a server takes in
+  `push_kinds`. Migration 00153 adds two columns.
+  ([docs/NOTIFICATIONS.md](./NOTIFICATIONS.md#web-push))
+
+- **Uploads a phone's own system can carry on with.**
+  `/api/files/upload/resumable` speaks Resumable Uploads for HTTP, the draft
+  protocol of Apple's `URLSession` and PhotoKit background uploads: the whole
+  file in one request, which goes on from the byte it stopped at after a
+  dropped connection, also while the app is not running. It stands in front of
+  the staged upload, so quota, permissions, `expect=none` and the declared
+  hash work as they do there. `GET /api/files/capabilities` names it in
+  `resumable_upload`. A request that sends for hours is checked again while it
+  does and before the file is stored: a key taken back meanwhile stores nothing.
+  ([docs/UPLOADS.md](./UPLOADS.md#resumable-uploads-an-operating-system-speaks))
+- **An embedded explorer can fill its page**: `fill` (config,
+  attribute and React prop) draws it with no border, no rounded corners and no
+  minimum height. ([docs/INTEGRATION.md](./INTEGRATION.md#size-and-frame))
+- **`theme-change` tells the host light or dark** as the explorer
+  shows it: at the start, and whenever the person, the host's `theme` or the
+  device changes it. A host no longer has to work the same answer out itself.
+
+### Changed
+
+- **On a multi-tenant installation an app's unattended work keeps its data
+  with the tenant it works for.** A job no person asked for (a scheduled one)
+  read and wrote the app's `tenant` data in the platform's own scope, whichever
+  tenant's storage it ran on, so the jobs of two tenants shared records. It now
+  uses the data of the storage's tenant, the same tenant whose settings it
+  reads; on a storage of no tenant or of several it stays the platform's.
+  ⚠ What such jobs wrote before this version stays in the platform's scope and
+  is **not** read as a fallback, because it cannot be told apart by tenant: an
+  app that kept state there starts a tenant's afresh. Single-tenant
+  installations are not affected.
+
+### Fixed
+
+- **A framed explorer fits a phone on its side.** Its minimum
+  height of 420 px ran past the end of a lower window; it is now the window's
+  height there.
+- **The first-use tour waits for the account's language** instead
+  of opening in the browser's and changing while it is being read.
+- **A signing app shows its PDF without the internet.** Where filex draws a
+  PDF itself (an app placing its fields on one, `PdfViewer` in a host of your
+  own) pdf.js fetched its worker from cdn.jsdelivr.net unless the host named
+  one (`pdfWorkerUrl`): with only the filex server in reach there was no
+  document, and the CDN saw who opened one. The worker now comes with the
+  packages (`pdfWorker-<version>.js`) and is taken from beside their other
+  files; `pdfWorkerUrl` works as before. A copy of `dist` has to include it.
+- **A compressed 3D model opens without the internet.** The 3D
+  viewer took its Draco and Basis Universal decoders from www.gstatic.com and
+  its Lottie loader from cdn.jsdelivr.net. They now come with the packages, as
+  pdf.js's worker does (about 1.3 MB, fetched only for a model that needs
+  one), and nothing falls back to a CDN. `viewer-licenses.txt` beside them
+  holds their licences.
+- **Chinese, Japanese and Korean text has a thumbnail on the full image.**
+  Text files and archive names in these scripts kept their type icon
+  since 0.73.2, because filex's built-in font does not have them. The server
+  now takes such letters from Noto Sans CJK where it is installed, as it is in
+  the full container image; files already skipped are drawn when their folder
+  is next listed. `:slim` and a server without the font keep the icon.
+- **Printing from an app works in filex's phone apps.** The print
+  page let only filex, the desktop app and the listed sites frame it. No other
+  page of filex can be framed from there.
+- **A full staging disk is told apart from a broken connection.** A chunk the
+  server could not write was answered as one that did not arrive whole, so the
+  client sent it again, to the same full disk. It is now `507 NO_DISK_SPACE`.
+- **An account that is switched off gets no more pushes.** Its devices stayed
+  registered and were still told what its bell received.
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0740---2026-12-23), with each security fix in full.
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.74.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.74.0`
 
 ## v0.73.3
 
@@ -1530,277 +1662,13 @@ A patch for the SMB storage form (issue #150). Its base path was offered as opti
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.64.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.64.1`
 
-## v0.64.0
-
-<span class="filex-release-date">4 December 2026</span>
-
-New accounts start somewhere. One setting under Admin → Settings → General gives every account filex opens by itself - at a first sign-in through OIDC, LDAP, PAM, Windows or a header proxy, or through the new sign-up - a role, groups and a storage or folder, and can make each a folder of its own, named after the account's uid and shown to its owner as My folder (discussion #148); an OIDC user's first sign-in no longer lands on an empty page. Open registration puts a Create an account link on the sign-in page: off by default, and when opened, each sign-up waits for an administrator's approval and confirms its address by mail. The public address can now be set on the admin panel and applies at once, so an app store install is no longer stuck with localhost links; a link filex sends to somebody else is never built from a request's Host header. Get short link takes a code of your own when the shortener app allows one. Fixes: filex waits for a database that is still starting instead of exiting (FILEX_DB_WAIT, two minutes by default) and says so when FILEX_DEFAULT_STORAGE_* values are ignored because the database already has storages (issue #147); a drive's size, and a folder's size and date, count only what you can open of them (issue #149). Security: a folder's grants now go with it when filex renames, moves, deletes or purges it, and a new folder made under the old name gets none of them - affected storages with access control on, 0.1.41 through 0.63.0. filex is now built with Go 1.26, with extism's go-sdk from upstream and wazero 1.12.
-
-## What changed
-
-### Security
-
-- **A folder's grants go with it when filex renames, moves, deletes or purges it, and a new folder under the old name gets none of them**. Exposure: the people and groups a renamed, moved, trashed or deleted folder (or file) had been given reached whatever was later created under its old path, at the level they had been given. Affected: storages with access control on, 0.1.41 through 0.63.0.
-- **filex is built with Go 1.26**. Exposure: a fix the Go project made to its standard library after Go 1.25 left security support was not in filex's builds. Affected: the images and binaries built since then, through 0.63.0.
-
-### Added
-
-- **New accounts start somewhere, and people can sign up**
-  ([GitHub discussion #148](https://github.com/BRF-Tech/filex/discussions/148),
-  suggested by @wsw70; task #400). An OIDC account's first sign-in showed
-  "Nothing has been shared with you yet", because a new storage is closed to
-  everybody but the administrators and nothing gave a newcomer a way in.
-  **Admin → Settings → General → New accounts** now says what every account
-  filex opens by itself starts with: a role (the built-in User, Viewer or a
-  custom role), groups to join, and a storage or a folder at a level, in any
-  combination. It is one setting for the whole install and one function
-  (`auth.StartNewAccount`) for every way in: the first sign-in through OIDC,
-  LDAP, PAM, Windows and the header proxy, and the new sign-up. An account an
-  administrator makes on **Admin → Users**, or an invitation, does not get it.
-  A role the person's SSO groups name (*Starting role for SSO groups*) still
-  wins over the setting's role, and an account a provider makes an
-  administrator stays one. What can no longer be given (a deleted group, a
-  storage whose access control is off, another tenant's group or storage) is
-  left out and the account opens with the rest; a group that makes its
-  members administrators, or one a directory sync brought in, cannot be
-  chosen (`PUT /api/admin/new-accounts` answers `admin_group` or
-  `directory_group`). While a new account would start
-  with no storage and a storage has access control on, the card and **Admin
-  → Identity providers** warn and link to the setting, and the newcomer's
-  empty page says the account has no storage yet
-  ([RBAC.md → What a new account starts with](./RBAC.md#what-a-new-account-starts-with)).
-- **A folder of its own for every new account**, in the same setting, off by
-  default: a storage with per-item access control on and the folder to make
-  them in. Every account filex opens by itself gets
-  `<storage>/<folder>/<uid>`, held as owner (viewer on a Viewer account). The
-  folder is named after the account's uid (new `users.uid`, migration 00141),
-  never after its username or address, so a rename, a username taken again or
-  an account opened again with the same address can never point it at someone
-  else's files; the account is linked to it by the folder's node id, and a
-  rename or move made in filex keeps the grant on the folder at the next
-  sign-in. It is made once, for an account that can sign in (a sign-up waiting
-  for approval gets it at its first sign-in), and a storage that cannot make
-  it never fails the sign-in: the audit says why (`auth.home_folder_failed`)
-  and a later sign-in tries again. Deleting the account leaves the folder in
-  place, shown by its uid once the account is gone. Nobody reads a uid while
-  the account exists: the explorer shows the folder to its owner as **My
-  folder** (*Klasörüm*) and to anyone else it appears to (an administrator,
-  someone it or something in it is shared with) by the owner's name, in
-  every view: the rows, the breadcrumb and tabs, the details panel, the
-  Location column, the grid's and gallery's parent line and the command
-  palette's search hits. Everybody else is told nothing about it. The stored
-  name stays the uid (`home_folder` and `home_folders` in
-  `GET /api/files/capabilities`), and the setting's summary and warning
-  count it ([RBAC.md → A folder of its own](./RBAC.md#a-folder-of-its-own)).
-- **Open registration**: a *Create an account* link on the sign-in page,
-  **off** by default. Two steps are on by default: an administrator approves
-  each sign-up (the account waits, switched off, *Waiting for approval* on
-  **Admin → Users**, with a new filter for it), and the address is confirmed
-  by a mailed link (`mail.account_verify`, in the language the sign-in page
-  was in; 7 days, once). The confirmation is skipped while SMTP is not
-  verified, and the card says so. A sign-up is limited per network (five,
-  then one every ten minutes), guarded by the bot check as the new `register`
-  form, and closed on a multi-tenant install and while password sign-in is
-  off. `POST /api/auth/register`, `POST /api/auth/register/verify`,
-  `GET`/`PUT /api/admin/new-accounts`, `registration.open` in
-  `GET /api/capabilities`; seeds `FILEX_REGISTRATION`,
-  `FILEX_REGISTRATION_APPROVAL`, `FILEX_REGISTRATION_VERIFY_EMAIL`,
-  `FILEX_NEW_ACCOUNT_ROLE` and their `config.yaml` keys
-  ([CONFIGURATION.md](./CONFIGURATION.md#new-accounts-and-open-registration)).
-  A sign-in refused for an account waiting for approval now says so
-  (`account_pending`) on the password form too, as an unconfirmed sign-up
-  does (`email_unconfirmed`).
-- **Get short link takes a code of your own**
-  ([filex-shortlink#1](https://github.com/BRF-Tech/filex-shortlink/issues/1),
-  requested by @jjaard). When the app holding the link-shortener role lets a
-  person choose the code, the share dialog (a link and a file request) and
-  the dialog **My shares** opens draw a field *Your own code (optional)*
-  under the link: type `offer` and **Get short link** answers
-  `l.example.com/offer`; leave it empty and the app makes its code as
-  before. The field and its state are one core piece (`useShortLinks` +
-  `ShortLinkCode`) every surface uses. A refusal (a taken code, one against
-  the app's rule) is the app's sentence under the field, and what was typed
-  stays. The contract: the app answers `own_code` on the `existing` ask
-  (`ShortenOutput.OwnCode`), and filex hands what was typed as
-  `ShortenInput.Code`, trimmed and at most 128 bytes (`wire.ShortenMaxCode`;
-  a longer one is `400 short_code_too_long` at the door). `GET` and `POST /api/files/short-links` answer `{url, own_code}`, `POST` takes `code`. An
-  app that never answers `own_code` is offered no field, and a host before
-  0.64.0 never sends `code` and ignores `own_code`, so one app build serves
-  both. `plugintest.Harness.Shorten` refuses a call filex never makes (a code
-  with `existing`, an untrimmed or overlong one)
-  ([APP-PLUGINS-API.md → The link-shortener role](./APP-PLUGINS-API.md#the-link-shortener-role-060),
-  [SHARING.md → Short links](./SHARING.md#short-links)).
-- **The public address can be set on the admin panel, and a store install
-  is no longer stuck with `localhost` links** (task #408). A new card,
-  *Admin → Settings → General → Public address*, sets the address every
-  share link, file-request link, short link, emailed link and sign-in
-  callback is built on. It applies at once, no restart; it is checked first
-  (`http`/`https` only, no user name, `?query` or `#fragment`, a path only
-  when it is the base path) and every change is audited
-  (`public_address.update`). `FILEX_PUBLIC_URL` and `public_url` in
-  `config.yaml` still win: the card then shows the address read-only and
-  says which of the two sets it. While nothing names it, the card offers the
-  address you opened it at (one click saves it, nothing saves it by itself),
-  and the "public address is not set" banner on every admin page links
-  straight to it. In the meantime a link handed back to the signed-in person
-  who asked for it, in the same answer - the share dialog, a file request,
-  an upload ticket, the realtime connection, the connection guides - uses
-  the address that person reached filex at, so a share link copied from the
-  dialog works. Every link sent to somebody else - each emailed link, short
-  links, anything an anonymous request or a background job makes - stays on
-  the configured address and never on the request's `Host` or forwarded
-  headers, which are believed only from a trusted proxy
-  ([CONFIGURATION.md → Public URL](./CONFIGURATION.md#public-url),
-  [SECURITY.md](https://github.com/BRF-Tech/filex/blob/main/docs/SECURITY.md#the-host-header-never-builds-an-emailed-link)).
-  `GET`/`PUT /api/admin/public-address`; the generic settings routes refuse
-  the `public_url` row.
-
-### Changed
-
-- **The starting role of an SSO account is given when the account is
-  opened**, in `auth.StartNewAccount`, no longer while the sign-in's groups
-  are recorded. Nothing changes for a person: it is still given once, at the
-  first sign-in, before the linked groups are joined.
-- **A bot-check forms list saved before this release does not protect the
-  sign-up.** With nothing saved, every form is protected, `register`
-  included; a list chosen on **Admin → Bot protection** or in `CAPTCHA_FORMS`
-  keeps exactly what it names. Tick *Sign-up* before opening registration
-  ([BOT-PROTECTION.md](./BOT-PROTECTION.md#the-forms)).
-- **extism go-sdk now comes from upstream `main`, and the in-tree patch is
-  gone.** extism/go-sdk#106 keeps an app instance's functions between calls,
-  as filex's own patch did (a warm call still allocates about 5.6 KB), and
-  it also keeps a call back into the export that is running safe, which the
-  patch did not (no filex host function makes one today). wazero moves from
-  1.9 to 1.12 with it.
-- **Apps built with the SDK need Go 1.26 from their next SDK upgrade.** The
-  SDK lives in filex's own module, which now declares `go 1.26.0`: updating
-  to it raises the app's `go.mod` to 1.26, and an older Go refuses to build.
-
-### Fixed
-
-- **filex waits for a database that is still starting instead of exiting**
-  ([GitHub #147](https://github.com/BRF-Tech/filex/issues/147), reported by
-  @factoryhub; task #398). A fresh Helm install with the chart's own
-  PostgreSQL started filex while PostgreSQL was still starting: the
-  migration failed with `connect: connection refused`, the process exited
-  and the pod went into a restart loop until PostgreSQL was up. `filex serve`
-  now waits up to `FILEX_DB_WAIT` (`db.wait`, default `2m`, `0` = do not
-  wait) while the connection is refused or reset, the host name is not in DNS
-  yet, nothing answers in time, PostgreSQL says it is starting up (`57P03`)
-  or MySQL that it is shutting down (`1053`), with one log line when it
-  starts waiting, one every 30 seconds and one when the database answers. A
-  wrong password, a database that does not exist or a rejected TLS handshake
-  still stops filex at once with the same message as before; when the time
-  runs out, filex exits with the last error. It helps every installation
-  that starts filex next to its database (Compose, Portainer, Unraid), and
-  the chart needs no init container. SQLite and the CLI commands do not
-  wait ([CONFIGURATION.md → Waiting for the database](./CONFIGURATION.md#waiting-for-the-database)).
-- **A drive's size is what you can open of it**
-  ([GitHub #149](https://github.com/BRF-Tech/filex/issues/149), reported by
-  @benjaminstary; task #399). Somebody granted a few folders of an RBAC
-  storage saw the whole storage's size on Home's storage card and in the
-  storage line under the navigation ("Cloud: 54.9 GB used"), a figure about
-  folders they were never shown. `GET /api/files/quota/storages` now answers
-  the drive's total only to whoever can open its root (RBAC off, an
-  administrator, a grant on the root), and to everybody else the size and
-  file count of the folders and files they were granted, each counted once
-  however many grants (their own, their groups') reach it. Which parts those
-  are follows the rules the listing shows them by, so a drive you can measure
-  is still exactly a drive you can open, and only your part of it. On a
-  lazily catalogued drive the figure says "at least" when your part is not
-  catalogued in full, not merely because the rest of the drive is still
-  filling.
-- **A folder you cannot open whole shows the size and date of what you can
-  open in it** (same report, GitHub #149). On an RBAC storage the explorer
-  lists the folders on the way to a grant so you can walk to what you hold;
-  such a row carried the folder's whole size and its newest-change date, so
-  somebody granted `/Projects/Acme` could read how much is in the rest of
-  `/Projects`, and when anything in it last changed, off it. That row now
-  carries the size of the folders and files you hold below it, the figure the
-  drive card adds up for the whole drive, and the newest date among them, on
-  every surface that shows the row: the explorer's folder list (and its folder
-  chooser), the explorer's search, `/api/files/search`, Starred, Recent and
-  tagged lists, the node list by parent (`?storage=&parent=`) and the AI and
-  MCP search (by name and by content). A row with nothing of yours below it (a
-  file you starred or opened while you could, and can no longer open) is still
-  listed, with no size and no date: the fields are left out, and the explorer
-  draws `-` rather than `0 B`. A folder you can open keeps its own figures,
-  and nothing changes for whoever can open the storage's root. When your part
-  cannot be counted the row likewise carries no size and no date (not `0`, nor
-  "at least 0"), and a part with nothing catalogued yet dates nothing: never
-  the folder's own total or date. The order and the search narrowing follow
-  the figures the rows show: a search's `modified_after` / `modified_before`
-  judge such a folder by the date it shows (before, by its own date, so
-  whether it came back told whether something you were never shown changed in
-  that window), on `/api/files/search`, the explorer's search and the AI and
-  MCP search alike; the folder list's `sort=size` and `sort=modified`, and
-  Starred and Recent sorted by size or date, which the database ordered by the
-  folder's own figures, so a row's place gave away what the row no longer
-  printed (those two lists, sorted that way, are now ordered in the server
-  from the newest 10,000 entries). Tagged lists only hold what you can open,
-  and searches are ranked by relevance, so neither had anything to reorder.
-  Each granted folder's figures are one aggregate over the path index and one
-  row read, reused for 15 seconds by everybody who holds it, and a grant given
-  or taken away counts at the next load.
-- **"Last sign-in" moved on a sign-in that was refused.** The password,
-  directory and SSO drivers stamped it as soon as the password or the
-  identity provider said yes, before filex checked the rest: an account
-  switched off or waiting for an administrator, a suspended tenant, a missing
-  or wrong second factor. With open registration every sign-up waiting for
-  approval showed a fresh sign-in for each attempt it was turned away. The
-  stamp is now written once a session is really opened (after a realm
-  handoff, on the tenant's address), and the header proxy stamps only an
-  account the request may act as. Sign-ins over WebDAV, SFTP and FTPS and API
-  keys never touched it and still do not.
-- **`FILEX_DEFAULT_STORAGE_*` on a database that already has storages are no
-  longer ignored without a word**
-  ([GitHub #147](https://github.com/BRF-Tech/filex/issues/147), reported by
-  @factoryhub; task #402). Like the first administrator, the default storage
-  is a first-boot seed: filex creates it only while the database has no
-  storages. A Helm install with `storage.type: s3` and the bundled versitygw
-  ran on an S3 storage without the endpoint and the keys the chart passed
-  (the log said `s3 endpoint AWS S3 (auto) ... no EC2 IMDS role found`): its
-  database was kept from an earlier install, and nothing said that the
-  values were skipped. At every start where no storage has the driver and the
-  name, location and keys the values give (S3: endpoint, bucket, prefix and
-  both keys; local: the path; any other driver every field of its JSON),
-  filex now logs one warning, without the values and with
-  `database_set_up_at` like the administrator's, saying they were ignored and
-  that the storage is changed under Admin → Storages. A restart with the
-  values the storage holds says nothing, and a value left empty is not
-  compared, so a store package that names no storage stays quiet when it is
-  renamed. The chart's `values.yaml`, `values-full.yaml` and install notes,
-  and the configuration and installation guides, say it is a first-boot
-  seed. [CONFIGURATION.md → Zero-touch seeding](./CONFIGURATION.md#zero-touch-seeding).
-- **A link to a card of an admin page shows the card's heading.** Opening
-  `/admin/settings#thumb-limits` (from the panel's search, Tools →
-  Thumbnail repair, or now the public address banner) put the card 16 px
-  under the window's top, which is under the panel's sticky top bar: the
-  card's title was hidden. The card now lands 16 px under the bar.
-- **The macOS, Microsoft Store and snap packages offer "Open with filex"
-  for videos.** These packages declare their file types when they are
-  built, from the app store's signed catalog. The store's video player
-  (`video` 0.1.0) came after 0.63.0 was built and opens 23 video kinds
-  (`.mp4`, `.mkv`, `.mov`, `.webm`, `.avi` and the rest), so those packages
-  did not offer filex for them. They now declare 85 kinds instead of 62.
-  Windows' installer and Linux learn the kinds from your servers while the
-  app runs, and already had them.
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0640---2026-12-04), with each security fix in full.
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.64.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.64.0`
-
 ## Earlier releases
 
-The 163 releases before v0.64.0, in brief. Full notes are on GitHub.
+The 164 releases before v0.64.1, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.64.0](https://github.com/BRF-Tech/filex/releases/tag/v0.64.0) | 4 December 2026 | New accounts start somewhere. One setting under Admin → Settings → General gives every account filex opens by itself - at a first sign-in through OIDC, LDAP, PAM, Windows or a header proxy, or through the new sign-up - a role,… |
 | [v0.63.0](https://github.com/BRF-Tech/filex/releases/tag/v0.63.0) | 2 December 2026 | Videos the browser cannot play, played. Apps can now stream media (issue #145): an app's player gets a video as it is, with byte ranges, or converted by the server's ffmpeg while it plays, from any second and without a copy, and… |
 | [v0.62.1](https://github.com/BRF-Tech/filex/releases/tag/v0.62.1) | 28 November 2026 | A patch for draw.io and ONLYOFFICE behind a reverse proxy that ends TLS (issue #143), and for the Add user dialog. |
 | [v0.62.0](https://github.com/BRF-Tech/filex/releases/tag/v0.62.0) | 27 November 2026 | MCP clients can now connect to filex with OAuth, thanks to @benjaminstary (issue #140, PR #141). |
@@ -1967,4 +1835,4 @@ The 163 releases before v0.64.0, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-23 from 183 published releases.</small>
+<small>Last refreshed 2026-12-23 from 184 published releases.</small>
