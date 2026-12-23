@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.73.3] - 2026-12-23
 
+A security patch for installs that run several tenants (`FILEX_MULTI_TENANT`).
+If yours does, please upgrade: updating the server is the whole fix, with no
+migration and nothing to configure. An install without tenants, which is the
+default, is not affected.
+
 ### Security
 
 - **The archive routes check which tenant a storage belongs to.** On a
@@ -17,9 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   route does, and the check sits where all archive routes look their storage
   up. A queued archive job also leaves out a source whose storage has moved to
   another tenant since, and creating an API key limited to a folder no longer
-  tells another tenant's storage name from one that does not exist. Installs
-  without tenants (`FILEX_MULTI_TENANT` off, the default) are not affected. If
-  yours has tenants, please upgrade.
+  tells another tenant's storage name from one that does not exist.
 
 ## [0.73.2] - 2026-12-21
 
