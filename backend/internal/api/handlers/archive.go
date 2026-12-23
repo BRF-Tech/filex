@@ -189,7 +189,7 @@ func (a *Archive) List(w http.ResponseWriter, r *http.Request) {
 	}
 	storageID, rel, err := a.resolveStorage(r.Context(), req.StorageID, req.Path)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeArchiveStorageRefusal(w, err)
 		return
 	}
 	req.StorageID = storageID
@@ -288,7 +288,7 @@ func (a *Archive) Extract(w http.ResponseWriter, r *http.Request) {
 	req.keyless = keylessDoor(r.Context())
 	storageID, rel, err := a.resolveStorage(r.Context(), req.StorageID, req.Path)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeArchiveStorageRefusal(w, err)
 		return
 	}
 	req.StorageID = storageID
@@ -821,7 +821,7 @@ func (a *Archive) Add(w http.ResponseWriter, r *http.Request) {
 	}
 	storageID, rel, err := a.resolveStorage(r.Context(), req.StorageID, req.Path)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeArchiveStorageRefusal(w, err)
 		return
 	}
 	req.StorageID = storageID
@@ -1016,6 +1016,34 @@ func (a *Archive) Add(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// errArchiveNoStorage is resolveStorage's answer to an explicit storage id the
+// caller's tenant does not have.
+var errArchiveNoStorage = errors.New("storage not found")
+
+// writeArchiveStorageRefusal answers a request resolveStorage refused: the 404
+// ownsStorage writes for a storage that is not the tenant's, 400 for a path
+// that names no storage.
+func writeArchiveStorageRefusal(w http.ResponseWriter, err error) {
+	if errors.Is(err, errArchiveNoStorage) {
+		notFound(w, "storage")
+		return
+	}
+	writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+}
+
+// accountReaches reports whether the account ctx runs for still has storageID
+// in its tenant. A queued job has no request scope behind it, and a storage can
+// change tenants while the job waits (ops.SetTenantGuard asks the same of the
+// job's own storages). An install without tenants, or a job without an account,
+// is not asked.
+func (a *Archive) accountReaches(ctx context.Context, storageID int64) bool {
+	if !a.MultiTenant {
+		return true
+	}
+	u := auth.UserFrom(ctx)
+	return u == nil || db.AccountReaches(ctx, a.Store, u, storageID)
+}
+
 // resolveStorage takes the SFC's `path` (which may be either a bare
 // relative path or `<adapter>://<rel>`) plus an optional `storage_id`
 // and returns the resolved (storage_id, relative_path) pair.
@@ -1024,6 +1052,12 @@ func (a *Archive) Add(w http.ResponseWriter, r *http.Request) {
 //  1. Explicit `storage_id` in the body (legacy embed.js).
 //  2. `<adapter>://` prefix on `path`.
 //  3. Fall back to storages[0].
+//
+// Every storage it returns is one the caller's tenant may reach. A path is
+// looked up among the tenant's own storages (tenantstore); an explicit id is
+// asked here, in the one place every archive door gets its storage from, so a
+// door cannot forget to. Both an id of another tenant and an id that names
+// nothing are errArchiveNoStorage for a confined caller.
 func (a *Archive) resolveStorage(ctx context.Context, explicitID int64, fullPath string) (int64, string, error) {
 	adapter, rel := splitAdapterPath(fullPath)
 	// The read side's path guard, as every other door asks it (task #238):
@@ -1034,6 +1068,9 @@ func (a *Archive) resolveStorage(ctx context.Context, explicitID int64, fullPath
 		return 0, "", errors.New("bad path")
 	}
 	if explicitID > 0 {
+		if scope, confined := confinedScope(ctx); confined && !scope.CanAccessStorage(explicitID) {
+			return 0, "", errArchiveNoStorage
+		}
 		return explicitID, strings.Trim(rel, "/"), nil
 	}
 	storages, err := a.Store.ListEnabledStorages(ctx)

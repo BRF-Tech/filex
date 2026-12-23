@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.73.3] - 2026-12-23
+
+### Security
+
+- **The archive routes check which tenant a storage belongs to.** On a
+  multi-tenant install, listing, extracting and adding to an archive accepted
+  a storage of another tenant. They now answer `404` for it, as every other
+  route does, and the check sits where all archive routes look their storage
+  up. A queued archive job also leaves out a source whose storage has moved to
+  another tenant since, and creating an API key limited to a folder no longer
+  tells another tenant's storage name from one that does not exist. Installs
+  without tenants (`FILEX_MULTI_TENANT` off, the default) are not affected. If
+  yours has tenants, please upgrade.
+
 ## [0.73.2] - 2026-12-21
 
 ### Fixed

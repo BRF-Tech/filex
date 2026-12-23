@@ -19,14 +19,98 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.73.1, 21 December 2026
-A patch for a report about file requests behind Cloudflare (GitHub #196). The file request page sent each drop as one request carrying all of its bytes, so behind a proxy that caps a request body - Cloudflare refuses one over 100 MB - a large file never arrived, while a signed-in upload through the same proxy went through. A drop larger than one part (8 MiB by default) now goes up in parts, as a signed-in upload does: every rule of the link - its PIN, the bot check, the size, type and number of files, the owner's quota - is checked before the first part, a part whose connection drops is sent again, and the drop still lands as one submission with one notification to the link's owner. The page without JavaScript and older clients send a drop whole, as before. Nothing to configure, and there is no migration.
+::: tip Latest - v0.73.2, 21 December 2026
+A patch for three reports (GitHub #197, #198 and #199). A document Excel, Word or PowerPoint saves through filex mount, WebDAV, rclone, SFTP, FTPS or NFS keeps its version history: these programs save by replacing the file, and each save left the document a new file with no history, its shares, comments and star behind on the old copy in the trash. filex now takes those steps as one save when one person takes them within two minutes, and what the document held becomes its newest version. A Trash holding one file deleted many times sorts, resizes and selects right, and a tick picks that one entry. On the Home page, Recent and Starred draw a text file's first lines in the browser, in any script (a contribution, PR #200); the server's picture of a text file or an archive no longer loses its first line in the grid, and one in a script its font lacks, such as Korean, Chinese or Japanese, keeps its type icon instead of a page of boxes. Nothing to configure, and there is no migration.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.73.1
-docker pull ghcr.io/brf-tech/filex:full-v0.73.1
+docker pull ghcr.io/brf-tech/filex:slim-v0.73.2
+docker pull ghcr.io/brf-tech/filex:full-v0.73.2
 ```
+
+## v0.73.2
+
+<span class="filex-release-date">21 December 2026</span>
+
+A patch for three reports (GitHub #197, #198 and #199). A document Excel, Word or PowerPoint saves through filex mount, WebDAV, rclone, SFTP, FTPS or NFS keeps its version history: these programs save by replacing the file, and each save left the document a new file with no history, its shares, comments and star behind on the old copy in the trash. filex now takes those steps as one save when one person takes them within two minutes, and what the document held becomes its newest version. A Trash holding one file deleted many times sorts, resizes and selects right, and a tick picks that one entry. On the Home page, Recent and Starred draw a text file's first lines in the browser, in any script (a contribution, PR #200); the server's picture of a text file or an archive no longer loses its first line in the grid, and one in a script its font lacks, such as Korean, Chinese or Japanese, keeps its type icon instead of a page of boxes. Nothing to configure, and there is no migration.
+
+## What changed
+
+### Fixed
+
+- **A document Excel, Word or PowerPoint saves through a mount keeps its
+  version history** (GitHub #197; task #541). These programs save by
+  replacement: they write the new copy under a temporary name, rename the
+  document aside, rename the copy onto its name and delete the old copy. Over
+  `filex mount` and rclone each save gave the document a new row, so it had no
+  versions, its shares, comments, tags and star stayed on the old row, and its
+  previous content went to the trash under the temporary name. filex now takes
+  those steps for one save on every surface that renames (the explorer's API
+  that `filex mount` uses, WebDAV, SFTP, FTPS, NFS): the document keeps its
+  row, what it held becomes its newest version, and nothing of it stays in the
+  trash. The same holds for rclone's file cache, which uploads the new copy
+  after the delete, for a WebDAV `MOVE` of a new copy over the document with
+  `Overwrite: T`, and for a rename of a new copy over the document over SFTP,
+  FTPS or NFS, which now takes the document's snapshot first instead of
+  destroying what it held. Steps are joined only when one person took them
+  within two minutes, on one storage, for files, the copy that takes the name
+  is new, and versions are kept on overwrite; the S3 gateway, which has no
+  rename, is not included.
+  ([docs/TRASH-VERSIONING.md](./TRASH-VERSIONING.md#programs-that-save-by-replacing-the-file))
+- **An SFTP, FTPS or NFS rename of a file over another no longer leaves the
+  replaced file's versions on the storage.** The replaced file's row was
+  dropped and its version rows with it, while their bytes stayed under
+  `.versions/` where nothing could reach them; they now go with the row, as
+  they do for every other row dropped for good (issue #104).
+- **The Trash with one file deleted many times sorts, resizes and selects
+  right** (GitHub #198; task #542). An Office temporary file saved and
+  deleted twenty times is twenty Trash entries on one path, and the explorer
+  knew a row by its path. In such a Trash the table kept stale rows after a
+  sort, so from then on the rows no longer followed the header, and a resized
+  or moved column changed the header only; a tick on one of those entries
+  picked all of them, and Restore or Delete permanently acted on all of them.
+  A Trash row is now known by its entry, every table and card view keeps rows
+  that share a key apart, and a tick picks the one entry it is on. The list,
+  grid and gallery views and every table built on the explorer's table get
+  the same fix.
+- **Home's Recent and Starred draw a text file's first lines in the browser,
+  in any script** (by @senarais in
+  [PR #200](https://github.com/BRF-Tech/filex/pull/200); GitHub #199; task #543).
+  Home's grids showed the server's picture of a text file, drawn in a font that
+  has Latin, Greek and Cyrillic only, where a folder's grid draws the file's
+  first lines in the browser. They now draw them the same way, for a text file
+  under 4 MB.
+  ([docs/thumbnails.md](./thumbnails.md#generators--required-tools))
+- **A text file's or an archive's thumbnail no longer loses its first line in
+  the grid** (GitHub #199; task #543). The server draws them on a 320×240
+  sheet, and the grid's 184×108 card cut it from the middle, taking a text
+  file's whole first line and an archive's kind and count off the top. They
+  are now cropped from the top, like a PDF's page.
+  ([docs/thumbnails.md](./thumbnails.md#generators--required-tools))
+- **A text file in Korean, Chinese, Japanese or another script the thumbnail
+  font does not have keeps its type icon instead of a page of boxes**
+  (GitHub #199; task #543). The server draws a text file's first lines and an
+  archive's names in the embedded Go Mono, which has Latin, Greek and Cyrillic
+  only, and every other letter came out as an empty box: on a folder's prints,
+  on an archive's card, for a text file over the browser preview's 4 MB and on
+  the Home page. Such a file is now `skipped` as `no_glyphs`, with no marker
+  on it (nothing is wrong with the file), and **Admin → Tools → Thumbnail
+  repair** says why. A symbol the font lacks, such as an emoji, is drawn as
+  before, so one symbol does not cost a file its thumbnail. A byte order mark
+  at the start of a file no longer draws a box, and a name written with a
+  Mac's combining accents is drawn composed. A thumbnail drawn with boxes by
+  an earlier version stays until its file changes or an administrator
+  rebuilds thumbnails.
+  ([docs/thumbnails.md](./thumbnails.md#generators--required-tools))
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0732---2026-12-21)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.73.2) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.73.2`
 
 ## v0.73.1
 
@@ -1953,61 +2037,13 @@ Videos the browser cannot play, played. Apps can now stream media (issue #145): 
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.63.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.63.0`
 
-## v0.62.1
-
-<span class="filex-release-date">28 November 2026</span>
-
-A patch for draw.io and ONLYOFFICE behind a reverse proxy that ends TLS (issue #143), and for the Add user dialog. Each external service had one address, read both by the browser and by filex's own requests, so a setup where the browser opens https://draw.example.com and the filex container reaches http://drawio:8080 could not work: the browser refuses an http frame on an https page, and the proxy's redirect sent filex's own check back to the proxy, where it failed on the certificate. FILEX_DRAWIO_INTERNAL_URL and FILEX_ONLYOFFICE_INTERNAL_URL now give the address filex reaches the service at - the health check and Test, and for ONLYOFFICE the conversions, office thumbnails and the download of a saved document go there - while everything the browser loads keeps the service's URL. Unset, nothing changes, and a check that fails after a redirect now says where the redirect went. In the admin panel, Enter in Add user right after the username was filled in from the address makes the account instead of doing nothing, and the profile dialog's Save no longer stays disabled for a corrected address or username while its check is on the way.
-
-## What changed
-
-### Fixed
-
-- **Add user: Enter right after the username is filled in from the address
-  makes the account** (task #311). The form asks the server about the
-  address and the username while they are typed, and it asked first with
-  the username still empty ("Enter a username."). When the address's
-  suggestion then filled the username in, that answer stood under the new
-  name until the next check came back, and the form, which sends nothing
-  while a box says what is wrong, ignored an Enter pressed in that moment:
-  the dialog stayed open and nothing was made. An answer now counts only
-  while its box still holds the value it was about. The same in the profile
-  dialog, where **Save** stayed disabled for a corrected address or username
-  until its check returned.
-- **draw.io and ONLYOFFICE work behind a reverse proxy that ends TLS**
-  ([#143](https://github.com/BRF-Tech/filex/issues/143)). A service had one
-  URL, used both by the browser (the draw.io frame, ONLYOFFICE's `api.js`)
-  and by filex's own requests, so a setup where the browser opens
-  `https://draw.example.com` and the filex container reaches
-  `http://drawio:8080` could not be expressed: an `http://` URL is refused by
-  the browser on an `https://` page, and the proxy's redirect to `https://`
-  sent filex's check to the proxy, where it failed on its certificate or name.
-  `FILEX_DRAWIO_INTERNAL_URL` and `FILEX_ONLYOFFICE_INTERNAL_URL` give the
-  address filex reaches the service at: the health check and *Test now*, and
-  for ONLYOFFICE the conversions, office thumbnails, the Test's route back and
-  the download of a saved document go there, while everything the browser
-  loads keeps the service's URL. A saved document or a conversion result the
-  Document Server names on its browser-facing address is downloaded from the
-  internal one; any other address is still refused. Unset, nothing changes. A
-  server check that fails after a redirect now says where the redirect went.
-  [CONFIGURATION.md → External services](./CONFIGURATION.md#external-services),
-  [ONLYOFFICE.md → When filex needs a different address for the Document Server](./ONLYOFFICE.md#when-filex-needs-a-different-address-for-the-document-server).
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0621---2026-11-28)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.62.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.62.1`
-
 ## Earlier releases
 
-The 161 releases before v0.62.1, in brief. Full notes are on GitHub.
+The 162 releases before v0.63.0, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.62.1](https://github.com/BRF-Tech/filex/releases/tag/v0.62.1) | 28 November 2026 | A patch for draw.io and ONLYOFFICE behind a reverse proxy that ends TLS (issue #143), and for the Add user dialog. |
 | [v0.62.0](https://github.com/BRF-Tech/filex/releases/tag/v0.62.0) | 27 November 2026 | MCP clients can now connect to filex with OAuth, thanks to @benjaminstary (issue #140, PR #141). |
 | [v0.61.3](https://github.com/BRF-Tech/filex/releases/tag/v0.61.3) | 20 November 2026 | Security patch for every install that uses file requests (GHSA-rcrp-r83c-g8hv, reported by @rockmelodies). |
 | [v0.61.2](https://github.com/BRF-Tech/filex/releases/tag/v0.61.2) | 18 November 2026 | A patch for installs with an ONLYOFFICE Document Server, thanks to @trivnvdev-41 (PR #138). |
@@ -2172,4 +2208,4 @@ The 161 releases before v0.62.1, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-21 from 181 published releases.</small>
+<small>Last refreshed 2026-12-21 from 182 published releases.</small>

@@ -355,6 +355,11 @@ func (h *SelfTokens) cappedScopes(ctx context.Context, u *model.User, raw string
 		}
 		if h.acl != nil && !u.IsAdmin() {
 			st, err := h.store.GetStorageByName(ctx, adapter)
+			// Looked up by name across the install: another tenant's storage is
+			// as unknown here as one that does not exist.
+			if scope, confined := confinedScope(ctx); err == nil && st != nil && confined && !scope.CanAccessStorage(st.ID) {
+				st = nil
+			}
 			if err != nil || st == nil {
 				return "", errors.New("root scope names an unknown storage")
 			}

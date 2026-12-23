@@ -1581,7 +1581,9 @@ the server's 7-Zip reads it. filex reads plain ZIP, TAR, TAR.GZ, TAR.BZ2,
 gzip and bzip2 itself; 7z, xz (TAR.XZ included), a password-protected ZIP and
 RAR need 7-Zip on the server, and so does creating anything but a plain ZIP. A
 password works for ZIP and 7z. Paths are
-`<adapter>://<path>` (a bare path, with `storage_id`, is the older form).
+`<adapter>://<path>` (a bare path, with `storage_id`, is the older form). On a
+multi-tenant install a `storage_id` that is not one of the caller's tenant's
+storages answers `404`, whether or not it exists.
 
 Packing a selected item takes its bytes, so every door that packs asks what a
 download asks: `files.download` on the item (viewer and up) and never one of

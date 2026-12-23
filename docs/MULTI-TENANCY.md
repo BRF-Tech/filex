@@ -697,7 +697,9 @@ the operator needs to read why.
 
 The predicate is `handlers/tenantown.go` - `ownsStorage`, `ownsNode`,
 `ownsUser`, `userInTenant`. Same reasoning as `supertenant.go` for why it lives
-in the handler rather than on the chi route.
+in the handler rather than on the chi route. The archive routes look their
+storage up in one place, `resolveStorage` in `handlers/archive.go`, which gives
+the same `404` (`archive_tenant_iso_test.go`).
 
 **Public storages** ([PROTOCOLS.md](PROTOCOLS.md#public-read-only-bucket))
 narrow ownership one step further. Making a storage public lets anybody read
@@ -1204,7 +1206,7 @@ per question:
 | Upload ticket (`/u/`) | the storage's **id** (not its name), the minter's tenant, the minter, the API token it was minted with | `ticketMinter` (the account may still sign in, the token still stands - the answer `/z/` links get too), the minter's tenant scope as it is now, the storage behind the id. Fails: spent, `404 ticket_not_found`, nothing written |
 | Resumable upload (`/api/files/upload/{id}`) | the storage id (it always was) | every chunk, status, commit and abort asks `ownsStorage` with the caller's tenant now: `404 upload not found` |
 | Public link, file request, app page (`/s/`, `/d/`, `/api/public/*`) | the tenant the storage was in when the link was made (`shares.tenant_id`, migration 00135) | every engine's `GetShareByToken` asks `db.ShareStands`: a link whose tenant no longer has the storage answers like a token that does not exist; its creator must still be able to sign in (`linkCreatorAllows`) |
-| Queued operation (copy, move, delete, rename, restore, archive, app action) | its storages by id (it always was) | when it starts, the account it runs for must still reach every storage it names (`db.AccountReaches`, wired into the queue as `SetTenantGuard`): fails with a reason, nothing written |
+| Queued operation (copy, move, delete, rename, restore, archive, app action) | its storages by id (it always was) | when it starts, the account it runs for must still reach every storage it names (`db.AccountReaches`, wired into the queue as `SetTenantGuard`): fails with a reason, nothing written. An archive being created also reads its sources from other storages: a source on one the account no longer reaches is left out |
 | An app job's result | the chosen folder's storage by **id** (it was by name) | the person the job runs for must still reach the storage the result is written to |
 | ONLYOFFICE save | the document's node | written over the document only while one of the session's editors may still change it: account may still sign in (`auth.LoginAllowed`), tenant reaching the storage, `files.modify` there |
 | ONLYOFFICE fetch URL, signed thumbnail URL | the tenant the storage was in when the URL was signed (`ten`, inside the signature) | `db.StampStands`: `404` once that tenant no longer has the storage |

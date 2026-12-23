@@ -254,7 +254,7 @@ func (a *Archive) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	destStorageID, destRel, err := a.resolveStorage(r.Context(), req.StorageID, req.Dest)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeArchiveStorageRefusal(w, err)
 		return
 	}
 	if !ownsStorage(w, r, destStorageID, "storage") {
@@ -438,12 +438,19 @@ func (a *Archive) createArchive(ctx context.Context, req archiveCreateRequest, f
 	// run minutes later, behind other operations, and a rule can change in
 	// between. Each member is asked again (memberRule) as the account that
 	// asked, and one it refuses now is left out - before it is named, so it
-	// takes no name from a member that is packed.
+	// takes no name from a member that is packed. So is a member whose storage
+	// has left the account's tenant since (accountReaches).
 	rule := newMemberRule(a.ACL, a.Store)
+	reaches := map[int64]bool{}
 	kept := 0
 	namer := newMemberNamer()
 	for _, member := range members {
-		if !rule.allows(ctx, member.StorageID, member.Path) {
+		reach, asked := reaches[member.StorageID]
+		if !asked {
+			reach = a.accountReaches(ctx, member.StorageID)
+			reaches[member.StorageID] = reach
+		}
+		if !reach || !rule.allows(ctx, member.StorageID, member.Path) {
 			staged += member.Size + 1
 			continue
 		}
