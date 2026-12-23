@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * A tenant running itself (docs/TENANT-ADMIN.md): its own OIDC and LDAP, the
- * providers the platform operator bound to it, and its own domains. ONE
+ * providers the platform operator bound to it, the platform's apps in it, and
+ * its own domains. ONE
  * component for both doors - a tenant's administrator on their own tenant
  * (no `tenantId`), the platform operator on any tenant's page (`tenantId`,
  * `operator`) - so the two see the same thing; what only the operator may do
@@ -29,6 +30,7 @@ import Toggle from '@/components/ui/Toggle.vue';
 import ProviderFields from '@/components/ProviderFields.vue';
 import { secretNeededOf, type SecretNeeded } from '@/lib/secretNeeded';
 import ProviderChecks from '@/components/ProviderChecks.vue';
+import TenantApps from '@/components/TenantApps.vue';
 
 const props = defineProps<{ tenantId?: number; operator?: boolean }>();
 
@@ -407,6 +409,9 @@ async function saveCert() {
         <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ t('tenantSelf.sharedHint') }}</p>
       </div>
     </div>
+
+    <!-- ── the platform's apps, in this tenant ── -->
+    <TenantApps :tenant-id="tenantId" :operator="operator" />
 
     <!-- ── addresses and own domains ── -->
     <div class="card card-body space-y-3" data-testid="tenant-self-domains">

@@ -993,8 +993,8 @@ Cached JPEGs are released two ways, both described in
 | **PDF** | `application/pdf` | Ghostscript renders page 1 at 96 dpi (falls back to poppler), then the page is scaled down to thumbnail size | `gs` **or** `pdftoppm` |
 | **Office** | doc, docx, docm, dot, dotx, dotm, odt, ott, rtf, epub, pages; xls, xlsx, xlsm, xlsb, xlt, xltx, xltm, ods, ots, numbers; ppt, pptx, pptm, pps, ppsx, ppsm, pot, potx, potm, odp, otp, key (a Keynote package only, never a key file); odg, vsdx | **ONLYOFFICE** - the office engine the Office editor app brings, or a connected document server: a PNG of the first page, at most 320 px, a spreadsheet laid out as wide as its columns with gridlines ([Office through OnlyOffice](#office-through-onlyoffice)) | **none here**: the Office editor app installed, or OnlyOffice configured (*Settings → External services*) |
 | **SVG** | `image/svg+xml` | Built-in: resvg compiled to WebAssembly, run in-process by wazero, under the [SVG limits](#svg-limits); `rsvg-convert` only when the built-in engine could not draw a file | **none** (`rsvg-convert` optional, as a fallback) |
-| **Text** | txt, md, markdown, text | Built-in Go: the first lines (at most 8 KiB read, 16 lines) on a light page in the embedded Go Mono, a Markdown heading bold without its `#`; a picture the file names is a line of its text, never fetched. Go Mono has Latin, Greek and Cyrillic: a file whose drawn lines hold a letter in another script (Korean, Chinese, Japanese, Arabic, Hebrew, Thai, …) is `skipped` as `no_glyphs` and keeps its type icon (notes below) | **none** |
-| **Archive** | zip, tar, tar.gz / tgz, tar.bz2 | Built-in Go: the top-level names (a folder bold, with its slash) under a strip with the kind and the number of entries. A ZIP's central directory only; a tar's headers in order, until the list is full. Nothing is unpacked, and every read is bounded (below). A drawn name in a script Go Mono does not have: `skipped` as `no_glyphs`, like a text file | **none** |
+| **Text** | txt, md, markdown, text | Built-in Go: the first lines (at most 8 KiB read, 16 lines) on a light page in the embedded Go Mono, a Markdown heading bold without its `#`; a picture the file names is a line of its text, never fetched. Go Mono has Latin, Greek and Cyrillic: Chinese, Japanese and Korean letters are taken from Noto Sans CJK where it is installed (the full image has it); a file whose drawn lines hold a letter neither has (Arabic, Hebrew, Thai, …; without Noto Sans CJK also Korean, Chinese, Japanese) is `skipped` as `no_glyphs` and keeps its type icon (notes below) | **none** (Noto Sans CJK optional) |
+| **Archive** | zip, tar, tar.gz / tgz, tar.bz2 | Built-in Go: the top-level names (a folder bold, with its slash) under a strip with the kind and the number of entries. A ZIP's central directory only; a tar's headers in order, until the list is full. Nothing is unpacked, and every read is bounded (below). A drawn name in a script the server has no font for: `skipped` as `no_glyphs`, like a text file | **none** (Noto Sans CJK optional) |
 | **Placeholder** | everything else - 3D models, code, raw docs, … | Built-in Go - a tinted card with the extension centred (colour hashed from the extension) | **none** |
 
 Notes:
@@ -1101,6 +1101,11 @@ Notes:
   was a page of boxes. Now a file whose drawn lines hold such a letter (or a
   combining mark or a digit of such a script) is `skipped` as `no_glyphs`,
   keeps its type icon and carries no marker: nothing is wrong with the file.
+  A letter Go Mono lacks is looked up in **Noto Sans
+  CJK**, when the server has it at the place Alpine, Debian, Ubuntu, Fedora or
+  Arch installs it (`NotoSansCJK-Regular.ttc`, read from disk as needed, never
+  loaded whole). The full image does, for PDFs; `:slim` does not and keeps the
+  icon. A file skipped before the font was there is drawn at the next listing.
   The explorer's own cards for a text file under 4 MB are drawn by the
   browser and show its lines in any script; the server's picture is what a
   folder's prints, an archive's card and a larger text file show. Only what
@@ -1262,7 +1267,8 @@ imagemagick-heic → libheif for ImageMagick (0.50, +3 MB, decoders only)
 libheif-libde265 → libheif's HEVC decoder, which a HEIC needs (libheif depends
                    on it; named so it cannot go missing); whether HEIC really
                    decodes is `thumbs.heic`
-fonts (noto/liberation/dejavu)  → so PDF text isn't rendered as boxes
+fonts (noto/liberation/dejavu)  → so PDF text isn't rendered as boxes; Noto Sans
+                   CJK also draws Chinese, Japanese and Korean text thumbnails
 ```
 
 Office documents need nothing in the image: the office engine the Office

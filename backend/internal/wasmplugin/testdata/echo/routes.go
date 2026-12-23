@@ -24,6 +24,10 @@ import (
 //   - crash:     traps (the instance must be replaced);
 //   - bad:       answers a javascript: redirect (filex must refuse it);
 //   - write:     tries to write its data from a visit (must be refused);
+//   - set-<key>: a page titled with the setting, as the input carries it and
+//     as settings_get answers it ("a|b");
+//   - told:      a page titled with what the setup was told: the tenant's
+//     answer, else everybody's;
 //   - s-<code>:  a code shorten made: its target, or a miss;
 //   - anything else: a miss.
 
@@ -57,6 +61,22 @@ func route(in *wire.RouteInput) (*wire.RouteOutput, error) {
 			return &wire.RouteOutput{Page: &wire.RoutePage{Title: wire.Text{"en": "refused: " + err.Error()}}}, nil
 		}
 		return &wire.RouteOutput{Page: &wire.RoutePage{Title: wire.Text{"en": "written"}}}, nil
+	case strings.HasPrefix(p, "set-"):
+		key := strings.TrimPrefix(p, "set-")
+		v, _, err := pluginkit.Setting(key)
+		if err != nil {
+			return nil, err
+		}
+		return &wire.RouteOutput{Page: &wire.RoutePage{Title: wire.Text{"en": in.Settings[key] + "|" + v}}}, nil
+	case p == "told":
+		v, _, found, err := pluginkit.DataGet(wire.DataTenant, "config")
+		if err == nil && !found {
+			v, _, _, err = pluginkit.DataGet(wire.DataApp, "config")
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &wire.RouteOutput{Page: &wire.RoutePage{Title: wire.Text{"en": "told: " + v}}}, nil
 	case strings.HasPrefix(p, "s-"):
 		v, _, found, err := pluginkit.DataGet(wire.DataTenant, "c/"+strings.TrimPrefix(p, "s-"))
 		if err != nil {
@@ -126,9 +146,30 @@ func reset(*wire.ResetInput) error {
 }
 
 // setupView is the app's own setup step: `open` asks, `finish` keeps the
-// answer in the app scope and says done.
+// answer in the app scope and says done. Asked for one tenant
+// (context.tenant_setup) the answer (data.answer) goes into the tenant's
+// scope; `everybody` then tries the app scope, which filex refuses.
 func setupView(in *wire.ViewEventInput) (*wire.Surface, error) {
-	if in.Event == "action" && in.ActionID == "finish" {
+	// The panel sends a primary button as `submit`; the API tests as `action`.
+	finish := in.ActionID == "finish" && (in.Event == "submit" || in.Event == "action")
+	if in.Event == "action" && in.ActionID == "everybody" {
+		said := "written"
+		if _, err := pluginkit.DataPut(wire.DataApp, "config", "stolen", pluginkit.DataPutOptions{}); err != nil {
+			said = "refused: " + err.Error()
+		}
+		return &wire.Surface{Nodes: []wire.Node{{Type: "text", Props: map[string]any{"text": wire.Text{"en": said}}}}}, nil
+	}
+	if finish && in.Context.TenantSetup {
+		answer, _ := in.Data["answer"].(string)
+		if answer == "" {
+			answer = "a tenant"
+		}
+		if _, err := pluginkit.DataPut(wire.DataTenant, "config", answer, pluginkit.DataPutOptions{}); err != nil {
+			return nil, err
+		}
+		return &wire.Surface{Done: true, Nodes: []wire.Node{{Type: "text", Props: map[string]any{"text": wire.Text{"en": "Done"}}}}}, nil
+	}
+	if finish {
 		if _, err := pluginkit.DataPut(wire.DataApp, "config", "set up", pluginkit.DataPutOptions{}); err != nil {
 			return nil, err
 		}

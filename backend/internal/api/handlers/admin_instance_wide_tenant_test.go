@@ -101,6 +101,12 @@ var instanceWideRoutes = []struct {
 	{"app thumbnail limits", http.MethodPut, "/api/admin/app-plugins/1/thumbnails", map[string]any{"timeout_s": 60}},
 	// Whether an app's viewer runs on every tenant's share links (0.63).
 	{"app share links", http.MethodPut, "/api/admin/app-plugins/1/share-links", map[string]any{"enabled": true}},
+	// An app in every tenant: which tenants it runs in, and the settings no
+	// tenant changes (handlers/tenant_apps.go). A tenant's own doors are
+	// /api/admin/tenant/apps.
+	{"app tenants read", http.MethodGet, "/api/admin/app-plugins/1/tenants", nil},
+	{"app tenant switch", http.MethodPut, "/api/admin/app-plugins/1/tenants/1", map[string]any{"allowed": true}},
+	{"app setting locks", http.MethodPut, "/api/admin/app-plugins/1/setting-locks", map[string]any{"keys": []string{}}},
 	// The files an administrator adds to an app (0.57): the platform's, like
 	// the app they are served to.
 	{"app extras read", http.MethodGet, "/api/admin/app-plugins/1/extras", nil},

@@ -399,14 +399,14 @@ func TestSettings_SecretsAreSealedAndMasked(t *testing.T) {
 	p, _ := h.reg.ByID(st.ID)
 	raw, _ := h.reg.opts.Store.GetAppPluginSettings(context.Background(), st.ID)
 	assert.True(t, strings.HasPrefix(raw["api_key"], "enc:"), raw["api_key"])
-	open, err := h.reg.openSettings(context.Background(), p)
+	open, err := h.reg.openSettings(context.Background(), p, 0)
 	require.NoError(t, err)
 	assert.Equal(t, "s3cret", open["api_key"])
-	assert.NotContains(t, h.reg.publicSettings(context.Background(), p), "api_key")
+	assert.NotContains(t, h.reg.publicSettings(context.Background(), p, 0), "api_key")
 
 	// Sending the mask back keeps the secret; sending a value replaces it.
 	require.NoError(t, h.reg.PutSettings(context.Background(), st.ID, map[string]string{"tsa_url": "https://tsa2", "api_key": secretMask}))
-	open, _ = h.reg.openSettings(context.Background(), p)
+	open, _ = h.reg.openSettings(context.Background(), p, 0)
 	assert.Equal(t, "s3cret", open["api_key"])
 	assert.Equal(t, "https://tsa2", open["tsa_url"])
 }

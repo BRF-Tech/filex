@@ -54,6 +54,7 @@ const FALLBACK_PROPS = [
   'sidenav',
   'connections',
   'uiProfile',
+  'fill',
 ] as const;
 
 function elementPropNames(): readonly string[] {
@@ -127,6 +128,8 @@ export const FileManager = createComponent({
     onNavigate: 'navigate',
     // #162 - the "App store" row (config.appStorePage).
     onOpenAppStore: 'open-app-store',
+    // #501 - light or dark as it is on screen.
+    onThemeChange: 'theme-change',
   },
 });
 
@@ -188,4 +191,10 @@ export type FilexSelectionChangeDetail = Array<{
 /** `navigate`: the folder now on screen (task #491). */
 export interface FilexNavigateDetail {
   path: string;
+}
+
+/** `theme-change`: the mode set, and whether it comes to dark (task #501). */
+export interface FilexThemeChangeDetail {
+  mode: 'light' | 'dark' | 'auto';
+  dark: boolean;
 }

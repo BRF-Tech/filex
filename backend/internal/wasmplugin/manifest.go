@@ -169,6 +169,9 @@ func (m *Manifest) Validate() error {
 			return fmt.Errorf("manifest: settings[%d] %q: a choice with no options", i, f.Key)
 		}
 		fieldKeys[f.Key] = true
+		if f.TenantScoped && kindOf(m) == KindLanguagePack {
+			return fmt.Errorf("manifest: settings[%d] %q: a language pack is the whole install's - leave tenant_scoped out", i, f.Key)
+		}
 	}
 	for i := range m.Settings {
 		f := &m.Settings[i]

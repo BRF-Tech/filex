@@ -54,6 +54,9 @@ func EndpointHash(endpoint string) string {
 // ServiceOf is the push service an endpoint belongs to (its host), for a
 // person reading their device list.
 func ServiceOf(endpoint string) string {
+	if strings.HasPrefix(endpoint, apnsPrefix) {
+		return "push.apple.com"
+	}
 	u, err := url.Parse(endpoint)
 	if err != nil {
 		return ""

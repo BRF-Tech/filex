@@ -18,9 +18,9 @@ import (
 // docs/APP-PLUGINS-API.md → An app's own data. The store is internal/appdata;
 // this file is the host functions in front of it and the one decision they
 // add: WHICH tenant a call's `tenant` scope is. The app names `tenant` or
-// `app`; the host maps `tenant` to the call's tenant - the person's on a call
-// made for a person, the visited address's on a route visit - so an app
-// cannot read or write another tenant's keys by spelling them.
+// `app`; the host maps `tenant` to the call's tenant - the one whose settings
+// the call reads - so an app cannot read or write another tenant's keys by
+// spelling them.
 
 // routeHostFns are the host functions a route visit may reach.
 var routeHostFns = map[string]bool{
@@ -31,21 +31,19 @@ var routeHostFns = map[string]bool{
 // routeDenied is the one sentence a route visit is refused with.
 const routeDenied = "a route visit reads and counts the app's data and nothing else"
 
-// dataTenant is the tenant of the call's `tenant` scope.
-func (s *Scope) dataTenant(ctx context.Context) int64 {
+// dataTenant is the tenant of the call's `tenant` scope: the one whose
+// settings the call reads (callTenants, settingsTenant), so a job nobody
+// asked for works with one tenant's address AND that tenant's records. An
+// error is a refusal: answering with the platform's data would mix the two.
+func (s *Scope) dataTenant(ctx context.Context) (int64, error) {
 	if s.tenantSet {
-		return s.tenant
+		return s.tenant, nil // also where there is one tenant only
 	}
-	if !s.reg.opts.MultiTenant {
-		return 0
+	tenants, err := s.callTenants(ctx)
+	if err != nil {
+		return 0, hostErr(wire.ErrUnavailable, "the call's tenant could not be read")
 	}
-	switch {
-	case s.actor != nil:
-		return s.reg.tenantKey(ctx, tenantOf(s.actor))
-	case s.page != nil:
-		return s.reg.tenantKey(ctx, s.page.TenantID)
-	}
-	return 0
+	return settingsTenant(tenants), nil
 }
 
 // setTenant fixes the call's tenant (a route visit: the address's).
@@ -57,14 +55,23 @@ func (r *Registry) tenantKey(ctx context.Context, providerID int64) int64 {
 	if providerID <= 0 || r.opts.Store == nil {
 		return 0
 	}
-	if v, ok := r.tenantKeys.Load(providerID); ok {
-		e := v.(tenantKeyEntry)
-		if time.Since(e.at) < time.Minute {
+	v, known := r.tenantKeys.Load(providerID)
+	if known {
+		if e := v.(tenantKeyEntry); time.Since(e.at) < time.Minute {
 			return e.key
 		}
 	}
 	key := providerID
-	if p, err := r.opts.Store.GetProvider(ctx, providerID); err == nil && p != nil && p.IsSupertenant {
+	p, err := r.opts.Store.GetProvider(ctx, providerID)
+	if err != nil {
+		// Not kept: the next call asks again. What was read before still
+		// holds - a tenant does not become the platform's own.
+		if known {
+			return v.(tenantKeyEntry).key
+		}
+		return key
+	}
+	if p != nil && p.IsSupertenant {
 		key = 0
 	}
 	r.tenantKeys.Store(providerID, tenantKeyEntry{key: key, at: time.Now()})
@@ -90,7 +97,11 @@ func (s *Scope) dataScope(ctx context.Context, scope string) (string, error) {
 	case wire.DataApp:
 		return appdata.AppScope, nil
 	case wire.DataTenant, "":
-		return appdata.TenantScope(s.dataTenant(ctx)), nil
+		tenant, err := s.dataTenant(ctx)
+		if err != nil {
+			return "", err
+		}
+		return appdata.TenantScope(tenant), nil
 	}
 	return "", hostErr(wire.ErrInvalid, "scope is tenant or app")
 }
@@ -164,6 +175,9 @@ func hfDataPut(ctx context.Context, s *Scope, raw json.RawMessage) (any, error) 
 	if err != nil {
 		return nil, err
 	}
+	if err := s.appScopeWrite(in.Scope); err != nil {
+		return nil, err
+	}
 	sc, err := s.dataScope(ctx, in.Scope)
 	if err != nil {
 		return nil, err
@@ -186,6 +200,9 @@ func hfDataDelete(ctx context.Context, s *Scope, raw json.RawMessage) (any, erro
 	}
 	st, err := s.store()
 	if err != nil {
+		return nil, err
+	}
+	if err := s.appScopeWrite(in.Scope); err != nil {
 		return nil, err
 	}
 	sc, err := s.dataScope(ctx, in.Scope)
@@ -246,6 +263,9 @@ func hfDataIncr(ctx context.Context, s *Scope, raw json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
+	if err := s.appScopeWrite(in.Scope); err != nil {
+		return nil, err
+	}
 	sc, err := s.dataScope(ctx, in.Scope)
 	if err != nil {
 		return nil, err
@@ -304,7 +324,11 @@ func (r *Registry) linkLive(ctx context.Context, s *Scope, token string) bool {
 	if token == "" || len(token) > 256 || r.opts.Store == nil {
 		return false
 	}
-	k := linkLiveKey{strings.ToLower(token), s.dataTenant(ctx)}
+	tenant, err := s.dataTenant(ctx)
+	if err != nil {
+		return false
+	}
+	k := linkLiveKey{strings.ToLower(token), tenant}
 	now := time.Now()
 	r.linkMu.Lock()
 	if e, ok := r.linkCache[k]; ok && now.Sub(e.at) < linkLiveTTL {
@@ -312,7 +336,7 @@ func (r *Registry) linkLive(ctx context.Context, s *Scope, token string) bool {
 		return e.live
 	}
 	r.linkMu.Unlock()
-	live := r.linkLiveNow(ctx, s, token)
+	live := r.linkLiveNow(ctx, tenant, token)
 	r.linkMu.Lock()
 	if r.linkCache == nil || len(r.linkCache) >= 50000 {
 		r.linkCache = map[linkLiveKey]linkLiveEntry{}
@@ -330,7 +354,7 @@ func (r *Registry) ForgetLinkLive() {
 	r.linkMu.Unlock()
 }
 
-func (r *Registry) linkLiveNow(ctx context.Context, s *Scope, token string) bool {
+func (r *Registry) linkLiveNow(ctx context.Context, tenant int64, token string) bool {
 	sh, err := r.opts.Store.GetShareByToken(ctx, strings.ToLower(token))
 	if err != nil || sh == nil || sh.IsApp() {
 		return false
@@ -339,7 +363,7 @@ func (r *Registry) linkLiveNow(ctx context.Context, s *Scope, token string) bool
 	if sh.RevokedAt != nil || sh.IsExpired(now) {
 		return false
 	}
-	if r.opts.MultiTenant && r.tenantKey(ctx, sh.TenantID) != s.dataTenant(ctx) {
+	if r.opts.MultiTenant && r.tenantKey(ctx, sh.TenantID) != tenant {
 		return false
 	}
 	if sh.CreatedBy != nil {

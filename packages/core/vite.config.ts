@@ -6,6 +6,9 @@ import { resolve } from 'path';
 // plugin's own note for why library mode forces the question, and why the
 // web-component build has to use the very same plugin.
 import { fontsAsFiles } from '../../scripts/vite-fonts-as-files.mjs';
+// What the viewers' libraries fetch by address (pdf.js's worker, the 3D
+// decoders) the same way: files of the package, not a CDN's.
+import { viewerFiles, viewerLicences } from '../../scripts/vite-viewer-files.mjs';
 import type { Rollup } from 'vite';
 import { lazySurfaceChunks } from './lazySurfaces';
 // A TypeScript diagnostic in the declaration build fails the build instead of
@@ -54,6 +57,8 @@ const output: Rollup.OutputOptions = {
 export default defineConfig({
   plugins: [
     fontsAsFiles(resolve(__dirname, 'src/assets/fonts'), resolve(__dirname, 'dist')),
+    viewerFiles(),
+    viewerLicences(),
     vue({ customElement: false }),
     dts({
       entryRoot: 'src',

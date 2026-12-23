@@ -30,8 +30,9 @@ import (
 // AppThumbs is what the pipeline asks about thumbnails drawn by apps.
 type AppThumbs interface {
 	// ThumbChain is the handlers that draw a file of this name and type, in
-	// the order they are asked (assoc.Service.Chain, capability thumbnail).
-	ThumbChain(ctx context.Context, name, mime string) assoc.Chain
+	// the order they are asked (assoc.Service.Chain, capability thumbnail),
+	// without the apps that are off for the storage's tenant.
+	ThumbChain(ctx context.Context, storageID int64, name, mime string) assoc.Chain
 	// DrawThumbnail asks the app behind h to draw one file: a PNG or a JPEG,
 	// or an *assoc.DrawError.
 	DrawThumbnail(ctx context.Context, h assoc.Handler, req assoc.DrawRequest) ([]byte, error)
@@ -138,7 +139,7 @@ func (p *Pipeline) chainFor(ctx context.Context, n *model.Node) assoc.Chain {
 	if p.apps == nil {
 		return assoc.Chain{On: assoc.ThumbDefault(officeKind(n) && p.officeReady(ctx), builtinDraws(n), nil)}
 	}
-	return p.apps.ThumbChain(ctx, n.Name, mime)
+	return p.apps.ThumbChain(ctx, n.StorageID, n.Name, mime)
 }
 
 // appDraws reports whether an app is on in n's chain (so a listing draws a

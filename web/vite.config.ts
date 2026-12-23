@@ -4,6 +4,8 @@ import { VitePWA } from 'vite-plugin-pwa';
 import path from 'node:path';
 // Shared with scripts/i18n-export.mjs (types: i18n-catalogue.d.mts).
 import { catalogueFiles } from '../scripts/lib/i18n-catalogue.mjs';
+// The licences of the third-party files the viewers fetch.
+import { viewerLicences } from '../scripts/vite-viewer-files.mjs';
 // The manifest and the worker's options (task #190: a test reads them).
 import { PWA_INCLUDE_ASSETS, PWA_MANIFEST, PWA_WORKBOX } from './pwa.config';
 
@@ -71,6 +73,7 @@ const devApi = process.env.FILEX_DEV_API || 'http://localhost:5212';
 export default defineConfig({
   plugins: [
     i18nCatalogue(),
+    viewerLicences(),
     vue({
       template: {
         compilerOptions: {
@@ -158,6 +161,9 @@ export default defineConfig({
           // Keep the shared HTTP client in the offline shell without pushing
           // the explorer entry past Workbox's per-file limit.
           http: ['axios'],
+          // The panel's own strings, for the same reason: they are read at
+          // start and precached as before, in a file of their own.
+          strings: ['en', 'tr'].map((l) => path.resolve(__dirname, `src/locales/${l}.json`)),
         },
       },
     },

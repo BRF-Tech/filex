@@ -275,3 +275,20 @@ type AppPluginVersion struct {
 	ReplacedBy      *int64    `json:"replaced_by,omitempty"`
 	ReplacedAt      time.Time `json:"replaced_at"`
 }
+
+// AppPluginTenant is what one tenant's row says about an installed app
+// (migration 00154). No row reads as the zero value: the app runs.
+type AppPluginTenant struct {
+	PluginID int64 `json:"plugin_id"`
+	TenantID int64 `json:"tenant_id"`
+	// Blocked: the platform operator does not let the app run for the tenant.
+	Blocked bool `json:"blocked"`
+	// SwitchedOff: the tenant's own administrator switched it off.
+	SwitchedOff bool `json:"switched_off"`
+	// SetupDoneAt is when the tenant finished the app's setup for itself,
+	// unix seconds; 0 = never.
+	SetupDoneAt int64 `json:"setup_done_at"`
+}
+
+// Off reports whether the app does not run for the tenant, whoever said so.
+func (t AppPluginTenant) Off() bool { return t.Blocked || t.SwitchedOff }

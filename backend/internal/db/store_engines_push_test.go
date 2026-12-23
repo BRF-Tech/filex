@@ -112,6 +112,43 @@ func TestPushOnEveryEngine(t *testing.T) {
 			require.NoError(t, err)
 			require.EqualValues(t, 1, count)
 
+			// The phone apps (00153_push_kinds): a device keeps its kind and
+			// the API key that registered it, a device without one is a
+			// browser's, and a deleted key takes its devices with it.
+			require.Equal(t, model.PushKindWeb, mine[0].Kind, "a device saved without a kind")
+			require.Zero(t, mine[0].TokenID)
+			key, err := store.CreateAPIToken(ctx, &model.APIToken{UserID: me.ID, Label: "phone", TokenHash: "hash-phone", Scopes: "read", Kind: model.TokenKindUser})
+			require.NoError(t, err)
+			iphone := &model.PushSubscription{UserID: me.ID, TokenID: key.ID, Kind: model.PushKindAPNs,
+				Endpoint: "apns:production:ab", EndpointHash: "h-iphone", P256dh: "p6", Auth: "a6", ThroughID: 60}
+			byKey, err := store.SavePushSubscription(ctx, iphone)
+			require.NoError(t, err)
+			require.Equal(t, model.PushKindAPNs, byKey.Kind)
+			require.Equal(t, key.ID, byKey.TokenID)
+			// Registered again with another key: that key's now, the same row.
+			key2, err := store.CreateAPIToken(ctx, &model.APIToken{UserID: me.ID, Label: "phone 2", TokenHash: "hash-phone-2", Scopes: "read", Kind: model.TokenKindUser})
+			require.NoError(t, err)
+			iphone.TokenID = key2.ID
+			moved, err := store.SavePushSubscription(ctx, iphone)
+			require.NoError(t, err)
+			require.Equal(t, byKey.ID, moved.ID)
+			require.Equal(t, key2.ID, moved.TokenID)
+			// A mark moves back too (a pass that was told to wait).
+			ok, err = store.AdvancePushMark(ctx, moved.ID, 60, 70)
+			require.NoError(t, err)
+			require.True(t, ok)
+			ok, err = store.AdvancePushMark(ctx, moved.ID, 70, 65)
+			require.NoError(t, err)
+			require.True(t, ok)
+			require.NoError(t, store.DeleteAPIToken(ctx, key.ID))
+			count, err = store.CountPushSubscriptions(ctx)
+			require.NoError(t, err)
+			require.EqualValues(t, 2, count, "the key that no longer has the device took it along")
+			require.NoError(t, store.DeleteAPIToken(ctx, key2.ID))
+			count, err = store.CountPushSubscriptions(ctx)
+			require.NoError(t, err)
+			require.EqualValues(t, 1, count, "a deleted key left its device behind")
+
 			// The VAPID key: made once, and a rotation forgets every device.
 			k, err := store.GetPushVAPIDKey(ctx)
 			require.NoError(t, err)

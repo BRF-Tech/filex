@@ -1,7 +1,22 @@
 {
   "repo": "BRF-Tech/filex",
-  "generatedAt": "2026-12-21",
+  "generatedAt": "2026-12-23",
   "releases": [
+    {
+      "tag": "v0.73.3",
+      "date": "2026-12-23T06:35:23Z",
+      "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.73.3",
+      "prerelease": false,
+      "headline": null,
+      "groups": [],
+      "prose": "## What changed\n\nA security patch for installs that run several tenants (`FILEX_MULTI_TENANT`).\nIf yours does, please upgrade: updating the server is the whole fix, with no\nmigration and nothing to configure. An install without tenants, which is the\ndefault, is not affected.\n\n### Security\n\n- **The archive routes check which tenant a storage belongs to**.\n\n[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0733---2026-12-23), with each security fix in full.\n\n- **Documentation** - <https://docs.filex.sh>\n- **Report a bug** - <https://github.com/BRF-Tech/filex/issues>\n- **Full changelog** - <https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>\n- **Every release** - <https://github.com/BRF-Tech/filex/releases>",
+      "images": [
+        "ghcr.io/brf-tech/filex:slim-v0.73.3",
+        "ghcr.io/brf-tech/filex:full-v0.73.3"
+      ],
+      "hasDesktop": false,
+      "assetCount": 15
+    },
     {
       "tag": "v0.73.2",
       "date": "2026-12-21T22:26:09Z",

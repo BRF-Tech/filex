@@ -3,8 +3,10 @@ package auth
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -148,15 +150,9 @@ func APITokenMiddleware(store db.Store, oauth ...MCPOAuthDoor) func(http.Handler
 				writeAuthErr(w, http.StatusUnauthorized, "invalid api token")
 				return
 			}
-			username, ok := admitTokenOwner(w, r, store, user, tok)
-			if !ok {
-				return
+			if r, ok := asTokenOwner(w, r, store, user, tok); ok {
+				next.ServeHTTP(w, r)
 			}
-
-			ctx = WithUser(ctx, user)
-			ctx = WithToken(ctx, tok)
-			ctx = WithTokenUser(ctx, username)
-			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }
@@ -182,14 +178,9 @@ func MiddlewareWithToken(store db.Store, required bool) func(http.Handler) http.
 							// A token that matched is this request's credential:
 							// an owner it refuses is refused here, never handed
 							// to the session chain below.
-							username, ok := admitTokenOwner(w, r, store, user, tok)
-							if !ok {
-								return
+							if r, ok := asTokenOwner(w, r, store, user, tok); ok {
+								next.ServeHTTP(w, r)
 							}
-							ctx = WithUser(ctx, user)
-							ctx = WithToken(ctx, tok)
-							ctx = WithTokenUser(ctx, username)
-							next.ServeHTTP(w, r.WithContext(ctx))
 							return
 						}
 					}
@@ -199,6 +190,87 @@ func MiddlewareWithToken(store db.Store, required bool) func(http.Handler) http.
 			fallthroughHandler.ServeHTTP(w, r)
 		})
 	}
+}
+
+// Readmit judges a request that is still running once more, by the rows as
+// they are NOW: the key it came with exists, has not run out and still belongs
+// to an account that may use it (admitTokenOwner, as at the door), or, without
+// a key, the session's account may still act. It goes on with the fresh key
+// and account on the context, so everything after it - the verbs, the tenant,
+// the confinement - reads what the key grants now.
+//
+// It is for a request that lasts: a file uploaded in one request
+// (handlers/upload_resumable.go) sends for hours, and a key revoked meanwhile
+// would otherwise still store it. The key and the account are read by id: a
+// session's own token may run out while a file it began is on its way, which
+// ends no upload; the account is asked again.
+//
+// A database that does not answer is a 503, never "no such key": a client
+// ends the upload over a 4xx.
+func Readmit(store db.Store) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := r.Context()
+			tok, user := TokenFrom(ctx), UserFrom(ctx)
+			if user == nil {
+				writeAuthErr(w, http.StatusUnauthorized, "unauthorized")
+				return
+			}
+			unread := func(err error) bool {
+				if err == nil || errors.Is(err, sql.ErrNoRows) {
+					return false
+				}
+				writeAuthErr(w, http.StatusServiceUnavailable, "the account could not be checked; try again")
+				return true
+			}
+			id := user.ID
+			if tok != nil {
+				fresh, err := store.GetAPITokenByID(ctx, tok.ID)
+				if unread(err) {
+					return
+				}
+				if err != nil || fresh == nil || fresh.TokenHash != tok.TokenHash ||
+					(fresh.ExpiresAt != nil && fresh.ExpiresAt.Before(time.Now())) {
+					writeAuthErr(w, http.StatusUnauthorized, "invalid api token")
+					return
+				}
+				tok, id = fresh, fresh.UserID
+			}
+			user, err := store.GetUser(ctx, id)
+			if unread(err) {
+				return
+			}
+			if err != nil || user == nil {
+				writeAuthErr(w, http.StatusUnauthorized, "unauthorized")
+				return
+			}
+			if tok != nil {
+				if r, ok := asTokenOwner(w, r, store, user, tok); ok {
+					next.ServeHTTP(w, r)
+				}
+				return
+			}
+			if RefuseBlockedAccount(w, r, store, user) {
+				return
+			}
+			r = r.WithContext(WithUser(ctx, user))
+			if refuseTwoFactorPending(w, r, user) {
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// asTokenOwner is the request acting as tok's owner, once admitTokenOwner has
+// let them in; false when it answered the request itself.
+func asTokenOwner(w http.ResponseWriter, r *http.Request, store db.Store, user *model.User, tok *model.APIToken) (*http.Request, bool) {
+	username, ok := admitTokenOwner(w, r, store, user, tok)
+	if !ok {
+		return nil, false
+	}
+	ctx := WithToken(WithUser(r.Context(), user), tok)
+	return r.WithContext(WithTokenUser(ctx, username)), true
 }
 
 // admitTokenOwner asks everything a door must know about the owner of a

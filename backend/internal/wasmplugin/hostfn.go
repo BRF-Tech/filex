@@ -401,7 +401,11 @@ func hfSettingsGet(ctx context.Context, s *Scope, in json.RawMessage) (any, erro
 	if err := json.Unmarshal(in, &req); err != nil {
 		return nil, hostErr(wire.ErrInvalid, "bad json")
 	}
-	vals, err := s.reg.openSettings(ctx, s.plugin)
+	tenants, err := s.callTenants(ctx)
+	if err != nil {
+		return nil, hostErr(wire.ErrUnavailable, "settings: "+err.Error())
+	}
+	vals, err := s.reg.openSettings(ctx, s.plugin, settingsTenant(tenants))
 	if err != nil {
 		return nil, hostErr(wire.ErrUnavailable, "settings: "+err.Error())
 	}
@@ -593,7 +597,10 @@ func (s *Scope) mayList(ctx context.Context, storageID int64, storageName, rel s
 		return false
 	}
 	if s.system {
-		return true
+		// The files of a tenant the app is off for are not told to its
+		// wake-up: it would remind, mail and schedule for a tenant that
+		// switched it off.
+		return !s.waking || !s.offOnStorage(ctx, storageID)
 	}
 	return s.reg.visible == nil || s.reg.visible(ctx, s.actor, storageID, rel)
 }

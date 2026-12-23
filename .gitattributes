@@ -91,6 +91,7 @@ backend/internal/e2edecrypt/testdata/vault-web/** -text -eol
 *.woff  binary
 *.woff2 binary
 *.ttf   binary
+*.ttc   binary
 *.docx  binary
 *.xlsx  binary
 *.pptx  binary

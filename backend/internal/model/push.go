@@ -23,6 +23,11 @@ type PushSubscription struct {
 	// Service is the push service's host (fcm.googleapis.com,
 	// web.push.apple.com ...), filled when answered.
 	Service string `json:"service,omitempty"`
+	// Kind is how a push reaches the device (PushKind...).
+	Kind string `json:"kind"`
+	// TokenID is the API key that registered the device, 0 for a browser
+	// signed in as the person. The device goes when the key does.
+	TokenID int64 `json:"-"`
 	// ThroughID is the device's mark: every notification at or below it has
 	// been pushed to it or passed over. A compare-and-set moves it, so two
 	// servers never push one row twice.
@@ -33,6 +38,19 @@ type PushSubscription struct {
 	CreatedAt time.Time  `json:"created_at"`
 	LastOKAt  *time.Time `json:"last_ok_at,omitempty"`
 }
+
+// The kinds of push device (push_subscriptions.kind).
+const (
+	// PushKindWeb: a browser's own push service (RFC 8030).
+	PushKindWeb = "webpush"
+	// PushKindUnified: a UnifiedPush distributor on an Android phone. Its
+	// endpoint is a Web Push endpoint; the distributor hands the encrypted
+	// body to the app, which decrypts it.
+	PushKindUnified = "unifiedpush"
+	// PushKindAPNs: an iPhone or iPad, through the relay that holds the app's
+	// APNs key. Endpoint is `apns:<environment>:<device token>`.
+	PushKindAPNs = "apns"
+)
 
 // PushVAPIDKey is the instance's application server key (RFC 8292): made at
 // the first start, replaced only by a rotation.

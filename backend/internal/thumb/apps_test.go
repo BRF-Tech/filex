@@ -90,7 +90,7 @@ func (f *fakeApps) ThumbnailHandlers() []assoc.AppHandler {
 	return out
 }
 
-func (f *fakeApps) ThumbChain(ctx context.Context, name, mime string) assoc.Chain {
+func (f *fakeApps) ThumbChain(ctx context.Context, _ int64, name, mime string) assoc.Chain {
 	return f.svc.Chain(ctx, assoc.CapThumbnail, name, mime)
 }
 

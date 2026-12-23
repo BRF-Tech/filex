@@ -16,9 +16,11 @@ import (
 // drawn in Go Mono, which has Latin, Greek and Cyrillic and nothing of those
 // scripts: every letter it lacks was drawn as its empty "missing" glyph. Such
 // a file now keeps its type icon, skipped as no_glyphs, and nothing of it is
-// cached.
+// cached. These tests are a server without Noto Sans CJK, whatever the machine
+// that runs them has; cjkfont_test.go is one with it.
 
 func TestText_ScriptTheFontLacksKeepsTheTypeIcon(t *testing.T) {
+	setCJK(t, nil)
 	for name, body := range map[string]string{
 		// The issue's own file: two lines the font draws, four it cannot.
 		"issue199.txt": "FILEX TEST 12345\n한국어 테스트\n대한민국 서울특별시\nEnglish ABCDEF\n日本語テスト\n中文测试\n",
@@ -77,6 +79,7 @@ func TestText_LegibleLinesAreDrawn(t *testing.T) {
 // lacks keeps the archive's type icon. A name a Mac wrote (a base letter and
 // a combining accent) is drawn as the composed letter the font has.
 func TestArchive_NamesTheFontLacks(t *testing.T) {
+	setCJK(t, nil)
 	f := newArchiveFixture(t, nil)
 	n := f.put("belgeler.zip", zipOf(t, []string{"README.md", "회의록.txt", "docs/a.md"}, false))
 	require.ErrorIs(t, f.p.GenerateThumb(context.Background(), n), ErrSkipped)

@@ -753,7 +753,7 @@ is the honest form of that proof.
 | `/api/admin/captcha` | Switch the [bot check](BOT-PROTECTION.md) off for every tenant's sign-in and links, or point it at their own keys. One setting for the instance: a tenant's address and a typed realm are checked with it. |
 | `/api/admin/providers` | Tenant lifecycle. |
 | `/api/admin/plugins` | Install a process filex runs. The tenancy check runs **before** the `plugins_disabled` 503, so the refusal does not disclose whether plugins are switched on. |
-| `/api/admin/app-plugins` | Apps are instance-wide (the table has no tenant column): install one into every tenant's file menu, change its grants and settings, or force-lift the file locks it holds. An app's setup (the addresses of its public routes, 0.60) is the operator's too; what the app KEEPS is held to each tenant - its own data's `tenant` scope is the tenant of the person, or of the address, a call is made for, so a short link made in one tenant is not found on another tenant's address ([APP-PLUGINS-API.md → An app's own data](APP-PLUGINS-API.md#an-apps-own-data-060)). A route's host of its own belongs to one tenant. |
+| `/api/admin/app-plugins` | Apps are instance-wide (the table has no tenant column): install one into every tenant's file menu, change its grants and settings, or force-lift the file locks it holds. An app's setup (the addresses of its public routes, 0.60) is the operator's too; what the app KEEPS is held to each tenant - its own data's `tenant` scope is the tenant of the person, of the address or, for work nobody asked for, of the storage a call is made for, so a short link made in one tenant is not found on another tenant's address ([APP-PLUGINS-API.md → An app's own data](APP-PLUGINS-API.md#an-apps-own-data-060)). A route's host of its own belongs to one tenant. What a tenant's administrator may decide about an installed app has a door of its own ([Apps in a tenant](#apps-in-a-tenant)). |
 | `/api/admin/plugin-requests` | An [install request](APP-PLUGINS.md#install-requests) asks for an instance-wide plugin: leaving, reading, approving and rejecting one are the platform operator's, like the plugins themselves. |
 | `PUT /api/admin/roles/builtin` | The built-in User and Viewer roles are one row each, held by every account of every tenant without a custom role: take downloads away from everyone, or put `admin.*` into the User role and make every account on the platform a delegated administrator of its own tenant. Reading stays open - a tenant's admin needs to see what their people start from - and a tenant's own roles are custom roles (`permission_rules.provider_id`). |
 | `/api/admin/e2e/tenants` | Switch another tenant's end-to-end encryption off, or read every tenant's ceiling and policy: whether a tenant may use encryption at all (`providers.e2e_allowed`) is the platform operator's decision. The tenant's own policy and requests (`/api/admin/e2e`, `/api/admin/e2e/requests`) are the tenant administrator's, scoped to their tenant rather than gated; the ceiling above them is the operator's. The write is a person's too: an API key gets `403 session_required`. |
@@ -919,6 +919,85 @@ owns (found by a storage sync) and drives linked to more than one tenant are
 outside the tenant's total. `GET /api/files/quota/me` adds a `tenant` block
 only in multi-tenant mode, so switched off no screen shows a tenant. What
 counts and where it is asked: [QUOTAS.md](QUOTAS.md).
+
+### Apps in a tenant
+
+(GitHub Discussion #136.) The platform operator installs an app, once, for the
+whole installation. Which apps are installed is theirs alone. Three things of
+an installed app may be a tenant's own (migration `00154_app_plugin_tenants`;
+one place in the server decides all three, `internal/wasmplugin/tenant.go`):
+
+**1. Settings.** An app marks a setting `tenant_scoped` in its manifest when a
+tenant may have its own value of it
+([APP-PLUGINS-API.md](APP-PLUGINS-API.md#an-app-in-each-tenant)). For such a
+setting a call reads the tenant's value, then the operator's, then the
+manifest's default. A setting that is not marked, and every app made before
+this, is the operator's for everybody, as it was.
+
+- The operator may **lock** a marked setting: theirs then holds for everybody.
+  A value a tenant already gave is kept and not used, and counts again when
+  the lock is lifted. Lock an address together with its password: a password
+  locked beside an open address is refused to every tenant that types an
+  address (next point), and the tenant cannot give one of its own. The
+  switches say so under such a password.
+- **The operator's passwords do not follow a tenant's address.** Without this,
+  a tenant that pointed an address at its own server would be sent the
+  operator's password. Two rules, applied at every call:
+  - a tenant with a value of its own that may be an address - any free text;
+    not a yes/no, a number, a choice, a date, a colour or an emblem - is given
+    **none** of the operator's *secret* settings of that app: not a locked
+    one, and not one the app does not mark for tenants either;
+  - any value of its own, whatever its kind, stops the operator's marked and
+    unlocked secrets: the tenant gives its own. Locked and unmarked secrets go
+    on working then.
+- A tenant's secret is sealed with `FILEX_SECRET_KEY`, bound to the app, the
+  tenant and the setting: a sealed value copied to another tenant's row does
+  not open. No screen, answer or log carries it, not even to the tenant; the
+  operator sees *which* settings a tenant has given, never a value.
+- Where an app may connect to stays the operator's: the hosts it was granted
+  at install hold whatever address a tenant types.
+
+**2. On or off.** The operator says whether an app may run in a tenant; the
+tenant's administrator may switch it off for the tenant. Either is enough to
+stop it, and neither can undo the other. A new tenant starts with every app
+allowed and on. An app that is off for a tenant:
+
+- is offered to nobody in it - menus, screens, **+ New**, app permissions, the
+  API, MCP - and answers a call as an app that is not there;
+- opens none of the tenant's public pages, share links or addresses;
+- does no scheduled work, thumbnail or job on the tenant's storages; a job
+  that was already waiting fails with the reason;
+- keeps its data and settings for when it is switched on again.
+
+**3. Setup answers.** An app that asks questions when it is
+[set up](APP-PLUGINS.md#setting-an-app-up) and marks its setup
+`tenant_scoped` asks a tenant's administrator the same questions for their
+tenant. The answers go into the app's data of that tenant; until they are
+given, the operator's hold. **Reconfigure** erases them with the rest.
+
+**Whose call it is.** The person's tenant when somebody is signed in; for a
+link, the tenant it was made in; for an address, the tenant it belongs to. A
+call nobody made (a wake-up's scheduled work, a thumbnail) belongs to the
+storage it works on. The app's settings and its `tenant` data always come from
+the same tenant. When it is not known for certain the operator's settings and
+the platform's data are used, never another tenant's. A storage linked to
+**two or more** tenants is nobody's in particular: the operator's settings and
+the platform's data hold on it, and an app works on it as long as one of its
+tenants has the app on.
+
+**What is not per tenant.** The platform operator's own people are in no
+tenant's switch: they use an app on a tenant's storage as they do anywhere. The
+files of an app's interface are the same public files for everybody.
+Language packs, the office engine and which app opens a kind of file by default
+are the installation's.
+
+The tenant's half is on **Admin → My tenant → Apps** (for the operator, on the
+tenant's page), the operator's on the app's page → **Tenants**. A
+single-tenant installation has neither, and reads none of it.
+
+<!-- shot: tenantapps/tenant-apps-1440.png | My tenant → Apps as the tenant's administrator sees it: an app with a server and a key of the tenant's own, the platform's currency, a setting the platform locked, and an app the tenant switched off -->
+
+<!-- shot: tenantapps/app-tenants-1440.png | An app's page → Tenants as the platform operator sees it: the tenants it may run in, one that switched it off, whose settings are their own, and the settings a tenant may change -->
 
 ## 13. Deploy (Compose & Helm)
 

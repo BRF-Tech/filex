@@ -623,7 +623,7 @@ func (r *Registry) runJob(ctx context.Context, job *model.AppPluginJob, live fun
 		JobID: job.ID, ActionID: job.ActionID, Params: params, Inputs: scope.Inputs(),
 		Output: action.Output,
 		Actor:  r.wireActor(ctx, p, actor, ""),
-		Locale: job.Locale, Settings: r.publicSettings(ctx, p), Engines: r.enginesFor(ctx, p),
+		Locale: job.Locale, Settings: scope.settings(ctx), Engines: r.enginesFor(ctx, p),
 		ShareMaxTTLDays: r.linkCeiling(ctx, p),
 	}
 	inb, _ := json.Marshal(in)
@@ -1114,7 +1114,10 @@ func (r *Registry) ViewEvent(ctx context.Context, plugin, view string, storageID
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := p.Manifest.View(view); !ok {
+	// A setup view is asked by the setup doors alone (SetupView,
+	// TenantSetupView): it writes the app's answers for everybody, and this
+	// door is every signed-in person's.
+	if v, ok := p.Manifest.View(view); !ok || v.Placement == wire.PlacementSetup {
 		return nil, &CallError{Code: CodeUnsupported, Message: "no such view"}
 	}
 	release, err := p.enterCall(ctx)
@@ -1133,7 +1136,7 @@ func (r *Registry) ViewEvent(ctx context.Context, plugin, view string, storageID
 	}
 	defer scope.Close()
 	in.ViewID = view
-	in.Context = wire.CallContext{Inputs: scope.Inputs(), Locale: locale, Settings: r.publicSettings(ctx, p), Engines: r.enginesFor(ctx, p),
+	in.Context = wire.CallContext{Inputs: scope.Inputs(), Locale: locale, Settings: scope.settings(ctx), Engines: r.enginesFor(ctx, p),
 		ShareMaxTTLDays: r.linkCeiling(ctx, p)}
 	// Where a result goes when it cannot go beside its source — asked only
 	// for an app that can put one elsewhere (it costs a look at every

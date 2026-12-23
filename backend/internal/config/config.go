@@ -632,6 +632,10 @@ type NotifyConfig struct {
 	Push PushConfig `yaml:"push"`
 }
 
+// DefaultAPNsRelay is the relay the published iPhone and iPad app is served
+// by: Apple takes a push for an app only from the holder of the app's key.
+const DefaultAPNsRelay = "https://push.filex.sh"
+
 // PushConfig - Web Push. ⚠ It needs FILEX_SECRET_KEY: the VAPID private key
 // is made at the first start and stored sealed with it, never in the clear;
 // without the key push stays off and the settings pane says so.
@@ -646,6 +650,10 @@ type PushConfig struct {
 	// browsers' own (Chrome, Firefox, Safari, Edge), comma separated; `*`
 	// accepts any https host that is a name, not an address.
 	Hosts string `yaml:"hosts"`
+	// APNsRelay (FILEX_APNS_RELAY_URL) is the relay that hands pushes to
+	// Apple for the iPhone and iPad app: it holds the app's APNs key, and
+	// sees a device token and ciphertext. Empty: no push to that app.
+	APNsRelay string `yaml:"apns_relay"`
 }
 
 // QueueConfig — persistent op queue. Driver "sqlite" (default) shares
@@ -1156,7 +1164,7 @@ func Default() Config {
 		},
 		Notify: NotifyConfig{
 			Enabled: true,
-			Push:    PushConfig{Enabled: true},
+			Push:    PushConfig{Enabled: true, APNsRelay: DefaultAPNsRelay},
 		},
 		DAV: DAVConfig{
 			Enabled: true,
@@ -2066,6 +2074,10 @@ func applyEnv(c *Config) {
 	}
 	if v := os.Getenv("FILEX_PUSH_HOSTS"); v != "" {
 		c.Notify.Push.Hosts = v
+	}
+	// ⚠ LookupEnv: set and empty is how the relay is switched off.
+	if v, ok := os.LookupEnv("FILEX_APNS_RELAY_URL"); ok {
+		c.Notify.Push.APNsRelay = strings.TrimSpace(v)
 	}
 	if v := os.Getenv("FILEX_DEMO_MODE"); v != "" {
 		c.Demo.Mode = v == "1" || strings.EqualFold(v, "true")

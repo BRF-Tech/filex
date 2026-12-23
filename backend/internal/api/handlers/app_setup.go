@@ -65,15 +65,9 @@ func (h *AppPluginsAdmin) SetupView(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	req := setupViewReq{Event: "open"}
-	if r.Method == http.MethodPost {
-		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
-			writeError(w, r, http.StatusBadRequest, "bad_json", nil)
-			return
-		}
-		if req.Event == "" {
-			req.Event = "open"
-		}
+	req, ok := readSetupViewReq(w, r)
+	if !ok {
+		return
 	}
 	s, done, err := h.Registry.SetupView(r.Context(), p.Row.ID, auth.UserFrom(r.Context()), langOf(r),
 		wire.ViewEventInput{Event: req.Event, ActionID: req.ActionID, State: req.State, Data: req.Data})

@@ -82,7 +82,7 @@ everybody looking at the backend.
 
 ### Attributes (string-only, simple cases)
 
-Only these eight map to config keys. Everything else lives on the `config`
+Only these nine map to config keys. Everything else lives on the `config`
 property.
 
 | Attribute      | Type   | Config key | Notes |
@@ -91,6 +91,7 @@ property.
 | `endpoint`     | string | `endpoint` | legacy explicit manager URL, for hosts with their own routes |
 | `locale`       | string | `locale`   | `tr`, `en`, or any language an installed **language pack** adds (`GET /api/public/branding` → `ui_locales` lists them). ⚠ With a person signed in, the explorer speaks the **account's** language instead - this is only the fallback and a starting value ([The explorer's language](#the-explorers-language)). Unset ⇒ the browser's language, falling back to `en`. An embed takes its **text direction** from this value, not from the host page - see [RTL](RTL.md). The ONLYOFFICE editor it opens follows it too, unless the administrator fixed the editor's language ([ONLYOFFICE.md → The editor's language](ONLYOFFICE.md#the-editors-language)) |
 | `theme`        | string | `theme`    | `light \| dark \| auto` (default `auto`) - the **host's** mode, used while the viewer has not pinned one of their own |
+| `fill`         | bool   | `fill`     | the explorer is the page: no border, no rounded corners, no minimum height ([INTEGRATION.md → Size and frame](INTEGRATION.md#size-and-frame)) |
 | `trash-visible`| bool   | `trashVisible` | show the Trash entry |
 | `sidenav`      | bool   | `sideNav`  | the navigation panel. Absent leaves the core default (on) alone |
 | `connections`  | bool   | `connections` | the panel's "Connections" + "API keys" entries |
@@ -116,6 +117,7 @@ Boolean attributes follow the DOM convention: present (or `="true"`) is true,
 | `upload-progress`  | `{ uploadId, percent, done }`                                | Upload progress |
 | `selection-change` | `Array<{ path, basename, type }>`                            | Selection changed |
 | `navigate`         | `{ path }`                                                   | The folder on screen changed (since 0.70) |
+| `theme-change`     | `{ mode, dark }`                                             | Light or dark, as it is on screen: once at the start, then whenever the person, `theme` or the device changes it |
 
 Names are plain, **not** prefixed - Vue dispatches exactly what the wrapper
 emits.
@@ -581,6 +583,7 @@ export function MyFiles() {
 | `locale` / `theme`  | `string`                          | as above |
 | `trashVisible` / `sidenav` / `connections` | `boolean \| string` | as above |
 | `uiProfile`         | `'standard' \| 'simple'`          | as above |
+| `fill`              | `boolean \| string`               | as above |
 | `className` / `style` | React's own                     | applied to the host element |
 | `onError`           | `(e: CustomEvent) => void`        | `e.detail[0]` is `FilexErrorDetail` |
 | `onFileOpened`      | `(e: CustomEvent) => void`        | `e.detail[0]` is `FilexFileOpenedDetail` |
@@ -588,6 +591,7 @@ export function MyFiles() {
 | `onUploadProgress`  | `(e: CustomEvent) => void`        | `e.detail[0]` is `FilexUploadProgressDetail` |
 | `onSelectionChange` | `(e: CustomEvent) => void`        | `e.detail[0]` is `FilexSelectionChangeDetail` |
 | `onNavigate`        | `(e: CustomEvent) => void`        | `e.detail[0]` is `FilexNavigateDetail` (since 0.70) |
+| `onThemeChange`     | `(e: CustomEvent) => void`        | `e.detail[0]` is `FilexThemeChangeDetail` |
 
 Handlers receive the **event**, not the payload. The payload is
 **`e.detail[0]`** - the same array-wrapped `detail` the element dispatches
@@ -641,6 +645,10 @@ export interface ExplorerConfig {
   auth?: AuthConfig;
   locale?: LocaleCode;
   theme?: ThemeMode;
+  /** The explorer is the page: no border, no rounded corners, no minimum
+   *  height. Default false: a framed box at least 420 px tall, or as tall as
+   *  the window where that is less. */
+  fill?: boolean;
 
   /** Initial path, storage-qualified (`main://projects`). A VIEW is
    *  addressable here too, by its sentinel: `'.home'` opens the overview,
@@ -1071,6 +1079,8 @@ root, path included, as `apiBase`.
 | `POST /api/files/manager?action=newfile` | create a document: `{ path, name, type, exact_name? }`, where `type` is an `ext` from `newdoc_types` - or, for an app's row, its `key` (`app:<plugin>:<ext>`, made of the app's template, `400 UNSUPPORTED_TYPE` while the app is not running or its grant lacks the kind). Without `exact_name` the type's extension is appended when the name lacks it; with `exact_name: true` the name is the whole file name - a text type is created under exactly it (`LICENSE`, `test.conf`), and only a type with `ext_required` still gains its extension (#56). A text type named with an `ext_required` type's extension (`x.docx` as `txt`) is `400 EXT_NEEDS_TYPE`. Answers `{ path, name, ext, size, mime }`, where `ext` is the **type** the bytes were made from, not the name's extension - deliberately **not** the re-rendered listing, because a create is followed by "open the thing I just made" and the one fact the client cannot reconstruct is the final path (the name may have gained an extension). `409 { code: "NAME_TAKEN", name, suggested }` on a collision - creation is the one verb where replacing is never the intent - where `suggested` is the first free `name (n).ext` beside it (the numbering a draft saved beside a file of its name gets). With `dry_run: true` nothing is written: every refusal is the same, and a name that passes them answers `200 { dry_run: true, path, name, taken, code?, suggested? }` - `taken` is the create's own existence check (byte for byte on a case-sensitive store), and `suggested` the free name when taken. The New document dialog asks it while a name is typed (0.54) |
 | `GET /api/files/manager?action=changes&path=<storage>://<folder>&since=<cursor>` | `{ cursor, changed }`: has anything under this folder changed since the cursor this caller got last time? No `since` (or a cursor from before a server restart) is always `changed`. One request instead of re-listing a tree; the sync client and the desktop app ask it every round. Same visibility rules as `index`, and a change counts only if the caller can see what it touched. Servers before it answer `501` - walk instead |
 | `POST /api/files/manager?action=rename` | rename one item in place: `{ path, item, name }`. `409 { code: "NAME_TAKEN", name }` when anything already has the name - a rename never replaces it, and is not given a `-copy` name either, because the client's undo assumes the item landed exactly where it was asked to. `503 { code: "EXISTS_CHECK_FAILED" }` when the backend cannot tell. A case-only rename is allowed. With `queued=1` the rename that passes those checks is a job of the operations queue instead: `202 { op }` (kind `rename`); the explorer asks for that for a folder, from a server that lists `rename` under `capabilities.queued` |
+| `/api/files/upload/resumable` and `GET /api/files/capabilities` → `resumable_upload` | a file in one request that goes on after a dropped connection, in the protocol a phone's system uploader speaks (draft-ietf-httpbis-resumable-upload). `resumable_upload` is the draft's interop version; absent where the server does not take these. Full reference: [UPLOADS.md → Resumable uploads](UPLOADS.md#resumable-uploads-an-operating-system-speaks) |
+| `GET /api/files/capabilities` → `push_kinds` | the kinds of device `POST /api/notifications/push/subscriptions` takes here: `webpush` (a browser), `unifiedpush` (the Android app) and, where the server has a relay to Apple, `apns` (the iPhone app). Absent on an older server, which takes browsers only. Reference: [NOTIFICATIONS.md → Web Push](NOTIFICATIONS.md#web-push) |
 | `GET /api/files/capabilities` → `queued` | the changes this server runs as jobs of its operations queue when asked with `queued=1`: `rename` (above), `restore` (`POST /api/files/manager/restore?queued=1` with `{ node_ids }`) and `purge` (`DELETE /api/admin/trash/{id}?queued=1`), see [TRASH-VERSIONING.md](TRASH-VERSIONING.md#trash-endpoints). Absent on an older server, which changes inside the request: ask it the old way |
 | `/api/files/e2e/vault/*` and `GET /api/files/capabilities` → `e2e_vault` | the vault, encryption level 3 ([E2E-VAULT-FORMAT.md](E2E-VAULT-FORMAT.md)): `create`, `state`, `list`, `lock` (`renew`, `release`, `break`), `PUT pack`, `PUT index`, `delete` and `prefs`, with the write lock's token in `X-Filex-Vault-Lock`. A pack is up to 16 MiB and an index file up to 64 MiB of request body - a proxy that caps bodies must let those two through. `e2e_vault` is always present and `true` only where the API answers (`FILEX_E2E_VAULT`); while it is `false` every route answers `404 VAULT_DISABLED`. Full reference: [BACKEND.md → Vault](BACKEND.md#vault-encryption-level-3) |
 | `/api/files/drafts` | a new document is a **draft** until its first save (#71): `POST` makes one (the `newfile` body), `GET` lists the caller's own (`{ drafts, count, limit }`), `GET …/count` is the panel's badge, `POST …/{key}/save` puts it in its folder - `409 TARGET_TAKEN` with a `suggested` free `name (2).ext` when the name is taken, never a replace - and `DELETE …/{key}` discards it into the trash. A person's own, only: an app token or a caller confined to a root gets `403 DRAFTS_UNAVAILABLE` and keeps using `newfile`, and `capabilities.drafts` says which a caller is. Full reference: [BACKEND.md → Drafts](BACKEND.md#drafts); what a person sees: [ONLYOFFICE.md → Drafts](ONLYOFFICE.md#drafts-nothing-is-in-the-folder-until-you-save) |

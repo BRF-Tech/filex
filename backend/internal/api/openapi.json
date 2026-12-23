@@ -9115,6 +9115,260 @@
         "x-filex-token-verb": "write"
       }
     },
+    "/api/files/upload/resumable": {
+      "options": {
+        "operationId": "uploadResumableOptions",
+        "summary": "What the resumable upload takes",
+        "tags": [
+          "Uploads"
+        ],
+        "responses": {
+          "200": {
+            "description": "No body; `Upload-Limit` says the largest file."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "read"
+      },
+      "post": {
+        "operationId": "uploadResumableCreate",
+        "summary": "Upload a file in one request that can be resumed",
+        "description": "Resumable Uploads for HTTP (draft-ietf-httpbis-resumable-upload), as an operating system's own uploader speaks it. A `104` interim answer names the upload's `Location` before the body has arrived; after a dropped connection the client goes on there. Servers that have it say `resumable_upload` in `GET /api/files/capabilities`. See docs/UPLOADS.md.",
+        "tags": [
+          "Uploads"
+        ],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "description": "The folder, `storage://folder`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "description": "The file's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hash",
+            "in": "query",
+            "required": false,
+            "description": "`sha256:<hex>` of the whole file; checked before anything is listed.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expect",
+            "in": "query",
+            "required": false,
+            "description": "`none`: refuse (`412`) when the name is taken.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Upload-Complete",
+            "in": "header",
+            "required": false,
+            "description": "`?1`: this body ends the file. (`Upload-Incomplete`, the opposite, in version 3.)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Upload-Draft-Interop-Version",
+            "in": "header",
+            "required": false,
+            "description": "The draft's interop version, 3 to 11. Answered in the same version.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The file is whole: `{id, op_id, node_id, path, transfer_state}`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
+    "/api/files/upload/resumable/{id}": {
+      "head": {
+        "operationId": "uploadResumableOffset",
+        "summary": "How much of a resumable upload arrived",
+        "tags": [
+          "Uploads"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Upload-Draft-Interop-Version",
+            "in": "header",
+            "required": false,
+            "description": "The draft's interop version, 3 to 11. Answered in the same version.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "`Upload-Offset`, `Upload-Complete` and `Upload-Length`."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write"
+      },
+      "patch": {
+        "operationId": "uploadResumableAppend",
+        "summary": "Go on with a resumable upload",
+        "tags": [
+          "Uploads"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Upload-Offset",
+            "in": "header",
+            "required": true,
+            "description": "The next byte, as HEAD answered it. Another one is `409` with the right offset.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "Upload-Complete",
+            "in": "header",
+            "required": false,
+            "description": "`?1`: this body ends the file. (`Upload-Incomplete`, the opposite, in version 3.)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Upload-Draft-Interop-Version",
+            "in": "header",
+            "required": false,
+            "description": "The draft's interop version, 3 to 11. Answered in the same version.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The file is whole: `{id, op_id, node_id, path, transfer_state}`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write"
+      },
+      "delete": {
+        "operationId": "uploadResumableCancel",
+        "summary": "Abandon a resumable upload",
+        "tags": [
+          "Uploads"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Upload-Draft-Interop-Version",
+            "in": "header",
+            "required": false,
+            "description": "The draft's interop version, 3 to 11. Answered in the same version.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Gone."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
     "/api/files/upload/{id}": {
       "put": {
         "operationId": "uploadChunk",

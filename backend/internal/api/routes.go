@@ -88,6 +88,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/vaultlock"
 	"github.com/brf-tech/filex/backend/internal/versioning"
 	"github.com/brf-tech/filex/backend/internal/wasmplugin"
+	"github.com/brf-tech/filex/backend/internal/webpush"
 	"github.com/brf-tech/filex/backend/internal/writegate"
 	"github.com/brf-tech/filex/backend/internal/writehook"
 )
@@ -684,6 +685,18 @@ func BuildRouter(d *Deps) http.Handler {
 	}
 	suh := handlers.NewStagedUpload(d.Store, mh, d.Staging, d.Ops, d.Quota, d.Cfg.Upload.ChunkSize, d.Cfg.Upload.StagingTTL)
 	suh.AttachACL(d.ACL)
+	// What stands in front of the upload routes below, in their order, asked
+	// again while one request sends a file for hours. perm.Middleware first:
+	// it holds what the request has read of the account's permissions.
+	suh.AttachReadmit(func(next http.Handler) http.Handler {
+		for _, mw := range []func(http.Handler) http.Handler{
+			auth.RequireVerb(auth.VerbWrite), confine.Middleware, tenantScope,
+			auth.RequireVerb(auth.VerbRead), auth.Readmit(d.Store), perm.Middleware,
+		} {
+			next = mw(next)
+		}
+		return next
+	})
 	d.StagedUploads = suh
 	// …and back into the manager, so the whole-body surfaces that write through
 	// IngestFile (the public drop link) stage a large file instead of holding
@@ -959,7 +972,9 @@ func BuildRouter(d *Deps) http.Handler {
 	ch.Assistant = assistantH
 	if d.AppPlugins != nil {
 		reg := d.AppPlugins
-		ch.AppDocs = func() []newdoc.Type { return handlers.AppNewDocTypes(reg) }
+		ch.AppDocs = func(r *http.Request) []newdoc.Type {
+			return handlers.AppNewDocTypes(r.Context(), reg, auth.UserFrom(r.Context()))
+		}
 	}
 	ch.Archive = archiveEngine
 	// What the explorer and the admin's Trash page may ask to run on the queue
@@ -980,6 +995,11 @@ func BuildRouter(d *Deps) http.Handler {
 	ch.E2EPolicy = d.E2EPolicy
 	// The vault level (encryption level 3): `e2e_vault`, FILEX_E2E_VAULT.
 	ch.E2EVault = d.Cfg.E2EVault
+	// Push to browsers and the phone apps: `push_kinds`.
+	ch.PushKinds = notify.PushKinds(webpush.UsableRelay(d.Cfg.Notify.Push.APNsRelay))
+	if d.Staging.Enabled() {
+		ch.ResumableUpload = handlers.ResumableInterop
+	}
 	// ⚠ Only a non-nil mailer: a nil *mailer.Service stored in the interface
 	// would make the field say "not ready" on a build that never had mail
 	// wired, which is a different fact from "the operator has not set it up".
@@ -1989,8 +2009,9 @@ func BuildRouter(d *Deps) http.Handler {
 			r.Get("/settings", notifH.GetSettings)
 			r.Patch("/settings", notifH.UpdateSettings)
 			// Web Push (task #191, handlers/notification_push.go): this
-			// browser as one of the caller's devices. A session's own -
-			// every handler refuses an API key.
+			// browser, or a phone app signed in with the person's own API
+			// key, as one of the caller's devices. An app's key and one
+			// confined to a folder are refused in the handler.
 			r.Get("/push", notifH.PushStatus)
 			r.Post("/push/subscriptions", notifH.PushSubscribe)
 			r.Delete("/push/subscriptions/{id}", notifH.PushRemove)
@@ -2131,6 +2152,14 @@ func BuildRouter(d *Deps) http.Handler {
 			// `begin` is declared before the `{id}` routes so chi cannot route
 			// the literal segment into the parameter.
 			r.With(write).Post("/upload/begin", suh.Begin)
+			// The same upload as an operating system's own client sends it
+			// (upload_resumable.go): the file in one request, resumed after a
+			// dropped connection from the byte it stopped at.
+			r.Options("/upload/resumable", suh.ResumableOptions)
+			r.With(write).Post("/upload/resumable", suh.ResumableCreate)
+			r.With(write).Head("/upload/resumable/{id}", suh.ResumableOffset)
+			r.With(write).Patch("/upload/resumable/{id}", suh.ResumableAppend)
+			r.With(write).Delete("/upload/resumable/{id}", suh.ResumableCancel)
 			r.With(write).Put("/upload/{id}", suh.Put)
 			r.Get("/upload/{id}", suh.Status)
 			r.With(write).Post("/upload/{id}/commit", suh.Commit)
@@ -2630,6 +2659,10 @@ func BuildRouter(d *Deps) http.Handler {
 					// "Run on share links" (wasmplugin/share_view.go, 0.63).
 					r.Get("/{id}/share-links", apAdm.GetShareLinks)
 					r.Put("/{id}/share-links", apAdm.PutShareLinks)
+					// The app in each tenant (handlers/tenant_apps.go).
+					r.Get("/{id}/tenants", apAdm.Tenants)
+					r.Put("/{id}/tenants/{tenant}", apAdm.PutTenant)
+					r.Put("/{id}/setting-locks", apAdm.PutSettingLocks)
 					r.Get("/{id}/logs", apAdm.Logs)
 					// Setting an app up, Reconfigure (handlers/app_setup.go).
 					r.Get("/{id}/setup", apAdm.Setup)
@@ -2831,6 +2864,7 @@ func BuildRouter(d *Deps) http.Handler {
 				if tenantSelfH.TLSMode == "" {
 					tenantSelfH.TLSMode = config.TLSModeProxy
 				}
+				tenantAppsH := &handlers.TenantApps{Self: tenantSelfH, Registry: d.AppPlugins}
 				r.Route("/tenant", func(r chi.Router) {
 					r.Get("/", tenantSelfH.Get)
 					r.Post("/auth-providers", tenantSelfH.CreateProvider)
@@ -2843,6 +2877,14 @@ func BuildRouter(d *Deps) http.Handler {
 					r.Delete("/domains/{id}/certificate", tenantSelfH.DeleteCertificate)
 					r.Delete("/domains/{id}", tenantSelfH.DeleteDomain)
 					r.Put("/insecure", tenantSelfH.SetInsecure)
+					// What the tenant has of its own of the installed apps
+					// (handlers/tenant_apps.go).
+					r.Get("/apps", tenantAppsH.List)
+					r.Get("/apps/{app}", tenantAppsH.Get)
+					r.Put("/apps/{app}/settings", tenantAppsH.PutSettings)
+					r.Put("/apps/{app}/enabled", tenantAppsH.PutEnabled)
+					r.Get("/apps/{app}/setup/view", tenantAppsH.SetupView)
+					r.Post("/apps/{app}/setup/view", tenantAppsH.SetupView)
 				})
 
 				// Tenant lifecycle (multi-tenancy). In multi-tenant mode only the
@@ -3423,8 +3465,9 @@ func wireStatic(r chi.Router, fsys fs.FS, base string, brand *shellBrander) {
 	// "/<chunk>.js" relative to the document; without these the
 	// browser fetches them from the host page's root and 404s.
 	// We only honor the hashed-filename convention so we don't
-	// shadow real routes.
-	r.Get("/{chunk:[A-Za-z0-9_]+-[A-Za-z0-9_-]+\\.(js|css)}", func(w http.ResponseWriter, req *http.Request) {
+	// shadow real routes. `.wasm`: the 3D decoders the package ships
+	// (scripts/vite-viewer-files.mjs).
+	r.Get("/{chunk:[A-Za-z0-9_]+-[A-Za-z0-9_-]+\\.(js|css|wasm)}", func(w http.ResponseWriter, req *http.Request) {
 		name := chi.URLParam(req, "chunk")
 		data, err := webFS.ReadFile(name)
 		if err != nil {
@@ -3603,6 +3646,8 @@ func contentTypeForName(name string) string {
 		return "text/css; charset=utf-8"
 	case "js", "mjs":
 		return "application/javascript; charset=utf-8"
+	case "wasm":
+		return "application/wasm"
 	case "json":
 		return "application/json"
 	case "webmanifest":
@@ -3645,7 +3690,7 @@ func hasAssetExt(name string) bool {
 	// a missing manifest falls through to index.html and the browser is handed
 	// HTML with a 200, which reads as a corrupt manifest rather than a missing
 	// file. That is the break 90-pwa-install.cy.ts guards against.
-	for _, ext := range []string{".js", ".css", ".map", ".json", ".webmanifest", ".png", ".jpg", ".jpeg", ".svg", ".webp", ".ico", ".woff", ".woff2", ".ttf"} {
+	for _, ext := range []string{".js", ".css", ".map", ".json", ".webmanifest", ".png", ".jpg", ".jpeg", ".svg", ".webp", ".ico", ".woff", ".woff2", ".ttf", ".wasm"} {
 		if strings.HasSuffix(strings.ToLower(name), ext) {
 			return true
 		}

@@ -20,15 +20,16 @@ import (
 )
 
 // SkipNoGlyphs is the reason a text or archive thumbnail records when a line
-// it would draw holds a letter the embedded fonts have no glyph for: Korean,
-// Chinese, Japanese, Arabic, Hebrew, Thai, Devanagari and every other script
-// beyond Go Mono's Latin, Greek and Cyrillic (GitHub #199, task #543). Such a
-// file keeps its type icon. Nothing is wrong with the file, so it gets no
+// it would draw holds a letter no font here has a glyph for: Arabic, Hebrew,
+// Thai, Devanagari and every other script beyond the embedded Go Mono's Latin,
+// Greek and Cyrillic, and Korean, Chinese and Japanese where Noto Sans CJK is
+// not installed (cjkfont.go; GitHub #199, task #543). Such a file keeps its
+// type icon. Nothing is wrong with the file, so it gets no
 // marker (notes.go); the repair tab lists it with the reason.
 const SkipNoGlyphs = "no_glyphs"
 
 // errNoGlyphs is drawLines' answer for such a line.
-var errNoGlyphs = errors.New("thumb: a letter the embedded fonts cannot draw")
+var errNoGlyphs = errors.New("thumb: a letter no font here can draw")
 
 // A thumbnail made of lines of text: a text file's first lines (text.go), an
 // archive's entry names (archive.go). Landscape, the shape of the cards and of
@@ -61,6 +62,8 @@ var (
 	fontsOnce             sync.Once
 	regularFont, boldFont *opentype.Font
 	fontsErr              error
+
+	faceOptions = &opentype.FaceOptions{Size: linesSize, DPI: 72, Hinting: font.HintingFull}
 )
 
 // faces returns a regular and a bold face for ONE drawing.
@@ -84,12 +87,11 @@ func faces() (font.Face, font.Face, error) {
 	if fontsErr != nil {
 		return nil, nil, fontsErr
 	}
-	opts := &opentype.FaceOptions{Size: linesSize, DPI: 72, Hinting: font.HintingFull}
-	regular, err := opentype.NewFace(regularFont, opts)
+	regular, err := opentype.NewFace(regularFont, faceOptions)
 	if err != nil {
 		return nil, nil, err
 	}
-	bold, err := opentype.NewFace(boldFont, opts)
+	bold, err := opentype.NewFace(boldFont, faceOptions)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -107,6 +109,9 @@ func faces() (font.Face, font.Face, error) {
 // fine). A picture of boxes says the file is something it is not. Only the
 // part of a line that is drawn counts: a letter past the page's width, or
 // below its last line, is not asked about.
+//
+// The letters Go Mono lacks are taken from Noto Sans CJK where it is
+// installed (cjkfont.go).
 func drawLines(header string, lines []textLine) (image.Image, error) {
 	reg, bld, err := faces()
 	if err != nil {
@@ -115,12 +120,22 @@ func drawLines(header string, lines []textLine) (image.Image, error) {
 	// One buffer per drawing, like the faces: sfnt's lookups are safe to run
 	// at once only with a buffer each.
 	var buf sfnt.Buffer
+	regular, bold := letters{regularFont, nil}, letters{boldFont, nil}
+	if cjk := cjkFor(header, lines); cjk != nil {
+		face, err := opentype.NewFace(cjk, faceOptions)
+		if err != nil {
+			return nil, err
+		}
+		regular.cjk, bold.cjk = cjk, cjk
+		reg = &fallbackFace{Face: reg, cjk: face, font: regularFont}
+		bld = &fallbackFace{Face: bld, cjk: face, font: boldFont}
+	}
 	img := image.NewRGBA(image.Rect(0, 0, linesW, linesH))
 	draw.Draw(img, img.Bounds(), image.NewUniform(linesPaper), image.Point{}, draw.Src)
 	y := linesMargin
 	if header != "" {
-		s := fit(bld, drawable(boldFont, &buf, header), linesW-2*linesMargin)
-		if !legible(boldFont, &buf, s) {
+		s := fit(bld, drawable(bold, &buf, header), linesW-2*linesMargin)
+		if !legible(bold, &buf, s) {
 			return nil, errNoGlyphs
 		}
 		draw.Draw(img, image.Rect(0, 0, linesW, linesMargin+linesLead+4), image.NewUniform(linesRule), image.Point{}, draw.Src)
@@ -131,9 +146,9 @@ func drawLines(header string, lines []textLine) (image.Image, error) {
 		if y+linesLead > linesH-linesMargin/2 {
 			break
 		}
-		face, f, ink := reg, regularFont, linesInk
+		face, f, ink := reg, regular, linesInk
 		if ln.Bold {
-			face, f = bld, boldFont
+			face, f = bld, bold
 		}
 		if ln.Muted {
 			ink = linesMuted
@@ -156,25 +171,34 @@ func drawLines(header string, lines []textLine) (image.Image, error) {
 // the font has no glyph for and were drawn as a box at the start of every
 // text file saved with a byte order mark. A space the font lacks (a
 // no-break or an ideographic one) is a plain space.
-func drawable(f *opentype.Font, buf *sfnt.Buffer, s string) string {
+func drawable(f letters, buf *sfnt.Buffer, s string) string {
 	return strings.Map(func(r rune) rune {
 		switch {
 		case unicode.Is(unicode.Cf, r), unicode.Is(unicode.Variation_Selector, r):
 			return -1
-		case unicode.Is(unicode.Zs, r) && !hasGlyph(f, buf, r):
+		case unicode.Is(unicode.Zs, r) && !hasGlyph(f.own, buf, r):
 			return ' '
 		}
 		return r
 	}, norm.NFC.String(s))
 }
 
-// legible: the font has a glyph for every letter, combining mark and digit
+// letters are the fonts one line is drawn in: filex's own, and Noto Sans CJK
+// (nil where it is not installed, or the drawing needs none of it) for what
+// that lacks.
+type letters struct{ own, cjk *opentype.Font }
+
+func (l letters) has(buf *sfnt.Buffer, r rune) bool {
+	return hasGlyph(l.own, buf, r) || (l.cjk != nil && hasGlyph(l.cjk, buf, r))
+}
+
+// legible: the fonts have a glyph for every letter, combining mark and digit
 // of s. A symbol it lacks (an emoji, a currency sign, a check mark) is still
 // drawn as the font's box, as before: one missing symbol leaves the line
 // readable, and a text file with an emoji in a heading keeps its thumbnail.
-func legible(f *opentype.Font, buf *sfnt.Buffer, s string) bool {
+func legible(f letters, buf *sfnt.Buffer, s string) bool {
 	for _, r := range s {
-		if (unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsNumber(r)) && !hasGlyph(f, buf, r) {
+		if (unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsNumber(r)) && !f.has(buf, r) {
 			return false
 		}
 	}

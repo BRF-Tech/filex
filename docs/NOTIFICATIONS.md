@@ -237,7 +237,8 @@ optional - the defaults give you a working in-app bell with no outbound webhook.
 | `FILEX_WEBHOOK_LANG` | `notify.webhook_lang` | `""` | [Seeds](CONFIGURATION.md#variables-that-seed-a-stored-setting) the language the legacy webhook's `title` and `body` are said in (the setting `notify.webhook_lang`, **Admin → Settings → Webhooks**; applies at once): `tr`, `en`, a language pack's. Empty = the instance's default language, else English. A webhook v2 target has its own setting. |
 | `FILEX_PUSH_ENABLED` | `notify.push.enabled` | `true` | [Web Push](#web-push). Works only with `FILEX_SECRET_KEY` set: the key pushes are signed with is stored sealed with it. |
 | `FILEX_PUSH_SUBJECT` | `notify.push.subject` | `FILEX_PUBLIC_URL` (https) | The contact a push service may write to about this server: `mailto:ops@example.com` or an https address. Without an https public address: `mailto:filex@<its host>`. |
-| `FILEX_PUSH_HOSTS` | `notify.push.hosts` | `""` | Push services accepted besides the browsers' own, comma separated; `*` accepts any https host that is a name, never an address. |
+| `FILEX_PUSH_HOSTS` | `notify.push.hosts` | `""` | Push services accepted besides the browsers' own, `ntfy.sh` and `up.conversations.im`, comma separated; `*` accepts any https host that is a name, never an address. |
+| `FILEX_APNS_RELAY_URL` | `notify.push.apns_relay` | `https://push.filex.sh` | The relay that hands pushes to Apple for the iPhone app ([Web Push](#web-push), "The phone apps"). Set and empty = off. |
 
 ```bash
 # In-app bell only (no outbound webhook) - this is the default.
@@ -811,22 +812,57 @@ with; each device subscribes again the next time filex opens on it.
 it reaches the server in a person's request. filex accepts only the browsers'
 push services over https (`fcm.googleapis.com`,
 `updates.push.services.mozilla.com`, `web.push.apple.com`,
-`*.notify.windows.com` and their kin); `FILEX_PUSH_HOSTS` adds others. The
+`*.notify.windows.com` and their kin) and two public UnifiedPush servers
+(below); `FILEX_PUSH_HOSTS` adds others. The
 sender connects directly - not through `HTTP_PROXY` / `HTTPS_PROXY` - and
 refuses an address on the machine or on a private network, so no account can
 make the server post into its own network.
 
+**The phone apps.** filex's Android and iPhone apps are told what a browser is
+told: the same rows at the same moment, the same payload, encrypted for the one
+phone (RFC 8291) with keys the app made and whose private half never leaves it.
+Only the road differs, and `push_kinds` in `GET /api/files/capabilities` lists
+the roads a server has:
+
+- `webpush` - a browser, above.
+- `unifiedpush` - the Android app, through the [UnifiedPush](https://unifiedpush.org)
+  distributor the person chose on their phone. filex posts to it as to a
+  browser's push service, signed with the same key. Accepted out of the box are
+  the browsers' services (Sunup uses Mozilla's), `ntfy.sh` and
+  `up.conversations.im`; name a server of your own in `FILEX_PUSH_HOSTS`. It
+  must answer on https, port 443, at a public address: one that resolves to a
+  private network is refused, listed or not, so a distributor's server that
+  is only reachable at home (an ntfy on your own LAN) cannot be used for now.
+- `apns` - the iPhone and iPad app, which is not published yet. Apple takes pushes for an app only from its
+  publisher, so filex hands them to the relay named by `FILEX_APNS_RELAY_URL`
+  (filex's own, `https://push.filex.sh`, by default). The relay receives the
+  phone's push token, the encrypted payload and an opaque id that lets a newer
+  push replace an older one. It can read nothing of what the notification says.
+  An empty value switches the relay off: the list then has no `apns`, and no
+  iPhone app can register. A payload longer than Apple takes is shortened. A
+  relay that answers `429` is asked again only after its `Retry-After`, and
+  what waited is pushed then; `410` forgets the device.
+
+A device registered with an API key belongs to that key: revoke the key (which
+is what signing out in the app does) and the device goes with it. A key that
+expired, was narrowed to a folder or no longer reads loses its devices at the
+next push. An account that is switched off is pushed nothing.
+
 | Method & path | Purpose |
 |---|---|
-| `GET /api/notifications/push` | `{available, reason, public_key, devices}`. `reason` when not available: `disabled`, `no_secret_key`, `key_unreadable`, `error`. A device is `{id, label, endpoint_hash, service, created_at, last_ok_at}` - never its endpoint or its keys; `endpoint_hash` is the hex SHA-256 of the endpoint, how a browser finds itself in the list. |
+| `GET /api/notifications/push` | `{available, reason, public_key, devices}`. `reason` when not available: `disabled`, `no_secret_key`, `key_unreadable`, `error`. A device is `{id, kind, label, endpoint_hash, service, created_at, last_ok_at}` - never its endpoint or its keys; `endpoint_hash` is the hex SHA-256 of the endpoint, how a browser finds itself in the list. |
 | `POST /api/notifications/push/subscriptions` | This browser: `{endpoint, keys: {p256dh, auth}, label}` (`PushSubscription.toJSON()` and a name) → `201` the device. `400 push_endpoint_refused` or `push_keys_invalid`; `409 push_unavailable` with its `reason`. |
+| the same, from a phone app | `kind: "unifiedpush"` with the body above, or `{kind: "apns", device_token, environment: "production" or "sandbox", keys, label}`. No `kind` is `webpush`. `400 push_kind_unavailable` for a kind `push_kinds` does not list. |
 | `DELETE /api/notifications/push/subscriptions/{id}` | One of the caller's devices → `204`; another person's is `404`. |
 | `POST /api/notifications/push/forget` | `{endpoint}`: this browser, turning push off or signing out → `{removed}`. |
 | `POST /api/notifications/push/test` | A test push to every device of the caller, now → `{sent, failed}`. |
 
-⚠ They are a **session's** own: an API key is answered
-`403 session_required`, because a device receives the person's whole bell and
-a key confined to one folder must not be able to register one.
+⚠ They are the **person's** own - a signed-in session, or an API key of the
+kind "your own" with the `read` permission - because a device receives the
+person's whole bell. A key confined to a folder (`root:` or
+`X-Filex-Root`) and an app's key are answered `403 session_required`. A key
+lists, tests and removes only the devices it registered itself; any other
+device is `404` to it. A session manages every device of the person.
 
 ### Cost
 

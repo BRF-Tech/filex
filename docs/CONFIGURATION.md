@@ -1826,7 +1826,8 @@ cannot read it afterwards.
 | `FILEX_WEBHOOK_LANG` | - | [**Seed**](#variables-that-seed-a-stored-setting) of `notify.webhook_lang` (**Admin → Settings → Webhooks**; applies at once): the language the default webhook's `title` and `body` are said in (`tr`, `en`, a language pack's). Empty = the instance's default language, else English. A webhook target sets its own in Admin → Webhooks ([Which language](NOTIFICATIONS.md#which-language)). Up to 0.56 the variable was read at every start; now it is read at the first start only and the stored value wins: change it on the page, or apply a changed variable with `filex settings reseed notify.webhook_lang`. |
 | `FILEX_PUSH_ENABLED` | `true` | [Web Push](NOTIFICATIONS.md#web-push): what a person's bell tells them reaches their phone and browsers while filex is closed, once they turn it on for a device. ⚠ Needs [`FILEX_SECRET_KEY`](#the-secret-key): the VAPID key pushes are signed with is made at the first start and stored sealed with it. |
 | `FILEX_PUSH_SUBJECT` | `FILEX_PUBLIC_URL` (https) | The contact a push service may write to about this server: `mailto:ops@example.com` or an https address. Without an https public address: `mailto:filex@<its host>`. |
-| `FILEX_PUSH_HOSTS` | - | Push services accepted besides the browsers' own (Chrome, Firefox, Safari, Edge), comma separated; `*` accepts any https host that is a name, never an address. The sender connects directly, not through `HTTP_PROXY` / `HTTPS_PROXY`. |
+| `FILEX_PUSH_HOSTS` | - | Push services accepted besides the browsers' own (Chrome, Firefox, Safari, Edge) and the UnifiedPush servers `ntfy.sh` and `up.conversations.im`, comma separated; `*` accepts any https host that is a name, never an address. The sender connects directly, not through `HTTP_PROXY` / `HTTPS_PROXY`. |
+| `FILEX_APNS_RELAY_URL` | `https://push.filex.sh` | Where pushes for the iPhone app are handed over to Apple. The relay sees the phone's push token and an encrypted payload, never what a notification says ([NOTIFICATIONS.md](NOTIFICATIONS.md#web-push), "The phone apps"). Set and empty = off: the iPhone app then gets no pushes. The server connects directly, not through a proxy. |
 
 ⚠ The legacy webhook is not the whole notification surface: **webhook targets**
 are rows managed in *Admin → Webhooks*, each with its own URL, its own signing
@@ -1987,11 +1988,14 @@ What it does and does not touch:
   bytes. One exception, below: **printing from an app** there needs the
   site in `FILEX_FRAME_ANCESTORS`.
 - **The desktop app** opens filex in its own window, not in a frame, and is
-  not affected; its page may frame the print page without being listed.
+  not affected; its page may frame the print page without being listed. The
+  phone apps may too, and no other page of filex: `https://localhost` is also
+  any server on the visitor's own machine.
 - **The print page** (`/_print/`: filex prints an app's PDF from it,
   [APP-PLUGINS-API.md → Printing a PDF](APP-PLUGINS-API.md#printing-a-pdf-uiprint-055))
   says who may frame it itself: `frame-ancestors 'self'`, the origins of
-  `FILEX_FRAME_ANCESTORS` and the desktop app's page (`app://filex`). The
+  `FILEX_FRAME_ANCESTORS`, the desktop app's page (`app://filex`) and the
+  phone apps' (`capacitor://localhost`, `https://localhost`). The
   explorer frames it to print, so where the web component runs in another
   site, that site must be listed for its apps to print; elsewhere the page
   is refused and the app is told `unavailable` (an app such as the office

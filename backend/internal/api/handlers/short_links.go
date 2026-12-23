@@ -42,7 +42,7 @@ func (h *ShortLinks) Available(r *http.Request) bool {
 	if h == nil || h.Registry == nil {
 		return false
 	}
-	p, ok := h.Registry.Shortener()
+	p, ok := h.Registry.ShortenerFor(r.Context(), auth.UserFrom(r.Context()))
 	if !ok {
 		return false
 	}
@@ -80,7 +80,7 @@ func (h *ShortLinks) ForUpload(ctx context.Context, owner *model.User, target wi
 	if h == nil || h.Registry == nil || owner == nil {
 		return ""
 	}
-	p, ok := h.Registry.Shortener()
+	p, ok := h.Registry.ShortenerFor(ctx, owner)
 	if !ok || !h.holdsUser(ctx, owner, p) {
 		return ""
 	}
@@ -136,7 +136,7 @@ func (h *ShortLinks) serve(w http.ResponseWriter, r *http.Request, token, code s
 		writeError(w, r, http.StatusConflict, "no_shortener", nil)
 		return
 	}
-	p, ok := h.Registry.Shortener()
+	p, ok := h.Registry.ShortenerFor(r.Context(), auth.UserFrom(r.Context()))
 	if !ok {
 		writeError(w, r, http.StatusConflict, "no_shortener", nil)
 		return
@@ -183,7 +183,7 @@ func (h *ShortLinks) MailAddress(r *http.Request, sh *model.Share, long string) 
 	if h == nil || h.Registry == nil || sh == nil || sh.IsApp() {
 		return long
 	}
-	if _, ok := h.Registry.Shortener(); !ok {
+	if _, ok := h.Registry.ShortenerFor(r.Context(), auth.UserFrom(r.Context())); !ok {
 		return long
 	}
 	name := ""

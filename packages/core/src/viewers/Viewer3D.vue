@@ -21,6 +21,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { actionIconSvg } from '../lib/actionIcons'; /* ikon:emoji */
 import { fileIconTile } from '../lib/fileIcons'; /* ikon:emoji */
+import { useOwnModelDecoders } from '../lib/modelDecoders';
 
 const props = defineProps<{
   url: string;
@@ -51,6 +52,9 @@ async function load(): Promise<void> {
   }
   try {
     await import(/* @vite-ignore */ '@google/model-viewer');
+    // Before the element is made: its decoders come from this package, not
+    // from the CDNs it names by default.
+    useOwnModelDecoders((await import('../lib/modelDecoderFiles')).modelDecoderFiles);
     ready.value = true;
   } catch {
     error.value = props.t

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/pkg/pluginkit/wire"
 )
@@ -270,10 +271,10 @@ func (r *Registry) PutShareLinks(ctx context.Context, id int64, on bool) (*Share
 // ShareViewers are the viewers that may open a file on a share link: of the
 // running apps whose administrator turned "Run on share links" on, the views
 // shareViewers names, in the order ActionsFor lists views.
-func (r *Registry) ShareViewers(ctx context.Context) []ViewRow {
+func (r *Registry) ShareViewers(ctx context.Context, sh *model.Share) []ViewRow {
 	out := []ViewRow{}
 	for _, p := range r.All() {
-		if state, _ := p.State(); state != StateRunning || !r.shareLinksOn(ctx, p) {
+		if state, _ := p.State(); state != StateRunning || !r.shareLinksOn(ctx, p) || !r.RunsOnLink(ctx, p, sh) {
 			continue
 		}
 		for _, v := range shareViewers(p) {
@@ -288,12 +289,12 @@ func (r *Registry) ShareViewers(ctx context.Context) []ViewRow {
 }
 
 // ShareView is the app and view a share link's viewer names, when it may run
-// there: the app runs, the administrator let it, the view is one of
-// shareViewers. One answer (CodeUnsupported) for every other case.
-func (r *Registry) ShareView(ctx context.Context, plugin, view string) (*Installed, *wire.View, error) {
+// there: the app runs - for sh's tenant too, when sh is given - the
+// administrator let it, the view is one of shareViewers. One answer (CodeUnsupported) for every other case.
+func (r *Registry) ShareView(ctx context.Context, sh *model.Share, plugin, view string) (*Installed, *wire.View, error) {
 	p, ok := r.ByName(plugin)
 	if ok {
-		if state, _ := p.State(); state == StateRunning && r.shareLinksOn(ctx, p) {
+		if state, _ := p.State(); state == StateRunning && r.shareLinksOn(ctx, p) && r.RunsOnLink(ctx, p, sh) {
 			for _, v := range shareViewers(p) {
 				if v.ID == view {
 					return p, v, nil
@@ -352,8 +353,11 @@ type ShareCall struct {
 	// (filex's own share page makes it, at random): a stream session is
 	// replaced only by one of the same visit, and is the visit's to watch
 	// and close.
-	ShareID   int64
-	Visit     string
+	ShareID int64
+	Visit   string
+	// TenantID is the link's tenant (model.Share.TenantID): whose settings
+	// the viewer reads, and whose switch stops it. 0: its storage's.
+	TenantID  int64
 	StorageID int64
 	File      ShareFile
 	Locale    string
@@ -373,7 +377,8 @@ type ShareCall struct {
 // ShareUICall runs `ui_call` for a share link's viewer, on the shared file,
 // in the share scope (shareHostFns).
 func (r *Registry) ShareUICall(ctx context.Context, plugin, view string, sc ShareCall, method string, params json.RawMessage) (json.RawMessage, error) {
-	if _, _, err := r.ShareView(ctx, plugin, view); err != nil {
+	// The link's tenant is asked by the call itself (Compiled.Call).
+	if _, _, err := r.ShareView(ctx, nil, plugin, view); err != nil {
 		return nil, err
 	}
 	p, method, err := r.uiCallTarget(ctx, plugin, view, method)
@@ -403,13 +408,16 @@ func (r *Registry) ShareUICall(ctx context.Context, plugin, view string, sc Shar
 		return nil, err
 	}
 	defer scope.Close()
+	if sc.TenantID > 0 {
+		scope.setTenant(r.tenantKey(ctx, sc.TenantID))
+	}
 	scope.share = &shareScope{id: sc.ShareID, visit: sc.Visit, alive: sc.Alive, claim: sc.Claim, capped: sc.Capped}
 	ref := scope.AddInput(sc.File.Rel, sc.File.Size, sc.File.Mime)
 	scope.mu.Lock()
 	scope.files[ref.Ref].Shown = sc.File.Shown
 	scope.mu.Unlock()
 	in := wire.UICallInput{ViewID: view, Method: method, Params: params,
-		Context: wire.CallContext{Inputs: scope.Inputs(), Locale: sc.Locale, Settings: r.publicSettings(ctx, p), Engines: r.enginesFor(ctx, p), Link: true}}
+		Context: wire.CallContext{Inputs: scope.Inputs(), Locale: sc.Locale, Settings: scope.settings(ctx), Engines: r.enginesFor(ctx, p), Link: true}}
 	return r.callUI(ctx, c, scope, in, sc.Locale)
 }
 

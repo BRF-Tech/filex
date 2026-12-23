@@ -262,7 +262,7 @@ type Registry struct {
 	linkCache map[linkLiveKey]linkLiveEntry
 	// settingsCache keeps an app's public settings for a visit (routes.go).
 	settingsMu    sync.Mutex
-	settingsCache map[string]cachedSettings
+	settingsCache map[settingsKey]cachedSettings
 	// setupMu serialises the setup doors (setup.go); routeHosts and
 	// onRoutes are the router's (SetRouteHosts, SetRoutesChanged).
 	setupMu    sync.Mutex
@@ -1144,6 +1144,12 @@ const (
 	// started and asked to describe itself (DescribeBudget) - a busy
 	// server, worth another try.
 	ErrCodeLoadTimeout = "load_timeout"
+	// An app in one tenant (tenant.go): the operator switched it off there;
+	// the setting is not one a tenant has its own value of; the operator
+	// keeps the setting for everybody.
+	ErrCodeTenantBlocked    = "app_off_for_tenant"
+	ErrCodeNotTenantSetting = "not_tenant_setting"
+	ErrCodeSettingLocked    = "setting_locked"
 )
 
 // loadRefusal is the refusal of an install or an upgrade whose new module p
@@ -2091,9 +2097,8 @@ func (r *Registry) PutSettings(ctx context.Context, id int64, values map[string]
 	}
 	// A visit reads the settings it is handed from memory (routes.go): the
 	// next one reads them again.
-	r.settingsMu.Lock()
-	delete(r.settingsCache, p.Row.Name)
-	r.settingsMu.Unlock()
+	r.forgetSettings(p.Row.Name)
+	defer r.forgetSettings(p.Row.Name)
 	current, err := r.opts.Store.GetAppPluginSettings(ctx, p.Row.ID)
 	if err != nil {
 		return err
@@ -2137,8 +2142,10 @@ func (r *Registry) PutSettings(ctx context.Context, id int64, values map[string]
 	return r.opts.Store.PutAppPluginSettings(ctx, p.Row.ID, next)
 }
 
-// openSettings returns the plain values (secrets opened) for a host call.
-func (r *Registry) openSettings(ctx context.Context, p *Installed) (map[string]string, error) {
+// openSettings returns the plain values (secrets opened) for a host call made
+// for tenant: its own where it may have one, else the operator's, else the
+// manifest's defaults (tenant.go overlayTenant). 0 is the operator's own.
+func (r *Registry) openSettings(ctx context.Context, p *Installed, tenant int64) (map[string]string, error) {
 	vals, err := r.opts.Store.GetAppPluginSettings(ctx, p.Row.ID)
 	if err != nil {
 		return nil, err
@@ -2153,6 +2160,9 @@ func (r *Registry) openSettings(ctx context.Context, p *Installed) (map[string]s
 			vals[k] = plain
 		}
 	}
+	if err := r.overlayTenant(ctx, p, tenant, vals); err != nil {
+		return nil, err
+	}
 	for _, f := range p.Manifest.Settings {
 		if _, has := vals[f.Key]; !has && f.Default != nil {
 			vals[f.Key] = fmt.Sprint(f.Default)
@@ -2162,8 +2172,8 @@ func (r *Registry) openSettings(ctx context.Context, p *Installed) (map[string]s
 }
 
 // publicSettings is openSettings without secrets — what a call input carries.
-func (r *Registry) publicSettings(ctx context.Context, p *Installed) map[string]string {
-	vals, err := r.openSettings(ctx, p)
+func (r *Registry) publicSettings(ctx context.Context, p *Installed, tenant int64) map[string]string {
+	vals, err := r.openSettings(ctx, p, tenant)
 	if err != nil {
 		return nil
 	}

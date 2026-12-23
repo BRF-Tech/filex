@@ -29,6 +29,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/brf-tech/filex/backend/internal/auth/drivers/apitoken"
+	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/notify"
 	"github.com/brf-tech/filex/backend/internal/secretbox"
 	"github.com/brf-tech/filex/backend/internal/webpush"
@@ -261,4 +263,141 @@ func TestPush_TheKeyIsThePlatformOperatorsToRotate(t *testing.T) {
 	require.NotEqual(t, before["public_key"], after["public_key"])
 	require.Empty(t, after["devices"], "a device subscribed with the old key outlived the rotation")
 	require.NotContains(t, rotated, "private_key")
+}
+
+// phoneAppKey is a person's own API key - what a phone app signs in with.
+func phoneAppKey(t *testing.T, f *mtFix, uid int64, scopes string) (string, int64) {
+	t.Helper()
+	plain := "tok_" + randToken(t)
+	k, err := f.Store.CreateAPIToken(context.Background(), &model.APIToken{UserID: uid, Label: "phone",
+		TokenHash: apitoken.HashToken(plain), Scopes: scopes, Kind: model.TokenKindUser})
+	require.NoError(t, err)
+	return plain, k.ID
+}
+
+// keyCall is doJSON with an API key, and headers of the caller's.
+func keyCall(t *testing.T, key, method, url string, body any, headers ...string) (int, map[string]any) {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	require.NoError(t, err)
+	req, err := http.NewRequest(method, url, bytes.NewReader(raw))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Filex-Token", key)
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+// A phone app registers its phone with the person's own key; what the key may
+// touch is what it registered.
+func TestPush_APersonsOwnKeyManagesItsOwnPhone(t *testing.T) {
+	f, pf, p := newPushFix(t)
+	url := f.URL + "/api/notifications/push"
+	key, keyID := phoneAppKey(t, f, f.UserA, "read")
+	other, _ := phoneAppKey(t, f, f.UserA, "read")
+	stranger, _ := phoneAppKey(t, f, f.UserB, "read")
+
+	status, body := doJSON(t, f.A, http.MethodPost, url+"/subscriptions", pf.subscription(t, "browser"))
+	require.Equal(t, http.StatusCreated, status, "%v", body)
+	require.Equal(t, "webpush", body["kind"])
+	browserID := itoa64(int64(body["id"].(float64)))
+
+	sub := pf.subscription(t, "phone")
+	sub["kind"] = "unifiedpush"
+	status, body = keyCall(t, key, http.MethodPost, url+"/subscriptions", sub)
+	require.Equal(t, http.StatusCreated, status, "%v", body)
+	require.Equal(t, "unifiedpush", body["kind"])
+	phoneID := itoa64(int64(body["id"].(float64)))
+
+	status, body = keyCall(t, key, http.MethodGet, url, nil)
+	require.Equal(t, http.StatusOK, status)
+	require.NotEmpty(t, body["public_key"])
+	require.Len(t, body["devices"], 1, "a key sees only what it registered")
+	_, body = doJSON(t, f.A, http.MethodGet, url, nil)
+	require.Len(t, body["devices"], 2, "the person sees every device of theirs")
+
+	status, _ = keyCall(t, key, http.MethodDelete, url+"/subscriptions/"+browserID, nil)
+	require.Equal(t, http.StatusNotFound, status, "a key removed the browser's device")
+	for name, k := range map[string]string{"another key of the person": other, "another person's key": stranger} {
+		status, _ = keyCall(t, k, http.MethodDelete, url+"/subscriptions/"+phoneID, nil)
+		require.Equal(t, http.StatusNotFound, status, name)
+		status, body = keyCall(t, k, http.MethodPost, url+"/forget", map[string]any{"endpoint": sub["endpoint"]})
+		require.Equal(t, http.StatusOK, status)
+		require.Equal(t, false, body["removed"], name)
+		_, body = keyCall(t, k, http.MethodGet, url, nil)
+		require.Empty(t, body["devices"], name)
+	}
+
+	// The key revoked, the way the app signs out: nothing reaches the phone.
+	require.NoError(t, f.Store.DeleteAPIToken(context.Background(), keyID))
+	n, err := p.PushCount(context.Background())
+	require.NoError(t, err)
+	require.EqualValues(t, 1, n)
+	status, _ = keyCall(t, key, http.MethodGet, url, nil)
+	require.Equal(t, http.StatusUnauthorized, status)
+}
+
+func TestPush_AKeyThatIsNotAWholePersonsIsRefused(t *testing.T) {
+	f, pf, p := newPushFix(t)
+	url := f.URL + "/api/notifications/push"
+	confined, _ := phoneAppKey(t, f, f.UserA, "read,write,root:"+f.StA.Name+"://blog")
+	whole, _ := phoneAppKey(t, f, f.UserA, "read")
+	noRead, _ := phoneAppKey(t, f, f.UserA, "write")
+	app := issueToken(t, f.Store, f.UserA, fullScopes, nil)
+	sub := pf.subscription(t, "phone")
+	sub["kind"] = "unifiedpush"
+	for name, c := range map[string]struct {
+		key  string
+		head []string
+	}{
+		"confined to a folder":   {confined, nil},
+		"narrowed by the header": {whole, []string{"X-Filex-Root", f.StA.Name + "://blog"}},
+		"an app's":               {app, nil},
+		"one that does not read": {noRead, nil},
+	} {
+		for _, call := range [][2]string{{http.MethodGet, url}, {http.MethodPost, url + "/subscriptions"},
+			{http.MethodDelete, url + "/subscriptions/1"}, {http.MethodPost, url + "/test"}, {http.MethodPost, url + "/forget"}} {
+			status, body := keyCall(t, c.key, call[0], call[1], sub, c.head...)
+			require.Equal(t, http.StatusForbidden, status, "%s %v: %v", name, call, body)
+		}
+	}
+	n, err := p.PushCount(context.Background())
+	require.NoError(t, err)
+	require.Zero(t, n)
+}
+
+func TestPush_AnEndpointOnThePrivateNetworkIsRefusedToAKeyToo(t *testing.T) {
+	pf := newPhoneFarm(t)
+	box, err := secretbox.New("handlers-push-secret")
+	require.NoError(t, err)
+	f := newMTFix(t, true, func(c *notify.Config) {
+		c.Push = &notify.PushConfig{Box: box, Subject: "mailto:ops@example.com", Client: pf.Client()}
+	})
+	key, _ := phoneAppKey(t, f, f.UserA, "read")
+	sub := pf.subscription(t, "x")
+	sub["kind"] = "unifiedpush"
+	for _, endpoint := range []string{pf.URL + "/p/x", "https://169.254.169.254/latest/meta-data", "https://10.0.0.8/up", "https://ntfy.lan/up", "http://ntfy.sh/up"} {
+		sub["endpoint"] = endpoint
+		status, body := keyCall(t, key, http.MethodPost, f.URL+"/api/notifications/push/subscriptions", sub)
+		require.Equal(t, http.StatusBadRequest, status, "%s: %v", endpoint, body)
+		require.Equal(t, "push_endpoint_refused", body["error"])
+	}
+	// No relay is configured here: an iPhone is refused, and says why.
+	status, body := keyCall(t, key, http.MethodPost, f.URL+"/api/notifications/push/subscriptions", map[string]any{
+		"kind": "apns", "device_token": strings.Repeat("ab", 32), "environment": "production", "keys": sub["keys"]})
+	require.Equal(t, http.StatusBadRequest, status)
+	require.Equal(t, "push_kind_unavailable", body["error"])
+}
+
+func TestCapabilities_NameTheKindsOfPushDevice(t *testing.T) {
+	f, _, _ := newPushFix(t)
+	_, body := doJSON(t, f.A, http.MethodGet, f.URL+"/api/files/capabilities", nil)
+	require.Equal(t, []any{"webpush", "unifiedpush", "apns"}, body["push_kinds"])
 }

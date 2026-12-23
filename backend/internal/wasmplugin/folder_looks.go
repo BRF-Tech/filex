@@ -81,7 +81,7 @@ func (s *Scope) lookFolder(ctx context.Context, ref string) (*scopeFile, *model.
 // team-tag rule (handlers/tags.go teamTenantFor): the person's own tenant when
 // they are in one; otherwise the storage's tenant, else 0.
 func (s *Scope) lookTenant(ctx context.Context) int64 {
-	if t := s.dataTenant(ctx); t > 0 {
+	if t, err := s.dataTenant(ctx); err == nil && t > 0 {
 		return t
 	}
 	if id, ok, err := s.reg.opts.Store.GetProviderIDForStorage(ctx, s.storageID); err == nil && ok {

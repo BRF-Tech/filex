@@ -372,6 +372,15 @@ Output:
   panels; `lazySurfaces.ts`). They are imported relative to `filex-core.js`,
   so `dist/` is served or bundled whole.
 - `dist/filex-core.umd.cjs` (UMD, one file: every chunk inlined)
+- `dist/pdfWorker-<version>.js`, pdf.js's worker: fetched from beside the other
+  files when a PDF is drawn, unless the config names one (`pdfWorkerUrl`)
+- `dist/dracoDecoder-<version>.{js,wasm}`, `dist/basisTranscoder-<version>.{js,wasm}`
+  and `dist/lottieLoader-<version>.js`: what `<model-viewer>` fetches for a
+  compressed 3D model, from here instead of the CDNs it names by default. A
+  page that sets `self.ModelViewerElement.dracoDecoderLocation`,
+  `ktx2TranscoderLocation` or `lottieLoaderLocation` itself keeps its own;
+  otherwise the viewer sets them, and `ModelViewerElement.mapURLs`
+- `dist/viewer-licenses.txt`: the licences of the files above
 - `dist/style.css`
 - `dist/index.d.ts` (rolled-up declarations)
 

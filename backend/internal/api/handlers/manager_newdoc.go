@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/newdoc"
 	"github.com/brf-tech/filex/backend/internal/ops"
@@ -333,7 +334,7 @@ func (h *Manager) planNewDoc(w http.ResponseWriter, r *http.Request, body vfNewF
 	// the app runs with the kind granted, and made of the app's template.
 	var appBlob []byte
 	if !known && h.AppDocs != nil && wasmplugin.IsNewDocumentKey(body.Type) {
-		if row, ok := h.AppDocs.NewDocument(body.Type); ok {
+		if row, ok := h.AppDocs.NewDocumentFor(r.Context(), auth.UserFrom(r.Context()), body.Type); ok {
 			if b, err := h.AppDocs.NewDocumentBytes(r.Context(), body.Type); err == nil {
 				docType, known, appBlob = appNewDocType(row), true, b
 			}

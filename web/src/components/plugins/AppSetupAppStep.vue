@@ -18,20 +18,27 @@ import {
 } from '@brftech/filex-core';
 
 import { AppPluginsApi } from '@/api/appPlugins';
+import type { SetupViewEvent } from '@/api/tenantApps';
 import { extractError } from '@/api/client';
 import Spinner from '@/components/ui/Spinner.vue';
 
 const props = defineProps<{
-  pluginId: number;
+  pluginId?: number;
   plugin: string;
   view: string;
   /** The server already holds the app's part (a wizard opened again). */
   done: boolean;
+  /** Another door for the same conversation: a tenant's own setup of the app
+   *  (TenantApps). Absent: the installation's. */
+  send?: (body?: SetupViewEvent) => Promise<{ surface: PluginSurface | null; app_done: boolean }>;
 }>();
 
 const emit = defineEmits<{ (e: 'done'): void }>();
 
 const { t, locale } = useI18n();
+
+const call = (body?: SetupViewEvent) =>
+  props.send ? props.send(body) : AppPluginsApi.setupView(props.pluginId ?? 0, body);
 const appDone = ref(props.done);
 const opening = ref(!props.done);
 const openError = ref('');
@@ -46,7 +53,7 @@ const conv = usePluginSurface(
   {
     api: {
       async pluginViewEvent(_plugin, _view, body) {
-        const r = await AppPluginsApi.setupView(props.pluginId, {
+        const r = await call({
           event: body.event,
           action_id: body.action_id,
           state: body.state,
@@ -82,7 +89,7 @@ const showing = computed(() => !appDone.value && !!conv.current.value);
 onMounted(async () => {
   if (appDone.value) return;
   try {
-    const r = await AppPluginsApi.setupView(props.pluginId);
+    const r = await call();
     if (r.app_done) {
       appDone.value = true;
       emit('done');
@@ -100,7 +107,7 @@ function again() {
   appDone.value = false;
   opening.value = true;
   openError.value = '';
-  void AppPluginsApi.setupView(props.pluginId)
+  void call()
     .then((r) => conv.setSurface(r.surface))
     .catch((e: unknown) => {
       openError.value = extractError(e, t('errors.loadFailed'));

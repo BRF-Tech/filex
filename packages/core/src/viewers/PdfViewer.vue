@@ -69,8 +69,8 @@ async function ensurePdfjs(): Promise<any | null> {
 }
 
 // useNativeViewer flips the renderer to <embed type="application/pdf">
-// when pdfjs.getDocument throws (worker fetch blocked, CDN
-// unreachable, or pdfjs not installed). All evergreen browsers ship a
+// when pdfjs.getDocument throws (worker fetch blocked, or pdfjs not
+// installed). All evergreen browsers ship a
 // built-in PDF viewer at the embed level, so this is a graceful
 // fallback rather than the "open in new tab" lifeboat the toolbar
 // already exposes.
@@ -126,7 +126,7 @@ async function load(): Promise<void> {
     buildPagePlaceholders();
     setupObserver();
   } catch (err) {
-    // Worker fetch blocked (CDN/CSP), unsupported runtime, etc. —
+    // Worker fetch blocked (CSP), unsupported runtime, etc. —
     // hand off to the browser's PDF viewer instead of a dead error
     // panel. Captures the original message in case operators want
     // it via DevTools.

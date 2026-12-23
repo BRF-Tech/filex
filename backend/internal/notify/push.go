@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/secretbox"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
@@ -113,6 +114,9 @@ type PushConfig struct {
 	Subject string
 	// Endpoints is which push services a device may name (FILEX_PUSH_HOSTS).
 	Endpoints webpush.Policy
+	// Relay hands pushes to Apple for the iPhone and iPad app
+	// (FILEX_APNS_RELAY_URL). Nil: that app's devices are refused.
+	Relay *webpush.Relay
 	// Client sends the pushes. Nil: webpush.SafeClient.
 	Client *http.Client
 	// Debounce overrides pushDebounce (tests).
@@ -129,12 +133,19 @@ type PushInfo struct {
 }
 
 // PushSubscriptionInput is what a browser hands over (PushSubscription.toJSON)
-// and what it calls itself.
+// and what it calls itself - or what a phone app does, for its Kind.
 type PushSubscriptionInput struct {
+	// Kind is one of model.PushKind...; "" is a browser.
+	Kind     string
 	Endpoint string
-	P256dh   string
-	Auth     string
-	Label    string
+	// DeviceToken and Environment stand in the endpoint's place for
+	// model.PushKindAPNs.
+	DeviceToken string
+	Environment string
+
+	P256dh string
+	Auth   string
+	Label  string
 }
 
 // PushTestResult is how many of a person's devices took the test push.
@@ -149,7 +160,7 @@ type PushOff struct{ Reason string }
 func (e *PushOff) Error() string { return "notify: push notifications are off (" + e.Reason + ")" }
 
 // PushRefusal is a device push cannot be sent to: Code says why
-// (push_endpoint_refused, push_keys_invalid).
+// (push_endpoint_refused, push_keys_invalid, push_kind_unavailable).
 type PushRefusal struct {
 	Code string
 	Err  error
@@ -164,18 +175,19 @@ func (e *PushRefusal) Unwrap() error { return e.Err }
 type Pushes interface {
 	// PushInfo says whether push works here, and with which public key.
 	PushInfo(ctx context.Context) PushInfo
-	// PushDevices is a person's devices (never their endpoints or keys).
-	PushDevices(ctx context.Context, userID int64) ([]*model.PushSubscription, error)
+	// PushDevices is the devices of who (never their endpoints or keys): a
+	// person's, or only those an API key registered (PushOwner).
+	PushDevices(ctx context.Context, who PushOwner) ([]*model.PushSubscription, error)
 	// PushSubscribe records a device for a person: from now on what their
 	// bell tells them is pushed to it. Rows from before are not.
-	PushSubscribe(ctx context.Context, userID int64, in PushSubscriptionInput) (*model.PushSubscription, error)
+	PushSubscribe(ctx context.Context, who PushOwner, in PushSubscriptionInput) (*model.PushSubscription, error)
 	// PushForget removes one of the person's devices by id; PushForgetEndpoint
 	// by its endpoint (the browser turning push off, or signing out). Both
 	// answer false for a device that is not theirs.
-	PushForget(ctx context.Context, userID, id int64) (bool, error)
-	PushForgetEndpoint(ctx context.Context, userID int64, endpoint string) (bool, error)
-	// PushTest pushes a test to every device of the person, now.
-	PushTest(ctx context.Context, userID int64) (PushTestResult, error)
+	PushForget(ctx context.Context, who PushOwner, id int64) (bool, error)
+	PushForgetEndpoint(ctx context.Context, who PushOwner, endpoint string) (bool, error)
+	// PushTest pushes a test to every device of who, now.
+	PushTest(ctx context.Context, who PushOwner) (PushTestResult, error)
 	// PushCount is how many devices there are, everybody's.
 	PushCount(ctx context.Context) (int64, error)
 	// RotatePushKey replaces the VAPID key and forgets every device; it
@@ -220,6 +232,8 @@ type pushRuntime struct {
 	pending map[int64]bool
 	all     bool
 	wake    chan struct{}
+	// relayUntil is when the APNs relay may be asked again (its Retry-After).
+	relayUntil time.Time
 
 	// The opened key, kept while the stored (sealed) text is the same.
 	keyMu     sync.Mutex
@@ -254,6 +268,11 @@ func (s *service) wakePush(userID *int64) {
 	case p.wake <- struct{}{}:
 	default:
 	}
+}
+
+// wakePushAfter asks for the pass again in d, for one person.
+func (s *service) wakePushAfter(uid int64, d time.Duration) {
+	time.AfterFunc(max(d, time.Second), func() { s.wakePush(&uid) })
 }
 
 // ── the key ─────────────────────────────────────────────────────────────
@@ -383,23 +402,17 @@ func (s *service) RotatePushKey(ctx context.Context) (PushInfo, int64, error) {
 
 // ── the devices ─────────────────────────────────────────────────────────
 
-func (s *service) PushDevices(ctx context.Context, userID int64) ([]*model.PushSubscription, error) {
-	subs, err := s.store.ListPushSubscriptions(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	for _, d := range subs {
-		d.Service = webpush.ServiceOf(d.Endpoint)
-	}
-	return subs, nil
+func (s *service) PushDevices(ctx context.Context, who PushOwner) ([]*model.PushSubscription, error) {
+	return s.ownPushDevices(ctx, who)
 }
 
-func (s *service) PushSubscribe(ctx context.Context, userID int64, in PushSubscriptionInput) (*model.PushSubscription, error) {
+func (s *service) PushSubscribe(ctx context.Context, who PushOwner, in PushSubscriptionInput) (*model.PushSubscription, error) {
 	if _, _, err := s.pushKey(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.push.cfg.Endpoints.Check(in.Endpoint); err != nil {
-		return nil, &PushRefusal{Code: "push_endpoint_refused", Err: err}
+	kind, address, err := s.push.pushAddress(in)
+	if err != nil {
+		return nil, err
 	}
 	if err := webpush.CheckKeys(in.P256dh, in.Auth); err != nil {
 		return nil, &PushRefusal{Code: "push_keys_invalid", Err: err}
@@ -411,9 +424,11 @@ func (s *service) PushSubscribe(ctx context.Context, userID int64, in PushSubscr
 		return nil, err
 	}
 	saved, err := s.store.SavePushSubscription(ctx, &model.PushSubscription{
-		UserID:       userID,
-		Endpoint:     in.Endpoint,
-		EndpointHash: webpush.EndpointHash(in.Endpoint),
+		UserID:       who.UserID,
+		TokenID:      who.TokenID,
+		Kind:         kind,
+		Endpoint:     address,
+		EndpointHash: webpush.EndpointHash(address),
 		P256dh:       strings.TrimSpace(in.P256dh),
 		Auth:         strings.TrimSpace(in.Auth),
 		Label:        cleanLabel(in.Label),
@@ -422,7 +437,7 @@ func (s *service) PushSubscribe(ctx context.Context, userID int64, in PushSubscr
 	if err != nil {
 		return nil, err
 	}
-	s.trimPushDevices(ctx, userID)
+	s.trimPushDevices(ctx, who.UserID)
 	saved.Service = webpush.ServiceOf(saved.Endpoint)
 	return saved, nil
 }
@@ -455,32 +470,52 @@ func cleanLabel(s string) string {
 	return s
 }
 
-func (s *service) PushForget(ctx context.Context, userID, id int64) (bool, error) {
-	return s.store.DeletePushSubscription(ctx, userID, id)
+func (s *service) PushForget(ctx context.Context, who PushOwner, id int64) (bool, error) {
+	return s.forgetOwn(ctx, who, func(d *model.PushSubscription) bool { return d.ID == id })
 }
 
-func (s *service) PushForgetEndpoint(ctx context.Context, userID int64, endpoint string) (bool, error) {
-	return s.store.DeletePushSubscriptionByHash(ctx, userID, webpush.EndpointHash(endpoint))
+func (s *service) PushForgetEndpoint(ctx context.Context, who PushOwner, endpoint string) (bool, error) {
+	hash := webpush.EndpointHash(endpoint)
+	return s.forgetOwn(ctx, who, func(d *model.PushSubscription) bool { return d.EndpointHash == hash })
+}
+
+// forgetOwn removes the device of who that is asked for; false when who has
+// none such.
+func (s *service) forgetOwn(ctx context.Context, who PushOwner, is func(*model.PushSubscription) bool) (bool, error) {
+	mine, err := s.ownPushDevices(ctx, who)
+	if err != nil {
+		return false, err
+	}
+	for _, d := range mine {
+		if is(d) {
+			return s.store.DeletePushSubscription(ctx, who.UserID, d.ID)
+		}
+	}
+	return false, nil
 }
 
 func (s *service) PushCount(ctx context.Context) (int64, error) {
 	return s.store.CountPushSubscriptions(ctx)
 }
 
-func (s *service) PushTest(ctx context.Context, userID int64) (PushTestResult, error) {
+func (s *service) PushTest(ctx context.Context, who PushOwner) (PushTestResult, error) {
 	key, _, err := s.pushKey(ctx)
 	if err != nil {
 		return PushTestResult{}, err
 	}
-	subs, err := s.store.ListPushSubscriptions(ctx, userID)
+	subs, err := s.ownPushDevices(ctx, who)
 	if err != nil {
 		return PushTestResult{}, err
 	}
-	w := s.pushWords(ctx, userID)
+	u, err := s.store.GetUser(ctx, who.UserID)
+	if err != nil {
+		return PushTestResult{}, err
+	}
+	w := s.pushWords(ctx, u)
 	m := pushMessage{Title: w.brand, Icon: w.icon, Body: srvtext.Text(w.lang, "server.notify.push.test", nil), Tag: pushTestTag, Renotify: true}
 	var out PushTestResult
 	for _, sub := range subs {
-		if taken, _ := s.deliverPush(ctx, key, sub, m); taken {
+		if s.pushStands(ctx, u, sub) && s.deliverPush(ctx, key, sub, m) == pushTaken {
 			out.Sent++
 		} else {
 			out.Failed++
@@ -599,6 +634,15 @@ func (s *service) pushPerson(ctx context.Context, uid int64, key *webpush.Key) (
 	if err != nil || len(subs) == 0 {
 		return 0, err
 	}
+	u, err := s.store.GetUser(ctx, uid)
+	if err != nil {
+		return 0, err
+	}
+	// An account switched off, or its tenant suspended, is told nothing: its
+	// sessions and keys do not open the bell either.
+	if auth.AccountBlock(ctx, s.store, u) != "" {
+		return 0, nil
+	}
 	// ⚠ The bell's own read: their View, the unread rows, the quiet ones
 	// held back, an ended digest window told first (quietFilter settles it).
 	view := s.viewOf(ctx, uid)
@@ -619,8 +663,15 @@ func (s *service) pushPerson(ctx context.Context, uid int64, key *webpush.Key) (
 				fresh = append(fresh, n)
 			}
 		}
-		if len(fresh) == 0 {
+		if len(fresh) == 0 || !s.pushStands(ctx, u, sub) {
 			continue
+		}
+		// The relay asked to wait: the rows stay above the mark for later.
+		if sub.Kind == model.PushKindAPNs {
+			if d := s.push.relayHeld(); d > 0 {
+				s.wakePushAfter(uid, d)
+				continue
+			}
 		}
 		// The mark first: whoever moves it pushes these rows, nobody else.
 		moved, err := s.store.AdvancePushMark(ctx, sub.ID, sub.ThroughID, top)
@@ -632,16 +683,26 @@ func (s *service) pushPerson(ctx context.Context, uid int64, key *webpush.Key) (
 			continue
 		}
 		if words == nil {
-			w := s.pushWords(ctx, uid)
+			w := s.pushWords(ctx, u)
 			words = &w
 		}
+		told := sub.ThroughID
+	messages:
 		for _, m := range s.pushMessages(ctx, *words, fresh) {
-			taken, gone := s.deliverPush(ctx, key, sub, m)
-			if taken {
+			switch s.deliverPush(ctx, key, sub, m) {
+			case pushTaken:
 				sent++
-			}
-			if gone {
-				break
+				told = max(told, m.ID)
+			case pushGone:
+				break messages
+			case pushHeld:
+				// Nothing went, and later it may: the mark goes back to the
+				// last row that was told, and the pass comes again.
+				if _, err := s.store.AdvancePushMark(ctx, sub.ID, top, told); err != nil {
+					slog.Warn("notify: push mark not moved back", slog.Int64("device", sub.ID), slog.String("err", err.Error()))
+				}
+				s.wakePushAfter(uid, s.push.relayHeld())
+				break messages
 			}
 		}
 	}
@@ -656,11 +717,7 @@ type pushWords struct {
 	icon  string
 }
 
-func (s *service) pushWords(ctx context.Context, uid int64) pushWords {
-	u, err := s.store.GetUser(ctx, uid)
-	if err != nil || u == nil {
-		u = nil
-	}
+func (s *service) pushWords(ctx context.Context, u *model.User) pushWords {
 	return pushWords{lang: PersonLang(u), brand: s.brandName(ctx, u), icon: s.pushIconFor(ctx, u)}
 }
 
@@ -780,32 +837,39 @@ func clip(s string, n int) string {
 	return s[:cut] + "…"
 }
 
-// deliverPush sends m to one device. taken: the push service took it; gone:
-// the device was forgotten (it no longer exists, its address is no longer
-// one filex pushes to, or it refused too many pushes in a row).
-func (s *service) deliverPush(ctx context.Context, key *webpush.Key, sub *model.PushSubscription, m pushMessage) (taken, gone bool) {
-	forget := func(why string) (bool, bool) {
+// pushOutcome is what became of one push to one device.
+type pushOutcome int
+
+const (
+	// pushLost: not taken, and not sent again (late news is noise).
+	pushLost pushOutcome = iota
+	// pushTaken: the push service took it.
+	pushTaken
+	// pushGone: the device was forgotten (it no longer exists, its address is
+	// no longer one filex pushes to, or it refused too many pushes in a row).
+	pushGone
+	// pushHeld: the APNs relay asked to wait; nothing was sent.
+	pushHeld
+)
+
+// deliverPush sends m to one device.
+func (s *service) deliverPush(ctx context.Context, key *webpush.Key, sub *model.PushSubscription, m pushMessage) pushOutcome {
+	forget := func(why string) pushOutcome {
 		slog.Info("notify: a push device was forgotten", slog.Int64("device", sub.ID), slog.String("why", why))
 		_ = s.store.DropPushSubscription(ctx, sub.ID)
-		return false, true
+		return pushGone
 	}
-	if err := s.push.cfg.Endpoints.Check(sub.Endpoint); err != nil {
-		return forget("its push service is no longer accepted")
-	}
-	body, err := pushPayload(m)
-	if err != nil {
-		return false, false
-	}
-	res, err := s.push.sender.Send(ctx, key,
-		webpush.Subscription{Endpoint: sub.Endpoint, P256dh: sub.P256dh, Auth: sub.Auth},
-		webpush.Message{Payload: body, TTL: pushTTL, Urgency: m.urgency})
+	res, err := s.push.sendPush(ctx, key, sub, m)
 	switch {
 	case err == nil:
 		_, _ = s.store.RecordPushResult(ctx, sub.ID, true)
-		return true, false
+		return pushTaken
+	case res.RetryAfter > 0:
+		s.push.holdRelay(res.RetryAfter)
+		return pushHeld
 	case res.Gone:
 		return forget(fmt.Sprintf("the push service answered %d", res.Status))
-	case errors.Is(err, webpush.ErrKeys), errors.Is(err, webpush.ErrEndpoint):
+	case errors.Is(err, webpush.ErrKeys), errors.Is(err, webpush.ErrEndpoint), errors.Is(err, webpush.ErrDeviceToken):
 		return forget(err.Error())
 	case res.Status >= 400 && res.Status < 500 &&
 		res.Status != http.StatusTooManyRequests && res.Status != http.StatusRequestEntityTooLarge:
@@ -817,13 +881,13 @@ func (s *service) deliverPush(ctx context.Context, key *webpush.Key, sub *model.
 		}
 	}
 	slog.Debug("notify: push not taken", slog.Int64("device", sub.ID), slog.String("err", err.Error()))
-	return false, false
+	return pushLost
 }
 
 // pushPayload is m as the worker reads it, made to fit one push: JSON without
 // HTML escaping (a `<` in a name is one byte, not six), the body shortened
-// until it fits.
-func pushPayload(m pushMessage) ([]byte, error) {
+// until it fits limit bytes.
+func pushPayload(m pushMessage, limit int) ([]byte, error) {
 	m.V = 1
 	for {
 		var buf bytes.Buffer
@@ -833,7 +897,7 @@ func pushPayload(m pushMessage) ([]byte, error) {
 			return nil, err
 		}
 		out := bytes.TrimRight(buf.Bytes(), "\n")
-		if len(out) <= webpush.MaxPayload || m.Body == "" {
+		if len(out) <= limit || m.Body == "" {
 			return out, nil
 		}
 		m.Body = clip(m.Body, len(m.Body)/2)

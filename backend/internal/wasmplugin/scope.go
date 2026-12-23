@@ -144,6 +144,14 @@ type Scope struct {
 	// decided it; a scope nobody decided is the platform's.
 	tenant    int64
 	tenantSet bool
+	// tenantStorage is the storage of the file a call with no storage of its
+	// own is about (a thumbnail's), tenantSetup marks a tenant's own setup of
+	// the app, waking the hourly wake-up with what it has learned of the
+	// storages the app is off on (tenant.go).
+	tenantStorage int64
+	tenantSetup   bool
+	waking        bool
+	offStorages   map[int64]bool
 	// sent are the hosts a thumbnail call reached, for its audit row.
 	sent []string
 	// root is the confinement of the API token the call was made with

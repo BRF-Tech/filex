@@ -39,6 +39,7 @@ const { tenantsApi, tenantRow } = vi.hoisted(() => {
 vi.mock('@/api/tenants', async (orig) => ({ ...(await orig<object>()), TenantsApi: tenantsApi }));
 vi.mock('@/api/storages', () => ({ StoragesApi: { list: vi.fn(async () => []) } }));
 vi.mock('@/api/users', () => ({ UsersApi: { list: vi.fn(async () => ({ items: [], total: 0, page: 1, page_size: 1 })) } }));
+vi.mock('@/api/tenantApps', () => ({ TenantAppsApi: { list: vi.fn(async () => []) } }));
 vi.mock('@/api/tenantSelf', async (orig) => ({
   ...(await orig<object>()),
   TenantSelfApi: {

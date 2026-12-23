@@ -68,6 +68,8 @@ function overview(extra: Record<string, unknown> = {}) {
   };
 }
 
+// Its Apps card has a test of its own (tenantApps.test.ts): none here.
+vi.mock('@/api/tenantApps', () => ({ TenantAppsApi: { list: async () => [] } }));
 vi.mock('@/api/tenantSelf', async (orig) => ({ ...(await orig<object>()), TenantSelfApi: api }));
 
 if (typeof HTMLDialogElement !== 'undefined' && !HTMLDialogElement.prototype.showModal) {

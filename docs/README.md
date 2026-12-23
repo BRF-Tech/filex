@@ -387,7 +387,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   (0.67); a staged upload's SHA-256 digest, worked out as its chunks arrive (0.69);
   [a file request drop in parts](UPLOADS.md#a-file-request-drop-in-parts), so a
   proxy that caps a request body (Cloudflare's 100 MB) no longer stops a large
-  file sent to a file request (0.73.1)
+  file sent to a file request (0.73.1);
+  [resumable uploads an operating system speaks](UPLOADS.md#resumable-uploads-an-operating-system-speaks),
+  the draft protocol of Apple's background uploads (0.74)
 - [File names](FILE-NAMES.md) - the names filex refuses (and the one rule every
   door asks), a name too long for its storage, invisible and right-to-left
   override characters, spaces at the ends, composed and decomposed spellings,
@@ -411,7 +413,7 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   [folder appearance](thumbnails.md#design-notes-066-folder-appearance) (0.66:
   a folder's color and icon, the person's own or the team's, kept by filex
   and drawn the same in every listing and, since 0.67, in the folder chooser);
-  a text or an archive in a script the server's font does not have keeps its
+  a text or an archive in a script the server has no font for keeps its
   type icon (0.73.2, `no_glyphs`, [Generators & required tools](thumbnails.md#generators--required-tools));
   and [Admin → Tools → Thumbnail repair](thumbnails.md#repair-catching-up-existing-files)
 - [Search](SEARCH.md) - an embedded full-text index with forgiving filename
@@ -436,7 +438,8 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   server's sentence on every channel, in
   [each receiver's language](NOTIFICATIONS.md#which-language), a webhook's own
   among them - and [Web Push](NOTIFICATIONS.md#web-push) to a phone or a
-  browser with filex closed (0.54)
+  browser with filex closed (0.54), and to filex's phone apps through
+  UnifiedPush or the relay to Apple (0.74)
 - [Trash & versioning](TRASH-VERSIONING.md) - soft-delete/restore + file history;
   [the trash endpoints](TRASH-VERSIONING.md#trash-endpoints): a paged trash, and
   the server's own count of what *Empty trash* deletes (0.54), and
@@ -496,7 +499,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 - [Multi-tenancy](MULTI-TENANCY.md) - provider/tenant mode and its switch on
   Admin → Multi-tenant mode, per-tenant isolation on one instance, and [realms](MULTI-TENANCY.md#realms-which-tenant-a-sign-in-is-for):
   the tenant's sign-in name - the Realm field, `realm/name` over SFTP, the
-  tenant's own address on WebDAV and FTPS, and the handoff to a tenant's address
+  tenant's own address on WebDAV and FTPS, and the handoff to a tenant's address;
+  [apps in a tenant](MULTI-TENANCY.md#apps-in-a-tenant): an app's settings, setup
+  answers and switch per tenant, and whose data its unattended work uses (0.74)
 - [Tenant self-service](TENANT-ADMIN.md) - the Tenants screen, sign-in providers
   bound to tenants, a tenant's own OIDC and LDAP, platform subdomains, own
   domains proven by a CNAME and their certificates, and

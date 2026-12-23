@@ -254,6 +254,10 @@ says what it is and, per language, how much of this filex it translates.
   become editable because the app was switched off), so lift them yourself
   from the app's details if the flow is never coming back. Its public links
   answer *not available* while it is off.
+- **Tenants** (on the app's page, multi-tenant installations only): the tenants
+  the app may run in, which of them has settings of its own, and which settings
+  no tenant may change
+  ([MULTI-TENANCY.md → Apps in a tenant](MULTI-TENANCY.md#apps-in-a-tenant)).
 - **Upgrade** takes the same three sources as an install, and stops at the
   review when the new version asks for more. **Review update** is the upgrade
   to the newer version the app's own source has - no source to type in, the
@@ -505,8 +509,10 @@ the reminders a requester asked for go out.
 - It runs **the app's own actions**, with only the permissions you already
   granted - it cannot reach further asleep than it can awake. But no person
   is behind it, so no one's file permissions narrow it: on a multi-tenant
-  instance this is an instance-wide grant. Give it to apps you would let run
-  unattended.
+  instance this is a grant over every tenant the app is on in
+  ([Apps in a tenant](MULTI-TENANCY.md#apps-in-a-tenant)), each piece of work
+  held to the settings and the data of the tenant whose storage it works on.
+  Give it to apps you would let run unattended.
 - You see every run where you already look: each scheduled piece of work is
   an ordinary job in the queue tray (`plugin-action`, with the app, the
   action and its message, and no person as its actor), and every wake-up
@@ -2029,6 +2035,11 @@ on the app's row and page.
 
 Only the platform operator sets apps up, as with every other part of an app.
 
+On a multi-tenant installation an app may also ask each tenant's administrator
+its own questions, for their tenant alone
+([Apps in a tenant](MULTI-TENANCY.md#apps-in-a-tenant)); addresses and who may
+use it stay in the operator's wizard.
+
 ### Reconfigure, and removing an app that keeps data
 
 **Reconfigure** on the app's page erases what the app keeps and opens the
@@ -2045,7 +2056,8 @@ same. Both are in the audit log with the counts.
 An app granted `data` keeps a small store of its own - a link shortener's
 links and counts. filex keeps it **beside itself, never in its own
 database**, and the app reaches it through filex alone, held to the tenant
-of the person (or the address) it answers for.
+of the person (or the address) it answers for, or, for work nobody asked for,
+of the storage it works on.
 
 - By default each app's store is a file under `<data-dir>/app-plugins/data/`.
   That directory is per node ([DEPLOYMENT.md → Scaling](DEPLOYMENT.md#scaling--high-availability)):
@@ -2202,7 +2214,11 @@ back encrypted - the app, the view, the file; never a byte of it);
 app, the hosts, the file); `app_plugin.thumbnail_limits`; `app_plugin.share_links`
 ([A viewer on share links](#a-viewer-on-share-links-063), before and after);
 `file_association.update` / `.reset` ([Default apps](#default-apps-which-app-opens-a-file-and-which-draws-its-thumbnail),
-before and after); `app_plugin.signing_ca_import`; `share.pin_revealed` for
+before and after); `app_plugin.tenant_set` and `app_plugin.setting_locks` (the
+operator, on an app's tenants), `tenant_app.enabled_set`,
+`tenant_app.settings_set` (the names of the settings, never a value) and
+`tenant_app.setup` ([Apps in a tenant](MULTI-TENANCY.md#apps-in-a-tenant));
+`app_plugin.signing_ca_import`; `share.pin_revealed` for
 every PIN read back; and `share.pin_locked` for a PIN gate that shut (the row
 carries the token's hash, never the token).
 
@@ -2219,12 +2235,14 @@ in short:
 | The list, one app, install, upgrade, remove | `GET /` (the runtime and every row), `POST /` (install; `?dry_run=1` answers the permission review without installing), `GET /{id}`, `PATCH /{id}` (`{enabled}`; `{auto_update}` answers `400`: nothing updates itself), `POST /{id}/upgrade` (`{from_source: true}` takes the newer version the app's source has), `POST /{id}/rollback`, `DELETE /{id}` |
 | Updates | `POST /updates/check` - asks every app's source now and installs nothing |
 | An app's page | `GET/PUT /{id}/settings` (`***` keeps a secret), `GET/PUT /{id}/overrides` (menu actions only, stored as the change against the manifest), `GET /{id}/logs?after=N`, `GET/PUT /{id}/thumbnails`, `GET/PUT /{id}/share-links` (0.63, `{"enabled": true}`; `409 no_share_viewer`) |
+| An app's tenants | `GET /{id}/tenants`, `PUT /{id}/tenants/{tenant}` (`{allowed}`), `PUT /{id}/setting-locks` (`{keys}`); a tenant's own half is `/api/admin/tenant/apps` ([An app in each tenant](APP-PLUGINS-API.md#an-app-in-each-tenant)) |
 | The signing authority | `GET /signing/ca.pem`, `GET /signing/cas`, `POST /signing/ca/rotate`, `POST /signing/ca/import` ([The signing authority](#the-signing-authority)) |
 | Links and locks | `GET /shares` (the public links apps opened), `GET /locks` · `DELETE /locks` (lifts one by force, audited `app_plugin.unlock`) |
 | Stores and licenses | `/stores`, `/store-intent`, `/store-intent/install`, `/store-intent/cancel`, `/licenses`, `/{id}/license…`, `/stores/connection`, `/store-view` ([APP-PLUGINS-API.md → filex's side](APP-PLUGINS-API.md#filexs-side-apiadminapp-plugins)) |
 
-⚠⚠ Install and upgrade (unless `?dry_run=1`), `PATCH`, `rollback`, `DELETE`
-and `PUT /{id}/overrides` need an administrator **signed in to the panel**: an
+⚠⚠ Install and upgrade (unless `?dry_run=1`), `PATCH`, `rollback`, `DELETE`,
+`PUT /{id}/overrides`, `PUT /{id}/tenants/{tenant}` and
+`PUT /{id}/setting-locks` need an administrator **signed in to the panel**: an
 API key gets `403 session_required` and is pointed at
 [`/api/admin/plugin-requests`](#install-requests). So does every store and
 license route, the reads included. Everything else here stays open to an

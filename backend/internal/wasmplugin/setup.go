@@ -265,35 +265,10 @@ func (r *Registry) SetupView(ctx context.Context, id int64, actor *model.User, l
 	if err != nil {
 		return nil, false, err
 	}
-	release, err := p.enterCall(ctx)
+	s, err := r.callSetupView(ctx, p, c, actor, locale, in, nil)
 	if err != nil {
 		return nil, false, err
 	}
-	defer release()
-	scope, err := newScope(p, r, "", 0, nil, actor, locale, false)
-	if err != nil {
-		return nil, false, err
-	}
-	defer scope.Close()
-	in.ViewID = m.Setup.View
-	in.Context = wire.CallContext{Locale: locale, Settings: r.publicSettings(ctx, p)}
-	if actor != nil {
-		a := r.wireActor(ctx, p, actor, actorIPFrom(ctx))
-		in.Context.Actor = &a
-	}
-	inb, _ := json.Marshal(in)
-	outb, err := c.Call(WithScope(ctx, scope), "view_event", inb, 0)
-	if err != nil {
-		return nil, false, err
-	}
-	var s wire.Surface
-	if err := json.Unmarshal(outb, &s); err != nil {
-		return nil, false, &CallError{Code: CodePluginError, Message: "view_event returned malformed JSON"}
-	}
-	SanitizeSurface(&s)
-	// A setup screen sends nobody anywhere and queues no work: the app is
-	// not running yet.
-	s.Open, s.Job = nil, nil
 	rec := p.setupRecord()
 	if s.Done && !rec.AppDone {
 		rec.AppDone = true
@@ -301,7 +276,46 @@ func (r *Registry) SetupView(ctx context.Context, id int64, actor *model.User, l
 			return nil, false, err
 		}
 	}
-	return &s, rec.AppDone, nil
+	return s, rec.AppDone, nil
+}
+
+// callSetupView asks the app's setup view one event, for the operator
+// (SetupView) or for one tenant (TenantSetupView); prepare readies the scope
+// for whom.
+func (r *Registry) callSetupView(ctx context.Context, p *Installed, c *Compiled, actor *model.User, locale string, in wire.ViewEventInput, prepare func(*Scope)) (*wire.Surface, error) {
+	release, err := p.enterCall(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	scope, err := newScope(p, r, "", 0, nil, actor, locale, false)
+	if err != nil {
+		return nil, err
+	}
+	defer scope.Close()
+	if prepare != nil {
+		prepare(scope)
+	}
+	in.ViewID = p.Manifest.Setup.View
+	in.Context = wire.CallContext{Locale: locale, Settings: scope.settings(ctx), TenantSetup: scope.tenantSetup}
+	if actor != nil {
+		a := r.wireActor(ctx, p, actor, actorIPFrom(ctx))
+		in.Context.Actor = &a
+	}
+	inb, _ := json.Marshal(in)
+	outb, err := c.Call(WithScope(ctx, scope), "view_event", inb, 0)
+	if err != nil {
+		return nil, err
+	}
+	var s wire.Surface
+	if err := json.Unmarshal(outb, &s); err != nil {
+		return nil, &CallError{Code: CodePluginError, Message: "view_event returned malformed JSON"}
+	}
+	SanitizeSurface(&s)
+	// A setup screen sends nobody anywhere and queues no work: the app is
+	// not running yet.
+	s.Open, s.Job = nil, nil
+	return &s, nil
 }
 
 // compiledForSetup is the app's module while it waits to be set up: loaded,
@@ -617,7 +631,7 @@ func (r *Registry) EraseFacts(ctx context.Context, id int64) (*EraseAnswer, erro
 func (r *Registry) eraseData(ctx context.Context, p *Installed, removing bool) error {
 	if c, err := p.compiledForSetup(); err == nil {
 		if has, _ := c.HasExport(ctx, "reset"); has {
-			in, _ := json.Marshal(wire.ResetInput{Removing: removing, Settings: r.publicSettings(ctx, p)})
+			in, _ := json.Marshal(wire.ResetInput{Removing: removing, Settings: r.publicSettings(ctx, p, 0)})
 			s, serr := newScope(p, r, "", 0, nil, nil, "", false)
 			if serr == nil {
 				s.system = true
@@ -694,6 +708,8 @@ func (r *Registry) Reconfigure(ctx context.Context, id int64, confirm string, by
 		c.closeHot()
 	}
 	err := r.eraseData(ctx, p, false)
+	// A tenant's own answers were in that data.
+	err = errors.Join(err, r.opts.Store.ResetAppTenantSetups(ctx, id))
 	p.log("info", fmt.Sprintf("reconfigured: its data was erased (by account %d)", by))
 	return err
 }

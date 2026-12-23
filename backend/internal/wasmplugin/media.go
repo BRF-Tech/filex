@@ -330,6 +330,9 @@ func hfMediaStreamOpen(ctx context.Context, s *Scope, in json.RawMessage) (any, 
 		userID: who.userID, shareID: who.shareID, visit: who.visit,
 		grant: grant, file: file, mode: req.Mode,
 	}
+	if o.tenants, err = s.callTenants(ctx); err != nil {
+		return nil, hostErr(wire.ErrUnavailable, "the call's tenant could not be read")
+	}
 	if sh := s.share; sh != nil {
 		// A link's session lives while the link serves THIS file (its
 		// expiry, PIN, creator and member rule, asked by the door's own

@@ -448,7 +448,7 @@ type thumbProblemRow struct {
 	// heif, heic_codec - ImageMagick is there and cannot decode a HEIC -
 	// and office: OnlyOffice is not configured), archive_encrypted,
 	// archive_too_large, no_glyphs (a text file's lines or an archive's names
-	// in a script the embedded fonts do not draw), the document server's
+	// in a script no font of the server draws), the document server's
 	// answers (oo_corrupt, Detail: what failed; oo_password; oo_too_large,
 	// Limit: bytes, 0 for the document server's own limit; oo_retry, Tries:
 	// the tries so far, Detail: what failed), or failed (Detail: the engine's
@@ -514,8 +514,10 @@ func reasonOf(reason string) thumbReason {
 	case isNoTool(reason):
 		kind, _ := thumb.ParseNoTool(reason)
 		return thumbReason{Code: "no_tool", Tool: kind}
-	case reason == thumb.SkipArchiveEncrypted || reason == thumb.SkipArchiveTooLarge || reason == thumb.SkipNoGlyphs:
+	case reason == thumb.SkipArchiveEncrypted || reason == thumb.SkipArchiveTooLarge:
 		return thumbReason{Code: reason}
+	case thumb.IsNoGlyphs(reason):
+		return thumbReason{Code: thumb.SkipNoGlyphs}
 	}
 	return thumbReason{Code: "failed", Detail: reason}
 }

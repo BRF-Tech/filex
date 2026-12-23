@@ -17,5 +17,9 @@ declare module 'ag-psd';
 declare module 'pdfjs-dist';
 declare module 'pdfjs-dist/legacy/build/pdf';
 declare module 'pdfjs-dist/build/pdf.worker.min';
+declare module 'filex-viewer-file:*' {
+  const url: string;
+  export default url;
+}
 declare module 'papaparse';
 declare module 'katex';

@@ -95,7 +95,9 @@ COPY web/ ./web/
 # ⚠ And since 0.54 every package's vite.config.ts (app-ui and react too)
 # imports ../../scripts/vite-dts-strict.mjs, which fails the build on a
 # TypeScript diagnostic in the declarations (Node built-ins only).
-COPY scripts/vite-fonts-as-files.mjs scripts/vite-dts-strict.mjs ./scripts/
+# vite-viewer-files.mjs (with its types): the files the viewers fetch, taken
+# from node_modules.
+COPY scripts/vite-fonts-as-files.mjs scripts/vite-dts-strict.mjs scripts/vite-viewer-files.mjs scripts/vite-viewer-files.d.mts ./scripts/
 COPY scripts/lib/i18n-catalogue.mjs scripts/lib/i18n-catalogue.d.mts ./scripts/lib/
 COPY backend/internal/srvtext/locales/ ./backend/internal/srvtext/locales/
 

@@ -85,6 +85,9 @@ type mediaOpen struct {
 	hwaccel     string
 	args        []string
 	contentType string
+	// tenants are the call's (tenant.go): the session ends when the app is
+	// switched off for them.
+	tenants []int64
 }
 
 // mediaShareTranscodes is how many transcodes one share link runs at a time,
@@ -610,7 +613,7 @@ func (m *mediaManager) checkAccess(ctx context.Context, s *mediaSession) bool {
 	access := m.access
 	m.mu.Unlock()
 
-	ok := m.appMayStream(s.app, s.pluginID)
+	ok := m.appMayStream(s.app, s.pluginID) && !m.reg.offForAll(ctx, s.pluginID, s.tenants)
 	switch {
 	case !ok:
 	case s.shareID != 0:
@@ -631,6 +634,25 @@ func (m *mediaManager) checkAccess(ctx context.Context, s *mediaSession) bool {
 	}
 	s.checked = m.now()
 	return s.ended == ""
+}
+
+// endOff ends the sessions of an app that are for a tenant it is off for.
+func (m *mediaManager) endOff(ctx context.Context, pluginID int64) {
+	m.mu.Lock()
+	var open []*mediaSession
+	for _, s := range m.byID {
+		if s.ended == "" && s.pluginID == pluginID && len(s.tenants) > 0 {
+			open = append(open, s)
+		}
+	}
+	m.mu.Unlock()
+	for _, s := range open {
+		if m.reg.offForAll(ctx, pluginID, s.tenants) {
+			m.mu.Lock()
+			m.endLocked(s, wire.MediaEndedAccess)
+			m.mu.Unlock()
+		}
+	}
 }
 
 // appMayStream: the app of that row is installed, runs, and holds

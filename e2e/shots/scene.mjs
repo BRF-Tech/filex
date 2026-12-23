@@ -553,6 +553,25 @@ export async function installInterfaceApp(admin, { zip, manifest }, { expect = [
   return rows;
 }
 
+/**
+ * Installs an app from files - `{ manifest, wasm?, ui? }`, each a path -
+ * through the admin API: the review first, then exactly what it asked for.
+ */
+export async function installReviewed(admin, parts) {
+  const form = (grant) => {
+    const fd = new FormData();
+    for (const [field, file] of Object.entries(parts)) fd.append(field, new Blob([readFileSync(file)]), field === 'manifest' ? 'filex-app.json' : `${field}.bin`);
+    fd.append('grant', JSON.stringify({ permissions: grant }));
+    return fd;
+  };
+  const dry = await admin.call('/api/admin/app-plugins?dry_run=1', { method: 'POST', body: form([]) });
+  if (!dry.ok) throw new Error(`review: ${dry.status} ${(await dry.text()).slice(0, 300)}`);
+  const perms = (await dry.json()).permissions.map((p) => p.id);
+  const res = await admin.call('/api/admin/app-plugins', { method: 'POST', body: form(perms) });
+  if (!res.ok) throw new Error(`install: ${res.status} ${(await res.text()).slice(0, 300)}`);
+  return res.json();
+}
+
 // ── the browser ───────────────────────────────────────────────────────────
 
 /**

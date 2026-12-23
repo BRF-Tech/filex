@@ -98,7 +98,7 @@ the same rule the server applies to each page's API:
   Trash, Tagged files, Duplicates, Storages, Connections, Sync runs; Users,
   Groups, Roles, Folder access; under Settings, Branding, Templates (their
   tenant's own), My tenant (their
-  own sign-in and domains), Encryption, API / MCP and Notifications - where
+  own sign-in, apps and domains), Encryption, API / MCP and Notifications - where
   they see their tenant's [summary defaults](NOTIFICATIONS.md#the-digest),
   not the instance's history; and Tools, Audit log, File activity (their
   tenant's rows), About. The capability behind it is `caller_platform` (true on a

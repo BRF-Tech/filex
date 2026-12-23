@@ -111,8 +111,8 @@ func TestShareLinks_OffUntilTheAdministratorTurnsItOn(t *testing.T) {
 	assert.False(t, ans.Enabled)
 	assert.Equal(t, []string{"player"}, ans.Viewers)
 	assert.False(t, f.reg.shareLinksOnName(ctx, "video"))
-	assert.Empty(t, f.reg.ShareViewers(ctx))
-	_, _, err = f.reg.ShareView(ctx, "video", "player")
+	assert.Empty(t, f.reg.ShareViewers(ctx, nil))
+	_, _, err = f.reg.ShareView(ctx, nil, "video", "player")
 	var ce *CallError
 	require.ErrorAs(t, err, &ce)
 	assert.Equal(t, CodeUnsupported, ce.Code)
@@ -120,7 +120,7 @@ func TestShareLinks_OffUntilTheAdministratorTurnsItOn(t *testing.T) {
 	ans, err = f.reg.PutShareLinks(ctx, 7, true)
 	require.NoError(t, err)
 	assert.True(t, ans.Enabled)
-	_, v, err := f.reg.ShareView(ctx, "video", "player")
+	_, v, err := f.reg.ShareView(ctx, nil, "video", "player")
 	require.NoError(t, err)
 	assert.Equal(t, "player", v.ID)
 
@@ -130,7 +130,7 @@ func TestShareLinks_OffUntilTheAdministratorTurnsItOn(t *testing.T) {
 		wire.View{ID: "private", Placement: "viewer", UI: "private.html", Requires: "watch"},
 	)
 	for _, id := range []string{"editor", "surface", "private", "nope"} {
-		_, _, err := f.reg.ShareView(ctx, "video", id)
+		_, _, err := f.reg.ShareView(ctx, nil, "video", id)
 		assert.Error(t, err, id)
 	}
 

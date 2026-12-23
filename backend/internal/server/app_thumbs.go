@@ -17,8 +17,16 @@ type appThumbs struct {
 	reg   *wasmplugin.Registry
 }
 
-func (a *appThumbs) ThumbChain(ctx context.Context, name, mime string) assoc.Chain {
-	return a.assoc.Chain(ctx, assoc.CapThumbnail, name, mime)
+func (a *appThumbs) ThumbChain(ctx context.Context, storageID int64, name, mime string) assoc.Chain {
+	c := a.assoc.Chain(ctx, assoc.CapThumbnail, name, mime)
+	var on []assoc.Handler
+	for _, h := range c.On {
+		if h.App == "" || a.reg.RunsOnStorage(ctx, h.App, storageID) {
+			on = append(on, h)
+		}
+	}
+	c.On = on
+	return c
 }
 
 func (a *appThumbs) DrawThumbnail(ctx context.Context, h assoc.Handler, req assoc.DrawRequest) ([]byte, error) {

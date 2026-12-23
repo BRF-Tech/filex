@@ -35,7 +35,7 @@
 //   SHOTS_DRY_RUN=1 walk every scene to its picture and write nothing
 //   SHOTS_KEEP=1    leave the instance running afterwards
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,7 +44,7 @@ import { chromium } from '@playwright/test';
 import { goBuild } from '../../scripts/lib/go-build.mjs';
 import { syncAndWait, zipStored } from './fixtures.mjs';
 import { packBoardApp } from './board-app/pack.mjs';
-import { addLocalStorage, bootInstance, client, dismissToasts, log, newContext, shootWhole, shot, signIn, sleep, uploadTree } from './scene.mjs';
+import { addLocalStorage, bootInstance, client, dismissToasts, installReviewed, log, newContext, shootWhole, shot, signIn, sleep, uploadTree } from './scene.mjs';
 
 const SET = 'defaultapps';
 const ADMIN = { email: 'demo@demo.com', password: 'demo-shots' };
@@ -104,22 +104,6 @@ const PACKAGES = {
   ]),
 };
 
-/** Install through the admin API: the review first, then exactly what it asked for. */
-async function installVia(admin, parts) {
-  const form = (grant) => {
-    const fd = new FormData();
-    for (const [field, file] of Object.entries(parts)) fd.append(field, new Blob([readFileSync(file)]), field === 'manifest' ? 'filex-app.json' : `${field}.bin`);
-    fd.append('grant', JSON.stringify({ permissions: grant }));
-    return fd;
-  };
-  const dry = await admin.call('/api/admin/app-plugins?dry_run=1', { method: 'POST', body: form([]) });
-  if (!dry.ok) throw new Error(`review: ${dry.status} ${(await dry.text()).slice(0, 300)}`);
-  const perms = (await dry.json()).permissions.map((p) => p.id);
-  const res = await admin.call('/api/admin/app-plugins', { method: 'POST', body: form(perms) });
-  if (!res.ok) throw new Error(`install: ${res.status} ${(await res.text()).slice(0, 300)}`);
-  return res.json();
-}
-
 async function main() {
   const tmp = mkdtempSync(join(tmpdir(), 'filex-shots-defaultapps-'));
   const inst = await bootInstance({ name: 'defaultapps', admin: ADMIN });
@@ -144,7 +128,7 @@ async function main() {
     // not finished" above its listing - in two of this set's pictures from
     // v0.50.0 to v0.51.0 (appearance.mjs does the same).
     await syncAndWait((_token, path, init) => admin.call(path, init), null, demo.id);
-    await installVia(admin, { manifest: board.manifestPath, ui: board.uiZip });
+    await installReviewed(admin, { manifest: board.manifestPath, ui: board.uiZip });
 
     const ctx = await newContext(browser, { width: 1440, height: 900 });
     const page = await ctx.newPage();

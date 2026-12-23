@@ -174,7 +174,7 @@ func TestPush_WhatTheBellTellsAtOnceIsPushedAtOnce(t *testing.T) {
 	ctx := context.Background()
 
 	upload(t, svc, uid, st.ID, "Rapor/eski.pdf")
-	dev, err := p.PushSubscribe(ctx, uid, ps.handset(t, "phone"))
+	dev, err := p.PushSubscribe(ctx, notify.PushOwner{UserID: uid}, ps.handset(t, "phone"))
 	require.NoError(t, err)
 	require.Equal(t, "Chrome on Android", dev.Label)
 	require.Zero(t, flush(t, p))
@@ -221,7 +221,7 @@ func TestPush_AKindHeldForTheDigestIsPushedAsItsDigest(t *testing.T) {
 	uid := digestUser(t, store, "ayse@example.test", "tr")
 	ctx := context.Background()
 	holds(t, svc, dg, uid, string(notify.EventFileUploaded))
-	_, err := p.PushSubscribe(ctx, uid, ps.handset(t, "phone"))
+	_, err := p.PushSubscribe(ctx, notify.PushOwner{UserID: uid}, ps.handset(t, "phone"))
 	require.NoError(t, err)
 
 	for _, name := range []string{"a.pdf", "b.pdf", "c.pdf"} {
@@ -248,7 +248,7 @@ func TestPush_AMutedKindOrABellSwitchedOffIsPushedNothing(t *testing.T) {
 	st := newStorage(t, store, "ekip")
 	uid := digestUser(t, store, "ayse@example.test", "en")
 	ctx := context.Background()
-	_, err := p.PushSubscribe(ctx, uid, ps.handset(t, "phone"))
+	_, err := p.PushSubscribe(ctx, notify.PushOwner{UserID: uid}, ps.handset(t, "phone"))
 	require.NoError(t, err)
 
 	require.NoError(t, svc.UpsertSettings(ctx, &model.NotificationSettings{
@@ -272,7 +272,7 @@ func TestPush_ABurstIsOnePush(t *testing.T) {
 	defer svc.Stop()
 	st := newStorage(t, store, "ekip")
 	uid := digestUser(t, store, "ayse@example.test", "en")
-	_, err := p.PushSubscribe(context.Background(), uid, ps.handset(t, "phone"))
+	_, err := p.PushSubscribe(context.Background(), notify.PushOwner{UserID: uid}, ps.handset(t, "phone"))
 	require.NoError(t, err)
 
 	for i := 0; i < 5; i++ {
@@ -301,7 +301,7 @@ func TestPush_TheInstalledAppsIconRidesThePush(t *testing.T) {
 	st := newStorage(t, store, "ekip")
 	uid := digestUser(t, store, "ayse@example.test", "en")
 	ctx := context.Background()
-	_, err := p.PushSubscribe(ctx, uid, ps.handset(t, "phone"))
+	_, err := p.PushSubscribe(ctx, notify.PushOwner{UserID: uid}, ps.handset(t, "phone"))
 	require.NoError(t, err)
 
 	upload(t, svc, uid, st.ID, "Rapor/a.pdf")
@@ -325,7 +325,7 @@ func TestPush_TheInstalledAppsIconRidesThePush(t *testing.T) {
 		upload(t, svc, uid, st.ID, fmt.Sprintf("Rapor/%d.pdf", i))
 	}
 	require.Equal(t, 1, flush(t, p))
-	_, err = p.PushTest(ctx, uid)
+	_, err = p.PushTest(ctx, notify.PushOwner{UserID: uid})
 	require.NoError(t, err)
 
 	got = ps.received("phone")
@@ -356,9 +356,9 @@ func TestPush_ABroadcastReachesTheDevicesOfThoseWhoseBellTakesIt(t *testing.T) {
 		}
 		return notify.View{Bell: notify.MemberBell, Keep: func(n *model.Notification) bool { return n.UserID != nil }}, nil
 	})
-	_, err := p.PushSubscribe(ctx, admin, ps.handset(t, "admin"))
+	_, err := p.PushSubscribe(ctx, notify.PushOwner{UserID: admin}, ps.handset(t, "admin"))
 	require.NoError(t, err)
-	_, err = p.PushSubscribe(ctx, member, ps.handset(t, "member"))
+	_, err = p.PushSubscribe(ctx, notify.PushOwner{UserID: member}, ps.handset(t, "member"))
 	require.NoError(t, err)
 
 	_, err = svc.Send(ctx, notify.Event{
@@ -383,9 +383,9 @@ func TestPush_ADeviceThatIsGoneIsForgotten(t *testing.T) {
 	st := newStorage(t, store, "ekip")
 	uid := digestUser(t, store, "ayse@example.test", "en")
 	ctx := context.Background()
-	_, err := p.PushSubscribe(ctx, uid, ps.handset(t, "phone"))
+	_, err := p.PushSubscribe(ctx, notify.PushOwner{UserID: uid}, ps.handset(t, "phone"))
 	require.NoError(t, err)
-	_, err = p.PushSubscribe(ctx, uid, ps.handset(t, "laptop"))
+	_, err = p.PushSubscribe(ctx, notify.PushOwner{UserID: uid}, ps.handset(t, "laptop"))
 	require.NoError(t, err)
 
 	// One refusal is counted, not fatal; the browser that unsubscribed (410)
@@ -394,7 +394,7 @@ func TestPush_ADeviceThatIsGoneIsForgotten(t *testing.T) {
 	ps.answer("phone", http.StatusGone)
 	upload(t, svc, uid, st.ID, "Rapor/a.pdf")
 	require.Zero(t, flush(t, p))
-	devs, err := p.PushDevices(ctx, uid)
+	devs, err := p.PushDevices(ctx, notify.PushOwner{UserID: uid})
 	require.NoError(t, err)
 	require.Len(t, devs, 1)
 	require.Equal(t, "laptop", devs[0].Endpoint[strings.LastIndex(devs[0].Endpoint, "/")+1:])
@@ -404,7 +404,7 @@ func TestPush_ADeviceThatIsGoneIsForgotten(t *testing.T) {
 		upload(t, svc, uid, st.ID, fmt.Sprintf("Rapor/r%d.pdf", i))
 		flush(t, p)
 	}
-	devs, err = p.PushDevices(ctx, uid)
+	devs, err = p.PushDevices(ctx, notify.PushOwner{UserID: uid})
 	require.NoError(t, err)
 	require.Empty(t, devs)
 }
@@ -420,7 +420,7 @@ func TestPush_ASecondServerNeverPushesARowTwice(t *testing.T) {
 	st := newStorage(t, store, "ekip")
 	uid := digestUser(t, store, "ayse@example.test", "en")
 	ctx := context.Background()
-	_, err := pA.PushSubscribe(ctx, uid, ps.handset(t, "phone"))
+	_, err := pA.PushSubscribe(ctx, notify.PushOwner{UserID: uid}, ps.handset(t, "phone"))
 	require.NoError(t, err)
 	upload(t, svcA, uid, st.ID, "Rapor/a.pdf")
 
@@ -466,7 +466,7 @@ func TestPush_TheKeyIsMadeOnceSealedAndARotationForgetsEveryDevice(t *testing.T)
 	require.Equal(t, notify.PushInfo{Reason: notify.PushOffKeyUnreadable}, other.PushInfo(ctx))
 	none := notify.New(store, notify.Config{Push: pushConfig(t, ps, "")}).(notify.Pushes)
 	require.Equal(t, notify.PushInfo{Reason: notify.PushOffNoSecretKey}, none.PushInfo(ctx))
-	_, err = none.PushSubscribe(ctx, uid, ps.handset(t, "x"))
+	_, err = none.PushSubscribe(ctx, notify.PushOwner{UserID: uid}, ps.handset(t, "x"))
 	var off *notify.PushOff
 	require.True(t, errors.As(err, &off), "%v", err)
 	off2 := notify.New(store, notify.Config{}).(notify.Pushes)
@@ -475,7 +475,7 @@ func TestPush_TheKeyIsMadeOnceSealedAndARotationForgetsEveryDevice(t *testing.T)
 	require.NoError(t, err)
 	require.Equal(t, row.PrivateSealed, again.PrivateSealed, "a server that could not open the key replaced it")
 
-	_, err = p.PushSubscribe(ctx, uid, ps.handset(t, "phone"))
+	_, err = p.PushSubscribe(ctx, notify.PushOwner{UserID: uid}, ps.handset(t, "phone"))
 	require.NoError(t, err)
 	upload(t, svc, uid, st.ID, "Rapor/a.pdf")
 	require.Equal(t, 1, flush(t, p))
@@ -489,7 +489,7 @@ func TestPush_TheKeyIsMadeOnceSealedAndARotationForgetsEveryDevice(t *testing.T)
 	require.True(t, rotated.Available)
 	require.NotEqual(t, info.PublicKey, rotated.PublicKey)
 	require.EqualValues(t, 1, dropped)
-	devs, err := p.PushDevices(ctx, uid)
+	devs, err := p.PushDevices(ctx, notify.PushOwner{UserID: uid})
 	require.NoError(t, err)
 	require.Empty(t, devs, "a device subscribed with the old key outlived the rotation")
 	require.Equal(t, rotated.PublicKey, same.PushInfo(ctx).PublicKey, "the other server reads the new key")
@@ -518,7 +518,7 @@ func TestPush_OnlyAPushServiceOfTheBrowsersIsAccepted(t *testing.T) {
 	} {
 		in := good
 		in.Endpoint = endpoint
-		_, err := p.PushSubscribe(ctx, uid, in)
+		_, err := p.PushSubscribe(ctx, notify.PushOwner{UserID: uid}, in)
 		var ref *notify.PushRefusal
 		require.True(t, errors.As(err, &ref), "%s: %v", endpoint, err)
 		require.Equal(t, "push_endpoint_refused", ref.Code)
@@ -526,7 +526,7 @@ func TestPush_OnlyAPushServiceOfTheBrowsersIsAccepted(t *testing.T) {
 	bad := good
 	bad.Endpoint = "https://fcm.googleapis.com/fcm/send/abc"
 	bad.P256dh = "bm90IGEga2V5"
-	_, err := p.PushSubscribe(ctx, uid, bad)
+	_, err := p.PushSubscribe(ctx, notify.PushOwner{UserID: uid}, bad)
 	var ref *notify.PushRefusal
 	require.True(t, errors.As(err, &ref), "%v", err)
 	require.Equal(t, "push_keys_invalid", ref.Code)
@@ -534,13 +534,13 @@ func TestPush_OnlyAPushServiceOfTheBrowsersIsAccepted(t *testing.T) {
 	ok := good
 	ok.Endpoint = "https://fcm.googleapis.com/fcm/send/abc"
 	ok.Label = "  Chrome\non\tAndroid  " + strings.Repeat("x", 200)
-	dev, err := p.PushSubscribe(ctx, uid, ok)
+	dev, err := p.PushSubscribe(ctx, notify.PushOwner{UserID: uid}, ok)
 	require.NoError(t, err)
 	require.Equal(t, "fcm.googleapis.com", dev.Service)
 	require.True(t, strings.HasPrefix(dev.Label, "Chrome on Android x"), dev.Label)
 	require.Equal(t, 80, len([]rune(dev.Label)))
 	require.Equal(t, webpush.EndpointHash(ok.Endpoint), dev.EndpointHash)
-	devs, err := p.PushDevices(ctx, uid)
+	devs, err := p.PushDevices(ctx, notify.PushOwner{UserID: uid})
 	require.NoError(t, err)
 	require.Len(t, devs, 1)
 }

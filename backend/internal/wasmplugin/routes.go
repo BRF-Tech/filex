@@ -50,7 +50,11 @@ func (r *Registry) Route(ctx context.Context, app, route string, tenant int64, i
 	s := &Scope{plugin: p, reg: r, route: true, files: map[string]*scopeFile{}, handles: map[uint64]*handle{}}
 	s.setTenant(tenant)
 	in.Route = route
-	in.Settings = r.routeSettings(ctx, p)
+	settings, runs := r.routeSettings(ctx, p, tenant)
+	if !runs {
+		return nil, ErrNoRoute
+	}
+	in.Settings = settings
 	inb, _ := json.Marshal(in)
 	outb, err := r.hotCall(ctx, c, s, "route", inb, routeBudget, routeWait)
 	if err != nil {
@@ -146,6 +150,16 @@ func (r *Registry) Shortener() (*Installed, bool) {
 	return best, best != nil
 }
 
+// ShortenerFor is Shortener for one person: "" too when the app is off for
+// their tenant.
+func (r *Registry) ShortenerFor(ctx context.Context, u *model.User) (*Installed, bool) {
+	p, ok := r.Shortener()
+	if !ok || !r.RunsFor(ctx, p, u) {
+		return nil, false
+	}
+	return p, true
+}
+
 // ShortenerConflict names the app that already holds the shortener role
 // when m would be a second one, "" when there is none.
 func (r *Registry) ShortenerConflict(name string, m *Manifest) string {
@@ -177,7 +191,7 @@ func (r *Registry) ShortenerRequires() string {
 // Shorten asks the shortener app for a short address of one of filex's links,
 // for actor. The answer must lie on one of the bases the app was handed.
 func (r *Registry) Shorten(ctx context.Context, actor *model.User, locale string, in wire.ShortenInput) (*wire.ShortenOutput, error) {
-	p, ok := r.Shortener()
+	p, ok := r.ShortenerFor(ctx, actor)
 	if !ok {
 		return nil, ErrNoRoute
 	}
@@ -186,13 +200,16 @@ func (r *Registry) Shorten(ctx context.Context, actor *model.User, locale string
 		return nil, ErrNoRoute
 	}
 	s := &Scope{plugin: p, reg: r, actor: actor, locale: locale, files: map[string]*scopeFile{}, handles: map[uint64]*handle{}}
-	tenant := s.dataTenant(ctx)
+	tenant, err := s.dataTenant(ctx)
+	if err != nil {
+		return nil, err
+	}
 	in.Bases = r.routeBases(ctx, p, p.Manifest.LinkShortener.Route, tenant)
 	if len(in.Bases) == 0 {
 		return nil, ErrNoRoute
 	}
 	in.Locale = locale
-	in.Settings = r.publicSettings(ctx, p)
+	in.Settings = r.publicSettings(ctx, p, tenant)
 	if actor != nil {
 		a := r.wireActor(ctx, p, actor, actorIPFrom(ctx))
 		in.Actor = &a
@@ -234,7 +251,10 @@ func (r *Registry) callRoutes(ctx context.Context, p *Installed, actor *model.Us
 		return nil
 	}
 	s := &Scope{plugin: p, reg: r, actor: actor}
-	tenant := s.dataTenant(ctx)
+	tenant, err := s.dataTenant(ctx)
+	if err != nil {
+		return nil
+	}
 	out := map[string][]wire.RouteBase{}
 	for _, rt := range p.Manifest.Routes {
 		if bases := r.routeBases(ctx, p, rt.ID, tenant); len(bases) > 0 {
@@ -250,26 +270,52 @@ func (r *Registry) callRoutes(ctx context.Context, p *Installed, actor *model.Us
 // database row and an unsealing).
 const routeSettingsTTL = 5 * time.Second
 
+// settingsKey: whose settings - an app's, for one tenant (0 the operator's).
+type settingsKey struct {
+	app    string
+	tenant int64
+}
+
 type cachedSettings struct {
 	app  *Installed
 	vals map[string]string
-	at   time.Time
+	// off: the app does not run for the tenant.
+	off bool
+	at  time.Time
 }
 
-func (r *Registry) routeSettings(ctx context.Context, p *Installed) map[string]string {
+// routeSettings are the settings a visit for tenant is handed, and whether
+// the app runs for it.
+func (r *Registry) routeSettings(ctx context.Context, p *Installed, tenant int64) (map[string]string, bool) {
 	now := time.Now()
+	key := settingsKey{app: p.Row.Name, tenant: tenant}
 	r.settingsMu.Lock()
-	c, ok := r.settingsCache[p.Row.Name]
+	c, ok := r.settingsCache[key]
 	r.settingsMu.Unlock()
 	if ok && c.app == p && now.Sub(c.at) < routeSettingsTTL {
-		return c.vals
+		return c.vals, !c.off
 	}
-	vals := r.publicSettings(ctx, p)
+	c = cachedSettings{app: p, at: now, off: r.opts.MultiTenant && r.offForAll(ctx, p.Row.ID, []int64{tenant})}
+	if !c.off {
+		c.vals = r.publicSettings(ctx, p, tenant)
+	}
 	r.settingsMu.Lock()
 	if r.settingsCache == nil {
-		r.settingsCache = map[string]cachedSettings{}
+		r.settingsCache = map[settingsKey]cachedSettings{}
 	}
-	r.settingsCache[p.Row.Name] = cachedSettings{app: p, vals: vals, at: now}
+	r.settingsCache[key] = c
 	r.settingsMu.Unlock()
-	return vals
+	return c.vals, !c.off
+}
+
+// forgetSettings drops the kept settings of an app, every tenant's: the next
+// visit reads them again.
+func (r *Registry) forgetSettings(app string) {
+	r.settingsMu.Lock()
+	for k := range r.settingsCache {
+		if k.app == app {
+			delete(r.settingsCache, k)
+		}
+	}
+	r.settingsMu.Unlock()
 }

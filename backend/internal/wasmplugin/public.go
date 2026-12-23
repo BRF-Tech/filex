@@ -680,6 +680,10 @@ func (r *Registry) LoadPage(ctx context.Context, token string) (*model.Share, *I
 	if state, _ := p.State(); state != StateRunning {
 		return sh, p, ErrPageGone
 	}
+	// Off for the link's tenant: gone, like a stopped app's.
+	if !r.RunsOnLink(ctx, p, sh) {
+		return sh, p, ErrPageGone
+	}
 	return sh, p, nil
 }
 
@@ -793,7 +797,7 @@ func (r *Registry) PageEvent(ctx context.Context, sh *model.Share, p *Installed,
 	in.ViewID = sh.PageID
 	var state map[string]any
 	_ = json.Unmarshal([]byte(orJSON(sh.StateJSON, "{}")), &state)
-	in.Context = wire.CallContext{Inputs: scope.Inputs(), Locale: in.Context.Locale, Settings: r.publicSettings(ctx, p), Engines: r.enginesFor(ctx, p),
+	in.Context = wire.CallContext{Inputs: scope.Inputs(), Locale: in.Context.Locale, Settings: scope.settings(ctx), Engines: r.enginesFor(ctx, p),
 		ShareMaxTTLDays: r.linkCeiling(ctx, p)}
 	if in.Data == nil {
 		in.Data = map[string]any{}

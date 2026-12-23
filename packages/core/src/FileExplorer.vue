@@ -498,6 +498,13 @@ const emit = defineEmits<{
    * host's.
    */
   (e: 'open-app-home', p: { plugin: string; view: string }): void;
+  /**
+   * Light or dark, as it is on screen: at the mount, and whenever the person,
+   * the host's `config.theme` or the device changes it. `mode` is the setting,
+   * `dark` what it comes to - for a host that draws its own bars around the
+   * explorer in the same light.
+   */
+  (e: 'theme-change', p: { mode: ThemeMode; dark: boolean }): void;
 }>();
 
 // --------------------------------------------------------------------
@@ -1777,10 +1784,19 @@ function accountLanguageDeps(): AccountLanguageDeps {
  * apps, never an embed).
  */
 function adoptAccountLocale(): void {
-  void accountLanguage(accountLanguageDeps()).then((own) => {
-    if (own) accountLocale.value = own;
-  });
+  void accountLanguage(accountLanguageDeps())
+    .then((own) => {
+      if (own) accountLocale.value = own;
+    })
+    .finally(() => {
+      accountLocaleAnswered.value = true;
+    });
 }
+const accountLocaleAnswered = ref(false);
+/** The language is decided: the account answered, or there is none to ask. */
+const languageSettled = computed(
+  () => accountLocaleAnswered.value || (!personCaller.value && !!(props.config.callerKind ?? capabilitiesData.value)),
+);
 // Only for a PERSON's credential - the same question the account's time zone
 // asks (useExplorerTimeZone): an app's token is nobody's account, and its
 // host's language stays.
@@ -9896,6 +9912,13 @@ watch(
   },
   { immediate: true },
 );
+onMounted(() => {
+  watch(
+    [themeMode, themeResolvedDark],
+    ([mode, dark]) => emit('theme-change', { mode, dark }),
+    { immediate: true },
+  );
+});
 /* === /wiring:c1 === */
 /* === wiring:c2 — shortcut settings modal + Space quick-look ===
  * quickLookTarget follows the selection while the peek is open: arrow
@@ -10057,7 +10080,7 @@ onMounted(() => {
   rootEl.value?.addEventListener('fe:tour-restart', onTourRestartEvent);
   cancelTourOffer = offerTourOnce(() => {
     if (!showTour.value) startTour();
-  });
+  }, { ready: languageSettled });
 });
 onBeforeUnmount(() => {
   cancelTourOffer?.();
@@ -12562,6 +12585,7 @@ function closeRecoveryKey() {
     :class="{
       'fe--theme-light': themeMode === 'light',
       'fe--theme-dark': themeMode === 'dark',
+      'fe--fill': !!config.fill,
       'fe--is-dragover': dragOver,
       'fe--density-compact': density === 'compact' /* cila:a density */,
       'fe--narrow': isNarrow /* bag:b4 */,

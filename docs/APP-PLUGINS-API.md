@@ -2344,6 +2344,64 @@ and stay. Reconfigure keeps the routes' addresses for the wizard to start
 from, unfinished. Both are audited (`app_plugin.reconfigure`,
 `app_plugin.remove`, with the counts).
 
+## An app in each tenant
+
+On a multi-tenant installation a tenant may have its own value of some of an
+app's settings, its own answers to its setup, and may have the app off
+([MULTI-TENANCY.md → Apps in a tenant](MULTI-TENANCY.md#apps-in-a-tenant)). An
+app needs no code for the first and the third: it reads its settings as it
+always did, and gets the tenant's.
+
+```json
+"settings": [
+  { "key": "tsa_url", "type": "string", "label": "Time stamp address", "tenant_scoped": true },
+  { "key": "tsa_password", "type": "password", "secret": true, "label": "Password", "tenant_scoped": true }
+],
+"setup": { "view": "setup", "tenant_scoped": true }
+```
+
+- **`tenant_scoped` on a setting** lets a tenant have its own value. Mark an
+  address and the password that goes with it **together**. Once a tenant has a
+  value of its own in a free text setting (`string`, `text`: it may be an
+  address), `settings_get` answers **no** secret of the operator's to that
+  tenant's calls, marked or not, locked or not: an empty value. A password you
+  left unmarked is then missing, and the tenant has nowhere to give one. A
+  value of its own of another kind (`bool`, `int`, `select`, `date`, `color`,
+  `emblem`) stops only the marked secrets the operator has not locked.
+- **`tenant_scoped` on `setup`** (it needs a `view`) offers the setup view to a
+  tenant's administrator too. The call carries `context.tenant_setup: true`
+  and is the tenant's: keep the answers with `data_put` in the **`tenant`**
+  scope, and read the tenant's answer first, then the `app` scope's. A write
+  to the `app` scope from such a call is refused (`permission_denied`). Needs
+  the `data` permission to be of use.
+- **An older filex.** `tenant_scoped` inside `setup` is a key an older filex
+  does not know, and it refuses the manifest. Give a manifest that uses either
+  key the `filex` minimum of the version that has them.
+
+The tenant's doors, for the tenant's administrator; the platform operator names
+the tenant with `?tenant=<id>`. Anybody else's `?tenant=` answers `404`, and a
+single-tenant installation `409`.
+
+| Route | |
+|---|---|
+| `GET /api/admin/tenant/apps` | `{apps: [{name, version, label, description, icon, enabled, blocked, settings, setup?: {view, done_at?}}]}`; `blocked` is the operator's word, `settings` how many settings the tenant may have |
+| `GET …/apps/{app}` | the same, with `fields: [{field, value, own, inherited, inherited_set, locked}]`; a secret is `***` as `value` and never in `inherited` |
+| `PUT …/apps/{app}/settings` | `{values: {key: "…" \| null}}`: `null` gives the setting back to the platform, `***` leaves a secret as it is, a key left out keeps what it held. `400 setting_invalid`, `403 setting_locked`, `403 not_tenant_setting`; nothing is stored then |
+| `PUT …/apps/{app}/enabled` | `{enabled}`; `403 app_off_for_tenant` while the operator does not allow it. A signed-in administrator only |
+| `GET …/apps/{app}/setup/view` · `POST` | the app's setup for this tenant: `{event, action_id, state, data}` → `{surface, setup}` |
+
+The platform operator's, for a signed-in administrator:
+
+| Route | |
+|---|---|
+| `GET /api/admin/app-plugins/{id}/tenants` | `{multi_tenant, settings: [{key, field, locked, withheld?}], setup, tenants: [{id, name, allowed, enabled, own: ["tsa_url"], setup_done_at?}]}`; `withheld`: a locked secret that a tenant with an address of its own is not given |
+| `PUT …/{id}/tenants/{tenant}` | `{allowed}` → the same answer; `404 tenant_missing` |
+| `PUT …/{id}/setting-locks` | `{keys: ["tsa_url", "tsa_password"]}`: every setting no tenant changes, replacing the list before |
+
+An app that is off for a caller's tenant is, to that caller, an app that is not
+installed: `404` on its screens, actions and files. A job that waited when it
+was switched off fails with `unsupported`.
+
 ## Public routes (0.60)
 
 An app may answer visitors with no account at addresses the administrator
@@ -2445,8 +2503,11 @@ cannot name a table or run a query.
 | `data_incr {scope, key, by}` | `{value}`: a counter key, written by `data_incr` only |
 
 - **Scopes.** `tenant` (the default) is the call's tenant, which filex
-  decides: the person's on a call made for a person, the visited address's
-  on a visit (a host of its own: its tenant). `app` is every tenant's (the
+  decides, and always the one whose settings the call reads: the person's on
+  a call made for a person, the visited address's on a visit (a host of its
+  own: its tenant), and for work nobody asked for (a scheduled job, a
+  thumbnail) the tenant of the storage it works on - the platform's scope when
+  that storage has no tenant or several. `app` is every tenant's (the
   app's configuration). An app cannot read or write another tenant's keys.
   On a single-tenant instance every call is in the platform's scope.
 - **Limits.** A key is 1-512 bytes of printable ASCII (no space): every
@@ -3669,7 +3730,8 @@ navigation, `internal/secheaders`). The print page holds no app code and its
 policy is its own: `default-src 'none'`, its one inline script by hash,
 `frame-src` / `child-src` / `object-src blob:`, `connect-src 'none'`, no
 form, no base, and its own `frame-ancestors`: filex itself, the desktop
-app's page (`app://filex`) and the origins of the server's
+app's page (`app://filex`), the phone apps' (`capacitor://localhost`,
+`https://localhost`) and the origins of the server's
 `FILEX_FRAME_ANCESTORS`. Never any site: the page frames a PDF it is handed
 under filex's address and opens the print dialog, so a page every site could
 frame would let any site show a PDF of its own as filex's. Where the web

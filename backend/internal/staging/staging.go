@@ -78,12 +78,16 @@ const DiskHeadroomFactor = 1.2
 
 // Errors returned by the area. Callers map these onto status codes.
 var (
-	ErrNotFound     = errors.New("staging: upload not found")
-	ErrBadID        = errors.New("staging: invalid upload id")
-	ErrBadPart      = errors.New("staging: invalid part")
-	ErrShortPart    = errors.New("staging: short part body")
-	ErrIncomplete   = errors.New("staging: upload incomplete")
-	ErrNoDiskSpace  = errors.New("staging: not enough free disk space")
+	ErrNotFound   = errors.New("staging: upload not found")
+	ErrBadID      = errors.New("staging: invalid upload id")
+	ErrBadPart    = errors.New("staging: invalid part")
+	ErrShortPart  = errors.New("staging: short part body")
+	ErrIncomplete = errors.New("staging: upload incomplete")
+	// ErrBodyBroke: a short part whose body failed, rather than ended.
+	ErrBodyBroke   = errors.New("staging: the body broke off")
+	ErrNoDiskSpace = errors.New("staging: not enough free disk space")
+	// ErrDiskWrite: the bytes arrived and the staging disk did not take them.
+	ErrDiskWrite    = errors.New("staging: the disk did not take the part")
 	ErrTooManyParts = errors.New("staging: too many parts")
 )
 
@@ -249,6 +253,9 @@ type Area struct {
 	// FreeBytes probes free space on the staging filesystem. Swapped in tests
 	// to exercise the disk guard without filling a disk.
 	FreeBytes func(dir string) (uint64, error)
+
+	// partOut, when set, stands in front of a part's file: a test's full disk.
+	partOut func(io.Writer) io.Writer
 }
 
 // New returns an Area rooted at dir. An empty dir yields a disabled area —

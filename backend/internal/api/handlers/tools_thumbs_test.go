@@ -274,6 +274,7 @@ func TestThumbRepair_Problems(t *testing.T) {
 	mark(mine.storage.ID, "/gizli.zip", "skipped", "archive_encrypted")
 	mark(mine.storage.ID, "/dev.zip", "skipped", "archive_too_large")
 	mark(mine.storage.ID, "/minutes-ko.txt", "skipped", "no_glyphs")
+	mark(mine.storage.ID, "/minutes-ar.txt", "skipped", "no_glyphs:cjk")
 	mark(mine.storage.ID, "/gizli.fxe", "skipped", "e2e-encrypted file")
 	mark(mine.storage.ID, "/.versions/eski.png", "failed", "x")
 	mark(theirs.storage.ID, "/onlarin.svg", "skipped", "svg_too_large:5242880")
@@ -286,7 +287,7 @@ func TestThumbRepair_Problems(t *testing.T) {
 		byPath[it["path"].(string)] = it
 	}
 	q := func(p string) map[string]any { return byPath[mine.storage.Name+"://"+p] }
-	require.Len(t, byPath, 7, "%v", byPath)
+	require.Len(t, byPath, 8, "%v", byPath)
 	require.NotNil(t, q("harita.svg"), "%v", byPath)
 	assert.Equal(t, "svg_too_large", q("harita.svg")["code"])
 	assert.Equal(t, float64(5242880), q("harita.svg")["limit"])
@@ -304,5 +305,8 @@ func TestThumbRepair_Problems(t *testing.T) {
 	// own code, not "failed" with the reason as its detail.
 	assert.Equal(t, "no_glyphs", q("minutes-ko.txt")["code"])
 	assert.Nil(t, q("minutes-ko.txt")["detail"])
+	// The same where the CJK font was asked too and lacked it as well.
+	assert.Equal(t, "no_glyphs", q("minutes-ar.txt")["code"])
+	assert.Nil(t, q("minutes-ar.txt")["detail"])
 	assert.Nil(t, q("minutes-ko.txt")["note"])
 }

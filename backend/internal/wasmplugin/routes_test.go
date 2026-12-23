@@ -47,6 +47,12 @@ type routesHarness struct {
 
 func newRoutesHarness(t *testing.T, opts func(*Options)) *routesHarness {
 	t.Helper()
+	return newRoutesHarnessOf(t, routesManifest, opts)
+}
+
+// newRoutesHarnessOf is newRoutesHarness with a manifest of the test's own.
+func newRoutesHarnessOf(t *testing.T, manifest func(map[string]any), opts func(*Options)) *routesHarness {
+	t.Helper()
 	data, err := appdata.OpenSQLite(t.TempDir(), 0)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = data.Close() })
@@ -61,7 +67,7 @@ func newRoutesHarness(t *testing.T, opts func(*Options)) *routesHarness {
 		Reserved:  func(first string) bool { return first == "s" || first == "api" },
 		OwnOrigin: func(context.Context, int64) string { return "https://fm.example.com" },
 	})
-	st, _, err := h.reg.Install(context.Background(), echoInput(t, routesManifest))
+	st, _, err := h.reg.Install(context.Background(), echoInput(t, manifest))
 	require.NoError(t, err)
 	p, ok := h.reg.ByID(st.ID)
 	require.True(t, ok)

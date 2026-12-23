@@ -39,8 +39,8 @@ func TestPrintFrame_FramesOnlyBlobAndFetchesNothing(t *testing.T) {
 // Red before: the page named no frame-ancestors and told the middleware to
 // add none (secheaders.OpenFraming), so every site could frame it.
 func TestPrintFrame_OnlyFilexTheDesktopAppAndTheListedPagesMayFrameIt(t *testing.T) {
-	assert.Equal(t, CSP+"; frame-ancestors 'self' app://filex", Policy(nil))
-	assert.Equal(t, CSP+"; frame-ancestors 'self' https://home.example.com https://*.example.org app://filex",
+	assert.Equal(t, CSP+"; frame-ancestors 'self' app://filex capacitor://localhost https://localhost", Policy(nil))
+	assert.Equal(t, CSP+"; frame-ancestors 'self' https://home.example.com https://*.example.org app://filex capacitor://localhost https://localhost",
 		Policy([]string{"https://home.example.com", "https://*.example.org"}))
 	assert.Equal(t, 1, strings.Count(Policy(nil), "frame-ancestors"))
 	assert.NotContains(t, Policy(nil), "frame-ancestors *")
@@ -52,7 +52,7 @@ func TestPrintFrame_OnlyFilexTheDesktopAppAndTheListedPagesMayFrameIt(t *testing
 	rec := httptest.NewRecorder()
 	Handler([]string{"https://home.example.com"})(rec, httptest.NewRequest(http.MethodGet, Path, nil))
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, CSP+"; frame-ancestors 'self' https://home.example.com app://filex", rec.Header().Get("Content-Security-Policy"))
+	assert.Equal(t, CSP+"; frame-ancestors 'self' https://home.example.com app://filex capacitor://localhost https://localhost", rec.Header().Get("Content-Security-Policy"))
 }
 
 // The script listens to its parent only, checks the bytes are a PDF and

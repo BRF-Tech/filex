@@ -102,6 +102,7 @@ const selfApi = vi.hoisted(() => ({
     domains: [],
   })),
 }));
+vi.mock('@/api/tenantApps', () => ({ TenantAppsApi: { list: vi.fn(async () => []) } }));
 vi.mock('@/api/tenantSelf', async (orig) => ({ ...(await orig<object>()), TenantSelfApi: selfApi }));
 
 import Tenants from '@/views/Tenants.vue';

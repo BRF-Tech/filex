@@ -6,6 +6,9 @@ import { resolve } from 'path';
 // compares the two shipped stylesheets byte for byte, so this build cannot
 // inline the signing faces while core emits them as files.
 import { fontsAsFiles } from '../../scripts/vite-fonts-as-files.mjs';
+// What the viewers' libraries fetch by address (pdf.js's worker, the 3D
+// decoders) the same way: files of the package, not a CDN's.
+import { viewerFiles, viewerLicences } from '../../scripts/vite-viewer-files.mjs';
 // A TypeScript diagnostic in the declaration build fails the build (the same
 // helper every package's dts() uses - see the file for why).
 import { failOnDtsDiagnostics } from '../../scripts/vite-dts-strict.mjs';
@@ -23,6 +26,8 @@ import { failOnDtsDiagnostics } from '../../scripts/vite-dts-strict.mjs';
 export default defineConfig({
   plugins: [
     fontsAsFiles(resolve(__dirname, '../core/src/assets/fonts'), resolve(__dirname, 'dist')),
+    viewerFiles(),
+    viewerLicences(),
     vue({ customElement: false }),
     dts({
       entryRoot: 'src',

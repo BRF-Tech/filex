@@ -27,6 +27,13 @@ type SetupSpec struct {
 	// by filex. Its surface answers `done: true` when the app's part is
 	// finished. Empty: the wizard is filex's steps alone.
 	View string `json:"view,omitempty"`
+	// TenantScoped (filex 0.74): on an install with several tenants each
+	// tenant's administrator may run View for their own tenant too. Such a
+	// call says context.tenant_setup, its `tenant` data scope is that
+	// tenant's, and a write to the `app` scope is permission_denied. Until a
+	// tenant has answered, the app goes by what the operator told it: read
+	// the tenant's answer first, then the `app` scope's.
+	TenantScoped bool `json:"tenant_scoped,omitempty"`
 	// Reset is what Reconfigure (and removing the app) says before it erases
 	// the app's data, in the app's words, beside filex's own count of what
 	// goes.

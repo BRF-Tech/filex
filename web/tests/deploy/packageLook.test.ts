@@ -38,7 +38,7 @@
  * source-level checks above them run everywhere and are the ones that catch
  * both 2026-09-13 breaks.
  */
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -293,5 +293,47 @@ describe('the docs a reader copies', () => {
 
   it('tells a web-component consumer the same, since that bundle also self-injects', () => {
     expect(wcReadme).toContain('style.css');
+  });
+});
+
+// The worker went to cdn.jsdelivr.net for every host that named none.
+describe.skipIf(!built)('pdf.js’s worker ships with the packages', () => {
+  for (const name of ['core', 'webcomponent'] as const) {
+    it(`${name}: the file is there and the built code asks for it`, () => {
+      const dir = dist(name)!;
+      const files = readdirSync(dir);
+      const worker = files.filter((f) => /^pdfWorker-\d[\w]*\.js$/.test(f));
+      expect(worker).toHaveLength(1);
+      expect(statSync(path.join(dir, worker[0])).size).toBeGreaterThan(500_000);
+      const code = files.filter((f) => /\.js$/.test(f) && f !== worker[0]).map((f) => read(dir, f));
+      expect(code.some((c) => c.includes(`new URL("./${worker[0]}"`))).toBe(true);
+    });
+  }
+
+  // <model-viewer> takes these from www.gstatic.com and cdn.jsdelivr.net.
+  for (const name of ['core', 'webcomponent'] as const) {
+    it(`${name}: so do the 3D decoders, each asked for, and the licences`, () => {
+      const dir = dist(name)!;
+      const files = readdirSync(dir);
+      const shipped = files.filter((f) => /^(dracoDecoder|basisTranscoder|lottieLoader)-\d\w*\.(js|wasm)$/.test(f)).sort();
+      expect(shipped.map((f) => f.replace(/-\w+/, ''))).toEqual([
+        'basisTranscoder.js',
+        'basisTranscoder.wasm',
+        'dracoDecoder.js',
+        'dracoDecoder.wasm',
+        'lottieLoader.js',
+      ]);
+      const code = files.filter((f) => /\.js$/.test(f) && !shipped.includes(f)).map((f) => read(dir, f));
+      for (const f of shipped) expect(code.some((c) => c.includes(`new URL("./${f}"`)), f).toBe(true);
+      const licences = read(dir, 'viewer-licenses.txt');
+      for (const want of ['Draco', 'Basis Universal', 'lottie-web', 'pdf.js', 'Permission is hereby granted', 'TERMS AND CONDITIONS FOR USE']) {
+        expect(licences).toContain(want);
+      }
+    });
+  }
+
+  it('the loader has no other address of its own', () => {
+    const src = read(pkgDir('core'), 'src', 'lib', 'pdfjsLoader.ts');
+    expect(src).toContain("workerUrl || (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default");
   });
 });

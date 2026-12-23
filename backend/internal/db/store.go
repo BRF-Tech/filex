@@ -1383,6 +1383,25 @@ type Store interface {
 	PutAppSetup(ctx context.Context, app, doc string) error
 	DeleteAppSetup(ctx context.Context, app string) error
 	ListAppSetups(ctx context.Context) (map[string]string, error)
+	// What a tenant has of its own of an installed app (migration 00154,
+	// internal/wasmplugin tenant.go): its values of the settings the manifest
+	// lets it have, the operator's locks on them, whether the app runs for
+	// it. Written once for every engine (AppTenantSQL). Secrets arrive sealed.
+	GetAppTenantSettings(ctx context.Context, pluginID, tenantID int64) (map[string]string, error)
+	PutAppTenantSettings(ctx context.Context, pluginID, tenantID int64, set map[string]string, drop []string) error
+	ListAppTenantSettingKeys(ctx context.Context, pluginID int64) (map[int64][]string, error)
+	GetAppSettingLocks(ctx context.Context, pluginID int64) (map[string]bool, error)
+	PutAppSettingLocks(ctx context.Context, pluginID int64, keys []string) error
+	GetAppTenant(ctx context.Context, pluginID, tenantID int64) (model.AppPluginTenant, error)
+	ListAppTenants(ctx context.Context, pluginID int64) ([]model.AppPluginTenant, error)
+	ListAppsOfTenant(ctx context.Context, tenantID int64) ([]model.AppPluginTenant, error)
+	SetAppTenantBlocked(ctx context.Context, pluginID, tenantID int64, blocked bool) error
+	SetAppTenantOff(ctx context.Context, pluginID, tenantID int64, off bool) error
+	SetAppTenantSetupDone(ctx context.Context, pluginID, tenantID, at int64) error
+	// ResetAppTenantSetups forgets every tenant's finished setup of the app.
+	ResetAppTenantSetups(ctx context.Context, pluginID int64) error
+	// ListStorageTenantIDs answers every tenant a storage is linked to.
+	ListStorageTenantIDs(ctx context.Context, storageID int64) ([]int64, error)
 	// AppPluginKept / EraseAppPluginKept: an app's per-file state rows and
 	// locks, counted and erased (Reconfigure); the schedule goes with them.
 	AppPluginKept(ctx context.Context, pluginID int64) (stateRows, locks int64, err error)

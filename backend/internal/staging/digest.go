@@ -6,9 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 )
 
 // The running digest.
@@ -60,6 +62,59 @@ func (p *PendingPart) Discard() {
 // With digest set, a part that continues the running digest is hashed on its
 // way to disk.
 func (a *Area) StagePart(id string, n int, r io.Reader, want int64, digest bool) (*PendingPart, error) {
+	return a.stagePart(id, n, r, want, digest, false)
+}
+
+// StageNext writes the part that comes next, from a body that may end
+// anywhere. A body that ends before the part does fails with ErrShortPart like
+// any other short part, but its bytes are KEPT beside the parts, and the next
+// call goes on after them: ResumeAt says where that is. It is what a client
+// that sends the whole file in one request needs (upload_resumable.go) - its
+// connection drops at a byte, not at a part's edge.
+//
+// One caller at a time per upload: two would each continue the same kept
+// bytes. The offset never goes back, whoever wins.
+func (a *Area) StageNext(id string, r io.Reader) (*PendingPart, error) {
+	m, err := a.Manifest(id)
+	if err != nil {
+		return nil, err
+	}
+	n := m.nextPart()
+	if f, err := os.Open(a.tailPath(id, n)); err == nil {
+		defer f.Close()
+		r = io.MultiReader(f, r)
+	}
+	return a.stagePart(id, n, r, m.ExpectedPartSize(n), true, true)
+}
+
+// ResumeAt is the byte the client sends next: the parts that are whole, and
+// what StageNext kept of the one after them.
+func (a *Area) ResumeAt(id string) (int64, error) {
+	m, err := a.Manifest(id)
+	if err != nil {
+		return 0, err
+	}
+	off := m.Offset()
+	if fi, err := os.Stat(a.tailPath(id, m.nextPart())); err == nil && off+fi.Size() <= m.TotalSize {
+		off += fi.Size()
+	}
+	return off, nil
+}
+
+func (a *Area) tailPath(id string, n int) string {
+	return filepath.Join(a.Dir(id), fmt.Sprintf("tail-%06d", n))
+}
+
+// nextPart is the first part that is not there.
+func (m *Manifest) nextPart() int {
+	for n := 1; ; n++ {
+		if _, ok := m.Part(n); !ok {
+			return n
+		}
+	}
+}
+
+func (a *Area) stagePart(id string, n int, r io.Reader, want int64, digest, keep bool) (*PendingPart, error) {
 	dir := a.Dir(id)
 	if dir == "" {
 		return nil, ErrBadID
@@ -87,7 +142,7 @@ func (a *Area) StagePart(id string, n int, r io.Reader, want int64, digest bool)
 
 	tmp, err := os.CreateTemp(dir, fmt.Sprintf(".part-%06d-*.tmp", n))
 	if err != nil {
-		return nil, fmt.Errorf("staging: part temp: %w", err)
+		return nil, fmt.Errorf("%w: part temp: %w", ErrDiskWrite, err)
 	}
 	p.tmp = tmp.Name()
 	placed := false
@@ -100,11 +155,41 @@ func (a *Area) StagePart(id string, n int, r io.Reader, want int64, digest bool)
 	}()
 
 	sum := md5.New()
-	var out io.Writer = io.MultiWriter(tmp, sum)
-	if run != nil {
-		out = io.MultiWriter(tmp, sum, run.h)
+	var file io.Writer = tmp
+	if a.partOut != nil {
+		file = a.partOut(tmp)
 	}
-	written, copyErr := io.Copy(out, io.LimitReader(r, want+1))
+	out := io.MultiWriter(file, sum)
+	if run != nil {
+		out = io.MultiWriter(file, sum, run.h)
+	}
+	// ⚠ A kept part stops at its own last byte: what follows is the next
+	// part's, on the same body.
+	limit := want + 1
+	if keep {
+		limit = want
+	}
+	body := &bodyReader{r: r}
+	written, copyErr := io.Copy(out, io.LimitReader(body, limit))
+	// ⚠ Two different failures: a body that broke is sent again from where it
+	// stopped, a disk that is full takes it no better the second time.
+	if copyErr != nil && body.err == nil {
+		copyErr = fmt.Errorf("%w: part %d: %w", ErrDiskWrite, n, copyErr)
+	}
+	if keep && written < want && !errors.Is(copyErr, ErrDiskWrite) {
+		err := fmt.Errorf("%w: part %d has %d of %d bytes", ErrShortPart, n, written, want)
+		if copyErr != nil {
+			err = fmt.Errorf("%w: %w: %w", err, ErrBodyBroke, copyErr)
+		}
+		syncErr := tmp.Sync()
+		if cerr := tmp.Close(); syncErr != nil || cerr != nil || written == 0 {
+			return nil, err
+		}
+		if rerr := os.Rename(p.tmp, a.tailPath(id, n)); rerr == nil {
+			p.tmp = ""
+		}
+		return nil, err
+	}
 	if copyErr != nil {
 		_ = tmp.Close()
 		return nil, fmt.Errorf("staging: write part: %w", copyErr)
@@ -115,10 +200,10 @@ func (a *Area) StagePart(id string, n int, r io.Reader, want int64, digest bool)
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
-		return nil, fmt.Errorf("staging: sync part: %w", err)
+		return nil, fmt.Errorf("%w: sync: %w", ErrDiskWrite, err)
 	}
 	if err := tmp.Close(); err != nil {
-		return nil, fmt.Errorf("staging: close part: %w", err)
+		return nil, fmt.Errorf("%w: close: %w", ErrDiskWrite, err)
 	}
 	p.size = written
 	p.md5 = hex.EncodeToString(sum.Sum(nil))
@@ -129,6 +214,20 @@ func (a *Area) StagePart(id string, n int, r io.Reader, want int64, digest bool)
 	}
 	placed = true
 	return p, nil
+}
+
+// bodyReader remembers whether it was the body that failed.
+type bodyReader struct {
+	r   io.Reader
+	err error
+}
+
+func (b *bodyReader) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	if err != nil && err != io.EOF {
+		b.err = err
+	}
+	return n, err
 }
 
 // PlacePart moves a staged part into place and records it in the manifest,
@@ -151,6 +250,7 @@ func (a *Area) PlacePart(p *PendingPart) (*Manifest, error) {
 		return nil, fmt.Errorf("staging: place part: %w", err)
 	}
 	p.tmp = ""
+	_ = os.Remove(a.tailPath(p.id, p.n))
 	part := Part{N: p.n, Size: p.size, MD5: p.md5}
 	var before *Part
 	for i := range m.Parts {

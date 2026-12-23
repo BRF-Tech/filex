@@ -46,6 +46,25 @@ type Policy struct {
 	Insecure bool
 }
 
+// UnifiedPushHosts are the public push servers UnifiedPush distributors use
+// out of the box, accepted for a UnifiedPush device besides the browsers' (a
+// distributor may use one of those: Sunup's is Mozilla's). A server somebody
+// runs themselves is the operator's to add (FILEX_PUSH_HOSTS).
+var UnifiedPushHosts = []string{
+	"ntfy.sh",
+	"up.conversations.im",
+}
+
+// With is p with more push services accepted.
+func (p Policy) With(hosts ...string) Policy {
+	own := p.Hosts
+	if len(own) == 0 {
+		own = DefaultHosts
+	}
+	p.Hosts = append(append(make([]string, 0, len(own)+len(hosts)), own...), hosts...)
+	return p
+}
+
 // Check answers nil for an endpoint a push may go to, an ErrEndpoint saying
 // why otherwise: an https address of a known push service, on the default
 // port, with no credentials in it.
@@ -172,6 +191,9 @@ type Result struct {
 	// Gone: the subscription no longer exists (404, 410) and is to be
 	// forgotten - the browser unsubscribed, or the person cleared the site.
 	Gone bool
+	// RetryAfter is how long the APNs relay asked to be left alone (429); 0
+	// for every other answer.
+	RetryAfter time.Duration
 }
 
 // Sender sends pushes.

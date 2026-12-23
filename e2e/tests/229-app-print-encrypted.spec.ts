@@ -212,6 +212,11 @@ test.describe.serial('An app’s interface prints a PDF through filex, and is to
   });
 
   test('the interface hands over a PDF and filex prints it from its own page', async ({ page }) => {
+    // ⚠ Past the default 30 s. A headless browser without a PDF viewer (WebKit
+    // and chromium's headless shell) answers only after the print page's 15 s
+    // guard; with the page's load and the one-second wait a good run took 19 s,
+    // and a busy machine went over the 30 once in WebKit.
+    test.setTimeout(60_000);
     const frame = await openAppInterface(page, store, `doc.${ext}`);
     const r = await printWithYes(page, frame);
     // A browser with a PDF viewer prints (`{printed: true}`). A headless

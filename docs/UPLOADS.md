@@ -348,6 +348,69 @@ transfer is running; wait for the op or let it fail.
 
 ---
 
+## Resumable uploads an operating system speaks
+
+The protocol above needs a program that runs for as long as the upload does. A
+phone does not give an app that: its system uploader takes one request for the
+whole file, sends it while the app is not running, and goes on by itself after
+a dropped connection when the server speaks **Resumable Uploads for HTTP**
+([draft-ietf-httpbis-resumable-upload](https://datatracker.ietf.org/doc/draft-ietf-httpbis-resumable-upload/)).
+Apple's `URLSession` and PhotoKit's background upload do. filex speaks it in
+front of the same staging, so everything on this page about quota, the disk
+guard, the sweeper and the transfer holds for it too.
+
+```
+OPTIONS /api/files/upload/resumable       → 200, Upload-Limit: max-size=...
+POST    /api/files/upload/resumable?path=<storage://folder>&name=<name>&hash=sha256:<hex>&expect=none
+        Upload-Complete: ?1  (the body is the file)
+                                          → 104, Location    (from here the client may resume)
+                                          → 201 {id, op_id, node_id, path, transfer_state:"staged"}
+HEAD    <Location>                        → 204, Upload-Offset, Upload-Complete, Upload-Length
+PATCH   <Location>   Upload-Offset: N     → 201 as above, once the file is whole
+DELETE  <Location>                        → 204
+```
+
+`hash` and `expect` are optional and mean what they mean above. `expect=none`
+is asked twice: before the first byte, and when the file is whole.
+
+- **The last byte commits.** There is no commit call. `201` with
+  `Upload-Complete: ?1` says the file is listed and readable; it reaches the
+  storage by the same background transfer (`op_id`).
+- **A dropped connection loses nothing that arrived.** `Upload-Offset` is the
+  next byte, wherever in the file that is. A request with another offset is
+  `409` with the right one. A new request ends an older one that still hangs
+  on a dead connection, and a request that brings no byte for two minutes is
+  let go.
+- **What cannot be mended keeps nothing.** `422` (the bytes are not the
+  declared hash) and `412` (`expect=none` and the name is taken) end the
+  upload. A client whose `201` was lost finds its own file there: `HEAD`
+  answers `404`, and sending it again `412`.
+- **The size must be known** when the upload begins, from `Content-Length` or
+  `Upload-Length`; `411` without it.
+- **Versions.** The draft changed on its way. `Upload-Draft-Interop-Version`
+  3 to 11 is answered in the caller's own version (3 says `Upload-Incomplete`
+  where later ones say `Upload-Complete`), and so is a client that names none
+  but sends `Upload-Complete`. `resumable_upload` in
+  `GET /api/files/capabilities` is `"6"`, which Apple's systems speak since
+  iOS 18.1 and macOS 15.1; the key is absent on a server without this. Any
+  other request is an ordinary upload: stored, not resumable.
+- **It is the person's or their key's** with the `write` permission, a key
+  confined to a folder within that folder, every request checked again, as
+  with the protocol above. One request may send for hours, so it is checked
+  again while it does (about once a minute) and before the file is stored: a
+  key deleted, run out, held to less, or an account or tenant switched off
+  meanwhile stores nothing (`401` or `403`).
+- **A full disk** is `507 NO_DISK_SPACE`, here and for a chunk of the protocol
+  above; a connection that broke is `503`, and worth going on after.
+
+⚠ The client learns that it may resume from the `104` interim answer. A
+reverse proxy that drops interim answers (nginx does) leaves a plain upload
+that starts over when the connection drops, and one that limits a request's
+body (Cloudflare's free plan: 100 MB) refuses a larger file whole: this
+protocol sends the file in ONE request. Caddy passes both.
+
+---
+
 ## Staging layout
 
 ```

@@ -27,15 +27,17 @@ type PushSQL struct {
 
 func (p *PushSQL) q(query string) string { return rebind(p.Placeholders, query) }
 
-const pushCols = `id, user_id, endpoint, endpoint_hash, p256dh, auth_secret, label, through_id, failures, created_at, last_ok_at`
+const pushCols = `id, user_id, endpoint, endpoint_hash, p256dh, auth_secret, label, through_id, failures, created_at, last_ok_at, kind, token_id`
 
 func scanPush(r interface{ Scan(dst ...any) error }) (*model.PushSubscription, error) {
 	out := &model.PushSubscription{}
 	var ok sql.NullTime
+	var token sql.NullInt64
 	if err := r.Scan(&out.ID, &out.UserID, &out.Endpoint, &out.EndpointHash, &out.P256dh, &out.Auth,
-		&out.Label, &out.ThroughID, &out.Failures, &out.CreatedAt, &ok); err != nil {
+		&out.Label, &out.ThroughID, &out.Failures, &out.CreatedAt, &ok, &out.Kind, &token); err != nil {
 		return nil, err
 	}
+	out.TokenID = token.Int64
 	out.CreatedAt = out.CreatedAt.UTC()
 	if ok.Valid {
 		t := ok.Time.UTC()
@@ -61,10 +63,16 @@ func (p *PushSQL) pushByHash(ctx context.Context, hash string) (*model.PushSubsc
 // its mark, with the keys and the label replaced; a device another person had
 // (a second account signed in on the same browser) is theirs no longer - the
 // row is replaced, so nothing of the first person's is pushed to it again.
+// Whoever registers a device last holds it: the key that did, or a session.
 func (p *PushSQL) SavePushSubscription(ctx context.Context, s *model.PushSubscription) (*model.PushSubscription, error) {
 	if s == nil || s.UserID == 0 || s.Endpoint == "" || s.EndpointHash == "" {
 		return nil, errors.New("push subscription: missing user, endpoint or hash")
 	}
+	kind := s.Kind
+	if kind == "" {
+		kind = model.PushKindWeb
+	}
+	token := sql.NullInt64{Int64: s.TokenID, Valid: s.TokenID != 0}
 	conn := Conn(ctx, p.Pool)
 	cur, err := p.pushByHash(ctx, s.EndpointHash)
 	if err != nil {
@@ -73,8 +81,8 @@ func (p *PushSQL) SavePushSubscription(ctx context.Context, s *model.PushSubscri
 	switch {
 	case cur != nil && cur.UserID == s.UserID:
 		if _, err := conn.ExecContext(ctx, p.q(
-			`UPDATE push_subscriptions SET endpoint=?, p256dh=?, auth_secret=?, label=?, failures=0 WHERE id=?`),
-			s.Endpoint, s.P256dh, s.Auth, s.Label, cur.ID); err != nil {
+			`UPDATE push_subscriptions SET endpoint=?, p256dh=?, auth_secret=?, label=?, kind=?, token_id=?, failures=0 WHERE id=?`),
+			s.Endpoint, s.P256dh, s.Auth, s.Label, kind, token, cur.ID); err != nil {
 			return nil, fmt.Errorf("update push subscription: %w", err)
 		}
 	default:
@@ -84,9 +92,9 @@ func (p *PushSQL) SavePushSubscription(ctx context.Context, s *model.PushSubscri
 			}
 		}
 		if _, err := conn.ExecContext(ctx, p.q(
-			`INSERT INTO push_subscriptions (user_id, endpoint, endpoint_hash, p256dh, auth_secret, label, through_id)
-			 VALUES (?,?,?,?,?,?,?)`),
-			s.UserID, s.Endpoint, s.EndpointHash, s.P256dh, s.Auth, s.Label, s.ThroughID); err != nil {
+			`INSERT INTO push_subscriptions (user_id, endpoint, endpoint_hash, p256dh, auth_secret, label, through_id, kind, token_id)
+			 VALUES (?,?,?,?,?,?,?,?,?)`),
+			s.UserID, s.Endpoint, s.EndpointHash, s.P256dh, s.Auth, s.Label, s.ThroughID, kind, token); err != nil {
 			return nil, fmt.Errorf("insert push subscription: %w", err)
 		}
 	}
@@ -186,8 +194,9 @@ func (p *PushSQL) DropPushSubscription(ctx context.Context, id int64) error {
 // AdvancePushMark moves a device's mark from `from` to `to` and answers
 // whether it did: false when the mark is no longer `from` (another server,
 // or another pass, pushed these rows first). Compare-and-set, so a row is
-// pushed to a device once however many servers try. ⚠ Called with to > from
-// only, so the row always changes and MySQL's "changed rows" count is right.
+// pushed to a device once however many servers try. A pass that was told to
+// wait before it sent them moves it back the same way. ⚠ Called with to !=
+// from only, so the row always changes and MySQL's "changed rows" count is right.
 func (p *PushSQL) AdvancePushMark(ctx context.Context, id, from, to int64) (bool, error) {
 	res, err := Conn(ctx, p.Pool).ExecContext(ctx, p.q(
 		`UPDATE push_subscriptions SET through_id=? WHERE id=? AND through_id=?`), to, id, from)

@@ -611,11 +611,12 @@ var tokenPermRoutes = map[string]string{
 	"DELETE /api/files/comments/{id}": "comments:write",
 }
 
-// sessionOnlyRoutes are the non-GET routes no API key reaches, whatever its
-// verbs: the handler answers 403 session_required before anything else, the
-// service's own state included. Web Push (#191, notification_push.go): a
-// registered device receives the person's whole bell, so a key confined to
-// one folder must not register one.
+// sessionOnlyRoutes are the non-GET routes an APP's key (what these tables
+// ask with) never reaches, whatever its verbs: the handler answers 403
+// session_required before anything else, the service's own state included.
+// Web Push (#191, notification_push.go): a registered device receives the
+// person's whole bell, so only the person - a session, or their own key
+// without a folder limit - registers one (notifications_push_test.go).
 var sessionOnlyRoutes = map[string]bool{
 	"POST /api/notifications/push/subscriptions":        true,
 	"DELETE /api/notifications/push/subscriptions/{id}": true,
@@ -700,7 +701,8 @@ func TestTokenSurfaces_EveryRouteAsksItsVerb(t *testing.T) {
 		url := concrete(e.route)
 
 		code, body := f.call(t, nil, noRead, e.method, url, probe)
-		if !(code == http.StatusForbidden && strings.Contains(body, "token missing scope: read")) {
+		// (An answer to HEAD has no body to say why in.)
+		if !(code == http.StatusForbidden && (e.method == http.MethodHead || strings.Contains(body, "token missing scope: read"))) {
 			t.Errorf("%s: a token without `read` got %d %q", key, code, trim(body))
 		}
 

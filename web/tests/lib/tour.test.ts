@@ -10,6 +10,7 @@
 // The rule these tests hold: the answer is this browser's flag OR the account
 // document's `tour`, it is recorded when the tour is OFFERED, and it only ever
 // goes one way.
+import { ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -195,5 +196,40 @@ describe('one way only', () => {
     offerTourOnce(shown);
     vi.advanceTimersByTime(10_000);
     expect(shown).not.toHaveBeenCalled();
+  });
+});
+
+// #501: the tour opened in the browser's language and changed into the
+// account's under the reader's eyes, the account having answered later.
+describe('the language is decided before it opens', () => {
+  it('waits for it, then opens once', () => {
+    const show = vi.fn();
+    const ready = ref(false);
+    offerTourOnce(show, { ready });
+    vi.advanceTimersByTime(2000);
+    expect(show).not.toHaveBeenCalled();
+    expect(localStorage.getItem(TOUR_LS_KEY)).toBeNull();
+    ready.value = true;
+    expect(show).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(10_000);
+    expect(show).toHaveBeenCalledTimes(1);
+  });
+
+  it('a server that never says does not mean a tour that never comes', () => {
+    const show = vi.fn();
+    offerTourOnce(show, { ready: ref(false) });
+    vi.advanceTimersByTime(6000);
+    expect(show).toHaveBeenCalledTimes(1);
+  });
+
+  it('an unmount meanwhile cancels it', () => {
+    const show = vi.fn();
+    const ready = ref(false);
+    const cancel = offerTourOnce(show, { ready });
+    vi.advanceTimersByTime(1000);
+    cancel();
+    ready.value = true;
+    vi.advanceTimersByTime(10_000);
+    expect(show).not.toHaveBeenCalled();
   });
 });

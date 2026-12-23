@@ -40,6 +40,8 @@
  *     one decided — and a table of the work it asked for. Read-only: the
  *     schedule is the app's own, and an administrator watching it is not the
  *     same as an administrator editing it.
+ *   • Tenants (0.74): only on a multi-tenant installation - where the app
+ *     runs, and the settings no tenant changes (AppPluginTenants).
  *   • Thumbnails (0.50): only for an app that draws them - the kinds, and
  *     its limits (AppPluginThumbLimits).
  *   • Share links (0.63): only for an app with a viewer - whether it runs
@@ -69,7 +71,7 @@ import {
 import { extractError } from '@/api/client';
 import { useToastStore } from '@/stores/toast';
 import { formatDate } from '@/lib/format';
-import { lockReasonText, pluginLabelOf, splitList, storageFieldOf, StorageFields } from '@brftech/filex-core';
+import { lockReasonText, pluginLabelOf, storageFieldOf, StorageFields } from '@brftech/filex-core';
 
 import Button from '@/components/ui/Button.vue';
 import Badge from '@/components/ui/Badge.vue';
@@ -83,7 +85,9 @@ import { DataTable, type ContextAction, type DataColumn } from '@brftech/filex-c
 import AppPluginThumbLimits from './AppPluginThumbLimits.vue';
 import AppPluginShareLinks from './AppPluginShareLinks.vue';
 import AppPluginDictionaries from './AppPluginDictionaries.vue';
+import AppPluginTenants from './AppPluginTenants.vue';
 import { declaresExtra } from '@/lib/appDictionaries';
+import { settingFromWire, settingToWire } from '@/lib/appSettings';
 
 const props = defineProps<{
   plugin: AppPlugin | null;
@@ -133,33 +137,15 @@ async function fetchLogs(after: number) {
   return AppPluginsApi.logs(p.id, after);
 }
 
-/**
- * Stored settings are a `map[string]string` on the wire (the contract) and
- * the controls hold TYPED values — so the strings are read back into the
- * shapes their fields declare, once, here.
- *
- * ⚠ Without this a stored `"true"` arrives at a `bool` as a string, which is
- * neither `true` nor `false` to the control: the toggle drew itself off for a
- * setting that was on, and a `multi` select would read its whole answer as
- * one unknown option. `saveSettings` is the same conversion backwards.
- */
+/** Stored strings read into what their controls hold (lib/appSettings). */
 function seedSettings(d: AppPluginDetail): Record<string, unknown> {
   const stored = d.settings ?? {};
   const out: Record<string, unknown> = { ...stored };
   for (const f of d.manifest.settings ?? []) {
     const v = stored[f.key];
-    if (v === undefined) continue;
-    if (f.type === 'bool') out[f.key] = v === 'true' || v === '1';
-    else if (f.type === 'select' && f.multi === true) out[f.key] = splitMulti(v);
+    if (v !== undefined) out[f.key] = settingFromWire(f, v);
   }
   return out;
-}
-
-/** A `multi` select's answer, stored comma-separated (one string field).
- *  ⚠ Through the shared splitter (core lib/listInput), so a value typed with
- *  an Arabic "،" or a fullwidth "，" still splits. */
-function splitMulti(v: string): string[] {
-  return splitList(v);
 }
 
 function seedOverrides(d: AppPluginDetail): OverrideRow[] {
@@ -301,10 +287,7 @@ async function saveSettings() {
     const values: Record<string, string> = {};
     for (const [k, v] of Object.entries(settings.value)) {
       if (v === undefined || v === null) continue;
-      // ⚠ A list is joined EXPLICITLY. `String(['a','b'])` happens to give
-      // "a,b" today, which is the sort of accident that stops being true the
-      // moment somebody wraps the value; `seedSettings` splits it back.
-      values[k] = Array.isArray(v) ? v.join(',') : typeof v === 'string' ? v : String(v);
+      values[k] = settingToWire(v);
     }
     await AppPluginsApi.putSettings(p.id, values);
     toast.success(t('appPlugins.detail.settingsSaved'));
@@ -662,6 +645,10 @@ function onLockAction(key: string, row: AppPluginLock) {
             </div>
           </template>
         </section>
+
+        <!-- Tenants (0.74): on a multi-tenant installation, where the app runs
+             and which of its settings a tenant may not change. -->
+        <AppPluginTenants :plugin-id="detail.id" />
 
         <!-- Thumbnails (0.50): an app that draws them, its limits. -->
         <AppPluginThumbLimits v-if="detail.manifest.thumbnails" :plugin-id="detail.id" />

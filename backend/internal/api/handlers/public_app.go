@@ -79,7 +79,7 @@ func (h *PublicAPI) Viewers(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
-	out.Views = h.Apps.Registry.ShareViewers(r.Context())
+	out.Views = h.Apps.Registry.ShareViewers(r.Context(), sh)
 	if h.Apps.Assoc != nil && len(out.Views) > 0 {
 		if rules := h.Apps.Assoc.Rules(r.Context(), assoc.CapOpen); len(rules) > 0 {
 			out.OpenRules = rules
@@ -111,7 +111,7 @@ func (h *PublicAPI) linkViewer(w http.ResponseWriter, r *http.Request, rel strin
 	if sh.IsApp() || h.Apps == nil || h.Apps.Registry == nil {
 		return notFound()
 	}
-	p, v, err := h.Apps.Registry.ShareView(r.Context(), chi.URLParam(r, "plugin"), chi.URLParam(r, "view"))
+	p, v, err := h.Apps.Registry.ShareView(r.Context(), sh, chi.URLParam(r, "plugin"), chi.URLParam(r, "view"))
 	if err != nil {
 		return notFound()
 	}
@@ -262,7 +262,7 @@ func (h *PublicAPI) AppCall(w http.ResponseWriter, r *http.Request) {
 	}
 	shareID := sh.ID
 	sc := wasmplugin.ShareCall{
-		ShareID: shareID, Visit: visit, StorageID: f.storageID, Locale: pluginLang(r),
+		ShareID: shareID, Visit: visit, TenantID: sh.TenantID, StorageID: f.storageID, Locale: pluginLang(r),
 		File:  wasmplugin.ShareFile{Rel: f.rel, Shown: f.shown, Size: f.size, Mime: f.mime},
 		Alive: h.linkStillServes(sh.Token, sh.PinHash, req.Path),
 		Claim: func(ctx context.Context) bool {

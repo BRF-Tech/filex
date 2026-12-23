@@ -549,9 +549,9 @@ export interface ExplorerConfig {
   pdfSaveUrl?: string;
 
   /**
-   * Override the pdf.js worker URL. Defaults to a CDN copy matching
-   * the version pdfjs-dist resolves to at runtime — hosts can pin
-   * their own self-hosted worker for CSP-strict environments.
+   * Override the pdf.js worker URL. Left out, it is the copy this package
+   * ships next to its own files (`pdfWorker-<version>.js`), so a PDF opens
+   * without the internet. Yours has to be of the same pdf.js version.
    */
   pdfWorkerUrl?: string;
 
@@ -580,8 +580,21 @@ export interface ExplorerConfig {
    */
   parallelChunks?: number;
 
-  /** Theme. */
+  /**
+   * Light or dark, as the host wants it; `auto` (the default) follows the
+   * device, also when that changes while the explorer is open. A person's own
+   * pick in the explorer outranks it. What the explorer resolved is told to
+   * the host with `theme-change`.
+   */
   theme?: ThemeMode;
+
+  /**
+   * Fill the box the host gives, edge to edge: no border, no rounded corners
+   * and no minimum height. For an explorer that IS the page - a phone app, a
+   * full-window embed. Default false: a framed box, at least 420 px tall (or
+   * the window's height, where that is less).
+   */
+  fill?: boolean;
 
   /**
    * When the tab strip is on screen. Default `'always'`.

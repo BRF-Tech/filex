@@ -480,8 +480,11 @@ func (r *Registry) DrawThumbnail(ctx context.Context, app string, req assoc.Draw
 	if err != nil {
 		return nil, drawErr(app, assoc.DrawFailed, 0, err)
 	}
-	s.thumb = true
+	s.thumb, s.tenantStorage = true, req.StorageID
 	defer s.Close()
+	if err := s.tenantRuns(ctx); err != nil {
+		return nil, drawErr(app, assoc.DrawFailed, 0, err)
+	}
 	ref, size, err := s.spoolThumbInput(req.Body, req.Name, req.Mime, maxBytes)
 	if err != nil {
 		var over *thumbOver
@@ -492,7 +495,7 @@ func (r *Registry) DrawThumbnail(ctx context.Context, app string, req assoc.Draw
 	}
 	in, _ := json.Marshal(wire.ThumbnailInput{
 		File: ref, Ext: ext, MaxWidth: wire.ThumbnailSize, MaxHeight: wire.ThumbnailSize,
-		MaxOutputBytes: wire.ThumbnailMaxOutputBytes, Locale: srvtext.Pick(), Settings: r.publicSettings(ctx, p),
+		MaxOutputBytes: wire.ThumbnailMaxOutputBytes, Locale: srvtext.Pick(), Settings: s.settings(ctx),
 	})
 	timeout := time.Duration(lim.TimeoutS) * time.Second
 	raw, err := c.Call(WithScope(ctx, s), "thumbnail", in, timeout)

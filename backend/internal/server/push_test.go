@@ -51,3 +51,20 @@ func TestPushPolicy_FILEX_PUSH_HOSTS(t *testing.T) {
 	require.NoError(t, anyHost.Check("https://third.example/x"))
 	require.Error(t, anyHost.Check("https://10.0.0.1/x"), "never an address")
 }
+
+// The relay for the iPhone app is filex's own unless an operator names
+// another or switches it off with an empty value.
+func TestPushConfig_FILEX_APNS_RELAY_URL(t *testing.T) {
+	cfg := config.Default()
+	cfg.SecretKey = "s3cret-for-the-test"
+	require.Equal(t, "https://push.filex.sh", cfg.Notify.Push.APNsRelay)
+	require.NotNil(t, pushConfig(cfg).Relay)
+	for _, off := range []string{"", " ", "not an address"} {
+		cfg.Notify.Push.APNsRelay = off
+		require.Nil(t, pushConfig(cfg).Relay, "%q", off)
+	}
+	t.Setenv("FILEX_APNS_RELAY_URL", "")
+	loaded, err := config.Load("")
+	require.NoError(t, err)
+	require.Empty(t, loaded.Notify.Push.APNsRelay, "set and empty switches it off")
+}

@@ -59,6 +59,16 @@ type Field struct {
 	// asked for while the output is a new version of the same file).
 	ShowWhen     *Condition `json:"show_when,omitempty"`
 	RequiredWhen *Condition `json:"required_when,omitempty"`
+	// TenantScoped lets each tenant have its own value of this SETTING on an
+	// install with several (filex 0.74): the tenant's where it set one, else
+	// the operator's, else Default. The operator may lock it. Nothing
+	// changes in the app: `settings` and settings_get answer the value of the
+	// call's tenant. ⚠ When a scoped setting is an address and another is the
+	// password sent to it, mark BOTH. A tenant that typed an address (or any
+	// other free text) is given NONE of the operator's secret settings, so a
+	// password left out would be missing there and the tenant could not give
+	// one of its own. Meaningless on an action's form.
+	TenantScoped bool `json:"tenant_scoped,omitempty"`
 	// I18n is the per-language spelling of Label, Help and Placeholder, when
 	// they were written as {"en": …, "tr": …} instead of one string. Label,
 	// Help and Placeholder then hold the English (or the only) spelling, so
@@ -956,6 +966,10 @@ type CallContext struct {
 	// other host function is permission_denied. docs/APP-PLUGINS-API.md →
 	// On share links.
 	Link bool `json:"link,omitempty"`
+	// TenantSetup is true on an event of the setup view asked of ONE tenant's
+	// administrator (SetupSpec.TenantScoped): keep the answers in the
+	// `tenant` data scope - a write to `app` is permission_denied.
+	TenantSetup bool `json:"tenant_setup,omitempty"`
 }
 
 // Surface is a declarative screen: nodes drawn by filex's own components.

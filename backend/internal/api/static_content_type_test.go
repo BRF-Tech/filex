@@ -26,3 +26,15 @@ func TestHasAssetExt_Webmanifest(t *testing.T) {
 		t.Error("hasAssetExt(\"manifest.webmanifest\") = false — a missing manifest would be served index.html")
 	}
 }
+
+// The 3D decoders (scripts/vite-viewer-files.mjs) come as .wasm: named, and a
+// missing one a 404 rather than index.html.
+func TestStatic_Wasm(t *testing.T) {
+	const name = "dracoDecoder-0_182_0.wasm"
+	if got := contentTypeForName(name); got != "application/wasm" {
+		t.Errorf("contentTypeForName(%q) = %q", name, got)
+	}
+	if !hasAssetExt(name) {
+		t.Errorf("hasAssetExt(%q) = false", name)
+	}
+}

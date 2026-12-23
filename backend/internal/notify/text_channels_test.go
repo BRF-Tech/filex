@@ -106,7 +106,7 @@ func TestText_OneEventSaysTheSameOnEveryChannel(t *testing.T) {
 		{"de", "1 Datei empfangen", "Ayşe → Gelen"},
 	} {
 		uid := digestUser(t, store, c.locale+"@example.test", c.locale)
-		_, err := p.PushSubscribe(ctx, uid, ps.handset(t, c.locale))
+		_, err := p.PushSubscribe(ctx, notify.PushOwner{UserID: uid}, ps.handset(t, c.locale))
 		require.NoError(t, err)
 		_, err = svc.Send(ctx, notify.Event{
 			Event: notify.EventDropReceived, Severity: notify.SeverityInfo,
@@ -165,7 +165,7 @@ func TestText_ADigestSaysTheSameOnEveryChannel(t *testing.T) {
 	ctx := context.Background()
 	uid := digestUser(t, store, "sahip@example.test", "tr")
 	holds(t, svc, dg, uid, string(notify.EventDropReceived))
-	_, err := p.PushSubscribe(ctx, uid, ps.handset(t, "phone"))
+	_, err := p.PushSubscribe(ctx, notify.PushOwner{UserID: uid}, ps.handset(t, "phone"))
 	require.NoError(t, err)
 	for _, folder := range []string{"Gelen", "Gelen", "Arsiv"} {
 		_, err := svc.Send(ctx, notify.Event{
@@ -221,7 +221,7 @@ func TestText_AnEncryptedNameIsTheLockWordOnEveryChannel(t *testing.T) {
 	st := newStorage(t, store, "ekip")
 	ctx := context.Background()
 	uid := digestUser(t, store, "ayse@example.test", "tr")
-	_, err := p.PushSubscribe(ctx, uid, ps.handset(t, "phone"))
+	_, err := p.PushSubscribe(ctx, notify.PushOwner{UserID: uid}, ps.handset(t, "phone"))
 	require.NoError(t, err)
 	_, err = svc.Send(ctx, notify.Event{
 		Event: notify.EventFileUploaded, Severity: notify.SeverityInfo, Body: "Kasa/" + S,

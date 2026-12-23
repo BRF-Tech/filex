@@ -370,6 +370,8 @@ func beginsObject(body []byte) bool {
 //
 //   - PUT /api/files/upload/{id} - one part of a staged upload
 //     (handlers/upload_staged.go).
+//   - POST /api/files/upload/resumable and PATCH .../resumable/{id} - a file,
+//     whole or from where it stopped (handlers/upload_resumable.go).
 //   - PUT /api/files/plugins/ui/{plugin}/{view}/save - an app's interface
 //     saving a file, whole or a chunk of it (handlers/app_ui.go,
 //     app_ui_chunks.go).
@@ -385,6 +387,8 @@ var rawBodyRoutes = []struct {
 	path   []string
 }{
 	{http.MethodPut, []string{"api", "files", "upload", "*"}},
+	{http.MethodPost, []string{"api", "files", "upload", "resumable"}},
+	{http.MethodPatch, []string{"api", "files", "upload", "resumable", "*"}},
 	{http.MethodPut, []string{"api", "files", "plugins", "ui", "*", "*", "save"}},
 	// A vault's pack and index file (handlers/e2e_vault.go): up to 16 and
 	// 64 MiB of ciphertext, the vault folder in `?path=`.

@@ -32,7 +32,22 @@ func pushConfig(cfg config.Config) *notify.PushConfig {
 		Box:       box,
 		Subject:   pushSubject(pc.Subject, cfg.PublicURL),
 		Endpoints: pushPolicy(pc.Hosts),
+		Relay:     apnsRelay(pc.APNsRelay),
 	}
+}
+
+// apnsRelay is the relay for the iPhone and iPad app, nil when it is switched
+// off or its address is not one.
+func apnsRelay(addr string) *webpush.Relay {
+	if strings.TrimSpace(addr) == "" {
+		return nil
+	}
+	r, err := webpush.NewRelay(addr)
+	if err != nil {
+		slog.Warn("push to the iPhone app off: FILEX_APNS_RELAY_URL is unusable", slog.String("reason", err.Error()))
+		return nil
+	}
+	return r
 }
 
 // pushSubject is the VAPID contact: the configured one, else the public

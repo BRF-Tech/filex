@@ -402,6 +402,24 @@ func init() {
 				return answer, nil
 			},
 			"listing": func(in *wire.ActionRunInput) (*wire.ActionRunOutput, error) {
+				// params.mark: what a job's call finds in the tenant's data -
+				// the setup's answer and the mark the job before it left -
+				// and then leaves its own mark.
+				if mark, _ := in.Params["mark"].(string); mark != "" {
+					told, _, _, err := pluginkit.DataGet(wire.DataTenant, "config")
+					if err != nil {
+						return nil, err
+					}
+					before, _, _, err := pluginkit.DataGet(wire.DataTenant, "mark")
+					if err != nil {
+						return nil, err
+					}
+					if _, err := pluginkit.DataPut(wire.DataTenant, "mark", mark, pluginkit.DataPutOptions{}); err != nil {
+						return nil, err
+					}
+					msg := "told=" + told + "|before=" + before
+					return &wire.ActionRunOutput{OK: true, Message: wire.Text{"en": msg, "tr": msg}}, nil
+				}
 				items, err := pluginkit.StateList("runs", 50)
 				if err != nil {
 					return nil, err

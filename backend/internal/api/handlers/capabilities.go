@@ -46,7 +46,7 @@ type Capabilities struct {
 	// AppDocs lists the rows the running apps add to the "New" menu
 	// (`new_documents`). Told to a signed-in person only: which apps an
 	// instance runs is not a property of the build. Nil = none.
-	AppDocs func() []newdoc.Type
+	AppDocs func(r *http.Request) []newdoc.Type
 	// ShortLinks answers whether this caller is offered "Get short link"
 	// (short_links.go): a shortener app runs and the caller holds its
 	// permission. Told to a signed-in person only. Nil = never.
@@ -95,6 +95,13 @@ type Capabilities struct {
 	// `share_link_max_days` (linkCeilingDays). Nil = the install's ceiling
 	// alone, which is what every test that builds this handler by hand gets.
 	ACL *acl.Resolver
+	// PushKinds are the kinds of device push notifications reach here
+	// (notify.PushKinds): `push_kinds`. Nil publishes nothing.
+	PushKinds []string
+
+	// ResumableUpload is the draft interop version of the resumable upload
+	// (upload_resumable.go): `resumable_upload`. "" publishes nothing.
+	ResumableUpload string
 	// Assistant answers `assistant` (task #269): the AI assistant's state
 	// for the caller and whether the explorer draws its button. Nil = the
 	// field is absent, and no client draws one.
@@ -214,6 +221,19 @@ func (h *Capabilities) Get(w http.ResponseWriter, r *http.Request) {
 	// finds it absent, forgets the key on the device only and says where it
 	// is still listed.
 	merged["token_self_revoke"] = true
+
+	// The upload an operating system's own client can resume: its version.
+	if h.ResumableUpload != "" {
+		merged["resumable_upload"] = h.ResumableUpload
+	}
+	// The kinds of device POST /api/notifications/push/subscriptions takes,
+	// and that a person's own API key may register one there: a phone app
+	// talking to an older server finds this absent and says that server
+	// cannot push to it. Whether push is switched ON is that endpoint's own
+	// answer (`available`).
+	if h.PushKinds != nil {
+		merged["push_kinds"] = h.PushKinds
+	}
 
 	// Per-tenant branding: identify only the tenant this host belongs to.
 	if h.MultiTenant && h.Store != nil {
@@ -377,7 +397,7 @@ func (h *Capabilities) Get(w http.ResponseWriter, r *http.Request) {
 	// build, identical on every install of this version, and names no host.
 	types := newdoc.Types()
 	if h.AppDocs != nil && auth.UserFrom(r.Context()) != nil && callerKind == model.TokenKindUser {
-		types = append(types, h.AppDocs()...)
+		types = append(types, h.AppDocs(r)...)
 	}
 	merged["newdoc_types"] = types
 	if h.ShortLinks != nil && auth.UserFrom(r.Context()) != nil {

@@ -499,7 +499,8 @@ Users narrowed to that tenant.
 
 **Admin → Settings → My tenant** (the General column) is the same for a
 tenant's administrator, for their own tenant: its own OIDC and LDAP (`/api/admin/tenant/auth-providers`), the
-platform's providers that serve it (named, never configured), and its
+platform's providers that serve it (named, never configured), its
+[apps](MULTI-TENANCY.md#apps-in-a-tenant) (`/api/admin/tenant/apps`), and its
 addresses and own domains (`/api/admin/tenant/domains`). The operator sees
 exactly that section on every tenant's page (one component,
 `TenantSelfService`), plus the insecure switch. Own domains are one more table
@@ -666,8 +667,14 @@ their own tenant from the same pages, with no help from the operator:
 - **Roles**: their tenant's custom roles, given to their tenant's people.
 - **Folder access**: grants on the storages linked to their tenant, to their
   tenant's people and groups.
+- **Apps** (Admin → My tenant → Apps): the apps the operator installed. They
+  switch one off for their tenant, give their own value of the settings an app
+  lets a tenant have, and answer the app's setup questions for their tenant
+  ([MULTI-TENANCY.md → Apps in a tenant](MULTI-TENANCY.md#apps-in-a-tenant)).
 
-What they cannot do is the operator's: see or move another tenant's people,
+What they cannot do is the operator's: install, update or remove an app, switch
+on one the operator does not allow in their tenant, change a setting the
+operator locked, see or move another tenant's people,
 link storages to their tenant, change the email domains it accepts, or change
 the instance's settings
 ([ADMIN-PANEL.md → Who sees which page](ADMIN-PANEL.md#who-sees-which-page)).

@@ -23,7 +23,7 @@
  *   </script>
  *
  * Attributes that map to top-level config keys are auto-parsed: `api-base`,
- * `endpoint`, `locale`, `theme`, `time-zone`, `trash-visible`, `sidenav`,
+ * `endpoint`, `locale`, `theme`, `fill`, `time-zone`, `trash-visible`, `sidenav`,
  * `connections`, `ui-profile`.
  * Anything else (auth, shareBase, custom endpoints…) is set via the `config`
  * JS property.
@@ -82,6 +82,7 @@ function buildConfig(
     sidenav?: boolean | string;
     connections?: boolean | string;
     uiProfile?: string;
+    fill?: boolean | string;
   },
   override: ExplorerConfig | null,
 ): ExplorerConfig {
@@ -128,6 +129,8 @@ function buildConfig(
   if (typeof attrs.uiProfile === 'string' && attrs.uiProfile !== '') {
     base.uiProfile = resolveUiProfile(attrs.uiProfile);
   }
+  // The explorer is the page: no frame, no minimum height.
+  if (attrs.fill !== undefined) base.fill = attrs.fill === true || attrs.fill === 'true' || attrs.fill === '';
   // `config` JS-property overrides win over individual attributes —
   // letting power users feed the whole shape at once.
   return { ...base, ...(override ?? {}) };
@@ -214,6 +217,8 @@ const FilexExplorerWrapper = defineCustomElement({
     connections: { type: [Boolean, String], default: undefined },
     /** Shortcut attribute → config.uiProfile ('standard' | 'simple'). */
     uiProfile: { type: String, default: '' },
+    /** Shortcut attribute → config.fill (no frame, no minimum height). */
+    fill: { type: [Boolean, String], default: undefined },
   },
   emits: [
     'share-created',
@@ -226,6 +231,8 @@ const FilexExplorerWrapper = defineCustomElement({
     // #162 - the navigation panel's "App store" row (config.appStorePage):
     // the desktop app opens its store window on it.
     'open-app-store',
+    // #501 - light or dark as it is on screen (`{ mode, dark }`).
+    'theme-change',
   ],
   setup(props, { emit, expose }) {
     injectStylesOnce();
@@ -291,6 +298,7 @@ const FilexExplorerWrapper = defineCustomElement({
           sidenav: props.sidenav,
           connections: props.connections,
           uiProfile: props.uiProfile,
+          fill: props.fill,
         },
         props.config,
       ),
@@ -308,6 +316,7 @@ const FilexExplorerWrapper = defineCustomElement({
         props.sidenav,
         props.connections,
         props.uiProfile,
+        props.fill,
       ],
       () => {
         merged.value = buildConfig(
@@ -321,6 +330,7 @@ const FilexExplorerWrapper = defineCustomElement({
             sidenav: props.sidenav,
             connections: props.connections,
             uiProfile: props.uiProfile,
+            fill: props.fill,
           },
           props.config,
         );
@@ -343,6 +353,7 @@ const FilexExplorerWrapper = defineCustomElement({
             onSelectionChange: (s: unknown) => emit('selection-change', s),
             onNavigate: (p: unknown) => emit('navigate', p),
             onOpenAppStore: () => emit('open-app-store'),
+            onThemeChange: (p: unknown) => emit('theme-change', p),
           });
   },
 }, { shadowRoot: false });

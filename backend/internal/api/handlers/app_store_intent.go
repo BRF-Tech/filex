@@ -802,7 +802,7 @@ func (h *AppStore) AppLicense(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "plugin")
-	if _, ok := h.Admin.Registry.ByName(name); !ok {
+	if p, ok := h.Admin.Registry.ByName(name); !ok || !h.Admin.Registry.RunsFor(r.Context(), p, auth.UserFrom(r.Context())) {
 		writeErrorSaid(w, r, http.StatusNotFound, "not_found", "app_missing", nil)
 		return
 	}

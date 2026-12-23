@@ -65,15 +65,15 @@ func TestSecurityHeaders_ThePrintPageFramesOnlyItsOwnBlob(t *testing.T) {
 	h := headersOf(t, srv.URL+"/_print/")
 	csp := h.Get("Content-Security-Policy")
 	assert.Contains(t, h.Get("Content-Type"), "text/html")
-	assert.Equal(t, printframe.CSP+"; frame-ancestors 'self' https://home.example.com app://filex", csp)
+	assert.Equal(t, printframe.CSP+"; frame-ancestors 'self' https://home.example.com app://filex capacitor://localhost https://localhost", csp)
 	assert.Equal(t, 1, strings.Count(csp, "frame-ancestors"), "the middleware adds no second one")
 	assert.NotContains(t, csp, "/_appui/")
 	assert.Equal(t, "nosniff", h.Get("X-Content-Type-Options"))
 	assert.Equal(t, "no-referrer", h.Get("Referrer-Policy"))
 
-	// With no list: filex and the desktop app only.
+	// With no list: filex, the desktop app and the phone apps only.
 	srv = newHeadersServer(t, nil)
-	assert.Equal(t, printframe.CSP+"; frame-ancestors 'self' app://filex", headersOf(t, srv.URL+"/_print/").Get("Content-Security-Policy"))
+	assert.Equal(t, printframe.CSP+"; frame-ancestors 'self' app://filex capacitor://localhost https://localhost", headersOf(t, srv.URL+"/_print/").Get("Content-Security-Policy"))
 }
 
 func TestSecurityHeaders_TheAppsPagesAreNotFramedByOtherSites(t *testing.T) {
@@ -154,4 +154,18 @@ func TestSecurityHeaders_AnInterfaceOriginOfTheirOwnIsFramedFromThere(t *testing
 	require.NoError(t, err)
 	res.Body.Close()
 	assert.Equal(t, http.StatusNotFound, res.StatusCode, "filex's own host refuses the interface route")
+}
+
+// The phone apps' page is at capacitor://localhost and https://localhost
+// (task #456). Of filex's pages they frame the print page only, and only it
+// lets them: everywhere else, the sign-in page and a share included, a page
+// at https://localhost is any program on the visitor's machine.
+func TestRouter_ThePhoneAppsMayFrameThePrintPageOnly(t *testing.T) {
+	srv := newHeadersServer(t, nil)
+	for _, origin := range printframe.AppOrigins {
+		assert.Contains(t, headersOf(t, srv.URL+"/_print/").Get("Content-Security-Policy"), " "+origin)
+		for _, page := range []string{"/admin/", "/admin/explore", "/drive/explore", "/s/nothing"} {
+			assert.NotContains(t, headersOf(t, srv.URL+page).Get("Content-Security-Policy"), origin, page)
+		}
+	}
 }

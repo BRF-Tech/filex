@@ -58,6 +58,9 @@ func (h *AppPlugins) uiView(w http.ResponseWriter, r *http.Request) (*wasmplugin
 		writeErrorSaid(w, r, http.StatusNotFound, "unsupported", "app_not_running", nil)
 		return nil, nil, false
 	}
+	if h.offForCaller(w, r, p) {
+		return nil, nil, false
+	}
 	v, ok := p.Manifest.View(chi.URLParam(r, "view"))
 	if !ok || v.UI == "" {
 		writeErrorSaid(w, r, http.StatusNotFound, "not_found", "app_screen_missing", nil)

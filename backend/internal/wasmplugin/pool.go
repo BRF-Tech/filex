@@ -341,5 +341,12 @@ func (r *Registry) hotCall(ctx context.Context, c *Compiled, s *Scope, export st
 	if c == nil {
 		return nil, errors.New("wasmplugin: no module")
 	}
+	// A visit asked with its settings (Route), from memory: a flood of
+	// visits must not be a flood of reads.
+	if !s.route {
+		if err := s.tenantRuns(ctx); err != nil {
+			return nil, err
+		}
+	}
 	return c.hot(poolSize(r.opts.RoutePool)).call(WithScope(ctx, s), export, input, budget, wait)
 }

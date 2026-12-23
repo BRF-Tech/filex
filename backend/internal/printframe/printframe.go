@@ -41,8 +41,8 @@
 // app's page is an origin of its own (`app://filex`): there, an "Allow" drawn
 // by the explorer would never count here. The button drawn here always does.
 //
-// Who may frame it (Policy): filex itself, the desktop app (DesktopOrigin)
-// and the pages the operator allows to frame filex (FILEX_FRAME_ANCESTORS,
+// Who may frame it (Policy): filex itself, the desktop app (DesktopOrigin),
+// the phone apps (AppOrigins) and the pages the operator allows to frame filex (FILEX_FRAME_ANCESTORS,
 // `frame_ancestors` - the site an embed runs on). Any other site's frame of
 // it is refused by the browser: a page any site could frame would let any
 // site open the print dialog with a PDF of its own under filex's name.
@@ -67,6 +67,19 @@ const Path = "/_print/"
 // main.ts APP_ORIGIN): its explorer frames the print page from there, an
 // origin no list of sites names.
 const DesktopOrigin = "app://filex"
+
+// AppOrigins are the origins of filex's phone apps' own page: the web view of
+// the iPhone app and of the Android app. They are the same on every phone, so
+// no operator could be asked to list them.
+//
+// ⚠ They are allowed HERE and not in FILEX_FRAME_ANCESTORS' default. No web
+// site can have the first. The second is also what a server on the visitor's
+// own machine answers as, and any app built the same way: allowed on every
+// page, such a page could show filex's sign-in or a share under its own
+// buttons. This page is the one the apps frame, it says nothing about
+// anybody, reads nothing, and prints on the person's click on its own button
+// only.
+var AppOrigins = []string{"capacitor://localhost", "https://localhost"}
 
 //go:embed print.js
 var script string
@@ -105,10 +118,11 @@ var CSP = strings.Join([]string{
 
 // Policy is the policy the page is served with: CSP, and who may frame it -
 // filex itself ('self'), `ancestors` (the operator's FILEX_FRAME_ANCESTORS, as
-// secheaders.Normalize answered it) and the desktop app. The page names its
+// secheaders.Normalize answered it), the desktop app and the phone apps. The page names its
 // frame-ancestors itself, so the middleware adds none.
 func Policy(ancestors []string) string {
 	allowed := append(append([]string(nil), ancestors...), DesktopOrigin)
+	allowed = append(allowed, AppOrigins...)
 	return CSP + "; " + secheaders.FrameAncestors(allowed)
 }
 

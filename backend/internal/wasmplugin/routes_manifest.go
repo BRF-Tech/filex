@@ -89,6 +89,8 @@ func (m *Manifest) checkRoutes(seen map[Permission]bool) error {
 			if v.Placement != wire.PlacementSetup {
 				return fmt.Errorf("manifest: setup: view %q has placement %q, not setup", st.View, v.Placement)
 			}
+		} else if st.TenantScoped {
+			return fmt.Errorf("manifest: setup: tenant_scoped needs a view to ask the tenant with")
 		}
 		if st.Reset != nil {
 			if err := text("setup.reset.warning", st.Reset.Warning); err != nil {

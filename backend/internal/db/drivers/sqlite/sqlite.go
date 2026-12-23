@@ -151,6 +151,8 @@ func newStore(sqlDB *sql.DB, mysql bool) *Store {
 	s.FolderLookSQL = &db.FolderLookSQL{Pool: sqlDB}
 	// An app's setup record (00138); times are unix seconds.
 	s.AppSetupSQL = &db.AppSetupSQL{Pool: sqlDB}
+	// What a tenant has of its own of an app (00154), the same way.
+	s.AppTenantSQL = &db.AppTenantSQL{Pool: sqlDB}
 	// An app's per-file records follow their file (task #425), the same way;
 	// `key` is a reserved word on MySQL, which shares this Store.
 	s.AppStateSQL = &db.AppStateSQL{Pool: sqlDB, Key: "`key`"}
@@ -219,6 +221,7 @@ type Store struct {
 	*db.MCPOAuthSQL
 	// An app's setup record (internal/db app_setup_sql.go, migration 00138).
 	*db.AppSetupSQL
+	*db.AppTenantSQL
 	// The moves of an app's per-file records (internal/db
 	// app_state_move_sql.go, task #425).
 	*db.AppStateSQL
@@ -5529,6 +5532,9 @@ func (s *Store) DeleteAppPlugin(ctx context.Context, id int64) error {
 		`DELETE FROM app_plugin_locks WHERE plugin_id=?`,
 		`DELETE FROM app_plugin_overrides WHERE plugin_id=?`,
 		`DELETE FROM app_plugin_settings WHERE plugin_id=?`,
+		`DELETE FROM app_plugin_tenant_settings WHERE plugin_id=?`,
+		`DELETE FROM app_plugin_setting_locks WHERE plugin_id=?`,
+		`DELETE FROM app_plugin_tenants WHERE plugin_id=?`,
 		`DELETE FROM app_plugins WHERE id=?`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, id); err != nil {

@@ -172,6 +172,8 @@ describe('the Docker images build the frontend from what they copy', () => {
         'scripts/vite-fonts-as-files.mjs',
         // 0.54: every package's dts() fails the build on a diagnostic
         'scripts/vite-dts-strict.mjs',
+        'scripts/vite-viewer-files.mjs',
+        'scripts/vite-viewer-files.d.mts',
         'scripts/lib/i18n-catalogue.mjs',
         'scripts/lib/i18n-catalogue.d.mts',
         'backend/internal/srvtext/locales/',

@@ -7,6 +7,9 @@ package handlers
 // draft — from the app's template.
 
 import (
+	"context"
+
+	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/newdoc"
 	"github.com/brf-tech/filex/backend/internal/wasmplugin"
 )
@@ -19,13 +22,13 @@ func appNewDocType(d wasmplugin.AppNewDocument) newdoc.Type {
 	}
 }
 
-// AppNewDocTypes is every row the running apps add, as document types; nil
+// AppNewDocTypes is every row the running apps add for u, as document types; nil
 // without a registry.
-func AppNewDocTypes(reg *wasmplugin.Registry) []newdoc.Type {
+func AppNewDocTypes(ctx context.Context, reg *wasmplugin.Registry, u *model.User) []newdoc.Type {
 	if reg == nil {
 		return nil
 	}
-	rows := reg.NewDocuments()
+	rows := reg.NewDocumentsFor(ctx, u)
 	out := make([]newdoc.Type, 0, len(rows))
 	for _, d := range rows {
 		out = append(out, appNewDocType(d))

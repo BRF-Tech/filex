@@ -146,6 +146,10 @@
   flex-direction: column;
   box-sizing: border-box;
   min-height: 420px;
+  /* Never more than the window: a phone on its side is under 420px tall, and
+     the box would run off its end with nothing to scroll it. */
+  min-height: min(420px, 100vh);
+  min-height: min(420px, 100dvh);
   height: 100%;
   background: var(--fe-bg);
   color: var(--fe-text);
@@ -158,6 +162,13 @@
   border-radius: var(--fe-radius);
   overflow: hidden;
   outline: none;
+}
+
+/* `config.fill`: the explorer is the page (types/ExplorerConfig.ts). */
+.fe.fe--fill {
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
 }
 
 .fe * {

@@ -418,13 +418,13 @@ func (r *Registry) Tick(ctx context.Context, p *Installed, now, windowEnd time.T
 	// screen, asking for the very same rows with a person behind it, listed
 	// the document. A tick has no inputs, so there is no state_get to fall
 	// back on: an empty listing makes the whole feature inert.
-	scope.system = true
+	scope.system, scope.waking = true, true
 	defer scope.Close()
 
 	in := wire.TickInput{
 		Now: now.UTC(), WindowStart: now.UTC(), WindowEnd: windowEnd.UTC(),
 		MaxItems: MaxScheduleItems, MaxPaths: MaxSchedulePaths,
-		Settings: r.publicSettings(ctx, p), Engines: r.enginesFor(ctx, p),
+		Settings: scope.settings(ctx), Engines: r.enginesFor(ctx, p),
 	}
 	// The window on the apps' clock, and the due times back off it below:
 	// an app compares the window with the times it stored itself, and those
@@ -745,6 +745,10 @@ func (r *Registry) resolveSchedulePaths(ctx context.Context, paths []string) (in
 // It is asked again when the item runs (runScheduledItem), because the
 // state may be gone by then.
 func (r *Registry) scheduleOwns(ctx context.Context, p *Installed, storageID int64, rels []string) string {
+	// Unattended work is for the tenant whose storage it is on.
+	if tenants, err := r.storageTenants(ctx, storageID); err != nil || r.offForAll(ctx, p.Row.ID, tenants) {
+		return msgAppOffHere
+	}
 	for _, rel := range rels {
 		if !r.keepsStateOn(ctx, p, storageID, rel) {
 			return "a scheduled item may only name files this app keeps state on (as state_list answers them): " + clip(rel, 80)

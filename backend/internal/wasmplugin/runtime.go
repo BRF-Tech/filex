@@ -178,6 +178,11 @@ func (c *Compiled) Close(ctx context.Context) error {
 // ctx may carry a call scope (WithScope) that host functions read to decide
 // what this particular call is allowed to touch; the guest never sees it.
 func (c *Compiled) Call(ctx context.Context, export string, input []byte, budget time.Duration) ([]byte, error) {
+	// ⚠⚠ Off for the call's tenant: every door's module calls end here
+	// (tenant.go tenantRuns; the warm pool asks the same in hotCall).
+	if err := scopeFrom(ctx).tenantRuns(ctx); err != nil {
+		return nil, err
+	}
 	if budget <= 0 {
 		budget = time.Duration(c.Manifest.CallTimeout()) * time.Second
 	}

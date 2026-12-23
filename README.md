@@ -554,7 +554,8 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
   own domain and certificate and a [storage quota](docs/QUOTAS.md) for all its accounts
   together, gets its first administrator from its page on the panel, and runs itself -
   adding people only at the [email domains you allow](docs/TENANT-ADMIN.md#allowed-email-domains),
-  if you list any.
+  if you list any, and giving the apps you install
+  [settings of its own](docs/MULTI-TENANCY.md#apps-in-a-tenant), or switching one off.
   Switched off, no screen shows a tenant.
 
 Every feature for people and access in full: [docs/FEATURES.md → People and access](docs/FEATURES.md#people-and-access).
@@ -775,7 +776,8 @@ import { FileManager } from '@brftech/filex-react';
 <FileManager config={{ apiBase: 'http://localhost:5212' }} onError={(e) => console.error(e)} />
 ```
 
-Styles, bundlers, the `sidenav` / `connections` / `ui-profile` attributes, the language an
+Styles, bundlers, the `sidenav` / `connections` / `ui-profile` attributes, an explorer that
+[fills its page](docs/INTEGRATION.md#size-and-frame) and tells it light or dark, the language an
 embed speaks (its visitor's, with a Language setting of its own), confined tokens
 for multi-tenant hosts, a session cookie from another origin, printing from an app,
 single sign-on inside your page's frame, an app of yours connecting a person's own
@@ -1176,10 +1178,10 @@ Cloudflare Access.
 | **Storage** | Local disks, S3, FTP, SFTP, WebDAV and SMB/NAS mounted side by side, copy and move across them, and a plugin for anything else, from the admin panel or an app store; a small agent, filex-watch, on the machine that owns a disk filex reaches over the network, so changes made there show at once ([Storage](docs/STORAGE.md), [Storage plugins](docs/PLUGINS.md), [filex-watch](docs/FILEX-WATCH.md)) |
 | **Without a browser** | The same tree served as S3, SFTP, FTPS, NFSv3 and WebDAV - a move or delete there is as safe beside a storage scan as one in the web UI - plus `filex mount` over HTTPS ([Protocols](docs/PROTOCOLS.md)) |
 | **Sign-in** | OIDC, LDAP / Active Directory, Windows and Linux accounts, sign-in attempt limits, and a bot check on the sign-in and the public forms - Turnstile or reCAPTCHA, with a local proof of work when the provider is down ([SSO](docs/SSO.md), [LDAP](docs/LDAP.md), [OS accounts](docs/OS-LOGIN.md), [Bot protection](docs/BOT-PROTECTION.md)) |
-| **People and access** | Roles and per-person permissions, groups, per-folder access, what a new account starts with - its role, access and storage quota, for everyone or per role - open sign-up and native multi-tenancy, with a storage quota per tenant and its people added and moved on the panel ([Permissions](docs/PERMISSIONS.md), [Groups](docs/GROUPS.md), [New accounts](docs/RBAC.md#what-a-new-account-starts-with), [Quotas](docs/QUOTAS.md#the-quota-a-new-account-starts-with), [Multi-tenancy](docs/MULTI-TENANCY.md), [A tenant's people](docs/TENANT-ADMIN.md#a-tenants-people)) |
+| **People and access** | Roles and per-person permissions, groups, per-folder access, what a new account starts with - its role, access and storage quota, for everyone or per role - open sign-up and native multi-tenancy, with a storage quota per tenant, its people added and moved on the panel, and an app's settings and switch per tenant ([Permissions](docs/PERMISSIONS.md), [Groups](docs/GROUPS.md), [New accounts](docs/RBAC.md#what-a-new-account-starts-with), [Quotas](docs/QUOTAS.md#the-quota-a-new-account-starts-with), [Multi-tenancy](docs/MULTI-TENANCY.md), [A tenant's people](docs/TENANT-ADMIN.md#a-tenants-people), [Apps in a tenant](docs/MULTI-TENANCY.md#apps-in-a-tenant)) |
 | **Sharing** | Public links with a PIN, an expiry and a download limit, file requests and share invites by email ([Sharing](docs/SHARING.md)); screenshot tools and scripts that upload and get a link back ([Uploaders](docs/UPLOADERS.md)); short links through an app ([Short links](docs/APP-PLUGINS.md#short-links)); every mail and public page an editable template ([Templates](docs/TEMPLATES.md)) |
 | **Protection** | Trash and version history, optional ClamAV scanning, end-to-end encrypted folders, replication to a second storage (with an initial copy of what is already there), an audit log and a file activity log - every file operation and download on every protocol, with who and from where, filtered and exported as CSV ([Trash & versioning](docs/TRASH-VERSIONING.md), [Protection](docs/PROTECTION.md), [E2E encryption](docs/E2E-ENCRYPTION.md), [Replication](docs/REPLICATION.md), [Audit log](docs/BACKEND.md#admin-audit-log), [File activity](docs/ADMIN-PANEL.md#file-activity)) |
-| **Viewers and editors** | Images, video, audio, PDF, Markdown, code (Monaco), Office documents in the office editor app or through ONLYOFFICE, draw.io diagrams, Mermaid diagrams drawn and edited as text, 3D models, and archives in ZIP, 7z and TAR; a video the browser cannot play says so and opens in the video player app, which converts it on the server ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archives](docs/ARCHIVES.md), [GPU installation](docs/INSTALLATION.md#gpu-installation-for-videos)) |
+| **Viewers and editors** | Images, video, audio, PDF, Markdown, code (Monaco), Office documents in the office editor app or through ONLYOFFICE, draw.io diagrams, Mermaid diagrams drawn and edited as text, 3D models, and archives in ZIP, 7z and TAR; a video the browser cannot play says so and opens in the video player app, which converts it on the server; nothing a viewer needs comes from a CDN ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archives](docs/ARCHIVES.md), [GPU installation](docs/INSTALLATION.md#gpu-installation-for-videos)) |
 | **Search and thumbnails** | Permission-aware full-text search, searches saved to your account, optional OCR for scanned PDFs, and thumbnails for images, video, PDF, folders and Office documents - drawn on the server by the office editor app's engine or a connected ONLYOFFICE ([Search](docs/SEARCH.md), [Saved searches](docs/SEARCH.md#saved-searches), [OCR](docs/SEARCH.md#scanned-pdf-indexing), [Thumbnails](docs/thumbnails.md)) |
 | **Real-time** | Presence and live file updates over WebSocket, and editing a file together in an app, through filex's relay ([Realtime](docs/REALTIME.md), [Editing together](docs/APP-PLUGINS-API.md#editing-together-coedit-056)) |
 | **Clients** | A desktop app that syncs folders and single files and, on Windows, Files On-Demand in File Explorer, a web app a phone installs under your instance's name and logo, a CLI, Vue / React / web component embeds, a REST API and an MCP server ([Desktop](docs/DESKTOP.md), [Sync](docs/SYNC.md), [Files On-Demand](docs/DESKTOP.md#files-on-demand-in-file-explorer-windows), [CLI](docs/CLI.md), [Integration](docs/INTEGRATION.md), [MCP](docs/MCP.md)) |
@@ -1260,7 +1262,7 @@ carry a `Co-Authored-By: Claude` line, so this is not hidden.
 It is AI-assisted, not unreviewed generated code:
 
 - Every change goes through the test chain before it lands: Go tests (also under the race
-  detector), about 500 Vitest files, about 120 Playwright specs on Chromium, Firefox and
+  detector), about 700 Vitest files, about 175 Playwright specs on Chromium, Firefox and
   WebKit, Cypress, and database tests on SQLite, PostgreSQL and MySQL. Every release is
   tagged only after GitHub's full matrix and a dry run of the release workflow pass on the
   exact commit.

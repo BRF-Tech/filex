@@ -228,6 +228,32 @@ const config = {
 };
 ```
 
+### Size and frame
+
+By default the explorer is a framed box: a border, rounded corners, as tall as
+the element you put it in and at least 420 px, or the window's height where
+that is less (a phone on its side). Give the element a height.
+
+Where the explorer IS the page - a phone app, a full-window embed - set `fill`:
+
+```html
+<filex-explorer api-base="https://files.example.com" fill style="display:block;height:100dvh"></filex-explorer>
+```
+
+It then has no border, no rounded corners and no minimum height, and takes
+exactly the element's box.
+
+**Bars of your own in the same light.** `theme: 'auto'` follows the device,
+also when it changes while the explorer is open, and a person can pick light or
+dark in the explorer. `theme-change` says what it came to, so your page does
+not work it out a second time:
+
+```js
+el.addEventListener('theme-change', (e) => {
+  document.documentElement.classList.toggle('dark', e.detail[0].dark);
+});
+```
+
 ### Connections, from inside the explorer
 
 `ConnectionsPanel` and `TokensPanel` have always been in this package, and

@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"os"
+	"syscall"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/require"
 
@@ -146,4 +149,46 @@ func TestStagePart_DiscardRemovesTheBytes(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, entries, 1, "only the manifest is left")
 	require.Equal(t, staging.ManifestName, entries[0].Name())
+}
+
+// fullDisk takes room bytes and then no more.
+type fullDisk struct {
+	w    io.Writer
+	room int
+}
+
+func (d *fullDisk) Write(p []byte) (int, error) {
+	if len(p) <= d.room {
+		d.room -= len(p)
+		return d.w.Write(p)
+	}
+	n, _ := d.w.Write(p[:d.room])
+	d.room = 0
+	return n, syscall.ENOSPC
+}
+
+// A disk that is full is not a body that broke: told to send the rest again,
+// a client would send it to the same full disk for ever.
+func TestStageNext_AFullDiskIsNotABrokenBody(t *testing.T) {
+	a := newArea(t)
+	id := "90909090-2222-3333-4444-555555555555"
+	_, err := a.Create(id, 100<<10, 100<<10, "")
+	require.NoError(t, err)
+	body := bytes.Repeat([]byte{'x'}, 100<<10)
+
+	a.SetPartOut(func(w io.Writer) io.Writer { return &fullDisk{w: w, room: 40 << 10} })
+	_, err = a.StageNext(id, bytes.NewReader(body))
+	require.ErrorIs(t, err, staging.ErrDiskWrite)
+	require.NotErrorIs(t, err, staging.ErrBodyBroke)
+	require.NotErrorIs(t, err, staging.ErrShortPart)
+	_, err = a.StagePart(id, 1, bytes.NewReader(body), int64(len(body)), true)
+	require.ErrorIs(t, err, staging.ErrDiskWrite)
+
+	a.SetPartOut(nil)
+	_, err = a.StageNext(id, io.MultiReader(bytes.NewReader(body[:1000]), iotest.ErrReader(io.ErrUnexpectedEOF)))
+	require.ErrorIs(t, err, staging.ErrBodyBroke, "a broken body is still one")
+	require.NotErrorIs(t, err, staging.ErrDiskWrite)
+	at, err := a.ResumeAt(id)
+	require.NoError(t, err)
+	require.EqualValues(t, 1000, at)
 }

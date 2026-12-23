@@ -7,6 +7,126 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-23
+
+A minor for three groups. If you run several tenants, a tenant's administrator
+can now give an installed app settings of the tenant's own, answer its setup
+questions and switch it off, while you decide where an app may run and which
+settings nobody changes. If you use filex from a phone, the server now pushes
+notifications to phone apps, encrypted for the one phone, and takes uploads the
+phone's own system carries on with after a dropped connection. If you embed the
+explorer, it can fill its page and tells your page light or dark, and its PDF
+and 3D viewers fetch nothing from a CDN.
+
+⚠ **Before you upgrade an installation with several tenants:** work an app does
+with nobody asking (a scheduled job) now keeps its data with the tenant whose
+storage it works on. What such jobs wrote before stays in the platform's scope
+and is not read any more, so an app that kept state there starts afresh for
+each tenant (see *Changed*). An installation without tenants is not affected.
+There is nothing to configure. Migrations 00153 and 00154 only add: two columns
+and three tables.
+
+### Security
+
+- **An app's setup screen answers administrators only.** Any signed-in account
+  could change an app's stored setup answers. If other people have accounts on
+  your filex and you use an app that has a setup, please upgrade, then look
+  over its answers on the app's page.
+
+### Added
+
+- **An app's settings, switch and setup per tenant** (GitHub Discussion #136).
+  On a multi-tenant installation a tenant's administrator has an
+  **Apps** card under Admin → My tenant: they give the tenant's own value of
+  the settings an app lets a tenant have (its manifest marks them
+  `tenant_scoped`), switch an app off for the tenant, and answer the app's
+  setup questions for it. A setting without a value of the tenant's own keeps
+  the platform's, and an app that marks none works as before. On an app's page
+  the platform operator says in which tenants it may run and which settings no
+  tenant changes. An app that is off for a tenant is offered to nobody there
+  and does no work on its storages, through no door. A tenant that typed an
+  address (or any other free text) of its own is given none of the platform's
+  passwords for that app, locked ones included. A single-tenant
+  installation shows and reads none of this. Migration 00154 adds three tables.
+  ([docs/MULTI-TENANCY.md](docs/MULTI-TENANCY.md#apps-in-a-tenant))
+
+- **Push notifications for filex's phone apps.** The Android app
+  registers through the UnifiedPush distributor the person chose, the iPhone
+  app (not published yet) through a relay to Apple that carries only encrypted
+  payloads
+  (`FILEX_APNS_RELAY_URL`, empty switches it off). Both are told exactly what a
+  browser with Web Push is told. The app registers with the person's own API
+  key: it sees and removes only the devices it registered, a key confined to a
+  folder and an app's key stay refused, and a revoked key takes its devices
+  with it. `GET /api/files/capabilities` lists the kinds a server takes in
+  `push_kinds`. Migration 00153 adds two columns.
+  ([docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md#web-push))
+
+- **Uploads a phone's own system can carry on with.**
+  `/api/files/upload/resumable` speaks Resumable Uploads for HTTP, the draft
+  protocol of Apple's `URLSession` and PhotoKit background uploads: the whole
+  file in one request, which goes on from the byte it stopped at after a
+  dropped connection, also while the app is not running. It stands in front of
+  the staged upload, so quota, permissions, `expect=none` and the declared
+  hash work as they do there. `GET /api/files/capabilities` names it in
+  `resumable_upload`. A request that sends for hours is checked again while it
+  does and before the file is stored: a key taken back meanwhile stores nothing.
+  ([docs/UPLOADS.md](docs/UPLOADS.md#resumable-uploads-an-operating-system-speaks))
+- **An embedded explorer can fill its page**: `fill` (config,
+  attribute and React prop) draws it with no border, no rounded corners and no
+  minimum height. ([docs/INTEGRATION.md](docs/INTEGRATION.md#size-and-frame))
+- **`theme-change` tells the host light or dark** as the explorer
+  shows it: at the start, and whenever the person, the host's `theme` or the
+  device changes it. A host no longer has to work the same answer out itself.
+
+### Changed
+
+- **On a multi-tenant installation an app's unattended work keeps its data
+  with the tenant it works for.** A job no person asked for (a scheduled one)
+  read and wrote the app's `tenant` data in the platform's own scope, whichever
+  tenant's storage it ran on, so the jobs of two tenants shared records. It now
+  uses the data of the storage's tenant, the same tenant whose settings it
+  reads; on a storage of no tenant or of several it stays the platform's.
+  ⚠ What such jobs wrote before this version stays in the platform's scope and
+  is **not** read as a fallback, because it cannot be told apart by tenant: an
+  app that kept state there starts a tenant's afresh. Single-tenant
+  installations are not affected.
+
+### Fixed
+
+- **A framed explorer fits a phone on its side.** Its minimum
+  height of 420 px ran past the end of a lower window; it is now the window's
+  height there.
+- **The first-use tour waits for the account's language** instead
+  of opening in the browser's and changing while it is being read.
+- **A signing app shows its PDF without the internet.** Where filex draws a
+  PDF itself (an app placing its fields on one, `PdfViewer` in a host of your
+  own) pdf.js fetched its worker from cdn.jsdelivr.net unless the host named
+  one (`pdfWorkerUrl`): with only the filex server in reach there was no
+  document, and the CDN saw who opened one. The worker now comes with the
+  packages (`pdfWorker-<version>.js`) and is taken from beside their other
+  files; `pdfWorkerUrl` works as before. A copy of `dist` has to include it.
+- **A compressed 3D model opens without the internet.** The 3D
+  viewer took its Draco and Basis Universal decoders from www.gstatic.com and
+  its Lottie loader from cdn.jsdelivr.net. They now come with the packages, as
+  pdf.js's worker does (about 1.3 MB, fetched only for a model that needs
+  one), and nothing falls back to a CDN. `viewer-licenses.txt` beside them
+  holds their licences.
+- **Chinese, Japanese and Korean text has a thumbnail on the full image.**
+  Text files and archive names in these scripts kept their type icon
+  since 0.73.2, because filex's built-in font does not have them. The server
+  now takes such letters from Noto Sans CJK where it is installed, as it is in
+  the full container image; files already skipped are drawn when their folder
+  is next listed. `:slim` and a server without the font keep the icon.
+- **Printing from an app works in filex's phone apps.** The print
+  page let only filex, the desktop app and the listed sites frame it. No other
+  page of filex can be framed from there.
+- **A full staging disk is told apart from a broken connection.** A chunk the
+  server could not write was answered as one that did not arrive whole, so the
+  client sent it again, to the same full disk. It is now `507 NO_DISK_SPACE`.
+- **An account that is switched off gets no more pushes.** Its devices stayed
+  registered and were still told what its bell received.
+
 ## [0.73.3] - 2026-12-23
 
 A security patch for installs that run several tenants (`FILEX_MULTI_TENANT`).

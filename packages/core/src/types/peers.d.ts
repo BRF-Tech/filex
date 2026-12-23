@@ -23,6 +23,15 @@ declare module 'ag-psd';
 declare module 'pdfjs-dist';
 declare module 'pdfjs-dist/legacy/build/pdf';
 declare module 'pdfjs-dist/build/pdf.worker.min';
+declare module 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url' {
+  const url: string;
+  export default url;
+}
+// scripts/vite-viewer-files.mjs: a file this package ships, by its address.
+declare module 'filex-viewer-file:*' {
+  const url: string;
+  export default url;
+}
 declare module 'papaparse';
 declare module 'katex';
 

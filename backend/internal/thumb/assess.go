@@ -162,9 +162,10 @@ func IsNoEngineSkip(reason string) bool {
 }
 
 // engineReturned: the row was skipped for want of an SVG engine, or of the
-// program its kind needs (notool.go), and this install has it now.
+// program its kind needs (notool.go), or of the CJK font (cjkfont.go), and
+// this install has it now.
 func (p *Pipeline) engineReturned(t *model.Thumbnail) bool {
-	return (IsNoEngineSkip(t.Error) && p.caps.SVG) || p.toolReturned(t)
+	return (IsNoEngineSkip(t.Error) && p.caps.SVG) || p.toolReturned(t) || glyphsArrived(t.Error)
 }
 
 // Selection is what a repair run draws: Admin → Tools → Thumbnail repair and

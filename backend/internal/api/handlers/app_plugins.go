@@ -116,6 +116,20 @@ func (h *AppPlugins) off(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
+// offForCaller refuses an app that is off for the caller's tenant
+// (wasmplugin/tenant.go), with the answer an app that does not run gets.
+//
+// ⚠ Every call into the app's module asks this by itself (Compiled.Call).
+// Asked here too by the doors that call no module - an interface's reads and
+// saves, the people list - and before a job is queued.
+func (h *AppPlugins) offForCaller(w http.ResponseWriter, r *http.Request, p *wasmplugin.Installed) bool {
+	if h.Registry.RunsFor(r.Context(), p, auth.UserFrom(r.Context())) {
+		return false
+	}
+	writeErrorSaid(w, r, http.StatusNotFound, "unsupported", "app_off_for_tenant", nil)
+	return true
+}
+
 func isAdmin(r *http.Request) bool {
 	u := auth.UserFrom(r.Context())
 	return u != nil && u.IsAdmin()
@@ -134,7 +148,7 @@ func (h *AppPlugins) Actions(w http.ResponseWriter, r *http.Request) {
 	if h.off(w, r) {
 		return
 	}
-	ans, err := h.Registry.ActionsFor(r.Context(), isAdmin(r))
+	ans, err := h.Registry.ActionsForUser(r.Context(), auth.UserFrom(r.Context()))
 	if err != nil {
 		writeInternal(w, r, "Actions", err)
 		return
@@ -469,6 +483,11 @@ func (h *AppPlugins) authorise(w http.ResponseWriter, r *http.Request, pluginNam
 		}
 		return nil, false
 	}
+	// Off for the caller's tenant: refused before anything is queued, so no
+	// job, no queue row and no audit row of a run is left behind.
+	if h.offForCaller(w, r, p) {
+		return nil, false
+	}
 	if action.Hidden && !fromSurface {
 		writeErrorSaid(w, r, http.StatusNotFound, "not_found", "action_from_app", nil)
 		return nil, false
@@ -714,6 +733,9 @@ func (h *AppPlugins) Users(w http.ResponseWriter, r *http.Request) {
 		writeErrorSaid(w, r, http.StatusForbidden, "permission_denied", "app_no_lookup", nil)
 		return
 	}
+	if h.offForCaller(w, r, p) {
+		return
+	}
 	rows, err := h.Registry.LookupUsers(r.Context(), r.URL.Query().Get("q"))
 	if err != nil {
 		writeInternal(w, r, "Users", err)
@@ -948,6 +970,9 @@ func (h *AppPlugins) viewEvent(w http.ResponseWriter, r *http.Request, req *view
 	// A screen that `requires` one of the app's user permissions is refused
 	// to an account without it — opened or answered (perm/app.go).
 	if p, ok := h.Registry.ByName(pluginName); ok {
+		if h.offForCaller(w, r, p) {
+			return
+		}
 		if v, ok := p.Manifest.View(viewID); ok && !h.appUserPermOK(w, r, p, v.Requires) {
 			return
 		}

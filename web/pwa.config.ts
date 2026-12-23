@@ -90,9 +90,11 @@ export const PWA_WORKBOX: VitePWAOptions['workbox'] = {
   // pulled when someone opens the code editor; precaching them would
   // make every install download ~12 MB up front and blow past workbox's
   // 2 MiB-per-asset limit (which is what the build was failing on).
+  // pdf.js's worker (1.3 MB) waits for the first PDF the same way, and the 3D
+  // decoders for a model that needs one.
   // They still load fine over the network on demand — they are simply
   // not part of the offline shell.
-  globIgnores: ['**/editor.main-*.js', '**/*.worker-*.js', '**/model-viewer-*.js'],
+  globIgnores: ['**/editor.main-*.js', '**/*.worker-*.js', '**/pdfWorker-*.js', '**/model-viewer-*.js', '**/{dracoDecoder,basisTranscoder,lottieLoader}-*.js'],
   // ⚠ The app's own main chunk (the explorer, packages/core) IS the offline
   // shell and must be precached, and it has to fit workbox's 2 MiB default,
   // stated here so it is not raised in passing: vite-plugin-pwa fails the
@@ -104,8 +106,9 @@ export const PWA_WORKBOX: VitePWAOptions['workbox'] = {
   // it to 2.12 MB again, and the dialogs a person opens (the viewer, sharing,
   // settings, search, the encryption dialogs) now load with their first use
   // (packages/core/lazySurfaces.ts, web/tests/quality/lazySurfaces.test.ts),
-  // 1.89 MB after. `pnpm -C web size` prints the room left after a build
-  // (web/scripts/size.mjs reads the number below).
+  // 1.89 MB after. The panel's strings then took it over by 471 bytes and are a
+  // chunk of their own (vite.config.ts `strings`). `pnpm -C web size` prints
+  // the room left after a build (web/scripts/size.mjs reads the number below).
   maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
   // ⚠ RELATIVE, resolved against the worker's own URL: `/admin/index.html`
   // at the root, `/filex/admin/index.html` under a base path. The

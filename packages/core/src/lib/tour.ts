@@ -26,6 +26,7 @@
  * was the old trigger, and it is exactly what made a second tab, opened while
  * the first still showed the tour, offer it again.
  */
+import { watch, type Ref } from 'vue';
 import {
   currentPrefs,
   onPrefs,
@@ -105,10 +106,14 @@ export function markTourSeen(): void {
  * With an account behind the explorer the decision waits for the account's
  * answer (at most `accountWaitMs`), so a person who took the tour on another
  * device is not shown it again while the answer is on its way.
+ *
+ * `ready` holds the opening too, within the same bound: the explorer passes
+ * "the language is decided", so the tour does not open in the browser's
+ * language and turn into the account's while it is being read.
  */
 export function offerTourOnce(
   show: () => void,
-  opts: { delayMs?: number; accountWaitMs?: number } = {},
+  opts: { delayMs?: number; accountWaitMs?: number; ready?: Readonly<Ref<boolean>> } = {},
 ): () => void {
   const delayMs = opts.delayMs ?? TOUR_DELAY_MS;
   const waitMs = opts.accountWaitMs ?? TOUR_ACCOUNT_WAIT_MS;
@@ -116,31 +121,40 @@ export function offerTourOnce(
   let delay: ReturnType<typeof setTimeout> | undefined;
   let giveUp: ReturnType<typeof setTimeout> | undefined;
   let unwait: (() => void) | undefined;
+  let unready: (() => void) | undefined;
 
   const cancel = () => {
     cancelled = true;
     if (delay) clearTimeout(delay);
     if (giveUp) clearTimeout(giveUp);
     unwait?.();
+    unready?.();
   };
   if (tourSeen()) return cancel;
 
   const decide = () => {
     if (giveUp) clearTimeout(giveUp);
     unwait?.();
+    unready?.();
     if (cancelled || tourSeen()) return;
     markTourSeen();
     show();
   };
+  const settled = () => !prefsConfigured() || prefsSettled();
+  const isReady = () => opts.ready?.value ?? true;
 
   delay = setTimeout(() => {
     if (cancelled || tourSeen()) return;
-    if (!prefsConfigured() || prefsSettled()) {
+    if (settled() && isReady()) {
       decide();
       return;
     }
+    const tryNow = () => {
+      if (settled() && isReady()) decide();
+    };
     giveUp = setTimeout(decide, waitMs);
-    unwait = onPrefsSettled(decide);
+    if (!settled()) unwait = onPrefsSettled(tryNow);
+    if (opts.ready) unready = watch(opts.ready, tryNow, { flush: 'sync' });
   }, delayMs);
   return cancel;
 }
