@@ -21,8 +21,6 @@ import (
 	"github.com/brf-tech/filex/backend/internal/search"
 	"github.com/brf-tech/filex/backend/internal/staging"
 	"github.com/brf-tech/filex/backend/internal/storage"
-	"github.com/brf-tech/filex/backend/internal/storageref"
-	"github.com/brf-tech/filex/backend/internal/tenant"
 	"github.com/brf-tech/filex/backend/internal/thumb"
 	"github.com/brf-tech/filex/backend/internal/writehook"
 )
@@ -219,16 +217,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case tgt.Key == "" && r.Method == http.MethodDelete:
 		h.deleteBucket(w, r)
 	case tgt.Key == "" && r.Method == http.MethodPost && r.URL.Query().Has("delete"):
-		st, code, ok := h.resolveBucket(r.Context(), principal, tgt.Bucket)
-		if !ok {
-			WriteError(w, r, http.StatusNotFound, code, "the specified bucket does not exist")
+		st := h.bucketFor(w, r, principal, tgt.Bucket, "the specified bucket does not exist")
+		if st == nil {
 			return
 		}
 		h.deleteObjects(w, r, principal, st)
 	case tgt.Key == "" && r.Method == http.MethodGet:
-		st, code, ok := h.resolveBucket(r.Context(), principal, tgt.Bucket)
-		if !ok {
-			WriteError(w, r, http.StatusNotFound, code, "the specified bucket does not exist")
+		st := h.bucketFor(w, r, principal, tgt.Bucket, "the specified bucket does not exist")
+		if st == nil {
 			return
 		}
 		q := r.URL.Query()
@@ -256,9 +252,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		st, code, ok := h.resolveBucket(r.Context(), principal, tgt.Bucket)
-		if !ok {
-			WriteError(w, r, http.StatusNotFound, code, "the specified bucket does not exist")
+		st := h.bucketFor(w, r, principal, tgt.Bucket, "the specified bucket does not exist")
+		if st == nil {
 			return
 		}
 		// ... and a PUT or a POST, which put something at the key, may only
@@ -430,22 +425,20 @@ func (h *Handler) virtualHostBucket(host string) (string, bool) {
 // the folder they just created over another.
 func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request, p *protocolauth.Principal) {
 	ctx := r.Context()
-	storages, err := h.cfg.Store.ListEnabledStorages(ctx)
+	storages, err := p.VisibleStorages(ctx, h.cfg.Store, nil)
 	if err != nil {
+		// One that cannot be asked about fails the list: left out, it would
+		// look removed.
 		internalError(w, r, "list buckets", err)
 		return
 	}
 
-	scope, _ := tenant.FromContext(ctx)
 	out := ListAllMyBucketsResult{
 		Owner: Owner{ID: ownerID(p), DisplayName: ownerName(p)},
 	}
 	out.Buckets.Bucket = []Bucket{}
 
 	for _, st := range storages {
-		if !h.visible(ctx, p, scope, st) {
-			continue
-		}
 		out.Buckets.Bucket = append(out.Buckets.Bucket, Bucket{
 			// The client-facing name: for a key with a virtual bucket, the
 			// backing storage is the one bucket the listing can hold, and the
@@ -465,7 +458,14 @@ func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request, p *protoco
 // Clients therefore key off the status alone here, which is the one place the
 // usual "the code is the contract" rule does not apply.
 func (h *Handler) headBucket(w http.ResponseWriter, r *http.Request, p *protocolauth.Principal, bucket string) {
-	if _, _, ok := h.resolveBucket(r.Context(), p, bucket); !ok {
+	st, err := h.resolveBucket(r.Context(), p, bucket)
+	if err != nil {
+		w.Header().Set("x-amz-request-id", requestID(r))
+		logInternal(r, "bucket", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if st == nil {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -474,54 +474,36 @@ func (h *Handler) headBucket(w http.ResponseWriter, r *http.Request, p *protocol
 }
 
 // resolveBucket maps a bucket name onto a storage the caller may actually
-// reach, or reports the S3 error to answer with.
+// reach (protocolauth.FindStorage: tenant, grants and the credential's own
+// confinement). nil: there is none for this caller. An error: the catalogue
+// did not answer.
 //
-// ⚠ It answers **NoSuchBucket**, never AccessDenied, for a bucket that exists
-// but is not this caller's. Distinguishing the two would make the endpoint an
-// existence oracle across tenants — S3 itself answers 404 cross-account for
-// exactly this reason. The cost is a slightly confusing message for someone
-// who mistyped their own bucket; the alternative is telling strangers which
-// buckets exist.
-func (h *Handler) resolveBucket(ctx context.Context, p *protocolauth.Principal, name string) (*model.Storage, string, bool) {
+// ⚠ nil is answered **NoSuchBucket**, never AccessDenied, also for a bucket
+// that exists but is not this caller's. Distinguishing the two would make the
+// endpoint an existence oracle across tenants — S3 itself answers 404
+// cross-account for exactly this reason. The cost is a slightly confusing
+// message for someone who mistyped their own bucket; the alternative is
+// telling strangers which buckets exist.
+func (h *Handler) resolveBucket(ctx context.Context, p *protocolauth.Principal, name string) (*model.Storage, error) {
 	if name == "" {
-		return nil, "NoSuchBucket", false
+		return nil, nil
 	}
-	st, err := storageref.Resolve(ctx, h.cfg.Store, name)
-	if err != nil || st == nil {
-		return nil, "NoSuchBucket", false
-	}
-	if !st.Enabled {
-		return nil, "NoSuchBucket", false
-	}
-	scope, _ := tenant.FromContext(ctx)
-	if !h.visible(ctx, p, scope, st) {
-		return nil, "NoSuchBucket", false
-	}
-	return st, "", true
+	st, _, err := p.FindStorage(ctx, h.cfg.Store, name, nil)
+	return st, err
 }
 
-// visible applies every gate a listing has to pass: the tenant boundary, the
-// caller's grants, and the credential's own confinement.
-//
-// ⚠ All three, not one. ListEnabledStorages is already tenant-scoped when the
-// store is the scoped one, and re-checking here keeps the answer correct even
-// if this handler is ever handed a raw store — the same belt-and-braces /dav
-// settled on after a tenant admin saw ten tenants' storages.
-func (h *Handler) visible(ctx context.Context, p *protocolauth.Principal, scope *tenant.Scope, st *model.Storage) bool {
-	if !scope.CanAccessStorage(st.ID) {
-		return false
+// bucketFor is resolveBucket for a request that needs one: without it the
+// answer is written, and nil returned.
+func (h *Handler) bucketFor(w http.ResponseWriter, r *http.Request, p *protocolauth.Principal, name, missing string) *model.Storage {
+	st, err := h.resolveBucket(r.Context(), p, name)
+	if err != nil {
+		internalError(w, r, "bucket", err)
+		return nil
 	}
-	// A confined credential sees only the storage it is confined to. Without
-	// this a key scoped to one bucket would still enumerate the names of every
-	// other one, and a bucket name is information.
-	if p.Confine != nil && p.Confine.Adapter != "" && p.Confine.Adapter != st.Name {
-		return false
+	if st == nil {
+		WriteError(w, r, http.StatusNotFound, "NoSuchBucket", missing)
 	}
-	set, err := p.ACL(ctx, st)
-	if err != nil || !set.StorageVisible() {
-		return false
-	}
-	return true
+	return st
 }
 
 // ownerID / ownerName fill S3's Owner element. The values are opaque to every

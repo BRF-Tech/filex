@@ -18,6 +18,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"path"
@@ -35,6 +36,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/realtime"
 	"github.com/brf-tech/filex/backend/internal/search"
+	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/versioning"
 	"github.com/brf-tech/filex/backend/internal/writegate"
 	"github.com/brf-tech/filex/backend/internal/writehook"
@@ -207,10 +209,16 @@ func (h *Versions) List(w http.ResponseWriter, r *http.Request) {
 		info["storage_id"] = node.StorageID
 		info["storage_name"] = h.storageName(r.Context(), node.StorageID)
 	}
+	// `restore_saves_current` says what a restore does with the content it
+	// replaces: true, the pre-write guard keeps it whatever `snapshot_current`
+	// says, and a dialog has nothing to ask (GitHub #202: its checkbox did
+	// nothing). False, only `snapshot_current` is sure to keep it: the guard
+	// is off, or lets a write through when it fails.
 	writeJSON(w, http.StatusOK, map[string]any{
-		"versions": versions,
-		"node_id":  nodeID,
-		"node":     info,
+		"versions":              versions,
+		"node_id":               nodeID,
+		"node":                  info,
+		"restore_saves_current": writehook.OverwriteGuarded(),
 	})
 }
 
@@ -317,24 +325,26 @@ func (h *Versions) Restore(w http.ResponseWriter, r *http.Request) {
 	// ⚠⚠ Restore is a destructive WRITE, so it goes through the same pre-write
 	// guard as every other write surface: the bytes about to be replaced are
 	// snapshotted first, and a snapshot that cannot be taken refuses the write
-	// (503) rather than destroying them. Before this, restore was the one write
-	// in filex that bypassed the guard entirely — rolling back twice in a row
-	// lost whatever was live in between.
-	if err := writehook.BeforeOverwrite(r.Context(), node.StorageID, livePathOf(node)); err != nil {
+	// (503) rather than destroying them. The service does it, not this handler:
+	// it has to hold the version being restored first, or the snapshot trims it
+	// out of a full history (versioning/restore.go).
+	switch err := h.Service.Restore(r.Context(), req.NodeID, req.VersionID, req.SnapshotCurrent); {
+	case errors.Is(err, versioning.ErrVersionNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "version not found"})
+		return
+	case errors.Is(err, versioning.ErrNotKept):
 		writeSnapshotFailed(w, r, "version restore: snapshot", err,
 			slog.Int64("storage", node.StorageID), slog.Int64("node", node.ID))
 		return
-	}
-	// The guard just took the caller's `snapshot_current` for them. Asking the
-	// service to take it again would record the identical bytes twice and spend
-	// a retention slot on the duplicate — so the flag only does the work when
-	// the guard is switched off (FILEX_VERSIONS_ON_OVERWRITE=0), where it is
-	// the only thing left that can.
-	snapshotCurrent := req.SnapshotCurrent && !writehook.OverwriteGuarded()
-	if err := h.Service.Restore(r.Context(), req.NodeID, req.VersionID, snapshotCurrent); err != nil {
+	case err != nil:
 		writeInternal(w, r, "Restore", err)
 		return
 	}
+	// The file is changed, whether or not anybody still waits for the answer:
+	// the index, the scan and the webhooks hear of it (storage.DetachMutation).
+	ctx, cancel := storage.DetachMutation(r.Context())
+	defer cancel()
+	r = r.WithContext(ctx)
 	auditVersionTarget(r.Context(), node, req.VersionID)
 	if fresh, gerr := h.Store.GetNode(r.Context(), req.NodeID); gerr == nil && fresh != nil {
 		prev := node.Size

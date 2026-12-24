@@ -1217,18 +1217,10 @@ func BuildRouter(d *Deps) http.Handler {
 				// forgets has no other way to notice the instance is still
 				// running fail-open once the incident is over.
 				slog.Warn("versions: fail-open is ON at boot -- a snapshot failure will let the overwrite through and log, instead of refusing the write (FILEX_VERSIONS_FAIL_OPEN=1)")
-				inner := guard
-				guard = func(ctx context.Context, storageID int64, rel string) error {
-					if err := inner(ctx, storageID, rel); err != nil {
-						slog.Warn("overwrite proceeding without a snapshot",
-							slog.Int64("storage", storageID),
-							slog.String("path", rel),
-							slog.String("err", err.Error()))
-					}
-					return nil
-				}
+				writehook.ConfigureFailOpenGuard(guard)
+			} else {
+				writehook.ConfigureOverwriteGuard(guard)
 			}
-			writehook.ConfigureOverwriteGuard(guard)
 			// Its other half: a program that saves by replacement (Excel,
 			// Word, an editor over a mount; GitHub #197) leaves the
 			// document's previous content in the trash, and this makes it the

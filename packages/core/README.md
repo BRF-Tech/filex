@@ -373,7 +373,9 @@ Output:
   so `dist/` is served or bundled whole.
 - `dist/filex-core.umd.cjs` (UMD, one file: every chunk inlined)
 - `dist/pdfWorker-<version>.js`, pdf.js's worker: fetched from beside the other
-  files when a PDF is drawn, unless the config names one (`pdfWorkerUrl`)
+  files when a PDF is drawn, unless the config names one (`pdfWorkerUrl`).
+  pdf.js's character maps and picture decoders are not shipped: a host that
+  has them names their folders (`pdfCMapUrl`, `pdfWasmUrl`)
 - `dist/dracoDecoder-<version>.{js,wasm}`, `dist/basisTranscoder-<version>.{js,wasm}`
   and `dist/lottieLoader-<version>.js`: what `<model-viewer>` fetches for a
   compressed 3D model, from here instead of the CDNs it names by default. A

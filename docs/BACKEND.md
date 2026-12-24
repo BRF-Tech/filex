@@ -2433,19 +2433,29 @@ exist); the RBAC refusal is **403 `insufficient permission`**.
 `?node_id=N` - the version timeline. Requires **viewer** on the file: a viewer
 can already read it, so its history is not withheld from them.
 
+`{"versions": […], "node_id": N, "node": {…}, "restore_saves_current": true}`.
+`restore_saves_current` says what a restore does with the content it replaces:
+`true` (the default), the server keeps it as a version by itself and there is
+nothing to ask; `false`, only `snapshot_current` is sure to keep it: the
+overwrite guard is off, or lets a write through when it cannot take a version
+(`FILEX_VERSIONS_FAIL_OPEN=1`). An older server leaves the field out: read that as `false`.
+
 ### `POST /api/files/versions/snapshot` ![user](https://img.shields.io/badge/-user-blue)
 `{"node_id": N}` - record the current content as a new version. Requires
 **editor**: it writes an object into the node's storage.
 
 ### `POST /api/files/versions/restore` ![user](https://img.shields.io/badge/-user-blue)
 `{"node_id": N, "version_id": V, "snapshot_current": false}` - copy version `V`
-back over the live file. Requires **editor**.
+back over the live file. Requires **editor**. A version that does not exist, is
+another file's, or whose content the storage no longer has is **404**, and
+nothing is changed.
 
 ⚠ A destructive write: it goes through the same pre-write guard as every other
 write surface, so the bytes it replaces are snapshotted first and a snapshot
 that cannot be taken answers **503 `SNAPSHOT_FAILED`** rather than destroying
 them. `snapshot_current` only does work when that guard is off
-(`FILEX_VERSIONS_ON_OVERWRITE=0`) - otherwise the guard has already taken it and
+(`FILEX_VERSIONS_ON_OVERWRITE=0`) or fails open (`FILEX_VERSIONS_FAIL_OPEN=1`;
+a version asked for that cannot be taken is then the same 503) - otherwise the guard has already taken it and
 recording the same bytes twice would spend a retention slot on a duplicate.
 
 ### `DELETE /api/admin/versions/{id}` ![admin](https://img.shields.io/badge/-admin-red)

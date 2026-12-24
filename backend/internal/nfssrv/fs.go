@@ -28,9 +28,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/space"
 	"github.com/brf-tech/filex/backend/internal/storage"
-	"github.com/brf-tech/filex/backend/internal/storageref"
 	"github.com/brf-tech/filex/backend/internal/syspath"
-	"github.com/brf-tech/filex/backend/internal/tenant"
 	"github.com/brf-tech/filex/backend/internal/trash"
 )
 
@@ -243,26 +241,14 @@ func (f *fs) resolve(p string) (target, error) {
 	if syspath.InDir(rel) {
 		return target{}, os.ErrNotExist
 	}
-	st, err := storageref.Resolve(f.ctx, f.srv.cfg.Store, name)
-	if err != nil || st == nil || !st.Enabled {
-		return target{}, os.ErrNotExist
-	}
-	if scope, _ := tenant.FromContext(f.ctx); !scope.CanAccessStorage(st.ID) {
-		return target{}, os.ErrNotExist
-	}
-	if c := f.principal.Confine; c != nil {
-		if c.Adapter != "" && c.Adapter != st.Name {
-			return target{}, os.ErrNotExist
-		}
-		if c.Rel != "" && rel != c.Rel && !strings.HasPrefix(rel, c.Rel+"/") {
-			return target{}, os.ErrNotExist
-		}
-	}
-	set, err := f.aclSet(st)
+	st, set, err := f.principal.FindStorage(f.ctx, f.srv.cfg.Store, name, f.aclSet)
 	if err != nil {
-		return target{}, err
+		return target{}, noAnswer(err)
 	}
-	if !set.StorageVisible() {
+	if st == nil {
+		return target{}, os.ErrNotExist
+	}
+	if c := f.principal.Confine; c != nil && c.Rel != "" && rel != c.Rel && !strings.HasPrefix(rel, c.Rel+"/") {
 		return target{}, os.ErrNotExist
 	}
 	mount := strings.Trim(path.Clean("/"+p), "/") == ""
@@ -340,30 +326,34 @@ func (f *fs) driverFor(t target) (storage.Driver, error) {
 	return f.srv.cfg.Resolver(t.Storage.ID)
 }
 
-func (f *fs) visibleStorages() []*model.Storage {
+func (f *fs) visibleStorages() ([]*model.Storage, error) {
 	if f.revoked() {
-		return nil
+		return nil, nil
 	}
-	all, err := f.srv.cfg.Store.ListEnabledStorages(f.ctx)
+	sts, err := f.principal.VisibleStorages(f.ctx, f.srv.cfg.Store, f.aclSet)
 	if err != nil {
-		return nil
+		return nil, noAnswer(err)
 	}
-	scope, _ := tenant.FromContext(f.ctx)
-	out := make([]*model.Storage, 0, len(all))
-	for _, st := range all {
-		if !scope.CanAccessStorage(st.ID) {
-			continue
-		}
-		if c := f.principal.Confine; c != nil && c.Adapter != "" && c.Adapter != st.Name {
-			continue
-		}
-		set, err := f.aclSet(st)
-		if err != nil || !set.StorageVisible() {
-			continue
-		}
-		out = append(out, st)
+	return sts, nil
+}
+
+// errNoAnswer is a question the catalogue did not answer: NFS3ERR_IO, never
+// "no such file", which a sync tool on the mount reads as deleted.
+var errNoAnswer = errors.New("nfs: the catalogue did not answer")
+
+// noAnswer is errNoAnswer, with the cause in the log.
+func noAnswer(err error) error {
+	slog.Warn("nfs: storages could not be looked up", slog.Any("err", err))
+	return errNoAnswer
+}
+
+// dirError is a listing's own failure as go-nfs can say it: it answers every
+// error of a READDIR but a permission error with NFS3ERR_NOTDIR.
+func dirError(err error) error {
+	if errors.Is(err, errNoAnswer) {
+		return &os.PathError{Op: "readdir", Err: os.ErrPermission}
 	}
-	return out
+	return err
 }
 
 // ─────────────────────────── reading the tree ───────────────────────────
@@ -374,6 +364,13 @@ func (f *fs) Stat(name string) (os.FileInfo, error) {
 		return nil, err
 	}
 	if t.isRoot() {
+		// go-nfs asks this of the folder before every LOOKUP in it, and answers
+		// the LOOKUP itself with "no such file" whatever goes wrong there. So
+		// a catalogue that does not answer has to be said here: the root is not
+		// readable now, and no storage in it reads as removed.
+		if _, err := f.visibleStorages(); err != nil {
+			return nil, err
+		}
 		// ⚠⚠ A STABLE timestamp, never time.Now(). The virtual root has no
 		// mtime of its own, and the obvious stand-in is a trap: an NFS client
 		// re-reads a directory until the mtime it got from GETATTR equals the
@@ -414,10 +411,13 @@ func (f *fs) Lstat(name string) (os.FileInfo, error) { return f.Stat(name) }
 func (f *fs) ReadDir(name string) ([]os.FileInfo, error) {
 	t, err := f.resolve(name)
 	if err != nil {
-		return nil, err
+		return nil, dirError(err)
 	}
 	if t.isRoot() {
-		sts := f.visibleStorages()
+		sts, err := f.visibleStorages()
+		if err != nil {
+			return nil, dirError(err)
+		}
 		out := make([]os.FileInfo, 0, len(sts))
 		for _, st := range sts {
 			set, _ := f.aclSet(st)
@@ -724,7 +724,11 @@ func (f *fs) fsStat(_ context.Context, st *nfs.FSStat) error {
 	}
 	var fig space.Figures
 	if t.isRoot() {
-		fig = f.srv.cfg.Space.Root(f.ctx, f.visibleStorages())
+		sts, err := f.visibleStorages()
+		if err != nil {
+			return err
+		}
+		fig = f.srv.cfg.Space.Root(f.ctx, sts)
 	} else {
 		fig = f.srv.cfg.Space.Storage(f.ctx, t.Storage, t.Rel)
 	}

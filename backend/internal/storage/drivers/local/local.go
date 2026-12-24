@@ -351,10 +351,28 @@ func (d *Driver) List(_ context.Context, p string) ([]storage.Object, error) {
 		}
 		return nil, err
 	}
+	return d.describe(p, abs, entries)
+}
+
+// describe is what List answers for the entries of the folder p, at abs.
+//
+// ⚠ An entry the disk cannot describe is left out only when it is gone, or not
+// this account's to read. After any other failure (a disk with a read error, a
+// network mount gone stale) it stays in the listing, marked as an entry the
+// storage gave no answer about (unanswered, storage.MetaUnanswered): left out,
+// it reads as deleted to a sync client, and the storage scan drops it from the
+// catalogue. Each caller decides what a name without a description means there.
+func (d *Driver) describe(p, abs string, entries []fs.DirEntry) ([]storage.Object, error) {
 	out := make([]storage.Object, 0, len(entries))
 	for _, e := range entries {
 		info, err := e.Info()
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+			continue
+		}
 		if err != nil {
+			if obj, ok := unanswered(p, e, err); ok {
+				out = append(out, obj)
+			}
 			continue
 		}
 		obj := storage.Object{
@@ -384,6 +402,35 @@ func (d *Driver) List(_ context.Context, p string) ([]storage.Object, error) {
 		out = append(out, obj)
 	}
 	return out, nil
+}
+
+// unanswered is an entry the disk names and cannot describe: a dead rclone or
+// sshfs mount (ENOTCONN), a stale network file (ESTALE), a disk error (EIO).
+// It stays in the listing by its name and the kind the folder itself gives,
+// and says so (storage.MetaUnanswered). Left out, it would read as deleted;
+// failing the folder for it would close every other entry with it - for good,
+// when the mount is at the storage's root.
+func unanswered(p string, e fs.DirEntry, err error) (storage.Object, bool) {
+	kind := storage.KindFile
+	switch t := e.Type(); {
+	case t.IsDir():
+		kind = storage.KindDirectory
+	case t&fs.ModeSymlink != 0:
+		kind = storage.KindSymlink
+	case regfile.Special(t):
+		return storage.Object{}, false // never listed, whatever state it is in
+	}
+	// The system's words alone: the error's own text names the folder's place
+	// on the server's disk.
+	why := err
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		why = pe.Err
+	}
+	return storage.Object{
+		Path: path.Join(p, e.Name()), Name: e.Name(), Kind: kind,
+		Metadata: map[string]string{storage.MetaUnanswered: why.Error()},
+	}, true
 }
 
 // describeLink decides what a symlink entry IS. That decision is the whole of

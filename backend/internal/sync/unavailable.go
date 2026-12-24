@@ -19,6 +19,9 @@ package sync
 //   - its Stat succeeds, or the walk lists it again: the mark is lifted;
 //   - its Stat answers "not found": the row is dropped, as before.
 //
+// The same mark goes on an entry the storage LISTS and cannot describe
+// (storage.MetaUnanswered, leaveUnanswered): a dead mount in a local folder.
+//
 // Each answer is told to Worker.AttachEntryState after the batch commits: the
 // server writes it to the storage plugin's log (internal/pluginlog, which
 // counts a repeated line instead of writing it again and reaches the server
@@ -27,9 +30,11 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/storage"
 )
 
 // EntryState is one answer about an entry the storage could not answer for,
@@ -69,6 +74,20 @@ func (s *storageSyncer) unanswered(ctx context.Context, n *model.Node, err error
 	b.states = append(b.states, EntryState{
 		Storage: s.storage, NodeID: n.ID, Path: n.Path, Kind: n.Type, Reason: reason, Changed: changed,
 	})
+}
+
+// leaveUnanswered is what the walk does with an entry the storage lists and
+// cannot describe: its row counts as seen, is marked, and keeps every figure
+// it has - obj's size and date are not answers. A folder is put with the ones
+// the walk could not list (walkCounts.unlisted), so nothing below it is taken
+// for deleted.
+func (s *storageSyncer) leaveUnanswered(ctx context.Context, n *model.Node, obj storage.Object, c *walkCounts, b *entryBatch) {
+	_ = s.store.TouchNodeSeen(ctx, n.ID)
+	s.unanswered(ctx, n, errors.New(obj.Unanswered()), b)
+	if n.Type == model.NodeTypeDirectory {
+		c.partial = true
+		c.unlisted = append(c.unlisted, obj.Path)
+	}
 }
 
 // answered lifts n's mark, when it carries one: the storage answered for it

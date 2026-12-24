@@ -533,6 +533,7 @@ export const tr: Record<string, string> = {
   'inspector.versions.restore': 'Geri yükle',
   'inspector.versions.restore_confirm': 'Bu sürüm geri yüklensin mi?',
   'inspector.versions.snapshot_current': 'Önce şimdiki halin sürümünü al',
+  'inspector.versions.current_saved': 'Şimdiki sürüm, geri yüklemeden önce kendiliğinden saklanır.',
   'inspector.versions.confirm': 'Onayla',
   'inspector.versions.restoring': 'Geri yükleniyor…',
   'inspector.versions.cancel': 'Vazgeç',

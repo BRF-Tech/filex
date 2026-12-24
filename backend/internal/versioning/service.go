@@ -26,8 +26,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path"
-	"strconv"
 
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/filebody"
@@ -57,6 +55,8 @@ type Service struct {
 	// transferring. Nil-safe. Without it, snapshotting a file whose overwrite
 	// is still in flight would capture the version it is replacing.
 	Body *filebody.Resolver
+
+	holds holds // the versions being restored (restore.go)
 }
 
 // AttachBody wires the byte-source resolver (staging-aware snapshots).
@@ -77,6 +77,15 @@ func New(store db.Store, resolver StorageResolver) *Service {
 func (s *Service) Snapshot(ctx context.Context, nodeID int64) (*model.NodeVersion, error) {
 	if s == nil || s.Store == nil || s.Resolver == nil {
 		return nil, errors.New("versioning: service not initialised")
+	}
+	// What the file is, the number, the copy and the row are one step per file
+	// (record.go). ⚠ The reads belong to it: whoever waited here waited for
+	// another version or a restore, and what was read before the wait is what
+	// the file was before them.
+	unlock := s.holds.takes.Lock(nodeKey(nodeID))
+	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("versioning: %w", err)
 	}
 	node, err := s.Store.GetNode(ctx, nodeID)
 	if err != nil {
@@ -130,6 +139,7 @@ func (s *Service) Snapshot(ctx context.Context, nodeID int64) (*model.NodeVersio
 	// Resolving it again by path could pick the other one (a row whose
 	// storage_key is not its path is not found by path).
 	if err := s.copySource(ctx, drv, source, livePath, snapshotKey); err != nil {
+		discard(ctx, drv, snapshotKey) // what a copy that broke off left
 		return nil, fmt.Errorf("versioning: snapshot copy: %w", err)
 	}
 
@@ -137,7 +147,7 @@ func (s *Service) Snapshot(ctx context.Context, nodeID int64) (*model.NodeVersio
 		NodeID:     nodeID,
 		VersionN:   versionN,
 		StorageKey: snapshotKey,
-		Size:       node.Size,
+		Size:       obj.Size, // of the bytes copied; the row's may be older
 		Etag:       node.Etag,
 	}
 	// The version gets the file's digest only when its bytes are certainly
@@ -150,10 +160,13 @@ func (s *Service) Snapshot(ctx context.Context, nodeID int64) (*model.NodeVersio
 			v.SHA256 = node.SHA256
 		}
 	}
-	created, err := s.Store.CreateNodeVersion(ctx, v)
+	created, sure, err := s.record(ctx, v)
 	if err != nil {
-		// Best-effort cleanup — orphan snapshot otherwise.
-		_ = tryDelete(ctx, drv, snapshotKey)
+		// An orphan otherwise. ⚠ Only where it is sure that no row has it: a
+		// row without its content is a version that cannot be restored.
+		if sure {
+			discard(ctx, drv, snapshotKey)
+		}
 		return nil, fmt.Errorf("versioning: persist row: %w", err)
 	}
 
@@ -162,11 +175,7 @@ func (s *Service) Snapshot(ctx context.Context, nodeID int64) (*model.NodeVersio
 	// node back to 20 versions on the next snapshot, so keep_n > 20 could
 	// never actually retain more than 20. keep_n = 0 (unlimited/disabled)
 	// keeps the documented DefaultRetention safety trim.
-	keep := s.KeepN(ctx)
-	if keep <= 0 {
-		keep = DefaultRetention
-	}
-	if _, err := s.Cleanup(ctx, nodeID, keep); err != nil {
+	if _, err := s.Cleanup(ctx, nodeID, s.limit(ctx)); err != nil {
 		// Don't fail the snapshot path on cleanup error.
 		_ = err
 	}
@@ -181,63 +190,9 @@ func (s *Service) List(ctx context.Context, nodeID int64) ([]*model.NodeVersion,
 	return s.Store.ListNodeVersions(ctx, nodeID)
 }
 
-// Restore copies a recorded version back over the live path.
-//
-// If snapshotCurrent is true the current live content is first snapshotted
-// so the operation is reversible.
-func (s *Service) Restore(ctx context.Context, nodeID, versionID int64, snapshotCurrent bool) error {
-	if s == nil || s.Store == nil || s.Resolver == nil {
-		return errors.New("versioning: service not initialised")
-	}
-	node, err := s.Store.GetNode(ctx, nodeID)
-	if err != nil {
-		return fmt.Errorf("versioning: get node: %w", err)
-	}
-	v, err := s.Store.GetNodeVersion(ctx, versionID)
-	if err != nil {
-		return fmt.Errorf("versioning: get version: %w", err)
-	}
-	if v.NodeID != nodeID {
-		return errors.New("versioning: version belongs to a different node")
-	}
-	drv, err := s.Resolver(node.StorageID)
-	if err != nil {
-		return fmt.Errorf("versioning: resolve storage: %w", err)
-	}
-
-	livePath := node.Path
-	if node.StorageKey != "" {
-		livePath = node.StorageKey
-	}
-	if livePath == "" {
-		return errors.New("versioning: node has no live path")
-	}
-
-	if snapshotCurrent {
-		if _, err := s.Snapshot(ctx, nodeID); err != nil {
-			return fmt.Errorf("versioning: pre-restore snapshot: %w", err)
-		}
-	}
-
-	if err := s.copyOrStream(ctx, drv, node.StorageID, v.StorageKey, livePath); err != nil {
-		return fmt.Errorf("versioning: restore copy: %w", err)
-	}
-
-	// Update node row's size/etag from the restored version so subsequent
-	// reads/quotas line up.
-	etag, mtime := v.Etag, node.DBMtime
-	if obj, err := drv.Stat(ctx, livePath); err == nil && obj.Size == v.Size {
-		etag, mtime = obj.Etag, obj.Mtime
-		ctx = db.WithNodeDigest(ctx, v.SHA256)
-	}
-	if err := s.Store.UpdateNodeMeta(ctx, nodeID, v.Size, node.Mime, etag, mtime); err != nil {
-		return fmt.Errorf("versioning: update node meta: %w", err)
-	}
-	return nil
-}
-
 // Cleanup deletes versions for a node beyond the keepN newest. It also tries
 // to delete the underlying storage objects but tolerates per-object failures.
+// A version that is being restored stays (restore.go).
 func (s *Service) Cleanup(ctx context.Context, nodeID int64, keepN int) (int, error) {
 	if keepN <= 0 {
 		keepN = DefaultRetention
@@ -245,26 +200,27 @@ func (s *Service) Cleanup(ctx context.Context, nodeID int64, keepN int) (int, er
 	if s == nil || s.Store == nil {
 		return 0, errors.New("versioning: service not initialised")
 	}
-	doomed, err := s.Store.DeleteOldNodeVersions(ctx, nodeID, keepN)
-	if err != nil {
-		return 0, fmt.Errorf("versioning: delete old: %w", err)
+	doomed, derr := s.dropOld(ctx, nodeID, keepN)
+	if derr != nil {
+		derr = fmt.Errorf("versioning: delete old: %w", derr)
 	}
+	// The bytes of the rows that did go, go too, whatever stopped the rest.
 	if len(doomed) == 0 {
-		return 0, nil
+		return 0, derr
 	}
 	node, err := s.Store.GetNode(ctx, nodeID)
 	if err != nil {
 		// DB rows are gone — return success-with-warning.
-		return len(doomed), nil
+		return len(doomed), derr
 	}
 	drv, err := s.Resolver(node.StorageID)
 	if err != nil {
-		return len(doomed), nil
+		return len(doomed), derr
 	}
 	for _, v := range doomed {
 		_ = tryDelete(ctx, drv, v.StorageKey)
 	}
-	return len(doomed), nil
+	return len(doomed), derr
 }
 
 // HardDeleteVersion drops one version row + its storage object (admin op).
@@ -283,11 +239,6 @@ func (s *Service) HardDeleteVersion(ctx context.Context, versionID int64) error 
 		}
 	}
 	return s.Store.DeleteNodeVersion(ctx, versionID)
-}
-
-// versionKey returns the storage key used to persist a snapshot.
-func versionKey(nodeID int64, versionN int) string {
-	return path.Join(VersionsPrefix, strconv.FormatInt(nodeID, 10), strconv.Itoa(versionN))
 }
 
 // copyOrStream uses Copier when available, otherwise streams Read→Write.

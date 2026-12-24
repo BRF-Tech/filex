@@ -19,6 +19,8 @@ package storageref
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"regexp"
 
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -50,8 +52,14 @@ func Resolve(ctx context.Context, store Store, ref string) (*model.Storage, erro
 		return store.GetStorageByName(ctx, ref)
 	}
 	if IsUID(ref) {
-		if st, err := store.GetStorageByUID(ctx, ref); err == nil && st != nil {
+		st, err := store.GetStorageByUID(ctx, ref)
+		if err == nil && st != nil {
 			return st, nil
+		}
+		// A lookup that failed is not "no such uid": the name lookup after it
+		// would answer that the storage does not exist.
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
 		}
 	}
 	return store.GetStorageByName(ctx, ref)

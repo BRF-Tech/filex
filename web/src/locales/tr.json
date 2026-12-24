@@ -2439,6 +2439,7 @@
     "restoreModalBody": "Canlı dosya içeriği v{n} sürümüyle değiştirilecek.",
     "snapshotCurrent": "Önce mevcut içeriğin anlık görüntüsünü al",
     "snapshotCurrentHint": "Önerilir - mevcut durum yeni bir sürüm olur, geri dönüş mümkün kalır.",
+    "currentSaved": "Şimdiki sürüm, geri yüklemeden önce kendiliğinden saklanır.",
     "purgeModalTitle": "Bu sürüm kalıcı silinsin mi?",
     "purgeModalBody": "v{n} sürümü hem geçmişten hem depolamadan silinir. Bu işlem geri alınamaz.",
     "restored": "v{n} sürümü geri yüklendi",

@@ -107,3 +107,15 @@ func TestWalkBefore(t *testing.T) {
 	assert.True(t, isAncestor("/docs", "/docs/in/x.txt"))
 	assert.False(t, isAncestor("/docs", "/docs-old.txt"))
 }
+
+// A folder the storage names and cannot open is visited as one entry, so that
+// its copy fails by name; what comes after it is copied.
+func TestWalkFiles_AFolderTheStorageCannotOpen(t *testing.T) {
+	d := sampleTree()
+	bad := dirObj("docs")
+	bad.Metadata = map[string]string{storage.MetaUnanswered: "transport endpoint is not connected"}
+	d.dirs["/"][1] = bad
+	delete(d.dirs, "/docs")
+	assert.Equal(t, []string{"/a.txt", "/docs", "/docs-old.txt", "/z.txt"}, walkAll(t, d, ""))
+	assert.Equal(t, []string{"/docs-old.txt", "/z.txt"}, walkAll(t, d, "/docs"))
+}

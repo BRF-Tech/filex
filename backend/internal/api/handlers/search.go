@@ -553,17 +553,18 @@ func (h *Search) Search(w http.ResponseWriter, r *http.Request) {
 	// Snippets ride on the hit, so a dropped hit drops its snippet too —
 	// content search can never leak text the caller couldn't browse to.
 	if h.ACL != nil {
-		user := auth.UserFrom(r.Context())
-		cache := map[int64]*acl.Set{}
+		found := make([]*model.Node, len(results))
+		for i := range results {
+			found[i] = results[i].Node
+		}
+		rights, err := loadHitRights(r.Context(), h.Store, h.ACL, auth.UserFrom(r.Context()), found)
+		if err != nil {
+			writeInternal(w, r, "Search", err)
+			return
+		}
 		kept := results[:0]
 		for _, res := range results {
-			set, ok := cache[res.StorageID]
-			if !ok {
-				st, _ := h.Store.GetStorage(r.Context(), res.StorageID)
-				set, _ = h.ACL.LoadSet(r.Context(), user, st)
-				cache[res.StorageID] = set
-			}
-			if set == nil || set.CanSee(res.Path) {
+			if rights.sees(res.Node) {
 				kept = append(kept, res)
 			}
 		}
@@ -575,7 +576,7 @@ func (h *Search) Search(w http.ResponseWriter, r *http.Request) {
 		for i := range results {
 			hits[i] = results[i].Node
 		}
-		scopeNodes(r.Context(), h.ACL, func(id int64) *acl.Set { return cache[id] }, hits)
+		scopeNodes(r.Context(), h.ACL, rights.of, hits)
 	}
 	// Last, so nothing is looked up for a row the tenant or ACL gate is about
 	// to drop — and so a dropped row can never leak the name of whoever owns

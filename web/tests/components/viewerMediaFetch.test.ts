@@ -187,19 +187,6 @@ describe('a sound, a film, a PDF', () => {
     expect(w.find('object.fe-preview__iframe').attributes('data')).toBe('blob:test/1');
     expect(made[0]!.type).toBe('application/pdf');
   });
-
-  it('does not fetch a PDF where the page cannot draw one (a phone’s WebView)', async () => {
-    const fetchFn = serve({ type: 'application/pdf' });
-    Object.defineProperty(navigator, 'pdfViewerEnabled', { value: false, configurable: true });
-    try {
-      const w = mountViewer(node('report.pdf'));
-      await flushPromises();
-      expect(previewCalls(fetchFn)).toHaveLength(0);
-      expect(w.find('object.fe-preview__iframe').attributes('data')).toBe('/preview?path=docs://photos/report.pdf');
-    } finally {
-      delete (navigator as { pdfViewerEnabled?: boolean }).pdfViewerEnabled;
-    }
-  });
 });
 
 describe('the wiring', () => {

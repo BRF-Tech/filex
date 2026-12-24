@@ -154,6 +154,52 @@ function Reads([string]$Path, [string]$Want) {
   if ($got -ne $Want) { throw "on the server $Path holds '$got', want '$Want'" }
   "on the server: '$got'"
 }
+# The history filex keeps of a file in the drive's root: its versions, oldest
+# first, with what each holds (the server's storage is a folder here).
+function Versions([string]$Name) {
+  $list = Invoke-RestMethod "http://127.0.0.1:18080/api/files/manager?action=index&path=$([uri]::EscapeDataString('docs://'))" -WebSession $s
+  $node = $list.files | Where-Object { $_.basename -eq $Name }
+  if (-not $node) { throw "$Name is not in the listing" }
+  $h = Invoke-RestMethod "http://127.0.0.1:18080/api/files/versions?node_id=$($node.id)" -WebSession $s
+  @($h.versions | Sort-Object version_n | ForEach-Object {
+      # `<n>-<random>`, and `<n>` alone in releases up to 0.74.0.
+      $n = $_.version_n
+      $file = @(Get-ChildItem (Join-Path $store ".versions/$($node.id)") -File | Where-Object { $_.Name -eq "$n" -or $_.Name -like "$n-*" })
+      if ($file.Count -ne 1) { throw "version $n of $Name has $($file.Count) contents on the server" }
+      [pscustomobject]@{ n = $n; body = [IO.File]::ReadAllText($file[0].FullName) }
+    })
+}
+function HistoryIs([string]$Name, [string[]]$Want) {
+  $got = @(Versions $Name | ForEach-Object { $_.body })
+  if (($got -join '|') -cne ($Want -join '|')) { throw "the history of $Name is '$($got -join '|')', want '$($Want -join '|')'" }
+  "history: $($got.Count) version(s), $(@($got | Where-Object { $_ -eq '' }).Count) of them empty"
+}
+# Lists a folder over WebDAV again and again, as an open Explorer window or a
+# sync client does, until the file $Stop exists. It answers how often it listed
+# and what was wrong with an answer: not a 207, not whole XML, or one of the
+# names that never went away missing from it.
+$lister = {
+  param($Url, $Auth, $Stop, $Names)
+  $bad = [System.Collections.Generic.List[string]]::new(); $n = 0
+  $http = [Net.Http.HttpClient]::new()
+  $end = [DateTime]::UtcNow.AddMinutes(4)
+  while (-not (Test-Path $Stop) -and [DateTime]::UtcNow -lt $end) {
+    $rq = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::new('PROPFIND'), $Url)
+    $rq.Headers.TryAddWithoutValidation('Authorization', $Auth) | Out-Null
+    $rq.Headers.TryAddWithoutValidation('Depth', '1') | Out-Null
+    $n++
+    try {
+      $a = $http.SendAsync($rq).GetAwaiter().GetResult()
+      $text = $a.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+      if ([int]$a.StatusCode -ne 207) { $bad.Add("listing ${n}: $([int]$a.StatusCode) $($text.Substring(0, [math]::Min(80, $text.Length)))"); continue }
+      $x = [xml]$text
+      $have = [System.Collections.Generic.HashSet[string]]::new([string[]]@($x.GetElementsByTagName('href', 'DAV:') | ForEach-Object { [uri]::UnescapeDataString($_.InnerText).TrimEnd('/').Split('/')[-1] }))
+      $gone = @($Names | Where-Object { -not $have.Contains($_) })
+      if ($gone.Count) { $bad.Add("listing ${n}: $($gone.Count) file(s) missing, $($gone[0]) first") }
+    } catch { $bad.Add("listing ${n}: $($_.Exception.GetBaseException().Message)") }
+  }
+  [pscustomobject]@{ listings = $n; bad = $bad.ToArray() }
+}
 
 $rw = [W32]::READ -bor [W32]::WRITE
 $failed = 0
@@ -229,6 +275,74 @@ try {
     foreach ($v in 'two', 'three') { [IO.File]::WriteAllText($n, $v); [W32]::Move($n, $d, 1) }
     [IO.File]::WriteAllText($d, 'four')
     Reads 'over.txt' 'four'
+  }
+  # GitHub #201: the WebClient service empties a file and then writes it, and
+  # each save left an empty version beside the real one.
+  Step 'a new file saved 20 times: a version of every content, none of the empty state in between' {
+    $f = "$Drive\saved.txt"
+    foreach ($v in 1..20) { [IO.File]::WriteAllText($f, "save $v"); Start-Sleep -Milliseconds 500 }
+    Start-Sleep 4
+    "$(Reads 'saved.txt' 'save 20'); $(HistoryIs 'saved.txt' (1..19 | ForEach-Object { "save $_" }))"
+  }
+  Step 'a file emptied on purpose and written again later: the empty state is a version' {
+    $f = "$Drive\emptied.txt"
+    [IO.File]::WriteAllText($f, 'before'); Start-Sleep 2
+    [IO.File]::WriteAllText($f, ''); Start-Sleep 14
+    [IO.File]::WriteAllText($f, 'after'); Start-Sleep 4
+    "$(Reads 'emptied.txt' 'after'); $(HistoryIs 'emptied.txt' 'before', '')"
+  }
+  Step 'Explorer copies a file onto the drive, over the one there, three times' {
+    $dir = Join-Path $base 'explorer'; [void](New-Item -ItemType Directory $dir)
+    $shell = New-Object -ComObject Shell.Application
+    foreach ($v in 1..4) {
+      [IO.File]::WriteAllText("$dir\copy.txt", "copy $v")
+      # 0x614: no progress window, yes to all, no questions, no error window.
+      $shell.NameSpace("$Drive\").CopyHere("$dir\copy.txt", 0x614)
+      $on = Join-Path $store 'copy.txt'
+      foreach ($i in 1..60) { if ((Test-Path $on) -and [IO.File]::ReadAllText($on) -eq "copy $v") { break }; Start-Sleep -Milliseconds 500 }
+      Start-Sleep 2
+    }
+    "$(Reads 'copy.txt' 'copy 4'); $(HistoryIs 'copy.txt' 'copy 1', 'copy 2', 'copy 3')"
+  }
+  Step "Office's save, three times, with its lock file beside it: the document's history is whole" {
+    $d = "$Drive\letter.docx"; $lk = "$Drive\~`$letter.docx"; $n = "$Drive\~WRD0003.tmp"; $o = "$Drive\~WRL0004.tmp"
+    [IO.File]::WriteAllText($d, 'letter 1')
+    $h = [W32]::Open($lk, $rw, 1, [W32]::CREATE_NEW, [W32]::NORMAL -bor 0x2)
+    [W32]::Put($h, 'someone'); [W32]::Flush($h)
+    foreach ($v in 2, 3, 4) {
+      $w = [W32]::Open($n, $rw, 0, [W32]::CREATE_NEW, [W32]::NORMAL)
+      [W32]::Put($w, "letter $v"); [W32]::Close($w)
+      [W32]::Move($d, $o, 0); [W32]::Move($n, $d, 0); [W32]::Remove($o)
+      Start-Sleep 1
+    }
+    [W32]::Close($h); [W32]::Remove($lk)
+    Start-Sleep 4
+    if (Test-Path -LiteralPath (Join-Path $store '~$letter.docx')) { throw 'the lock file is still on the server' }
+    "$(Reads 'letter.docx' 'letter 4'); $(HistoryIs 'letter.docx' 'letter 1', 'letter 2', 'letter 3')"
+  }
+  # GitHub #201's side finding: a listing that met a file being deleted
+  # answered 500 in the middle of a 207.
+  Step 'Office lock files made and deleted while the folder is listed: every listing whole' {
+    [void](New-Item -ItemType Directory "$Drive\busy")
+    $names = 1..150 | ForEach-Object { 'paper {0:d3}.docx' -f $_ }
+    foreach ($x in $names) { [IO.File]::WriteAllText((Join-Path $store "busy/$x"), 'x') }
+    $stop = Join-Path $base 'stop'
+    $auth = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${email}:$pw"))
+    $jobs = 1..3 | ForEach-Object { Start-ThreadJob $lister -ArgumentList 'http://127.0.0.1:18080/dav/docs/busy/', $auth, $stop, $names }
+    try {
+      foreach ($i in 1..60) {
+        $lk = "$Drive\busy\~`$paper {0:d3}.docx" -f $i
+        $h = [W32]::Open($lk, $rw, 1, [W32]::CREATE_NEW, [W32]::NORMAL -bor 0x2)
+        [W32]::Put($h, 'someone'); [W32]::Close($h); [W32]::Remove($lk)
+      }
+    } finally { [IO.File]::WriteAllText($stop, '') }
+    $r = @($jobs | Wait-Job -Timeout 60 | Receive-Job)
+    if ($r.Count -ne 3) { throw 'a lister did not end' }
+    $all = ($r | Measure-Object listings -Sum).Sum
+    $bad = @($r | ForEach-Object { $_.bad })
+    if ($all -lt 30) { throw "only $all listings in all" }
+    if ($bad.Count) { throw "$($bad.Count) of $all listings wrong: $(($bad | Select-Object -First 3) -join '; ')" }
+    "$all listings, each a whole 207 with all $($names.Count) documents"
   }
   Step 'ReplaceFile with a backup name, twice' -Info {
     $d = "$Drive\rep.txt"; $n = "$Drive\rep.new"; $b = "$Drive\rep.bak"

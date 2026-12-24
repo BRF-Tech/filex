@@ -1,0 +1,134 @@
+package versioning_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/brf-tech/filex/backend/internal/activity"
+	"github.com/brf-tech/filex/backend/internal/storage"
+	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
+	"github.com/brf-tech/filex/backend/internal/versioning"
+)
+
+// fullHistory writes the file until its history is at the limit: the oldest
+// version holds "before", the live file "text 20".
+func fullHistory(t *testing.T) *writeFixture {
+	t.Helper()
+	f := newWriteFixture(t)
+	for i := 1; i <= versioning.DefaultRetention; i++ {
+		f.write(t, writer(1, activity.Source{}), fmt.Sprintf("text %d", i))
+	}
+	require.Len(t, f.bodies(t), versioning.DefaultRetention)
+	require.Equal(t, "before", f.bodies(t)[0])
+	return f
+}
+
+func (f *writeFixture) liveBody(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(f.live())
+	require.NoError(t, err)
+	return string(b)
+}
+
+// The service used without a guard, taking the version of the current content
+// itself. The oldest version was pushed out by it before it was read.
+func TestRestore_TheOldestOfAFullHistory(t *testing.T) {
+	ctx := context.Background()
+	f := fullHistory(t)
+	vs, err := f.svc.List(ctx, f.node.ID)
+	require.NoError(t, err)
+	require.NoError(t, f.svc.Restore(ctx, f.node.ID, vs[len(vs)-1].ID, true))
+	assert.Equal(t, "before", f.liveBody(t))
+	bodies := f.bodies(t)
+	assert.Len(t, bodies, versioning.DefaultRetention)
+	assert.Equal(t, "text 20", bodies[len(bodies)-1])
+}
+
+// blockingDriver stops at the first Copy onto the live file until let go.
+type blockingDriver struct {
+	*local.Driver
+	at, goOn chan struct{}
+	once     sync.Once
+}
+
+func (b *blockingDriver) Copy(ctx context.Context, src, dst string) error {
+	if dst == "a.txt" {
+		b.once.Do(func() {
+			close(b.at)
+			<-b.goOn
+		})
+	}
+	return b.Driver.Copy(ctx, src, dst)
+}
+
+// The two oldest versions restored at once, and a save in the middle of it:
+// neither the save's trim nor the other restore's takes a version somebody is
+// restoring, and the limit holds when all of them are done.
+func TestRestore_TwoAtOnceAndASaveInBetween(t *testing.T) {
+	ctx := context.Background()
+	f := fullHistory(t)
+	drv := &local.Driver{}
+	require.NoError(t, drv.Init(ctx, map[string]any{"root": f.root}))
+	slow := &blockingDriver{Driver: drv, at: make(chan struct{}), goOn: make(chan struct{})}
+	f.svc.Resolver = func(int64) (storage.Driver, error) { return slow, nil }
+
+	vs, err := f.svc.List(ctx, f.node.ID)
+	require.NoError(t, err)
+	oldest, second := vs[len(vs)-1], vs[len(vs)-2]
+	done := make(chan error, 2)
+	go func() { done <- f.svc.Restore(ctx, f.node.ID, oldest.ID, true) }()
+	<-slow.at
+	go func() { done <- f.svc.Restore(ctx, f.node.ID, second.ID, true) }()
+	require.Eventually(t, func() bool { return f.svc.Restoring(f.node.ID) == 2 }, 10*time.Second, time.Millisecond)
+	for range 3 {
+		_, err := f.svc.Snapshot(ctx, f.node.ID)
+		require.NoError(t, err)
+	}
+	close(slow.goOn)
+	require.NoError(t, <-done)
+	require.NoError(t, <-done)
+
+	assert.Equal(t, "text 1", f.liveBody(t), "the second restore ran last")
+	bodies := f.bodies(t)
+	assert.Len(t, bodies, versioning.DefaultRetention)
+	assert.Equal(t, "before", bodies[len(bodies)-1], "what the first restore brought back is not kept")
+	assert.Zero(t, f.svc.Restoring(f.node.ID))
+}
+
+// A restore the storage fails keeps the version it was asked for.
+func TestRestore_AFailedOneKeepsTheVersion(t *testing.T) {
+	ctx := context.Background()
+	f := fullHistory(t)
+	vs, err := f.svc.List(ctx, f.node.ID)
+	require.NoError(t, err)
+	oldest := vs[len(vs)-1]
+	inner := f.svc.Resolver
+	f.svc.Resolver = func(id int64) (storage.Driver, error) {
+		d, err := inner(id)
+		return &failingRestore{Driver: d.(*local.Driver)}, err
+	}
+	require.ErrorIs(t, f.svc.Restore(ctx, f.node.ID, oldest.ID, true), errDisk)
+	f.svc.Resolver = inner
+	require.NoError(t, f.svc.Restore(ctx, f.node.ID, oldest.ID, true))
+	assert.Equal(t, "before", f.liveBody(t))
+	assert.Len(t, f.bodies(t), versioning.DefaultRetention)
+}
+
+var errDisk = errors.New("input/output error")
+
+type failingRestore struct{ *local.Driver }
+
+func (d *failingRestore) Copy(ctx context.Context, src, dst string) error {
+	if dst == "a.txt" {
+		return errDisk
+	}
+	return d.Driver.Copy(ctx, src, dst)
+}

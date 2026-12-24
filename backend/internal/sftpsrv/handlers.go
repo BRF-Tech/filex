@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path"
 	"strings"
@@ -24,9 +25,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/space"
 	"github.com/brf-tech/filex/backend/internal/storage"
-	"github.com/brf-tech/filex/backend/internal/storageref"
 	"github.com/brf-tech/filex/backend/internal/syspath"
-	"github.com/brf-tech/filex/backend/internal/tenant"
 	"github.com/brf-tech/filex/backend/internal/trash"
 )
 
@@ -107,29 +106,17 @@ func (f *fs) resolve(p string) (target, error) {
 	if syspath.InDir(rel) {
 		return target{}, os.ErrNotExist
 	}
-	st, err := storageref.Resolve(f.ctx, f.srv.cfg.Store, name)
-	if err != nil || st == nil || !st.Enabled {
-		return target{}, os.ErrNotExist
-	}
-	// ⚠ A by-name lookup is not tenant-scoped by the store (only the list
-	// methods are), so the boundary has to be applied right here.
-	if scope, _ := tenant.FromContext(f.ctx); !scope.CanAccessStorage(st.ID) {
-		return target{}, os.ErrNotExist
-	}
-	// A confined credential sees exactly one storage, and only inside its root.
-	// A confined credential (a `root:` token, honored since 0.65) reaches its
-	// own storage and no other. Inside it the grant set is bounded to the
-	// folder (Principal.ACL): the folder and what is in it answer as the
-	// grants say, the folders on the way to it are listed with nothing but
-	// the next step in them (canTraverse), and nothing else is there.
-	if !f.sess.principal.ReachesStorage(st.Name) {
-		return target{}, os.ErrNotExist
-	}
-	set, err := f.aclSet(st)
+	// Tenant, grants and the credential's confinement in one question
+	// (protocolauth.FindStorage). Inside a confined credential's own storage
+	// the grant set is bounded to the folder (Principal.ACL): the folder and
+	// what is in it answer as the grants say, the folders on the way to it are
+	// listed with nothing but the next step in them (canTraverse), and nothing
+	// else is there.
+	st, set, err := f.sess.principal.FindStorage(f.ctx, f.srv.cfg.Store, name, f.aclSet)
 	if err != nil {
-		return target{}, err
+		return target{}, noAnswer(err)
 	}
-	if !set.StorageVisible() {
+	if st == nil {
 		return target{}, os.ErrNotExist
 	}
 	return target{Storage: st, Set: set, Rel: rel}, nil
@@ -203,28 +190,21 @@ func (f *fs) driverFor(t target) (storage.Driver, error) {
 	return f.srv.cfg.Resolver(t.Storage.ID)
 }
 
-// visibleStorages lists the storages this session may see, in name order.
-func (f *fs) visibleStorages() []*model.Storage {
-	all, err := f.srv.cfg.Store.ListEnabledStorages(f.ctx)
+// visibleStorages lists the storages this session may see.
+func (f *fs) visibleStorages() ([]*model.Storage, error) {
+	sts, err := f.sess.principal.VisibleStorages(f.ctx, f.srv.cfg.Store, f.aclSet)
 	if err != nil {
-		return nil
+		return nil, noAnswer(err)
 	}
-	scope, _ := tenant.FromContext(f.ctx)
-	out := make([]*model.Storage, 0, len(all))
-	for _, st := range all {
-		if !scope.CanAccessStorage(st.ID) {
-			continue
-		}
-		if !f.sess.principal.ReachesStorage(st.Name) {
-			continue
-		}
-		set, err := f.aclSet(st)
-		if err != nil || !set.StorageVisible() {
-			continue
-		}
-		out = append(out, st)
-	}
-	return out
+	return sts, nil
+}
+
+// noAnswer is a question the catalogue did not answer: SSH_FX_FAILURE, never
+// "no such file", which a sync client reads as deleted. The cause goes to the
+// log; pkg/sftp would send its text to the client.
+func noAnswer(err error) error {
+	slog.Warn("sftp: storages could not be looked up", slog.Any("err", err))
+	return refusal{msg: "the server cannot answer right now, try again later"}
 }
 
 // ─────────────────────────── Filelist ───────────────────────────
@@ -270,7 +250,10 @@ func (f *fs) list(p string) (sftp.ListerAt, error) {
 		return nil, err
 	}
 	if t.isRoot() {
-		sts := f.visibleStorages()
+		sts, err := f.visibleStorages()
+		if err != nil {
+			return nil, err
+		}
 		out := make([]os.FileInfo, 0, len(sts))
 		for _, st := range sts {
 			set, _ := f.aclSet(st)
@@ -738,7 +721,11 @@ func (f *fs) StatVFS(r *sftp.Request) (*sftp.StatVFS, error) {
 	}
 	var fig space.Figures
 	if t.isRoot() {
-		fig = f.srv.cfg.Space.Root(f.ctx, f.visibleStorages())
+		sts, err := f.visibleStorages()
+		if err != nil {
+			return nil, err
+		}
+		fig = f.srv.cfg.Space.Root(f.ctx, sts)
 	} else {
 		fig = f.srv.cfg.Space.Storage(f.ctx, t.Storage, t.Rel)
 	}

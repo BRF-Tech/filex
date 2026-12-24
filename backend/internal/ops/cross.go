@@ -470,6 +470,13 @@ func transferDir(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.
 		// rebuild it from the directory we asked for so both shapes agree.
 		childSrc := path.Join(srcDir, o.Name)
 		childDst := path.Join(dstDir, o.Name)
+		// ⚠ The storage named this entry and could not describe it: its kind may
+		// be a guess, its size is not known and what is below it cannot be
+		// listed. It is not carried, and it is no skip either: the transfer
+		// fails, so a move deletes nothing.
+		if why := o.Unanswered(); why != "" {
+			return fmt.Errorf("list %q: %s", childSrc, why)
+		}
 		switch o.Kind {
 		case storage.KindSymlink:
 			// ⚠⚠ Never Read. A driver reports an entry as KindSymlink precisely

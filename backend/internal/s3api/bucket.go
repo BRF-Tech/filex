@@ -44,7 +44,12 @@ type VersioningConfiguration struct {
 // belongs to somebody else. Distinguishing them would let a stranger probe for
 // bucket names, which is the existence oracle resolveBucket exists to avoid.
 func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request, p *protocolauth.Principal, bucket string) {
-	if _, _, ok := h.resolveBucket(r.Context(), p, bucket); !ok {
+	st, err := h.resolveBucket(r.Context(), p, bucket)
+	if err != nil {
+		internalError(w, r, "bucket", err)
+		return
+	}
+	if st == nil {
 		WriteError(w, r, http.StatusForbidden, "AccessDenied",
 			"buckets map to filex storages and are created by an administrator, not over S3")
 		return

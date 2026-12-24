@@ -25,8 +25,10 @@ import (
 // should not be written twice on every save. node is the row as it is in the
 // trash, so its size, etag and digest still describe them.
 //
-// An error means nothing changed: the bytes are back at key (or never left)
-// and no version row stays.
+// An error means the bytes are at key, as before, and no version row stays.
+// One exception: when the database does not say whether it made the row, the
+// bytes are in both places, so that neither the version nor the trash entry is
+// one with nothing behind it.
 func (s *Service) KeepAsVersion(ctx context.Context, storageID int64, node *model.Node, key string) error {
 	if s == nil || s.Store == nil || s.Resolver == nil {
 		return errors.New("versioning: service not initialised")
@@ -46,6 +48,17 @@ func (s *Service) KeepAsVersion(ctx context.Context, storageID int64, node *mode
 	if err != nil {
 		return fmt.Errorf("versioning: stat %q: %w", key, err)
 	}
+	// The empty placeholder a program puts on a new document's name before its
+	// first save is no version either (passing_empty.go). It goes, so that
+	// nothing is left at key; a storage that will not delete it keeps it as a
+	// version.
+	if passingEmpty(ctx, storageID, node, drv, key) {
+		if err := tryDelete(ctx, drv, key); err == nil || errors.Is(err, storage.ErrNotFound) {
+			return nil
+		}
+	}
+	unlock := s.holds.takes.Lock(nodeKey(node.ID))
+	defer unlock()
 	versionN, err := s.Store.NextNodeVersionNumber(ctx, node.ID)
 	if err != nil {
 		return fmt.Errorf("versioning: next number: %w", err)
@@ -55,6 +68,10 @@ func (s *Service) KeepAsVersion(ctx context.Context, storageID int64, node *mode
 		return fmt.Errorf("versioning: version target: %w", err)
 	}
 	if err := relocateBytes(ctx, drv, key, vkey); err != nil {
+		// What it left at vkey is a copy, as long as the bytes are at key.
+		if _, serr := drv.Stat(ctx, key); serr == nil {
+			discard(ctx, drv, vkey)
+		}
 		return fmt.Errorf("versioning: keep %q: %w", key, err)
 	}
 	v := &model.NodeVersion{
@@ -69,21 +86,31 @@ func (s *Service) KeepAsVersion(ctx context.Context, storageID int64, node *mode
 	if node.SHA256 != "" && node.MatchesContent(obj.Size, obj.Etag, obj.Mtime) {
 		v.SHA256 = node.SHA256
 	}
-	if _, err := s.Store.CreateNodeVersion(ctx, v); err != nil {
-		// Put the bytes back where the trash expects them.
-		if berr := relocateBytes(ctx, drv, vkey, key); berr != nil {
+	if _, sure, err := s.record(ctx, v); err != nil {
+		// Put the bytes back where the trash expects them. ⚠ A copy of them,
+		// unless it is sure that no row names vkey.
+		back := relocateBytes
+		if !sure {
+			back = copyBytes
+		}
+		if berr := back(context.WithoutCancel(ctx), drv, vkey, key); berr != nil {
 			slog.Warn("versioning: the bytes of a kept version could not go back to the trash",
 				slog.Int64("node", node.ID), slog.String("key", key), slog.String("at", vkey),
 				slog.String("err", berr.Error()))
 		}
 		return fmt.Errorf("versioning: persist row: %w", err)
 	}
-	keep := s.KeepN(ctx)
-	if keep <= 0 {
-		keep = DefaultRetention
-	}
-	_, _ = s.Cleanup(ctx, node.ID, keep)
+	_, _ = s.Cleanup(ctx, node.ID, s.limit(ctx))
 	return nil
+}
+
+// copyBytes copies one object inside its storage.
+func copyBytes(ctx context.Context, drv storage.Driver, src, dst string) error {
+	cp, ok := drv.(storage.Copier)
+	if !ok {
+		return fmt.Errorf("%w: the driver does not copy", storage.ErrUnsupported)
+	}
+	return cp.Copy(ctx, src, dst)
 }
 
 // relocateBytes moves one object: a rename when the driver has one, a copy and
@@ -92,15 +119,14 @@ func relocateBytes(ctx context.Context, drv storage.Driver, src, dst string) err
 	if mv, ok := drv.(storage.Mover); ok {
 		return mv.Move(ctx, src, dst)
 	}
-	cp, ok := drv.(storage.Copier)
-	if !ok {
+	if _, ok := drv.(storage.Copier); !ok {
 		return fmt.Errorf("%w: the driver neither moves nor copies", storage.ErrUnsupported)
 	}
 	del, ok := drv.(storage.Deleter)
 	if !ok {
 		return fmt.Errorf("%w: the driver cannot delete", storage.ErrUnsupported)
 	}
-	if err := cp.Copy(ctx, src, dst); err != nil {
+	if err := copyBytes(ctx, drv, src, dst); err != nil {
 		return err
 	}
 	if err := del.Delete(ctx, src); err != nil && !errors.Is(err, storage.ErrNotFound) {

@@ -555,6 +555,9 @@ func (a *aiOps) listUnsorted(ctx context.Context, p string) ([]aiEntry, error) {
 		if !o.Mtime.IsZero() {
 			e.LastModified = o.Mtime.UnixMilli()
 		}
+		if why := o.Unanswered(); why != "" {
+			e.Unavailable, e.UnavailableReason = true, why
+		}
 		markE2e(ctx, roots, s, objRel, &e)
 		out = append(out, e)
 	}
@@ -1489,7 +1492,7 @@ func (a *aiOps) Search(ctx context.Context, p string, plan search.Fallback, tags
 	if err != nil {
 		return nil, err
 	}
-	return a.visibleEntries(ctx, s, rows, tags), nil
+	return a.visibleEntries(ctx, s, rows, tags)
 }
 
 // Listed is Search for a bare `tag:x`: the given (tagged) nodes that live in
@@ -1505,17 +1508,18 @@ func (a *aiOps) Listed(ctx context.Context, p string, nodes []*model.Node, tags 
 			rows = append(rows, n)
 		}
 	}
-	return a.visibleEntries(ctx, s, rows, tags), nil
+	return a.visibleEntries(ctx, s, rows, tags)
 }
 
 // visibleEntries turns rows of storage s into entries, dropping what is not a
 // result (deleted, filex's own directories, outside the tag filter) and what
 // the caller may not see (outside the token's root, the user's RBAC grants).
-func (a *aiOps) visibleEntries(ctx context.Context, s *model.Storage, rows []*model.Node, tags *search.Filter) []aiEntry {
+// When the grants cannot be read there is no answer (hitSet).
+func (a *aiOps) visibleEntries(ctx context.Context, s *model.Storage, rows []*model.Node, tags *search.Filter) ([]aiEntry, error) {
 	root, confined := confine.RootFromToken(ctx)
-	var set *acl.Set
-	if a.acl != nil {
-		set, _ = a.acl.LoadSet(ctx, auth.UserFrom(ctx), s)
+	set, err := a.hitSet(ctx, s)
+	if err != nil {
+		return nil, err
 	}
 	// A folder kept below only on the way to a grant says the size and date
 	// of what the caller can open below it, not its own (openable_sizes.go,
@@ -1557,7 +1561,16 @@ func (a *aiOps) visibleEntries(ctx context.Context, s *model.Storage, rows []*mo
 		markE2e(ctx, roots, s, n.Path, &e)
 		out = append(out, e)
 	}
-	return out
+	return out, nil
+}
+
+// hitSet is what the caller may see of a search's hits in s. nil without an
+// error only where no rights are kept at all (no resolver).
+func (a *aiOps) hitSet(ctx context.Context, s *model.Storage) (*acl.Set, error) {
+	if a.acl == nil {
+		return nil, nil
+	}
+	return a.acl.LoadSet(ctx, auth.UserFrom(ctx), s)
 }
 
 // aiShareResult is the AI-surface share payload: a public link (+ optional PIN

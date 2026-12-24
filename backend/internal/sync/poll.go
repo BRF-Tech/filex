@@ -761,8 +761,17 @@ func (s *storageSyncer) catalogueEntry(ctx context.Context, p string, parent *in
 		if err := s.rehome(ctx, p, parent, existing, c, b); err != nil {
 			return nil, false, err
 		}
+		if obj.Unanswered() != "" {
+			s.leaveUnanswered(ctx, existing, obj, c, b)
+			return existing, false, nil
+		}
 		s.refreshEntry(ctx, existing, obj, c, b)
 		return existing, existing.Type == model.NodeTypeDirectory, nil
+	}
+	if obj.Unanswered() != "" && obj.Kind == storage.KindSymlink {
+		// What it points at decides what its row would be, and that is not
+		// known. It is recorded once the storage answers.
+		return nil, false, nil
 	}
 	// ⚠⚠ There may still be a TRASHED row at this path -- not the
 	// everyday deletion (that row was retagged into `.filex-trash`,
@@ -867,6 +876,10 @@ func (s *storageSyncer) catalogueEntry(ctx context.Context, p string, parent *in
 			// row the other writer created: everything below it that the
 			// other writer had not catalogued yet was left out of the pass,
 			// and a full scan finished with a hole in its catalogue.
+			if obj.Unanswered() != "" {
+				s.leaveUnanswered(ctx, raced, obj, c, b)
+				return raced, false, nil
+			}
 			s.refreshEntry(ctx, raced, obj, c, b)
 			return raced, raced.Type == model.NodeTypeDirectory, nil
 		} else {
@@ -892,6 +905,10 @@ func (s *storageSyncer) catalogueEntry(ctx context.Context, p string, parent *in
 	}
 	s.recordLinkState(ctx, created, obj)
 	b.index = append(b.index, created)
+	if obj.Unanswered() != "" {
+		s.leaveUnanswered(ctx, created, obj, c, b)
+		return created, false, nil
+	}
 	// A file nobody wrote through filex, catalogued for the first
 	// time. This — not the drift branch below — is the first import
 	// of an existing storage, and the reason the hook exists.

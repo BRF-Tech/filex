@@ -49,6 +49,8 @@ const error = ref<string | null>(null);
 
 const restoreTarget = ref<NodeVersion | null>(null);
 const snapshotCurrent = ref(true);
+/** The server keeps the current content on every restore: nothing to ask. */
+const restoreSavesCurrent = ref(false);
 const restoring = ref(false);
 const restoreOpen = computed({
   get: () => restoreTarget.value !== null,
@@ -95,6 +97,7 @@ async function load() {
     const h = await versionsApi.history(nodeId.value);
     versions.value = h.versions;
     file.value = h.file;
+    restoreSavesCurrent.value = h.restoreSavesCurrent;
   } catch (e: unknown) {
     error.value = extractError(e, t('versions.loadFailed'));
   } finally {
@@ -256,15 +259,20 @@ function onRowAction(key: string, row: NodeVersion) {
       <p v-if="restoreTarget" class="text-sm text-zinc-700 dark:text-zinc-300">
         {{ t('versions.restoreModalBody', { n: restoreTarget.version_n }) }}
       </p>
-      <label class="mt-3 inline-flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
-        <input
-          v-model="snapshotCurrent"
-          type="checkbox"
-          class="rounded border-zinc-300 dark:border-zinc-700"
-        />
-        {{ t('versions.snapshotCurrent') }}
-      </label>
-      <p class="mt-1 text-xs text-zinc-500">{{ t('versions.snapshotCurrentHint') }}</p>
+      <p v-if="restoreSavesCurrent" class="mt-3 text-sm text-zinc-500" data-testid="restore-saves-current">
+        {{ t('versions.currentSaved') }}
+      </p>
+      <template v-else>
+        <label class="mt-3 inline-flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+          <input
+            v-model="snapshotCurrent"
+            type="checkbox"
+            class="rounded border-zinc-300 dark:border-zinc-700"
+          />
+          {{ t('versions.snapshotCurrent') }}
+        </label>
+        <p class="mt-1 text-xs text-zinc-500">{{ t('versions.snapshotCurrentHint') }}</p>
+      </template>
       <template #footer>
         <Button variant="ghost" :disabled="restoring" @click="restoreTarget = null">
           {{ t('common.cancel') }}

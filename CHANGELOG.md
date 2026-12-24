@@ -7,6 +7,128 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.74.1] - 2026-12-24
+
+A patch for everyone: please upgrade. Several of its fixes are about content
+the version history could lose: restoring the oldest version of a full history,
+two saves of one file at the same moment, and a save through a Windows network
+drive, which left an empty version beside every real one and, with a short
+history, pushed out the only content it had. Windows' and every other WebDAV
+client now also get a whole folder listing or an error, never a short list, and
+a question about rights that the database does not answer is refused
+everywhere. There is nothing to configure and no migration.
+
+### Security
+
+- **A question about rights that the database does not answer is a refusal
+  everywhere.** WebDAV: a download is refused with a 503 when filex cannot look
+  up the storage or the caller's rights. Until now the check for the download
+  permission was skipped in that case, so an account allowed to see a file but
+  not to download it could be served its content. Search (web, explorer, the
+  agent API and MCP): when the caller's rights cannot be read, the search fails
+  instead of returning hits it could not check, which could carry the names,
+  and in a content search text snippets, of files the caller may not see.
+
+### Fixed
+
+- **A file being stored is never read half.** A file sent in parts is listed as
+  soon as its last part is in, and read from there until the storage has it. A
+  download that asked at that very moment could get the old bytes of an
+  overwritten file or a `503`; one still running when the storage had the file
+  was cut short; and a folder listed from the disk showed the size written so
+  far. All three now give the whole file.
+- **A PDF opens where the browser says it has no PDF viewer of its own**, as an
+  Android app's WebView does: the preview could only offer it in a new tab.
+  filex's own viewer now draws it there, page by page as they come into view.
+  Every other browser goes on showing it in its own viewer.
+- **A 3D model opens under a sign-in held in a header**, as in filex's phone
+  apps. The viewer now fetches the model with the sign-in, as it does pictures
+  since 0.69.2.
+- **An app's screen uses the pdf.js files the host named.** `pdfWorkerUrl`
+  reached the file viewer only. The new `pdfCMapUrl` and `pdfWasmUrl` name the
+  folders of pdf.js's character maps and picture decoders, for older East Asian
+  PDFs and scans; without them nothing changes.
+  ([docs/INTEGRATION.md](docs/INTEGRATION.md#pdfjss-own-files))
+- **A save through a Windows network drive leaves one version, not two**
+  (GitHub #201). Windows' WebDAV client empties the file and then writes the
+  content, and filex kept the empty state in between as a version of its own:
+  half of the retention limit went to versions with nothing in them, and a new
+  file's first version was always empty. With one version kept, the empty one
+  pushed out the only content the history had. An empty state is no longer kept
+  when the same person writes the content over it within 10 seconds; a file
+  somebody empties and leaves empty for longer still is, and content is kept in
+  every case. The rule is in
+  [TRASH-VERSIONING.md](docs/TRASH-VERSIONING.md#what-triggers-a-snapshot).
+- **Restoring the oldest version of a full history no longer loses it.** A
+  restore keeps the content it replaces, and with 20 versions kept (or the
+  number set under Protection) that pushed out the oldest one, before it was
+  read: the restore failed and the version was gone. With one version kept,
+  every restore failed so. The version being restored now stays until it is
+  back, and the history is at its limit afterwards. A version that does not
+  exist, or belongs to another file, is refused with a 404 before anything is
+  changed; it was a 500, after a version had been taken and another pushed out.
+- **A trim of the version history that the database stops half-way takes no
+  content with it.** Versions over the limit are dropped row by row and their
+  content after them; when the database refused one of the rows, filex deleted
+  the content of all of them, and the versions still listed could not be
+  restored any more.
+- **Two versions of one file taken at the same moment are both kept.** Two
+  saves, or a save and a restore, could take the same version number: the
+  second one failed and deleted the first one's content on its way out, so the
+  history listed a version with nothing behind it. Versions of a file are now
+  taken one after the other, and each one's content is stored under a name of
+  its own, so several servers on one database cannot meet there either.
+  Versions you already have are read as before.
+- **A version is recorded with the size of the content it holds.** A snapshot
+  that waited for another one of the same file described the file as it was
+  before the wait.
+- **Replacing a file while the database does not answer leaves no version
+  without content.** When filex cannot tell whether the version was recorded,
+  the replaced content stays both in the trash and with the version.
+- **A restore runs to its end when the browser that asked for it goes away.**
+  It could stop with the file already replaced and filex still describing the
+  old one.
+- **Restoring a version no longer offers a choice that did nothing**
+  (GitHub #202). With *Keep a version before overwriting* on, which is the
+  default, a restore keeps the current content whatever the checkbox said. The
+  restore dialogs now say so, and show the checkbox only when that setting is
+  off or `FILEX_VERSIONS_FAIL_OPEN=1` lets a write through without a version.
+  `GET /api/files/versions` carries the answer as `restore_saves_current`.
+- **A WebDAV folder listing is whole when a file in it is deleted meanwhile**
+  (GitHub #201). Office deletes its lock file just as Windows lists the folder
+  again; the listing broke off in the middle, ended in "Internal Server Error"
+  after the XML, and the log said 500 with "superfluous response.WriteHeader".
+  The file that is gone is now left out. When the storage or the database does
+  not answer, or a local disk fails (a read error, a network mount gone stale),
+  the listing fails, so a sync client never takes a short list for deleted
+  files. One exception, as before: inside the folder asked for, a file or a
+  folder that filex's own system account may not read is left out. Such a
+  folder asked for itself still answers as an empty one.
+- **An entry a local disk names and cannot describe stays in its folder**: a
+  dead rclone or sshfs mount, a network file gone stale, a disk error. It was
+  silently left out, and the storage scan then took it, and everything filex
+  knew below it, for deleted. The explorer now lists it with the warning an
+  entry gets when its storage gives no answer, the scan goes on with the rest
+  and keeps the shares, versions and figures it has, and a replica's first copy
+  counts it as failed. Moving or copying its folder to another storage fails
+  with the reason and leaves the source as it was. WebDAV fails the listing, and S3 does for a file, rather
+  than send a size nobody gave. An entry that is gone, or that filex may not
+  read, is still left out.
+- **WebDAV answers 503, not 404, when the database does not answer the question
+  about a storage**, to reads and writes, to a copy into another storage and on
+  `/dav/` itself. A 404 says that the storage and everything in it is gone.
+  Signing in while the database does not answer is still refused with a 401.
+- **SFTP, FTPS, NFS and S3 answer a failure, not "no such file", when the
+  database does not answer the question about a storage**, and the list of
+  storages fails instead of leaving one out. A sync client read either as
+  deleted. The answer is `SSH_FX_FAILURE`, a 550 "internal error" with a
+  request id, `NFS3ERR_IO` and a 500 `InternalError`, the same for a storage
+  you may not see and for one that does not exist. NFS cannot say it for a
+  listing, so there the answer is "permission denied".
+- **Writing to a storage you may not see answers 404 over WebDAV**, as reading
+  it does and as a storage that does not exist; it was a 403, which said that
+  the storage is there.
+
 ## [0.74.0] - 2026-12-23
 
 A minor for three groups. If you run several tenants, a tenant's administrator

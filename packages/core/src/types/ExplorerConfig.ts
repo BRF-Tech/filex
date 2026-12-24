@@ -556,6 +556,21 @@ export interface ExplorerConfig {
   pdfWorkerUrl?: string;
 
   /**
+   * The folder of pdf.js's character maps (`cmaps/` of `pdfjs-dist`, the same
+   * version as the worker). Older Chinese, Japanese and Korean PDFs name
+   * their letters by them and are drawn without those letters otherwise.
+   * They are not shipped with this package.
+   */
+  pdfCMapUrl?: string;
+
+  /**
+   * The folder of pdf.js's decoders (`wasm/` of `pdfjs-dist`, the same
+   * version as the worker): JPEG 2000 and JBIG2 pictures, the way many
+   * scanners save a page. They are not shipped with this package.
+   */
+  pdfWasmUrl?: string;
+
+  /**
    * Standalone full-screen viewer route. The PreviewModal toolbar's
    * "Open in new tab" button navigates to
    * `${viewerBaseUrl}?path=…&storage=…&type=…`. The consumer wires

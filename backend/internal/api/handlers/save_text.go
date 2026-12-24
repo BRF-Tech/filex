@@ -82,7 +82,7 @@ import (
 // VersionSnapshotter is the narrow surface save-text needs to capture
 // a snapshot before a destructive write.
 type VersionSnapshotter interface {
-	Snapshot(ctx context.Context, nodeID int64) (*model.NodeVersion, error)
+	SnapshotReplaced(ctx context.Context, node *model.Node) (*model.NodeVersion, error)
 }
 
 // SaveText handles plain-text edits from the SFC's code/markdown viewer.
@@ -335,7 +335,7 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 	// the same reason every other write surface is: losing history is not a
 	// reason to also lose the file.
 	if existing != nil && h.Versions != nil {
-		if _, snapErr := h.Versions.Snapshot(r.Context(), existing.ID); snapErr != nil {
+		if _, snapErr := h.Versions.SnapshotReplaced(r.Context(), existing); snapErr != nil {
 			writeSnapshotFailed(w, r, "save-text: snapshot", snapErr,
 				slog.Int64("node", existing.ID), slog.Int64("storage", storageID),
 				slog.String("path", rel))

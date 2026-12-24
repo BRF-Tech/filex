@@ -18,6 +18,7 @@ import type { LocaleCode, ThemeMode } from '../../types/ExplorerConfig';
 import type { PluginSurfaceStore } from '../../composables/usePluginSurface';
 import type { FileRefResolver } from '../../types/Plugins';
 import { useLocale } from '../../composables/useLocale';
+import { passPdfFiles } from '../../composables/usePdfFiles';
 import SurfaceRenderer, { type SurfaceApi } from './SurfaceRenderer.vue';
 
 const props = defineProps<{
@@ -44,7 +45,16 @@ const props = defineProps<{
   layout?: 'inline' | 'page';
   /** Where the document may grow to in `page` layout — the frame's own box. */
   pageHeight?: string;
+  /**
+   * Where pdf.js takes its files from (ExplorerConfig), for a frame that is
+   * not inside an explorer: inside one, the explorer's config is used.
+   */
+  pdfWorkerUrl?: string | null;
+  pdfCMapUrl?: string | null;
+  pdfWasmUrl?: string | null;
 }>();
+
+passPdfFiles(() => props);
 
 const { t } = useLocale(() => props.locale);
 </script>

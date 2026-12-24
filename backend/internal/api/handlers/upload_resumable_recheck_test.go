@@ -22,11 +22,17 @@ import (
 )
 
 // withKey is the fixture used by a client that holds only an API key.
-func (f *stagedFixture) withKey(t *testing.T, scopes string) (*stagedFixture, int64) {
+func (f *stagedFixture) withKey(t *testing.T, scopes string, lives time.Duration) (*stagedFixture, int64) {
 	t.Helper()
+	var until *time.Time
+	if lives > 0 {
+		at := time.Now().Add(lives)
+		until = &at
+	}
 	const plain = "a-phone-key"
 	tok, err := f.store.CreateAPIToken(context.Background(), &model.APIToken{
 		UserID: f.userID, Label: "phone", TokenHash: apitoken.HashToken(plain), Scopes: scopes, Kind: model.TokenKindApp,
+		ExpiresAt: until,
 	})
 	require.NoError(t, err)
 	phone := *f
@@ -47,6 +53,7 @@ type takenBack struct {
 	scopes string // "": the person's own session
 	do     func(t *testing.T, f *stagedFixture, key int64)
 	status int
+	lives  time.Duration // 0: the key does not run out
 }
 
 func takenBackCases() []takenBack {
@@ -62,11 +69,12 @@ func takenBackCases() []takenBack {
 	return []takenBack{
 		{"the key is deleted", "read,write", func(t *testing.T, f *stagedFixture, key int64) {
 			require.NoError(t, f.store.DeleteAPIToken(ctx, key))
-		}, http.StatusUnauthorized},
-		{"the key may only read", "read,write", scopes("read"), http.StatusForbidden},
-		{"the key is held to another folder", "read,write", scopes("read,write,root:main://other"), http.StatusForbidden},
-		{"the key's account is switched off", "read,write", off, http.StatusForbidden},
-		{"the session's account is switched off", "", off, http.StatusForbidden},
+		}, http.StatusUnauthorized, 0},
+		{"the key runs out", "read,write", func(*testing.T, *stagedFixture, int64) { time.Sleep(3 * time.Second) }, http.StatusUnauthorized, 2 * time.Second},
+		{"the key may only read", "read,write", scopes("read"), http.StatusForbidden, 0},
+		{"the key is held to another folder", "read,write", scopes("read,write,root:main://other"), http.StatusForbidden, 0},
+		{"the key's account is switched off", "read,write", off, http.StatusForbidden, 0},
+		{"the session's account is switched off", "", off, http.StatusForbidden, 0},
 	}
 }
 
@@ -74,11 +82,11 @@ func (c takenBack) client(t *testing.T, f *stagedFixture) (*stagedFixture, int64
 	if c.scopes == "" {
 		return f, 0
 	}
-	return f.withKey(t, c.scopes)
+	return f.withKey(t, c.scopes, c.lives)
 }
 
 func TestResumable_WhatIsTakenBackMeanwhileStoresNothing(t *testing.T) {
-	for _, c := range append(takenBackCases(), takenBack{"nothing is", "read,write", func(*testing.T, *stagedFixture, int64) {}, http.StatusCreated}) {
+	for _, c := range append(takenBackCases(), takenBack{"nothing is", "read,write", func(*testing.T, *stagedFixture, int64) {}, http.StatusCreated, 0}) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newStagedFixture(t)
 			by, key := c.client(t, f)

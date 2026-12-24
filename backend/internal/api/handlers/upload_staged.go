@@ -757,9 +757,6 @@ func (h *StagedUpload) commitRow(w http.ResponseWriter, r *http.Request, row *mo
 	}
 
 	bg := context.WithoutCancel(r.Context())
-	if err := h.Store.AttachStagedUploadTarget(bg, row.ID, node.ID, 0); err != nil {
-		slog.Warn("staged upload: attach node", slog.String("id", row.ID), slog.String("err", err.Error()))
-	}
 	if err := h.Store.UpdateStagedUploadState(bg, row.ID, model.StagedUploadCommitting, ""); err != nil {
 		writeInternal(w, r, "state", err)
 		return nil, false
@@ -1334,6 +1331,11 @@ func (p *partSection) Seek(offset int64, whence int) (int64, error) {
 // ETag would let a client that has the old file revalidate, get a 304 and keep
 // the version it was just told had been replaced. The transfer overwrites it
 // with the backend's own ETag when the bytes land.
+//
+// ⚠ One transaction: the row, its "staged" and the session that holds its
+// bytes are seen together or not at all. Written one after the other, a
+// download in between met the new size over the old bytes (an overwrite), or
+// a staged file no session answered for.
 func (h *StagedUpload) publishStagedNode(ctx context.Context, row *model.StagedUpload, mime string, m *staging.Manifest, digest string) (*model.Node, error) {
 	// The transfer binds the upload's OWN digest to the stored file, read
 	// from its staging; the node's row may say another upload's by then.
@@ -1348,6 +1350,25 @@ func (h *StagedUpload) publishStagedNode(ctx context.Context, row *model.StagedU
 	if m != nil {
 		etag = m.CompositeETag()
 	}
+	var published *model.Node
+	err := h.Store.WithTx(ctx, func(ctx context.Context) error {
+		node, err := h.stagedNode(ctx, row, clean, hash, mime, etag, digest)
+		if err != nil {
+			return err
+		}
+		published = node
+		return h.Store.AttachStagedUploadTarget(ctx, row.ID, node.ID, 0)
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.Manager.indexNode(ctx, published)
+	return published, nil
+}
+
+// stagedNode is the row publishStagedNode writes: the one at the path, or a
+// new one.
+func (h *StagedUpload) stagedNode(ctx context.Context, row *model.StagedUpload, clean, hash, mime, etag, digest string) (*model.Node, error) {
 	if existing, _ := h.Store.GetNodeByPath(ctx, row.StorageID, hash); existing != nil {
 		if err := h.Store.UpdateNodeMeta(db.WithNodeDigest(ctx, digest), existing.ID, row.TotalSize, mime, etag, time.Now()); err != nil {
 			return nil, err
@@ -1355,15 +1376,10 @@ func (h *StagedUpload) publishStagedNode(ctx context.Context, row *model.StagedU
 		if err := h.Store.SetNodeTransferState(ctx, existing.ID, model.TransferStateStaged); err != nil {
 			return nil, err
 		}
-		fresh, err := h.Store.GetNode(ctx, existing.ID)
-		if err != nil {
-			return existing, nil
-		}
-		h.Manager.indexNode(ctx, fresh)
-		return fresh, nil
+		return h.Store.GetNode(ctx, existing.ID)
 	}
 	parentID, _ := h.Manager.lookupDirID(ctx, row.StorageID, path.Dir(clean))
-	n := &model.Node{
+	return h.Store.CreateNode(ctx, &model.Node{
 		StorageID:     row.StorageID,
 		ParentID:      parentID,
 		Name:          path.Base(clean),
@@ -1377,13 +1393,7 @@ func (h *StagedUpload) publishStagedNode(ctx context.Context, row *model.StagedU
 		SHA256:        digest,
 		SyncState:     model.SyncStateSynced,
 		TransferState: model.TransferStateStaged,
-	}
-	created, err := h.Store.CreateNode(ctx, n)
-	if err != nil {
-		return nil, err
-	}
-	h.Manager.indexNode(ctx, created)
-	return created, nil
+	})
 }
 
 // ── sweeper ─────────────────────────────────────────────────────────────────

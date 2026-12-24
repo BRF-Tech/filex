@@ -1255,7 +1255,8 @@ snapshotted, and a snapshot that fails refuses the write with 503
 `SNAPSHOT_FAILED` instead of destroying them unrecoverably - and
 `writehook.OnFileWritten` after, which is also what finally makes a restore emit
 `file.updated` to webhook subscribers. `snapshot_current` is honoured only when
-the guard is switched off (`FILEX_VERSIONS_ON_OVERWRITE=0`), so the same bytes
+the guard is switched off (`FILEX_VERSIONS_ON_OVERWRITE=0`) or fails open
+(`FILEX_VERSIONS_FAIL_OPEN=1`), so the same bytes
 are never recorded twice.
 
 ⚠ The admin hard-delete's RBAC check is redundant today: the route is behind

@@ -31,7 +31,11 @@ import (
 //     again, sending the whole file each time (issue #159);
 //   - a PUT with no Content-Length past the owner's quota, which only Close
 //     can see: 507 Insufficient Storage, what preGate answers when it can
-//     tell from the Content-Length (RFC 4331 §5).
+//     tell from the Content-Length (RFC 4331 §5);
+//   - a question the catalogue did not answer: 503 Service Unavailable. It
+//     was a 404, and the client took the storage and everything in it for
+//     deleted. The answer is the same for every name, so it tells nobody
+//     which storages there are.
 
 // refusal is what the storage, or the quota, refused a request for.
 type refusal int32
@@ -42,6 +46,7 @@ const (
 	refusedTooLarge
 	refusedTenantQuota
 	refusedQuota
+	refusedUnavailable
 )
 
 type refusalNoteKey struct{}
@@ -90,11 +95,19 @@ func noteQuota(ctx context.Context, err error) error {
 	return err
 }
 
+// noteUnavailable notes on the request that filex itself could not answer, and
+// hands err back.
+func noteUnavailable(ctx context.Context, err error) error {
+	note(ctx, refusedUnavailable)
+	return err
+}
+
 // The words the client reads instead of the library's status text.
 const (
 	tooLongText  = "a name in this path is too long for this storage\n"
 	tooLargeText = "the file is larger than this storage takes\n"
 	quotaText    = "quota exceeded\n"
+	unavailText  = "filex cannot look this up at the moment, try again"
 )
 
 // answer is the status and the words a refusal goes out with.
@@ -108,6 +121,8 @@ func (r refusal) answer() (int, string) {
 		return http.StatusInsufficientStorage, "tenant storage quota exceeded\n"
 	case refusedQuota:
 		return http.StatusInsufficientStorage, quotaText
+	case refusedUnavailable:
+		return http.StatusServiceUnavailable, unavailText + "\n"
 	}
 	return 0, ""
 }

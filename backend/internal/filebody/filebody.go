@@ -211,7 +211,45 @@ type Source struct {
 // message) when the node claims to be staged and the staging area cannot back
 // that claim. Resolve fails BEFORE any header or byte is written, which is the
 // whole reason the manifest is read here and not lazily at Open time.
+//
+// A transfer may finish between reading the row and reading its session. The
+// row is asked once more then: stored means the driver has the bytes.
 func (r *Resolver) Resolve(ctx context.Context, drv storage.Driver, storageID int64, rel string, node *model.Node) (*Source, error) {
+	src, err := r.resolve(ctx, drv, storageID, rel, node)
+	if err == nil || src == nil || src.node == nil {
+		return src, err
+	}
+	if now := src.landed(ctx); now != nil {
+		return now, nil
+	}
+	return nil, err
+}
+
+// landed is the source again, on the driver, once its transfer has finished;
+// nil while the row still says the bytes are staged.
+func (s *Source) landed(ctx context.Context) *Source {
+	if s.res == nil || s.res.store == nil || s.node == nil {
+		return nil
+	}
+	n, err := s.res.store.GetNode(ctx, s.node.ID)
+	if err != nil || n == nil || n.DeletedAt != nil || stagedBytes(n.TransferState) {
+		return nil
+	}
+	return &Source{drv: s.drv, rel: s.rel, res: s.res, storageID: s.storageID, NodeID: n.ID, node: n}
+}
+
+// sameLanded is landed for a caller that may have described the file already
+// (its size, its ETag): nil too when the row is another upload's by now.
+func (s *Source) sameLanded(ctx context.Context) *Source {
+	now := s.landed(ctx)
+	if now == nil || now.node.Size != s.man.TotalSize ||
+		(s.node.SHA256 != "" && now.node.SHA256 != "" && now.node.SHA256 != s.node.SHA256) {
+		return nil
+	}
+	return now
+}
+
+func (r *Resolver) resolve(ctx context.Context, drv storage.Driver, storageID int64, rel string, node *model.Node) (*Source, error) {
 	src := &Source{drv: drv, rel: rel, res: r, storageID: storageID}
 	if r == nil {
 		return src, nil
@@ -239,25 +277,25 @@ func (r *Resolver) Resolve(ctx context.Context, drv storage.Driver, storageID in
 	}
 
 	if r.store == nil {
-		return nil, fmt.Errorf("%w: node %d (%s) is staged but no catalogue is wired", ErrStagingGone, node.ID, node.Path)
+		return src, fmt.Errorf("%w: node %d (%s) is staged but no catalogue is wired", ErrStagingGone, node.ID, node.Path)
 	}
 	if r.area == nil || !r.area.Enabled() {
-		return nil, fmt.Errorf("%w: node %d (%s) is staged but no staging area is configured", ErrStagingGone, node.ID, node.Path)
+		return src, fmt.Errorf("%w: node %d (%s) is staged but no staging area is configured", ErrStagingGone, node.ID, node.Path)
 	}
 	row, err := r.store.GetStagedUploadByNode(ctx, node.ID)
 	if err != nil || row == nil {
-		return nil, fmt.Errorf("%w: no staging session for node %d (%s)", ErrStagingGone, node.ID, node.Path)
+		return src, fmt.Errorf("%w: no staging session for node %d (%s)", ErrStagingGone, node.ID, node.Path)
 	}
 	man, err := r.area.Manifest(row.ID)
 	if err != nil {
-		return nil, fmt.Errorf("%w: staging %s for node %d (%s): %v", ErrStagingGone, row.ID, node.ID, node.Path, err)
+		return src, fmt.Errorf("%w: staging %s for node %d (%s): %v", ErrStagingGone, row.ID, node.ID, node.Path, err)
 	}
 	// A node only reaches "staged" through a commit, and a commit refuses an
 	// incomplete manifest — so an incomplete one here means the staging
 	// directory was damaged after the fact. Assembling it would hand out a
 	// silently truncated file.
 	if !man.Complete() {
-		return nil, fmt.Errorf("%w: staging %s for node %d (%s) holds %d of %d bytes",
+		return src, fmt.Errorf("%w: staging %s for node %d (%s) holds %d of %d bytes",
 			ErrStagingGone, row.ID, node.ID, node.Path, man.Offset(), man.TotalSize)
 	}
 	src.Staged, src.UploadID, src.area, src.man = true, row.ID, r.area, man
@@ -336,6 +374,9 @@ func (s *Source) Open(ctx context.Context) (io.ReadCloser, error) {
 	}
 	rd, err := s.area.Open(s.UploadID)
 	if err != nil {
+		if now := s.sameLanded(ctx); now != nil {
+			return now.Open(ctx)
+		}
 		return nil, fmt.Errorf("%w: staging %s: %v", ErrStagingGone, s.UploadID, err)
 	}
 	return rd, nil
@@ -411,6 +452,9 @@ func (s *Source) ReadRange(ctx context.Context, off, length int64) (io.ReadClose
 	}
 	rd, err := s.area.Open(s.UploadID)
 	if err != nil {
+		if now := s.sameLanded(ctx); now != nil {
+			return now.ReadRange(ctx, off, length)
+		}
 		return nil, fmt.Errorf("%w: staging %s: %v", ErrStagingGone, s.UploadID, err)
 	}
 	if off >= rd.Size() {

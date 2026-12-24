@@ -37,6 +37,7 @@ import {
 import { useSelection } from './composables/useSelection';
 import { useKeyboardShortcuts } from './composables/useKeyboardShortcuts';
 import { EXPLORER_LOCALE, useLocale, localeTag } from './composables/useLocale';
+import { passPdfFiles } from './composables/usePdfFiles';
 import { useSystemDark } from './composables/useSystemDark';
 import { usePendingOps, type PendingOp } from './composables/usePendingOps';
 import { usePluginActions } from './composables/usePluginActions'; /* App plugins — docs/APP-PLUGINS-API.md */
@@ -599,6 +600,8 @@ onMounted(loadOwnPermissions);
 
 // Every dialog under this explorer speaks its language (EXPLORER_LOCALE).
 provide(EXPLORER_LOCALE, () => locale.value);
+// Whatever draws a PDF under this explorer takes pdf.js's files from here.
+passPdfFiles(() => props.config);
 /* surucu:d1-sort — the alphabet the `type` key sorts in (lib/sortOrder sorts
  * by the word the Type column PRINTS, so "Image" and "Görsel" each fall in
  * their own order).

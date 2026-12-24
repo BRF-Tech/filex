@@ -28,8 +28,8 @@
  *     offers the Download and the apps that open it.
  *   - A PDF is fetched only where the page can draw one
  *     (`navigator.pdfViewerEnabled`). A phone's WebView has no PDF viewer at
- *     all: there the `<object>` shows its own "cannot show it here" either
- *     way, and the fetch would only spend the bytes.
+ *     all: there filex's own viewer (viewers/PdfViewer) fetches the file and
+ *     draws it.
  *
  * A source that is already in memory (`blob:`, `data:` - an encrypted
  * folder's decrypted copy) is never fetched again.

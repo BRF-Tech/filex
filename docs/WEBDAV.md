@@ -224,7 +224,11 @@ WebDAV enforces exactly the same authorization model as the web UI:
   RBAC-enabled storage that means: at least one grant.
 - On RBAC storages, per-folder/file **grants** apply: `viewer` can browse and
   download, `editor`/`owner` can also write. Paths outside your grants
-  answer **404** (not 403), so the tree never leaks what exists.
+  answer **404** (not 403), so the tree never leaks what exists. A storage you
+  have no grant on answers **404** to a write as well.
+- When the database does not answer the question about a storage, the request
+  is a **503**, whether that storage exists or not: try again later. When it
+  does not answer while you sign in, the answer is still **401**.
 - **Read-only storages** and grant levels below editor make every mutation
   (`PUT`, `DELETE`, `MKCOL`, `MOVE`, `COPY`, `LOCK`) return **403**.
 - Admin accounts see and write everything (subject only to the storage
@@ -326,6 +330,18 @@ NFS**, [PROTOCOLS.md → NFSv3](PROTOCOLS.md#nfsv3)).
   (its own timeout, a proxy's) stopped it between two objects and left the
   folder half in the trash, or half at its new name. List the folder again to
   see the result.
+- **A listing is whole or it fails.** A file deleted while its folder is being
+  listed is left out; when the storage or the database does not answer, the
+  `PROPFIND` fails instead of answering with fewer files, because a one-way
+  sync client deletes its copy of what is missing. A listing that breaks off in
+  the middle is a `207` whose XML is not valid: take it for the failure it is.
+  A folder that holds a dead mount (a crashed rclone or sshfs) fails so too;
+  the explorer lists it, with a warning on the mount.
+  ⚠ **One exception:** inside the folder asked for, a file or folder the
+  server's own system account may not read (`EACCES`) is left out, and such a
+  folder asked for itself answers as an empty one. filex cannot tell a
+  client about it, so check the permissions on the disk before you mirror such
+  a folder with a client that deletes.
 - **Cross-storage MOVE is not supported** (drivers can't rename across
   backends) - the server answers `502`; do COPY + DELETE instead. COPY
   across storages works (it streams through the server).

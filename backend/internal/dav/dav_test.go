@@ -445,9 +445,9 @@ func TestRBACStorageHiddenWithoutGrant(t *testing.T) {
 	require.NotContains(t, bodyString(t, resp), "gizli")
 	resp = ha.req(t, "PROPFIND", "/dav/gizli/", "kullanici@test.local", "UserPass!1", "", map[string]string{"Depth": "1"})
 	require.Equal(t, http.StatusNotFound, resp.StatusCode)
-	// Writes are refused too (403 — write gate runs before visibility).
+	// A write too: a 403 would say that the storage is there.
 	resp = ha.req(t, http.MethodPut, "/dav/gizli/x.txt", "kullanici@test.local", "UserPass!1", "x", nil)
-	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+	require.Equal(t, http.StatusNotFound, resp.StatusCode)
 
 	// Admin still sees it.
 	resp = ha.req(t, "PROPFIND", "/dav/", ha.adminEmail, ha.adminPass, "", map[string]string{"Depth": "1"})

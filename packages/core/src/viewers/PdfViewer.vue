@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { requestFailure, sayFailure } from '../lib/errorWords';
 /**
- * PdfViewer — rich PDF preview/edit via `pdfjs-dist`.
+ * PdfViewer — rich PDF preview/edit via `pdfjs-dist`. The preview window opens
+ * it where the browser has no PDF viewer of its own (lib/mediaSource
+ * `inlinePdfViewer`): a phone's WebView.
  *
  * Lazy-imports `pdfjs-dist/legacy/build/pdf` (~600 KB; the worker is
  * loaded as a separate script). Renders pages on-demand to canvases:
@@ -24,6 +26,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue'
 import { actionIconSvg } from '../lib/actionIcons'; /* ikon:emoji */
 import { fileIconTile } from '../lib/fileIcons'; /* ikon:emoji */
 import { fetchViewerArrayBuffer } from '../composables/useViewerFetch';
+import { pdfFolderOptions, usePdfFiles } from '../composables/usePdfFiles';
+import { inlinePdfViewer } from '../lib/mediaSource';
 import { loadPdfjs } from '../lib/pdfjsLoader';
 
 const props = defineProps<{
@@ -32,6 +36,9 @@ const props = defineProps<{
   mime?: string;
   ext: string;
   pdfWorkerUrl?: string;
+  /** The folders of pdf.js's character maps and decoders (ExplorerConfig). */
+  pdfCMapUrl?: string;
+  pdfWasmUrl?: string;
   pdfSaveUrl?: string;
   t?: (key: string) => string;
   authHeaders?: () => Record<string, string> | Promise<Record<string, string>>;
@@ -42,7 +49,10 @@ const emit = defineEmits<{
   (e: 'fallback'): void;
 }>();
 
+const pdfFiles = usePdfFiles(() => props);
+
 const containerEl = ref<HTMLDivElement | null>(null);
+const paneEl = ref<HTMLDivElement | null>(null); // what scrolls
 const error = ref<string | null>(null);
 const loading = ref(true);
 const totalPages = ref(0);
@@ -63,22 +73,26 @@ let renderToken = 0;
 async function ensurePdfjs(): Promise<any | null> {
   if (pdfjs) return pdfjs;
   // One loader for every pdf.js consumer in the package (lib/pdfjsLoader):
-  // the legacy build, the host's worker URL or the pinned CDN copy.
-  pdfjs = await loadPdfjs(props.pdfWorkerUrl);
+  // the legacy build, and the host's worker URL or the copy this package ships.
+  pdfjs = await loadPdfjs(pdfFiles().pdfWorkerUrl);
   return pdfjs;
 }
 
 // useNativeViewer flips the renderer to <embed type="application/pdf">
 // when pdfjs.getDocument throws (worker fetch blocked, or pdfjs not
-// installed). All evergreen browsers ship a
-// built-in PDF viewer at the embed level, so this is a graceful
-// fallback rather than the "open in new tab" lifeboat the toolbar
-// already exposes.
+// installed). Where the browser has no PDF viewer the embed would be an empty
+// box, so the parent is told too (`fallback`) and says so.
 const useNativeViewer = ref(false);
+
+function giveUp(): void {
+  useNativeViewer.value = true;
+  if (!inlinePdfViewer()) emit('fallback');
+}
 
 async function load(): Promise<void> {
   loading.value = true;
   error.value = null;
+  useNativeViewer.value = false;
   searchResults.value = 0;
   pageRenderState.clear();
   pageEls.clear();
@@ -117,15 +131,22 @@ async function load(): Promise<void> {
     pdfDoc = await lib.getDocument({
       data: buf,
       enableXfa: true,
+      ...pdfFolderOptions(pdfFiles()),
     }).promise;
 
     if (myToken !== renderToken) return;
     totalPages.value = pdfDoc.numPages;
 
+    const first = (await pdfDoc.getPage(1)).getViewport({ scale: 1 });
     await nextTick();
-    buildPagePlaceholders();
+    if (myToken !== renderToken) return;
+    // A page wider than the pane (a phone upright) opens as wide as the pane.
+    const room = paneWidth();
+    scale.value = room > 0 ? Math.min(1, Math.max(0.25, room / first.width)) : 1;
+    buildPagePlaceholders(first.width * scale.value, first.height * scale.value);
     setupObserver();
   } catch (err) {
+    if (myToken !== renderToken) return;
     // Worker fetch blocked (CSP), unsupported runtime, etc. —
     // hand off to the browser's PDF viewer instead of a dead error
     // panel. Captures the original message in case operators want
@@ -133,13 +154,18 @@ async function load(): Promise<void> {
     if (typeof console !== 'undefined') {
       console.warn('[filex/PdfViewer] pdfjs failed, using native embed:', err);
     }
-    useNativeViewer.value = true;
+    giveUp();
   } finally {
-    loading.value = false;
+    if (myToken === renderToken) loading.value = false;
   }
 }
 
-function buildPagePlaceholders(): void {
+/** The width a page has in the pane, its padding taken off. */
+function paneWidth(): number {
+  return (paneEl.value?.clientWidth ?? 0) - 32;
+}
+
+function buildPagePlaceholders(width: number, height: number): void {
   if (!containerEl.value) return;
   for (let i = 1; i <= totalPages.value; i++) {
     const wrap = document.createElement('div');
@@ -149,8 +175,8 @@ function buildPagePlaceholders(): void {
     wrap.style.margin = '12px auto';
     wrap.style.background = '#fff';
     wrap.style.boxShadow = '0 4px 16px rgba(0, 0, 0, 0.3)';
-    wrap.style.minHeight = '600px';
-    wrap.style.width = '816px';
+    wrap.style.minHeight = `${height}px`;
+    wrap.style.width = `${width}px`;
     containerEl.value.appendChild(wrap);
     pageEls.set(i, wrap);
     pageRenderState.set(i, 'pending');
@@ -176,7 +202,9 @@ function setupObserver(): void {
         }
       }
     },
-    { root: containerEl.value, threshold: [0, 0.5, 1] },
+    // ⚠ The pane scrolls, not the list of pages in it: with the list as the
+    // root every page is in view at once, and a long PDF is drawn whole.
+    { root: paneEl.value, threshold: [0, 0.5, 1] },
   );
   for (const el of pageEls.values()) {
     observer.observe(el);
@@ -234,7 +262,7 @@ async function rerenderAll(): Promise<void> {
       const el = pageEls.get(num);
       if (el && observer) {
         const rect = el.getBoundingClientRect();
-        const root = containerEl.value?.getBoundingClientRect();
+        const root = paneEl.value?.getBoundingClientRect();
         if (root && rect.bottom > root.top && rect.top < root.bottom) {
           pageRenderState.set(num, 'rendered');
           renderPage(num).catch(() => {
@@ -269,13 +297,12 @@ function zoomOut(): void {
   rerenderAll();
 }
 function fitWidth(): void {
-  if (!containerEl.value || !pdfDoc) return;
+  if (!pdfDoc) return;
   pdfDoc
     .getPage(1)
     .then((p: any) => {
       const v = p.getViewport({ scale: 1 });
-      const containerWidth = (containerEl.value?.clientWidth ?? 800) - 48;
-      scale.value = Math.max(0.25, Math.min(4, containerWidth / v.width));
+      scale.value = Math.max(0.25, Math.min(4, paneWidth() / v.width));
       rerenderAll();
     })
     .catch(() => {});
@@ -373,7 +400,7 @@ const typeTile = computed(() => fileIconTile({ type: 'file', extension: props.ex
 <template>
   <div class="filex-viewer-pdf">
     <div class="filex-viewer-pdf__bar">
-      <button type="button" class="filex-viewer-btn" :disabled="currentPage <= 1" @click="prev">‹</button>
+      <button type="button" class="filex-viewer-btn" :disabled="currentPage <= 1" :aria-label="tt('viewer.prev_page', 'Previous page')" @click="prev">‹</button>
       <input
         type="number"
         class="filex-viewer-pdf__page-input"
@@ -383,7 +410,7 @@ const typeTile = computed(() => fileIconTile({ type: 'file', extension: props.ex
         @change="(ev) => gotoPage(Number((ev.target as HTMLInputElement).value))"
       />
       <span class="filex-viewer-pdf__total">/ {{ totalPages }}</span>
-      <button type="button" class="filex-viewer-btn" :disabled="currentPage >= totalPages" @click="next">›</button>
+      <button type="button" class="filex-viewer-btn" :disabled="currentPage >= totalPages" :aria-label="tt('viewer.next_page', 'Next page')" @click="next">›</button>
       <span class="filex-viewer-spacer" />
       <button type="button" class="filex-viewer-btn" @click="zoomOut" :title="tt('viewer.zoom_out', 'Zoom out')">−</button>
       <span class="filex-viewer-pdf__zoom">{{ Math.round(scale * 100) }}%</span>
@@ -398,6 +425,7 @@ const typeTile = computed(() => fileIconTile({ type: 'file', extension: props.ex
       />
       <span v-if="searchResults > 0" class="filex-viewer-pdf__hits">{{ searchResults }}</span>
       <button
+        v-if="pdfSaveUrl"
         type="button"
         class="filex-viewer-btn"
         :class="{ 'is-active': annotationsOn }"
@@ -424,9 +452,9 @@ const typeTile = computed(() => fileIconTile({ type: 'file', extension: props.ex
         }}
       </button>
     </div>
-    <div class="filex-viewer-pdf__pane">
+    <div ref="paneEl" class="filex-viewer-pdf__pane">
       <!-- Browser-native PDF viewer fallback. Triggered when pdfjs
-           is missing or its worker can't load (CDN blocked / CSP). -->
+           is missing or its worker can't load (a wrong pdfWorkerUrl / CSP). -->
       <embed
         v-if="useNativeViewer"
         :src="props.url"

@@ -129,9 +129,8 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, p *protocol
 	// ⚠ Both ends are checked, with their OWN rules: a copy is a read of one
 	// object and a write of another, and checking only the destination would
 	// turn CopyObject into a way to read anything the caller can write over.
-	srcSt, code, ok := h.resolveBucket(ctx, p, src.Bucket)
-	if !ok {
-		WriteError(w, r, http.StatusNotFound, code, "the source bucket does not exist")
+	srcSt := h.bucketFor(w, r, p, src.Bucket, "the source bucket does not exist")
+	if srcSt == nil {
 		return
 	}
 	srcSet, err := p.ACL(ctx, srcSt)

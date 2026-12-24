@@ -121,6 +121,10 @@ func (h *Manager) vfIndexMerged(w http.ResponseWriter, r *http.Request, s *model
 //     carries the disk's size, date and etag: the person sees the file that is
 //     there, and the upload precondition accepts that signature
 //     (uploadExpectHolds). The stored row is the reconcile's to update.
+//   - An entry the storage names and cannot describe (storage.MetaUnanswered)
+//     is its row, marked unavailable.
+//   - An upload still on its way is its row, whatever is at its key: half of
+//     it, while the storage is being written, or the file it replaces.
 //   - A link row says why it will not open in the storage's words when the
 //     storage gives a reason for the entry (storage.MetaLinkState), on a copy
 //     like a drifted file's: the row's own LinkState is what the last sync
@@ -140,6 +144,15 @@ func mergeListing(nodes []*model.Node, objs []storage.Object) (rows []*model.Nod
 	}
 	for _, o := range objs {
 		n, ok := byName[o.Name]
+		if why := o.Unanswered(); ok && why != "" {
+			// The storage names it and says nothing more: the row's figures
+			// stand, with the warning.
+			delete(byName, o.Name)
+			c := *n
+			c.Unavailable, c.UnavailableReason = true, why
+			rows = append(rows, &c)
+			continue
+		}
 		if !ok || !sameKind(n, o) {
 			diskOnly = append(diskOnly, o)
 			continue
@@ -153,7 +166,7 @@ func mergeListing(nodes []*model.Node, objs []storage.Object) (rows []*model.Nod
 				continue
 			}
 		}
-		if n.Type == model.NodeTypeFile && syncpkg.ObjectDrift(n, o) {
+		if n.Type == model.NodeTypeFile && !inFlight(n) && syncpkg.ObjectDrift(n, o) {
 			c := *n
 			c.Size = o.Size
 			if !o.Mtime.IsZero() {
@@ -173,12 +186,16 @@ func mergeListing(nodes []*model.Node, objs []storage.Object) (rows []*model.Nod
 		if !unlisted || n.DeletedAt != nil {
 			continue
 		}
-		inFlight := n.Type == model.NodeTypeFile && n.TransferState != "" && n.TransferState != model.TransferStateStored
-		if inFlight || n.Unavailable {
+		if inFlight(n) || n.Unavailable {
 			rows = append(rows, n)
 		}
 	}
 	return rows, diskOnly
+}
+
+// inFlight reports a file whose upload is not on its storage yet.
+func inFlight(n *model.Node) bool {
+	return n.Type == model.NodeTypeFile && n.TransferState != "" && n.TransferState != model.TransferStateStored
 }
 
 func sameKind(n *model.Node, o storage.Object) bool {

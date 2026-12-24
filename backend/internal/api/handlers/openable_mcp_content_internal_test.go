@@ -98,3 +98,50 @@ func TestMCPContentSearch_AFolderOnTheWayToAGrantShowsWhatYouCanOpen(t *testing.
 	assert.Equal(t, int64(1500), *folder.Size, "what you hold in it, not the folder's 61234")
 	assert.Equal(t, acmeAt.UnixMilli(), folder.LastModified, "and the newest of it, not the folder's %s", hiddenAt)
 }
+
+// While the caller's rights cannot be read the content search answers with an
+// error: no name, and no snippet of a text, that nobody checked.
+func TestMCPContentSearch_NothingWhileTheCallersRightsCannotBeRead(t *testing.T) {
+	ctx := context.Background()
+	_, raw := dbtest.NewTestDB(t)
+	store := &dbtest.BrokenStore{Store: raw}
+	st, err := store.CreateStorage(ctx, &model.Storage{
+		Name: "proj", Driver: "local", MountPath: "/data/proj", ConfigJSON: json.RawMessage(`{"root":"/data/proj"}`),
+		SyncMode: model.SyncModePoll, SyncIntervalS: 900, Enabled: true, RBACEnabled: true,
+	})
+	require.NoError(t, err)
+	idx, err := search.Open(filepath.Join(t.TempDir(), "idx.bleve"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = idx.Close() })
+	for _, p := range []string{"/acik/rapor-open.txt", "/gizli/rapor-hidden.txt"} {
+		n, cerr := store.CreateNode(ctx, &model.Node{StorageID: st.ID, Name: path.Base(p), Path: p,
+			PathHash: pathkey.Hash(st.ID, p), StorageKey: p, Type: model.NodeTypeFile, Size: 1})
+		require.NoError(t, cerr)
+		require.NoError(t, idx.IndexNode(ctx, n))
+	}
+	u, err := store.CreateUser(ctx, "icerik@rows.test", "x", model.RoleUser, "en", "UTC")
+	require.NoError(t, err)
+	_, err = store.CreateFileGrant(ctx, &model.FileGrant{StorageID: st.ID, PathPrefix: "acik", IsDir: true, UserID: u.ID, Level: model.GrantViewer})
+	require.NoError(t, err)
+	ops := newAIOps(store, nil, nil, "")
+	ops.acl = acl.New(store)
+
+	refused := 0
+	for n := 1; ; n++ {
+		require.Less(t, n, 50)
+		store.Break(func(m string, i int) bool { return m == "ListFileGrantsByStorageUser" && i == n })
+		entries, err := mcpSearch(auth.WithUser(ctx, u), ops, idx, "proj://acik", "rapor", true, url.Values{})
+		for _, e := range entries {
+			assert.NotEqual(t, "rapor-hidden.txt", e.Name, "lookup %d was not answered", n)
+		}
+		if store.Asked("ListFileGrantsByStorageUser") < n {
+			require.NoError(t, err)
+			require.Len(t, entries, 1)
+			break
+		}
+		if err != nil {
+			refused++
+		}
+	}
+	assert.Greater(t, refused, 1, "both halves of the search ask")
+}

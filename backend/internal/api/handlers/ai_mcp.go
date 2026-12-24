@@ -846,9 +846,9 @@ func mcpSearch(ctx context.Context, ops *aiOps, idx *search.Index, p, query stri
 	}
 
 	root, confined := confine.RootFromToken(ctx)
-	var set *acl.Set
-	if ops.acl != nil {
-		set, _ = ops.acl.LoadSet(ctx, auth.UserFrom(ctx), s)
+	set, err := ops.hitSet(ctx, s)
+	if err != nil {
+		return nil, err
 	}
 
 	seen := map[string]bool{}

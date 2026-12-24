@@ -1374,14 +1374,34 @@ rendering.
 **The viewer does the same for what it shows** (since 0.69.2). Its `<img>`,
 `<audio>`, video player and PDF `<object>` cannot carry a header either, so
 with a key in a header (`auth.kind: 'bearer'` or `'basic'`) the viewer fetches
-the file itself, with the sign-in, and shows it from memory: a picture and a
-PDF always, a sound or a film up to 200 MB. A bigger film goes to the player's
-"could not load", with the Download and the apps that open it. A phone's
-WebView has no PDF viewer, so there a PDF is not fetched. If those requests
+the file itself, with the sign-in, and shows it from memory: a picture, a 3D
+model and a PDF always, a sound or a film up to 200 MB. A bigger film goes to the player's
+"could not load", with the Download and the apps that open it. A browser
+without a PDF viewer (`navigator.pdfViewerEnabled` false: a phone's WebView)
+gets filex's own, on pdf.js. If those requests
 are signed anyway (your shell adds the key, as the desktop app does, or the
 page also holds a session cookie for the API, as the web app does), set
 `mediaRequestsSigned: true` and films stream from their address
 ([API.md](API.md#pictures-pdfs-sound-and-film-in-the-viewer)).
+
+### pdf.js's own files
+
+Where filex draws a PDF itself (an app placing its fields on one, `PdfViewer`,
+and the preview in a browser without a PDF viewer)
+pdf.js fetches its worker from beside filex's other files. Three config values
+name other addresses, for the viewer and for every app's screen in the
+explorer:
+
+| Value | What it is |
+| --- | --- |
+| `pdfWorkerUrl` | the worker script |
+| `pdfCMapUrl` | the folder of the character maps (`cmaps/` of `pdfjs-dist`): the letters of older Chinese, Japanese and Korean PDFs |
+| `pdfWasmUrl` | the folder of the decoders (`wasm/` of `pdfjs-dist`): JPEG 2000 and JBIG2 pictures, common in scans |
+
+All of them have to be of the pdf.js version filex was built with. The two
+folders are not shipped; without them such a PDF opens with those letters or
+pictures missing. Drawing `SurfaceConversation` in a frame of your own, outside
+an explorer, pass the same three as props.
 
 ### Serving filex under a sub-path
 

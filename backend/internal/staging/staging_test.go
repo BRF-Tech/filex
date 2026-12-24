@@ -290,3 +290,35 @@ func TestDisabledArea_Refuses(t *testing.T) {
 	_, err := a.Create("11111111-2222-3333-4444-555555555555", 10, 10, "")
 	assert.Error(t, err)
 }
+
+// A transfer that has finished removes the parts while a person may still be
+// downloading the file out of them. That download was cut at the next part.
+func TestRemove_AnOpenBodyIsReadToItsEnd(t *testing.T) {
+	a := newArea(t)
+	id := "89898989-2222-3333-4444-555555555555"
+	_, err := a.Create(id, 300, 100, "")
+	require.NoError(t, err)
+	want := []byte{}
+	for n, c := range []byte("abc") {
+		part := bytes.Repeat([]byte{c}, 100)
+		want = append(want, part...)
+		_, err := a.WritePart(id, n+1, bytes.NewReader(part), 100)
+		require.NoError(t, err)
+	}
+	rd, err := a.Open(id)
+	require.NoError(t, err)
+	head := make([]byte, 50)
+	_, err = io.ReadFull(rd, head)
+	require.NoError(t, err)
+
+	require.NoError(t, a.Remove(id))
+	_, err = a.Open(id)
+	require.ErrorIs(t, err, staging.ErrNotFound, "nobody else is let in")
+
+	rest, err := io.ReadAll(rd)
+	require.NoError(t, err)
+	assert.Equal(t, want, append(head, rest...))
+	require.NoError(t, rd.Close())
+	assert.NoDirExists(t, a.Dir(id), "the last reader takes the parts with it")
+	_ = rd.Close() // twice is once
+}

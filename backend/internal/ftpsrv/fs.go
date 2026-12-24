@@ -31,9 +31,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/space"
 	"github.com/brf-tech/filex/backend/internal/storage"
-	"github.com/brf-tech/filex/backend/internal/storageref"
 	"github.com/brf-tech/filex/backend/internal/syspath"
-	"github.com/brf-tech/filex/backend/internal/tenant"
 	"github.com/brf-tech/filex/backend/internal/trash"
 )
 
@@ -117,26 +115,18 @@ func (f *fs) resolve(p string) (target, error) {
 	if syspath.InDir(rel) {
 		return target{}, os.ErrNotExist
 	}
-	st, err := storageref.Resolve(f.ctx, f.srv.cfg.Store, name)
-	if err != nil || st == nil || !st.Enabled {
-		return target{}, os.ErrNotExist
-	}
-	if scope, _ := tenant.FromContext(f.ctx); !scope.CanAccessStorage(st.ID) {
-		return target{}, os.ErrNotExist
-	}
-	// A confined credential (a `root:` token, honored since 0.65) reaches its
-	// own storage and no other. Inside it the grant set is bounded to the
-	// folder (Principal.ACL): the folder and what is in it answer as the
-	// grants say, the folders on the way to it are listed with nothing but
-	// the next step in them (canTraverse), and nothing else is there.
-	if !f.principal.ReachesStorage(st.Name) {
-		return target{}, os.ErrNotExist
-	}
-	set, err := f.aclSet(st)
+	// Tenant, grants and the credential's confinement in one question
+	// (protocolauth.FindStorage). Inside a confined credential's own storage
+	// the grant set is bounded to the folder (Principal.ACL): the folder and
+	// what is in it answer as the grants say, the folders on the way to it are
+	// listed with nothing but the next step in them (canTraverse), and nothing
+	// else is there.
+	st, set, err := f.principal.FindStorage(f.ctx, f.srv.cfg.Store, name, f.aclSet)
 	if err != nil {
-		return target{}, err
+		// Not "not there": a sync client reads that as deleted.
+		return target{}, serverFault(err)
 	}
-	if !set.StorageVisible() {
+	if st == nil {
 		return target{}, os.ErrNotExist
 	}
 	return target{Storage: st, Set: set, Rel: rel}, nil
@@ -213,27 +203,12 @@ func (f *fs) driverFor(t target) (storage.Driver, error) {
 	return f.srv.cfg.Resolver(t.Storage.ID)
 }
 
-func (f *fs) visibleStorages() []*model.Storage {
-	all, err := f.srv.cfg.Store.ListEnabledStorages(f.ctx)
+func (f *fs) visibleStorages() ([]*model.Storage, error) {
+	sts, err := f.principal.VisibleStorages(f.ctx, f.srv.cfg.Store, f.aclSet)
 	if err != nil {
-		return nil
+		return nil, serverFault(err)
 	}
-	scope, _ := tenant.FromContext(f.ctx)
-	out := make([]*model.Storage, 0, len(all))
-	for _, st := range all {
-		if !scope.CanAccessStorage(st.ID) {
-			continue
-		}
-		if !f.principal.ReachesStorage(st.Name) {
-			continue
-		}
-		set, err := f.aclSet(st)
-		if err != nil || !set.StorageVisible() {
-			continue
-		}
-		out = append(out, st)
-	}
-	return out
+	return sts, nil
 }
 
 // ─────────────────────────── listing ───────────────────────────
@@ -245,7 +220,10 @@ func (f *fs) ReadDir(name string) ([]os.FileInfo, error) {
 		return nil, err
 	}
 	if t.isRoot() {
-		sts := f.visibleStorages()
+		sts, err := f.visibleStorages()
+		if err != nil {
+			return nil, err
+		}
 		out := make([]os.FileInfo, 0, len(sts))
 		for _, st := range sts {
 			set, _ := f.aclSet(st)
@@ -595,7 +573,11 @@ func (f *fs) GetAvailableSpace(dirName string) (int64, error) {
 	}
 	var fig space.Figures
 	if t.isRoot() {
-		fig = f.srv.cfg.Space.Root(f.ctx, f.visibleStorages())
+		sts, err := f.visibleStorages()
+		if err != nil {
+			return 0, err
+		}
+		fig = f.srv.cfg.Space.Root(f.ctx, sts)
 	} else {
 		fig = f.srv.cfg.Space.Storage(f.ctx, t.Storage, t.Rel)
 	}

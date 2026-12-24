@@ -55,6 +55,21 @@ func TestMergeListing(t *testing.T) {
 	assert.ElementsMatch(t, []string{"yeni.txt", "turu-degisti"}, diskNames)
 }
 
+// A storage being written shows the first bytes of the file: the listing said
+// that size, and an explorer that believes it reads a cut file.
+func TestMergedListing_AnUploadOnItsWayIsNotTheHalfOnDisk(t *testing.T) {
+	for _, state := range []string{model.TransferStateStaged, model.TransferStateFailed} {
+		row := &model.Node{ID: 1, Name: "film.mp4", Type: model.NodeTypeFile, Size: 900, TransferState: state}
+		got, disk := mergeListing([]*model.Node{row}, []storage.Object{
+			{Name: "film.mp4", Kind: storage.KindFile, Size: 17, Mtime: time.Now()},
+		})
+		assert.Empty(t, disk)
+		if assert.Len(t, got, 1, state) {
+			assert.Equal(t, int64(900), got[0].Size, "%s: the committed size, not what is written so far", state)
+		}
+	}
+}
+
 // A link the catalogue knows, listed while the catalogue cannot vouch for its
 // folder (the first sync still running, a lazy folder not caught up). The row
 // carries the reason the last sync recorded (hydrateLinkStates, migration
@@ -114,4 +129,27 @@ func TestProjectFileNodes_ALinkRowSendsItsRecordedReason(t *testing.T) {
 	assert.Equal(t, "file", byName["archive"]["type"], "the wire type stays the closed file | dir union")
 	_, said := byName["gone"]["link_state"]
 	assert.False(t, said, "a row with no recorded reason sends none")
+}
+
+// An entry the storage names and cannot describe is its row, figures and all,
+// with the warning; with no row it is listed with the warning alone.
+func TestMergeListing_AnEntryTheStorageCannotDescribe(t *testing.T) {
+	old := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
+	rows := []*model.Node{{ID: 1, Name: "a.txt", Type: model.NodeTypeFile, Size: 42, BackendMtime: &old}}
+	why := map[string]string{storage.MetaUnanswered: "input/output error"}
+	got, disk := mergeListing(rows, []storage.Object{
+		{Name: "a.txt", Kind: storage.KindFile, Metadata: why},
+		{Name: "mnt", Path: "mnt", Kind: storage.KindDirectory, Metadata: why},
+	})
+	if assert.Len(t, got, 1) {
+		assert.Equal(t, int64(42), got[0].Size)
+		assert.True(t, got[0].Unavailable)
+		assert.Equal(t, "input/output error", got[0].UnavailableReason)
+	}
+	assert.False(t, rows[0].Unavailable, "the stored row is the scan's to mark")
+	files := projectDriverObjects("depo", "", disk, false, nil)
+	if assert.Len(t, files, 1) {
+		assert.Equal(t, true, files[0]["unavailable"])
+		assert.Equal(t, "input/output error", files[0]["unavailable_reason"])
+	}
 }

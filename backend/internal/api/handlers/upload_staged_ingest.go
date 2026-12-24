@@ -290,9 +290,6 @@ func (h *StagedUpload) publishIngest(
 	// The caller's request may be finished (or cancelled) the instant we
 	// answer; the transfer must not be.
 	bg := context.WithoutCancel(ctx)
-	if err := h.Store.AttachStagedUploadTarget(bg, id, node.ID, 0); err != nil {
-		slog.Warn("staged ingest: attach node", slog.String("id", id), slog.String("err", err.Error()))
-	}
 	if err := h.Store.UpdateStagedUploadState(bg, id, model.StagedUploadCommitting, ""); err != nil {
 		return remove(fmt.Errorf("state: %w", err))
 	}

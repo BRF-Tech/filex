@@ -1193,6 +1193,9 @@ func projectDriverObjects(adapter, dir string, objs []storage.Object, dirsOnly b
 				entry["link_state"] = st
 			}
 		}
+		if why := o.Unanswered(); why != "" {
+			unavailableFields(entry, &model.Node{Unavailable: true, UnavailableReason: why})
+		}
 		out = append(out, entry)
 	}
 	return out
@@ -1425,20 +1428,14 @@ func (h *Manager) vfSearch(w http.ResponseWriter, r *http.Request, s *model.Stor
 	// cross-storage, so resolve a per-storage ACL set (cached) and test
 	// each hit against its own storage's grants.
 	if h.ACL != nil {
-		user := auth.UserFrom(r.Context())
-		cache := map[int64]*acl.Set{}
+		rights, err := loadHitRights(r.Context(), h.Store, h.ACL, auth.UserFrom(r.Context()), nodes, s)
+		if err != nil {
+			writeInternal(w, r, "vfSearch", err)
+			return
+		}
 		filtered := nodes[:0]
 		for _, n := range nodes {
-			set, ok := cache[n.StorageID]
-			if !ok {
-				st := s
-				if n.StorageID != s.ID {
-					st, _ = h.Store.GetStorage(r.Context(), n.StorageID)
-				}
-				set, _ = h.ACL.LoadSet(r.Context(), user, st)
-				cache[n.StorageID] = set
-			}
-			if set == nil || set.CanSee(n.Path) {
+			if rights.sees(n) {
 				filtered = append(filtered, n)
 			}
 		}
@@ -1446,7 +1443,7 @@ func (h *Manager) vfSearch(w http.ResponseWriter, r *http.Request, s *model.Stor
 		// A folder hit kept only on the way to a grant says the size and date
 		// of what the caller can open below it (openable_sizes.go, GitHub
 		// #149).
-		scopeNodes(r.Context(), h.ACL, func(id int64) *acl.Set { return cache[id] }, nodes)
+		scopeNodes(r.Context(), h.ACL, rights.of, nodes)
 	}
 
 	// Hydrate thumb metadata so search results carry the same

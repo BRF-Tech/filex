@@ -338,6 +338,9 @@ const TEXT_PLAIN = ['txt', 'log'];
  * menu reads too, so a type previewed as "office" is exactly a type whose
  * Open needs ONLYOFFICE. */
 
+/** What Viewer3D opens. */
+const MODEL_3D = ['glb', 'gltf', 'obj', 'stl', 'fbx', '3ds'];
+
 /**
  * Lazy viewer map — extension → component loader. Each loader is a
  * dynamic import so the viewer chunk only ships when the file type
@@ -365,10 +368,8 @@ const VIEWER_MAP: Record<string, () => Promise<Component>> = {
 
   psd: () => import('../viewers/PsdViewer.vue'),
 
-  // PDF deliberately uses the native browser viewer (`kind === 'pdf'`
-  // branch in the template). PdfViewer.vue still exists for callers
-  // that want the rich custom UI but the SFC default keeps things
-  // minimal — the browser already paints search/zoom/page UI for free.
+  // Only where the browser has no PDF viewer of its own (`kind`).
+  pdf: () => import('../viewers/PdfViewer.vue'),
 
   ipynb: () => import('../viewers/IpynbViewer.vue'),
 
@@ -445,6 +446,8 @@ function onAppDirty(v: boolean): void {
   if (v) draftTouched.value = true;
 }
 
+/** The address filex's own PDF viewer gave up on. */
+const pdfGaveUpOn = ref('');
 const kind = computed<PreviewKind>(() => {
   // An app the administrator installed for this type takes the built-in
   // viewer's place (the host decided it matches: its `applies` rule).
@@ -461,12 +464,10 @@ const kind = computed<PreviewKind>(() => {
   if (IMAGE.includes(e)) return 'image';
   if (VIDEO.includes(e)) return 'video';
   if (AUDIO.includes(e)) return 'audio';
-  // PDF always uses the native browser <object> renderer. The
-  // PdfViewer SFC is no longer wired into the default map — the
-  // browser-bundled toolbar is enough and removes a 600 KB pdfjs
-  // worker chunk + a custom toolbar layer for parity with the rest
-  // of the read-only viewers.
-  if (e === 'pdf') return 'pdf';
+  // The browser's own viewer in an <object>, with its search, zoom and pages.
+  // One that says it has none (a phone's WebView) gets filex's, on pdf.js;
+  // where that cannot draw it either, the <object>'s words and its link.
+  if (e === 'pdf') return inlinePdfViewer() || pdfGaveUpOn.value === src.value ? 'pdf' : 'viewer';
   // Markdown stays in its own branch (gets the split view in edit mode);
   // plain text → code editor in edit mode, raw <pre> in view mode.
   const wantEdit = props.openMode !== 'view';
@@ -493,7 +494,6 @@ const kind = computed<PreviewKind>(() => {
 // shouldn't be deep-watched.
 const viewerCmp = shallowRef<Component | null>(null);
 const viewerLoadError = ref<string | null>(null);
-const pdfFallbackToNative = ref(false);
 
 async function loadViewerFor(extension: string): Promise<void> {
   viewerCmp.value = null;
@@ -505,12 +505,12 @@ async function loadViewerFor(extension: string): Promise<void> {
     viewerCmp.value = mod.default ?? (mod as unknown as Component);
   } catch (err) {
     viewerLoadError.value = said(err, 'err.viewer_failed').text;
-    if (extension === 'pdf') pdfFallbackToNative.value = true;
+    if (extension === 'pdf') onPdfFallback();
   }
 }
 
 function onPdfFallback(): void {
-  pdfFallbackToNative.value = true;
+  pdfGaveUpOn.value = src.value;
 }
 
 /** Build the props bundle pushed into the active viewer component. */
@@ -548,9 +548,11 @@ const viewerProps = computed(() => {
     base.saveUrl = props.saveTextEndpoint ?? undefined;
     base.readOnly = props.openMode === 'view';
   }
+  // The model's own element cannot carry the sign-in either (#494).
+  if (MODEL_3D.includes(e)) base.fetchMedia = props.fetchMedia === true;
   if (e === 'pdf') {
     base.pdfWorkerUrl = props.pdfWorkerUrl ?? undefined;
-    base.pdfSaveUrl = props.pdfSaveUrl ?? undefined;
+    base.pdfSaveUrl = (props.openMode !== 'view' && props.pdfSaveUrl) || undefined;
   }
   return base;
 });
@@ -1559,7 +1561,6 @@ async function runOrchestration(open: boolean, url: string, k: string): Promise<
   officeGen++;
   viewerCmp.value = null;
   viewerLoadError.value = null;
-  pdfFallbackToNative.value = false;
   /* gorunum:v1-viewer — a new file starts at 100%. Carrying 400% over from
    * the previous photo means the next one opens mid-crop with no hint why. */
   zoom.value = 1;
@@ -1568,6 +1569,7 @@ async function runOrchestration(open: boolean, url: string, k: string): Promise<
   imageMode.value = 'fit';
   disposeOnlyOfficeEditor();
   disposeMonaco();
+  if (!open) pdfGaveUpOn.value = '';
   if (!open || !url) return;
   if (k === 'viewer') {
     await loadViewerFor(ext(props.file));
@@ -2828,7 +2830,7 @@ onBeforeUnmount(() => {
           </template>
 
           <template v-else-if="kind === 'viewer'">
-            <div v-if="viewerLoadError && !pdfFallbackToNative" class="fe-preview__fallback">
+            <div v-if="viewerLoadError" class="fe-preview__fallback">
               <!-- eslint-disable-next-line vue/no-v-html -- static markup from lib/actionIcons -->
               <span
                 class="fe-preview__fallback-icon fe-preview__fallback-icon--alert"

@@ -68,10 +68,22 @@ type vzFixture struct {
 // a byte change rather than inferred from a status code.
 func newVZFixture(t *testing.T) *vzFixture {
 	t.Helper()
+	return newVZFixtureWith(t, nil, nil)
+}
+
+// newVZFixtureWith is newVZFixture with a say in the config and, last, in what
+// the router is built from.
+func newVZFixtureWith(t *testing.T, conf func(*config.Config), deps func(*api.Deps)) *vzFixture {
+	t.Helper()
 	ctx := context.Background()
 
 	srv, _, store := testutil.NewTestServerWith(t,
-		func(c *config.Config) { c.MultiTenant = false },
+		func(c *config.Config) {
+			c.MultiTenant = false
+			if conf != nil {
+				conf(c)
+			}
+		},
 		func(d *api.Deps) {
 			st := d.Store
 			d.StorageResolver = func(id int64) (storage.Driver, error) {
@@ -90,6 +102,9 @@ func newVZFixture(t *testing.T) *vzFixture {
 				return drv, nil
 			}
 			d.Versions = versioning.New(d.Store, d.StorageResolver)
+			if deps != nil {
+				deps(d)
+			}
 		})
 
 	root := t.TempDir()

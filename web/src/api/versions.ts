@@ -24,6 +24,8 @@ export interface VersionListResponse {
   versions: NodeVersion[] | null;
   node_id: number;
   node?: VersionedFile;
+  /** A restore keeps the current content by itself. Absent on an older server. */
+  restore_saves_current?: boolean;
 }
 
 export const versionsApi = {
@@ -33,11 +35,17 @@ export const versionsApi = {
   },
 
   /** The history and the file it is of. */
-  async history(nodeId: number): Promise<{ versions: NodeVersion[]; file: VersionedFile | null }> {
+  async history(
+    nodeId: number,
+  ): Promise<{ versions: NodeVersion[]; file: VersionedFile | null; restoreSavesCurrent: boolean }> {
     const res = await api.get<VersionListResponse>('/files/versions', {
       params: { node_id: nodeId },
     });
-    return { versions: res.data.versions ?? [], file: res.data.node ?? null };
+    return {
+      versions: res.data.versions ?? [],
+      file: res.data.node ?? null,
+      restoreSavesCurrent: res.data.restore_saves_current === true,
+    };
   },
 
   /** Restore a recorded version back over the live path. */

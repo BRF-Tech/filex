@@ -18,10 +18,11 @@
  * to avoid the "Framebuffer is incomplete: zero size" warning.
  * (sweep-2026-05-09 bug 21.)
  */
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { actionIconSvg } from '../lib/actionIcons'; /* ikon:emoji */
 import { fileIconTile } from '../lib/fileIcons'; /* ikon:emoji */
-import { useOwnModelDecoders } from '../lib/modelDecoders';
+import { loadModelViewer } from '../lib/modelViewerLoader';
+import { fetchViewerBlob } from '../composables/useViewerFetch';
 
 const props = defineProps<{
   url: string;
@@ -29,6 +30,11 @@ const props = defineProps<{
   ext: string;
   /** Locale-aware error/loading messages. */
   t?: (key: string) => string;
+  authHeaders?: () => Record<string, string> | Promise<Record<string, string>>;
+  authCredentials?: RequestCredentials;
+  /** The sign-in travels in a header (lib/mediaSource): `<model-viewer>`
+   *  asks for its address without it, so the model is fetched here. */
+  fetchMedia?: boolean;
 }>();
 
 const SUPPORTED_EXTS = new Set(['glb', 'gltf', 'usdz']);
@@ -37,10 +43,23 @@ const isSupported = computed(() => SUPPORTED_EXTS.has((props.ext || '').toLowerC
 
 const error = ref<string | null>(null);
 const ready = ref(false);
+/** What the element loads: the address, or the model fetched into memory. */
+const modelUrl = ref('');
+let owned = ''; // the fetched copy's address, revoked with it
+let run = 0;
+
+function dropModel(): void {
+  run++;
+  if (owned) URL.revokeObjectURL(owned);
+  owned = '';
+  modelUrl.value = '';
+}
 
 async function load(): Promise<void> {
   ready.value = false;
   error.value = null;
+  dropModel();
+  const mine = run;
   // Bail out early for formats model-viewer can't parse — feeding
   // them to <model-viewer> triggers JSON.parse SyntaxError because
   // it expects glTF JSON.
@@ -51,15 +70,35 @@ async function load(): Promise<void> {
     return;
   }
   try {
-    await import(/* @vite-ignore */ '@google/model-viewer');
-    // Before the element is made: its decoders come from this package, not
-    // from the CDNs it names by default.
-    useOwnModelDecoders((await import('../lib/modelDecoderFiles')).modelDecoderFiles);
-    ready.value = true;
+    await loadModelViewer();
   } catch {
+    if (mine !== run) return;
     error.value = props.t
       ? props.t('viewer.peer_not_installed')
       : 'This kind of file cannot be shown here. Download it to open it on your device.';
+    return;
+  }
+  if (mine !== run) return;
+  if (!props.fetchMedia || /^(blob|data):/i.test(props.url)) {
+    modelUrl.value = props.url;
+    ready.value = true;
+    return;
+  }
+  try {
+    const { objectUrl } = await fetchViewerBlob({
+      url: props.url,
+      headers: (await props.authHeaders?.()) ?? {},
+      credentials: props.authCredentials,
+    });
+    if (mine !== run) {
+      URL.revokeObjectURL(objectUrl);
+      return;
+    }
+    owned = objectUrl;
+    modelUrl.value = objectUrl;
+    ready.value = true;
+  } catch {
+    if (mine === run) onModelError();
   }
 }
 
@@ -80,6 +119,7 @@ function onModelError(): void {
 }
 
 onMounted(load);
+onBeforeUnmount(dropModel);
 
 watch(() => props.url, () => {
   // Re-evaluate on URL change (different file may need different
@@ -101,7 +141,7 @@ const typeTile = computed(() => fileIconTile({ type: 'file', extension: props.ex
   <div class="filex-viewer-3d">
     <model-viewer
       v-if="ready && !error"
-      :src="url"
+      :src="modelUrl"
       auto-rotate
       camera-controls
       touch-action="pan-y"

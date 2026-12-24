@@ -1393,7 +1393,7 @@ and a row minted for the trash's own bytes is dropped. Bytes are never touched
 either way.
 
 **The walk does not enter filex's other trees either.** Version history lives
-at the storage root under `.versions/<node id>/<n>`, and `.thumbs/` is a
+at the storage root under `.versions/<node id>/`, and `.thumbs/` is a
 cache; neither is anybody's file. The walk used to skip only the trash, so a
 full scan minted a system-owned row for every snapshot folder and file -
 counted in the storage's totals, indexed for search - and, once such a row

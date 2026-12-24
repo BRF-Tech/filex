@@ -452,3 +452,75 @@ func TestDriverReadIsObservedOnce(t *testing.T) {
 	require.EqualValues(t, 1, calls.Load())
 	require.EqualValues(t, len(body), bytesSeen.Load())
 }
+
+// ── a transfer that finishes while a file is being resolved ─────────────────
+
+// landingStore finishes the transfer at the moment a reader, which has seen
+// the row say "staged", asks for its session.
+type landingStore struct {
+	db.Store
+	land func()
+}
+
+func (s *landingStore) GetStagedUploadByNode(ctx context.Context, id int64) (*model.StagedUpload, error) {
+	if s.land != nil {
+		s.land()
+		s.land = nil
+	}
+	return s.Store.GetStagedUploadByNode(ctx, id)
+}
+
+func TestResolve_ATransferThatEndsMeanwhile(t *testing.T) {
+	ctx := context.Background()
+	body := bytes.Repeat([]byte("moving "), 100)
+	setup := func(t *testing.T) (f *resolverFixture, land func()) {
+		area, _ := stagePayload(t, body, 256)
+		f = newResolverFixture(t, area)
+		node, err := f.store.CreateNode(ctx, &model.Node{
+			StorageID: f.storage.ID, Name: "m.bin", Path: "/m.bin",
+			PathHash: pathkey.Hash(f.storage.ID, "/m.bin"), Type: model.NodeTypeFile,
+			TransferState: model.TransferStateStaged, Size: int64(len(body)),
+		})
+		require.NoError(t, err)
+		require.NoError(t, f.store.CreateStagedUpload(ctx, &model.StagedUpload{
+			ID: testUploadID, StorageID: f.storage.ID, StorageKey: "m.bin", TotalSize: int64(len(body)),
+			ChunkSize: 256, State: model.StagedUploadCommitting, ExpiresAt: time.Now().Add(time.Hour),
+		}))
+		require.NoError(t, f.store.AttachStagedUploadTarget(ctx, testUploadID, node.ID, 0))
+		return f, func() {
+			require.NoError(t, os.WriteFile(filepath.Join(f.root, "m.bin"), body, 0o644))
+			require.NoError(t, f.store.SetNodeTransferState(ctx, node.ID, model.TransferStateStored))
+			require.NoError(t, f.store.DeleteStagedUpload(ctx, testUploadID))
+			require.NoError(t, area.Remove(testUploadID))
+		}
+	}
+	read := func(t *testing.T, rc io.ReadCloser, err error) []byte {
+		t.Helper()
+		require.NoError(t, err)
+		defer rc.Close()
+		got, err := io.ReadAll(rc)
+		require.NoError(t, err)
+		return got
+	}
+
+	t.Run("between the row and its session", func(t *testing.T) {
+		f, land := setup(t)
+		r := New(&landingStore{Store: f.store, land: land}, f.resolver.area)
+		src, err := r.Resolve(ctx, f.drv, f.storage.ID, "m.bin", nil)
+		require.NoError(t, err)
+		require.False(t, src.Staged)
+		rc, err := src.Open(ctx)
+		require.Equal(t, body, read(t, rc, err))
+	})
+	t.Run("between resolving and opening", func(t *testing.T) {
+		f, land := setup(t)
+		src, err := f.resolver.Resolve(ctx, f.drv, f.storage.ID, "m.bin", nil)
+		require.NoError(t, err)
+		require.True(t, src.Staged)
+		land()
+		rc, err := src.Open(ctx)
+		require.Equal(t, body, read(t, rc, err))
+		rc, err = src.ReadRange(ctx, 300, 20)
+		require.Equal(t, body[300:320], read(t, rc, err))
+	})
+}

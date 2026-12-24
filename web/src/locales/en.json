@@ -2439,6 +2439,7 @@
     "restoreModalBody": "Replace the live file content with version v{n}.",
     "snapshotCurrent": "Snapshot the current content first",
     "snapshotCurrentHint": "Recommended - the current state becomes a new version, so the restore is reversible.",
+    "currentSaved": "The current version is saved automatically before restoring.",
     "purgeModalTitle": "Permanently delete this version?",
     "purgeModalBody": "Version v{n} will be removed from history and the underlying storage object will be deleted. This cannot be undone.",
     "restored": "Restored version v{n}",

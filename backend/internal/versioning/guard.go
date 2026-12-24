@@ -40,6 +40,9 @@ func isInternalPath(rel string) bool {
 // An error here MUST abort the write — see Snapshot's contract: "losing
 // version history is preferable to corruption".
 //
+// An empty state the same save passed through is not kept (passing_empty.go,
+// GitHub #201): Windows saves with an empty PUT and then the content.
+//
 // The bytes are copied verbatim, so a client-side (E2E) encrypted file is
 // snapshotted as the ciphertext it already is: restorable by whoever holds the
 // password, unreadable to the server, and with its `filexe2e` magic prefix
@@ -70,7 +73,7 @@ func (s *Service) GuardOverwrite(ctx context.Context, storageID int64, rel strin
 	if node == nil || node.Type != model.NodeTypeFile {
 		return nil
 	}
-	if _, err := s.Snapshot(ctx, node.ID); err != nil {
+	if _, err := s.SnapshotReplaced(ctx, node); err != nil {
 		return err
 	}
 	return nil

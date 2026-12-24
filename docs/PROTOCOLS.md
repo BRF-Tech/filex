@@ -328,6 +328,18 @@ bucket over S3 - and every one accepts either the storage's **name** or its immu
 (`internal/storageref`) rather than five, so there is no protocol where only one of the
 two works. See [STORAGE.md](STORAGE.md#editing-a-storage-afterwards).
 
+**A storage you may not see answers as one that does not exist**, on every one of them.
+When the database does not answer the question about a storage, that is a **failure** and
+never "not there", which a sync client reads as deleted: `503` on WebDAV,
+`SSH_FX_FAILURE` on SFTP, `550` with *internal error* and a request id on FTPS,
+`NFS3ERR_IO` on NFS (a listing answers `NFS3ERR_ACCES`, because the NFS library filex
+uses can say no other failure there), `500 InternalError` on S3. The list of storages
+fails too, instead of leaving one out.
+An entry the disk names and cannot describe (a dead mount, a disk error) is listed with a
+size of 0 bytes over SFTP, FTPS and NFS, and opening it is an error.
+⚠ On NFS one window is left: when the database stops answering between the two lookups
+of one `LOOKUP`, the client is told "no such file" once.
+
 ### Free space
 
 Every surface that can be asked how much room there is gives the same answer: SFTP's

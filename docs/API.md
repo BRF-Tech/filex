@@ -296,8 +296,9 @@ and shows it from an object URL it releases when the file leaves the viewer:
 - a picture and a PDF, whatever their size; a sound or a film up to 200 MB of
   a known size. A bigger film is left to the player, which says it could not
   load the file and offers the Download and the apps that open it;
-- not a PDF where the page has no PDF viewer (`navigator.pdfViewerEnabled`
-  false: a phone's WebView), where the `<object>` cannot draw one anyway;
+- not a PDF where the browser says it has no PDF viewer
+  (`navigator.pdfViewerEnabled` false: a phone's WebView). filex's own viewer
+  fetches it there, with the same headers, and draws it with pdf.js;
 - not a file the page already holds (an encrypted folder's decrypted copy).
 
 If the fetch fails (a `401`, a proxy's sign-in page instead of the file), the

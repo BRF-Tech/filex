@@ -249,6 +249,10 @@ type Area struct {
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
+	// readers counts the open bodies of an upload, and leaving names the
+	// uploads removed while one was: see Remove.
+	readers map[string]int
+	leaving map[string]bool
 
 	// FreeBytes probes free space on the staging filesystem. Swapped in tests
 	// to exercise the disk guard without filling a disk.
@@ -262,7 +266,13 @@ type Area struct {
 // Enabled() reports false and callers must refuse staged uploads rather than
 // silently writing somewhere unexpected.
 func New(dir string) *Area {
-	return &Area{root: dir, locks: map[string]*sync.Mutex{}, FreeBytes: diskfree.Free}
+	return &Area{
+		root:      dir,
+		locks:     map[string]*sync.Mutex{},
+		readers:   map[string]int{},
+		leaving:   map[string]bool{},
+		FreeBytes: diskfree.Free,
+	}
 }
 
 // Enabled reports whether a staging root is configured.
@@ -558,16 +568,57 @@ func (a *Area) Open(id string) (*Reader, error) {
 		segs = append(segs, segment{path: partPath(dir, p.N), start: off, size: p.Size})
 		off += p.Size
 	}
-	return &Reader{segs: segs, total: off}, nil
+	if !a.hold(id) {
+		return nil, ErrNotFound
+	}
+	return &Reader{segs: segs, total: off, release: func() { a.letGo(id) }}, nil
 }
 
-// Remove deletes the whole staging directory for id.
+// hold keeps the parts of id on disk for one more reader. false: the upload
+// has been removed.
+func (a *Area) hold(id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.leaving[id] {
+		return false
+	}
+	a.readers[id]++
+	return true
+}
+
+// letGo ends one reader's hold; the last one of a removed upload takes the
+// directory with it.
+func (a *Area) letGo(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.readers[id]--; a.readers[id] > 0 {
+		return
+	}
+	delete(a.readers, id)
+	if a.leaving[id] {
+		delete(a.leaving, id)
+		// Anything left behind has no row: the sweeper takes it.
+		_ = os.RemoveAll(a.Dir(id))
+	}
+}
+
+// Remove deletes the whole staging directory for id. No new reader is let in
+// from here on, but one that has the body open reads it to its end and the
+// directory goes when it closes: a transfer that finishes removes the parts
+// while a person may still be downloading the file out of them, and a part
+// gone from under that download cuts the file short.
 func (a *Area) Remove(id string) error {
 	dir := a.Dir(id)
 	if dir == "" {
 		return ErrBadID
 	}
 	a.dropLock(id)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.readers[id] > 0 {
+		a.leaving[id] = true
+		return nil
+	}
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("staging: remove: %w", err)
 	}
@@ -696,6 +747,8 @@ type Reader struct {
 
 	cur    *os.File
 	curIdx int
+
+	release func() // the area's hold on the parts; nil once closed
 }
 
 // Size is the assembled length in bytes.
@@ -758,8 +811,12 @@ func (r *Reader) Seek(offset int64, whence int) (int64, error) {
 	return abs, nil
 }
 
-// Close releases the currently open part file.
+// Close releases the currently open part file and the hold on the parts.
 func (r *Reader) Close() error {
+	if r.release != nil {
+		defer r.release()
+		r.release = nil
+	}
 	if r.cur != nil {
 		err := r.cur.Close()
 		r.cur = nil

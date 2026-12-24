@@ -3,6 +3,7 @@ package s3api
 import (
 	"context"
 	"encoding/xml"
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -317,7 +318,9 @@ func (l *lister) walk(dir string) error {
 			}
 			continue
 		}
-		l.emitKey(rel, o)
+		if err := l.emitKey(rel, o); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -348,15 +351,15 @@ func (l *lister) emitDir(rel string) error {
 	return l.walk(rel)
 }
 
-func (l *lister) emitKey(rel string, o storage.Object) {
+func (l *lister) emitKey(rel string, o storage.Object) error {
 	if !strings.HasPrefix(rel, l.params.Prefix) {
-		return
+		return nil
 	}
 	if l.params.After != "" && rel <= l.params.After {
-		return
+		return nil
 	}
 	if !l.visible(rel) {
-		return
+		return nil
 	}
 	// A key whose remainder contains the delimiter belongs to a CommonPrefix,
 	// not to Contents. For delimiter="/" the directory walk already handles
@@ -365,12 +368,17 @@ func (l *lister) emitKey(rel string, o storage.Object) {
 		rest := strings.TrimPrefix(rel, l.params.Prefix)
 		if i := strings.Index(rest, l.params.Delimiter); i >= 0 {
 			l.addPrefix(l.params.Prefix + rest[:i+len(l.params.Delimiter)])
-			return
+			return nil
 		}
 	}
 	if l.full() {
 		l.truncate(rel)
-		return
+		return nil
+	}
+	if why := o.Unanswered(); why != "" {
+		// Its size and date are not known. Listed with zeros, a mirror takes
+		// the file for an emptied one; left out, for a deleted one.
+		return fmt.Errorf("list %s: %s", rel, why)
 	}
 	l.contents = append(l.contents, ObjectEntry{
 		Key:          rel,
@@ -379,6 +387,7 @@ func (l *lister) emitKey(rel string, o storage.Object) {
 		Size:         o.Size,
 		StorageClass: "STANDARD",
 	})
+	return nil
 }
 
 // knownETag returns the digest for a listed key WITHOUT computing one.

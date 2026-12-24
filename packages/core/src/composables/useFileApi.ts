@@ -234,6 +234,10 @@ export interface NodeVersion {
   sha256?: string;
   created_at: string;
 }
+/** A file's versions, newest first, and what a restore does with the content
+ *  it replaces: `restoreSavesCurrent` is true when the server keeps it by
+ *  itself, so there is nothing to ask. Unset on an older server. */
+export type VersionList = NodeVersion[] & { restoreSavesCurrent?: boolean };
 export interface UserSearchResponse {
   users: UserSuggestion[];
 }
@@ -2037,7 +2041,7 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
    * Derived from the manager endpoint by swapping `/manager` for `/versions`
    * (same trick permissionsUrl/globalSearch use) so embedded proxies that
    * forward the whole /api/files/* subtree keep working.
-   *   GET  /api/files/versions?node_id=N       → {versions, node_id}
+   *   GET  /api/files/versions?node_id=N       → {versions, node_id, restore_saves_current}
    *   POST /api/files/versions/restore         → {node_id, version_id, snapshot_current}
    *   POST /api/files/versions/snapshot        → {node_id}   (may not exist on older backends)
    */
@@ -2045,11 +2049,13 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
     const base = endpoints.manager.replace(/\/manager(\?.*)?$/, '/versions');
     return base + sub;
   }
-  async function listVersions(nodeId: number): Promise<NodeVersion[]> {
-    const data = await jsonFetch<{ versions?: NodeVersion[] | null }>(
+  async function listVersions(nodeId: number): Promise<VersionList> {
+    const data = await jsonFetch<{ versions?: NodeVersion[] | null; restore_saves_current?: boolean }>(
       versionsUrl() + '?node_id=' + encodeURIComponent(String(nodeId)),
     );
-    return Array.isArray(data?.versions) ? data.versions : [];
+    const list: VersionList = Array.isArray(data?.versions) ? data.versions : [];
+    list.restoreSavesCurrent = data?.restore_saves_current === true;
+    return list;
   }
   async function restoreVersion(
     nodeId: number,

@@ -56,24 +56,11 @@ import (
 	"github.com/brf-tech/filex/backend/internal/space"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 	"github.com/brf-tech/filex/backend/internal/storage"
-	"github.com/brf-tech/filex/backend/internal/storageref"
 	"github.com/brf-tech/filex/backend/internal/syspath"
-	"github.com/brf-tech/filex/backend/internal/tenant"
 	"github.com/brf-tech/filex/backend/internal/thumb"
 	"github.com/brf-tech/filex/backend/internal/writegate"
 	"github.com/brf-tech/filex/backend/internal/writehook"
 )
-
-// scopeOf returns the request's tenant scope. A nil scope means "unscoped"
-// (single-tenant mode, background work) and reaches everything, matching
-// tenant.Scope's own contract.
-func scopeOf(ctx context.Context) *tenant.Scope {
-	s, ok := tenant.FromContext(ctx)
-	if !ok {
-		return nil
-	}
-	return s
-}
 
 // Prefix is the URL prefix the handler is mounted at.
 const Prefix = "/dav"
@@ -425,12 +412,15 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 		return http.StatusMethodNotAllowed, "the /dav root is read-only"
 	}
 	ctx := r.Context()
-	// Same tenant gate the FileSystem applies (GetStorageByName is not one of
-	// the methods tenantstore confines). Without it the pre-gate stays an
-	// oracle even though the data path is closed: a foreign read-only storage
-	// would answer 403 "read-only" where a non-existent one answers 404.
-	st, err := storageref.Resolve(ctx, h.cfg.Store, name)
-	if err != nil || st == nil || !st.Enabled || !scopeOf(ctx).CanAccessStorage(st.ID) || !p.ReachesStorage(st.Name) {
+	// The FileSystem's own question (findStorage). Asked with less here, the
+	// pre-gate was an oracle even though the data path is closed: a read-only
+	// storage the caller may not see answered 403 "read-only" where one that
+	// does not exist answers 404.
+	st, _, err := h.findStorage(ctx, p, name)
+	if err != nil {
+		return http.StatusServiceUnavailable, unavailText
+	}
+	if st == nil {
 		return http.StatusNotFound, "storage not found"
 	}
 	// A request that gives an entry its name asks the one rule every door
@@ -533,8 +523,10 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 		}
 		dst := st
 		if dname != name {
-			if dst, err = storageref.Resolve(ctx, h.cfg.Store, dname); err != nil || dst == nil || !dst.Enabled ||
-				!scopeOf(ctx).CanAccessStorage(dst.ID) || !p.ReachesStorage(dst.Name) {
+			if dst, _, err = h.findStorage(ctx, p, dname); err != nil {
+				return http.StatusServiceUnavailable, unavailText
+			}
+			if dst == nil {
 				return http.StatusConflict, "destination storage not found"
 			}
 		}
@@ -579,7 +571,7 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 			// name the permission.
 			set, err := p.ACL(ctx, st)
 			if err != nil {
-				return http.StatusInternalServerError, "acl load failed"
+				return http.StatusServiceUnavailable, unavailText
 			}
 			for _, need := range perm.RelocateNeeds(st.ID, rel, st.ID, drel) {
 				if !set.AllowsAt(rel, need) || !set.AllowsAt(drel, need) {
@@ -609,6 +601,14 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 		}
 	}
 	return 0, ""
+}
+
+// findStorage is the storage name refers to and what the caller may do on it,
+// asked by the pre-gate and by the FileSystem: protocolauth's FindStorage,
+// where nil is "none for this caller" and an error a question the catalogue
+// did not answer.
+func (h *Handler) findStorage(ctx context.Context, p *principal, name string) (*model.Storage, *acl.Set, error) {
+	return p.FindStorage(ctx, h.cfg.Store, name, nil)
 }
 
 // newNameRefused is the name rule (internal/leafname) for rel's last
@@ -643,12 +643,12 @@ func (h *Handler) newNameRefused(ctx context.Context, st *model.Storage, rel str
 func (h *Handler) gateDownloadLift(ctx context.Context, p *principal, st *model.Storage, rel string, dst *model.Storage, drel string) (int, string) {
 	srcSet, err := p.ACL(ctx, st)
 	if err != nil || srcSet == nil {
-		return http.StatusInternalServerError, "acl load failed"
+		return http.StatusServiceUnavailable, unavailText
 	}
 	dstSet := srcSet
 	if dst.ID != st.ID {
 		if dstSet, err = p.ACL(ctx, dst); err != nil || dstSet == nil {
-			return http.StatusInternalServerError, "acl load failed"
+			return http.StatusServiceUnavailable, unavailText
 		}
 	}
 	drv, err := h.cfg.Resolver(st.ID)
@@ -710,7 +710,7 @@ func (h *Handler) gateWrite(ctx context.Context, p *principal, st *model.Storage
 	}
 	set, err := p.ACL(ctx, st)
 	if err != nil {
-		return http.StatusInternalServerError, "acl load failed"
+		return http.StatusServiceUnavailable, unavailText
 	}
 	// writegate — filex's own names and app locks, the question every write
 	// door asks — before the level check, which would read a lock's viewer cap
@@ -828,13 +828,14 @@ func davPerm(ctx context.Context, drv storage.Driver, method, rel string, dest b
 
 // gateDownload refuses a GET of a visible file the caller may not download.
 func (h *Handler) gateDownload(ctx context.Context, p *principal, name, rel string) (int, string) {
-	st, err := storageref.Resolve(ctx, h.cfg.Store, name)
-	if err != nil || st == nil || !st.Enabled || !scopeOf(ctx).CanAccessStorage(st.ID) || !p.ReachesStorage(st.Name) {
-		return 0, "" // the FileSystem answers 404
+	st, set, err := h.findStorage(ctx, p, name)
+	if err != nil {
+		// Only this gate asks for files.download: a question it cannot ask is
+		// not a yes.
+		return http.StatusServiceUnavailable, unavailText
 	}
-	set, err := p.ACL(ctx, st)
-	if err != nil || set == nil {
-		return 0, ""
+	if st == nil {
+		return 0, "" // the FileSystem answers 404
 	}
 	if set.Effective(rel) >= acl.LevelViewer && !set.AllowsAt(rel, perm.FilesDownload) {
 		return http.StatusForbidden, lacksPermission(perm.FilesDownload)

@@ -47,10 +47,9 @@ export const VIEWER_MATRIX: Record<string, ExtMatch> = {
   wav: { primary: '.fe-preview__audio' },
   ogg: { primary: '.fe-preview__audio' },
 
-  // PDF — native browser <object> renderer (PdfViewer SFC removed from
-  // the default map in v0.1.7). Wraps Chrome/Firefox's built-in pdf
-  // engine; no custom toolbar.
-  pdf: { primary: 'object[type="application/pdf"]', fallback: '.fe-preview__fallback' },
+  // PDF — the browser's own viewer in an <object>; filex's, on pdf.js, where
+  // the browser says it has none (headless Chromium does).
+  pdf: { primary: 'object[type="application/pdf"], .filex-viewer-pdf__page', fallback: '.fe-preview__fallback' },
 
   // Markdown — split editor in edit mode (the audit always uses edit).
   md: { primary: '.fe-preview__md-split-input' },

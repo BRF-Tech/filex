@@ -51,31 +51,14 @@ func (f *davFS) split(name string) (string, string) {
 // storageByName resolves an enabled storage the caller may see, plus its ACL
 // set. Invisible/unknown storages yield os.ErrNotExist (no exists-oracle).
 func (f *davFS) storageByName(ctx context.Context, name string) (*model.Storage, *acl.Set, error) {
-	st, err := storageref.Resolve(ctx, f.h.cfg.Store, name)
-	if err != nil || st == nil || !st.Enabled {
-		return nil, nil, os.ErrNotExist
-	}
-	// Name lookup is a by-name hit against every storage in the install:
-	// tenantstore confines the *list* methods, not this one, so the tenant
-	// gate has to be applied here. ErrNotExist rather than ErrPermission
-	// keeps the no-exists-oracle rule — a foreign storage is indistinguishable
-	// from one that isn't there.
-	if !scopeOf(ctx).CanAccessStorage(st.ID) {
-		return nil, nil, os.ErrNotExist
-	}
-	// A credential confined to a folder (a `root:` token, 0.65) reaches its
-	// own storage and no other: another one answers as a storage that is
-	// not there. Inside its storage the set below is bounded to the folder.
-	if !f.p.ReachesStorage(st.Name) {
-		return nil, nil, os.ErrNotExist
-	}
-	set, err := f.aclSet(ctx, st)
+	st, set, err := f.h.findStorage(ctx, f.p, name)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, noteUnavailable(ctx, err)
 	}
-	if !set.StorageVisible() {
+	if st == nil {
 		return nil, nil, os.ErrNotExist
 	}
+	f.sets[st.ID] = set
 	return st, set, nil
 }
 
@@ -507,26 +490,15 @@ func (f *davFS) exists(ctx context.Context, name string) (bool, error) {
 
 // rootDir lists the storages visible to the caller as collections.
 func (f *davFS) rootDir(ctx context.Context) (webdav.File, error) {
-	storages, err := f.h.cfg.Store.ListEnabledStorages(ctx)
+	// One that cannot be asked about fails the list: left out, it would look
+	// removed.
+	visible, err := f.p.VisibleStorages(ctx, f.h.cfg.Store, func(st *model.Storage) (*acl.Set, error) { return f.aclSet(ctx, st) })
 	if err != nil {
-		return nil, err
+		return nil, noteUnavailable(ctx, err)
 	}
-	scope := scopeOf(ctx)
-	infos := make([]os.FileInfo, 0, len(storages))
-	visible := make([]*model.Storage, 0, len(storages))
-	for _, st := range storages {
-		// ListEnabledStorages is already tenant-confined when the store is
-		// the scoped one; re-checking here keeps the root correct even if
-		// /dav is handed a raw store.
-		if !scope.CanAccessStorage(st.ID) || !f.p.ReachesStorage(st.Name) {
-			continue
-		}
-		set, err := f.aclSet(ctx, st)
-		if err != nil || !set.StorageVisible() {
-			continue
-		}
+	infos := make([]os.FileInfo, 0, len(visible))
+	for _, st := range visible {
 		infos = append(infos, syntheticDirInfo(st.Name))
-		visible = append(visible, st)
 	}
 	// A drive mapped to /dav itself asks the root: the storages added up.
 	return withQuota(ctx, newDirFile(syntheticDirInfo("/"), infos), func() space.Figures {

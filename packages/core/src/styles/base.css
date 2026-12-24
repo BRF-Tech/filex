@@ -3368,6 +3368,11 @@ filex-explorer {
   margin: 0;
   font-size: 12px;
 }
+.fe-inspector__confirm-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--fe-text-muted);
+}
 .fe-inspector__check {
   display: flex;
   align-items: center;

@@ -9562,7 +9562,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`{versions, node_id, node}`.",
+            "description": "`{versions, node_id, node, restore_saves_current}`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9581,6 +9581,10 @@
                     "node": {
                       "type": "object",
                       "additionalProperties": true
+                    },
+                    "restore_saves_current": {
+                      "type": "boolean",
+                      "description": "A restore keeps the content it replaces as a version by itself, whatever `snapshot_current` says. `false`: only `snapshot_current` is sure to keep it."
                     }
                   }
                 }

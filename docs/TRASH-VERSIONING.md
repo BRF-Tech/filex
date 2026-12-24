@@ -521,8 +521,12 @@ The object is orphaned but harmless; delete it with your storage's own tooling.
 
 Before filex overwrites a file, it can **snapshot the current bytes** so you can
 roll back. Snapshots are copied into the **same storage backend** under
-`.versions/<node_id>/<version_n>`, and each is recorded as a `node_versions`
-row (version number, size, etag). Where the driver supports server-side copy the
+`.versions/<node_id>/<version_n>-<random>`, and each is recorded as a
+`node_versions` row (version number, size, etag, and that key). A version is
+always found by the key in its row: those an older filex took are
+`.versions/<node_id>/<version_n>` and stay as they are. The random part is
+there for two servers on one database and one storage: each writes, and when
+something fails deletes, a copy of its own. Where the driver supports server-side copy the
 snapshot is a fast backend copy; otherwise filex streams the bytes
 (read → write).
 
@@ -652,6 +656,26 @@ which the editor saves into every few seconds, collects no version history;
 once it is saved into its folder, its later saves are versioned like any
 other file's.
 
+**An empty state in the middle of a save is not kept.** Windows' WebDAV client
+saves a file as an empty write followed by the content, a fraction of a second
+later, and a new file starts out empty the same way. That empty state is left
+out of the history when all of this holds:
+
+- filex itself recorded the write that emptied the file, less than 10 seconds
+  before the next one, by its own clock (not the storage's);
+- the next write comes from the same person, over the same protocol, from the
+  same address and with the same credential;
+- the storage still holds nothing there: 0 bytes, and a read that ends at once.
+
+In every other case the empty state is a version like any other, so a file
+somebody empties and leaves empty is in the history. Content is always kept:
+the rule only ever leaves out a version with nothing in it. *Take a version
+now* and a restore do not use it. filex keeps these notes in memory, so a
+restart in the middle of a save costs one empty version. Up to 0.74.0 every
+such save left an empty version beside the real one, and half of the retention
+limit went to them (GitHub #201); those already in a history stay until
+retention trims them.
+
 > ⚠ **This used to be untrue, and the untrue version was written down.** Until
 > the pre-write guard landed, the only wired trigger really was the text-editor
 > save, while this page and the `versioning` package doc both described a
@@ -770,7 +794,7 @@ Not joined:
 
 | Method & path | Body / query | Permission | Notes |
 |---|---|---|---|
-| `GET /api/files/versions` | `?node_id=N` | **≥viewer** | Lists that node's snapshots, **newest first** (version number, size, etag, created). |
+| `GET /api/files/versions` | `?node_id=N` | **≥viewer** | Lists that node's snapshots, **newest first** (version number, size, etag, created), and `restore_saves_current`: whether a restore keeps the current content by itself. |
 | `POST /api/files/versions/snapshot` | `{ "node_id": N }` | **≥editor** | Records the current content as a new version on demand - the "take a version now" button in the details panel's **Activity** tab, which is where a file's history and its comments live. Writes an object into the node's storage. |
 | `POST /api/files/versions/restore` | `{ "node_id": N, "version_id": V, "snapshot_current": true }` | **≥editor** | Copies version `V` back over the live file. |
 | `POST /api/files/save-text` | `{ "path": "adapter://rel", "content": "…" }` | **≥editor** | Saves text and snapshots the previous content first (see above). |
@@ -807,7 +831,8 @@ never existed, so the endpoint cannot be used to discover which ids are real;
 only the RBAC refusal is **403 `insufficient permission`**.
 
 ⚠ `snapshot_current` is honoured only when the pre-write guard is switched off
-(`FILEX_VERSIONS_ON_OVERWRITE=0`). With the guard on - the default - a restore
+(`FILEX_VERSIONS_ON_OVERWRITE=0`) or fails open (`FILEX_VERSIONS_FAIL_OPEN=1`).
+With the guard on - the default - a restore
 already snapshots the bytes it is about to replace, and doing it twice would
 record identical content and spend a retention slot on the duplicate. See
 [Restoring is a write](#restoring-is-a-write) below.
@@ -822,6 +847,18 @@ A restore replaces the live bytes at an unchanged path, so it is treated as one:
   unrecoverably - the same contract every other write surface has. ⚠ Restore was
   the one write in filex that skipped this until the release this note ships in, so rolling back twice in
   a row destroyed whatever was live in between with nothing recorded.
+- **The version it restores is not trimmed away.** Keeping the outgoing content
+  adds a version, and in a full history that pushes out the oldest one. The one
+  being restored is held until it is back, whatever this filex process saves or
+  restores meanwhile, and the history is trimmed to its limit afterwards. (⚠
+  The hold is that process's own: with several filex servers on one database,
+  another one's trim can still take the oldest version at that moment. The
+  restore then fails, or answers 404 when nothing was changed yet.) So with
+  `versions.keep_n = 1` a restore leaves one version, the content it replaced.
+  Two restores of one file run one after the other in one process, and one that
+  has begun to write runs to its end when its caller goes away. A `version_id` that does not
+  exist, is another file's, or whose content the storage no longer has answers
+  **404 `version not found`** and changes nothing.
 - **It emits `file.updated`.** Restores used to change a file's bytes and tell no
   webhook subscriber; they now go through the same post-write gate as an upload.
 - **It enqueues a virus scan** of the restored file - see above.
@@ -831,7 +868,14 @@ A restore replaces the live bytes at an unchanged path, so it is treated as one:
 only does work when the guard is switched off
 ([`FILEX_VERSIONS_ON_OVERWRITE=0`](CONFIGURATION.md#versioning-on-overwrite)).
 With the guard on, honouring both would record identical bytes twice and spend a
-retention slot on the duplicate.
+retention slot on the duplicate. The restore dialogs follow it: with the guard
+on they say that the current version is saved automatically, with it off they
+offer the checkbox (`restore_saves_current` in the list's answer).
+
+With `FILEX_VERSIONS_FAIL_OPEN=1` the guard cannot promise that the current
+content is kept, so the dialogs offer the checkbox there too. Ticked, a version
+that cannot be taken refuses the restore (503 `SNAPSHOT_FAILED`); not ticked,
+the restore goes through without one, as that setting says.
 
 ### Versioning - failure modes & troubleshooting
 

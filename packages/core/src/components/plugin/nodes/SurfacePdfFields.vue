@@ -51,6 +51,7 @@ import { useLocale } from '../../../composables/useLocale';
 import { fetchViewerArrayBuffer } from '../../../composables/useViewerFetch';
 import { labelOf } from '../../../lib/pluginLabel';
 import { inkOn } from '../../../composables/usePublicBranding';
+import { pdfFolderOptions, usePdfFiles } from '../../../composables/usePdfFiles';
 import { loadPdfjs } from '../../../lib/pdfjsLoader';
 import { actionIconSvg } from '../../../lib/actionIcons';
 import {
@@ -126,6 +127,8 @@ const props = defineProps<{
    */
   stampLines?: unknown;
 }>();
+
+const pdfFiles = usePdfFiles(() => ({ pdfWorkerUrl: props.pdfWorkerUrl }));
 
 const emit = defineEmits<{
   (e: 'update:modelValue', v: unknown): void;
@@ -322,11 +325,11 @@ async function load(): Promise<void> {
   }
   pdfDoc = null;
   try {
-    const lib = await loadPdfjs(props.pdfWorkerUrl ?? undefined);
+    const lib = await loadPdfjs(pdfFiles().pdfWorkerUrl);
     if (!lib) throw new Error('pdfjs unavailable');
     const data = await bytes();
     if (run !== seq) return;
-    const doc = await lib.getDocument({ data }).promise;
+    const doc = await lib.getDocument({ data, ...pdfFolderOptions(pdfFiles()) }).promise;
     if (run !== seq) {
       doc.destroy?.();
       return;

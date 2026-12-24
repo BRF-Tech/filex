@@ -15,8 +15,10 @@
  * reports a frame-src violation, the fallback link is the same preview (not
  * the download), and the path answers the PDF inline.
  *
- * ⚠ Headless Chromium has no PDF viewer of its own, so whether the document
- * DRAWS is not asserted here; it was measured in headed Chrome for the fix.
+ * ⚠ Headless Chromium has no PDF viewer of its own (and says so, which gives
+ * it filex's: 558-pdf-without-a-viewer.spec.ts). The page is told here that
+ * there is one, so whether the document DRAWS is not asserted; it was measured
+ * in headed Chrome for the fix.
  * The rule is packages/core/src/lib/pdfPreview.ts + useFileApi.previewUrl
  * (web/tests/api/pdfPreviewPath.test.ts) and the route is
  * backend/internal/api/handlers/manager_pdf.go (manager_pdf_test.go).
@@ -59,6 +61,7 @@ test.describe('A PDF in the built-in viewer comes from a path filex pages may fr
     });
     await page.addInitScript(() => {
       localStorage.setItem('filex.tourDone', '1');
+      Object.defineProperty(Navigator.prototype, 'pdfViewerEnabled', { get: () => true, configurable: true });
       const seen: string[] = [];
       (window as unknown as { __cspSeen: string[] }).__cspSeen = seen;
       document.addEventListener('securitypolicyviolation', (e) => seen.push(`${e.violatedDirective} ${e.blockedURI}`));

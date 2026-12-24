@@ -3,6 +3,7 @@ package davlock
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"strings"
@@ -142,6 +143,61 @@ func (q *request) confirmSource(now time.Time, src, dst string, conditions ...we
 		_ = q.System.Unlock(now, held)
 		release()
 	}, nil
+}
+
+// Stat and OpenFile are the file system's own, except for what a PROPFIND
+// lists and is no longer there (goneFromListing).
+func (q *request) Stat(ctx context.Context, name string) (fs.FileInfo, error) {
+	fi, err := q.FileSystem.Stat(ctx, name)
+	return fi, q.goneFromListing(ctx, "stat", name, err)
+}
+
+func (q *request) OpenFile(ctx context.Context, name string, flag int, perm fs.FileMode) (webdav.File, error) {
+	f, err := q.FileSystem.OpenFile(ctx, name, flag, perm)
+	return f, q.goneFromListing(ctx, "open", name, err)
+}
+
+// goneFromListing decides what a PROPFIND may leave out: what is no longer
+// there, and what may not be read (fs.ErrPermission, which the library skips
+// by itself and the folder's other entries go on). Everything else fails the
+// listing.
+//
+// A file or a folder may be deleted between a folder's listing and the
+// question about it (GitHub #201):
+// Office deletes its lock file just as Windows lists the folder again. The
+// library skips an entry only when the error is a *PathError. A plain "not
+// found" it took for a failure of the whole listing, with the first files
+// already sent: the client got a 207 whose XML was followed by "Internal
+// Server Error", and the log a 500 that was never sent.
+//
+// ⚠ Only when nothing is there: an error that reads "not found" is not enough.
+// The file system also says it for a folder its account may not list (FTP
+// answers 550 for both), for a storage switched off or no longer visible in
+// the middle of the listing. Left out, such an entry makes a listing that is
+// whole XML and short, and a one-way sync client deletes its own copy of what
+// is missing. So the entry itself is asked for (Exists), and unless the answer
+// is that nothing is there, the listing fails. The address asked for is a 404
+// as before.
+//
+// ⚠ And the other way round: a local disk's own failure (EIO, ESTALE from a
+// network mount) IS a *PathError, so the library skipped it and the listing was
+// short, or empty when it was the folder asked for. It is handed on as an error
+// the library does not know.
+func (q *request) goneFromListing(ctx context.Context, op, name string, err error) error {
+	if err == nil || q.r.Method != "PROPFIND" || errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%s %s: %w", op, name, err)
+	}
+	if q.isSource(name) {
+		return err
+	}
+	if there, xerr := q.exists(ctx, name); there || xerr != nil {
+		// Not a *PathError, whatever err is: that is what the library skips.
+		return fmt.Errorf("%s %s: in the folder's listing and not readable: %w", op, name, err)
+	}
+	return &fs.PathError{Op: op, Path: name, Err: fs.ErrNotExist}
 }
 
 // isSource reports whether name is what this request is addressed to. ⚠ The

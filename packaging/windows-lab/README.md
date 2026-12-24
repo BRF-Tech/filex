@@ -48,12 +48,16 @@ And filex's WebDAV, as Windows' own network drive uses it:
 - `.github/workflows/webdav.yml`: a drive mapped with `net use` (the WebClient
   service) on `windows-11-arm`; `windows-latest` is Windows Server, which has no
   WebClient until a feature is installed and the computer restarted. The server
-  is `backend/` here, or the published release it is given
-  (`gh workflow run webdav.yml -f release=v1.2.3`).
+  is `backend/` here, the published release it is given
+  (`gh workflow run webdav.yml -f release=v1.2.3`), or built from a commit on
+  the main branch of filex's public repository (`-f commit=<sha>`), which is
+  how a release is measured before its tag.
 - `webdav.ps1`: what programs do to such a drive, with the same Win32 calls - a
   save window that tries the name first, Office's way of saving, renames, folders -
   and, for each, the requests Windows sent and the locks the server still holds
-  after it. `savedialog.ps1` is the real save window, `davlog/` the proxy that
+  after it; what the file's version history holds after twenty saves, and
+  whether every folder listing stays whole while Office's lock files come and
+  go. `savedialog.ps1` is the real save window, `davlog/` the proxy that
   writes the requests down (never the `Authorization` header).
 
 The workflows use no secrets: every server, account and password is made up

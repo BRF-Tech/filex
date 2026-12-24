@@ -552,6 +552,7 @@ export const en: Record<string, string> = {
   'inspector.versions.restore': 'Restore',
   'inspector.versions.restore_confirm': 'Restore this version?',
   'inspector.versions.snapshot_current': 'Snapshot the current state first',
+  'inspector.versions.current_saved': 'The current version is saved automatically before restoring.',
   'inspector.versions.confirm': 'Confirm',
   'inspector.versions.restoring': 'Restoring…',
   'inspector.versions.cancel': 'Cancel',

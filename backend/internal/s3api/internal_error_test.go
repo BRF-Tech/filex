@@ -241,3 +241,49 @@ func TestClientRequestIDIsEchoed(t *testing.T) {
 		t.Fatalf("x-amz-request-id = %q, want the client's own", got)
 	}
 }
+
+// namingDriver lists one more entry, which the disk could not describe.
+type namingDriver struct {
+	*local.Driver
+	kind storage.ObjectKind
+}
+
+func (d namingDriver) List(ctx context.Context, dir string) ([]storage.Object, error) {
+	objs, err := d.Driver.List(ctx, dir)
+	if strings.Trim(dir, "/") == "" {
+		objs = append(objs, storage.Object{Path: "mnt", Name: "mnt", Kind: d.kind,
+			Metadata: map[string]string{storage.MetaUnanswered: diskSaysNo.Error()}})
+	}
+	return objs, err
+}
+
+// A key whose size is not known is not listed as an empty object, and not left
+// out either: a mirror believes both. A folder is only named with a delimiter,
+// and is listed so.
+func TestListAnEntryTheStorageCannotDescribe(t *testing.T) {
+	log := captureLog(t)
+	for kind, want := range map[storage.ObjectKind]int{storage.KindFile: http.StatusInternalServerError, storage.KindDirectory: http.StatusOK} {
+		var root string
+		hz := newHarnessCfg(t, false, func(cfg *s3api.Config) {
+			orig := cfg.Resolver
+			cfg.Resolver = func(id int64) (storage.Driver, error) {
+				d, err := orig(id)
+				if err != nil {
+					return nil, err
+				}
+				return namingDriver{Driver: d.(*local.Driver), kind: kind}, nil
+			}
+		})
+		u := hz.user(t, "s3@example.com", model.RoleUser)
+		root = hz.rootOf(t, hz.storage(t, "main"))
+		key := hz.key(t, u, protocolauth.IssueRequest{Label: "k"})
+		rec := hz.do(t, key, http.MethodGet, "https://s3.filex.test/main?list-type=2&prefix=&delimiter=/")
+		if want != http.StatusOK {
+			assertHidden(t, rec, log, want, "InternalError", root)
+			continue
+		}
+		if rec.Code != want || !strings.Contains(rec.Body.String(), "<Prefix>mnt/</Prefix>") {
+			t.Errorf("%s: %d %s", kind, rec.Code, rec.Body.String())
+		}
+	}
+}

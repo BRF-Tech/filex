@@ -3597,7 +3597,8 @@ func (s *Store) DeleteNodeVersion(ctx context.Context, id int64) error {
 }
 
 // DeleteOldNodeVersions deletes all but the newest `keep` versions for a node.
-// Returns the rows that were removed (so the caller can clean storage objects).
+// Returns the rows that were removed, and with an error only those: the caller
+// deletes their storage objects, and a row that stayed needs its own.
 func (s *Store) DeleteOldNodeVersions(ctx context.Context, nodeID int64, keep int) ([]*model.NodeVersion, error) {
 	if keep < 0 {
 		keep = 0
@@ -3628,9 +3629,9 @@ func (s *Store) DeleteOldNodeVersions(ctx context.Context, nodeID int64, keep in
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	for _, v := range doomed {
+	for i, v := range doomed {
 		if _, err := s.conn(ctx).ExecContext(ctx, `DELETE FROM node_versions WHERE id=?`, v.ID); err != nil {
-			return doomed, err
+			return doomed[:i], err
 		}
 	}
 	return doomed, nil

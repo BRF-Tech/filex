@@ -419,6 +419,8 @@ const versionsState = ref<SectionState>('idle');
 const versions = ref<NodeVersion[]>([]);
 const confirmVersionId = ref<number | null>(null);
 const snapshotFirst = ref(true);
+/** The server keeps the current content on every restore: nothing to ask. */
+const restoreSavesCurrent = ref(false);
 /* ⚠ Which version work is under way, not just THAT one is: both copy the
  * whole file on the storage, and the buttons only went grey, so a long
  * restore read as a stuck pane. The pressed button names its work. */
@@ -473,6 +475,7 @@ async function loadVersions(seq: number): Promise<void> {
     const list = await props.api.listVersions(id);
     if (seq !== refreshSeq) return;
     versions.value = list;
+    restoreSavesCurrent.value = list.restoreSavesCurrent === true;
     versionsState.value = 'ok';
   } catch (err) {
     if (seq !== refreshSeq) return;
@@ -1074,7 +1077,10 @@ watch(
               </div>
               <div v-if="confirmVersionId === v.id" class="fe-inspector__confirm">
                 <p class="fe-inspector__confirm-q">{{ t('inspector.versions.restore_confirm') }}</p>
-                <label class="fe-inspector__check">
+                <p v-if="restoreSavesCurrent" class="fe-inspector__confirm-note">
+                  {{ t('inspector.versions.current_saved') }}
+                </p>
+                <label v-else class="fe-inspector__check">
                   <input v-model="snapshotFirst" type="checkbox" />
                   {{ t('inspector.versions.snapshot_current') }}
                 </label>

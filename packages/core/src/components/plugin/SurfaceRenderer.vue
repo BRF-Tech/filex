@@ -73,7 +73,7 @@ const props = defineProps<{
   disabled?: boolean;
   /** A public page's exposed copies (`pub:N`) → a URL the browser may load (M3). */
   fileUrl?: FileRefResolver;
-  /** Where pdf.js fetches its worker from; the pinned CDN copy when absent. */
+  /** Where pdf.js fetches its worker from; the copy this package ships when absent. */
   pdfWorkerUrl?: string | null;
   /**
    * v3 §2.1 — field keys a refused submit is waiting for. Passed down to the

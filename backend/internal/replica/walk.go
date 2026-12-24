@@ -68,7 +68,14 @@ func walkDir(ctx context.Context, d storage.Driver, dir, after string, guard *st
 		if storage.InternalPath(p) {
 			continue // filex's own folders are never replicated, nor counted
 		}
-		switch e.obj.Kind {
+		kind := e.obj.Kind
+		if e.obj.Unanswered() != "" && kind == storage.KindDirectory {
+			// A folder the storage names and cannot open (a dead mount) is
+			// visited as one entry: its copy fails and is recorded, and the
+			// walk goes on with what comes after it.
+			kind = storage.KindFile
+		}
+		switch kind {
 		case storage.KindDirectory:
 			if after != "" && walkBefore(p, after) && !isAncestor(p, after) {
 				continue // everything in it was finished before

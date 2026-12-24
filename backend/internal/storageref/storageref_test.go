@@ -3,6 +3,7 @@ package storageref
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -81,6 +82,12 @@ func TestResolve(t *testing.T) {
 		require.ErrorIs(t, err, sql.ErrNoRows)
 	})
 
+	t.Run("a uid lookup that fails is not an unknown storage", func(t *testing.T) {
+		down := errors.New("database is locked")
+		_, err := Resolve(ctx, failingUID{newStore(), down}, uid)
+		require.ErrorIs(t, err, down)
+	})
+
 	t.Run("an empty ref never matches a row with an empty uid", func(t *testing.T) {
 		s := newStore()
 		s.byUID[""] = &model.Storage{ID: 99}
@@ -88,6 +95,15 @@ func TestResolve(t *testing.T) {
 		require.ErrorIs(t, err, sql.ErrNoRows,
 			"an unfilled uid column must not become a wildcard")
 	})
+}
+
+type failingUID struct {
+	*fakeStore
+	err error
+}
+
+func (f failingUID) GetStorageByUID(context.Context, string) (*model.Storage, error) {
+	return nil, f.err
 }
 
 // Every protocol resolves the same way, and this is the gate that keeps it so.
@@ -98,19 +114,20 @@ func TestResolve(t *testing.T) {
 // which is exactly what happened when only the HTTP manager was left off the
 // shared subtree mover (issue #21).
 func TestEveryProtocolGoesThroughResolve(t *testing.T) {
-	files := []string{
-		"../dav/fs.go",
-		"../dav/dav.go",
-		"../sftpsrv/handlers.go",
-		"../ftpsrv/fs.go",
-		"../nfssrv/fs.go",
-		"../s3api/server.go",
+	// The five ask protocolauth's FindStorage, which asks Resolve.
+	files := map[string]string{
+		"../protocolauth/storages.go": "storageref.Resolve(",
+		"../dav/dav.go":               ".FindStorage(",
+		"../sftpsrv/handlers.go":      ".FindStorage(",
+		"../ftpsrv/fs.go":             ".FindStorage(",
+		"../nfssrv/fs.go":             ".FindStorage(",
+		"../s3api/server.go":          ".FindStorage(",
 	}
-	for _, f := range files {
+	for f, asks := range files {
 		b, err := os.ReadFile(filepath.Clean(f))
 		require.NoError(t, err)
 		src := string(b)
-		require.Contains(t, src, "storageref.Resolve(",
+		require.Contains(t, src, asks,
 			"%s no longer resolves the storage segment through storageref", f)
 		require.NotContains(t, src, ".GetStorageByName(",
 			"%s resolves a storage by name directly, so a uid mount does not work there", f)

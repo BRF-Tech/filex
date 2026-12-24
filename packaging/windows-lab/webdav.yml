@@ -11,6 +11,11 @@
 #
 #   gh workflow run webdav.yml -R BRF-Tech/filex-windows-lab
 #   gh workflow run webdav.yml -R BRF-Tech/filex-windows-lab -f release=v1.2.3
+#   gh workflow run webdav.yml -R BRF-Tech/filex-windows-lab -f commit=<sha of BRF-Tech/filex main>
+#
+# With `commit`, filex.exe is built from that commit of filex's public
+# repository: a release is measured before its tag, on the source its CI runs
+# on.
 name: WebDAV client
 
 on:
@@ -18,6 +23,10 @@ on:
     inputs:
       release:
         description: A published filex release to measure (v1.2.3). Empty, the source in backend/
+        required: false
+        default: ""
+      commit:
+        description: A commit on BRF-Tech/filex's main to build and measure (all 40 characters). Not with release
         required: false
         default: ""
   push:
@@ -42,20 +51,45 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      - name: What is measured
+        id: what
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          if [ -n "$RELEASE" ] && [ -n "$COMMIT" ]; then echo "::error::release or commit, not both"; exit 1; fi
+          if [ -n "$COMMIT" ]; then
+            [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit: a full commit id"; exit 1; }
+            # GitHub serves a fork's commits under the repository's name too.
+            on=$(gh api "repos/BRF-Tech/filex/compare/main...$COMMIT" --jq .status)
+            case "$on" in identical|behind) ;; *) echo "::error::$COMMIT is not on filex's main ($on)"; exit 1 ;; esac
+            echo "name=filex ${COMMIT:0:12}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${RELEASE:-from backend/}" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: inputs.commit != ''
+        with:
+          repository: BRF-Tech/filex
+          ref: ${{ inputs.commit }}
+          path: filex
       - name: filex.exe and davlog.exe
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ inputs.release }}
+          SOURCE: ${{ inputs.commit && 'filex/backend' || 'backend' }}
         run: |
-          New-Item -ItemType Directory -Force bin, backend/embed/admin, backend/embed/web | Out-Null
-          Set-Content backend/embed/admin/.keep '' ; Set-Content backend/embed/web/.keep ''
+          New-Item -ItemType Directory -Force bin, "$env:SOURCE/embed/admin", "$env:SOURCE/embed/web" | Out-Null
+          Set-Content "$env:SOURCE/embed/admin/.keep" '' ; Set-Content "$env:SOURCE/embed/web/.keep" ''
           go build -trimpath -o bin/davlog.exe ./davlog
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if ($env:RELEASE) {
             gh release download $env:RELEASE -R BRF-Tech/filex -p filex-windows-arm64.exe -O bin/filex.exe
           } else {
-            go build -C backend -trimpath -o ../bin/filex.exe ./cmd/filex
+            go build -C $env:SOURCE -trimpath -o "$env:GITHUB_WORKSPACE/bin/filex.exe" ./cmd/filex
           }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./bin/filex.exe --version
@@ -63,10 +97,8 @@ jobs:
         shell: pwsh
         timeout-minutes: 15
         env:
-          RELEASE: ${{ inputs.release }}
-        run: |
-          $name = $env:RELEASE ? $env:RELEASE : 'from backend/'
-          ./webdav.ps1 -Bin "$env:GITHUB_WORKSPACE\bin" -Out "$env:GITHUB_WORKSPACE\out" -Server $name
+          NAME: ${{ steps.what.outputs.name }}
+        run: ./webdav.ps1 -Bin "$env:GITHUB_WORKSPACE\bin" -Out "$env:GITHUB_WORKSPACE\out" -Server $env:NAME
       - name: keep logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
