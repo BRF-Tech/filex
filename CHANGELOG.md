@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `filex self-update` on Windows no longer fails with "Access is denied". The
+  running `filex.exe` is renamed to `filex.exe.old-<version>` before the new one
+  takes its place; the next update removes that file.
+
 ## [0.74.2] - 2026-12-25
 
 A patch for everyone who opens a filex server as a drive, keeps encrypted

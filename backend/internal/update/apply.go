@@ -108,7 +108,7 @@ func (s *Service) Apply(ctx context.Context, target Release) error {
 	if err := copyFile(exePath, backup); err != nil {
 		slog.Warn("could not keep a backup of the current binary", "err", err)
 	}
-	if err := os.Rename(tmp, exePath); err != nil {
+	if err := replaceBinary(tmp, exePath, s.cfg.CurrentVersion, runtime.GOOS); err != nil {
 		s.recordApplyError(err)
 		return fmt.Errorf("cannot replace binary (restore from %s if needed): %w", backup, err)
 	}
@@ -283,6 +283,29 @@ func smokeTest(ctx context.Context, path, wantVersion string) error {
 	trimmed := strings.TrimPrefix(wantVersion, "v")
 	if !strings.Contains(got, trimmed) {
 		return fmt.Errorf("new binary reports %q, expected %s - refusing to install", got, wantVersion)
+	}
+	return nil
+}
+
+// replaceBinary moves the staged binary into the running one's place. Windows
+// refuses to rename over a running executable but lets it be renamed, so there
+// the running one is moved aside first, and put back if the new one cannot take
+// its place.
+func replaceBinary(staged, exePath, currentVersion, goos string) error {
+	if goos != "windows" {
+		return os.Rename(staged, exePath)
+	}
+	// Left by earlier updates. One that is still running cannot be removed yet.
+	stale, _ := filepath.Glob(exePath + ".old-*")
+	for _, path := range stale {
+		_ = os.Remove(path)
+	}
+	old := exePath + ".old-" + currentVersion
+	if err := os.Rename(exePath, old); err != nil {
+		return err
+	}
+	if err := os.Rename(staged, exePath); err != nil {
+		return errors.Join(err, os.Rename(old, exePath))
 	}
 	return nil
 }
