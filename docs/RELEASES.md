@@ -19,14 +19,48 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.74.2, 25 December 2026
-A patch for everyone who opens a filex server as a drive, keeps encrypted folders or runs long copies. With one document open on two computers through filex mount, the second save from Word, PowerPoint or Excel took the first one out of the folder, and nobody was told (GitHub #203). Both are kept now: the version just saved has the name, the other person's is beside it as a conflict copy, and the window filex mount runs in says so. Update the CLI on the computers that mount. A file going into an end-to-end encrypted folder is encrypted, or refused, by the folder it lands in: a dropped folder that merged with an encrypted one, and an upload tried again after its folder had been encrypted, could be stored unencrypted. A server that is updated or restarted puts its running copies, moves and deletes back in the queue and goes on where they were, instead of cancelling them. New in Settings is Devices: the filex apps signed in to your account, and a QR code that connects a phone, for phone app versions after 0.2.0-beta.2. The phone app also has a privacy page. There is no migration and nothing to configure.
+::: tip Latest - v0.74.3, 25 December 2026
+A patch for everyone who runs the plain filex.exe on Windows, as a server or for filex mount and filex sync. Replace filex.exe by hand once more to get this version, with the program stopped: the version you have does the update, and that one still stops with "Access is denied". From 0.74.3 on, filex self-update works on Windows: it moves the running filex.exe aside, puts the new one in its place, and the next update removes the old file. Nothing else changes, there is no migration, and the desktop app, the images, winget and the other packages were not affected. Thanks to @monster1991 for the report (GitHub #204) and to @TuanChill for the fix (pull request #205).
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.74.2
-docker pull ghcr.io/brf-tech/filex:full-v0.74.2
+docker pull ghcr.io/brf-tech/filex:slim-v0.74.3
+docker pull ghcr.io/brf-tech/filex:full-v0.74.3
 ```
+
+## v0.74.3
+
+<span class="filex-release-date">25 December 2026</span>
+
+A patch for everyone who runs the plain filex.exe on Windows, as a server or for filex mount and filex sync. Replace filex.exe by hand once more to get this version, with the program stopped: the version you have does the update, and that one still stops with "Access is denied". From 0.74.3 on, filex self-update works on Windows: it moves the running filex.exe aside, puts the new one in its place, and the next update removes the old file. Nothing else changes, there is no migration, and the desktop app, the images, winget and the other packages were not affected. Thanks to @monster1991 for the report (GitHub #204) and to @TuanChill for the fix (pull request #205).
+
+## What changed
+
+A patch for everyone who runs the plain `filex.exe` on Windows, as a server or
+for `filex mount`, `filex sync` and the other commands. `filex self-update`
+works there from this version on. The version you have does the update, and
+that one still stops with "Access is denied": **replace `filex.exe` by hand once
+more to get 0.74.3**, with the program stopped. After that `filex self-update`
+does it. Nothing else changes; the desktop app, the images, winget and the other
+packages were not affected. There is no migration and nothing to configure.
+
+### Fixed
+
+- **`filex self-update` works on Windows.** It stopped with "Access is denied",
+  because Windows does not let a program that is running be replaced. The
+  running `filex.exe` is now renamed to `filex.exe.old-<version>` first, and
+  the next update removes that file. The update is done by the version you
+  have, so replace `filex.exe` by hand once more to get this one. Reported by
+  @monster1991 (issue #204), fixed by @TuanChill (PR #205).
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0743---2026-12-25)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.74.3) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.74.3`
 
 ## v0.74.2
 
@@ -86,8 +120,8 @@ changed by the update.
   and the window `filex mount` runs in says so. The other version is kept first:
   if it cannot be, the save fails and nothing is replaced. That holds with the
   version history on or off, for editors that keep a backup and for Windows'
-  `ReplaceFile`, and the document keeps its history, shares and comments. Saves
-  one after the other, by one person or in turn, make no second file. What it
+  `ReplaceFile`. The document keeps its history, shares and comments, unless the new copy takes longer than two minutes to upload: the server may then record it as a new document, and the old one is in the trash with its history, shares and comments. Nothing is lost.
+  Saves one after the other, by one person or in turn, make no second file. What it
   does not see is in [docs/CLI.md](./CLI.md#files-other-people-work-on).
 - **Two renames onto one name at the same moment no longer replace one file with
   the other** when they come from the explorer, `filex mount` or the operations
@@ -1810,47 +1844,13 @@ Folders get colours, new accounts get a quota, and the Helm chart gets every sig
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.66.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.66.0`
 
-## v0.65.1
-
-<span class="filex-release-date">7 December 2026</span>
-
-A patch for share links and file requests opened by a browser that cannot run their page (discussion #154). With JavaScript turned off, or with filex behind an authenticating proxy - Cloudflare Access, Authelia, oauth2-proxy - that lets the links' addresses through and keeps the web app's scripts behind its sign-in, a link opened an empty page. filex has always kept plain pages for such a browser, served from the link's own address, but nothing sent anybody to them. Now the page does it itself: a refresh when there is no JavaScript, a small script when the app's scripts do not load. A file downloads, a folder lists its files and a file request shows its upload page with only /s/* and /d/* let through the proxy, and the deployment guide lists the paths the full page needs. A page whose app is up is never moved, the signed-in app is not affected, and there is no migration.
-
-## What changed
-
-### Fixed
-
-- **A share link or a file request opens for a browser that cannot run its
-  page** ([GitHub discussion #154](https://github.com/BRF-Tech/filex/discussions/154),
-  suggested by @czyzniek; task #421). With JavaScript turned off, or behind an
-  authenticating proxy (Cloudflare Access, Authelia, oauth2-proxy) that lets
-  `/s/*` and `/d/*` through and keeps the web app's scripts behind its
-  sign-in, the link opened an empty page. The plain pages filex keeps for such
-  a browser (`?nojs=1`) were there, but nothing sent anybody to them. The page
-  now does it itself, with a `<noscript>` refresh when there is no
-  JavaScript and a small script when the app's own scripts do not load: a
-  file downloads, a folder lists its files and a file request shows its
-  upload page, from `/s/` and `/d/` alone. A page whose app is up is never
-  moved, and the signed-in app is not affected. The paths the full page needs
-  behind such a proxy:
-  [DEPLOYMENT.md → Keeping links open behind an authenticating proxy](./DEPLOYMENT.md#keeping-links-open-behind-an-authenticating-proxy),
-  and in short in the new [FAQ](./FAQ.md).
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0651---2026-12-07)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.65.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.65.1`
-
 ## Earlier releases
 
-The 166 releases before v0.65.1, in brief. Full notes are on GitHub.
+The 167 releases before v0.66.0, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.65.1](https://github.com/BRF-Tech/filex/releases/tag/v0.65.1) | 7 December 2026 | A patch for share links and file requests opened by a browser that cannot run their page (discussion #154). |
 | [v0.65.0](https://github.com/BRF-Tech/filex/releases/tag/v0.65.0) | 6 December 2026 | A key limited to one folder now works over WebDAV, SFTP and FTPS, and is held to that folder there (issue #151). |
 | [v0.64.1](https://github.com/BRF-Tech/filex/releases/tag/v0.64.1) | 6 December 2026 | A patch for the SMB storage form (issue #150). Its base path was offered as optional, with help that said to leave it empty for the whole share, but filex never mounts the root of a share, as it never mounts the root of a bucket,… |
 | [v0.64.0](https://github.com/BRF-Tech/filex/releases/tag/v0.64.0) | 4 December 2026 | New accounts start somewhere. One setting under Admin → Settings → General gives every account filex opens by itself - at a first sign-in through OIDC, LDAP, PAM, Windows or a header proxy, or through the new sign-up - a role,… |
@@ -2020,4 +2020,4 @@ The 166 releases before v0.65.1, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-25 from 186 published releases.</small>
+<small>Last refreshed 2026-12-25 from 187 published releases.</small>
