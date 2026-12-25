@@ -244,7 +244,11 @@ back on, the data directory is served by a plain binary, filex reaches `1.0`.
 5. Take a **database snapshot** (`FILEX_UPDATE_PRE_COMMAND`, or `VACUUM INTO`
    for sqlite). If this fails, the upgrade aborts with nothing changed.
 6. Keep the old binary as `filex.bak-<version>`, then move the new one into
-   place.
+   place. On Windows the running `filex.exe` is first renamed to
+   `filex.exe.old-<version>`, because Windows does not let a running program be
+   replaced; the next update removes that file. A `filex.exe` older than 0.74.3
+   stops here with "Access is denied" and changes nothing: replace it by hand
+   once, with the program stopped.
 7. Restart via systemd if that is what is supervising; otherwise report
    "restart required" and keep serving with the old process until you do.
 

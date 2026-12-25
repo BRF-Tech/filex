@@ -19,14 +19,138 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.74.1, 24 December 2026
-A patch for everyone; please upgrade. The version history no longer loses content: restoring the oldest version of a full history works and keeps it, two saves of one file at the same moment both stay, and a save through a Windows network drive leaves one version instead of an empty one beside it (GitHub #201). The restore dialogs say that the current version is saved automatically, and offer the choice only where it decides something (GitHub #202). A WebDAV folder listing is whole or it fails, so a one-way sync client never takes a short list for deleted files, and a dead mount in a folder no longer makes filex forget what is below it. When the database does not answer a question about somebody's rights, a WebDAV download and a search are now refused instead of answered unchecked. PDFs and 3D models open in filex's phone apps. There is no migration and nothing to configure.
+::: tip Latest - v0.74.2, 25 December 2026
+A patch for everyone who opens a filex server as a drive, keeps encrypted folders or runs long copies. With one document open on two computers through filex mount, the second save from Word, PowerPoint or Excel took the first one out of the folder, and nobody was told (GitHub #203). Both are kept now: the version just saved has the name, the other person's is beside it as a conflict copy, and the window filex mount runs in says so. Update the CLI on the computers that mount. A file going into an end-to-end encrypted folder is encrypted, or refused, by the folder it lands in: a dropped folder that merged with an encrypted one, and an upload tried again after its folder had been encrypted, could be stored unencrypted. A server that is updated or restarted puts its running copies, moves and deletes back in the queue and goes on where they were, instead of cancelling them. New in Settings is Devices: the filex apps signed in to your account, and a QR code that connects a phone, for phone app versions after 0.2.0-beta.2. The phone app also has a privacy page. There is no migration and nothing to configure.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.74.1
-docker pull ghcr.io/brf-tech/filex:full-v0.74.1
+docker pull ghcr.io/brf-tech/filex:slim-v0.74.2
+docker pull ghcr.io/brf-tech/filex:full-v0.74.2
 ```
+
+## v0.74.2
+
+<span class="filex-release-date">25 December 2026</span>
+
+A patch for everyone who opens a filex server as a drive, keeps encrypted folders or runs long copies. With one document open on two computers through filex mount, the second save from Word, PowerPoint or Excel took the first one out of the folder, and nobody was told (GitHub #203). Both are kept now: the version just saved has the name, the other person's is beside it as a conflict copy, and the window filex mount runs in says so. Update the CLI on the computers that mount. A file going into an end-to-end encrypted folder is encrypted, or refused, by the folder it lands in: a dropped folder that merged with an encrypted one, and an upload tried again after its folder had been encrypted, could be stored unencrypted. A server that is updated or restarted puts its running copies, moves and deletes back in the queue and goes on where they were, instead of cancelling them. New in Settings is Devices: the filex apps signed in to your account, and a QR code that connects a phone, for phone app versions after 0.2.0-beta.2. The phone app also has a privacy page. There is no migration and nothing to configure.
+
+## What changed
+
+A patch for everyone who opens a filex server as a drive, keeps encrypted
+folders or runs long copies. Saving a document from Word, PowerPoint or Excel on
+a `filex mount` no longer takes another person's save out of the folder (GitHub
+#203): update the CLI on the computers that mount, the server may follow in
+either order. Files going into an end-to-end encrypted folder are encrypted or
+refused by the folder they land in. A server that is updated or restarted goes
+on with its copies, moves and deletes instead of cancelling them. And a phone
+can be connected with a QR code. There is no migration and nothing to configure.
+The restart into this version is still the old one's: it cancels what is running
+then, so let long copies finish first. Files that are already stored are not
+changed by the update.
+
+### Security
+
+- **An upload is encrypted by the folder it lands in, not by what is on screen**.
+- **More places where the server writes a file itself check for an encrypted folder first**.
+
+### Added
+
+- **A privacy page for the phone app**, in English and Turkish:
+  [docs/MOBILE-PRIVACY.md](./MOBILE-PRIVACY.md), served at
+  `docs.filex.sh/MOBILE-PRIVACY`. The app and its store page open it.
+- **Connect a phone with a QR code.** Settings has a new tab, **Devices**: the
+  filex apps signed in to your account, each with **Disconnect**, and **Connect
+  a phone**. The filex app scans the code on the screen, shows which server and
+  account it is about to join and a number, and filex names the phone and asks
+  which of three numbers it shows; the phone is signed in once you pick the right
+  one, and a wrong one ends the code. No address and no password is typed on
+  the phone, and it works however you sign in (two-factor, SSO, passkey). The
+  code is a one-time ticket good for two minutes, never a key, and stops
+  working when you sign out of that browser or change your password; the phone
+  gets the same rights as an app that signs in through the browser, needs the
+  same permission (`access.desktop`), and can be
+  disconnected in the same tab. New routes under `/api/auth/device/`
+  ([BACKEND.md](./BACKEND.md#connecting-a-phone-with-a-qr-code)) and
+  `device_qr: true` in the capabilities. Scanning needs a phone app newer than
+  0.2.0-beta.2; signing in by typing the address stays.
+
+### Fixed
+
+- **`filex mount`: saving from Word, PowerPoint or Excel no longer replaces
+  somebody else's save without a word** (GitHub #203). These programs do not
+  write into the document, they put a new file in its place, and the mount
+  compared versions only for the first kind of save. With one document open on
+  two computers, the second save took the name and the first one was no longer in
+  the folder. Now both are in the folder: the version just saved has the name,
+  the other computer's is beside it as `report (conflict 2026-12-20 15.04).docx`,
+  and the window `filex mount` runs in says so. The other version is kept first:
+  if it cannot be, the save fails and nothing is replaced. That holds with the
+  version history on or off, for editors that keep a backup and for Windows'
+  `ReplaceFile`, and the document keeps its history, shares and comments. Saves
+  one after the other, by one person or in turn, make no second file. What it
+  does not see is in [docs/CLI.md](./CLI.md#files-other-people-work-on).
+- **Two renames onto one name at the same moment no longer replace one file with
+  the other** when they come from the explorer, `filex mount` or the operations
+  queue. Both could find the name free, most easily on S3, where a rename is a
+  copy and a delete. Now one gets the name and the other is told that it is taken
+  (`409 NAME_TAKEN`).
+- **A document saved from Office by two people at the same moment no longer
+  leaves its name blocked.** The end of one save could give the name a record
+  while the other save was moving the file away: the document was gone from the
+  folder, and nobody could save under its name until the next storage scan.
+- **A server that stops no longer cancels the copy, move or delete it was
+  running.** An update or a restart ended the job in hand as "cancelled"
+  although nobody had cancelled it, and it was never taken up again: a folder
+  on an object store stayed half in its old place and half in the new one, or
+  half in the trash with no entry to restore it by. The job now waits in the
+  queue and goes on at the next start where it was: items that are done are not
+  done again, a copy goes on in the same place instead of beside its own half
+  under a `-copy` name, a moved folder arrives whole, and a deleted one is one
+  trash entry. A file somebody else put or changed there meanwhile is kept; on
+  storage other than an object store, one that is empty or begins exactly as
+  the source does cannot be told from the job's own half and is written over.
+  The same goes for an upload being stored and for an app's job. An app's job
+  that had begun to write its results gets a few seconds to finish them, and
+  otherwise ends saying which ones are there, instead of writing them twice. An
+  archive job cannot be carried on, since its password is never stored, and
+  now says that the server restarted instead of "cancelled". A job you cancel
+  yourself stays cancelled, also when you cancel it while the server stops.
+- **An upload cancelled while it waited to be stored is over.** Its session went
+  on saying that it was being stored: it could not be discarded and its bytes
+  stayed on the server. The same for an app's job cancelled in the queue.
+  Neither tells you any more that the upload you cancelled could not be stored.
+- **A stopping server really finishes stopping.** Its process ended as soon as
+  the web server had stopped listening, before the running jobs were put back
+  in the queue and the database was closed. It now takes the time it needs, at
+  most 8 seconds, so Docker's 10 are enough. `FILEX_SHUTDOWN_TIMEOUT` changes
+  that, and the compose examples and the Helm chart now give it 25 seconds of
+  the 30 they wait (`terminationGracePeriodSeconds` in the chart's values).
+  A second Ctrl-C ends it at once.
+- **A Cancel, or a stop, between the bytes and the catalogue no longer loses
+  the item.** A file that had just moved into the trash or into another folder
+  when the job was cancelled kept its old entry, and in the trash it could not
+  be restored.
+- **A queued job no longer stays "running" with nobody running it** when the
+  database fails at the instant the queue takes the job, puts it back or writes
+  how it ended. It stayed so until the next restart of the server. The write is
+  now tried until it lands. A job whose row cannot be read at all no longer
+  holds up the ones behind it, and is marked as failed after half a minute. A
+  rename, restore or permanent delete that a stopping server had taken and not
+  begun waits in the queue again.
+- A rename through the explorer's API takes an optional `expect`, the version the
+  file must still be, as an upload does, and answers with the version it renamed
+  (`X-Filex-Version`); the mount uses it. Update the server and the CLI in either
+  order: with an older server the mount still keeps both versions, and asks a
+  little more to do so.
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0742---2026-12-25), with each security fix in full.
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.74.2) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.74.2`
 
 ## v0.74.1
 
@@ -1721,44 +1845,13 @@ A patch for share links and file requests opened by a browser that cannot run th
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.65.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.65.1`
 
-## v0.65.0
-
-<span class="filex-release-date">6 December 2026</span>
-
-A key limited to one folder now works over WebDAV, SFTP and FTPS, and is held to that folder there (issue #151). Until now those three refused such a key at sign-in, so a client that should reach one folder - an emulator's save sync, a camera's uploads, a backup tool - needed an account of its own. Now a key of yours made with Limit to one folder is enough: its storage is the only one listed, the folders on the way list nothing but the next step, nothing outside the folder is read or written, and the folder itself is not deleted, moved or renamed. The key never reaches more than its account does. The API keys panel says what the limit holds, and the WebDAV guide's "One client, one folder" says how to set a client up. There is no migration.
-
-## What changed
-
-### Added
-
-- **A key limited to one folder works over WebDAV, SFTP and FTPS, and is held
-  to that folder** ([#151](https://github.com/BRF-Tech/filex/issues/151)). A
-  token made with **Limit to one folder** was refused at sign-in on all three;
-  it now signs in, its storage is the only one listed, the folders on the way
-  to its folder list nothing but the next step, nothing outside the folder is
-  read or written, and the folder itself is not deleted, moved or renamed. An
-  emulator's save sync or a backup tool needs no account of its own any more:
-  a key of yours limited to the folder is enough. The key never reaches more
-  than its account does. The API keys panel says what the limit holds where it
-  is set.
-  [WEBDAV.md → One client, one folder](./WEBDAV.md#one-client-one-folder),
-  [PROTOCOLS.md](./PROTOCOLS.md#the-one-thing-to-understand-first-credentials).
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0650---2026-12-06)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.65.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.65.0`
-
 ## Earlier releases
 
-The 165 releases before v0.65.0, in brief. Full notes are on GitHub.
+The 166 releases before v0.65.1, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.65.0](https://github.com/BRF-Tech/filex/releases/tag/v0.65.0) | 6 December 2026 | A key limited to one folder now works over WebDAV, SFTP and FTPS, and is held to that folder there (issue #151). |
 | [v0.64.1](https://github.com/BRF-Tech/filex/releases/tag/v0.64.1) | 6 December 2026 | A patch for the SMB storage form (issue #150). Its base path was offered as optional, with help that said to leave it empty for the whole share, but filex never mounts the root of a share, as it never mounts the root of a bucket,… |
 | [v0.64.0](https://github.com/BRF-Tech/filex/releases/tag/v0.64.0) | 4 December 2026 | New accounts start somewhere. One setting under Admin → Settings → General gives every account filex opens by itself - at a first sign-in through OIDC, LDAP, PAM, Windows or a header proxy, or through the new sign-up - a role,… |
 | [v0.63.0](https://github.com/BRF-Tech/filex/releases/tag/v0.63.0) | 2 December 2026 | Videos the browser cannot play, played. Apps can now stream media (issue #145): an app's player gets a video as it is, with byte ranges, or converted by the server's ffmpeg while it plays, from any second and without a copy, and… |
@@ -1927,4 +2020,4 @@ The 165 releases before v0.65.0, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-24 from 185 published releases.</small>
+<small>Last refreshed 2026-12-25 from 186 published releases.</small>

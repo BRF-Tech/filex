@@ -89,6 +89,16 @@ const MOUNT_LINE = 'FILEX_MOUNT_TEST: "1"';
 /** Whether the public ci.yml has it yet (it lands with a release's workflow commits). */
 const mountLanded = () => fs.readFileSync(path.join(DIR!, 'ci.yml'), 'utf8').includes(MOUNT_LINE);
 
+/**
+ * GitHub #204: the update package's tests on Windows, in the keep part's
+ * Windows rows (packaging/ci/ci-windows-update.patch). The Go shards run on
+ * Linux, where a running program can be replaced and the test that does it is
+ * not even built.
+ */
+const UPDATE_STEP = 'The update package on Windows, a running program replaced';
+/** Whether the public ci.yml has it yet (it lands with a release's workflow commits). */
+const updateLanded = () => fs.readFileSync(path.join(DIR!, 'ci.yml'), 'utf8').includes(`- name: ${UPDATE_STEP}`);
+
 /** ci.yml without comment-only lines, LF. */
 const ciCode = () =>
   fs
@@ -866,6 +876,34 @@ describe('ci.yml: the full matrix', () => {
     // The variable is the one the tests read.
     const live = fs.readFileSync(path.join(REPO, 'backend', 'internal', 'mountfs', 'live_test.go'), 'utf8');
     expect(live).toContain(`const liveEnv = "${MOUNT_LINE.split(':')[0]}"`);
+  });
+
+  // GitHub #204: `filex self-update` could not replace a running filex.exe,
+  // and no Go test ran on Windows. Strict where the release tool points it.
+  it.runIf(!!DIR && (!!process.env.FILEX_WORKFLOWS_DIR || updateLanded()))(
+    'tests the update package on Windows, over a program that is running: a run without that test is red, not green',
+    () => {
+      const keep = job(ciCode(), KEEP_JOB);
+      const step = keep.slice(keep.indexOf(`- name: ${UPDATE_STEP}`));
+      expect(step.split('\n')[1].trim()).toBe("if: runner.os == 'Windows'");
+      const script = stepScript(keep, UPDATE_STEP);
+      expect(script).toMatch(/^set -euo pipefail$/m);
+      expect(script).toMatch(/^go test -count=1 -v \.\/internal\/update\/ \| tee /m);
+      expect(script).toContain("grep -q -- '^--- PASS: TestReplaceBinaryOverARunningProgram '");
+      const src = fs.readFileSync(path.join(REPO, 'backend', 'internal', 'update', 'replace_windows_test.go'), 'utf8');
+      expect(src).toContain('func TestReplaceBinaryOverARunningProgram(');
+      expect(KEEP_ROWS.filter((r) => r.os.startsWith('windows')).length, 'x64 and arm64').toBe(2);
+    },
+  );
+
+  it('the patch that tests the update package on Windows adds that step and changes nothing else', () => {
+    const patch = fs.readFileSync(path.join(REPO, 'packaging', 'ci', 'ci-windows-update.patch'), 'utf8').replace(/\r\n/g, '\n');
+    expect(patch.startsWith('diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n')).toBe(true);
+    expect(patch.match(/^diff --git /gm), 'one file').toHaveLength(1);
+    const lines = patch.split('\n');
+    expect(lines.filter((l) => l.startsWith('-') && !l.startsWith('---')), 'it removes nothing').toEqual([]);
+    const added = lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).map((l) => l.slice(1));
+    expect(added.filter((l) => l.trim().startsWith('- '))).toEqual([`      - name: ${UPDATE_STEP}`]);
   });
 
   it('the patch that lands the keep part adds the job, its plan output and the verdict\'s wait, and changes nothing else', () => {

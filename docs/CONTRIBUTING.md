@@ -4147,6 +4147,14 @@ ones not yet published apply on top of one another in this order:
     skips them, and WinFsp is checked in the public lab
     (`packaging/windows-lab/mount.yml`). `ciFullMatrix.test.ts` holds it; its
     guard runs in the export gate and on a public `ci.yml` that has the line.
+30. `ci-windows-update.patch` (GitHub #204, 0.74.3), on top of 29: the two
+    Windows rows of the `keep` part run the tests of
+    `backend/internal/update` before they build anything. The Go shards run
+    on Linux, and Windows alone refuses to replace a program that is running,
+    which `filex self-update` tried to do there until 0.74.3. The step is red
+    when `TestReplaceBinaryOverARunningProgram` did not pass, so it cannot be
+    skipped unseen. `ciFullMatrix.test.ts` holds it; its guard runs in the
+    export gate and on a public `ci.yml` that has the step.
 
 Apply them in the public checkout **after** the first preflight of
 `pnpm release X.Y.Z` passed (it wants that checkout in step with GitHub) and

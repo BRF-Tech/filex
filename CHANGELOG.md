@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.74.3] - 2026-12-25
+
+A patch for everyone who runs the plain `filex.exe` on Windows, as a server or
+for `filex mount`, `filex sync` and the other commands. `filex self-update`
+works there from this version on. The version you have does the update, and
+that one still stops with "Access is denied": **replace `filex.exe` by hand once
+more to get 0.74.3**, with the program stopped. After that `filex self-update`
+does it. Nothing else changes; the desktop app, the images, winget and the other
+packages were not affected. There is no migration and nothing to configure.
+
+### Fixed
+
+- **`filex self-update` works on Windows.** It stopped with "Access is denied",
+  because Windows does not let a program that is running be replaced. The
+  running `filex.exe` is now renamed to `filex.exe.old-<version>` first, and
+  the next update removes that file. The update is done by the version you
+  have, so replace `filex.exe` by hand once more to get this one. Reported by
+  @monster1991 (issue #204), fixed by @TuanChill (PR #205).
+
 ## [0.74.2] - 2026-12-25
 
 A patch for everyone who opens a filex server as a drive, keeps encrypted

@@ -1,0 +1,23 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 5d105c9..1dd501d 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -920,6 +920,18 @@ jobs:
+         with:
+           go-version-file: backend/go.mod
+           cache-dependency-path: backend/go.sum
++      # The Go shards run on Linux, and Windows alone refuses to replace a
++      # program that is running (GitHub #204). The package's tests run here,
++      # and a run without the one that replaces a running program is red.
++      - name: The update package on Windows, a running program replaced
++        if: runner.os == 'Windows'
++        timeout-minutes: 10
++        shell: bash
++        working-directory: backend
++        run: |
++          set -euo pipefail
++          go test -count=1 -v ./internal/update/ | tee "$RUNNER_TEMP/update-test.log"
++          grep -q -- '^--- PASS: TestReplaceBinaryOverARunningProgram ' "$RUNNER_TEMP/update-test.log"
+       # Cypress is the browser suite's, not this part's, and has no Windows
+       # arm64 build: its postinstall fails the install there.
+       - name: The UI and the server binary

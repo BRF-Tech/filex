@@ -348,6 +348,9 @@ const WORKFLOW_GUARDS = [
   // #528: the live tests of `filex mount` skip where there is no FUSE; the Go
   // parts ask for them (packaging/ci/ci-mount-live.patch).
   'mounts for real in the Go parts, with and without -race: a runner that cannot is red, not skipped',
+  // GitHub #204: the Go shards run on Linux, and Windows alone refuses to
+  // replace a running program (packaging/ci/ci-windows-update.patch).
+  'tests the update package on Windows, over a program that is running: a run without that test is red, not green',
   // #181: the browser parts' preparation is the script CircleCI calls too
   // (packaging/ci/ci-browser-prep.patch).
   'every browser part is prepared by the script CircleCI calls too, and runs e2e/run.mjs',
