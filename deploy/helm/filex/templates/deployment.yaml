@@ -21,6 +21,7 @@ spec:
       annotations:
         checksum/env: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
     spec:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       securityContext:
         {{- include "filex.podSecurityContext" . | nindent 8 }}
       containers:

@@ -79,6 +79,13 @@ func Supported(drv storage.Driver) bool {
 // Folder-marker objects (`<prefix>` / `<prefix>/`, which filex's Mkdir writes
 // on S3) are cleaned up best-effort once the contents are safe.
 func Put(ctx context.Context, drv storage.Driver, rel string) (Outcome, error) {
+	return PutAt(ctx, drv, rel, "")
+}
+
+// PutAt is Put under a key the caller chose (NewKey), "" for a fresh one: a
+// queued delete writes the key down before the first byte moves, so a run
+// that carries it on after a restart uses the same one (ops.trashItem).
+func PutAt(ctx context.Context, drv storage.Driver, rel, key string) (Outcome, error) {
 	rel = strings.TrimRight(rel, "/")
 	if rel == "" {
 		return Outcome{}, errors.New("trash: empty path")
@@ -92,7 +99,9 @@ func Put(ctx context.Context, drv storage.Driver, rel string) (Outcome, error) {
 	if base == "" || base == "." || base == "/" {
 		return Outcome{}, fmt.Errorf("trash: bad base for %q", rel)
 	}
-	key := NewKey(base)
+	if key == "" {
+		key = NewKey(base)
+	}
 
 	mover, hasMover := drv.(storage.Mover)
 	copier, _ := drv.(storage.Copier)
@@ -313,6 +322,12 @@ func TakeBack(ctx context.Context, drv storage.Driver, trashKey, origPath string
 	deleter, ok := drv.(storage.Deleter)
 	cleanupMarkers(ctx, deleter, ok, trashKey)
 	return nil
+}
+
+// Relocate moves one item the way Put does: a native rename, or a copy and
+// then a delete on a driver without one.
+func Relocate(ctx context.Context, drv storage.Driver, src, dst string) error {
+	return relocate(ctx, drv, src, dst)
 }
 
 // relocate moves a single object, preferring a native rename and falling back

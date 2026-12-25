@@ -1912,6 +1912,42 @@ means it says `allow_plaintext`, and then the file *is* stored unencrypted,
 exactly as over WebDAV. The rule is `plaintextRefusal` in
 `backend/internal/api/handlers/ai_e2e.go`.
 
+✅ **The files the server writes itself are refused there too**, with the same
+`409 E2E_PLAINTEXT_REFUSED`: a new document, a saved draft, an archive created
+or added to. An app's result is refused unless it is what the browser
+encrypted, and a file request whose folder was encrypted after the link was
+made takes nothing more. An archive being created is judged again just before
+it is written. Extracting an archive leaves out the members that would land
+unencrypted and lists them; the encrypted files, the key file and the sidecars
+of an archived encrypted folder go back in ([Archives](ARCHIVES.md)), except a
+key file that would make an encrypted folder inside another one. Where the
+catalogue has no key file for a folder, the storage is asked, for that folder
+and every one above it; when the database or the storage cannot say, nothing is
+written. The rule is in `backend/internal/api/handlers/plaintext_doors.go`.
+
+✅ **The explorer encrypts by the folder a file lands in.** It asks the server
+about that folder, whatever is on screen: a dropped folder that merges with an
+encrypted one, an upload tried again, a link into a folder nobody opened yet.
+Locked, or not answered for, nothing is sent.
+
+⚠ Three limits of asking the storage:
+
+- On a storage whose first scan is over, the listing goes by the catalogue. An
+  encrypted folder put there from outside filex can look like a plain one
+  until the next scan finds it.
+- The storage has to be able to say that a file is **not** there. An S3 account
+  without the `ListBucket` permission answers 403 for a `.filex-e2e.json` that
+  does not exist, which is not a "no": on a lazy storage uploads into its
+  subfolders then stop. Give the account `ListBucket`.
+- A storage that hides the file is believed. FTP has one answer (550) for "not
+  there" and "not allowed", and filex reads it as "not there"; so does an FTP
+  server that leaves dotfiles out of its listings.
+
+⚠ An upload through the ordinary file API is stored as it arrives. The server
+does not look at the bytes, so a client of your own has to encrypt first. The
+same goes for a document that is open in ONLYOFFICE while its folder becomes
+an encrypted one, and for a version kept from before that and restored.
+
 ✅ **Copy, move and paste are no longer one of them.** They used to be the worst
 case, because filex's own UI produced it: paste, drag-and-drop and duplicate are
 server-side byte copies that never touch the crypto, so the explorer would put a
@@ -1932,7 +1968,9 @@ with `409` and a message naming the file:
 The rule lives in `backend/internal/e2e/guard.go` and is called from every
 transfer surface - the async ops queue (web UI paste, drag, duplicate,
 cross-storage transfer), the synchronous move, and the AI/MCP `file_move` and
-`file_zip` tools (`409 E2E_BOUNDARY` there) - so it is not something one client
+`file_zip` tools (`409 E2E_BOUNDARY` there), and asked again by the queue as
+each item's turn comes, because the folder may have been encrypted while the
+job waited - so it is not something one client
 remembers and another forgets. A zip of the encrypted folder itself is allowed
 and carries its key file, so `filex decrypt` can open it.
 
@@ -2155,9 +2193,11 @@ stop doing pointless - and potentially leaky - work:
 5. **Listings** (`internal/api/handlers/manager.go`) - the marker row is hidden
    from every listing projection; encrypted directory rows are badged
    `e2e: true`; and a listing inside an encrypted subtree carries `e2e` and
-   `e2e_root` so the client knows to show the lock screen. A cold-cache
-   fallback flags a freshly created folder straight from the driver listing,
-   before the sync run has cached it.
+   `e2e_root` so the client knows to show the lock screen. Where the
+   catalogue does not vouch for a folder (a first scan still running, a lazy
+   storage), the key file is looked for on the storage, up to its top. When
+   that cannot be answered the listing says `e2e_unknown: true`, and a client
+   must not upload there as if the folder were a plain one.
 6. **Search** (`internal/api/handlers/search.go`) - the marker is filtered out
    of tag listings, index hits and the SQL `LIKE` fallback alike.
 7. **The transfer guard** (`internal/e2e/guard.go`) - refuses a copy or move

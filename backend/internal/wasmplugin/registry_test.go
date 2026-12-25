@@ -43,6 +43,7 @@ type harness struct {
 type storeT = interface {
 	GetAppPluginJob(ctx context.Context, id string) (*model.AppPluginJob, error)
 	CreateAppPluginJob(ctx context.Context, j *model.AppPluginJob) error
+	UpdateAppPluginJob(ctx context.Context, j *model.AppPluginJob) error
 	GetAppPluginState(ctx context.Context, pluginID, storageID int64, pathHash, key string) (string, bool, error)
 	GetAppPluginByName(ctx context.Context, name string) (*model.AppPlugin, error)
 	ListAppPlugins(ctx context.Context) ([]*model.AppPlugin, error)

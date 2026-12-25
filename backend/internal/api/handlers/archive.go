@@ -19,6 +19,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/e2e"
 	"github.com/brf-tech/filex/backend/internal/e2epolicy"
 	"github.com/brf-tech/filex/backend/internal/filebody"
 	"github.com/brf-tech/filex/backend/internal/leafname"
@@ -137,6 +138,10 @@ type archiveRequest struct {
 	// holds no encryption key - landing.target skips an encrypted folder's
 	// key file then. Set from the request's context, never from the body.
 	keyless bool
+	// plaintextOK: the caller said plaintext may land in an encrypted folder
+	// (withPlaintextConsent). Carried here because the queue's worker runs on
+	// a context of its own.
+	plaintextOK bool
 }
 
 // addEntry is one source for /archive/add.
@@ -286,6 +291,7 @@ func (a *Archive) Extract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.keyless = keylessDoor(r.Context())
+	req.plaintextOK = plaintextConsented(r.Context())
 	storageID, rel, err := a.resolveStorage(r.Context(), req.StorageID, req.Path)
 	if err != nil {
 		writeArchiveStorageRefusal(w, err)
@@ -590,6 +596,8 @@ type landing struct {
 	// set when it could not be loaded, and then every member is withheld.
 	dlSet     *acl.Set
 	dlUnknown bool
+	// ask looks on the storage for a key file the catalogue has not met.
+	ask askMarker
 }
 
 func (a *Archive) newLanding(ctx context.Context, req archiveRequest, drv storage.Driver, writer storage.Writer, progress func(int)) *landing {
@@ -598,6 +606,7 @@ func (a *Archive) newLanding(ctx context.Context, req archiveRequest, drv storag
 		st: a.storageRow(ctx, req.StorageID), sy: a.sync(),
 		progress: progress, keys: make([]string, 0),
 	}
+	l.ask = askStorage(ctx, func(int64) (storage.Driver, error) { return drv, nil }, req.StorageID).remembered()
 	l.mkdirer, _ = drv.(storage.Mkdirer)
 	if a.ACL != nil {
 		l.locks = a.ACL.Locks(ctx, req.StorageID)
@@ -664,9 +673,74 @@ func (l *landing) target(name string) (string, bool) {
 	return target, true
 }
 
+// inEncrypted is the encrypted folder what lands at target lands in, "" and
+// false when it is none or the caller said plaintext is wanted there.
+func (l *landing) inEncrypted(target string) (string, bool, error) {
+	if l.req.plaintextOK {
+		return "", false, nil
+	}
+	return encryptedRootAt(l.ctx, l.a.Store, l.ask, l.req.StorageID, path.Dir(target))
+}
+
+// unknown leaves a member out because nobody could say whether it would land
+// in an encrypted folder. Counted with the refusals trying again may mend.
+func (l *landing) unknown(err error) {
+	slog.Warn("archive: skipped a member: encrypted folder lookup", slog.String("err", err.Error()))
+	l.refused++
+}
+
+// skipEncrypted leaves a member out for the encrypted folder root it would
+// land in. That the folder is encrypted is said only to somebody who may see
+// it.
+func (l *landing) skipEncrypted(name, root string) {
+	reason := skipNotExtracted
+	if aclAllowID(l.ctx, l.a.ACL, l.a.Store, l.req.StorageID, root, acl.LevelViewer) {
+		reason = skipEncryptedFolder
+	}
+	l.skips.add(name, reason)
+}
+
+// dirBelongs reports whether the member folder target may be made. In a folder
+// whose names are encrypted a readable one is left out and said. A vault's
+// folders are made for the files in them (file, below), never on their own.
+func (l *landing) dirBelongs(name, target string) bool {
+	if l.req.plaintextOK {
+		return true
+	}
+	root, enc, err := encryptedRootAt(l.ctx, l.a.Store, l.ask, l.req.StorageID, path.Dir(target))
+	if err != nil {
+		l.unknown(err)
+		return false
+	}
+	if !enc {
+		return true
+	}
+	below := strings.Split(strings.Trim(strings.TrimPrefix(strings.Trim(target, "/"), root), "/"), "/")
+	key := readSmall(l.ctx, l.drv, strings.Trim(path.Join(root, e2e.MarkerName), "/"))
+	if _, isVault, _ := e2e.ParseVaultKeyFile(key); isVault {
+		if below[0] != "v" {
+			l.skipEncrypted(name, root)
+		}
+		return false
+	}
+	if len(key) > 0 && !e2e.NamesEncrypted(key) {
+		return true
+	}
+	for _, seg := range below {
+		if !e2e.LooksEncryptedName(seg) {
+			l.skipEncrypted(name, root)
+			return false
+		}
+	}
+	return true
+}
+
 func (l *landing) dir(name string) {
 	target, ok := l.target(name)
 	if !ok || l.mkdirer == nil {
+		return
+	}
+	if !l.dirBelongs(name, target) {
 		return
 	}
 	if kerr := storage.EnsureDirTarget(l.ctx, l.drv, target); kerr != nil {
@@ -714,7 +788,37 @@ func (l *landing) file(name string, size int64, open func() (io.ReadCloser, erro
 		}
 		return nil
 	}
-	if l.parents && l.mkdirer != nil {
+	// ⚠ Where the MEMBER lands, not only the folder unpacked into: an archive
+	// holding `Secret/a.txt` meets an encrypted `Secret` that is already there.
+	encRoot, encrypted, err := l.inEncrypted(target)
+	if err != nil {
+		l.unknown(err)
+		return nil
+	}
+	// Another folder's key file: encrypted folders do not nest
+	// (e2e.ErrNestedEncrypted), so it stays out and is said.
+	if encrypted && path.Base(target) == e2e.MarkerName && strings.Trim(path.Dir("/"+strings.Trim(target, "/")), "/") != encRoot {
+		l.skipEncrypted(name, encRoot)
+		return nil
+	}
+	if encrypted {
+		rc, err := open()
+		if err != nil {
+			slog.Warn("archive: member open", slog.String("err", err.Error()))
+			return nil
+		}
+		head, whole, err := peekHead(rc)
+		_ = whole.Close()
+		if err != nil {
+			slog.Warn("archive: member read", slog.String("err", err.Error()))
+			return nil
+		}
+		if !belongsInEncrypted(target, head) {
+			l.skipEncrypted(name, encRoot)
+			return nil
+		}
+	}
+	if (l.parents || encrypted) && l.mkdirer != nil {
 		parent := path.Dir(target)
 		_ = l.mkdirer.Mkdir(l.ctx, parent)
 		if l.st != nil {
@@ -919,6 +1023,11 @@ func (a *Archive) Add(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The archive is rebuilt here, in plaintext.
+	if refusePlaintextInto(w, r, a.Store, a.StorageResolver, req.StorageID, path.Dir(req.Path)) {
+		return
+	}
+
 	// New tmp file we'll stream the rebuilt archive into.
 	tmp, err := os.CreateTemp("", "filex-zip-add-*.zip")
 	if err != nil {
@@ -1001,6 +1110,10 @@ func (a *Archive) Add(w http.ResponseWriter, r *http.Request) {
 	if err := writehook.BeforeOverwrite(r.Context(), req.StorageID, req.Path); err != nil {
 		writeSnapshotFailed(w, r, "archive add: snapshot", err,
 			slog.Int64("storage", req.StorageID), slog.String("path", req.Path))
+		return
+	}
+	// Asked again: packing took its time, and the folder may be encrypted by now.
+	if refusePlaintextInto(w, r, a.Store, a.StorageResolver, req.StorageID, path.Dir(req.Path)) {
 		return
 	}
 	if err := writer.Write(r.Context(), req.Path, tmp, stat.Size()); err != nil {

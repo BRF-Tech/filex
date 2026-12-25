@@ -1,0 +1,144 @@
+/**
+ * 565 - User settings → Devices → "Connect a phone": the browser shows a QR
+ * code, a phone reads it and shows a number, the person picks that number out of
+ * three, and the phone has a key of its own that this list ends. The phone here is an HTTP
+ * client that does what the app does with the code's address.
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { loginAs } from '../helpers/auth';
+import { confirmRowAction } from '../helpers/rowMenu';
+
+const secret = () => randomBytes(32).toString('base64url');
+
+/** What the app does with a code: src/qr-connect.ts of filex-mobile. */
+async function phone(playwright: { request: { newContext(o: object): Promise<APIRequestContext> } }, baseURL: string, ticket: string, name: string) {
+  const http = await playwright.request.newContext({ baseURL });
+  const verifier = secret();
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const claimed = await http.post('/api/auth/device/claim', { data: { ticket, challenge, name } });
+  const body = await claimed.json();
+  return {
+    status: claimed.status(),
+    body,
+    exchange: () => http.post('/api/auth/device/exchange', { data: { claim: body.claim, verifier } }),
+    confirm: () => http.post('/api/auth/device/confirm', { data: { claim: body.claim, verifier } }),
+    me: (token: string) => http.get('/api/auth/me', { headers: { Authorization: `Bearer ${token}` } }),
+    done: () => http.dispose(),
+  };
+}
+
+async function openDevices(page: Page) {
+  await page.goto('/drive/?settings=1');
+  await page.getByTestId('user-settings-tab-devices').click();
+  await expect(page.getByTestId('devices-panel')).toBeVisible();
+}
+
+/** The code's ticket, out of the answer the page drew the picture from. */
+async function showCode(page: Page): Promise<string> {
+  const answer = page.waitForResponse((r) => r.url().includes('/api/auth/device/start'));
+  await page.getByTestId('devices-connect').click();
+  const { link } = await (await answer).json();
+  await expect(page.getByTestId('devices-qr').locator('svg')).toBeVisible();
+  return new URL(link).searchParams.get('ticket') ?? '';
+}
+
+/** Pictures: E2E_SHOTS_DIR, when set. */
+const SHOTS = process.env.E2E_SHOTS_DIR || '';
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`a phone is connected and disconnected (${scheme})`, async ({ page, playwright, baseURL }, info) => {
+    const shot = async (name: string) => {
+      const path = SHOTS ? `${SHOTS}/565-${name}-${scheme}.png` : undefined;
+      await info.attach(`${name}-${scheme}`, { body: await page.screenshot({ path }), contentType: 'image/png' });
+    };
+    const name = `filex Android - Pixel ${scheme} ${Date.now()}`;
+    await page.emulateMedia({ colorScheme: scheme });
+    await loginAs(page);
+    await openDevices(page);
+
+    const ticket = await showCode(page);
+    // A camera reads dark on light, in the dark theme too.
+    await expect(page.getByTestId('devices-qr')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await shot('code');
+
+    const first = await phone(playwright, baseURL ?? '', ticket, name);
+    expect(first.status).toBe(200);
+    const numbers = page.getByTestId('devices-choices').getByRole('button');
+    await expect(numbers).toHaveCount(3);
+    await expect(page.getByTestId('devices-asks')).toContainText(name);
+    await shot('asks');
+
+    // The code is spent, and nothing is handed over before the person allows it.
+    const second = await phone(playwright, baseURL ?? '', ticket, 'another phone');
+    expect(second.status).toBe(409);
+    expect(second.body.error).toBe('device_code_used');
+    expect((await first.exchange()).status()).toBe(202);
+
+    // By the keyboard alone.
+    const own = page.getByTestId(`devices-choice-${first.body.check}`);
+    await numbers.first().focus();
+    for (let i = 0; i < 2 && !(await own.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab');
+    await expect(own).toBeFocused();
+    await shot('focus');
+    await page.keyboard.press('Enter');
+    const given = await first.exchange();
+    expect(given.status()).toBe(200);
+    // Handed over, not confirmed: no key yet, and nothing says "connected".
+    expect((await first.me((await given.json()).token)).status()).toBe(401);
+    await expect(page.getByTestId('devices-pairing')).toHaveAttribute('data-state', 'allowed');
+    expect((await first.confirm()).status()).toBe(200);
+    await expect(page.getByTestId('devices-ended')).toContainText(name);
+    await expect(page.getByTestId('devices-panel').getByRole('row').filter({ hasText: name })).toBeVisible();
+    await shot('connected');
+    await second.done();
+    await first.done();
+  });
+}
+
+test('the phone gets a key that works until it is disconnected here', async ({ page, playwright, baseURL }) => {
+  const name = `filex iOS - iPhone ${Date.now()}`;
+  await loginAs(page);
+  await openDevices(page);
+  const app = await phone(playwright, baseURL ?? '', await showCode(page), name);
+  await page.getByTestId(`devices-choice-${app.body.check}`).click();
+  await expect(page.getByTestId('devices-choices')).toHaveCount(0);
+  const answer = await app.exchange();
+  expect(answer.status()).toBe(200);
+  const { token } = await answer.json();
+  expect((await app.confirm()).status()).toBe(200);
+  expect((await app.me(token)).status()).toBe(200);
+
+  const row = page.getByTestId('devices-panel').getByRole('row').filter({ hasText: name });
+  await expect(row).toBeVisible();
+  await confirmRowAction(row, /^(Disconnect|Bağlantıyı kes)$/, /\?/);
+  await expect(row).toHaveCount(0);
+  expect((await app.me(token)).status()).toBe(401);
+  await app.done();
+});
+
+test("the person's Cancel turns the phone away", async ({ page, playwright, baseURL }) => {
+  await loginAs(page);
+  await openDevices(page);
+  const app = await phone(playwright, baseURL ?? '', await showCode(page), 'filex Android - turned away');
+  await expect(page.getByTestId('devices-choices')).toBeVisible();
+  await page.getByTestId('devices-cancel').click();
+  await expect.poll(async () => (await app.exchange()).status()).toBe(403);
+  await app.done();
+});
+
+test('a wrong number lets nobody in', async ({ page, playwright, baseURL }, info) => {
+  await loginAs(page);
+  await openDevices(page);
+  const app = await phone(playwright, baseURL ?? '', await showCode(page), 'filex Android - somebody else');
+  const numbers = page.getByTestId('devices-choices').getByRole('button');
+  await expect(numbers).toHaveCount(3);
+  const shown = (await numbers.allTextContents()).map((n) => n.trim());
+  expect(shown).toContain(app.body.check);
+  await page.getByTestId(`devices-choice-${shown.find((n) => n !== app.body.check)}`).click();
+  await expect(page.getByTestId('devices-wrong')).toBeVisible();
+  const path = SHOTS ? `${SHOTS}/565-wrong.png` : undefined;
+  await info.attach('wrong', { body: await page.screenshot({ path }), contentType: 'image/png' });
+  expect((await app.exchange()).status()).toBe(403);
+  await app.done();
+});

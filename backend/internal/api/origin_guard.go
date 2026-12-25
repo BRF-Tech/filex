@@ -40,6 +40,12 @@ var originGuardExempt = []string{
 	// server (a webmail's credential proxy), which sends no Origin of its own.
 	"/api/auth/desktop/exchange",
 	"/api/auth/connect/exchange",
+	// The phone's half of a pairing from a QR code: a one-time ticket, then the
+	// PKCE verifier. (The browser's half stays guarded.)
+	"/api/auth/device/claim",
+	"/api/auth/device/exchange",
+	"/api/auth/device/confirm",
+	"/api/auth/device/leave",
 	// OAuth machine endpoints authenticate clients/codes, never browser cookies.
 	"/api/oauth/register",
 	"/api/oauth/token",

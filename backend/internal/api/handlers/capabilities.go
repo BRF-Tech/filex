@@ -221,6 +221,10 @@ func (h *Capabilities) Get(w http.ResponseWriter, r *http.Request) {
 	// finds it absent, forgets the key on the device only and says where it
 	// is still listed.
 	merged["token_self_revoke"] = true
+	// A phone connects from a QR code (/api/auth/device/*, device_pair.go).
+	// Always true here; the phone app and the settings pane read its absence
+	// as an older server, where a phone signs in by typing the address.
+	merged["device_qr"] = true
 
 	// The upload an operating system's own client can resume: its version.
 	if h.ResumableUpload != "" {

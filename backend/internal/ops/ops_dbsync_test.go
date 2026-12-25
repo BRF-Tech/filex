@@ -13,6 +13,7 @@ package ops_test
 import (
 	"context"
 	"crypto/md5"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -38,6 +39,14 @@ type opsFixture struct {
 	store db.Store
 	drv   *local.Driver
 	st    *model.Storage
+	db    *sql.DB
+}
+
+// dbOf is the database under f's queue.
+func dbOf(t *testing.T, f *opsFixture) *sql.DB {
+	t.Helper()
+	require.NotNil(t, f.db)
+	return f.db
 }
 
 func newOpsFixture(t *testing.T) *opsFixture {
@@ -71,7 +80,7 @@ func newOpsFixture(t *testing.T) *opsFixture {
 	// The real wiring (routes.go) injects the manager handler as DBSync.
 	svc.SetSync(handlers.NewManager(store, resolver))
 
-	return &opsFixture{svc: svc, store: store, drv: drv, st: st}
+	return &opsFixture{svc: svc, store: store, drv: drv, st: st, db: sqlDB}
 }
 
 func opsPathHash(storageID int64, p string) string {

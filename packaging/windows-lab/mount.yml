@@ -27,7 +27,7 @@ jobs:
   windows:
     name: WinFsp, ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
@@ -52,17 +52,18 @@ jobs:
           if ($p.ExitCode -notin 0, 3010) { throw "msiexec exited $($p.ExitCode)" }
       - name: two mounts of one server, in Go
         shell: pwsh
-        timeout-minutes: 15
+        timeout-minutes: 25
         working-directory: backend
         run: |
           New-Item -ItemType Directory -Force embed/admin, embed/web | Out-Null
           Set-Content embed/admin/.keep '' ; Set-Content embed/web/.keep ''
-          go test -count=1 -v -timeout 10m ./internal/mountfs/
+          go test -count=1 -v -timeout 20m ./internal/mountfs/
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: two mounts of one server, the program itself
         if: always()
         shell: pwsh
-        timeout-minutes: 10
+        # Two uploads of more than two minutes are part of it.
+        timeout-minutes: 20
         run: |
           Push-Location backend
           go build -trimpath -o ../bin/filex.exe ./cmd/filex
@@ -78,10 +79,25 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # Every test of the package once without the race detector and once with it.
+  # With it they take about ten minutes, so they are three parts there: the
+  # last one runs whatever the other two do not name.
   linux:
-    name: FUSE, ubuntu-24.04
+    name: FUSE, ubuntu-24.04, ${{ matrix.part }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: all
+            args: ""
+          - part: race, saves by replacement
+            args: -race -run '^TestLive_(AReplacing|Replacing)'
+          - part: race, the other mounts
+            args: -race -run '^TestLive_' -skip '^TestLive_(AReplacing|Replacing)'
+          - part: race, without a mount
+            args: -race -skip '^TestLive_'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
@@ -94,4 +110,4 @@ jobs:
         working-directory: backend
         run: |
           mkdir -p embed/admin embed/web && touch embed/admin/.keep embed/web/.keep
-          CGO_ENABLED=1 go test -race -count=1 -v -timeout 10m ./internal/mountfs/
+          CGO_ENABLED=1 go test -count=1 -v -timeout 20m ${{ matrix.args }} ./internal/mountfs/

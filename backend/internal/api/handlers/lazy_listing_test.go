@@ -45,6 +45,8 @@ type lazyFx struct {
 	root   string
 	tok    string
 	worker *syncpkg.Worker
+	// drv is the storage the handlers see; a test may put another in its place.
+	drv storage.Driver
 }
 
 // newListingFixture starts the router over one local storage. mode "" is an
@@ -68,11 +70,12 @@ func newListingFixture(t *testing.T, mode model.SyncMode, extra map[string]any) 
 		Name: "main", Driver: "local", MountPath: "/data", Enabled: true, ConfigJSON: raw, SyncMode: mode,
 	})
 	require.NoError(t, err)
+	fx := &lazyFx{store: store, st: st, root: dir, drv: drv}
 	resolver := func(id int64) (storage.Driver, error) {
 		if id != st.ID {
 			return nil, fmt.Errorf("unknown id %d", id)
 		}
-		return drv, nil
+		return fx.drv, nil
 	}
 	localDrv := authlocal.New(store)
 	require.NoError(t, localDrv.Init(context.Background(), nil))
@@ -92,8 +95,8 @@ func newListingFixture(t *testing.T, mode model.SyncMode, extra map[string]any) 
 		t.Cleanup(worker.Stop)
 	}
 	uid, _ := testutil.SeedAdminUser(t, store)
-	tok := issueToken(t, store, uid, fullScopes, nil)
-	return &lazyFx{srv: srv, store: store, st: st, root: dir, tok: tok, worker: worker}
+	fx.srv, fx.worker, fx.tok = srv, worker, issueToken(t, store, uid, fullScopes, nil)
+	return fx
 }
 
 func (f *lazyFx) write(t *testing.T, rel, body string) {

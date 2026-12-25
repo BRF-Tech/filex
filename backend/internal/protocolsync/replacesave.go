@@ -82,6 +82,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/nameturn"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
 	"github.com/brf-tech/filex/backend/internal/realtime"
@@ -409,7 +410,7 @@ func (s *Syncer) trashedAsSave(ctx context.Context, st *model.Storage, old *mode
 	if trashed == nil {
 		return false
 	}
-	doc, ok := s.adoptFromTrash(ctx, st, trashed, home, copyNode, s.metaOf(ctx, st, home, copyNode))
+	doc, ok := s.adoptStanding(ctx, st, trashed, home, copyNode)
 	if !ok {
 		return false
 	}
@@ -434,7 +435,7 @@ func (s *Syncer) arrivedAsSave(ctx context.Context, st *model.Storage, n *model.
 	if old == nil {
 		return false
 	}
-	doc, ok := s.adoptFromTrash(ctx, st, old, dst, n, s.metaOf(ctx, st, dst, n))
+	doc, ok := s.adoptStanding(ctx, st, old, dst, n)
 	if !ok {
 		return false
 	}
@@ -463,6 +464,19 @@ func (s *Syncer) writtenAsSave(ctx context.Context, st *model.Storage, rel strin
 	}
 	size, etag, mtime := s.landed(ctx, st.ID, rel, size)
 	return s.adoptFromTrash(ctx, st, old, dst, nil, landedMeta{size: size, etag: etag, mtime: mtime, mime: mime})
+}
+
+// adoptStanding is adoptFromTrash for a new copy that has a row at dst. The
+// copy may be leaving that name at this very moment, by somebody else's rename:
+// its row is asked for again with the name held, so the document's row never
+// lands on a name the rename has already emptied (nameturn.Rows).
+func (s *Syncer) adoptStanding(ctx context.Context, st *model.Storage, old *model.Node, dst string, copyNode *model.Node) (*model.Node, bool) {
+	defer nameturn.Rows.Wait(st.ID, dst)()
+	now, _ := s.Store.GetNodeByPath(ctx, st.ID, pathkey.Hash(st.ID, dst))
+	if now == nil || now.ID != copyNode.ID {
+		return nil, false
+	}
+	return s.adoptFromTrash(ctx, st, old, dst, now, s.metaOf(ctx, st, dst, now))
 }
 
 // adoptFromTrash gives the document old, in the trash, its name dst back with

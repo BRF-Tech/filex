@@ -702,7 +702,7 @@ func (rw *rewindable) Seek(offset int64, whence int) (int64, error) {
 // otherwise-empty directory still exists on an object store (which has no real
 // directories). It is filtered from every listing (see List) and is moved /
 // deleted along with its folder.
-const emptyMarker = ".empty"
+const emptyMarker = storage.EmptyMarker
 
 // Delete implements storage.Deleter. For a directory it removes every object
 // under the prefix — S3 has no folders, so a single DeleteObject on the bare

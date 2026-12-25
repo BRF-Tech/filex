@@ -79,6 +79,11 @@ updateStrategy:
     maxUnavailable: 0
     maxSurge: 1
 
+# How long Kubernetes waits for a stopping pod before it kills it. filex is told
+# to be done 5 seconds earlier (FILEX_SHUTDOWN_TIMEOUT): it lets running jobs
+# finish, or puts them back in the queue.
+terminationGracePeriodSeconds: 30
+
 service:
   type: ClusterIP
   port: 5212

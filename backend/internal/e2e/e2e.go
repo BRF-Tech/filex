@@ -15,6 +15,8 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"errors"
 	"path"
 	"strings"
 
@@ -125,11 +127,23 @@ type NodeByPathLookup interface {
 	GetNodeByPath(ctx context.Context, storageID int64, pathHash string) (*model.Node, error)
 }
 
+// RootOrErr is IsRoot with a failed lookup told apart from "it is not".
+func RootOrErr(ctx context.Context, lk NodeByPathLookup, storageID int64, dir string) (bool, error) {
+	return markerThere(ctx, lk, storageID, dir)
+}
+
 // markerAt reports whether dir (relative, any leading-slash form) contains
 // a live `.filex-e2e.json` node in the DB cache.
 func markerAt(ctx context.Context, lk NodeByPathLookup, storageID int64, dir string) bool {
+	there, _ := markerThere(ctx, lk, storageID, dir)
+	return there
+}
+
+// markerThere is markerAt with the catalogue's failure told apart from "no
+// such row".
+func markerThere(ctx context.Context, lk NodeByPathLookup, storageID int64, dir string) (bool, error) {
 	if lk == nil {
-		return false
+		return false, nil
 	}
 	rel := strings.Trim(dir, "/")
 	var markerPath string
@@ -139,7 +153,13 @@ func markerAt(ctx context.Context, lk NodeByPathLookup, storageID int64, dir str
 		markerPath = rel + "/" + MarkerName
 	}
 	n, err := lk.GetNodeByPath(ctx, storageID, pathkey.Hash(storageID, markerPath))
-	return err == nil && n != nil && n.DeletedAt == nil
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return n != nil && n.DeletedAt == nil, nil
 }
 
 // IsRoot reports whether dir is itself an encrypted folder: it holds a live
@@ -154,13 +174,46 @@ func IsRoot(ctx context.Context, lk NodeByPathLookup, storageID int64, dir strin
 // and returns the relative path of the nearest directory carrying an
 // encrypted-folder marker. ok=false when no ancestor is marked. The
 // returned root is trimmed of slashes ("" = the storage root itself).
+//
+// A lookup that failed counts as "not marked". A door about to WRITE by the
+// answer asks FindRootOrErr.
 func FindRoot(ctx context.Context, lk NodeByPathLookup, storageID int64, dir string) (string, bool) {
+	return findRoot(dir, func(rel string) (bool, error) { return markerAt(ctx, lk, storageID, rel), nil })
+}
+
+// FindRootOrErr is FindRoot for a caller that must not take a failed lookup
+// for "not encrypted": any marker it could not look for is the error.
+func FindRootOrErr(ctx context.Context, lk NodeByPathLookup, storageID int64, dir string) (string, bool, error) {
+	return FindRootAsking(ctx, lk, storageID, dir, nil)
+}
+
+// FindRootAsking is FindRootOrErr for a storage whose catalogue may be behind:
+// where it has no marker for a folder, ask looks for one on the storage
+// (rel is relative, "" the storage root). ⚠ Every folder on the way up is
+// asked about, not the first alone: a lazy catalogue can know `Secret/sub`
+// and not `Secret`.
+func FindRootAsking(ctx context.Context, lk NodeByPathLookup, storageID int64, dir string, ask func(rel string) (bool, error)) (string, bool, error) {
+	var failed error
+	root, ok := findRoot(dir, func(rel string) (bool, error) {
+		there, err := markerThere(ctx, lk, storageID, rel)
+		if !there && err == nil && ask != nil {
+			there, err = ask(rel)
+		}
+		failed = err
+		return there, err
+	})
+	return root, ok, failed
+}
+
+// findRoot walks up from dir until marked says yes or fails.
+func findRoot(dir string, marked func(rel string) (bool, error)) (string, bool) {
 	rel := strings.Trim(path.Clean("/"+strings.Trim(dir, "/")), "/")
 	for {
-		if markerAt(ctx, lk, storageID, rel) {
+		there, err := marked(rel)
+		if there {
 			return rel, true
 		}
-		if rel == "" {
+		if err != nil || rel == "" {
 			return "", false
 		}
 		idx := strings.LastIndex(rel, "/")

@@ -304,6 +304,7 @@ import { startFileDownload } from './lib/hostDownload';
 import { hostTakesShare, startFileShare } from './lib/hostShare';
 import { pressEscape, topLayerElement } from './lib/hostLayers';
 import { emptyDirs, readDrop, takeDrop, uploadDroppedTree, withRelativePath, type DropSource } from './lib/dropUpload';
+import { DestinationLocked, bareWire, destinationIn, destinationOf, type UploadDestination } from './lib/uploadDestination';
 import { backlogOf, createUploadBatch, takeFromBatch, type UploadBatch } from './lib/uploadBatch';
 
 import NewFolderModal from './modals/NewFolderModal.vue';
@@ -8549,7 +8550,13 @@ async function submitNewFolder(name: string) {
       }
       return;
     }
-    await createFolderAt(dirWire, name);
+    // The name is encrypted by the folder it goes into, as an upload is.
+    const into = await uploadDestinationOf(dirWire);
+    if (into.root && (into.vault || !e2eRing.has(into.root))) {
+      flashToast(t('e2e.upload.locked'));
+      return;
+    }
+    await createFolderAt(dirWire, name, into.root ?? '');
     showNewFolder.value = false;
     // Free now, not after the listing below: a New folder opened meanwhile is
     // a new dialog, not this one still busy.
@@ -8570,12 +8577,12 @@ async function submitNewFolder(name: string) {
  * stored name only (and a long name's sidecar first). A vault's folders are
  * the vault's (vault.mkdir), not this.
  */
-async function createFolderAt(dirWire: string, name: string): Promise<string> {
+async function createFolderAt(dirWire: string, name: string, root: string): Promise<string> {
   /* ⚠ The name the SERVER makes: new folder trims its name (lib/nameRule
      trimName, Go's strings.TrimSpace). A dropped folder called ` Docs ` was
      created as `Docs` while its files were sent to ` Docs /…` (task #238). An
      encrypted name has no space to trim. */
-  const wireName = trimName(await e2eWireName(dirWire, name, { isDir: true }));
+  const wireName = trimName(await e2eWireName(dirWire, name, { isDir: true, root }));
   await api.newFolder(dirWire, wireName);
   return wireJoin(dirWire, wireName);
 }
@@ -8864,7 +8871,31 @@ function onFilePicked(ev: Event) {
   void uploadFiles(list);
 }
 
-async function uploadFiles(list: File[], dest?: string, opts: { reload?: boolean; batch?: UploadBatch } = {}) {
+/**
+ * The folder on screen as a destination when it is KNOWN to be encrypted;
+ * null for everything else, which is asked about (uploadDestinationOf).
+ * ⚠ The screen never says "plain": search results, a view and a listing still
+ * on its way all show no encrypted root while the folder is one.
+ * ⚠ Read together with `target`, before anything is awaited: the person goes
+ * on browsing while a dropped tree is read or a batch is on its way.
+ */
+function destinationOnScreen(target: string): UploadDestination | null {
+  const root = bareWire(e2eRoot.value);
+  if (!root || trashMode.value || navView.value || bareWire(target) !== bareWire(qualify(currentPath.value))) return null;
+  return { root, vault: vault.rootOf(target) === root, folders: null };
+}
+
+/** Where `target` lies, asked of the server unless the screen knows it is
+ *  encrypted. Throws when nobody could say; nothing is sent then. */
+async function uploadDestinationOf(target: string): Promise<UploadDestination> {
+  return destinationOnScreen(target) ?? destinationOf(await api.index(target));
+}
+
+async function uploadFiles(
+  list: File[],
+  dest?: string,
+  opts: { reload?: boolean; batch?: UploadBatch; into?: UploadDestination } = {},
+) {
   if (list.length === 0) return;
   // The files as handed: a batch that is larger than this call (a dropped
   // tree, #144) holds these, not the encrypted copies made below.
@@ -8888,13 +8919,25 @@ async function uploadFiles(list: File[], dest?: string, opts: { reload?: boolean
   }
   /* wiring:e2 - uploads into an encrypted folder are encrypted transparently.
      No upload while locked (that would be a plaintext-leak door); a file over
-     200 MB is encrypted as a STREAM (0x02) while it is sent. */
-  if (e2eLocked.value) {
+     200 MB is encrypted as a STREAM (0x02) while it is sent.
+     ⚠ By the folder the files go INTO (lib/uploadDestination), never by the
+     one on screen: they are often two folders. */
+  let into = opts.into ?? destinationOnScreen(target);
+  if (!into) {
+    try {
+      into = await uploadDestinationOf(target);
+    } catch (err) {
+      flashToast(t('upload.failed', { name: list[0]!.name }));
+      emit('error', { message: (err as Error).message, context: { op: 'upload', file: list[0]!.name } });
+      return;
+    }
+  }
+  if (into.root && (into.vault || !e2eRing.has(into.root))) {
     flashToast(t('e2e.upload.locked'));
     return;
   }
-  if (e2eUnlocked.value) {
-    const prepared = await e2eEncryptUploads(list, target);
+  if (into.root) {
+    const prepared = await e2eEncryptUploads(list, target, into.root);
     list = prepared.files;
     if (list.length === 0) return;
     /* wiring:e2 names — a long name's sidecar goes up BEFORE its item, so
@@ -8995,11 +9038,21 @@ async function uploadFilesFromHost(files: Iterable<File> | ArrayLike<File>, path
   }
   const target = qualify(currentPath.value);
   const vaultRoot = vault.rootOf(target);
-  if ((vaultRoot && !vault.isOpen(vaultRoot)) || (!vaultRoot && e2eLocked.value)) {
+  let into: UploadDestination | undefined;
+  if (!vaultRoot) {
+    try {
+      into = await uploadDestinationOf(target);
+    } catch (err) {
+      flashToast(t('upload.failed', { name: list[0]!.name }));
+      emit('error', { message: (err as Error).message, context: { op: 'upload', file: list[0]!.name } });
+      return false;
+    }
+  }
+  if (into ? into.root && (into.vault || !e2eRing.has(into.root)) : !vault.isOpen(vaultRoot)) {
     flashToast(t('e2e.upload.locked'));
     return false;
   }
-  await uploadFiles(list, target);
+  await uploadFiles(list, target, { into });
   return true;
 }
 
@@ -9011,11 +9064,6 @@ function publishUploadsWaiting() {
   opsCenter.setBacklog('upload', backlogOf(uploadsWaiting));
 }
 
-/** Which encrypted folder the screen is in and whether it is open: '' in a plain one. */
-function e2eDropState(): string {
-  return e2eActive.value ? `${e2eRoot.value}|${e2eUnlocked.value ? 'open' : 'locked'}` : '';
-}
-
 /**
  * #94 — what was dropped from the operating system, uploaded into `target`
  * (the folder on screen when it was dropped). Files alone take the ordinary
@@ -9023,15 +9071,16 @@ function e2eDropState(): string {
  * folders included (lib/dropUpload): in a vault through the vault's own folder
  * upload (`webkitRelativePath`, one change), everywhere else folder by folder
  * through createFolderAt and uploadFiles, so an encrypted folder encrypts what
- * lands below it the way it encrypts a picked file.
+ * lands below it the way it encrypts a picked file. That is asked for every
+ * folder of the tree, not for the one it was dropped on.
  */
 async function uploadDrop(sources: DropSource[], target: string) {
   // Read with the target, in the drop handler's own turn (nothing awaited yet).
-  const e2eAtDrop = e2eDropState();
+  const onScreen = destinationOnScreen(target);
   const tree = await readDrop(sources);
   for (const rel of tree.unreadable) flashToast(t('upload.failed', { name: rel }));
   if (tree.dirs.length === 0) {
-    await uploadFiles(tree.files.map((f) => f.file), target);
+    await uploadFiles(tree.files.map((f) => f.file), target, { into: onScreen ?? undefined });
     return;
   }
   const vaultRoot = vault.rootOf(target);
@@ -9048,19 +9097,43 @@ async function uploadDrop(sources: DropSource[], target: string) {
     }
     return;
   }
-  // No folder is made in an encrypted folder that is locked: its name would
-  // go to the server in plaintext.
-  if (e2eLocked.value) {
+  // Where each folder of the tree lands (lib/uploadDestination). A folder of
+  // that name may be there already, and be encrypted: what goes below it is
+  // encrypted with ITS key, or not sent at all. No folder is made in one that
+  // is locked either: its name would go to the server in plaintext.
+  const places = new Map<string, UploadDestination>();
+  try {
+    places.set(target, onScreen?.root ? onScreen : destinationOf(await api.index(target)));
+  } catch (err) {
+    flashToast(t('upload.failed', { name: tree.dirs[0]! }));
+    emit('error', { message: (err as Error).message, context: { op: 'upload', file: tree.dirs[0]! } });
+    return;
+  }
+  /** Nothing is sent into an encrypted folder or a vault that is not open. */
+  const open = (place: UploadDestination): UploadDestination => {
+    if (place.root && !(place.vault ? vault.isOpen(place.root) : e2eRing.has(place.root))) throw new DestinationLocked(place.root);
+    return place;
+  };
+  try {
+    open(places.get(target)!);
+  } catch {
     flashToast(t('e2e.upload.locked'));
     return;
   }
-  // ⚠ uploadFiles decides encryption by the folder ON SCREEN (e2eUnlocked,
-  // e2eKek), and a dropped tree is many calls of it over time. Browsing from
-  // an encrypted folder into a plain one meanwhile would send the rest in
-  // plaintext below the encrypted folder (the other way round, encrypted
-  // with a key that is not theirs): the rest stops instead, and says so.
-  const stay = <T,>(go: () => Promise<T>): Promise<T> =>
-    e2eDropState() === e2eAtDrop ? go() : Promise.reject(new Error('the encrypted folder was left during the upload'));
+  const mkdir = async (at: string, name: string): Promise<string> => {
+    const parent = open(places.get(at)!);
+    const there = wireJoin(at, trimName(name));
+    const place = open(await destinationIn(parent, trimName(name), () => api.index(there)));
+    let made = there;
+    if (parent.vault) {
+      if (!vault.rows(there) && !(await vault.mkdir(at, name))) throw new Error('the vault did not make the folder');
+    } else if (!place.vault && !parent.names?.has(trimName(name))) {
+      // One that is there needs no making: its listing was the request.
+      made = await createFolderAt(at, name, parent.root ?? '');
+    }
+    places.set(made, place);
+    return made;
+  };
   // #144 - the whole tree is one batch: "File 7 of 40" across its folders,
   // and its time left counts the folders still to come. A folder's files
   // leave the batch as each starts, and every one of them once its call ends
@@ -9075,10 +9148,11 @@ async function uploadDrop(sources: DropSource[], target: string) {
   publishUploadsWaiting();
   try {
     await uploadDroppedTree(tree, target, {
-      mkdir: (at, name) => stay(() => createFolderAt(at, name)),
-      upload: (files, at) => stay(() => uploadFiles(files, at, { reload: false, batch })).finally(() => settle(files)),
+      mkdir,
+      upload: (files, at) => uploadFiles(files, at, { reload: false, batch, into: places.get(at) }).finally(() => settle(files)),
       failed: (rel, err) => {
-        flashToast(t('upload.failed', { name: rel }));
+        if (err instanceof DestinationLocked) showToast({ message: t('e2e.upload.locked_part', { name: rel }) }, ERROR_TOAST_MS);
+        else flashToast(t('upload.failed', { name: rel }));
         emit('error', { message: (err as Error).message, context: { op: 'upload', file: rel } });
       },
       skipped: settle,
@@ -10035,12 +10109,34 @@ const transfers = createTransferPublisher(opsCenter);
  * straight to the single-POST path as it used to. A retry is the moment resume
  * matters most: the staged session and its bookmark are still there, so this
  * continues from filex's offset instead of pushing the whole file again.
+ *
+ * ⚠ And where the folder lies is asked again: it may have been encrypted (or
+ * decrypted) since. A file encrypted for that folder is sent as it is, one
+ * that was not goes through uploadFiles.
  */
 function retryUploadJob(job: UploadJob) {
   uploadJobs.value = uploadJobs.value.filter((j) => j.id !== job.id);
   const file = job.file;
   const target = job.path || qualify(currentPath.value);
+  const sealedFor = e2eUploadRoots.get(file);
   void (async () => {
+    if (sealedFor === undefined) {
+      await uploadFiles([file], target);
+      return;
+    }
+    try {
+      if ((await uploadDestinationOf(target)).root !== sealedFor) throw new Error('the folder this file was encrypted for has changed');
+    } catch (err) {
+      flashToast(t('upload.failed', { name: e2eUploadNames.get(file) ?? file.name }));
+      emit('error', { message: (err as Error).message, context: { op: 'upload', file: file.name } });
+      return;
+    }
+    const source = e2eUploadSources.get(file);
+    if (source) {
+      if (!(await chunkedUpload(file, target, source))) flashToast(t('e2e.upload.streaming_unsupported'));
+      await load();
+      return;
+    }
     if (chunked.shouldChunk(file)) {
       if (await chunkedUpload(file, target)) {
         await load();
@@ -10732,6 +10828,8 @@ const e2eRingVer = ref(0);
  * which asks it for the real names of the `.fxe` files opened in this tab. */
 /** Files made as they are uploaded (a STREAM file over the one-shot limit). */
 const e2eUploadSources = new WeakMap<File, UploadSource>();
+/** The encrypted folder an upload's File was encrypted for: a retry sends it there only. */
+const e2eUploadRoots = new WeakMap<File, string>();
 
 const e2eFiles = useE2eFiles({
   api,
@@ -11257,12 +11355,13 @@ async function e2eDownload(n: FileNode) {
 async function e2eEncryptUploads(
   list: File[],
   target: string,
+  root: string,
 ): Promise<{ files: File[]; sidecars: File[] }> {
-  const kek = e2eKek();
+  const kek = e2eRing.get(root);
   if (!kek) return { files: [], sidecars: [] };
   const out: File[] = [];
   const sidecars: File[] = [];
-  await e2eKnowRootOf(target);
+  await e2eKnowRootOf(target, root);
   const encNames = !!e2eNames.writesEncrypted(target);
   for (const f of list) {
     if (f.name === E2E_MARKER_NAME) continue;
@@ -11285,6 +11384,7 @@ async function e2eEncryptUploads(
         }
       }
       const file = new File(ct ? [ct] : [], name, { type: 'application/octet-stream' });
+      e2eUploadRoots.set(file, root);
       if (source) e2eUploadSources.set(file, source);
       if (encNames) e2eUploadNames.set(file, f.name);
       out.push(file);
@@ -11773,9 +11873,9 @@ class E2eNameRefused extends Error {
 async function e2eWireName(
   dirWire: string,
   plainName: string,
-  opts: { isDir?: boolean; keepIdOf?: string } = {},
+  opts: { isDir?: boolean; keepIdOf?: string; root?: string } = {},
 ): Promise<string> {
-  await e2eKnowRootOf(dirWire);
+  await e2eKnowRootOf(dirWire, opts.root);
   if (!e2eNames.writesEncrypted(dirWire)) return plainName;
   const problem = namePlainProblem(plainName);
   if (problem) throw new E2eNameRefused(problem);
@@ -11795,8 +11895,7 @@ async function e2eWireName(
  * it already; this closes the gap where it did not (a write racing the first
  * listing), because the fallback of a gap is sending a plaintext name.
  */
-async function e2eKnowRootOf(dirWire: string): Promise<void> {
-  const root = e2eRoot.value;
+async function e2eKnowRootOf(dirWire: string, root = e2eRoot.value): Promise<void> {
   if (!root) return;
   const d = dirWire.replace(/\/+$/, '');
   const r = root.replace(/\/+$/, '');

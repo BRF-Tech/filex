@@ -155,6 +155,13 @@ type winFS struct {
 
 func (w *winFS) ctx() context.Context { return context.Background() }
 
+// opener is ctx with the program that makes the call. WinFsp knows it for an
+// open and a create, and for nothing else that is asked here.
+func (w *winFS) opener() context.Context {
+	_, _, pid := fuse.Getcontext()
+	return asProcess(w.ctx(), max(pid, 0))
+}
+
 // errc turns an error into the negative errno cgofuse expects.
 //
 // ⚠ The JUDGEMENT of what each error means lives in Classify (errkind.go),
@@ -288,7 +295,7 @@ func openFlags(flags int) int {
 }
 
 func (w *winFS) Open(p string, flags int) (int, uint64) {
-	h, err := w.fs.OpenFile(w.ctx(), p, openFlags(flags))
+	h, err := w.fs.OpenFile(w.opener(), p, openFlags(flags))
 	if err != nil {
 		return errc(err), ^uint64(0)
 	}
@@ -296,7 +303,7 @@ func (w *winFS) Open(p string, flags int) (int, uint64) {
 }
 
 func (w *winFS) Create(p string, flags int, _ uint32) (int, uint64) {
-	h, err := w.fs.CreateFile(w.ctx(), p, openFlags(flags)|os.O_RDWR)
+	h, err := w.fs.CreateFile(w.opener(), p, openFlags(flags)|os.O_RDWR)
 	if err != nil {
 		return errc(err), ^uint64(0)
 	}

@@ -380,6 +380,10 @@ func (h *Manager) planNewDoc(w http.ResponseWriter, r *http.Request, body vfNewF
 		writeReadOnly(w, r, http.StatusForbidden)
 		return nil, false
 	}
+	// The server writes the template: plaintext, in any folder.
+	if refusePlaintextInto(w, r, h.Store, h.StorageResolver, current.ID, destRel) {
+		return nil, false
+	}
 
 	blob := appBlob
 	if docType.App == nil {

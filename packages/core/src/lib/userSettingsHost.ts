@@ -29,6 +29,8 @@ import type { PluginActionsResponse } from '../types/Plugins';
 import type { WebPushController } from './webPush';
 import type { AccountCheckAnswer, AccountCheckQuery } from './accountRules';
 import type { AssistantCapability, AssistantMe, AssistantPrefs } from './assistant';
+import type { ApiToken } from '../types/Tokens';
+import type { DevicePairing, DevicePairingStart } from '../types/Devices';
 import type { UploaderMade, UploaderRequest, UploaderSaved, UploadersList } from '../types/Uploaders';
 
 /** The signed-in person, as the dialog reads and writes it. */
@@ -92,6 +94,8 @@ export interface SettingsCapabilities {
    *  this caller could change it, and the server's sentence (#211, audit B16). */
   event_off?: Record<string, EventOff>;
   caller_admin?: boolean;
+  /** A phone connects from a QR code (`/api/auth/device/*`). */
+  device_qr?: boolean;
   demo_mode?: boolean;
   /** 0.51 - the document server (Default apps: whether a choice of ONLYOFFICE
    *  for a .csv is available, lib/serviceGate onlyOfficeUsable). */
@@ -155,6 +159,24 @@ export interface UserSettingsApi {
   /** A new key; the old one stops working at once. */
   rotateUploaderKey?(id: number): Promise<UploaderMade>;
   deleteUploader?(id: number): Promise<void>;
+  /**
+   * The person's connected apps (DevicesPanel): the keys the desktop and phone
+   * apps hold (`GET /api/tokens`, source `desktop`). Absent: the Devices tab is
+   * not drawn.
+   */
+  devices?(): Promise<ApiToken[]>;
+  /** `DELETE /api/tokens/{id}`: that app is signed out at once. */
+  disconnectDevice?(id: number): Promise<void>;
+  /**
+   * Connect a phone from a QR code (`/api/auth/device/*`). Only for a host
+   * whose credential is the person's own SESSION: the server lets no key make
+   * another one (`session_required`). Absent: the panel says to do it in the
+   * browser.
+   */
+  startDevice?(): Promise<DevicePairingStart>;
+  deviceState?(id: string): Promise<DevicePairing>;
+  allowDevice?(id: string, check: string): Promise<DevicePairing>;
+  cancelDevice?(id: string): Promise<void>;
 }
 
 export type SettingsThemeMode = 'light' | 'auto' | 'dark';
@@ -312,5 +334,15 @@ export function userSettingsApi(
     deleteUploader: async (id) => {
       await jsonFetch(`${root}/api/auth/uploaders/${id}`, json('DELETE'));
     },
+    devices: async () => connectedApps((await jsonFetch<{ tokens: ApiToken[] }>(`${root}/api/tokens`)).tokens),
+    disconnectDevice: async (id) => {
+      await jsonFetch(`${root}/api/tokens/${id}`, json('DELETE'));
+    },
   };
+}
+
+/** The keys that are an app's sign-in on a computer or a phone, among a
+ *  person's keys: the server says which door minted each. */
+export function connectedApps(tokens: ApiToken[] | null | undefined): ApiToken[] {
+  return (tokens ?? []).filter((k) => k.source === 'desktop');
 }

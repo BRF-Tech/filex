@@ -18,9 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/api/handlers"
+	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/storage"
 )
 
@@ -222,4 +224,36 @@ func TestWritesRecordTheDriversMtime(t *testing.T) {
 		require.NotNil(t, n.BackendMtime, "save-text must record a backend mtime")
 		require.Equal(t, fileMs("notes.md"), n.BackendMtime.UnixMilli(), "after saving %q", content)
 	}
+}
+
+// A rename asks the same: only while the file is the version named.
+func TestRename_Expect(t *testing.T) {
+	r := newRenameRig(t)
+	require.NoError(t, os.WriteFile(filepath.Join(r.root, "plan.docx"), []byte("one"), 0o644))
+	at := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	n := r.row(t, "plan.docx", model.NodeTypeFile, 3)
+	require.NoError(t, r.store.UpdateNodeMeta(context.Background(), n.ID, 3, "", "", at))
+	ask := func(expect string) *httptest.ResponseRecorder {
+		return callMutate(t, r.mh, "rename", map[string]any{
+			"path": "main://", "item": "main://plan.docx", "name": "old.tmp", "expect": expect,
+		})
+	}
+	for _, other := range []string{"4:1", fmt.Sprintf("3:%d", at.UnixMilli()+1), "none", "what"} {
+		rec := ask(other)
+		require.Equal(t, http.StatusPreconditionFailed, rec.Code, "%s: %s", other, rec.Body.String())
+		assert.Equal(t, "PRECONDITION_FAILED", decodeBody(t, rec)["code"])
+		assert.Empty(t, rec.Header().Get("X-Filex-Version"))
+	}
+	assert.Zero(t, r.spy.moves.Load(), "a refused rename moved the file")
+	rec := ask(fmt.Sprintf("3:%d", at.UnixMilli()))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, "one", r.read(t, "old.tmp"))
+	// The answer names what was renamed as it is now, so the caller knows the
+	// condition was looked at.
+	fi, err := os.Stat(filepath.Join(r.root, "old.tmp"))
+	require.NoError(t, err)
+	assert.Equal(t, fmt.Sprintf("3:%d", fi.ModTime().UnixMilli()), rec.Header().Get("X-Filex-Version"))
+	rec = callMutate(t, r.mh, "rename", map[string]any{"path": "main://", "item": "main://old.tmp", "name": "plan.docx"})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Empty(t, rec.Header().Get("X-Filex-Version"))
 }

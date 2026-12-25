@@ -919,6 +919,9 @@ func BuildRouter(d *Deps) http.Handler {
 			u, err := reachStore.GetUser(ctx, actorID)
 			return err == nil && u != nil && db.AccountReaches(ctx, reachStore, u, storageID)
 		})
+		// …and the encryption boundary the handler asked before it queued a
+		// copy or a move, asked again as each source's turn comes.
+		d.Ops.SetTransferGuard(handlers.TransferGuard(reachStore, d.StorageResolver))
 	}
 	ooh := handlers.NewOnlyOffice(d.OnlyOffice, d.Store, d.StorageResolver)
 	ooh.AttachACL(d.ACL)
@@ -1284,6 +1287,11 @@ func BuildRouter(d *Deps) http.Handler {
 	// and where an app connected by redirect may send the person back.
 	desktopAuthH.ACL = d.ACL
 	desktopAuthH.ReturnOrigins = returnOrigins
+	// A phone connected from a QR code (handlers/device_pair.go).
+	devicePairH := handlers.NewDevicePair(desktopAuthH)
+	devicePairH.Origin = tenants.ForCaller
+	devicePairH.Realm = tenants.FromRequest
+	devicePairH.Branding = brandingSrc
 
 	// ────── public viewer ──────
 	r.Get("/api/files/share/{token}", sh.HandleMetadata)
@@ -1488,6 +1496,13 @@ func BuildRouter(d *Deps) http.Handler {
 		// redirect (task #370). Closed while no trusted return address is
 		// listed (0.63, connect_not_enabled); the desktop's door above is not.
 		r.Post("/connect/exchange", desktopAuthH.ConnectExchange)
+		// The phone's half of a pairing from a QR code: it has no session, the
+		// one-time ticket lets it ask and the PKCE verifier collects the key,
+		// after the person allowed it in the browser.
+		r.Post("/device/claim", devicePairH.Claim)
+		r.Post("/device/exchange", devicePairH.Exchange)
+		r.Post("/device/confirm", devicePairH.Confirm)
+		r.Post("/device/leave", devicePairH.Leave)
 	})
 
 	r.Post("/api/oauth/register", mcpOAuth.Register)
@@ -1924,6 +1939,13 @@ func BuildRouter(d *Deps) http.Handler {
 		// makes - access.api for a redirect, access.desktop for a deep link.
 		r.Post("/api/auth/connect/check", desktopAuthH.Check)
 		r.Post("/api/auth/connect/complete", desktopAuthH.Complete)
+		// "Connect a phone": the browser's half of a pairing from a QR code
+		// (handlers/device_pair.go). Session only, like the two above, and each
+		// answer is about the caller's own code alone.
+		r.With(handlers.RequirePermission(d.ACL, perm.AccessDesktop)).Post("/api/auth/device/start", devicePairH.Start)
+		r.Get("/api/auth/device/{id}", devicePairH.Status)
+		r.With(handlers.RequirePermission(d.ACL, perm.AccessDesktop)).Post("/api/auth/device/{id}/allow", devicePairH.Allow)
+		r.Delete("/api/auth/device/{id}", devicePairH.Cancel)
 
 		// gorunum:v3 — what this person chose about the interface itself
 		// (theme, palette, density, language), one document per SURFACE

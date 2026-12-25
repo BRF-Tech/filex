@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/assoc"
 	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/enginebin"
@@ -406,22 +407,52 @@ func (r *Registry) RunPluginAction(ctx context.Context, op *ops.Op, live func(do
 	if err != nil || job == nil {
 		return errors.New("app-plugins: job row missing for op")
 	}
+	if job.Status == model.AppPluginJobOK {
+		// It is done: the server that ran it did not get to say so on the
+		// queue's row. Run again it would write every output a second time.
+		return nil
+	}
+	if job.Status == model.AppPluginJobRunning && len(outputsOf(job)) > 0 {
+		// A killed server left it between two of its outputs.
+		now := time.Now()
+		job.Status, job.Error, job.FinishedAt = model.AppPluginJobFailed, msgJobRestarted, &now
+		_ = r.opts.Store.UpdateAppPluginJob(context.WithoutCancel(ctx), job)
+		return errors.New(job.Error)
+	}
 	job.Status = model.AppPluginJobRunning
 	_ = r.opts.Store.UpdateAppPluginJob(ctx, job)
 
 	outputs, msg, err := r.runJob(ctx, job, live)
+	stopping := err != nil && ops.Stopping(ctx)
+	written := errors.As(err, new(writtenError))
+	if stopping && !written {
+		// Nobody cancelled it, and it has written nothing: the server is
+		// stopping, and the queue runs the job again at the next start. A
+		// Cancel that comes from here on is told to JobEnded.
+		job.Status = model.AppPluginJobPending
+		_ = r.opts.Store.UpdateAppPluginJob(context.WithoutCancel(ctx), job)
+		return err
+	}
 	now := time.Now()
 	job.FinishedAt = &now
 	job.Message = msg
 	if err != nil {
-		if ctx.Err() != nil {
+		switch {
+		case stopping && errors.Is(err, ops.ErrOutOfTime):
+			job.Status = model.AppPluginJobFailed
+			job.Error = msgJobRestarted
+		case ctx.Err() != nil && !stopping:
 			job.Status = model.AppPluginJobCancelled
 			job.Error = msgJobCancelled
-		} else {
+		default:
 			job.Status = model.AppPluginJobFailed
 			job.Error = userMessage(err)
 		}
 		_ = r.opts.Store.UpdateAppPluginJob(context.WithoutCancel(ctx), job)
+		if stopping {
+			// Run again it would write those outputs a second time.
+			return ops.Ended(errors.New(job.Error))
+		}
 		return errors.New(job.Error)
 	}
 	job.Status = model.AppPluginJobOK
@@ -429,6 +460,52 @@ func (r *Registry) RunPluginAction(ctx context.Context, op *ops.Op, live func(do
 	_ = r.opts.Store.UpdateAppPluginJob(context.WithoutCancel(ctx), job)
 	return nil
 }
+
+// outputsOf is what a job's row says it has written.
+func outputsOf(job *model.AppPluginJob) []JobOutput {
+	var outs []JobOutput
+	_ = json.Unmarshal([]byte(job.OutputsJSON), &outs)
+	return outs
+}
+
+// writtenError is why a job ended after it had written some of its outputs:
+// it is never run again from the beginning.
+type writtenError struct{ error }
+
+func (e writtenError) Unwrap() error { return e.error }
+
+// JobEnded is ops.EndNotice: the queue ended the job without running it to its
+// end, and its own row says so too.
+func (r *Registry) JobEnded(ctx context.Context, op *ops.Op) {
+	job, err := r.opts.Store.GetAppPluginJob(ctx, op.Dest)
+	if err != nil || job == nil {
+		return
+	}
+	switch {
+	case job.Status == model.AppPluginJobPending, job.Status == model.AppPluginJobRunning:
+	case op.Status == ops.StatusCancelled && job.Status == model.AppPluginJobFailed && job.Error == msgJobRestarted:
+		// The Cancel came as the stop's time ran out.
+	default:
+		return
+	}
+	now := time.Now()
+	job.FinishedAt = &now
+	job.Status, job.Error = model.AppPluginJobCancelled, msgJobCancelled
+	if op.Status == ops.StatusFailed {
+		job.Status, job.Error = model.AppPluginJobFailed, clip(op.Error, 500)
+	}
+	if err := r.opts.Store.UpdateAppPluginJob(ctx, job); err != nil {
+		r.log.Warn("app-plugins: end a job the queue ended", "job", job.ID, "err", err.Error())
+	}
+}
+
+// defaultOutputGrace is how long a stopping server goes on writing the outputs
+// of a job that has done its work (ops.Outlast).
+const defaultOutputGrace = 4 * time.Second
+
+// SetOutputGrace sets that time. It has to end before the queue stops waiting
+// for the job (ops.SetFinishGrace), or the job cannot say how it ended.
+func (r *Registry) SetOutputGrace(d time.Duration) { r.outputGrace = d }
 
 // The host's own words for a failed job. They are also what
 // classifyJobError reads back, so the two cannot drift apart.
@@ -439,6 +516,7 @@ const (
 	msgJobPluginRemoved = "plugin was removed"
 	msgJobActionRemoved = "action no longer exists"
 	msgJobCancelled     = "cancelled"
+	msgJobRestarted     = "the server restarted before every result was written"
 )
 
 // engineMissingMessage is the host's answer to an engine call on a host that
@@ -487,6 +565,8 @@ func classifyJobError(status, text string) (code, engine string) {
 		return "app_removed", ""
 	case msgJobActionRemoved:
 		return "action_removed", ""
+	case msgJobRestarted:
+		return "restarted", ""
 	case "":
 		return "", ""
 	}
@@ -662,6 +742,36 @@ func (r *Registry) runJob(ctx context.Context, job *model.AppPluginJob, live fun
 	// that holds a lock write into the file it froze and nobody else — so
 	// it has to be told which app this is.
 	ctx = writegate.WithApp(ctx, job.PluginID)
+	// ⚠⚠ The outputs are one result. A server that stopped between two of them
+	// put the job back in the queue, and the next run wrote the first ones a
+	// second time, under a `-copy` name or as one more version. So a job that
+	// has not begun to write when the stop comes is run again; one that has
+	// finishes writing, for outputGrace at most.
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	grace := r.outputGrace
+	if grace <= 0 {
+		grace = defaultOutputGrace
+	}
+	ctx, done := ops.Outlast(ctx, grace)
+	defer done()
+	// wrote puts each output on the job's row as it lands: what a server
+	// killed before the last one leaves is known by it (RunPluginAction).
+	wrote := func(o JobOutput) {
+		committed = append(committed, o)
+		job.OutputsJSON = jsonOf(committed)
+		_ = r.opts.Store.UpdateAppPluginJob(context.WithoutCancel(ctx), job)
+	}
+	fail := func(err error) ([]JobOutput, string, error) {
+		if errors.Is(context.Cause(ctx), ops.ErrOutOfTime) {
+			err = errors.Join(err, ops.ErrOutOfTime)
+		}
+		if len(committed) == 0 {
+			return nil, "", err
+		}
+		return committed, "", writtenError{err}
+	}
 	first := strings.TrimPrefix(paths[0], "/")
 	var (
 		outStorage int64  // a chosen folder's storage (mode folder)
@@ -670,14 +780,14 @@ func (r *Registry) runJob(ctx context.Context, job *model.AppPluginJob, live fun
 	for i, o := range out.Outputs {
 		f, ok := scope.Output(o.Ref)
 		if !ok {
-			return nil, "", &CallError{Code: CodePluginError, Message: "output " + o.Ref + " was not created by this job"}
+			return fail(&CallError{Code: CodePluginError, Message: "output " + o.Ref + " was not created by this job"})
 		}
 		if err := scope.closeAllFor(f); err != nil {
-			return nil, "", err
+			return fail(err)
 		}
 		src, err := os.Open(f.Path)
 		if err != nil {
-			return nil, "", fmt.Errorf("open output: %w", err)
+			return fail(fmt.Errorf("open output: %w", err))
 		}
 		st, _ := src.Stat()
 		size := int64(-1)
@@ -717,17 +827,17 @@ func (r *Registry) runJob(ctx context.Context, job *model.AppPluginJob, live fun
 		}
 		src.Close()
 		if err != nil {
-			return nil, "", fmt.Errorf("write %s: %w", o.Name, err)
+			return fail(fmt.Errorf("write %s: %w", o.Name, err))
 		}
 		if outName != "" {
 			// Written on ANOTHER storage: say which, so the tray and the
 			// explorer land on it (DecorateOps qualifies only bare paths).
-			committed = append(committed, JobOutput{Path: outName + "://" + rel})
+			wrote(JobOutput{Path: outName + "://" + rel})
 			r.keepPromisedShares(context.WithoutCancel(ctx), scope, p, outStorage, o.Ref, rel)
 			r.keepPromisedLock(context.WithoutCancel(ctx), scope, p, outStorage, o.Ref, rel)
 			continue
 		}
-		committed = append(committed, JobOutput{Path: rel})
+		wrote(JobOutput{Path: rel})
 		// ⚠ The output now HAS a node, which is the one fact a share of it was
 		// waiting for. Any link the plugin promised against this ref becomes a
 		// row here — and nowhere else, so a job that fails before this point
@@ -1036,8 +1146,7 @@ func (r *Registry) DecorateOps(ctx context.Context, rows []*ops.Op) {
 				op.Error = JobText(j.Message, lang)
 			}
 		}
-		var kept []JobOutput
-		_ = json.Unmarshal([]byte(j.OutputsJSON), &kept)
+		kept := outputsOf(j)
 		// Outputs are reported adapter-qualified (`docs://x/y.pdf`), the form
 		// the explorer navigates by; the job row keeps them storage-relative.
 		name, ok := names[j.StorageID]
@@ -1046,6 +1155,14 @@ func (r *Registry) DecorateOps(ctx context.Context, rows []*ops.Op) {
 				name = st.Name
 			}
 			names[j.StorageID] = name
+		}
+		if op.ErrorCode == "restarted" && len(kept) > 0 {
+			// Some results are there: which ones, and not "start it again".
+			var written []string
+			for _, k := range kept {
+				written = append(written, path.Base(k.Path))
+			}
+			op.ErrorText = apierr.Text(lang, "restarted_partly", apierr.Params{"files": strings.Join(written, ", ")})
 		}
 		var outs []ops.OpOutput
 		if kept != nil {

@@ -317,6 +317,30 @@ Kubernetes `command:`), you replace tini too. Keep it in front -
 
 ---
 
+## Stopping
+
+`docker stop` (and every update) asks filex to stop and kills the container if
+it is still there 10 seconds later. filex stops within 8 seconds: it puts the
+jobs in hand back in the queue, or finishes what must not be cut in two, and
+closes the storages, the search index and the database. What did not get done
+goes on at the next start
+([BACKEND.md → When the server stops](BACKEND.md#when-the-server-stops)). A second
+signal while it stops ends the process at once.
+
+To give jobs more time, raise both, filex's own limit a few seconds under
+Docker's; the compose files filex comes with do:
+
+```yaml
+services:
+  filex:
+    stop_grace_period: 30s
+    environment:
+      FILEX_SHUTDOWN_TIMEOUT: 25s
+```
+
+With `docker run`: `--stop-timeout 30 -e FILEX_SHUTDOWN_TIMEOUT=25s`. The Helm
+chart sets both from `terminationGracePeriodSeconds` (30).
+
 ## Reverse proxies
 
 filex assumes a reverse proxy in production. The forwarded headers are read

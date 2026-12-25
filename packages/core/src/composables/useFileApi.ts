@@ -155,6 +155,8 @@ export interface ManagerResponse {
    * backends — consumers must stay undefined-safe. */
   e2e?: boolean;
   e2e_root?: string;
+  /** The server could not tell whether this folder is in an encrypted one. */
+  e2e_unknown?: boolean;
   /* wiring:e2 vault — the vault folder the listed dir is in or is
    * (docs/E2E-VAULT-FORMAT.md). Its listing on the server is the vault's
    * layout (`v/`, packs, index files), never rows to show. */

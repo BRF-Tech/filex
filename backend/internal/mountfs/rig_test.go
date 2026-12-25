@@ -3,23 +3,35 @@ package mountfs
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/api"
 	"github.com/brf-tech/filex/backend/internal/cliclient"
+	"github.com/brf-tech/filex/backend/internal/config"
+	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/ops"
+	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/storage"
-	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
+	_ "github.com/brf-tech/filex/backend/internal/storage/drivers/local"
+	_ "github.com/brf-tech/filex/backend/internal/storage/drivers/s3"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/lives3"
+	"github.com/brf-tech/filex/backend/internal/versioning"
 )
 
 // rig is a whole filex server (the real router, database and local storage)
@@ -29,8 +41,12 @@ type rig struct {
 	t     *testing.T
 	url   string
 	token string
-	// root is docs:// on this machine's disk: what the server really holds.
-	root string
+	// drv is docs:// itself: what the server really holds. root is where it
+	// is on this machine's disk, or "" when it is on an S3 server (disk).
+	drv   storage.Driver
+	root  string
+	store db.Store
+	st    *model.Storage
 
 	mu  sync.Mutex
 	log []string
@@ -38,19 +54,48 @@ type rig struct {
 	hook func(r *http.Request)
 }
 
-func newRig(t *testing.T) *rig {
+// s3Env, set to 1, puts docs:// on the S3 server FILEX_TEST_S3_* names
+// (lives3): a file there gets a new date when it is renamed, and dates have
+// whole seconds. Tests that reach for the disk skip themselves then.
+const s3Env = "FILEX_MOUNT_TEST_S3"
+
+func newRig(t *testing.T) *rig { return newRigWith(t, true) }
+
+// newRigWith: versions is whether the server keeps what an overwrite replaces.
+func newRigWith(t *testing.T, versions bool) *rig {
 	t.Helper()
-	r := &rig{t: t, root: t.TempDir()}
-	drv := &local.Driver{}
-	if err := drv.Init(context.Background(), map[string]any{"root": r.root}); err != nil {
+	r := &rig{t: t}
+	kind, settings := "local", map[string]any{}
+	if os.Getenv(s3Env) == "1" {
+		kind, settings = "s3", lives3.Config(t, "keep docs:// on a real S3 server")
+		settings["prefix"] = fmt.Sprintf("mountfs-%d-%d/", time.Now().UnixNano(), queues.Add(1))
+	} else {
+		r.root = t.TempDir()
+		settings["root"] = filepath.ToSlash(r.root)
+	}
+	drv, err := storage.Get(kind)
+	if err == nil {
+		err = drv.Init(context.Background(), settings)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
-	srv, _, store := testutil.NewTestServerWith(t, nil, func(d *api.Deps) {
+	r.drv = drv
+	srv, _, store := testutil.NewTestServerWith(t, func(c *config.Config) { c.VersionsOnOverwrite = versions }, func(d *api.Deps) {
 		d.StorageResolver = func(int64) (storage.Driver, error) { return drv, nil }
+		d.Versions = versioning.New(d.Store, d.StorageResolver)
+		d.Ops = ops.New(queueDB(t), d.StorageResolver)
+		if err := d.Ops.Migrate(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		ctx, stop := context.WithCancel(context.Background())
+		go d.Ops.Run(ctx)
+		t.Cleanup(func() { stop(); d.Ops.Stop() })
 	})
-	if _, err := store.CreateStorage(context.Background(), &model.Storage{
-		Name: "docs", Driver: "local", MountPath: "/data", Enabled: true,
-		ConfigJSON: json.RawMessage(fmt.Sprintf(`{"root":%q}`, filepath.ToSlash(r.root))),
+	r.store = store
+	config, _ := json.Marshal(settings)
+	if r.st, err = store.CreateStorage(context.Background(), &model.Storage{
+		Name: "docs", Driver: kind, MountPath: "/data", Enabled: true, ConfigJSON: config,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -128,31 +173,133 @@ func (r *rig) save(name, content string) {
 // onServer is what the server's storage holds under name.
 func (r *rig) onServer(name string) string {
 	r.t.Helper()
-	b, err := os.ReadFile(filepath.Join(r.root, name))
+	b, err := r.holds(name)
 	if err != nil {
 		r.t.Fatalf("%s on the server: %v", name, err)
 	}
-	return string(b)
+	return b
 }
 
-// names is every file of docs://, at any depth.
-func (r *rig) names() []string {
+// holds is onServer for a file that may not be there yet.
+func (r *rig) holds(name string) (string, error) {
+	rc, err := r.drv.Read(context.Background(), name)
+	if err != nil {
+		return "", err
+	}
+	defer rc.Close()
+	b, err := io.ReadAll(rc)
+	return string(b), err
+}
+
+// disk is where name is on this machine's disk.
+func (r *rig) disk(name string) string {
 	r.t.Helper()
-	var out []string
-	err := filepath.WalkDir(r.root, func(p string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
+	if r.root == "" {
+		r.t.Skip("needs docs:// on this machine's disk")
+	}
+	return filepath.Join(r.root, name)
+}
+
+// walk calls fn with every file at dir and under it.
+func (r *rig) walk(dir string, fn func(name string)) {
+	r.t.Helper()
+	list, err := r.drv.List(context.Background(), dir)
+	if err != nil && dir != ".filex-trash" { // there is none until something is deleted
+		r.t.Fatal(err)
+	}
+	for _, o := range list {
+		if name := path.Join(dir, path.Base(o.Path)); o.Kind == storage.KindDirectory {
+			r.walk(name, fn)
+		} else {
+			fn(name)
 		}
-		rel, _ := filepath.Rel(r.root, p)
-		rel = filepath.ToSlash(rel)
-		if !strings.HasPrefix(rel, ".") {
-			out = append(out, rel)
+	}
+}
+
+var (
+	queueOnce   sync.Once
+	queueSchema []string
+	queues      atomic.Int64
+)
+
+// queueDB is a database with what the job queue reads and writes, and nothing
+// else. Migrating a second whole one for every rig took half of each test.
+func queueDB(t *testing.T) *sql.DB {
+	t.Helper()
+	ctx := context.Background()
+	queueOnce.Do(func() {
+		whole, _ := testutil.NewTestDB(t)
+		rows, err := whole.QueryContext(ctx, `SELECT sql FROM sqlite_master WHERE tbl_name IN ('pending_ops', 'op_transfer_steps', 'nodes') AND sql IS NOT NULL ORDER BY type <> 'table'`)
+		if err != nil {
+			t.Fatal(err)
 		}
-		return nil
+		defer rows.Close()
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			queueSchema = append(queueSchema, s)
+		}
 	})
+	if len(queueSchema) == 0 {
+		t.Fatal("no schema of the job queue")
+	}
+	conn, err := db.MustGet("sqlite").Open(ctx, fmt.Sprintf("file:mountfs_queue_%d?mode=memory&cache=shared", queues.Add(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	for _, s := range queueSchema {
+		if _, err := conn.ExecContext(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return conn
+}
+
+// node is the server's record of name.
+func (r *rig) node(name string) *model.Node {
+	r.t.Helper()
+	n, err := r.store.GetNodeByPath(context.Background(), r.st.ID, pathkey.Hash(r.st.ID, "/"+name))
+	if err != nil || n == nil {
+		r.t.Fatalf("no record of %s: %v", name, err)
+	}
+	return n
+}
+
+// history is the content of every version kept of name, the newest first.
+func (r *rig) history(name string) []string {
+	r.t.Helper()
+	list, err := r.store.ListNodeVersions(context.Background(), r.node(name).ID)
 	if err != nil {
 		r.t.Fatal(err)
 	}
+	var out []string
+	for _, v := range list {
+		out = append(out, r.onServer(v.StorageKey))
+	}
+	return out
+}
+
+// trashed is the content of every file in the trash.
+func (r *rig) trashed() []string {
+	r.t.Helper()
+	var out []string
+	r.walk(".filex-trash", func(name string) { out = append(out, r.onServer(name)) })
+	return out
+}
+
+// names is every file of docs://, at any depth, but for the server's own.
+func (r *rig) names() []string {
+	r.t.Helper()
+	var out []string
+	r.walk("", func(name string) {
+		if !strings.HasPrefix(name, ".") {
+			out = append(out, name)
+		}
+	})
+	slices.Sort(out)
 	return out
 }
 
@@ -174,7 +321,13 @@ func pattern(tag string, n int) string {
 }
 
 // later waits past the moment in which two saves could carry one date.
-func later() { time.Sleep(20 * time.Millisecond) }
+func later() {
+	if os.Getenv(s3Env) == "1" {
+		time.Sleep(1100 * time.Millisecond) // a date there has whole seconds
+		return
+	}
+	time.Sleep(20 * time.Millisecond)
+}
 
 // same says where two contents part, rather than printing both.
 func same(t *testing.T, what, got, want string) {
@@ -191,4 +344,24 @@ func same(t *testing.T, what, got, want string) {
 		return s[:min(len(s), 24)]
 	}
 	t.Errorf("%s: %d bytes, want %d; they part at %d: got %q, want %q", what, len(got), len(want), at, clip(got), clip(want))
+}
+
+// told collects a mount's notices.
+type told struct {
+	mu   sync.Mutex
+	said []string
+}
+
+func (n *told) to(c *Config) {
+	c.Notice = func(m string) {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		n.said = append(n.said, m)
+	}
+}
+
+func (n *told) all() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.said)
 }

@@ -433,16 +433,37 @@ func (c *Client) Remove(ctx context.Context, remote string) ([]byte, error) {
 // the operations queue.
 
 // rename issues the manager rename verb (same-dir name change).
-func (c *Client) rename(ctx context.Context, item RemotePath, newName string) ([]byte, error) {
-	return c.postManager(ctx, "rename", map[string]any{
+// expect, when given, is the version it must still be (MoveIf).
+func (c *Client) rename(ctx context.Context, item RemotePath, newName, expect string) ([]byte, *FileVersion, error) {
+	body := map[string]any{
 		"path": item.Dir().String(),
 		"item": item.String(),
 		"name": newName,
-	})
+	}
+	if expect != "" {
+		body["expect"] = expect
+	}
+	req, err := c.managerPost(ctx, "rename", body)
+	if err != nil {
+		return nil, nil, err
+	}
+	raw, h, err := c.doJSONHeader(req)
+	if err != nil || expect == "" {
+		return raw, nil, preconditionErr(err)
+	}
+	return raw, namedVersion(h), nil
 }
 
 // postManager POSTs a JSON body to /api/files/manager?action=<verb>.
 func (c *Client) postManager(ctx context.Context, action string, body any) ([]byte, error) {
+	req, err := c.managerPost(ctx, action, body)
+	if err != nil {
+		return nil, err
+	}
+	return c.doJSON(req)
+}
+
+func (c *Client) managerPost(ctx context.Context, action string, body any) (*http.Request, error) {
 	b, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
@@ -454,7 +475,7 @@ func (c *Client) postManager(ctx context.Context, action string, body any) ([]by
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	return c.doJSON(req)
+	return req, nil
 }
 
 // ───────────────────────── search ─────────────────────────

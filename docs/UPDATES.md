@@ -167,6 +167,12 @@ Windows, stop it first - a running `filex.exe` cannot be replaced); and the
 database snapshot a self-upgrade takes before a schema change does not happen,
 so when a release changes the schema, **back up first**.
 
+A restart does not cancel the copies, moves and deletes that are running: they go
+on at the next start
+([BACKEND.md → When the server stops](BACKEND.md#when-the-server-stops)). That is
+so from 0.74.2 on; the restart that leaves an older version still cancels them, so
+let long ones finish first.
+
 **Packagers:** a package that installs filex into `/usr/bin` (or `/usr/sbin`,
 `/bin`, `/sbin`) is recognized without help. One that puts it elsewhere (under
 `/opt`, say) can declare itself with

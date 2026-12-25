@@ -35,6 +35,7 @@ func TestClassifyJobError(t *testing.T) {
 		{model.AppPluginJobFailed, msgJobTrap, "crashed", ""},
 		{model.AppPluginJobFailed, msgJobPluginRemoved, "app_removed", ""},
 		{model.AppPluginJobFailed, msgJobActionRemoved, "action_removed", ""},
+		{model.AppPluginJobFailed, msgJobRestarted, "restarted", ""},
 		{model.AppPluginJobCancelled, msgJobCancelled, "cancelled", ""},
 		{model.AppPluginJobFailed, "Bu belge zaten imzalanmış", "app", ""},
 		{model.AppPluginJobFailed, "", "", ""},

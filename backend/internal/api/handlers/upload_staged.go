@@ -856,37 +856,89 @@ func (h *StagedUpload) CommitUpload(ctx context.Context, uploadID string, progre
 			metrics.StagedInFlight.Dec()
 			return nil
 		}
-		metrics.StagedFailed.Inc()
-		requestID := serverFaultID(nil)
-		err := stagedFailure(terr, requestID)
-		_ = h.Store.UpdateStagedUploadState(ctx, row.ID, model.StagedUploadFailed, apierr.EncodeErr(err))
-		slog.Warn("staged upload: transfer failed",
-			slog.String("id", row.ID),
-			slog.String("request_id", requestID),
-			slog.String("path", row.StorageKey),
-			slog.String("err", terr.Error()))
-		// ⚠ Everything below is what makes the failure VISIBLE, and it is the
-		// point of issue #16: the client was answered 202 the moment the last
-		// chunk landed, so by now it has already drawn a finished upload. A
-		// transfer that dies here used to leave exactly one WARN line in the
-		// server log — the node stayed at "staged" (identical to still in
-		// flight), no notification fired, and the user's only clue was that the
-		// file would not download. Mark the node, then tell the user.
-		if row.NodeID != nil {
-			if serr := h.Store.SetNodeTransferState(ctx, *row.NodeID, model.TransferStateFailed); serr != nil {
-				slog.Warn("staged upload: transfer_state failed-mark",
-					slog.Int64("node", *row.NodeID), slog.String("err", serr.Error()))
-			}
+		if ops.Stopping(ctx) {
+			// Not a failed upload: the server is stopping. The bytes are
+			// still staged, the session still says so, and the job stores
+			// them at the next start; nobody is told it failed.
+			slog.Info("staged upload: the server is stopping; the file is stored at the next start", slog.String("id", row.ID))
+			return terr
 		}
-		code, params := apierr.CodeOf(err)
-		writehook.OnUploadFailed(context.WithoutCancel(ctx), row.StorageID, row.UserID,
-			row.StorageKey, path.Base(row.StorageKey), writehook.OriginManager, err.Error(),
-			map[string]any{"staged": true, "upload_id": row.ID, "reason_code": code, "reason_params": params})
-		return err
+		// The server is not stopping: a job's context that has ended was
+		// ended by a Cancel.
+		return h.uploadFailed(ctx, row, terr, ctx.Err() != nil)
 	}
 	metrics.StagedCommitted.Inc()
 	metrics.StagedInFlight.Dec()
 	return nil
+}
+
+// JobEnded is ops.EndNotice: the queue ended the commit without the transfer
+// saying so (a Cancel while it waited, or once a stop had cut it off). The
+// session went on saying "committing", which nothing else ends: it could not
+// be aborted, its bytes were never swept, and RecoverUnstored leaves a file
+// that has a session alone.
+func (h *StagedUpload) JobEnded(ctx context.Context, op *ops.Op) {
+	cancelled := op.Status == ops.StatusCancelled
+	why := context.Canceled
+	if !cancelled {
+		why = errors.New(op.Error)
+		if op.ErrorCode != "" {
+			why = apierr.New(op.ErrorCode, nil, why)
+		}
+	}
+	for _, id := range op.Sources {
+		row, err := h.Store.GetStagedUpload(ctx, id)
+		if err != nil || row == nil || row.State != model.StagedUploadCommitting {
+			continue
+		}
+		_ = h.uploadFailed(ctx, row, why, cancelled)
+	}
+}
+
+// uploadFailed writes down everywhere that a committed upload was not stored,
+// and tells the person who uploaded it - unless it was cancelled: that is what
+// the person asked for, not a failure to be told or counted. It answers the
+// failure as the op's row keeps it.
+func (h *StagedUpload) uploadFailed(ctx context.Context, row *model.StagedUpload, terr error, cancelled bool) error {
+	// Off the job's context, which a Cancel has ended: these writes are
+	// what says that the upload is over.
+	ctx = context.WithoutCancel(ctx)
+	if !cancelled {
+		metrics.StagedFailed.Inc()
+	}
+	requestID := serverFaultID(nil)
+	err := stagedFailure(terr, requestID)
+	_ = h.Store.UpdateStagedUploadState(ctx, row.ID, model.StagedUploadFailed, apierr.EncodeErr(err))
+	level, what := slog.LevelWarn, "staged upload: transfer failed"
+	if cancelled {
+		level, what = slog.LevelInfo, "staged upload: cancelled before it was stored"
+	}
+	slog.Log(ctx, level, what,
+		slog.String("id", row.ID),
+		slog.String("request_id", requestID),
+		slog.String("path", row.StorageKey),
+		slog.String("err", terr.Error()))
+	// ⚠ Everything below is what makes the failure VISIBLE, and it is the
+	// point of issue #16: the client was answered 202 the moment the last
+	// chunk landed, so by now it has already drawn a finished upload. A
+	// transfer that dies here used to leave exactly one WARN line in the
+	// server log — the node stayed at "staged" (identical to still in
+	// flight), no notification fired, and the user's only clue was that the
+	// file would not download. Mark the node, then tell the user.
+	if row.NodeID != nil {
+		if serr := h.Store.SetNodeTransferState(ctx, *row.NodeID, model.TransferStateFailed); serr != nil {
+			slog.Warn("staged upload: transfer_state failed-mark",
+				slog.Int64("node", *row.NodeID), slog.String("err", serr.Error()))
+		}
+	}
+	if cancelled {
+		return err
+	}
+	code, params := apierr.CodeOf(err)
+	writehook.OnUploadFailed(ctx, row.StorageID, row.UserID,
+		row.StorageKey, path.Base(row.StorageKey), writehook.OriginManager, err.Error(),
+		map[string]any{"staged": true, "upload_id": row.ID, "reason_code": code, "reason_params": params})
+	return err
 }
 
 // stagedFailure is a transfer's failure as the upload's row, its op and the

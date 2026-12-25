@@ -117,3 +117,11 @@ func TestGuardTransfer_ChecksEveryItemInABatch(t *testing.T) {
 		t.Fatalf("want the batch refused, got %v", err)
 	}
 }
+
+func TestGuardTransfer_ALookupThatFailsIsNotAYes(t *testing.T) {
+	ctx := context.Background()
+	err := GuardTransfer(ctx, failingLookup{errors.New("the database is away")}, 7, []string{"a.txt"}, 7, "b")
+	if !errors.Is(err, ErrUnknown) {
+		t.Fatalf("want ErrUnknown, got %v", err)
+	}
+}

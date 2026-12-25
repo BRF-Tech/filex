@@ -2,6 +2,8 @@ package e2e
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"testing"
 
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -129,5 +131,25 @@ func TestHasEncryptedPrefixAndFxeNames(t *testing.T) {
 		if got := LooksEncryptedFile(name); got != want {
 			t.Fatalf("LooksEncryptedFile(%q) = %v, want %v", name, got, want)
 		}
+	}
+}
+
+type failingLookup struct{ err error }
+
+func (f failingLookup) GetNodeByPath(context.Context, int64, string) (*model.Node, error) {
+	return nil, f.err
+}
+
+func TestFindRootOrErrTellsAFailedLookupFromNoMarker(t *testing.T) {
+	ctx := context.Background()
+	if _, ok, err := FindRootOrErr(ctx, failingLookup{sql.ErrNoRows}, 7, "a/b"); ok || err != nil {
+		t.Fatalf("no such row: ok=%v err=%v", ok, err)
+	}
+	if _, ok, err := FindRootOrErr(ctx, failingLookup{errors.New("away")}, 7, "a/b"); ok || err == nil {
+		t.Fatalf("a failed lookup: ok=%v err=%v", ok, err)
+	}
+	lk := &fakeLookup{storageID: 7, paths: map[string]bool{"a/" + MarkerName: true}}
+	if root, ok, err := FindRootOrErr(ctx, lk, 7, "a/b"); root != "a" || !ok || err != nil {
+		t.Fatalf("root=%q ok=%v err=%v", root, ok, err)
 	}
 }

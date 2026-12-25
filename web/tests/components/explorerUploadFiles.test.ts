@@ -40,7 +40,7 @@ describe('the exposed upload', () => {
 
   it('asks the rules of the folder on screen, the one the files go into', () => {
     const gate = fn.indexOf('if (!emptyCanUpload.value)');
-    const send = fn.indexOf('await uploadFiles(list, target);');
+    const send = fn.indexOf('await uploadFiles(list, target, { into });');
     expect(gate).toBeGreaterThan(fn.indexOf('await load('));
     expect(send).toBeGreaterThan(gate);
     // The target is read once, from the folder on screen after the load.
@@ -48,12 +48,13 @@ describe('the exposed upload', () => {
     // A locked encrypted folder or vault refuses before a byte is sent.
     expect(fn.indexOf("flashToast(t('e2e.upload.locked'))")).toBeLessThan(send);
     expect(fn).toMatch(/vault\.isOpen\(vaultRoot\)/);
-    expect(fn).toMatch(/e2eLocked\.value/);
+    expect(fn).toMatch(/into = await uploadDestinationOf\(target\);/);
+    expect(fn).toMatch(/!e2eRing\.has\(into\.root\)/);
   });
 
   it('goes through the explorer’s own upload, not a drop', () => {
     expect(fn).not.toMatch(/takeDrop|uploadDrop|DataTransfer/);
-    expect(fn).toContain('await uploadFiles(list, target);');
+    expect(fn).toContain('await uploadFiles(list, target, { into });');
   });
 
   it('says why it sent nothing, in both catalogues', () => {

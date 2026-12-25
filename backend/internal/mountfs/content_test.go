@@ -119,7 +119,7 @@ func TestOpen_TwoSavesWithOneDateAreTwoVersions(t *testing.T) {
 	r := newRig(t)
 	at := time.Now().Truncate(time.Second)
 	put := func(s string) {
-		p := filepath.Join(r.root, "plan.txt")
+		p := r.disk("plan.txt")
 		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -142,7 +142,7 @@ func TestOpen_Costs(t *testing.T) {
 	film := pattern("f", 7*mib)
 	r.save("film.bin", film)
 	old := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(filepath.Join(r.root, "film.bin"), old, old); err != nil {
+	if err := os.Chtimes(r.disk("film.bin"), old, old); err != nil {
 		t.Fatal(err)
 	}
 	f := r.fs(nil)
@@ -389,7 +389,7 @@ func TestSave_AFileDatedAnewIsNotAConflict(t *testing.T) {
 	h := open(t, r.fs(nil), "plan.txt", os.O_RDWR)
 	write(t, h, "NEW", 0)
 	at := time.Now().Add(time.Minute)
-	if err := os.Chtimes(filepath.Join(r.root, "plan.txt"), at, at); err != nil {
+	if err := os.Chtimes(r.disk("plan.txt"), at, at); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Close(bg); err != nil {
@@ -405,7 +405,7 @@ func TestSave_AFileDatedAnewIsNotAConflict(t *testing.T) {
 // that dates files in whole seconds.
 func TestSave_TheSameSizeAndTheSameSecondIsStillAConflict(t *testing.T) {
 	r := newRig(t)
-	p := filepath.Join(r.root, "plan.txt")
+	p := r.disk("plan.txt")
 	at := time.Now().Truncate(time.Second)
 	put := func(s string) {
 		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
@@ -747,7 +747,7 @@ func TestRead_AnUploadThatArrivesIsTheSameVersion(t *testing.T) {
 	}
 	arriving = false
 	at := time.Now().Add(time.Minute)
-	if err := os.Chtimes(filepath.Join(r.root, "film.bin"), at, at); err != nil {
+	if err := os.Chtimes(r.disk("film.bin"), at, at); err != nil {
 		t.Fatal(err)
 	}
 	got, err := rest(h)

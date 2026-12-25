@@ -113,7 +113,7 @@ A write decides create vs modify **per file**: replacing a file that is there is
 | `access.s3` | S3 - creating keys and signing with them |
 | `access.nfs` | NFS - creating exports and mounting them |
 | `access.api` | Creating API keys and [uploaders](UPLOADERS.md), connecting an app with **Allow** ([INTEGRATION.md](INTEGRATION.md#4h-connecting-an-app-with-allow)), **and using any API key, uploader key or connected app's key** |
-| `access.desktop` | Desktop sign-in, and using the key a desktop pairing made |
+| `access.desktop` | Desktop sign-in, connecting a phone with a QR code, and using the key either of them made |
 
 ### Own account
 

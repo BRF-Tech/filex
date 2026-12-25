@@ -220,7 +220,8 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   HTTPS: a folder on Linux, a drive letter on Windows; ⚠ not a sync, and not
   available on macOS. [Files other people work
   on](CLI.md#files-other-people-work-on): an open reads the server's current
-  version, a save never replaces one you had not opened (0.73)
+  version, a save that meets one you had not opened keeps both (0.73; 0.74.2:
+  also from Word, Excel and PowerPoint, which save by replacing the file)
 - [CLI client](CLI.md) - `filex client` and `filex sync` against a remote server:
   [copy and move](CLI.md#mkdir--rm--mv--cp) across storages, [the trash and
   versions](CLI.md#trash--versions), [tags](CLI.md#tag), [app
@@ -364,6 +365,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   name](DESKTOP.md#keeping-folders-on-this-computer) (0.69), and
   [a single file synced where it belongs](DESKTOP.md#a-single-file), such as
   a settings file (0.71)
+- [Phone app privacy](MOBILE-PRIVACY.md) - what the filex app for Android sends and to
+  whom, what stays on the phone, and what each permission is for (English and
+  Turkish); the app and its store page open this page
 - [Folder sync](SYNC.md) - how a folder on your PC is kept in step with the server;
   [the engine's event stream](SYNC.md#the-event-stream---json) a program (the desktop
   app) reads instead of its lines, [`filex sync window`](SYNC.md#filex-sync-window),
@@ -515,7 +519,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 - [Deployment](DEPLOYMENT.md) - reverse proxy, HTTPS, serving under a sub-path (`/filex/`),
   [keeping links open behind an authenticating proxy](DEPLOYMENT.md#keeping-links-open-behind-an-authenticating-proxy)
   (Cloudflare Access, Authelia, oauth2-proxy; 0.65.1), scaling, backup
-- [Docker](DOCKER.md) - images, compose details, and which user the container runs as
+- [Docker](DOCKER.md) - images, compose details, which user the container runs as, and
+  [stopping](DOCKER.md#stopping): how long filex takes, and what becomes of a running
+  job (0.74.2)
 - [Metrics](METRICS.md) - the Prometheus surface, how to scrape it, and
   the handful of alerts worth having; [the row gate's](METRICS.md#the-row-gate)
   changes, fences and deferred scan judgements (0.55); the rows
@@ -533,7 +539,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   its own paths (0.55: every surface)
 - [Backend](BACKEND.md) - internals; the routes under `/api/files` and `/api/ai`
   are also an [OpenAPI 3.1 description](../backend/internal/api/openapi.json),
-  held to the router by a test
+  held to the router by a test; [connecting a phone with a QR
+  code](BACKEND.md#connecting-a-phone-with-a-qr-code) and [what becomes of a job when
+  the server stops](BACKEND.md#when-the-server-stops) (0.74.2)
 - [HTTP / component API](API.md)
 - [API errors](API-ERRORS.md) - the one shape of a refusal (`error` code,
   `message` written by the server in the reader's language), the codes, a

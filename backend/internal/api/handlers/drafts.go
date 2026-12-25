@@ -419,6 +419,10 @@ func (h *Manager) SaveDraft(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "insufficient permission"})
 		return
 	}
+	// The folder may have been encrypted since the draft was made.
+	if refusePlaintextInto(w, r, h.Store, h.StorageResolver, st.ID, targetDir) {
+		return
+	}
 	name := d.TargetName
 	if as := strings.TrimSpace(body.As); as != "" {
 		clean, ok := sanitizeUploadName(as)

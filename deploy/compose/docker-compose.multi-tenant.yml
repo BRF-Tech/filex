@@ -32,8 +32,12 @@
 services:
   filex:
     image: ghcr.io/brf-tech/filex:latest
+    # Longer than FILEX_SHUTDOWN_TIMEOUT below: a stop lets running jobs finish
+    # or puts them back in the queue.
+    stop_grace_period: 30s
     restart: unless-stopped
     environment:
+      FILEX_SHUTDOWN_TIMEOUT: 25s
       FILEX_MULTI_TENANT: "1"
       # The operator's own URL (supertenant). Tenant hosts are provider rows.
       FILEX_PUBLIC_URL: https://filex.example

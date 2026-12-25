@@ -311,7 +311,8 @@ func (n *node) Statfs(ctx context.Context, out *fuse.StatfsOut) syscall.Errno {
 // ─────────────────────────── file handles ───────────────────────────
 
 func (n *node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
-	ctx = anyway(ctx)
+	opener := processOf(ctx)
+	ctx = asProcess(anyway(ctx), opener)
 	h, err := n.fs.OpenFile(ctx, n.path(), int(flags))
 	if err != nil {
 		return nil, 0, errnoOf(err)
@@ -325,18 +326,24 @@ func (n *node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, s
 	// The size the kernel remembers is a listing's. It reads no further than
 	// that, and shows it to the program, so it has to ask again.
 	_ = n.NotifyContent(-1, 0)
-	return &handle{node: n, file: h, opener: processOf(ctx)}, 0, 0
+	// What it reads may come out of the kernel's pages, which another program's
+	// reading has filled, and never be asked for here.
+	if flags&syscall.O_ACCMODE != syscall.O_WRONLY && flags&syscall.O_TRUNC == 0 {
+		h.sees()
+	}
+	return &handle{node: n, file: h, opener: opener}, 0, 0
 }
 
 func (n *node) Create(ctx context.Context, name string, flags uint32, _ uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
-	h, err := n.fs.CreateFile(anyway(ctx), n.child(name), int(flags))
+	opener := processOf(ctx)
+	h, err := n.fs.CreateFile(asProcess(anyway(ctx), opener), n.child(name), int(flags))
 	if err != nil {
 		return nil, nil, 0, errnoOf(err)
 	}
 	child := &node{fs: n.fs, open: []*File{h}}
 	n.fill(&out.Attr, h.Stat())
 	inode := n.NewInode(ctx, child, fs.StableAttr{Mode: fuse.S_IFREG})
-	return inode, &handle{node: child, file: h, opener: processOf(ctx)}, 0, 0
+	return inode, &handle{node: child, file: h, opener: opener}, 0, 0
 }
 
 // handle is one open file (File), as the kernel holds it.

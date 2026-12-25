@@ -1112,6 +1112,24 @@ func (h *AppPlugins) actorReaches(ctx context.Context, actor *int64, storageID i
 	return db.AccountReaches(ctx, h.Store, u, storageID)
 }
 
+// appBytesFor hands back what an app writes at rel. In an encrypted folder that
+// is only what the person's browser encrypted: the folder may have become one
+// after the job was queued or the app was opened.
+func (h *AppPlugins) appBytesFor(ctx context.Context, storageID int64, rel string, r io.Reader) (io.Reader, error) {
+	refusal := plaintextWriteErr(ctx, h.Store, h.StorageResolver, storageID, path.Dir(rel))
+	if !errors.Is(refusal, errPlaintextIntoEncrypted) {
+		return r, refusal
+	}
+	head, whole, err := peekHead(io.NopCloser(r))
+	if err != nil {
+		return nil, err
+	}
+	if !e2e.HasEncryptedPrefix(head) {
+		return nil, refusal
+	}
+	return whole, nil
+}
+
 // CommitSibling writes a new file into dir, picking a free name, and runs
 // the shared post-write bookkeeping.
 func (h *AppPlugins) CommitSibling(ctx context.Context, storageID int64, dir, name string, r io.Reader, size int64, actor *int64) (string, error) {
@@ -1165,6 +1183,9 @@ func (h *AppPlugins) CommitSibling(ctx context.Context, storageID int64, dir, na
 			return "", err
 		}
 	}
+	if r, err = h.appBytesFor(ctx, storageID, rel, r); err != nil {
+		return "", err
+	}
 	if err := wr.Write(ctx, rel, r, size); err != nil {
 		return "", err
 	}
@@ -1217,6 +1238,9 @@ func (h *AppPlugins) CommitVersion(ctx context.Context, storageID int64, rel str
 		return err
 	}
 	if err := storage.EnsureFileTarget(ctx, drv, rel); err != nil {
+		return err
+	}
+	if r, err = h.appBytesFor(ctx, storageID, rel, r); err != nil {
 		return err
 	}
 	if err := writehook.BeforeOverwrite(ctx, storageID, rel); err != nil {

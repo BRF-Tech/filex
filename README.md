@@ -360,7 +360,7 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 - `filex mount` attaches a remote server over ordinary HTTPS: a folder on Linux, a drive
   letter on Windows (macOS is not supported). Opening a file always opens the server's
   current version, and a save that meets somebody else's newer one
-  [keeps both](docs/CLI.md#files-other-people-work-on).
+  [keeps both](docs/CLI.md#files-other-people-work-on), from Word and Excel too.
 
 Every storage and protocol feature in full: [docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols).
 
@@ -508,7 +508,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 </td>
 <td width="50%" valign="top">
 
-![An uploader's key, shown once, with Download ShareX settings and the curl line](https://filex.sh/shots/uploaders/uploaders-key-dark-1440.af544eafbddb.png)
+![An uploader's key, shown once, with Download ShareX settings and the curl line](https://filex.sh/shots/uploaders/uploaders-key-dark-1440.abdd881595f8.png)
 
 <sub>Uploaders - a key for ShareX, curl or a script, shown once: ShareX's settings file is made for you, and every upload answers with a public or a private link and a deletion link ([docs/UPLOADERS.md](docs/UPLOADERS.md))</sub>
 
@@ -686,7 +686,7 @@ sudo snap install filex-app                 # the same snap as the badge above
 winget install BRFTech.filex-app            # Windows 10/11, x64 and arm64: the installer from the release
 ```
 
-**Android** - [filex for Android](https://github.com/BRF-Tech/filex-mobile) (beta): your server on your phone, with a fingerprint lock, offline files and Share to filex. Install with Obtainium or the APK.
+**Android** - [filex for Android](https://github.com/BRF-Tech/filex-mobile) (beta): your server on your phone, with a fingerprint lock, offline files and Share to filex. Install with Obtainium or the APK. Versions after 0.2.0-beta.2 can sign in by scanning a code your filex shows (*User settings → Devices*).
 
 <details>
 <summary><b>More about installing it, and the CLI</b> - the Store build, winget, the release downloads, Linux, arm64, the client commands</summary>

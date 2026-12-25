@@ -40,7 +40,11 @@
 services:
   filex:
     image: ghcr.io/brf-tech/filex:latest       # full image (thumbnails included)
+    # Longer than FILEX_SHUTDOWN_TIMEOUT below: a stop lets running jobs finish
+    # or puts them back in the queue.
+    stop_grace_period: 30s
     environment:
+      FILEX_SHUTDOWN_TIMEOUT: 25s
       FILEX_PUBLIC_URL: https://${FILEX_DOMAIN}
       FILEX_DB_DRIVER: postgres
       # No password in the DSN: Compose pastes a variable in as it is, and a

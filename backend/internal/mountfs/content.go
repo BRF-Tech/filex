@@ -77,7 +77,16 @@ type content struct {
 	spool *spool
 	// baseSum is ver's digest, when the whole of it went through here.
 	baseSum []byte
-	dirty   bool // the spool is newer than the server
+	// now is ver, for the programs that read it to remember (replace.go).
+	now   *reading
+	dirty bool // the spool is newer than the server
+	// writers are the programs that wrote since the last save.
+	writers map[int]struct{}
+	// ending counts the closes that have not uploaded what they have to yet,
+	// ended says when one has. sent is when the last upload began.
+	ending  int
+	ended   *sync.Cond
+	sent    time.Time
 	touched time.Time
 	gone    bool  // deleted through this mount: never saved again
 	failed  error // the last save's
@@ -94,6 +103,13 @@ type File struct {
 	write  bool
 	append bool
 	closed atomic.Bool
+
+	// by is the program that opened it, seen the version it was given, and
+	// basis the ledger's note of that (replace.go).
+	by     int
+	seen   atomic.Pointer[reading]
+	seeing sync.Mutex
+	basis  *basis
 }
 
 const writeFlags = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_TRUNC
@@ -106,7 +122,8 @@ func (f *FS) OpenFile(ctx context.Context, p string, flags int) (*File, error) {
 	}
 	// What this mount has not uploaded yet is newer than anything the server
 	// could say about the file.
-	h := f.attach(p, flags, nil, nil)
+	by := processIn(ctx)
+	h := f.attach(p, flags, by, nil, nil)
 	if h == nil {
 		remote, _ := f.remoteOf(p)
 		ver, unreadable, err := f.version(ctx, remote)
@@ -117,7 +134,7 @@ func (f *FS) OpenFile(ctx context.Context, p string, flags int) (*File, error) {
 			return nil, err
 		}
 		f.putAttr(p, statOf(p, ver), nil)
-		h = f.attach(p, flags, &ver, unreadable)
+		h = f.attach(p, flags, by, &ver, unreadable)
 	}
 	if flags&os.O_TRUNC != 0 {
 		if err := h.Truncate(ctx, 0); err != nil {
@@ -137,44 +154,50 @@ func (f *FS) CreateFile(ctx context.Context, p string, flags int) (*File, error)
 	if f.isRoot(p) || f.isRoot(path.Dir(normalize(p))) {
 		return nil, os.ErrPermission
 	}
-	if h := f.attach(p, flags, nil, nil); h != nil {
+	by := processIn(ctx)
+	if h := f.attach(p, flags, by, nil, nil); h != nil {
 		return h, nil
+	}
+	if err := f.creating(ctx, normalize(p), by); err != nil {
+		return nil, err
 	}
 	sp, err := f.newSpool()
 	if err != nil {
 		return nil, err
 	}
+	f.ledger.create(normalize(p), by)
 	c := &content{fs: f, path: normalize(p), spool: sp, dirty: true, touched: time.Now()}
 	f.openMu.Lock()
 	defer f.openMu.Unlock()
-	return f.register(c, flags), nil
+	return f.register(c, flags, by), nil
 }
 
 // attach opens p over what this mount already has open: bytes not uploaded
 // yet, or ver when that is the version. With a ver it always succeeds.
-func (f *FS) attach(p string, flags int, ver *cliclient.FileVersion, unreadable error) *File {
+func (f *FS) attach(p string, flags, by int, ver *cliclient.FileVersion, unreadable error) *File {
 	f.openMu.Lock()
 	defer f.openMu.Unlock()
 	if c := f.current[normalize(p)]; c != nil && c.takes(ver) {
-		return c.open(flags)
+		return c.open(flags, by)
 	}
 	if ver == nil {
 		return nil
 	}
 	c := &content{fs: f, path: normalize(p), there: true, unreadable: unreadable}
 	c.become(*ver)
-	return f.register(c, flags)
+	return f.register(c, flags, by)
 }
 
 // register makes c what an open of its path gets. The caller holds openMu.
-func (f *FS) register(c *content, flags int) *File {
+func (f *FS) register(c *content, flags, by int) *File {
+	c.ended = sync.NewCond(&c.mu)
 	f.current[c.path] = c
 	f.open[c] = struct{}{}
-	return c.open(flags)
+	return c.open(flags, by)
 }
 
-func (c *content) open(flags int) *File {
-	h := &File{c: c, write: flags&writeFlags != 0, append: flags&os.O_APPEND != 0}
+func (c *content) open(flags, by int) *File {
+	h := &File{c: c, by: by, write: flags&writeFlags != 0, append: flags&os.O_APPEND != 0}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.refs++
@@ -208,7 +231,7 @@ func (c *content) become(ver cliclient.FileVersion) {
 		c.fs.blocks.drop(c.key)
 	}
 	remote, _ := c.fs.remoteOf(c.path)
-	c.ver, c.settled = ver, ver.Settled()
+	c.ver, c.settled, c.now = ver, ver.Settled(), &reading{ver: ver}
 	if c.spool == nil {
 		c.size = ver.Size
 	}
@@ -321,6 +344,7 @@ func (h *File) ReadAt(ctx context.Context, dst []byte, off int64) (int, error) {
 			if n > 0 && errors.Is(err, io.EOF) {
 				err = nil // somebody has just made it shorter
 			}
+			h.sees()
 			return n, err
 		}
 		err := c.readBlocks(ctx, gen, dst, off, true)
@@ -330,6 +354,7 @@ func (h *File) ReadAt(ctx context.Context, dst []byte, off int64) (int, error) {
 		if err != nil {
 			return 0, err
 		}
+		h.sees()
 		return len(dst), nil
 	}
 	return 0, errStale
@@ -341,6 +366,7 @@ func (c *content) readBlocks(ctx context.Context, gen int, dst []byte, off int64
 	c.mu.Lock()
 	at := blockOf{key: c.key, of: c.ver}
 	at.remote, _ = c.fs.remoteOf(c.path)
+	now := c.now
 	refused, moved := c.unreadable, c.gen != gen
 	c.mu.Unlock()
 	if refused != nil {
@@ -365,6 +391,7 @@ func (c *content) readBlocks(ctx context.Context, gen int, dst []byte, off int64
 		case err != nil:
 			return err
 		}
+		now.saw(pos/bs, data)
 		n += copy(dst[n:], data[pos%bs:])
 	}
 	c.mu.Lock()
@@ -413,8 +440,11 @@ func (h *File) WriteAt(ctx context.Context, data []byte, off int64) (int, error)
 		return 0, err
 	}
 	c.mu.Lock()
-	sp, size := c.spool, c.size
+	sp, size, p := c.spool, c.size, c.path
 	c.mu.Unlock()
+	if size == 0 {
+		c.fs.ledger.begins(p, h.by, false)
+	}
 	if h.append {
 		off = size
 	}
@@ -423,7 +453,7 @@ func (h *File) WriteAt(ctx context.Context, data []byte, off int64) (int, error)
 	}
 	n, err := sp.WriteAt(data, off)
 	if n > 0 {
-		c.changed(max(size, off+int64(n)))
+		c.changed(max(size, off+int64(n)), h.by)
 	}
 	return n, err
 }
@@ -440,8 +470,13 @@ func (h *File) Truncate(ctx context.Context, size int64) error {
 	c.wr.Lock()
 	defer c.wr.Unlock()
 	c.mu.Lock()
-	had := c.size
+	had, p := c.size, c.path
 	c.mu.Unlock()
+	if size == 0 {
+		// What was there is gone, and all of the file is new from here on: a
+		// temporary name left by an earlier save is used again this way.
+		c.fs.ledger.begins(p, h.by, true)
+	}
 	if size == had {
 		return nil
 	}
@@ -451,14 +486,22 @@ func (h *File) Truncate(ctx context.Context, size int64) error {
 	if err := c.spool.Truncate(size); err != nil {
 		return err
 	}
-	c.changed(size)
+	c.changed(size, h.by)
 	return nil
 }
 
-func (c *content) changed(size int64) {
+func (c *content) changed(size int64, by int) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	first, p := len(c.writers) == 0, c.path
+	if first {
+		c.writers = map[int]struct{}{}
+	}
+	c.writers[by] = struct{}{}
 	c.size, c.dirty, c.touched = size, true, time.Now()
+	c.mu.Unlock()
+	if first {
+		c.fs.ledger.wrote(p)
+	}
 }
 
 // startSpool makes the local copy, holding the file's first keep bytes (-1:
@@ -581,12 +624,20 @@ func (h *File) Close(ctx context.Context) error {
 	if h.closed.Swap(true) {
 		return nil
 	}
+	h.forgets()
 	c, f := h.c, h.c.fs
 	var err error
 	if h.write || c.alone() {
+		c.mu.Lock()
+		c.ending++
+		c.mu.Unlock()
 		c.wr.Lock()
 		err = c.save(ctx)
 		c.wr.Unlock()
+		c.mu.Lock()
+		c.ending--
+		c.ended.Broadcast()
+		c.mu.Unlock()
 	}
 
 	f.openMu.Lock()
@@ -657,6 +708,35 @@ func (f *FS) hold(p string) (held []*content, release func()) {
 		for _, c := range held {
 			c.wr.Unlock()
 		}
+	}
+}
+
+// finish waits until the closed files its programs made for the document p are
+// on the server.
+//
+// ⚠ Windows closes a file after CloseHandle has returned, so a program renames
+// the document out of the way while its new copy is still being uploaded.
+// Without the wait the document would have no name on the server for as long as
+// that takes, and the server joins the steps of a save only when they come
+// within two minutes (protocolsync.ReplaceWindow). The caller does not hold
+// moving.
+func (f *FS) finish(p string) {
+	f.openMu.Lock()
+	var beside []*content
+	for c := range f.open {
+		c.mu.Lock()
+		if c.ending > 0 && c.path != p && path.Dir(c.path) == path.Dir(p) && f.ledger.madeFor(c.path, p) {
+			beside = append(beside, c)
+		}
+		c.mu.Unlock()
+	}
+	f.openMu.Unlock()
+	for _, c := range beside {
+		c.mu.Lock()
+		for c.ending > 0 {
+			c.ended.Wait()
+		}
+		c.mu.Unlock()
 	}
 }
 

@@ -739,8 +739,9 @@ opens one file out of a hundred thousand without downloading the rest. If you wa
 files when you are offline, use folder sync ([SYNC.md](SYNC.md)) instead.
 
 Other people can work on the same files: opening a file always opens the server's
-current version, and a save never replaces a version you had not opened - both are kept
-([CLI.md → Files other people work on](CLI.md#files-other-people-work-on)).
+current version, and a save that meets a version you had not opened keeps both, from
+Word, Excel and PowerPoint too. What it does not see is listed in
+[CLI.md → Files other people work on](CLI.md#files-other-people-work-on).
 
 On **Windows** the mountpoint is usually a drive letter, and WinFsp
 ([winfsp.dev](https://winfsp.dev), free) has to be installed once:

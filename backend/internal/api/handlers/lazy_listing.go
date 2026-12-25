@@ -67,6 +67,17 @@ func (h *Manager) catalogueVouches(s *model.Storage, rel string) bool {
 	return s.LastSyncAt != nil
 }
 
+// vouchesFor is catalogueVouches for a folder nobody opened: it asks, and
+// queues nothing.
+func (h *Manager) vouchesFor(s *model.Storage, rel string) bool {
+	if h.Lazy != nil {
+		if lazy, current := h.Lazy.CatalogueCurrent(s.ID, rel); lazy {
+			return current
+		}
+	}
+	return s.LastSyncAt != nil
+}
+
 // vfIndexMerged lists rel from the storage itself, with the catalogue laid
 // over it: an entry that has a row is projected FROM the row (its id, owner,
 // thumbnail, badges), an entry that has none from the driver. It answers the

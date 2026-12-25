@@ -238,8 +238,8 @@ func (o *Ops) submitChecked(w http.ResponseWriter, r *http.Request, req opsReque
 	ctx := r.Context()
 	if req.Kind != ops.OpDelete {
 		if lk, ok := o.Store.(e2e.NodeByPathLookup); ok {
-			if err := e2e.GuardTransfer(r.Context(), lk, req.StorageID, rels, destID, drel); err != nil {
-				writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			if err := guardTransfer(r.Context(), lk, askStorages(r.Context(), o.StorageResolver), req.StorageID, rels, destID, drel); err != nil {
+				writeTransferRefusal(w, r, err)
 				return
 			}
 		}
@@ -463,8 +463,8 @@ func (o *Ops) submitPerVerb(w http.ResponseWriter, r *http.Request, kind string)
 	ctx := r.Context()
 	if kind != "delete" {
 		if lk, ok := o.Store.(e2e.NodeByPathLookup); ok {
-			if err := e2e.GuardTransfer(r.Context(), lk, storageID, sources, destStorageID, strings.Trim(dest, "/")); err != nil {
-				writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			if err := guardTransfer(r.Context(), lk, askStorages(r.Context(), o.StorageResolver), storageID, sources, destStorageID, strings.Trim(dest, "/")); err != nil {
+				writeTransferRefusal(w, r, err)
 				return
 			}
 		}

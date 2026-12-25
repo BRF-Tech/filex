@@ -48,6 +48,7 @@ const (
 	codeE2EEncrypted        = "E2E_ENCRYPTED"
 	codeE2EPlaintextRefused = "E2E_PLAINTEXT_REFUSED"
 	codeE2EBoundary         = "E2E_BOUNDARY"
+	codeE2EUnknown          = "E2E_UNKNOWN"
 )
 
 // errE2EEncrypted is the sentinel behind every E2E_ENCRYPTED refusal: a read
@@ -69,6 +70,8 @@ func aiErrCode(err error) string {
 		return codeE2EPlaintextRefused
 	case errors.As(err, &guard):
 		return codeE2EBoundary
+	case errors.Is(err, e2e.ErrUnknown):
+		return codeE2EUnknown
 	case errors.Is(err, syspath.ErrReserved):
 		// The explorer's word for it (writeReserved): one of filex's own
 		// names, or here also an encrypted folder's key file (Keyless).
@@ -131,11 +134,16 @@ func plaintextConsented(ctx context.Context) bool {
 // ticket (minted and redeemed), the zip a file_zip writes and the members a
 // file_unzip extracts all ask it.
 func (a *aiOps) plaintextRefusal(ctx context.Context, s *model.Storage, dir string) error {
-	lk, ok := a.store.(e2e.NodeByPathLookup)
-	if !ok || plaintextConsented(ctx) {
-		return nil
+	return a.plaintextRefusalAsking(ctx, askStorage(ctx, a.resolver, s.ID), s, dir)
+}
+
+// plaintextRefusalAsking is plaintextRefusal with an ask that serves several
+// folders (an archive's members).
+func (a *aiOps) plaintextRefusalAsking(ctx context.Context, ask askMarker, s *model.Storage, dir string) error {
+	root, enc, err := encryptedRootAt(ctx, a.store, ask, s.ID, dir)
+	if err != nil {
+		return err
 	}
-	root, enc := e2e.FindRoot(ctx, lk, s.ID, dir)
 	if !enc {
 		return nil
 	}

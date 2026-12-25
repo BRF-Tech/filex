@@ -261,6 +261,9 @@ type Transfer struct {
 	Op *Op
 	// Raw is the server's last answer (the op's final row).
 	Raw []byte
+	// Version is the file as it is after MoveIf renamed the version asked for.
+	// nil: nobody looked whether it was that one (MoveIf).
+	Version *FileVersion
 }
 
 // Move implements Unix-mv semantics. dst may be an existing folder (the item
@@ -278,12 +281,20 @@ type Transfer struct {
 // A move between two storages is the server's: it streams the bytes across
 // and removes the source once they have arrived.
 func (c *Client) Move(ctx context.Context, src, dst string) (*Transfer, error) {
+	return c.MoveIf(ctx, src, dst, "")
+}
+
+// MoveIf is Move of one version of a file: expect names it, as UploadTo's does,
+// and another one is left where it is (ErrPreconditionFailed). It is asked of
+// a rename in place only, and an older server does not know the question: it
+// renames what it has. The answer's Version tells them apart.
+func (c *Client) MoveIf(ctx context.Context, src, dst, expect string) (*Transfer, error) {
 	sp, plan, t, err := c.startTransfer(ctx, "move", src, dst, "cannot move a storage root")
 	if err != nil {
 		return nil, err
 	}
 	if plan.rename {
-		t.Raw, err = c.rename(ctx, sp, plan.name)
+		t.Raw, t.Version, err = c.rename(ctx, sp, plan.name, expect)
 		return t, err
 	}
 	t.Op, t.Raw, err = c.transfer(ctx, "move", sp, plan)

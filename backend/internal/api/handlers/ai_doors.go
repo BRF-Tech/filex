@@ -240,7 +240,7 @@ func (a *aiOps) Copy(ctx context.Context, src, dst string) (doorAnswer, error) {
 	// The explorer's paste refuses the same crossing, but with a bare 409; this
 	// one says E2E_BOUNDARY, as file_move does.
 	if lk, ok := a.store.(e2e.NodeByPathLookup); ok {
-		if err := e2e.GuardTransfer(ctx, lk, sSrc.ID, []string{relSrc}, sDst.ID, aiParent(relDst)); err != nil {
+		if err := guardTransfer(ctx, lk, askStorages(ctx, a.resolver), sSrc.ID, []string{relSrc}, sDst.ID, aiParent(relDst)); err != nil {
 			return doorAnswer{}, err
 		}
 	}
@@ -594,7 +594,7 @@ func (a *aiOps) ArchiveCreate(ctx context.Context, in aiArchiveCreate) (doorAnsw
 	// plaintextRefusal has already put to the caller.
 	if lk, ok := a.store.(e2e.NodeByPathLookup); ok {
 		for sid, rels := range byStorage {
-			if gerr := e2e.GuardTransfer(ctx, lk, sid, rels, sDest.ID, destDir); gerr != nil &&
+			if gerr := guardTransfer(ctx, lk, askStorages(ctx, a.resolver), sid, rels, sDest.ID, destDir); gerr != nil &&
 				!(plaintextConsented(ctx) && errors.Is(gerr, e2e.ErrPlaintextIntoEncrypted)) {
 				return doorAnswer{}, gerr
 			}

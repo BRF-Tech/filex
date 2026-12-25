@@ -262,7 +262,10 @@ screen will get.
 On Android there is also an app of its own, in beta:
 [filex for Android](https://github.com/BRF-Tech/filex-mobile) - your server on your phone,
 with a fingerprint lock, offline files and Share to filex, installed with Obtainium or
-the APK; it needs filex 0.54.0 or later. The rest of this section is the web app.
+the APK; it needs filex 0.54.0 or later. Versions after 0.2.0-beta.2 can sign in by
+scanning a code: **User settings → Devices → Connect a phone**, in the browser
+([how it works](BACKEND.md#connecting-a-phone-with-a-qr-code)). What the app sends and to
+whom is on [its privacy page](MOBILE-PRIVACY.md). The rest of this section is the web app.
 
 - **Android** (Chrome, Edge, Samsung Internet): **Install filex as a web app
   → Install** opens the browser's own install dialog. A browser offers that
@@ -786,7 +789,7 @@ the rail.
 
 | Row | What it does |
 |-----|--------------|
-| **User settings** | Opens the web app's settings dialog **in this window** - the same dialog, not a copy: *Profile* (name, email, username, picture), *Preferences* in two parts - **Account** (language, time zone, light / automatic / dark and the palette, compact file list, how an untouched folder opens, whether previews load remote images, whether folders open while you drag, default apps, your storage) and **This device** (one click or two, the keyboard shortcuts) - *Notifications* in two parts - **My account** (the bell on or off, which events reach you) and **This device** (*Desktop notifications*, this app's own) - and *Security* (password, two-factor sign-in). What is the account's is saved on the server, so a browser shows the same choices. |
+| **User settings** | Opens the web app's settings dialog **in this window** - the same dialog, not a copy: *Profile* (name, email, username, picture), *Preferences* in two parts - **Account** (language, time zone, light / automatic / dark and the palette, compact file list, how an untouched folder opens, whether previews load remote images, whether folders open while you drag, default apps, your storage) and **This device** (one click or two, the keyboard shortcuts) - *Notifications* in two parts - **My account** (the bell on or off, which events reach you) and **This device** (*Desktop notifications*, this app's own) - *Security* (password, two-factor sign-in) and *Devices* (the filex apps signed in to your account, each with **Disconnect**; a phone is connected from the same tab in the browser). What is the account's is saved on the server, so a browser shows the same choices. |
 | **Admin panel ↗** | Administrators only - the server's console, in the browser. |
 | *Restart the tour* | The file list's own row that is not in the dialog (a narrow window keeps a "..." for the folder's own verbs only). The view modes and the details panel are not here either: their switches are on screen at the end of the folder bar. |
 

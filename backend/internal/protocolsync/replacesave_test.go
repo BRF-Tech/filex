@@ -177,6 +177,47 @@ func TestReplaceSaveNotFromTwoPeople(t *testing.T) {
 	assert.Equal(t, 1, r.trashed(t, st))
 }
 
+// Bob renames the document away while alice's save is just ending: its row goes
+// with it, and the name is free. It used to come back to a name with no file
+// behind it, which nobody could take until a scan.
+func TestReplaceSaveWhileSomebodyRenamesTheDocument(t *testing.T) {
+	r := newReplaceRig(t)
+	st := r.st("depo")
+	doc := r.put(t, as(alice), st, "rapor.xlsx", "birinci")
+	carol, err := r.s.Store.CreateUser(context.Background(), "carol@example.com", "", model.RoleUser, "en", "UTC")
+	require.NoError(t, err)
+	_, err = r.s.Store.CreateFileGrant(context.Background(), &model.FileGrant{
+		StorageID: st.ID, PathPrefix: "rapor.xlsx", UserID: carol.ID, Level: "viewer",
+	})
+	require.NoError(t, err)
+	r.put(t, as(alice), st, "FB12D600", "ikinci")
+	r.mv(t, as(alice), st, "rapor.xlsx", "70A59A43.tmp")
+	r.mv(t, as(alice), st, "FB12D600", "rapor.xlsx")
+
+	keep := versioning.New(r.s.Store, r.s.Resolver).KeepAsVersion
+	moved := make(chan error, 1)
+	writehook.ConfigureKeepAsVersion(func(ctx context.Context, storageID int64, n *model.Node, key string) error {
+		go func() {
+			moved <- r.s.Relocate(as(bob), st, "rapor.xlsx", "bob.tmp", func(ctx context.Context) error {
+				return r.drv[st.ID].Move(ctx, "rapor.xlsx", "bob.tmp")
+			})
+		}()
+		time.Sleep(300 * time.Millisecond)
+		return keep(ctx, storageID, n, key)
+	})
+	r.del(t, as(alice), st, "70A59A43.tmp")
+	require.NoError(t, <-moved)
+
+	assert.Nil(t, r.node(t, st, "rapor.xlsx"))
+	now := r.node(t, st, "bob.tmp")
+	require.NotNil(t, now)
+	assert.Equal(t, doc.ID, now.ID)
+	grants, err := r.s.Store.ListFileGrantsByStorage(context.Background(), st.ID)
+	require.NoError(t, err)
+	require.Len(t, grants, 1)
+	assert.Equal(t, "bob.tmp", grants[0].PathPrefix)
+}
+
 // Steps further apart than the window are separate changes.
 func TestReplaceSaveNotOutsideTheWindow(t *testing.T) {
 	r := newReplaceRig(t)

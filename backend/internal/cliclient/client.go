@@ -160,19 +160,25 @@ func (c *Client) newRequest(ctx context.Context, method, p string, q url.Values,
 // doJSON executes the request and returns the raw response body. Non-2xx
 // responses map to *APIError carrying the server's {"error": …} message.
 func (c *Client) doJSON(req *http.Request) ([]byte, error) {
+	b, _, err := c.doJSONHeader(req)
+	return b, err
+}
+
+// doJSONHeader is doJSON with the answer's headers.
+func (c *Client) doJSONHeader(req *http.Request) ([]byte, http.Header, error) {
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, apiErrorFrom(resp.StatusCode, b)
+		return nil, nil, apiErrorFrom(resp.StatusCode, b)
 	}
-	return b, nil
+	return b, resp.Header, nil
 }
 
 // pageQuery is a paged listing's limit and offset, each omitted at 0 (the

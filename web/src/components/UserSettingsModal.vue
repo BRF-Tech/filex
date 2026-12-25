@@ -24,8 +24,12 @@ import { useI18n } from 'vue-i18n';
 import {
   UserSettingsDialog,
   setThemeMode as setCoreThemeMode,
+  connectedApps,
+  type ApiToken,
   type AssistantMe,
   type AssistantPrefs,
+  type DevicePairing,
+  type DevicePairingStart,
   type PluginActionsResponse,
   type SettingsUser,
   type UploaderMade,
@@ -78,7 +82,7 @@ import type { WebPushController } from '@brftech/filex-core';
 const props = defineProps<{
   modelValue: boolean;
   /** The pane to open on (the admin Notifications page opens `notifications`). */
-  initialSection?: 'profile' | 'preferences' | 'notifications' | 'security' | 'ai';
+  initialSection?: 'profile' | 'preferences' | 'notifications' | 'security' | 'devices' | 'ai';
 }>();
 const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void }>();
 
@@ -154,6 +158,18 @@ const host: UserSettingsHost = {
     rotateUploaderKey: async (id) => (await api.post<UploaderMade>(`/auth/uploaders/${id}/key`)).data,
     deleteUploader: async (id) => {
       await api.delete(`/auth/uploaders/${id}`);
+    },
+    // The person's connected apps, and "Connect a phone" (core DevicesPanel):
+    // this app holds the person's session, the one credential that may.
+    devices: async () => connectedApps((await api.get<{ tokens: ApiToken[] }>('/tokens')).data.tokens),
+    disconnectDevice: async (id) => {
+      await api.delete(`/tokens/${id}`);
+    },
+    startDevice: async () => (await api.post<DevicePairingStart>('/auth/device/start')).data,
+    deviceState: async (id) => (await api.get<DevicePairing>(`/auth/device/${id}`)).data,
+    allowDevice: async (id, check) => (await api.post<DevicePairing>(`/auth/device/${id}/allow`, { check })).data,
+    cancelDevice: async (id) => {
+      await api.delete(`/auth/device/${id}`);
     },
   },
   setUser(u: SettingsUser) {

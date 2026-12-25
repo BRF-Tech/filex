@@ -122,7 +122,8 @@ export default defineConfig({
         items: [
           { text: 'Desktop app', link: '/DESKTOP' },
           { text: 'Folder sync', link: '/SYNC' },
-          { text: 'CLI', link: '/CLI' }
+          { text: 'CLI', link: '/CLI' },
+          { text: 'Phone app privacy', link: '/MOBILE-PRIVACY' }
         ]
       },
       {

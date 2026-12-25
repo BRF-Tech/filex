@@ -40,8 +40,13 @@ And `filex mount`, the server as a drive letter:
   where a missing driver is a failure.
 - `mount.ps1`: the program itself, two drive letters, used by PowerShell, cmd,
   robocopy and .NET: what one drive saves is what the other one opens, two
-  edits at once keep both, and a document saved the way Office saves it keeps
-  its history.
+  edits at once keep both, a document saved the way Office saves it keeps its
+  history, and two such saves at once, by renames or `ReplaceFile`, keep both.
+  Also with the document held open, with temporary and backup names that are
+  taken, at the same moment on both drives twenty times, after a program has read
+  4200 other files, and with an upload of more than two minutes (the second drive
+  goes through a link that is made slow, so this takes five minutes); thirty
+  quick saves by one person make no copy. Office itself is not run.
 
 And filex's WebDAV, as Windows' own network drive uses it:
 

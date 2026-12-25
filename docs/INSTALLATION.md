@@ -202,7 +202,10 @@ counts.
 
 `--set updateStrategy.type=RollingUpdate` keeps the old pod serving until the
 new one passes its readiness probe (`maxUnavailable: 0`, `maxSurge: 1`, under
-`updateStrategy.rollingUpdate`). Two pods then run at once, so the chart
+`updateStrategy.rollingUpdate`). A copy, move or delete that is running at that
+moment may be worked on by both pods
+([BACKEND.md → When the server stops](BACKEND.md#when-the-server-stops)), so
+update when none is. Two pods then run at once, so the chart
 takes it only when they can, and stops `helm install` or `helm upgrade` with
 the reason otherwise:
 

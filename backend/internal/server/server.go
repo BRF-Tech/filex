@@ -1043,6 +1043,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	// Async ops queue — DB-backed, restart-safe.
 	opsSvc := ops.NewForDialect(sqlDB, cfg.DB.Driver, resolver)
 	opsSvc.SetDeleteWorkers(cfg.Ops.DeleteWorkers)
+	opsSvc.SetFinishGrace(jobsGrace(cfg.ShutdownTimeout))
 	if err := opsSvc.Migrate(ctx); err != nil {
 		slog.Warn("ops: migrate", slog.String("err", err.Error()))
 	}
@@ -1082,6 +1083,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		wireMediaLimits(appPlugins.SetMediaLimits, cfg.Media)
 		go appPlugins.WarmMedia(context.Background())
 		opsSvc.SetPluginRunner(appPlugins)
+		appPlugins.SetOutputGrace(jobsGrace(cfg.ShutdownTimeout) * 4 / 5)
 		opsSvc.SetDecorator(appPlugins.DecorateOps)
 		// The other direction: scheduled work (the hourly wake-up an app
 		// with the `schedule` permission gets) is handed to this same queue
@@ -2467,73 +2469,11 @@ func (s *Server) Start(ctx context.Context) error {
 		}()
 	}
 
+	down := make(chan struct{})
 	go func() {
+		defer close(down)
 		<-ctx.Done()
-		slog.Info("shutting down")
-		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = s.srv.Shutdown(shutCtx)
-		if s.sftp != nil {
-			_ = s.sftp.Close()
-		}
-		if s.ftps != nil {
-			_ = s.ftps.Close()
-		}
-		if s.nfs != nil {
-			_ = s.nfs.Close()
-		}
-		if s.plugins != nil {
-			s.plugins.Shutdown()
-		}
-		if s.appPlugins != nil {
-			s.appPlugins.Close(context.Background())
-		}
-		if s.officeRunner != nil {
-			s.officeRunner.Close()
-		}
-		s.worker.Stop()
-		if s.ops != nil {
-			s.ops.Stop()
-		}
-		// The settling of an older version's app records stops between two
-		// places once ctx is done; it must not meet a closed driver or
-		// database on its way out.
-		if s.stateSettler != nil && !s.stateSettler.Wait(10*time.Second) {
-			slog.Warn("apps: settling the per-file records of an older version did not stop in time")
-		}
-		// The replication fan-outs in flight record their failures in the
-		// database: they finish (or are given up on) before it closes.
-		if s.drivers != nil {
-			s.drivers.stopAll(20 * time.Second)
-		}
-		if s.qpool != nil {
-			s.qpool.Stop()
-		}
-		if s.contentPool != nil {
-			s.contentPool.Stop()
-		}
-		if s.ocrPool != nil {
-			s.ocrPool.Stop()
-		}
-		if s.queue != nil {
-			_ = s.queue.Close()
-		}
-		if s.replicaCron != nil {
-			s.replicaCron.Stop()
-		}
-		if s.replicaSvc != nil {
-			s.replicaSvc.Stop()
-		}
-		if s.notify != nil {
-			s.notify.Stop()
-		}
-		if s.idx != nil {
-			_ = s.idx.Close()
-		}
-		// After everything that writes a file has stopped: its last rows
-		// are written before the database closes.
-		s.activity.Close()
-		_ = s.sqlDB.Close()
+		s.shutdown()
 	}()
 
 	// Optional: thumbnail backfill on boot. Useful for instances that
@@ -2602,6 +2542,10 @@ func (s *Server) Start(ctx context.Context) error {
 	if err := s.srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	// ⚠⚠ ListenAndServe answers as soon as Shutdown is CALLED, and the process
+	// ends with this return: without the wait nothing of the shutdown ran, no
+	// job was put back in the queue and the database was never closed.
+	<-down
 	return nil
 }
 

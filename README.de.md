@@ -345,7 +345,8 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
 - `filex mount` bindet einen entfernten Server über gewöhnliches HTTPS ein: als Ordner unter
   Linux, als Laufwerksbuchstabe unter Windows (macOS wird nicht unterstützt). Eine Datei
   öffnet sich immer in der aktuellen Version des Servers, und trifft ein Speichern auf eine
-  neuere Version von jemand anderem, [bleiben beide erhalten](docs/CLI.md#files-other-people-work-on).
+  neuere Version von jemand anderem, [bleiben beide erhalten](docs/CLI.md#files-other-people-work-on),
+  auch beim Speichern aus Word und Excel.
 
 Alle Funktionen zu Speicher und Protokollen im Detail: [docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols).
 
@@ -645,7 +646,7 @@ sudo snap install filex-app                 # the same snap as the badge above
 winget install BRFTech.filex-app            # Windows 10/11, x64 and arm64: the installer from the release
 ```
 
-**Android** - [filex für Android](https://github.com/BRF-Tech/filex-mobile) (Beta): Ihr Server auf Ihrem Smartphone, mit Fingerabdrucksperre, Offline-Dateien und „Share to filex“. Installation mit Obtainium oder per APK.
+**Android** - [filex für Android](https://github.com/BRF-Tech/filex-mobile) (Beta): Ihr Server auf Ihrem Smartphone, mit Fingerabdrucksperre, Offline-Dateien und „Share to filex“. Installation mit Obtainium oder per APK. Ab der Version nach 0.2.0-beta.2 können Sie sich anmelden, indem Sie einen Code scannen, den Ihr filex zeigt.
 
 <details>
 <summary><b>Mehr zur Installation und zur CLI</b> - der Store-Build, winget, die Release-Downloads, Linux, arm64, die Client-Befehle</summary>

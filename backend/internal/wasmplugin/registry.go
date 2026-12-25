@@ -250,6 +250,9 @@ func (p *Installed) setCallFailure(state string, err error) {
 // Registry is the installed set plus the runtime.
 type Registry struct {
 	opts Options
+	// outputGrace is how long a job's outputs go on being written once the
+	// server stops (0: defaultOutputGrace).
+	outputGrace time.Duration
 	// lookHook is told of every folder appearance an app writes
 	// (folder_looks.go OnFolderLook).
 	lookHook atomic.Pointer[lookHookFn]

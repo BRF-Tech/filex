@@ -142,6 +142,9 @@ func serveCmd() *cobra.Command {
 
 			ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer cancel()
+			// The first signal asks for the shutdown, which takes a few
+			// seconds; a second one (Ctrl-C again) ends the process at once.
+			context.AfterFunc(ctx, cancel)
 
 			s, err := server.New(ctx, cfg, embedded.FS)
 			if err != nil {

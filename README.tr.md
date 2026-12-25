@@ -341,7 +341,7 @@ Gezginin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md → The explorer](
 - `filex mount` uzak bir sunucuyu sıradan HTTPS üzerinden bağlar: Linux'ta bir klasör,
   Windows'ta bir sürücü harfi olarak (macOS desteklenmez). Dosya hep sunucudaki güncel
   sürümüyle açılır; siz kaydederken sunucuda başkasının daha yeni sürümü varsa
-  [ikisi de kalır](docs/CLI.md#files-other-people-work-on).
+  [ikisi de kalır](docs/CLI.md#files-other-people-work-on); Word ve Excel'den kaydederken de.
 
 Depolama ve protokollerin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols).
 
@@ -639,7 +639,7 @@ sudo snap install filex-app                 # the same snap as the badge above
 winget install BRFTech.filex-app            # Windows 10/11, x64 and arm64: the installer from the release
 ```
 
-**Android** - [Android için filex](https://github.com/BRF-Tech/filex-mobile) (beta): sunucunuz telefonunuzda; parmak izi kilidi, çevrimdışı dosyalar ve "Share to filex". Obtainium ile ya da APK'yla kurulur.
+**Android** - [Android için filex](https://github.com/BRF-Tech/filex-mobile) (beta): sunucunuz telefonunuzda; parmak izi kilidi, çevrimdışı dosyalar ve "Share to filex". Obtainium ile ya da APK'yla kurulur. 0.2.0-beta.2'den sonraki sürümler, filex'inizin gösterdiği kodu okutarak oturum açabilir (*Kullanıcı ayarları → Cihazlar*).
 
 <details>
 <summary><b>Kurulum ve CLI hakkında daha fazlası</b> - Store derlemesi, winget, sürüm indirmeleri, Linux, arm64, istemci komutları</summary>

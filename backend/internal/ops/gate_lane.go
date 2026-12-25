@@ -63,6 +63,12 @@ func (s *Service) putBackFrom(ctx context.Context, op *Op, i int) bool {
 	if err != nil {
 		return false
 	}
+	// One step with Cancel's look at the handle (returnStopped).
+	s.claimMu.Lock()
+	defer s.claimMu.Unlock()
+	if v, ok := s.cancels.Load(op.ID); ok && v.(*cancelHandle).cancelled.Load() {
+		return false
+	}
 	res, err := s.db.ExecContext(context.WithoutCancel(ctx), s.q(
 		`UPDATE pending_ops SET status=?, sources_json=?, done=?, failed=? WHERE id=? AND status=?`),
 		StatusPending, string(rest), op.Done, op.Failed, op.ID, StatusRunning)
@@ -74,6 +80,7 @@ func (s *Service) putBackFrom(ctx context.Context, op *Op, i int) bool {
 		return false
 	}
 	op.putBack = true
+	s.cancels.Delete(op.ID)
 	slog.Debug("ops: a storage judgement holds the source's row gate; the job's remaining items wait for their turn",
 		slog.Int64("op", op.ID), slog.Int64("storage", op.StorageID), slog.Int("left", len(op.Sources)-i))
 	return true
@@ -98,32 +105,67 @@ func waitsForAJudgement(op *Op) bool {
 // is waiting again, and a job claimed for the first time does not read as
 // begun (claimWhere's resumed). It reports whether it did: a job a Cancel
 // came for while it was claimed is ended instead (endClaimed).
+//
+// ⚠ A write that fails is owed (owe), and the job stays claimed meanwhile, so
+// a Cancel still reaches it. Up to 0.74.1 it was logged and forgotten: the
+// row said "running" until the server was started again.
 func (s *Service) putBack(ctx context.Context, op *Op) bool {
+	defer s.tellEnded(ctx)
 	s.claimMu.Lock()
 	defer s.claimMu.Unlock()
-	cancelled := s.claimed[op.ID]
-	delete(s.claimed, op.ID)
-	if cancelled {
-		s.endClaimed(ctx, op)
-		return false
+	return s.putBackLocked(ctx, op)
+}
+
+func (s *Service) putBackLocked(ctx context.Context, op *Op) bool {
+	back, err := s.tryPutBack(ctx, op)
+	if err != nil {
+		slog.Warn("ops: put a claimed job back in the queue; it is tried again", slog.Int64("op", op.ID), slog.String("err", err.Error()))
+		if _, ok := s.claimed[op.ID]; !ok {
+			s.claimed[op.ID] = false
+		}
+		s.owe(op.ID, func(ctx context.Context) error {
+			_, err := s.tryPutBack(ctx, op)
+			return err
+		})
+	}
+	return back
+}
+
+// tryPutBack is putBack's one try, under claimMu.
+func (s *Service) tryPutBack(ctx context.Context, op *Op) (bool, error) {
+	ctx = context.WithoutCancel(ctx)
+	if s.claimed[op.ID] {
+		if _, err := s.db.ExecContext(ctx, s.q(
+			`UPDATE pending_ops SET status=?, finished_at=CURRENT_TIMESTAMP WHERE id=? AND status=?`),
+			StatusCancelled, op.ID, StatusRunning); err != nil {
+			return false, err
+		}
+		delete(s.claimed, op.ID)
+		s.untold = append(s.untold, op.ID)
+		op.Status = StatusCancelled
+		s.dropCancelled(op.ID)
+		return false, nil
 	}
 	q := `UPDATE pending_ops SET status=?, started_at=NULL WHERE id=? AND status=?`
 	if op.resumed {
 		q = `UPDATE pending_ops SET status=? WHERE id=? AND status=?`
 	}
-	res, err := s.db.ExecContext(context.WithoutCancel(ctx), s.q(q), StatusPending, op.ID, StatusRunning)
+	res, err := s.db.ExecContext(ctx, s.q(q), StatusPending, op.ID, StatusRunning)
 	if err != nil {
-		slog.Warn("ops: put a job back for its storage's row gate", slog.Int64("op", op.ID), slog.String("err", err.Error()))
-		return false
+		return false, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
+		delete(s.claimed, op.ID)
 		if s.isCross(op) {
-			s.finishPause(context.WithoutCancel(ctx), op)
+			// A Pause came for it while it was claimed.
+			_, err = s.db.ExecContext(ctx, s.q(`UPDATE pending_ops SET status='paused' WHERE id=? AND status='pausing'`), op.ID)
+			return false, err
 		}
-		return false
+		return false, nil
 	}
+	delete(s.claimed, op.ID)
 	op.Status = StatusPending
-	return true
+	return true, nil
 }
 
 // holdBack puts op back for the judgement holding its storage's gate (putBack)

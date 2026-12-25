@@ -19,14 +19,144 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.74.0, 23 December 2026
-A minor for installs with several tenants, for phones, and for pages that embed the explorer. On a multi-tenant install a tenant's administrator now has an Apps card: they give an installed app the tenant's own settings, answer its setup questions and switch it off for the tenant, while the platform operator says where an app may run and which settings no tenant changes (GitHub Discussion #136). The server pushes notifications to phone apps, encrypted for the one phone - on Android through UnifiedPush, for an iPhone app through a relay to Apple that can read none of them - and takes uploads the phone's own system goes on with after a dropped connection. An embedded explorer can fill its page and tells the page light or dark; its PDF and 3D viewers fetch nothing from a CDN. An app's setup screen now answers administrators only, and Chinese, Japanese and Korean text files have thumbnails on the full image. If yours has tenants, read this before you upgrade: an app's scheduled work now keeps its data with the tenant whose storage it works on, and what it wrote before is not carried over. An install without tenants is not affected. Nothing to configure; the two migrations only add columns and tables.
+::: tip Latest - v0.74.1, 24 December 2026
+A patch for everyone; please upgrade. The version history no longer loses content: restoring the oldest version of a full history works and keeps it, two saves of one file at the same moment both stay, and a save through a Windows network drive leaves one version instead of an empty one beside it (GitHub #201). The restore dialogs say that the current version is saved automatically, and offer the choice only where it decides something (GitHub #202). A WebDAV folder listing is whole or it fails, so a one-way sync client never takes a short list for deleted files, and a dead mount in a folder no longer makes filex forget what is below it. When the database does not answer a question about somebody's rights, a WebDAV download and a search are now refused instead of answered unchecked. PDFs and 3D models open in filex's phone apps. There is no migration and nothing to configure.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.74.0
-docker pull ghcr.io/brf-tech/filex:full-v0.74.0
+docker pull ghcr.io/brf-tech/filex:slim-v0.74.1
+docker pull ghcr.io/brf-tech/filex:full-v0.74.1
 ```
+
+## v0.74.1
+
+<span class="filex-release-date">24 December 2026</span>
+
+A patch for everyone; please upgrade. The version history no longer loses content: restoring the oldest version of a full history works and keeps it, two saves of one file at the same moment both stay, and a save through a Windows network drive leaves one version instead of an empty one beside it (GitHub #201). The restore dialogs say that the current version is saved automatically, and offer the choice only where it decides something (GitHub #202). A WebDAV folder listing is whole or it fails, so a one-way sync client never takes a short list for deleted files, and a dead mount in a folder no longer makes filex forget what is below it. When the database does not answer a question about somebody's rights, a WebDAV download and a search are now refused instead of answered unchecked. PDFs and 3D models open in filex's phone apps. There is no migration and nothing to configure.
+
+## What changed
+
+A patch for everyone: please upgrade. Several of its fixes are about content
+the version history could lose: restoring the oldest version of a full history,
+two saves of one file at the same moment, and a save through a Windows network
+drive, which left an empty version beside every real one and, with a short
+history, pushed out the only content it had. Windows' and every other WebDAV
+client now also get a whole folder listing or an error, never a short list, and
+a question about rights that the database does not answer is refused
+everywhere. There is nothing to configure and no migration.
+
+### Security
+
+- **A question about rights that the database does not answer is a refusal everywhere**.
+
+### Fixed
+
+- **A file being stored is never read half.** A file sent in parts is listed as
+  soon as its last part is in, and read from there until the storage has it. A
+  download that asked at that very moment could get the old bytes of an
+  overwritten file or a `503`; one still running when the storage had the file
+  was cut short; and a folder listed from the disk showed the size written so
+  far. All three now give the whole file.
+- **A PDF opens where the browser says it has no PDF viewer of its own**, as an
+  Android app's WebView does: the preview could only offer it in a new tab.
+  filex's own viewer now draws it there, page by page as they come into view.
+  Every other browser goes on showing it in its own viewer.
+- **A 3D model opens under a sign-in held in a header**, as in filex's phone
+  apps. The viewer now fetches the model with the sign-in, as it does pictures
+  since 0.69.2.
+- **An app's screen uses the pdf.js files the host named.** `pdfWorkerUrl`
+  reached the file viewer only. The new `pdfCMapUrl` and `pdfWasmUrl` name the
+  folders of pdf.js's character maps and picture decoders, for older East Asian
+  PDFs and scans; without them nothing changes.
+  ([docs/INTEGRATION.md](./INTEGRATION.md#pdfjss-own-files))
+- **A save through a Windows network drive leaves one version, not two**
+  (GitHub #201). Windows' WebDAV client empties the file and then writes the
+  content, and filex kept the empty state in between as a version of its own:
+  half of the retention limit went to versions with nothing in them, and a new
+  file's first version was always empty. With one version kept, the empty one
+  pushed out the only content the history had. An empty state is no longer kept
+  when the same person writes the content over it within 10 seconds; a file
+  somebody empties and leaves empty for longer still is, and content is kept in
+  every case. The rule is in
+  [TRASH-VERSIONING.md](./TRASH-VERSIONING.md#what-triggers-a-snapshot).
+- **Restoring the oldest version of a full history no longer loses it.** A
+  restore keeps the content it replaces, and with 20 versions kept (or the
+  number set under Protection) that pushed out the oldest one, before it was
+  read: the restore failed and the version was gone. With one version kept,
+  every restore failed so. The version being restored now stays until it is
+  back, and the history is at its limit afterwards. A version that does not
+  exist, or belongs to another file, is refused with a 404 before anything is
+  changed; it was a 500, after a version had been taken and another pushed out.
+- **A trim of the version history that the database stops half-way takes no
+  content with it.** Versions over the limit are dropped row by row and their
+  content after them; when the database refused one of the rows, filex deleted
+  the content of all of them, and the versions still listed could not be
+  restored any more.
+- **Two versions of one file taken at the same moment are both kept.** Two
+  saves, or a save and a restore, could take the same version number: the
+  second one failed and deleted the first one's content on its way out, so the
+  history listed a version with nothing behind it. Versions of a file are now
+  taken one after the other, and each one's content is stored under a name of
+  its own, so several servers on one database cannot meet there either.
+  Versions you already have are read as before.
+- **A version is recorded with the size of the content it holds.** A snapshot
+  that waited for another one of the same file described the file as it was
+  before the wait.
+- **Replacing a file while the database does not answer leaves no version
+  without content.** When filex cannot tell whether the version was recorded,
+  the replaced content stays both in the trash and with the version.
+- **A restore runs to its end when the browser that asked for it goes away.**
+  It could stop with the file already replaced and filex still describing the
+  old one.
+- **Restoring a version no longer offers a choice that did nothing**
+  (GitHub #202). With *Keep a version before overwriting* on, which is the
+  default, a restore keeps the current content whatever the checkbox said. The
+  restore dialogs now say so, and show the checkbox only when that setting is
+  off or `FILEX_VERSIONS_FAIL_OPEN=1` lets a write through without a version.
+  `GET /api/files/versions` carries the answer as `restore_saves_current`.
+- **A WebDAV folder listing is whole when a file in it is deleted meanwhile**
+  (GitHub #201). Office deletes its lock file just as Windows lists the folder
+  again; the listing broke off in the middle, ended in "Internal Server Error"
+  after the XML, and the log said 500 with "superfluous response.WriteHeader".
+  The file that is gone is now left out. When the storage or the database does
+  not answer, or a local disk fails (a read error, a network mount gone stale),
+  the listing fails, so a sync client never takes a short list for deleted
+  files. One exception, as before: inside the folder asked for, a file or a
+  folder that filex's own system account may not read is left out. Such a
+  folder asked for itself still answers as an empty one.
+- **An entry a local disk names and cannot describe stays in its folder**: a
+  dead rclone or sshfs mount, a network file gone stale, a disk error. It was
+  silently left out, and the storage scan then took it, and everything filex
+  knew below it, for deleted. The explorer now lists it with the warning an
+  entry gets when its storage gives no answer, the scan goes on with the rest
+  and keeps the shares, versions and figures it has, and a replica's first copy
+  counts it as failed. Moving or copying its folder to another storage fails
+  with the reason and leaves the source as it was. WebDAV fails the listing, and S3 does for a file, rather
+  than send a size nobody gave. An entry that is gone, or that filex may not
+  read, is still left out.
+- **WebDAV answers 503, not 404, when the database does not answer the question
+  about a storage**, to reads and writes, to a copy into another storage and on
+  `/dav/` itself. A 404 says that the storage and everything in it is gone.
+  Signing in while the database does not answer is still refused with a 401.
+- **SFTP, FTPS, NFS and S3 answer a failure, not "no such file", when the
+  database does not answer the question about a storage**, and the list of
+  storages fails instead of leaving one out. A sync client read either as
+  deleted. The answer is `SSH_FX_FAILURE`, a 550 "internal error" with a
+  request id, `NFS3ERR_IO` and a 500 `InternalError`, the same for a storage
+  you may not see and for one that does not exist. NFS cannot say it for a
+  listing, so there the answer is "permission denied".
+- **Writing to a storage you may not see answers 404 over WebDAV**, as reading
+  it does and as a storage that does not exist; it was a 403, which said that
+  the storage is there.
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0741---2026-12-24), with each security fix in full.
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.74.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.74.1`
 
 ## v0.74.0
 
@@ -1623,51 +1753,13 @@ A key limited to one folder now works over WebDAV, SFTP and FTPS, and is held to
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.65.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.65.0`
 
-## v0.64.1
-
-<span class="filex-release-date">6 December 2026</span>
-
-A patch for the SMB storage form (issue #150). Its base path was offered as optional, with help that said to leave it empty for the whole share, but filex never mounts the root of a share, as it never mounts the root of a bucket, and the save refused it with "A storage cannot be the whole of its backend". The field is now required, its help says why, and it points at Mount several folders at once, which lists the folders under the share's root and makes one storage of each folder ticked, with the same credentials. A root field is now required wherever a storage driver or a storage plugin declares one. Nothing changes on save, and there is no migration. The WebDAV guide also says how to keep a client - an emulator's save sync, a backup tool - to one folder: an account of its own, given that folder (issue #151).
-
-## What changed
-
-### Fixed
-
-- **The SMB storage form asks for the base path, and says why**
-  ([#150](https://github.com/BRF-Tech/filex/issues/150)). The field was
-  marked optional and its help said "Leave empty for the whole share", but a
-  storage is never the whole of its backend, a share's root included, as it
-  is never a bucket's root: every such save answered "A storage cannot be the
-  whole of its backend". The field is now required on the form, its help says
-  the share root is never mounted, and that every folder of a share is brought
-  in with **Mount several folders at once**, which lists the folders under
-  the share's root and makes one storage per folder ticked. The behaviour on
-  save is unchanged. A root field is now required wherever a driver
-  declares one, a storage plugin's included, since the save refuses it empty
-  on every driver.
-  [STORAGE.md → SMB](./STORAGE.md#smb).
-- **The WebDAV page says how to keep a client to one folder**
-  ([#151](https://github.com/BRF-Tech/filex/issues/151)). An emulator's save
-  sync or a backup tool that should reach one folder and nothing else gets an
-  account of its own with that folder given to it, and is pointed at the
-  folder's address; a key limited to a folder is still refused on WebDAV.
-  [WEBDAV.md → One client, one folder](./WEBDAV.md#one-client-one-folder).
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0641---2026-12-06)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.64.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.64.1`
-
 ## Earlier releases
 
-The 164 releases before v0.64.1, in brief. Full notes are on GitHub.
+The 165 releases before v0.65.0, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.64.1](https://github.com/BRF-Tech/filex/releases/tag/v0.64.1) | 6 December 2026 | A patch for the SMB storage form (issue #150). Its base path was offered as optional, with help that said to leave it empty for the whole share, but filex never mounts the root of a share, as it never mounts the root of a bucket,… |
 | [v0.64.0](https://github.com/BRF-Tech/filex/releases/tag/v0.64.0) | 4 December 2026 | New accounts start somewhere. One setting under Admin → Settings → General gives every account filex opens by itself - at a first sign-in through OIDC, LDAP, PAM, Windows or a header proxy, or through the new sign-up - a role,… |
 | [v0.63.0](https://github.com/BRF-Tech/filex/releases/tag/v0.63.0) | 2 December 2026 | Videos the browser cannot play, played. Apps can now stream media (issue #145): an app's player gets a video as it is, with byte ranges, or converted by the server's ffmpeg while it plays, from any second and without a copy, and… |
 | [v0.62.1](https://github.com/BRF-Tech/filex/releases/tag/v0.62.1) | 28 November 2026 | A patch for draw.io and ONLYOFFICE behind a reverse proxy that ends TLS (issue #143), and for the Add user dialog. |
@@ -1835,4 +1927,4 @@ The 164 releases before v0.64.1, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-23 from 184 published releases.</small>
+<small>Last refreshed 2026-12-24 from 185 published releases.</small>

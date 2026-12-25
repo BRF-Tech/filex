@@ -75,6 +75,10 @@ type TreeWalker interface {
 	WalkTree(ctx context.Context, path string, fn func(Object) error) error
 }
 
+// EmptyMarker is the name of the hidden object that keeps an otherwise empty
+// folder on an object store (the S3 driver's Mkdir). It is in no listing.
+const EmptyMarker = ".empty"
+
 // ObjectByObject reports whether d moves, copies and trashes a folder one
 // object at a time: an object store (it walks a tree in one pass, TreeWalker),
 // directly or as a replicated storage's primary. Moving or trashing a folder

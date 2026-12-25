@@ -248,7 +248,7 @@ func (s *Service) runThumbRepair(ctx, life context.Context, op *Op, ch *cancelHa
 				c.Processed, c.Failed, c.Skipped, op.ID)
 		})
 	})
-	if err != nil && !ch.cancelled.Load() && life.Err() != nil {
+	if err != nil && life.Err() != nil && s.leave(op.ID, ch) {
 		// The server is stopping. The row stays as it is — requeued at the
 		// next boot, where the run starts again over what is left.
 		_, _ = s.db.ExecContext(wctx, s.q(`UPDATE pending_ops SET done=?, failed=?, skipped=? WHERE id=?`),
@@ -281,9 +281,8 @@ func (s *Service) runThumbRepair(ctx, life context.Context, op *Op, ch *cancelHa
 		slog.Int("failed", counts.Failed),
 		slog.Int("skipped", counts.Skipped),
 		slog.Int("refused", len(counts.Refused)))
-	_, _ = s.db.ExecContext(wctx, s.q(
-		`UPDATE pending_ops SET status=?, error=?, done=?, failed=?, skipped=?, sources_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?`),
-		status, msg, counts.Processed, counts.Failed, counts.Skipped, string(srcJSON), op.ID)
+	s.settle(op.ID, `status=?, error=?, done=?, failed=?, skipped=?, sources_json=?, finished_at=CURRENT_TIMESTAMP`,
+		status, msg, counts.Processed, counts.Failed, counts.Skipped, string(srcJSON))
 }
 
 // resumeThumbRepairs starts every OpThumbRepair row a previous process left

@@ -102,7 +102,7 @@ describe('a dropped tree', () => {
     const src = readFileSync(resolve(REPO, 'packages/core/src/FileExplorer.vue'), 'utf8');
     const drop = src.match(/async function uploadDrop\([\s\S]*?\n\}/)?.[0] ?? '';
     expect(drop).toMatch(/createUploadBatch\(tree\.files\.map/);
-    expect(drop).toMatch(/uploadFiles\(files, at, \{ reload: false, batch \}\)/);
+    expect(drop).toMatch(/uploadFiles\(files, at, \{ reload: false, batch, into: places\.get\(at\) \}\)/);
     expect(drop).toMatch(/skipped: settle/);
     const upload = src.match(/async function uploadFiles\([\s\S]*?\n\}/)?.[0] ?? '';
     expect(upload).toMatch(/opts\.batch \?\? createUploadBatch\(list\)/);

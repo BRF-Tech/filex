@@ -282,6 +282,27 @@ func TestTrashEmpty_ResumesAfterARestart(t *testing.T) {
 	assert.Equal(t, 1, f.trashed(t, f.sid))
 }
 
+// A Cancel that comes as the stopping server lets go of the run is not lost.
+func TestTrashEmpty_ACancelDuringTheStopIsKept(t *testing.T) {
+	f := newTrashFix(t, 1)
+	for i := 0; i < 3; i++ {
+		f.trash(t, f.sid, fmt.Sprintf("r-%d.txt", i))
+	}
+	op, err := f.svc.SubmitTrashEmpty(context.Background(), ops.TrashEmptyRequest{})
+	require.NoError(t, err)
+	waitClosed(t, f.held.reached, "the second purge")
+	said := false
+	defer ops.SetStopHook(func(id int64) { said, _ = f.svc.Cancel(context.Background(), id) })()
+	// The purge in hand ends once the stop has reached the run, not before.
+	stopping := f.svc.Life()
+	go func() { <-stopping.Done(); f.held.let() }()
+	f.svc.Stop()
+	require.True(t, said)
+	cur, err := f.svc.Get(context.Background(), op.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ops.StatusCancelled, cur.Status)
+}
+
 // deletedAt moves a trashed row's deleted_at, in the column's own UTC text.
 func (f *trashFix) deletedAt(t *testing.T, id int64, at time.Time) {
 	t.Helper()

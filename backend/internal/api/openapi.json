@@ -4800,7 +4800,7 @@
         "tags": [
           "Files"
         ],
-        "description": "The body depends on the action: newfolder `{path, name}`; rename `{path, item, name}` (a taken name is `409 NAME_TAKEN`, never a replace); move `{path, items:[{path}]}` (one storage; a taken name gets a free one); delete `{path, items:[{path}]}` (to the trash); upload is multipart (`path`, `file[]`, optional `expect`). A token needs `write` (`delete` for delete, `read` for allowed).",
+        "description": "The body depends on the action: newfolder `{path, name}`; rename `{path, item, name}` (a taken name is `409 NAME_TAKEN`, never a replace; optional `expect`, `<size>:<mtime ms>`: `412 PRECONDITION_FAILED` when the file is no longer that version, else the answer's `X-Filex-Version` names the file as it is under its new name); move `{path, items:[{path}]}` (one storage; a taken name gets a free one); delete `{path, items:[{path}]}` (to the trash); upload is multipart (`path`, `file[]`, optional `expect`). A token needs `write` (`delete` for delete, `read` for allowed).",
         "parameters": [
           {
             "name": "action",

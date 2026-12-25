@@ -304,7 +304,7 @@ docker run -p 5212:5212 \
 - 把本地磁盘、S3、FTP、SFTP、WebDAV 和 SMB/NAS 共享并排挂载，在一个中复制或剪切，在另一个中粘贴；对于 filex 没有内置的存储，从管理面板或应用商店的链接安装一个插件。
 - 绕过 filex 写入的内容也会显示：本地文件夹实时监视，NAS 共享或其他应用写入的文件在打开其文件夹时即会列出，而不必等到下一次扫描；如果磁盘在另一台机器上，就在那里运行 [filex-watch](docs/FILEX-WATCH.md)，它会在几秒钟内报告发生变化的文件夹。
 - 把同一棵文件树当作 **S3**、**SFTP**、**FTPS**、**NFSv3** 和 **WebDAV** 来访问：把 `rclone`、`restic`、`aws s3`、WinSCP 或 FileZilla 指向它。同样的 filex 权限（按人、组和文件夹）、回收站、版本历史和配额与 Web 界面中一样生效，Excel 或 Word 在那里以替换方式保存的文档会保留它的历史；磁盘上的 POSIX 权限位和 ACL 不会映射到 filex 用户。
-- `filex mount` 通过普通的 HTTPS 挂载远程服务器：在 Linux 上是一个文件夹，在 Windows 上是一个盘符（不支持 macOS）。打开文件时得到的始终是服务器上的当前版本；保存时若服务器上已有他人更新的版本，[两份都会保留](docs/CLI.md#files-other-people-work-on)。
+- `filex mount` 通过普通的 HTTPS 挂载远程服务器：在 Linux 上是一个文件夹，在 Windows 上是一个盘符（不支持 macOS）。打开文件时得到的始终是服务器上的当前版本；保存时若服务器上已有他人更新的版本，[两份都会保留](docs/CLI.md#files-other-people-work-on)，从 Word 和 Excel 保存时也一样。
 
 存储与协议的全部功能：[docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols)。
 
@@ -575,7 +575,7 @@ sudo snap install filex-app                 # the same snap as the badge above
 winget install BRFTech.filex-app            # Windows 10/11, x64 and arm64: the installer from the release
 ```
 
-**Android** - [filex for Android](https://github.com/BRF-Tech/filex-mobile)（测试版）：把你的服务器放进手机，带指纹锁、离线文件和“Share to filex”。可以用 Obtainium 或 APK 安装。
+**Android** - [filex for Android](https://github.com/BRF-Tech/filex-mobile)（测试版）：把你的服务器放进手机，带指纹锁、离线文件和“Share to filex”。可以用 Obtainium 或 APK 安装。0.2.0-beta.2 之后的版本可以扫描 filex 显示的二维码登录。
 
 <details>
 <summary><b>关于安装和 CLI 的更多内容</b> - Store 版本、winget、发行版下载、Linux、arm64、客户端命令</summary>

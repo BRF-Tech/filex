@@ -59,6 +59,7 @@ The codes the server says with a catalogue sentence (`server.error.<code>` in
 | `storage_too_large` | The storage itself will not take a file this large (an object store's own limit, a FAT32 disk's 4 GiB); 413, `code: STORAGE_TOO_LARGE`, on the explorer's writes, the agent API and MCP (`code: STORAGE_TOO_LARGE`) and an upload ticket (`error: storage_too_large`, with a `hint`). Sending the file again gets the same answer: upload a smaller file, or to another storage. Not the owner's quota, which is `quota_exceeded` or `file_too_large` ([Quotas](QUOTAS.md#a-quota-and-the-storage-limit)). |
 | `locked` | An app holds the file ([423](#app-locks)). |
 | `reserved_name` | A name filex keeps for itself (`.filex-trash`, `.versions` …); `code: RESERVED_NAME`, `name`. |
+| `plaintext_into_encrypted` | A new document, a draft or an archive the server would write unencrypted into an end-to-end encrypted folder; 409, `code: E2E_PLAINTEXT_REFUSED`. |
 | `not_cancellable`, `finished` | A queued operation that cannot be stopped once it runs / is already over (`code: NOT_CANCELLABLE`, `FINISHED`). |
 | `bad_kind` | The queue does not take that kind of job on that door (`code: BAD_KIND`). |
 | `not_applicable` | An app's action does not fit the selected files (422; its `applies` rule names other kinds). |
@@ -75,11 +76,12 @@ The codes the server says with a catalogue sentence (`server.error.<code>` in
 | `captcha_bad_value`, `captcha_out_of_bounds`, `captcha_no_secret_key` | Admin → Bot protection refused a value (`params.field`; the bounds as `min`/`max`), or there is no `FILEX_SECRET_KEY` to store the secret with (409). |
 | `external_no_secret_key` | Admin → External services: there is no `FILEX_SECRET_KEY` to seal a service's secret (ONLYOFFICE's JWT secret) with, so a new one is not stored (409; [The secret key](CONFIGURATION.md#the-secret-key)). |
 | `external_secret_env_managed` | Admin → External services: the service's secret comes from the environment (`params.env`, `FILEX_ONLYOFFICE_JWT`), which filex reads and never stores; it is changed there, not on the card (409). |
+| `encryption_unknown` | A write the server makes itself, a copy or a move, when the database or the storage could not say whether the folder is end-to-end encrypted (503). Nothing was written; try again. |
 | `e2e_policy_undecided` | The encryption policy could not be checked (500). |
 | `kind_mismatch`, `not_requestable`, `path_missing`, `too_many_pending` | An encryption request that no longer fits the folder ([BACKEND.md → Encryption policy](BACKEND.md#encryption-policy)). `not_requestable` with a `reason` says the rule's own sentence. |
 | `folder_held` | A permanent delete of a deleted folder that items which are not deleted are still under (409, `code: HELD`; a queued purge's row keeps it too). Nothing was deleted; Admin → Trash lists the folder with the way out ([TRASH-VERSIONING.md](TRASH-VERSIONING.md#deleted-folders-the-trash-cannot-empty)). |
 | `folder_not_held`, `held_folder_not_there` | A held folder's *Put back* or *Move to trash*: nothing live is under it any more (404, `code: NOT_HELD`) / no folder stands at its path and the storage no longer has one, or its parent is not catalogued (409, `code: NOT_THERE`, `params.path`). Nothing changed. |
-| `not_in_trash`, `restarted` | A queued job's failure: the entry left the trash meanwhile / the server restarted before an archive job finished. |
+| `not_in_trash`, `restarted` | A queued job's failure: the entry left the trash meanwhile / the server restarted before an archive job finished, or before an app's job had written every result (`error_text` then names the ones that are there). |
 | `timeout`, `out_of_memory`, `crashed`, `app_removed`, `action_removed`, `engine_missing`, `office_unconfigured`, `office_preparing` | Why an app's job failed. An administrator reads the form that says what to fix. |
 | `storage_unavailable` | The storage cannot be reached right now (503): an app's doors, and on the agent API (`/api/ai`, upload tickets) with a `hint` instead of `message` - the storage did not answer in time, refused the connection or failed after its retries; send the same call again later. |
 | `handler_off` | An administrator turned the app off for that file type (403; `params.ext`). |

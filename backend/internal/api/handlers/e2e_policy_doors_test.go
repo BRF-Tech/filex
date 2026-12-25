@@ -476,8 +476,11 @@ func TestE2EPolicy_TheActorPathsCreateWhatThePolicyPermits(t *testing.T) {
 
 	// An app's output is judged for the actor it is written for.
 	apps := appsWithTheRule(t, f)
-	for _, name := range []string{e2eKeyFile, "cikti.fxe"} {
-		rel, err := apps.CommitSibling(ctx, f.StA.ID, "Uygulama", name, strings.NewReader("x"), 1, &admin.ID)
+	// The key file makes the folder an encrypted one, so what follows it is
+	// ciphertext, as a real `.fxe` is.
+	for _, out := range [][2]string{{e2eKeyFile, "x"}, {"cikti.fxe", fxeBody}} {
+		name := out[0]
+		rel, err := apps.CommitSibling(ctx, f.StA.ID, "Uygulama", name, strings.NewReader(out[1]), int64(len(out[1])), &admin.ID)
 		require.NoError(t, err, "an app's output named %s, under a policy that permits it", name)
 		assert.Equal(t, "Uygulama/"+name, rel)
 		assert.FileExists(t, filepath.Join(f.RootA, "Uygulama", name))

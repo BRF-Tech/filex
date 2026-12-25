@@ -21,6 +21,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/e2e" /* wiring:e2 */
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/nameturn"
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/perm"
@@ -290,6 +291,10 @@ type vfRenameBody struct {
 	Path string `json:"path"`
 	Item string `json:"item"`
 	Name string `json:"name"`
+	// Expect is an optional precondition, the upload's (upload_expect.go):
+	// rename the file only while it is this version. `filex mount` asks it, to
+	// know which version of a document a program moved out of its way.
+	Expect string `json:"expect"`
 }
 
 // vfRename renames the single item to a new sibling name in the same
@@ -396,6 +401,10 @@ func (h *Manager) vfRename(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if !uploadExpectHolds(r.Context(), h.Store, h.StorageResolver, current.ID, srcRel, body.Expect) {
+		writePreconditionFailed(w)
+		return
+	}
 	// Who may encrypt (e2e_policy_gate.go): a rename onto a key file's or a
 	// `.fxe`'s name is a new encryption unless it carries what is encrypted
 	// already (e2epolicy.RelocationEncrypts). Asked once the name is known to
@@ -430,6 +439,11 @@ func (h *Manager) vfRename(w http.ResponseWriter, r *http.Request) {
 	// one object at a time, and finished even if the client leaves.
 	ctx, cancel := detachedMutation(r.Context())
 	defer cancel()
+	letGo, err := nameturn.Renames.Take(r.Context(), current.ID, srcRel, dstRel)
+	if err != nil {
+		return // the client left while another rename had the name
+	}
+	defer letGo()
 	// The bytes, then the rows, under the storage's row gate (rowgate, issue
 	// #192): a scan never judges the catalogue while the one has moved and the
 	// other has not. The queue's rename does the same (ops.runRename). The
@@ -448,10 +462,27 @@ func (h *Manager) vfRename(w http.ResponseWriter, r *http.Request) {
 			if again {
 				return storage.ErrTakenMeanwhile
 			}
+			if !uploadExpectHolds(ctx, h.Store, h.StorageResolver, current.ID, srcRel, body.Expect) {
+				return errChangedMeanwhile
+			}
 			return mv.Move(ctx, srcRel, dstRel)
 		},
-		func() { h.finishRename(ctx, current.ID, srcRel, dstRel, writehook.OriginManager) },
+		func() {
+			h.finishRename(ctx, current.ID, srcRel, dstRel, writehook.OriginManager)
+			// The caller named a version, and that one was renamed: the
+			// answer says so by naming it as it is now, while nobody else
+			// can have moved it. An object store dates it anew.
+			if body.Expect != "" {
+				if obj, err := drv.Stat(ctx, dstRel); err == nil {
+					w.Header().Set(uiVersionHeader, expectOf(obj.Size, obj.Mtime))
+				}
+			}
+		},
 	); err != nil {
+		if errors.Is(err, errChangedMeanwhile) {
+			writePreconditionFailed(w)
+			return
+		}
 		if errors.Is(err, storage.ErrTakenMeanwhile) {
 			writeJSON(w, http.StatusConflict, map[string]string{
 				"error": "name_taken",
@@ -537,8 +568,8 @@ func (h *Manager) vfMove(w http.ResponseWriter, r *http.Request) {
 			_, srcRel := splitAdapterPath(it.Path)
 			rels = append(rels, srcRel)
 		}
-		if err := e2e.GuardTransfer(r.Context(), lk, current.ID, rels, current.ID, destRel); err != nil {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		if err := guardTransfer(r.Context(), lk, askStorages(r.Context(), h.StorageResolver), current.ID, rels, current.ID, destRel); err != nil {
+			writeTransferRefusal(w, r, err)
 			return
 		}
 	}

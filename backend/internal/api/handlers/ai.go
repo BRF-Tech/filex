@@ -13,6 +13,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/e2e"
 	"github.com/brf-tech/filex/backend/internal/filebody"
 	"github.com/brf-tech/filex/backend/internal/httpx"
 	"github.com/brf-tech/filex/backend/internal/nodefilter"
@@ -498,6 +499,11 @@ func aiErrTextID(err error) (text, requestID string) {
 	if storage.IsTooLarge(err) {
 		return "the file is larger than this storage takes; upload a smaller file, or to another storage", ""
 	}
+	if errors.Is(err, e2e.ErrUnknown) {
+		// The cause can name the server's disk: it goes to the log.
+		slog.Warn("encrypted folder lookup failed", slog.String("op", "agent api"), slog.String("err", err.Error()))
+		return e2e.ErrUnknown.Error(), ""
+	}
 	if aiStatus(err) == http.StatusInternalServerError && aiErrCode(err) == "" && !isE2EUndecided(err) {
 		id := serverFaultID(nil)
 		slog.Warn("request failed on the server", slog.String("request_id", id),
@@ -528,6 +534,9 @@ func aiStatus(err error) int {
 	switch aiErrCode(err) {
 	case codeE2EEncrypted, codeE2EPlaintextRefused, codeE2EBoundary:
 		return http.StatusConflict
+	case codeE2EUnknown:
+		// The lookup failed, not the call: retry it.
+		return http.StatusServiceUnavailable
 	}
 	// An entry the storage could not answer for (issue #104): a state the
 	// caller can see and wait out, not a fault (writeAIError adds the code).

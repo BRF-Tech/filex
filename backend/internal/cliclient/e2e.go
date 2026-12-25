@@ -176,6 +176,6 @@ func (c *Client) WriteSmall(ctx context.Context, destDir RemotePath, name string
 
 // Rename gives the item a new name in the same folder.
 func (c *Client) Rename(ctx context.Context, item RemotePath, newName string) error {
-	_, err := c.rename(ctx, item, newName)
+	_, _, err := c.rename(ctx, item, newName, "")
 	return err
 }

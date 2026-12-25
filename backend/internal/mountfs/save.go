@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/cliclient"
@@ -26,7 +28,8 @@ import (
 // another one since. Then both are kept, the way the sync keeps both: the
 // server's file stays under the name, and this one is uploaded beside it as
 // `plan (conflict 2026-12-20 15.04).txt`. The program is told its close failed,
-// because the file of that name is not what it wrote.
+// because the file of that name is not what it wrote. A program that saves by
+// putting a new file in the document's place is replace.go's.
 
 // compareMax is the largest file that is fetched to see whether a newer
 // version is really another one.
@@ -46,6 +49,7 @@ func (c *content) save(ctx context.Context) error {
 func (c *content) trySave(ctx context.Context) error {
 	c.mu.Lock()
 	p, size, todo := c.path, c.size, c.dirty && !c.gone
+	c.sent = time.Now()
 	c.mu.Unlock()
 	if !todo {
 		return nil
@@ -197,8 +201,11 @@ func (c *content) saved(ver cliclient.FileVersion) {
 	c.mu.Lock()
 	c.there, c.dirty, c.baseSum = true, false, sum
 	c.become(ver)
-	p := c.path
+	c.now.sum = sum
+	p, now, sent, by := c.path, c.now, c.sent, slices.Collect(maps.Keys(c.writers))
+	c.writers = nil
 	c.mu.Unlock()
+	c.fs.ledger.uploaded(p, by, now, sent)
 	c.fs.Forget(p)
 	c.fs.putAttr(p, statOf(p, ver), nil)
 }

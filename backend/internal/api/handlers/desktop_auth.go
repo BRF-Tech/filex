@@ -610,6 +610,21 @@ func (h *DesktopAuth) exchange(w http.ResponseWriter, r *http.Request, connect b
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "code or verifier mismatch"})
 		return
 	}
+	plain, err := generateToken()
+	if err != nil {
+		writeInternal(w, r, "exchange", err)
+		return
+	}
+	if _, ok := h.issue(w, r, p, plain); !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"token": plain, "email": p.email})
+}
+
+// issue makes plain a grant's key, once whoever collects it has proved itself: the
+// account and its permission are looked at again now. False when a refusal was
+// written. Shared by the desktop's exchange and the phone's (device_pair.go).
+func (h *DesktopAuth) issue(w http.ResponseWriter, r *http.Request, p *desktopPending, plain string) (*model.APIToken, bool) {
 	ctx := r.Context()
 	u, err := h.store.GetUser(ctx, p.userID)
 	if err != nil || u == nil || auth.AccountBlock(ctx, h.store, u) != "" || !h.mayHold(ctx, u, p) {
@@ -617,12 +632,7 @@ func (h *DesktopAuth) exchange(w http.ResponseWriter, r *http.Request, connect b
 		// the account or taken the permission since. Nothing is minted.
 		h.refusedExchange(r, p, "account")
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "this account may not hold this credential"})
-		return
-	}
-	plain, err := generateToken()
-	if err != nil {
-		writeInternal(w, r, "exchange", err)
-		return
+		return nil, false
 	}
 	row, err := h.store.CreateAPIToken(ctx, &model.APIToken{
 		UserID:    p.userID,
@@ -640,7 +650,7 @@ func (h *DesktopAuth) exchange(w http.ResponseWriter, r *http.Request, connect b
 	})
 	if err != nil {
 		writeInternal(w, r, "exchange", err)
-		return
+		return nil, false
 	}
 	meta := map[string]any{"source": p.source, "label": p.label, "scope": p.scopes}
 	if row != nil {
@@ -656,7 +666,7 @@ func (h *DesktopAuth) exchange(w http.ResponseWriter, r *http.Request, connect b
 		UserID: &uid, Action: auditTokenIssued, TargetType: "user", TargetID: strconv.FormatInt(p.userID, 10),
 		Metadata: meta, IP: clientIP(r),
 	})
-	writeJSON(w, http.StatusOK, map[string]any{"token": plain, "email": p.email})
+	return row, true
 }
 
 // mayHold reports whether the person may still hold the kind of credential

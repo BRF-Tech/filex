@@ -282,24 +282,35 @@ describe('the explorer takes every OS drop through it', () => {
 
   it('makes a dropped folder the way New folder makes one, and uploads into each', () => {
     const drop = fn('uploadDrop');
-    expect(drop).toMatch(/await uploadDroppedTree\(tree, target, \{\s*mkdir: \(at, name\) => stay\(\(\) => createFolderAt\(at, name\)\),/);
+    expect(drop).toMatch(/await uploadDroppedTree\(tree, target, \{\s*mkdir,/);
+    expect(drop).toMatch(/made = await createFolderAt\(at, name, parent\.root \?\? ''\);/);
     // The whole tree is one batch (#144): each folder's call carries it and
     // takes its files out of it when the call ends.
-    expect(drop).toMatch(/upload: \(files, at\) => stay\(\(\) => uploadFiles\(files, at, \{ reload: false, batch \}\)\)\.finally\(\(\) => settle\(files\)\)/);
+    expect(drop).toMatch(/upload: \(files, at\) => uploadFiles\(files, at, \{ reload: false, batch, into: places\.get\(at\) \}\)\.finally\(\(\) => settle\(files\)\)/);
     expect(drop).toMatch(/await vault\.upload\(target, files\)/);
-    expect(drop.indexOf('e2eLocked.value'), 'a locked encrypted folder is refused before a folder is made').toBeLessThan(
-      drop.indexOf('uploadDroppedTree('),
-    );
-    expect(fn('submitNewFolder')).toMatch(/await createFolderAt\(dirWire, name\);/);
+    // A locked encrypted folder is refused before a folder is made in it.
+    const mkdir = drop.slice(drop.indexOf('const mkdir = '));
+    expect(mkdir.indexOf('open(await destinationIn(')).toBeGreaterThan(-1);
+    expect(mkdir.indexOf('open(await destinationIn(')).toBeLessThan(mkdir.indexOf('createFolderAt('));
+    expect(fn('submitNewFolder')).toMatch(/await createFolderAt\(dirWire, name, into\.root \?\? ''\);/);
   });
 
-  it('stops the rest of a tree when the screen leaves the encrypted folder it was dropped in', () => {
-    // uploadFiles encrypts by the folder ON SCREEN; a tree is many calls of it.
+  it('encrypts by the folder the files go into, never by the one on screen', () => {
     const drop = fn('uploadDrop');
-    const at = drop.indexOf('const e2eAtDrop = e2eDropState();');
+    const at = drop.indexOf('const onScreen = destinationOnScreen(target);');
     expect(at, 'read in the drop handler, before the walk awaits').toBeGreaterThan(-1);
     expect(at).toBeLessThan(drop.indexOf('await readDrop(sources)'));
-    expect(drop).toMatch(/e2eDropState\(\) === e2eAtDrop \? go\(\) : Promise\.reject\(/);
-    expect(fn('e2eDropState')).toMatch(/e2eActive\.value \? `\$\{e2eRoot\.value\}\|\$\{e2eUnlocked\.value \? 'open' : 'locked'\}` : ''/);
+    const upload = fn('uploadFiles');
+    expect(upload).toMatch(/let into = opts\.into \?\? destinationOnScreen\(target\);/);
+    expect(upload).toMatch(/e2eEncryptUploads\(list, target, into\.root\)/);
+    // The screen is believed only when it says "encrypted": search results
+    // show no encrypted root in a folder that is one.
+    expect(fn('destinationOnScreen')).toMatch(/if \(!root \|\| /);
+    expect(fn('uploadDestinationOf')).toMatch(/return destinationOnScreen\(target\) \?\? destinationOf\(await api\.index\(target\)\);/);
+    const retry = fn('retryUploadJob');
+    expect(retry).toMatch(/if \(sealedFor === undefined\) \{\s*await uploadFiles\(\[file\], target\);/);
+    expect(retry).toMatch(/\(await uploadDestinationOf\(target\)\)\.root !== sealedFor/);
+    // The state of the screen is not what the choice is made by.
+    for (const body of [drop, upload]) expect(body).not.toMatch(/e2eUnlocked\.value|e2eLocked\.value/);
   });
 });

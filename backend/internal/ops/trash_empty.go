@@ -195,7 +195,10 @@ func (s *Service) SubmitTrashEmpty(ctx context.Context, req TrashEmptyRequest) (
 	// on what "in the trash" meant.
 	n, b, err := s.trashEmptier.Tally(ctx, trashJob(op))
 	if err != nil {
-		s.fail(context.WithoutCancel(ctx), op, err.Error())
+		// The row waits still, which settle does not end.
+		_, _ = s.db.ExecContext(context.WithoutCancel(ctx), s.q(
+			`UPDATE pending_ops SET status=?, error=?, finished_at=CURRENT_TIMESTAMP, failed=total WHERE id=? AND status=?`),
+			StatusFailed, err.Error(), id, StatusPending)
 		return nil, err
 	}
 	if _, err := s.db.ExecContext(ctx, s.q(`UPDATE pending_ops SET total=? WHERE id=?`), n, id); err != nil {
@@ -263,7 +266,7 @@ func (s *Service) runTrashEmpty(ctx, life context.Context, op *Op, ch *cancelHan
 		return // withdrawn while it waited; Cancel already wrote the row
 	}
 	done, failed := baseDone+res.Scanned, baseFailed+res.Failed
-	if err != nil && !ch.cancelled.Load() && life.Err() != nil {
+	if err != nil && life.Err() != nil && s.leave(op.ID, ch) {
 		// The server is stopping. The row stays as it is — requeued at the
 		// next boot, where the run carries on from what is left.
 		_, _ = s.db.ExecContext(wctx, s.q(`UPDATE pending_ops SET done=?, failed=? WHERE id=?`), done, failed, op.ID)
@@ -288,9 +291,7 @@ func (s *Service) runTrashEmpty(ctx, life context.Context, op *Op, ch *cancelHan
 		slog.Int("scanned", done),
 		slog.Int("failed", failed),
 		slog.Int64("bytes", res.Bytes))
-	_, _ = s.db.ExecContext(wctx, s.q(
-		`UPDATE pending_ops SET status=?, error=?, done=?, failed=?, finished_at=CURRENT_TIMESTAMP WHERE id=?`),
-		status, msg, done, failed, op.ID)
+	s.settle(op.ID, `status=?, error=?, done=?, failed=?, finished_at=CURRENT_TIMESTAMP`, status, msg, done, failed)
 }
 
 // resumeTrashEmpties starts every OpTrashEmpty row a previous process left
@@ -364,14 +365,13 @@ func (s *Service) lifeCtx() context.Context {
 	return s.life
 }
 
-// stopBackground ends the background runs and waits for them; the rows stay
-// as they are, for the next boot to resume.
-func (s *Service) stopBackground() {
+// endLife ends the background runs; the rows stay as they are, for the next
+// boot to resume.
+func (s *Service) endLife() {
 	s.lifeMu.Lock()
 	if s.lifeCancel != nil {
 		s.lifeCancel()
 	}
 	s.life, s.lifeCancel = nil, nil
 	s.lifeMu.Unlock()
-	s.bg.Wait()
 }

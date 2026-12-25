@@ -316,6 +316,11 @@ and a `curl` line, and replaces or deletes it
 ([docs/UPLOADERS.md](https://github.com/BRF-Tech/filex/blob/main/docs/UPLOADERS.md)).
 The web app, the admin panel and the desktop app mount this one.
 
+Since 0.74.2 the **Devices** tab is exported too, as `DevicesPanel`: the filex
+apps signed in to the account, each with **Disconnect**, and, for a host that
+holds the person's own session, **Connect a phone** with a QR code
+([docs/BACKEND.md](https://github.com/BRF-Tech/filex/blob/main/docs/BACKEND.md#connecting-a-phone-with-a-qr-code)).
+
 ### Code, and short links
 
 `CodeEditor` is the box of source code filex edits in - its Monaco editor

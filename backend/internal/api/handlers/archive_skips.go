@@ -23,6 +23,12 @@ const (
 	// skipNameTooLong: longer than the storage (or the extraction's own
 	// workspace disk) holds - over 255 bytes in one name on a Linux disk.
 	skipNameTooLong = "name_too_long"
+	// skipEncryptedFolder: not for its name, but for where it would land:
+	// unencrypted inside an end-to-end encrypted folder (plaintext_doors.go).
+	skipEncryptedFolder = "encrypted_folder"
+	// skipNotExtracted: the same, to somebody who may not see that folder.
+	// It says nothing of the folder.
+	skipNotExtracted = "not_extracted"
 )
 
 // memberSkipsShown bounds the list an answer carries; the rest are counted in
@@ -125,6 +131,10 @@ func skipReasonWords(reason string) string {
 		return "its path leaves the destination"
 	case skipNameTooLong:
 		return "the name is too long for this storage"
+	case skipEncryptedFolder:
+		return "it would land unencrypted in an encrypted folder"
+	case skipNotExtracted:
+		return "it cannot be extracted there"
 	default:
 		return "a name filex does not allow"
 	}

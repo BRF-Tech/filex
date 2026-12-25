@@ -33,6 +33,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brf-tech/filex/backend/internal/nameturn"
 	"github.com/brf-tech/filex/backend/internal/rowgate"
 	"github.com/brf-tech/filex/backend/internal/storage"
 )
@@ -220,6 +221,8 @@ func (s *Service) runRename(ctx context.Context, drv storage.Driver, op *Op, src
 	if err := s.refuseUnsettledEncryption(work, drv, op, src, dst); err != nil {
 		return err
 	}
+	// One rename at a time per name, with the explorer's own (nameturn).
+	defer nameturn.Renames.Wait(op.StorageID, src, dst)()
 	// ⚠ The storage's row gate, from the first byte that moves to the last row
 	// that follows (internal/rowgate, issue #192). Without it a scan running
 	// beside the rename saw the folder half way - listed in its parent before

@@ -32,7 +32,8 @@ import (
 // desktop, not a corner case.
 //
 // Forms (a form field on the multipart upload, a query parameter on a staged
-// commit):
+// commit, `expect` in the body of a rename - where `none` never holds, there
+// being a file to rename):
 //
 //	expect=none            the target must not exist yet
 //	expect=<size>:<mtime>  the target must be a file whose LISTING signature
@@ -49,6 +50,10 @@ import (
 // client is no worse off than before, and the next round still reconciles.
 
 const uploadExpectNone = "none"
+
+// errChangedMeanwhile is a precondition that held when it was first asked and
+// not once the storage was held (vfRename).
+var errChangedMeanwhile = errors.New("the file changed meanwhile")
 
 // errPreconditionBody is the fixed 412 body.
 var errPreconditionBody = map[string]string{

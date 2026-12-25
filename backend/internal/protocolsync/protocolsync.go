@@ -49,10 +49,12 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/nameturn"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/realtime"
 	"github.com/brf-tech/filex/backend/internal/search"
@@ -586,6 +588,11 @@ func (s *Syncer) MoveRows(ctx context.Context, st *model.Storage, srcRel, dstRel
 	if s.savedByRename(ctx, st, srcClean, dstClean) {
 		return true
 	}
+	// A save that ends just now may be giving a document its row back on this
+	// name, and all that goes with it (adoptStanding): whichever comes second
+	// sees what the first did. So the turn comes before anything moves.
+	letGo := sync.OnceFunc(nameturn.Rows.Wait(st.ID, srcClean, dstClean))
+	defer letGo()
 	s.moveGrants(ctx, st, srcClean, dstClean)
 	s.moveAppState(ctx, st, srcClean, dstClean)
 	node, _ := s.Store.GetNodeByPath(ctx, st.ID, pathkey.Hash(st.ID, srcClean))
@@ -659,6 +666,7 @@ func (s *Syncer) MoveRows(ctx context.Context, st *model.Storage, srcRel, dstRel
 		n.Name = path.Base(newPath)
 		s.IndexNode(ctx, n)
 	}
+	letGo()
 	if node.Path != dstClean {
 		return false
 	}

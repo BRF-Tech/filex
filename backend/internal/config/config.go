@@ -30,10 +30,20 @@ import (
 	"github.com/brf-tech/filex/backend/internal/secheaders"
 )
 
+// DefaultShutdownTimeout and MinShutdownTimeout: see Config.ShutdownTimeout.
+const (
+	DefaultShutdownTimeout = 8 * time.Second
+	MinShutdownTimeout     = 2 * time.Second
+)
+
 // Config is the top-level runtime configuration object.
 type Config struct {
-	Listen    string `yaml:"listen"`
-	PublicURL string `yaml:"public_url"`
+	Listen string `yaml:"listen"`
+	// ShutdownTimeout is how long a stopping server takes at most, the jobs
+	// it finishes included (FILEX_SHUTDOWN_TIMEOUT; default 8s, under the 10
+	// seconds Docker gives a container before it kills it).
+	ShutdownTimeout time.Duration `yaml:"shutdown_timeout"`
+	PublicURL       string        `yaml:"public_url"`
 	// PublicURLSet reports whether the operator actually chose PublicURL,
 	// rather than inheriting DefaultPublicURL.
 	//
@@ -1113,9 +1123,10 @@ type CORSConfig struct {
 func Default() Config {
 	home, _ := os.UserHomeDir()
 	return Config{
-		Listen:    "0.0.0.0:5212",
-		PublicURL: DefaultPublicURL,
-		DataDir:   filepath.Join(home, ".filex"),
+		ShutdownTimeout: DefaultShutdownTimeout,
+		Listen:          "0.0.0.0:5212",
+		PublicURL:       DefaultPublicURL,
+		DataDir:         filepath.Join(home, ".filex"),
 		// Fail-closed by default -- see the field docs on Config.
 		VersionsOnOverwrite: true,
 		VersionsFailOpen:    false,
@@ -1389,6 +1400,15 @@ func Load(path string) (Config, error) {
 	if cfg.Upload.StagingTTL <= 0 {
 		cfg.Upload.StagingTTL = 24 * time.Hour
 	}
+	if cfg.ShutdownTimeout < MinShutdownTimeout {
+		if cfg.ShutdownTimeout != 0 {
+			slog.Warn("config: shutdown_timeout is too short; using the shortest",
+				slog.String("value", cfg.ShutdownTimeout.String()), slog.String("shortest", MinShutdownTimeout.String()))
+			cfg.ShutdownTimeout = MinShutdownTimeout
+		} else {
+			cfg.ShutdownTimeout = DefaultShutdownTimeout
+		}
+	}
 	if cfg.Upload.SweepInterval <= 0 {
 		cfg.Upload.SweepInterval = time.Hour
 	}
@@ -1485,6 +1505,13 @@ func expandHome(p string) string {
 
 // applyEnv overrides the config from FILEX_* environment variables.
 func applyEnv(c *Config) {
+	if v := strings.TrimSpace(os.Getenv("FILEX_SHUTDOWN_TIMEOUT")); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			c.ShutdownTimeout = d
+		} else {
+			slog.Warn("config: FILEX_SHUTDOWN_TIMEOUT is not a Go duration; keeping default", slog.String("value", v))
+		}
+	}
 	if v := os.Getenv("FILEX_LISTEN"); v != "" {
 		c.Listen = v
 	}

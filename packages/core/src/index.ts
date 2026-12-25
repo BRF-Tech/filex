@@ -1192,6 +1192,9 @@ export type { SSHPublicKey, SSHConnection } from './types/SSHKeys';
 export type { NFSExport, NFSConnection, NFSExportCreated } from './types/NFSExports';
 export type { ApiToken, ApiTokenCreated, ApiTokenRequest } from './types/Tokens';
 export { default as UploadersPanel } from './components/UploadersPanel.vue';
+export { default as DevicesPanel } from './components/DevicesPanel.vue';
+export { connectedApps } from './lib/userSettingsHost';
+export type { DevicePairing, DevicePairingStart, DevicePairingState } from './types/Devices';
 export type {
   Uploader,
   UploaderMade,

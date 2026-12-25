@@ -27,6 +27,7 @@ package ops
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"path"
 	"sort"
@@ -54,7 +55,12 @@ func (s *Service) SetDeleteWorkers(n int) {
 // runDeletes trashes a delete job's items with a bounded pool, updates
 // op.Done and op.Failed, and returns the last error seen (the job's error
 // message when anything failed).
-func (s *Service) runDeletes(ctx context.Context, drv, dstDrv storage.Driver, op *Op) error {
+//
+// rest is what a stopping server left of the job, for the next start: the
+// items it had not reached and the ones it cut off. An item that is done is
+// not in it, so a file somebody puts at its old name meanwhile is not deleted.
+func (s *Service) runDeletes(ctx context.Context, drv, dstDrv storage.Driver, op *Op, ch *cancelHandle) (rest []string, last error) {
+	base := s.deletedBefore(ctx, op)
 	top, nested := topMostSources(op.Sources)
 	workers := s.deleteWorkers
 	if workers < 1 {
@@ -67,10 +73,13 @@ func (s *Service) runDeletes(ctx context.Context, drv, dstDrv storage.Driver, op
 	var done, failed atomic.Int64
 	var errMu sync.Mutex
 	var lastErr error
+	ended := make([]bool, len(top))
+	done.Store(int64(base.Done))
+	failed.Store(int64(base.Failed))
 	gate := &progressGate{every: time.Second, now: time.Now}
 	report := func() {
 		gate.maybe(func() {
-			_, _ = s.db.ExecContext(ctx, s.q(`UPDATE pending_ops SET done=?, failed=? WHERE id=?`),
+			_, _ = s.db.ExecContext(context.WithoutCancel(ctx), s.q(`UPDATE pending_ops SET done=?, failed=? WHERE id=?`),
 				done.Load(), failed.Load(), op.ID)
 		})
 	}
@@ -84,7 +93,12 @@ func (s *Service) runDeletes(ctx context.Context, drv, dstDrv storage.Driver, op
 			for i := range jobs {
 				// The item plus everything it takes along with it.
 				weight := int64(1 + nested[i])
-				if err := s.runOne(ctx, drv, dstDrv, op, top[i]); err != nil {
+				err := s.runOne(ctx, drv, dstDrv, op, top[i])
+				if err != nil && stopping(ctx, ch) {
+					continue // cut off, not failed
+				}
+				ended[i] = true // this worker's alone until wg.Wait
+				if err != nil {
 					failed.Add(weight)
 					errMu.Lock()
 					lastErr = err
@@ -111,7 +125,44 @@ func (s *Service) runDeletes(ctx context.Context, drv, dstDrv storage.Driver, op
 	wg.Wait()
 
 	op.Done, op.Failed = int(done.Load()), int(failed.Load())
-	return lastErr
+	if lastErr != nil && stopping(ctx, ch) {
+		s.noteFailure(ctx, op, lastErr)
+	}
+	if !stopping(ctx, ch) {
+		return nil, lastErr
+	}
+	over := map[string]bool{}
+	for i, src := range top {
+		if ended[i] {
+			over[normOpPath(src)] = true
+		}
+	}
+	for _, src := range op.Sources {
+		p, out := normOpPath(src), false
+		for q := p; q != "" && !out; q = parentOf(q) {
+			out = over[q]
+		}
+		if !out && !(p == "" && over[p]) {
+			rest = append(rest, src)
+		}
+	}
+	return rest, lastErr
+}
+
+// deletedBefore is what the runs before this one counted, when the row holds
+// only the items they left (returnStopped). A row with all its items - a new
+// one, or one a killed process left - counts from nothing: an item that is
+// gone already is done at once.
+func (s *Service) deletedBefore(ctx context.Context, op *Op) stopBase {
+	if len(op.Sources) >= op.Total {
+		return stopBase{}
+	}
+	var b stopBase
+	raw, err := s.itemStep(ctx, op, baseKey)
+	if err != nil || json.Unmarshal([]byte(raw), &b) != nil || b.Done+b.Failed != op.Total-len(op.Sources) {
+		return stopBase{Done: op.Total - len(op.Sources)}
+	}
+	return b
 }
 
 // topMostSources drops every source that lies inside another source of the

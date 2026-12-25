@@ -21,13 +21,18 @@ import (
 	"testing"
 	"time"
 
+	promtestutil "github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/api"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/metrics"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/notify"
+	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // flakyTransferStore fails the "stored" flip the given number of times — the
@@ -234,4 +239,33 @@ func TestStagedTransfer_ARowItCannotDeleteIsHandedToTheSweeper(t *testing.T) {
 	sess, err = f.store.GetStagedUpload(context.Background(), sessionID)
 	require.NoError(t, err)
 	assert.Equal(t, model.StagedUploadFailed, sess.State)
+}
+
+// A commit that is cancelled without its transfer running (it waited in the
+// queue, or a stopping server had cut it off) left its session "committing":
+// it could not be aborted, no sweep took it, and RecoverUnstored leaves a file
+// with a session alone.
+func TestStagedCommit_CancelledUnrunItIsOver(t *testing.T) {
+	f := newStagedFixture(t)
+	ctx := context.Background()
+	id := f.beginAndPut(t, "bekleyen.bin", randomBytes(5000), []int{0, 1})
+	n := f.seedUnstoredFile(t, "bekleyen.bin", model.TransferStateStaged, 5000, time.Now(), nil, nil)
+	require.NoError(t, f.store.AttachStagedUploadTarget(ctx, id, n.ID, 1))
+	require.NoError(t, f.store.UpdateStagedUploadState(ctx, id, model.StagedUploadCommitting, ""))
+
+	f.deps.StagedUploads.RecoverUnstored(ctx)
+	require.Equal(t, http.StatusConflict, f.abort(t, id), "RecoverUnstored does not end it")
+
+	sink := &whFakeSink{ch: make(chan notify.Event, 8)}
+	writehook.Configure(nil, sink)
+	t.Cleanup(func() { writehook.Configure(nil, nil) })
+	failed := promtestutil.ToFloat64(metrics.StagedFailed)
+	f.deps.StagedUploads.JobEnded(ctx, &ops.Op{Kind: ops.OpUploadCommit, Sources: []string{id}, Status: ops.StatusCancelled})
+	assert.Equal(t, failed, promtestutil.ToFloat64(metrics.StagedFailed), "counted as a failed upload")
+	assert.Empty(t, sink.ch, "who cancelled it is told that it could not be uploaded")
+	sess, err := f.store.GetStagedUpload(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, model.StagedUploadFailed, sess.State)
+	assert.Equal(t, model.TransferStateFailed, f.nodeState(t, n.ID))
+	assert.Equal(t, http.StatusOK, f.abort(t, id))
 }

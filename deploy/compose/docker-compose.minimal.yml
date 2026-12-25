@@ -14,9 +14,13 @@
 services:
   filex:
     image: ghcr.io/brf-tech/filex:latest
+    # Longer than FILEX_SHUTDOWN_TIMEOUT below: a stop lets running jobs finish
+    # or puts them back in the queue.
+    stop_grace_period: 30s
     ports:
       - "5212:5212"
     environment:
+      FILEX_SHUTDOWN_TIMEOUT: 25s
       # ⚠ Must be the URL users actually open in the browser — every share
       # link and every link in an e-mail is built on it. `http://localhost:5212`
       # is only right on the machine running this file; on a server, behind a

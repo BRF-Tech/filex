@@ -149,6 +149,8 @@ type FS struct {
 	current map[string]*content
 	open    map[*content]struct{}
 	nonce   atomic.Int64
+	// ledger is which version each program here has of a document (replace.go).
+	ledger *ledger
 
 	mu    sync.Mutex
 	attrs map[string]attrEntry
@@ -198,6 +200,7 @@ func New(cfg Config) (*FS, error) {
 	f := &FS{
 		cfg: cfg, attrs: map[string]attrEntry{}, spaces: map[string]spaceEntry{},
 		current: map[string]*content{}, open: map[*content]struct{}{},
+		ledger: newLedger(),
 	}
 	f.blocks = newBlockCache(cfg.CacheBlocks)
 
@@ -446,13 +449,15 @@ func (f *FS) Remove(ctx context.Context, p string) error {
 			return err
 		}
 	}
+	f.ledger.removed(normalize(p))
 	f.forgetOpen(held)
 	f.Forget(p)
 	return nil
 }
 
 // Rename moves a path. What is written there and not uploaded yet is uploaded
-// first, so that the server has the file it is asked to move.
+// first, so that the server has the file it is asked to move. A new file that
+// takes a document's name this way is a save of it (replace.go).
 func (f *FS) Rename(ctx context.Context, oldPath, newPath string) error {
 	if f.cfg.ReadOnly {
 		return errReadOnly
@@ -460,6 +465,12 @@ func (f *FS) Rename(ctx context.Context, oldPath, newPath string) error {
 	if f.isRoot(oldPath) || f.isRoot(newPath) {
 		return os.ErrPermission
 	}
+	// ⚠ Taken first: what follows may wait minutes for an upload, and the
+	// document this file is a save of did not leave its name any longer ago for
+	// that.
+	asked := time.Now()
+	from, to := normalize(oldPath), normalize(newPath)
+	f.finish(from)
 	f.moving.Lock()
 	defer f.moving.Unlock()
 	held, release := f.hold(oldPath)
@@ -469,14 +480,49 @@ func (f *FS) Rename(ctx context.Context, oldPath, newPath string) error {
 			return err
 		}
 	}
-	src, _ := f.remoteOf(oldPath)
-	dst, _ := f.remoteOf(newPath)
-	if _, err := f.cfg.Client.Move(ctx, src, dst); err != nil {
+	fresh, read, gone := f.ledger.about(from, to, asked)
+	back := gone != nil && gone.to == from // the document itself, put back
+	arrives := gone != nil && !back && fresh != nil
+	if arrives {
+		if err := f.replacing(ctx, to, gone, fresh.by, fresh.begun, fresh.of); err != nil {
+			return err
+		}
+	}
+	src, _ := f.remoteOf(from)
+	dst, _ := f.remoteOf(to)
+	var mine *reading
+	switch {
+	case back:
+		mine = gone.stood()
+	case fresh != nil:
+		mine = fresh.of
+	}
+	was, err := f.move(ctx, src, dst, mine, read && !arrives)
+	if err != nil {
 		return err
 	}
 	f.moveOpen(oldPath, newPath)
 	f.Forget(oldPath)
 	f.Forget(newPath)
+
+	f.ledger.settled(to)
+	f.ledger.moved(from, to)
+	if read && !back && !arrives {
+		was.to = to
+		f.ledger.leaves(from, was)
+	}
+	if back {
+		f.ledger.cameBack(to, gone, was)
+	}
+	if fresh == nil || back {
+		return nil
+	}
+	if arrives {
+		f.ledger.arrived(from, to)
+	}
+	if now := f.landed(ctx, dst, mine, was); now != nil {
+		f.ledger.saved(to, fresh.by, now)
+	}
 	return nil
 }
 

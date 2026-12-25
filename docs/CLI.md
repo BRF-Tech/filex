@@ -722,14 +722,50 @@ taken.
   newer date with the same bytes is not a conflict (they are compared up to
   64 MiB), and a file that was deleted on the server while you were editing it is
   saved again.
+- **Neither is it when a program saves by replacing the file**, as Word,
+  PowerPoint and Excel do. The mount remembers which version of a document each
+  program read or saved last, also after the program has closed it. If the
+  document that is replaced is a newer one, somebody else saved it: that version
+  is kept beside yours, as `report (conflict 2026-12-20 15.04).docx`, and the
+  window `filex mount` runs in says so. Here the version just saved has the name,
+  and the *other* one the second name: the program goes on with the file it has
+  just put there. The other version is kept before anything is replaced; if it
+  cannot be, the save fails and the document stays as it is on the server. A
+  second file is made once for each version of the other person, not at every
+  save. The person who saved first sees the second file in the folder and gets no
+  message.
 - **What cannot be uploaded is not thrown away.** If the server cannot be reached
   or refuses the file when the last program closes it, it is kept in
   `~/.filex/unsaved`, and the window `filex mount` runs in says where.
 
-⚠ The comparison is with the version a program *opened*. One that reads a file,
-closes it, and writes it back an hour later replaces what is there by then, on this
-drive as on any network drive. The storage's version history, where it is on, has
-the version that was replaced.
+⚠ What this does not see:
+
+- A program that reads a file, closes it, and later writes into *the same file*
+  replaces what is there by then, on this drive as on any network drive: the
+  comparison is with the version it opened to write.
+- A program that deletes the document and then puts a new file under its name.
+  The version it deleted is in the trash.
+- A document saved by a program that has not read it on this mount since the
+  mount started, or that reads it with one program and saves it with another.
+- A new version the same program has read before it saves, also in passing: the
+  preview in its Open window counts. It is taken to know that version, though you
+  may not have seen it.
+- What was read long ago, after a program has gone through thousands of files: the
+  mount remembers the last 4096 readings, and those of a program that reads very
+  many files go first. A document that is still open is never forgotten.
+- Files over 64 MiB are compared by size and date, not by their bytes. One that
+  only got a new date counts as changed. With a server older than this CLI, or a
+  program that moves the old version to another folder, a storage that dates a
+  file anew at every rename (S3) can therefore get a second file at each save of
+  such a document.
+
+Where the storage's version history is on, it has the version that was replaced
+in the first case. An upload that takes longer than two minutes is still compared,
+but the server may record the save as a new document then, with the old one and its
+history in the trash. On S3 the old version is downloaded once to compare it (up to
+64 MiB), and that time counts towards the two minutes too
+([TRASH-VERSIONING.md](TRASH-VERSIONING.md#programs-that-save-by-replacing-the-file)). There is no locking between computers: two people can open one
+document for editing, and neither is told that the other has it open.
 
 The drive's size and free space (`df`, Explorer) are the server's figures for the
 mounted path: the storage's disk, or your storages added up when the whole list is

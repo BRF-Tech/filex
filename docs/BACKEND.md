@@ -332,6 +332,54 @@ the kind of grant follows from `redirect_uri`.
   viewer, `comments:rw` only when asked; labelled `<name> (<host>)`). The
   account must still be enabled and hold the permission when it is minted.
 
+### Connecting a phone with a QR code
+
+The person is signed in in the browser; the phone scans a code there. Servers
+that have it say `device_qr: true` in `GET /api/files/capabilities`.
+
+| Route | Caller | Body → answer |
+|---|---|---|
+| `POST /api/auth/device/start` | a browser session (`access.desktop`) | no body → `{id, link, qr_svg, address, loopback, expires_in}` |
+| `POST /api/auth/device/claim` | anonymous: the ticket is what lets it ask | `{ticket, challenge, name}` → `{claim, email, instance, name, check, expires_in}` |
+| `GET /api/auth/device/{id}` | the browser session that started it | `{id, state, expires_in, name, choices, reason, token_id}` |
+| `POST /api/auth/device/{id}/allow` | the same browser session (`access.desktop`) | `{check}`: the number the person picked → as above |
+| `DELETE /api/auth/device/{id}` | the same browser session | ends the code → as above |
+| `POST /api/auth/device/exchange` | anonymous: the `verifier` is the proof | `{claim, verifier}` → `202 {state: "claimed"}` until the browser allows it, then `{token, email}`, the same one until it is confirmed |
+| `POST /api/auth/device/confirm` | the same proof | `{claim, verifier}` → `{ok: true}`: the phone has the token, and it becomes a key. `202` while that is being done: ask again |
+| `POST /api/auth/device/leave` | the same proof | `{claim, verifier}` → `{ok: true}`: the person said no on the phone |
+
+- `link`, which the QR holds, is `filex://connect?server=<address>&ticket=<ticket>`.
+  The ticket is 32 random bytes, for one phone, for two minutes; it is never a
+  key. `loopback` says the address is this computer's own (`localhost`), which
+  no phone reaches.
+- `state` is `waiting`, `claimed` (a phone asks), `allowed`, `connected`,
+  `refused` or `expired`. The two answers, on the phone and in the browser, have
+  five minutes together.
+- `check` is a two-digit number the phone shows. The browser is given three
+  numbers, `choices`, and not which of them it is: the person picks the one on
+  the phone. Another one ends the pairing (`state: "refused"`,
+  `reason: "wrong_number"`).
+- A pairing belongs to the browser session that started it. Signed out there, or
+  the password changed, it is over: `403 device_refused` (or `410` for a code
+  nobody scanned yet).
+- The token is not a key until `confirm`. An answer lost on the way is asked for
+  again until the pairing's five minutes are up, and for two minutes at least; a
+  phone that never confirms leaves no key behind, and `state` never says
+  `connected`.
+- `challenge` is the S256 of the phone's `verifier` (PKCE). A wrong verifier
+  ends the pairing (`403 device_refused`), and so does Cancel.
+- `410 device_code_expired`: the code is unknown, ran out, or was shown at
+  another tenant's address. `409 device_code_used`: another phone scanned it.
+  `429 connect_rate_limited`: too many attempts from one network.
+- An API token is refused at the browser's half (`403`,
+  `reason: "session_required"`).
+- The key is the desktop app's: kind `user`, source `desktop`, the same scopes
+  (a viewer's without `delete`), made at the confirmation, when the account and
+  its permission are looked at again. The audit log records `auth.device_allowed`
+  and `auth.connect_token_issued`.
+- A code lives in the memory of one process: with several replicas, keep
+  `/api/auth/` on sticky sessions, as for the desktop's sign-in.
+
 ### `GET /api/auth/me` ![user](https://img.shields.io/badge/-user-blue)
 **Response 200**
 ```json
@@ -710,7 +758,8 @@ and **`kind`** says what a row is (`folder`, `document`, `spreadsheet`,
 `other`) - the server's one rule, which the explorer's Type chip and a search's
 `type=` both use. Inside an end-to-end
 encrypted folder the answer also carries `e2e` and `e2e_root`, and an
-encrypted folder's own row `e2e: true`. A vault (encryption level 3,
+encrypted folder's own row `e2e: true`; `e2e_unknown: true` says that the
+database or the storage could not be asked, so the folder may be encrypted. A vault (encryption level 3,
 [E2E-VAULT-FORMAT.md](E2E-VAULT-FORMAT.md)) is marked as one: its row
 carries `e2e_vault: true`, and a listing of the vault folder or of anything
 in it carries `e2e_vault_root` (the vault folder's wire path) - what is
@@ -1003,7 +1052,19 @@ and nothing moves. When the backend cannot say whether the name is free, it is
 `503 { "code": "EXISTS_CHECK_FAILED" }`, never a rename on the chance. A rename
 that only changes the case (`a.txt` → `A.txt`) is allowed, also on a
 case-insensitive disk. Unlike a move, a rename is not given a `-copy` name: the
-person chose this one.
+person chose this one. Two renames onto one name at the same moment, sent here or
+queued, take turns: one gets it, the other is told `NAME_TAKEN`. The turns are
+kept by the process; two servers on one database do not see each other's.
+
+**`expect` (optional): only while the file is this version.** The body may carry
+`"expect": "<size>:<mtime ms>"`, the precondition of an upload. When the file is
+no longer that version, the answer is `412 { "code": "PRECONDITION_FAILED" }` and
+nothing moves. It is asked again right before the file moves. The answer to a
+rename that went through then carries `X-Filex-Version`: the file as it is under
+its new name (an object store dates it anew). A server older than this ignores
+`expect` and sends no such header, which is how a caller tells the two apart.
+(`filex mount` sends it. With `queued=1` it is asked before the job is queued, not
+again when the job runs, and the answer has no header.)
 
 ⚠ Before this, the rename replaced the file that had the name - not into the
 trash - and its catalogue row was dropped with its version history, shares and
@@ -2667,6 +2728,57 @@ does not exist does, so walking the sequential ids counts nothing.
 `status` is one of `pending | running | pausing | paused | ok | failed | partial | cancelling | cancelled` -
 `partial` when some sources failed and others did not, `cancelled` when
 somebody stopped it.
+
+### When the server stops
+
+Only a person cancels a job. One that the server stops in the middle of (an
+update, a restart) goes back to the queue as `pending`, with its counts, and
+the next start carries it on; so does one a killed process left `running`.
+
+- **Copy, move and delete within a storage**: items already counted are not
+  run again. Before a job touches an item it writes down where the item goes
+  (`op_transfer_steps`), so the run that carries on uses the same destination,
+  or the same trash key, instead of a second one. A copy keeps what is there
+  and writes what is missing or half-written; a move or a delete joins what is
+  left at the source to what had arrived, and a source goes only once its copy
+  is whole. What would land on a file somebody else put or changed there
+  meanwhile gets a free name beside it. filex knows such a file by its bytes.
+  On an object store a copy is there whole or not at all, so anything but the
+  whole copy is somebody else's. On any other storage a copy that stopped
+  leaves half a file, and a file somebody else put there in that time that is
+  empty, or that begins exactly as the source does, cannot be told from that
+  half: it is written over.
+- **Between storages**: the journal below.
+- **An upload being stored** (`upload-commit`) is written again from its staged
+  bytes; the uploader is not told that it failed.
+- **An app's job** (`plugin-action`) runs again from the beginning if it had
+  written none of its outputs. One that had begun to write them has a few
+  seconds (4.8 of the default 8, below) to write the rest. When that is not enough, or when the process was
+  killed in between, the job ends `failed` with the code `restarted`, its
+  `outputs` are the ones that are there, and `error_text` names them: run again
+  from the beginning, it would write those a second time.
+- **An archive job** cannot run again: what it does, a password included, was
+  only in memory. It ends `failed` with the code `restarted`.
+- **A rename, a restore or a purge** finishes the entry in hand first (above).
+
+A cancel that comes while the server stops counts: the answer to it and the
+row agree, and the job does not run at the next start. An app's job that is
+writing its last outputs then stops writing; the ones already written stay, as
+with any cancel.
+
+**How long it takes.** At most `FILEX_SHUTDOWN_TIMEOUT` (default `8s`): the
+jobs in hand get three quarters of it, and closing the storages, the search
+index and the database the rest. A step that does not end in time, on a network
+share that has stopped answering for instance, is left behind; its job's row
+stays `running` and the next start takes it up. Whoever stops the server has to
+wait longer than that before killing it (Docker's default is 10 seconds): see
+[DOCKER.md → Stopping](DOCKER.md#stopping).
+
+Two servers on one database, as during a rolling update, do not own their jobs
+yet: the one that starts takes up what the other is still running. The old one
+no longer changes a job the new one has ended, but the two can work on one job
+at the same time. Where long copies and moves are common, stop the old server
+before the new one starts (the Helm chart's default, `Recreate`).
 
 ### Transfer controls
 

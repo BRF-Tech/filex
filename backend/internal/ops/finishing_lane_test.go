@@ -284,6 +284,72 @@ func TestFinishingLane_AStopBetweenEntriesLeavesTheRestForTheNextStart(t *testin
 	assert.Subset(t, ht.seen(), []int64{1, 2, 3}, "an entry was never restored")
 }
 
+// A job the lane has claimed and not begun when the server stops waits again,
+// as it did before the claim: the next Run takes it, with no Migrate between.
+func TestFinishingLane_AStopBeforeTheFirstEntryPutsTheJobBack(t *testing.T) {
+	h := newHold()
+	h.let()
+	f, _ := newLaneFixture(t, func(d *local.Driver) storage.Driver { return d })
+	ht := &heldTrash{h: h}
+	f.svc.SetPurger(ht)
+	ctx := context.Background()
+	op, err := f.svc.Submit(ctx, ops.OpPurge, f.st.ID, []string{"1"}, "")
+	require.NoError(t, err)
+	run, cancel := context.WithCancel(ctx)
+	defer cancel()
+	claimed := make(chan struct{})
+	restore := ops.SetClaimHook(func(int64) { cancel(); close(claimed) })
+	go f.svc.Run(run)
+	<-claimed
+	f.svc.Stop()
+	restore()
+	mid, err := f.svc.Get(ctx, op.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ops.StatusPending, mid.Status, "nothing of it had begun")
+	assert.Nil(t, mid.StartedAt)
+	assert.Empty(t, ht.seen())
+
+	run2, cancel2 := context.WithCancel(ctx)
+	defer cancel2()
+	go f.svc.Run(run2)
+	defer f.svc.Stop()
+	assert.Equal(t, ops.StatusOK, statusWithin(t, f.svc, op.ID, 5*time.Second).Status)
+}
+
+// A job claimed whose row could not be read back is nobody's: it goes back to
+// the queue, and runs as soon as the row can be read.
+//
+// RED PROOF (2026-12-24): the row stayed `running` with no worker on it until
+// the server was started again.
+func TestFinishingLane_AClaimThatCannotBeReadBackWaitsAgain(t *testing.T) {
+	h := newHold()
+	h.let()
+	f, sqlDB := newLaneFixture(t, func(d *local.Driver) storage.Driver { return d })
+	f.svc.SetPurger(&heldTrash{h: h})
+	ctx := context.Background()
+	op, err := f.svc.Submit(ctx, ops.OpPurge, f.st.ID, []string{"1"}, "")
+	require.NoError(t, err)
+	// A row the claim can take and Get cannot read.
+	_, err = sqlDB.ExecContext(ctx, `UPDATE pending_ops SET created_at='unreadable' WHERE id=?`, op.ID)
+	require.NoError(t, err)
+	run, cancel := context.WithCancel(ctx)
+	go f.svc.Run(run)
+	time.Sleep(300 * time.Millisecond)
+	cancel()
+	f.svc.Stop()
+	var status string
+	require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT status FROM pending_ops WHERE id=?`, op.ID).Scan(&status))
+	assert.Equal(t, ops.StatusPending, status, "claimed, and nobody runs it")
+
+	_, err = sqlDB.ExecContext(ctx, `UPDATE pending_ops SET created_at=CURRENT_TIMESTAMP WHERE id=?`, op.ID)
+	require.NoError(t, err)
+	run2, cancel2 := context.WithCancel(ctx)
+	defer cancel2()
+	go f.svc.Run(run2)
+	defer f.svc.Stop()
+	assert.Equal(t, ops.StatusOK, statusWithin(t, f.svc, op.ID, 5*time.Second).Status)
+}
+
 // Stop does not wait without bound for a folder that takes minutes: past the
 // grace it returns, the row stays running (the next start carries it on), and
 // the job still writes how it ended if the process lives that long.

@@ -121,6 +121,19 @@ func (e *VersionChangedError) Error() string {
 	return e.Remote + ": the file changed on the server"
 }
 
+// namedVersion is the version an answer's headers name, or nil.
+func namedVersion(h http.Header) *FileVersion {
+	size, ms, _ := strings.Cut(h.Get(fileVersionHeader), ":")
+	n, err1 := strconv.ParseInt(size, 10, 64)
+	m, err2 := strconv.ParseInt(ms, 10, 64)
+	if err1 != nil || err2 != nil {
+		return nil
+	}
+	v := &FileVersion{Size: n, ModTime: time.UnixMilli(m), Exact: true, Transfer: h.Get(fileTransferHeader)}
+	v.Asked, _ = http.ParseTime(h.Get("Date"))
+	return v
+}
+
 // versionOf reads an answer's headers.
 func versionOf(resp *http.Response) (FileVersion, error) {
 	v := FileVersion{Size: -1, Transfer: resp.Header.Get(fileTransferHeader)}
@@ -136,17 +149,11 @@ func versionOf(resp *http.Response) (FileVersion, error) {
 	case http.StatusOK:
 		v.Size = resp.ContentLength
 	}
-	if h := resp.Header.Get(fileVersionHeader); h != "" {
-		size, ms, _ := strings.Cut(h, ":")
-		n, err1 := strconv.ParseInt(size, 10, 64)
-		m, err2 := strconv.ParseInt(ms, 10, 64)
-		if err1 == nil && err2 == nil {
-			if v.Size >= 0 && v.Size != n {
-				return v, fmt.Errorf("cliclient: the answer holds %d bytes of a file of %d", v.Size, n)
-			}
-			v.Size, v.ModTime, v.Exact = n, time.UnixMilli(m), true
-			return v, nil
+	if named := namedVersion(resp.Header); named != nil {
+		if v.Size >= 0 && v.Size != named.Size {
+			return v, fmt.Errorf("cliclient: the answer holds %d bytes of a file of %d", v.Size, named.Size)
 		}
+		return *named, nil
 	}
 	if v.Size < 0 {
 		return v, errors.New("cliclient: the server did not report a size")

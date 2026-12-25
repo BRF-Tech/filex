@@ -88,7 +88,8 @@ name - never as its neighbour without the space.
   437, the ZIP standard's, for any other. A member whose name no door accepts,
   or that is too long for the storage, is left out, and the result lists every
   member left out and why (`skipped`: `name_not_allowed`, `name_too_long`,
-  `unsafe_path`).
+  `unsafe_path`; [`encrypted_folder`](ARCHIVES.md) is about the folder, not
+  the name).
 - **Shared folders** open every file, a backslash in its name included, on a
   storage whose disk is not Windows'.
 - **WebDAV** reads `.` and `..` in a URL path as directions, never as names,

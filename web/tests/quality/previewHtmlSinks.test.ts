@@ -30,10 +30,12 @@ const PREVIEW_SINKS: Record<string, string[]> = {
 
 /**
  * Server-made markup that is not a file's content. The TOTP enrolment QR is
- * an SVG the server renders from the person's own secret.
+ * an SVG the server renders from the person's own secret; the code that
+ * connects a phone is drawn by the same server code.
  */
 const SERVER_MARKUP: Record<string, string[]> = {
   'components/UserSettingsDialog.vue': ['totpQr'],
+  'components/DevicesPanel.vue': ['shown.qr_svg'],
   // The administrator's texts (internal/templates slot.*): sanitized by the
   // server, and again here under the `slot` kind.
   'components/public/PublicShell.vue': ['slotTitle', 'slotIntro', 'slotFooter'],

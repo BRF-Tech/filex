@@ -21,6 +21,8 @@ export interface ApiToken {
    * from an older server.
    */
   permissions?: Record<string, string>;
+  /** Which door minted it: `desktop` for the desktop and phone apps' sign-in. */
+  source?: string;
   /** Per-token display identities for the audit trail; may be absent. */
   usernames?: string | null;
   created_at?: string;

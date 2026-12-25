@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -39,11 +40,13 @@ import (
 type renameSpy struct {
 	*local.Driver
 	moves    atomic.Int32
+	slow     time.Duration // how long a move takes before it changes anything
 	failStat string
 }
 
 func (d *renameSpy) Move(ctx context.Context, src, dst string) error {
 	d.moves.Add(1)
+	time.Sleep(d.slow)
 	return d.Driver.Move(ctx, src, dst)
 }
 
@@ -269,4 +272,30 @@ func TestRename_ToAFreeName_StillWorks(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Equal(t, "content", r.read(t, "c.txt"))
 	assert.EqualValues(t, 1, r.spy.moves.Load())
+}
+
+// Two renames onto one name at the same moment, both of which find it free: one
+// gets it, the other is told it is taken, and nobody's bytes are replaced.
+func TestRename_TwoOntoOneNameAtOnce(t *testing.T) {
+	r := newRenameRig(t)
+	r.file(t, "alice.tmp", "alice")
+	r.file(t, "bob.tmp", "bob")
+	r.spy.slow = 100 * time.Millisecond
+	codes := make(chan int, 2)
+	for _, who := range []string{"alice.tmp", "bob.tmp"} {
+		go func() {
+			codes <- callMutate(t, r.mh, "rename", map[string]any{"path": "main://", "item": "main://" + who, "name": "plan.docx"}).Code
+		}()
+	}
+	got := []int{<-codes, <-codes}
+	require.ElementsMatch(t, []int{http.StatusOK, http.StatusConflict}, got)
+	left, err := os.ReadDir(r.root)
+	require.NoError(t, err)
+	var bodies []string
+	for _, e := range left {
+		if !e.IsDir() {
+			bodies = append(bodies, r.read(t, e.Name()))
+		}
+	}
+	require.ElementsMatch(t, []string{"alice", "bob"}, bodies)
 }

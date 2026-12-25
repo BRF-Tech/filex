@@ -219,7 +219,7 @@ func TestLive_WritesAfterAFirstCloseAreSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "both lines on the server", func() bool {
-		b, _ := os.ReadFile(filepath.Join(r.root, "log.txt"))
+		b, _ := os.ReadFile(r.disk("log.txt"))
 		return string(b) == "one\ntwo\n"
 	})
 }
@@ -319,14 +319,14 @@ func TestLive_Costs(t *testing.T) {
 	r := newRig(t)
 	const files = 100
 	for i := range files {
-		if err := os.WriteFile(filepath.Join(r.root, fmt.Sprintf("f%03d.txt", i)), []byte("x"), 0o644); err != nil {
+		if err := os.WriteFile(r.disk(fmt.Sprintf("f%03d.txt", i)), []byte("x"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	film := pattern("f", 7<<20)
 	r.save("film.bin", film)
 	old := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(filepath.Join(r.root, "film.bin"), old, old); err != nil {
+	if err := os.Chtimes(r.disk("film.bin"), old, old); err != nil {
 		t.Fatal(err)
 	}
 	a := r.mounted(func(c *Config) { c.AttrTTL = time.Minute })

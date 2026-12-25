@@ -1134,7 +1134,7 @@ func (a *aiOps) Move(ctx context.Context, src, dst string) (out *aiEntry, err er
 		if dstDir == "." {
 			dstDir = ""
 		}
-		if err := e2e.GuardTransfer(ctx, lk, sSrc.ID, []string{relSrc}, sDst.ID, dstDir); err != nil {
+		if err := guardTransfer(ctx, lk, askStorages(ctx, a.resolver), sSrc.ID, []string{relSrc}, sDst.ID, dstDir); err != nil {
 			return nil, err
 		}
 	}
@@ -1786,7 +1786,7 @@ func (a *aiOps) Zip(ctx context.Context, sources []string, dest string) (*aiEntr
 		srcRels = append(srcRels, relSrc)
 	}
 	if lk, ok := a.store.(e2e.NodeByPathLookup); ok {
-		if gerr := e2e.GuardTransfer(ctx, lk, sDest.ID, srcRels, sDest.ID, destDir); gerr != nil &&
+		if gerr := guardTransfer(ctx, lk, askStorages(ctx, a.resolver), sDest.ID, srcRels, sDest.ID, destDir); gerr != nil &&
 			!(plaintextConsented(ctx) && errors.Is(gerr, e2e.ErrPlaintextIntoEncrypted)) {
 			return nil, gerr
 		}
@@ -2017,15 +2017,20 @@ func (a *aiOps) Unzip(ctx context.Context, src, destDir string) (int, int, membe
 	// encrypted on the storage), and before anything is written, so a
 	// refusal leaves nothing half-extracted.
 	if !plaintextConsented(ctx) {
-		roots := newE2eRoots(a.store)
+		ask := askStorage(ctx, a.resolver, sDst.ID).remembered()
+		judged := map[string]bool{}
 		for _, f := range zr.File {
 			safeRel, serr := sanitizeZipPath(names.name(f))
 			if serr != nil {
 				continue
 			}
-			target := strings.Trim(path.Join(dest, safeRel), "/")
-			if root := roots.of(ctx, sDst.ID, sDst.Name, target); root != "" {
-				return 0, refused, skips, a.plaintextRefusal(ctx, sDst, aiParent(target))
+			dir := aiParent(strings.Trim(path.Join(dest, safeRel), "/"))
+			if judged[dir] {
+				continue
+			}
+			judged[dir] = true
+			if err := a.plaintextRefusalAsking(ctx, ask, sDst, dir); err != nil {
+				return 0, refused, skips, err
 			}
 		}
 	}
