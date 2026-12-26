@@ -3677,6 +3677,17 @@ filex-explorer {
 .fe-opc > * {
   pointer-events: auto;
 }
+/* A panel docked at that edge keeps its own corner, where its Send button is:
+   the badge stands beside it. The widths are .fe-inspector's and
+   .fe-assistant's; a narrow explorer draws both over the badge instead. */
+.fe--beside-details .fe-opc {
+  inset-inline-end: 316px;
+  max-width: calc(100% - 332px);
+}
+.fe--beside-assistant .fe-opc {
+  inset-inline-end: 376px;
+  max-width: calc(100% - 392px);
+}
 
 .fe-opc__badge {
   display: flex;

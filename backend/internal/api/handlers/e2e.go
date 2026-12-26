@@ -401,7 +401,8 @@ func encryptedRootOwner(ctx context.Context, store db.Store, storageID int64, re
 // holding the escrow key, so inheriting it would deliver the warning to them
 // and to nobody else.
 func emitEscrowEvent(ctx context.Context, e notify.Event, scoped bool) {
-	if notifySink == nil {
+	sink := notifySink
+	if sink == nil {
 		return
 	}
 	if e.Actor == nil {
@@ -417,7 +418,7 @@ func emitEscrowEvent(ctx context.Context, e notify.Event, scoped bool) {
 				slog.Warn("notify: escrow event panic", slog.Any("recover", rec))
 			}
 		}()
-		if _, err := notifySink.Send(c, e); err != nil {
+		if _, err := sink.Send(c, e); err != nil {
 			slog.Warn("notify: escrow event send", slog.String("err", err.Error()))
 		}
 	}()

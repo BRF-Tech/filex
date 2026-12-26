@@ -25,6 +25,11 @@ export const COPIES = [
   'web/public/favicon.svg',
 ];
 
+/** The copies this checkout has: the public repository is without `site/`. */
+export function copiesIn(root = ROOT) {
+  return COPIES.filter((file) => !file.startsWith('site/') || fs.existsSync(path.join(root, 'site')));
+}
+
 /** The mark's two shapes, one line each. */
 export function shapes(vue) {
   const found = [...vue.matchAll(/<path\s([\s\S]*?)\/>/g)].map((m) => `<path ${m[1].trim().replace(/\s*\n\s*/g, ' ')}/>`);
@@ -62,7 +67,7 @@ export function withMark(text, drawn) {
 export function syncMark(root = ROOT, { write = false } = {}) {
   const drawn = shapes(fs.readFileSync(path.join(root, HOME), 'utf8').replace(/\r\n/g, '\n'));
   const differ = [];
-  for (const file of COPIES) {
+  for (const file of copiesIn(root)) {
     const at = path.join(root, file);
     const text = fs.readFileSync(at, 'utf8');
     const { out, count } = withMark(text, drawn);

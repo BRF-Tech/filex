@@ -28,7 +28,9 @@ func SetNotifySink(s notify.Service) { notifySink = s }
 // detached from the request's cancellation (the response returning must
 // not abort the delivery). Errors are logged, never surfaced.
 func emitFileEvent(ctx context.Context, e notify.Event) {
-	if notifySink == nil {
+	// Taken once: what is sent below goes where this request saw it go.
+	sink := notifySink
+	if sink == nil {
 		return
 	}
 	if e.Severity == "" {
@@ -51,7 +53,7 @@ func emitFileEvent(ctx context.Context, e notify.Event) {
 				slog.Warn("notify: file event panic", slog.Any("recover", rec))
 			}
 		}()
-		if _, err := notifySink.Send(c, e); err != nil {
+		if _, err := sink.Send(c, e); err != nil {
 			slog.Warn("notify: file event send",
 				slog.String("event", string(e.Event)),
 				slog.String("err", err.Error()))

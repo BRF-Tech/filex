@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { COPIES, HOME, shapes, syncMark, withMark } from '../../../scripts/sync-brand-mark.mjs';
+import { HOME, copiesIn, shapes, syncMark, withMark } from '../../../scripts/sync-brand-mark.mjs';
 
 const ROOT = path.resolve(__dirname, '../../..');
 const drawn = shapes(fs.readFileSync(path.join(ROOT, HOME), 'utf8').replace(/\r\n/g, '\n'));
@@ -17,7 +17,7 @@ describe('the filex mark', () => {
   });
 
   it('is the folder with "fx", nowhere the old one with a tick', () => {
-    for (const file of [HOME, ...COPIES]) {
+    for (const file of [HOME, ...copiesIn(ROOT)]) {
       expect(fs.readFileSync(path.join(ROOT, file), 'utf8'), file).not.toContain('11.5 17.5l3 2.5');
     }
   });

@@ -13396,6 +13396,8 @@ function closeRecoveryKey() {
       'fe--is-dragover': dragOver,
       'fe--density-compact': density === 'compact' /* cila:a density */,
       'fe--narrow': isNarrow /* bag:b4 */,
+      'fe--beside-details': showInspector && !isNarrow,
+      'fe--beside-assistant': showAssistant && assistantButton && !isNarrow,
     }"
     tabindex="-1"
     @dragenter="onDragEnter"

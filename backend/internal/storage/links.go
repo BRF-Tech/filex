@@ -70,6 +70,24 @@ func primaryOf(d Driver) Driver {
 	return d
 }
 
+// realPath is p with its links followed (on Windows its short names too). What
+// is not there yet stays as written under the folder that is: a place about to
+// be made is still seen to be inside the one it will be made in.
+func realPath(p string) string {
+	rest := ""
+	for at := p; ; {
+		if real, err := filepath.EvalSymlinks(at); err == nil {
+			return filepath.Join(real, rest)
+		}
+		up := filepath.Dir(at)
+		if up == at {
+			return p
+		}
+		rest = filepath.Join(filepath.Base(at), rest)
+		at = up
+	}
+}
+
 // Place names where a storage of this configuration keeps its files, so two
 // storages can be compared: the same place is the same text, and a place
 // inside another begins with it and a "/". Who signs in is left out: two
@@ -97,10 +115,7 @@ func Place(driver string, configJSON []byte) string {
 		if abs, err := filepath.Abs(p); err == nil {
 			p = abs
 		}
-		if real, err := filepath.EvalSymlinks(p); err == nil {
-			p = real
-		}
-		p = filepath.ToSlash(p)
+		p = filepath.ToSlash(realPath(p))
 		if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
 			p = strings.ToLower(p)
 		}

@@ -523,6 +523,7 @@ func TestImport_StopsWhenTheSourceDoes(t *testing.T) {
 		_, err := os.Stat(filepath.Join(f.Root, "d/0.txt"))
 		return err == nil
 	}, 10*time.Second, 10*time.Millisecond)
+	f.reading("1.txt") // not refused before it is asked for
 	f.Cloud.ForgetPasswords()
 	release()
 	got := f.wait(job.ID)

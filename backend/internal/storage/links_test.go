@@ -37,4 +37,7 @@ func TestPlace(t *testing.T) {
 	if at := Place("local", []byte(`{"path":"`+dir+`/in"}`)); !strings.HasPrefix(at, Place("local", []byte(`{"path":"`+dir+`"}`))+"/") {
 		t.Errorf("a place inside another does not begin with it: %q", at)
 	}
+	// ⚠ Red on the code before: only a path that is there had its links
+	// followed, so a folder not made yet was in another place than its parent.
+	same("local", `{"path":"`+dir+`/new/deep"}`, `{"path":"`+filepath.ToSlash(link)+`/new/deep"}`, true)
 }

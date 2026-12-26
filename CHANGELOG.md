@@ -276,6 +276,10 @@ page.
   job ran, and for a few minutes after it, a tap, a swipe or a scroll that
   began at the height of the badge did nothing, across the whole width of the
   list.
+- **The operations badge no longer covers a side panel's own buttons.** With
+  the AI assistant or the details panel open, it stood on the panel's lower
+  corner: while a job ran, and for a few minutes after it, *Send* could not be
+  clicked.
 - **A download that starts as an upload finishes gets the whole file.** If the
   upload reached its storage in the very moment the download opened the file,
   the download could end as a success with nothing in it.

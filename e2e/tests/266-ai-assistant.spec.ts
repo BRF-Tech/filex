@@ -11,7 +11,7 @@
  * RED PROOF: before 0.57 the toolbar drew a disabled "AI assistant - coming
  * soon" button for everybody, and none of the routes this suite calls existed.
  */
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { loginAs } from '../helpers/auth';
 import { dropStorageByName, newAuthedRequest, seedLocalStorage } from '../helpers/seed';
 import { startFakeLlm, type FakeLlm } from '../lib/fake-llm.mjs';
@@ -74,6 +74,32 @@ test.describe.serial('the AI assistant', () => {
     await page.getByTestId('ai-assistant-test').click();
     await expect(page.getByTestId('ai-assistant-test-result')).toContainText(/can use tools|araç kullanabiliyor/);
     await expect(page.getByTestId('ai-assistant-models')).toContainText('fake-model-large');
+  });
+
+  // ⚠ Red on the code before: the badge stood on the panel's corner and took
+  // every click on Send; the suite only saw it when another test's job had
+  // just ended.
+  test('the operations badge stands beside an open panel, not on its buttons', async ({ page }) => {
+    const res = await api.post('/api/files/copy', { data: { source: [`${STORAGE}://${FILE}`], target: `${STORAGE}://` } });
+    expect(res.status(), await res.text()).toBe(202);
+    await openExplorer(page);
+    const badge = page.locator('.fe-opc__badge');
+    await expect(badge).toBeVisible({ timeout: 15_000 });
+    const beside = async (panel: Locator) => {
+      await expect(panel).toBeVisible();
+      await expect.poll(async () => {
+        const [b, p] = [await badge.boundingBox(), await panel.boundingBox()];
+        return Boolean(b && p && b.x >= 0 && b.x + b.width <= p.x);
+      }, 'the badge ends where the panel begins').toBe(true);
+    };
+    await page.getByTestId('header-ai').click();
+    await beside(page.getByTestId('assistant-panel'));
+    // The details panel takes the assistant's place at the same edge.
+    await page.getByTestId('tabs-inspector').click();
+    await expect(page.getByTestId('assistant-panel')).toHaveCount(0);
+    await beside(page.locator('.fe-inspector'));
+    await badge.click();
+    await expect(page.locator('.fe-opc__panel')).toBeVisible();
   });
 
   test('the panel streams the reply and shows the step the tool took', async ({ page }) => {

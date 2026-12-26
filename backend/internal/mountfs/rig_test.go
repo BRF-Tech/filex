@@ -154,6 +154,8 @@ func newRigOn(t *testing.T, versions bool, as func(storage.Driver) storage.Drive
 		drv = as(drv)
 	}
 	r.drv = drv
+	var queue *ops.Service
+	ctx, stop := context.WithCancel(context.Background())
 	srv, _, store := testutil.NewTestServerWith(t, func(c *config.Config) { c.VersionsOnOverwrite = versions }, func(d *api.Deps) {
 		d.StorageResolver = func(int64) (storage.Driver, error) { return drv, nil }
 		d.Versions = versioning.New(d.Store, d.StorageResolver)
@@ -161,10 +163,11 @@ func newRigOn(t *testing.T, versions bool, as func(storage.Driver) storage.Drive
 		if err := d.Ops.Migrate(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		ctx, stop := context.WithCancel(context.Background())
-		go d.Ops.Run(ctx)
-		t.Cleanup(func() { stop(); d.Ops.Stop() })
+		queue = d.Ops
+		t.Cleanup(func() { stop(); queue.Stop() })
 	})
+	// As the server does: the queue runs once the router has wired it.
+	go queue.Run(ctx)
 	r.store, r.sql = store, testutil.SQLDB(srv)
 	config, _ := json.Marshal(settings)
 	if r.st, err = store.CreateStorage(context.Background(), &model.Storage{
