@@ -2,9 +2,10 @@
 import { computed, onMounted, ref } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { ArrowLeft, Save, KeyRound, Trash2, Database, RefreshCcw, ShieldCheck, Unlink, Building2, ArrowRightLeft } from 'lucide-vue-next';
+import { ArrowLeft, Save, KeyRound, Trash2, Database, RefreshCcw, ShieldCheck, Unlink, Building2, ArrowRightLeft, ShieldOff } from 'lucide-vue-next';
 
 import { AuthApi } from '@/api/auth';
+import { useAuthStore } from '@/stores/auth';
 import { UsersApi } from '@/api/users';
 import { quotaApi, type QuotaSnapshot } from '@/api/quota';
 import { useUsersStore } from '@/stores/users';
@@ -22,6 +23,7 @@ import Select from '@/components/ui/Select.vue';
 import Modal from '@/components/ui/Modal.vue';
 import QuotaField from '@/components/QuotaField.vue';
 import ResetPasswordModal from '@/components/ResetPasswordModal.vue';
+import ResetTwoFactorModal from '@/components/ResetTwoFactorModal.vue';
 import UserRolesCard from '@/components/UserRolesCard.vue';
 import UserGroupsCard from '@/components/UserGroupsCard.vue';
 import { RolesApi, type GroupRole, type PermissionRule } from '@/api/roles';
@@ -75,6 +77,8 @@ function currentChoice(): string {
 }
 
 const showReset = ref(false);
+const showReset2FA = ref(false);
+const auth = useAuthStore();
 
 const showDelete = ref(false);
 const deleting = ref(false);
@@ -473,10 +477,22 @@ onMounted(() => {
       </p>
 
       <div class="flex justify-between items-center pt-2 gap-2">
-        <Button type="button" variant="outline" @click="showReset = true">
-          <KeyRound class="h-4 w-4" />
-          {{ t('users.resetPassword') }}
-        </Button>
+        <div class="flex items-center gap-2 flex-wrap">
+          <Button type="button" variant="outline" @click="showReset = true">
+            <KeyRound class="h-4 w-4" />
+            {{ t('users.resetPassword') }}
+          </Button>
+          <Button
+            v-if="user.totp_enabled && user.id !== auth.user?.id"
+            type="button"
+            variant="outline"
+            data-testid="user-reset-2fa"
+            @click="showReset2FA = true"
+          >
+            <ShieldOff class="h-4 w-4" />
+            {{ t('users.resetTwoFactor') }}
+          </Button>
+        </div>
         <div class="flex items-center gap-2">
           <Button type="button" variant="danger" @click="showDelete = true">
             <Trash2 class="h-4 w-4" />
@@ -659,6 +675,7 @@ onMounted(() => {
     </div>
 
     <ResetPasswordModal :user="showReset ? user : null" @close="showReset = false" />
+    <ResetTwoFactorModal :user="showReset2FA ? user : null" @close="showReset2FA = false" @done="user.totp_enabled = false" />
 
     <Modal v-model="showUnlink" :title="t('users.sso.unlink')" size="sm">
       <p class="text-sm">{{ t('users.sso.unlinkConfirm', { email: user.email }) }}</p>

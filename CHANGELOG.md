@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.75.0] - 2026-12-26
+## [0.75.0] - 2026-12-27
 
 ⚠ **Before you upgrade, if an agent or a script writes into an encrypted
 folder:** `allow_plaintext` is gone from the agent API and the MCP tools, and
@@ -230,6 +230,17 @@ page.
   removed on its own, and links are left alone. Do not use it on a bucket or a
   folder that a second filex server also uses
   ([docs/TRASH-VERSIONING.md](docs/TRASH-VERSIONING.md#files-in-the-trash-without-an-entry)).
+- **An administrator can reset somebody's two-factor authentication.** For a
+  person who lost their authenticator and their recovery codes: **Reset
+  two-factor** in **Admin → Users**, on the row and on the person's page. It
+  asks for the administrator's own password, deletes the secret and the recovery
+  codes without showing them, signs the person out everywhere, tells them (by
+  email too where mail is set up) and is written to the audit log. A tenant's
+  administrator can do it for the ordinary accounts of that tenant, a platform
+  administrator for a tenant's administrators too; an API key cannot. Also
+  `POST /api/admin/users/{id}/reset-2fa`, a new event for webhooks that name it,
+  `two_factor_reset`, and `filex admin reset-2fa --email <email>` on the server
+  for the last administrator (#207).
 
 ### Changed
 
@@ -272,6 +283,11 @@ page.
 
 ### Fixed
 
+- **Two-factor authentication can be turned off again in User settings.** The
+  server wants the account's password and a code; the dialog asked only for the
+  code, so every attempt answered `password incorrect`. It asks for both now and
+  says which one is wrong. An account that has no password in filex (SSO) gives
+  the code alone (#206).
 - **On a phone, the rows beside the operations badge answer again.** While a
   job ran, and for a few minutes after it, a tap, a swipe or a scroll that
   began at the height of the badge did nothing, across the whole width of the

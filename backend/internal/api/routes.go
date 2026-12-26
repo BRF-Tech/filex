@@ -1197,6 +1197,9 @@ func BuildRouter(d *Deps) http.Handler {
 	usersAdmH := handlers.NewUsersAdmin(d.Store)
 	usersAdmH.ACL = d.ACL
 	usersAdmH.Protocols = d.ProtocolAuth
+	usersAdmH.EmailChanges = emailH
+	usersAdmH.Notify = d.Notify
+	usersAdmH.Origin = tenants.FromRequest
 	searchAdmH := handlers.NewSearchAdmin(d.Index, d.Store)
 	queueH := handlers.NewQueue(d.Queue)
 	queueH.AttachStore(d.Store)
@@ -2581,6 +2584,7 @@ func BuildRouter(d *Deps) http.Handler {
 				r.With(users).Patch("/users/{id}", ush.Update)
 				r.With(users).Delete("/users/{id}", ush.Delete)
 				r.With(users).Post("/users/{id}/reset-password", usersAdmH.ResetPassword)
+				r.With(users).Post("/users/{id}/reset-2fa", usersAdmH.ResetTwoFactor)
 				// Roles (internal/perm) — named apart from /api/files/permissions, the
 				// per-file sharing panel. The catalogue the Users page draws, and one
 				// account's exceptions beside its effective answer. The handler holds

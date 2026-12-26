@@ -167,12 +167,17 @@ const (
 	// signs in from. Meta `source` ("desktop", or "connect" for an app allowed
 	// by redirect), `device`, `when`, `ip`, `token_id`.
 	EventDeviceConnected EventType = "device_connected"
+
+	// EventTwoFactorReset tells a person that an administrator switched their
+	// two-step sign-in off (handlers.UsersAdmin.ResetTwoFactor). Theirs alone,
+	// unmutable and named-only for the reasons above. Meta `when`.
+	EventTwoFactorReset EventType = "two_factor_reset"
 )
 
 // unmutable are the kinds neither a person's mute list nor a bell switched off
 // (in_app_enabled) reaches: a notice about their account's safety, which
 // whoever got in could otherwise switch off.
-var unmutable = []EventType{EventDeviceConnected}
+var unmutable = []EventType{EventDeviceConnected, EventTwoFactorReset}
 
 // mutable is a person's mute list without the kinds it does not reach.
 func mutable(list []string) []string {
@@ -186,10 +191,10 @@ func mutable(list []string) []string {
 }
 
 // namedOnly reports whether an event goes only to a webhook target that names
-// it: a digest (its rows went on their own already) and a person's own
-// sign-in. The legacy webhook and a target that takes everything are skipped.
+// it: a digest (its rows went on their own already) and what happened to a
+// person's own sign-in. The legacy webhook and a target that takes everything are skipped.
 func namedOnly(e EventType) bool {
-	return e == EventNotificationDigest || e == EventDeviceConnected
+	return e == EventNotificationDigest || e == EventDeviceConnected || e == EventTwoFactorReset
 }
 
 // operatorEvents are the alarms above: things only an administrator can act on

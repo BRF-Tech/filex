@@ -57,7 +57,7 @@ type steppedStore struct {
 	at      string
 	half    bool
 	entered chan struct{}
-	once    sync.Once
+	once    *sync.Once
 	// refuse, when set, is asked before each file and its error is the
 	// storage's.
 	refuse func(src, dst string) error
@@ -100,7 +100,7 @@ func (d *steppedStore) arm(after int, half bool) { d.armAt(after, "", half) }
 func (d *steppedStore) armAt(after int, at string, half bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.after, d.at, d.half, d.entered, d.once = after, at, half, make(chan struct{}), sync.Once{}
+	d.after, d.at, d.half, d.entered, d.once = after, at, half, make(chan struct{}), new(sync.Once)
 }
 
 // keys is every file under dir, the hidden markers too.
@@ -134,7 +134,7 @@ func (d *steppedStore) each(ctx context.Context, src, dst string, one func(ctx c
 		}
 		d.mu.Lock()
 		marker := path.Base(k) == storage.EmptyMarker
-		stop, half, entered := d.after == i && !marker, d.half, d.entered
+		stop, half, entered, once := d.after == i && !marker, d.half, d.entered, d.once
 		refuse := d.refuse
 		if d.at != "" {
 			stop = path.Join(src, k) == d.at
@@ -159,7 +159,7 @@ func (d *steppedStore) each(ctx context.Context, src, dst string, one func(ctx c
 				}
 				_ = d.Write(ctx, path.Join(dst, k), strings.NewReader(string(body)), -1)
 			}
-			d.once.Do(func() { close(entered) })
+			once.Do(func() { close(entered) })
 			<-ctx.Done()
 			return ctx.Err()
 		}

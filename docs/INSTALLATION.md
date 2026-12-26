@@ -1045,6 +1045,10 @@ keys made by hand keep working, and the command says how many there are. So does
 a computer the desktop app was connected on before 0.49: it is one of the API keys
 counted.
 
+Lost the authenticator and the recovery codes too? Another administrator turns
+two-factor off in **Admin → Users → Reset two-factor**; with nobody left to do
+it, `filex admin reset-2fa --email admin@local` does it on the server.
+
 ⚠ **`FILEX_ADMIN_EMAIL` and `FILEX_ADMIN_PASSWORD` (the Helm chart's
 `admin.email` / `admin.password`) are a first-boot seed:** used only when the
 database has no users yet; later changes are ignored. Set before the first

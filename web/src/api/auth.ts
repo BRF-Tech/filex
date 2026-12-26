@@ -163,7 +163,7 @@ export const AuthApi = {
     await api.post('/auth/totp/verify', { code });
   },
 
-  async disableTotp(code: string): Promise<void> {
-    await api.post('/auth/totp/disable', { code });
+  async disableTotp(password: string, code: string): Promise<void> {
+    await api.post('/auth/totp/disable', { password, code });
   },
 };

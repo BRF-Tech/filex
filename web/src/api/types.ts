@@ -34,6 +34,7 @@ export interface User {
    *  it (browser session, desktop app, any API key minted under it). */
   avatar_url?: string;
   totp_enabled?: boolean;
+  has_password?: boolean;
   created_at: string;
   updated_at: string;
   last_login_at?: string | null;

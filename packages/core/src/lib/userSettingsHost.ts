@@ -42,6 +42,9 @@ export interface SettingsUser {
   display_name?: string | null;
   avatar_url?: string | null;
   totp_enabled?: boolean;
+  /** false: the account signs in elsewhere (SSO) and no dialog asks for its
+   *  password. Absent from a server before 0.75: asked for. */
+  has_password?: boolean;
   role?: string | null;
   locale?: string | null;
   timezone?: string | null;
@@ -148,7 +151,8 @@ export interface UserSettingsApi {
   changePassword(current: string, next: string, signOutDevices: boolean): Promise<PasswordChanged | void>;
   enrollTotp(): Promise<{ secret: string; qr_svg: string; recovery_codes?: string[] }>;
   verifyTotp(code: string): Promise<void>;
-  disableTotp(code: string): Promise<void>;
+  /** `POST /api/auth/totp/disable`: the account's password and a code. */
+  disableTotp(password: string, code: string): Promise<void>;
   quota(): Promise<SettingsQuota>;
   notificationSettings(): Promise<SettingsNotificationPrefs | null>;
   updateNotificationSettings(prefs: SettingsNotificationPrefs): Promise<SettingsNotificationPrefs | null>;
@@ -352,8 +356,8 @@ export function userSettingsApi(
     verifyTotp: async (code) => {
       await jsonFetch(`${root}/api/auth/totp/verify`, json('POST', { code }));
     },
-    disableTotp: async (code) => {
-      await jsonFetch(`${root}/api/auth/totp/disable`, json('POST', { code }));
+    disableTotp: async (password, code) => {
+      await jsonFetch(`${root}/api/auth/totp/disable`, json('POST', { password, code }));
     },
     quota: () => jsonFetch<SettingsQuota>(`${root}/api/files/quota/me`),
     notificationSettings: () => jsonFetch<SettingsNotificationPrefs>(`${root}/api/notifications/settings`),

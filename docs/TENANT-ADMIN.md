@@ -658,7 +658,8 @@ their own tenant from the same pages, with no help from the operator:
 
 - **Users**: the accounts of their tenant only (another tenant's account is
   neither listed nor opened). They add people - local accounts with a
-  password, an invitation, or none - change their roles, reset passwords,
+  password, an invitation, or none - change their roles, reset passwords, reset the
+  two-factor of an account that is not an administrator,
   switch them off and delete them; every account they add is their tenant's,
   at one of its [allowed email domains](#allowed-email-domains) when it has any.
 - **Groups**: their tenant's groups (the operator's install-wide groups are

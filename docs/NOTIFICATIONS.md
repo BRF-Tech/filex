@@ -417,6 +417,7 @@ a problem, which is the worst way to learn your monitoring was never wired.
 | `tenant_domain_suspended` | warning | yes | Multi-tenant: a tenant's own domain no longer has its CNAME to the tenant's platform subdomain, so it stopped routing; it is kept and comes back with the record. Told to that tenant's administrators, each in their own bell ([TENANT-ADMIN.md](TENANT-ADMIN.md#bringing-a-domain)). |
 | `tenant_domain_restored` | info | yes | The CNAME of a suspended own domain is back, and the domain routes again. |
 | `device_connected` | info | yes | A phone, a computer or an app was connected to a person's account: the desktop app's sign-in, a phone from a QR code or through its browser, an app allowed by redirect. Told to that person only, by email too where mail is set up: the device's name, the time and the address it came from. A person's mute list and digest do not reach it, and only a webhook target that **names** it receives it. Meta: `source` (`desktop` \| `connect`), `device`, `when`, `ip`, `token_id`. |
+| `two_factor_reset` | warning | yes | An administrator turned a person's two-factor authentication off ([BACKEND.md](BACKEND.md)). Told to that person only, by email too where mail is set up; like `device_connected`, no mute list or digest reaches it and only a webhook target that **names** it receives it. Meta: `when`. |
 | `permission_gaps` | warning | yes | Saved roles allow adding files but not encrypting, as a save on 0.50 or older leaves them; Admin → Roles lists them with one click to give the permission back ([PERMISSIONS.md → Things to know](PERMISSIONS.md#things-to-know)). **Once** per new one: a broadcast the administrators nobody confines read, and one notification each to a tenant's administrators about that tenant's own roles. Meta: `count`, `title_<lang>`, `body_<lang>`. |
 | `disk_full` | critical | **no** ⚠ | The host disk is out of space. |
 | `file_damaged` | error | yes | The [damaged file check](PROTECTION.md#damaged-file-check) read stored files that no longer match their recorded SHA-256 (meta `count`); Admin → Protection lists them. At most once an hour during a check, and once at its end. |
@@ -576,6 +577,7 @@ otherwise hit:
 | `tenant_domain_suspended` · `tenant_domain_restored` | `none` | About a tenant's address, not a file. |
 | `file_damaged` | `none` | About one file or many, which Admin → Protection lists. |
 | `device_connected` | `settings` - `devices`; `api-keys` for an app allowed by redirect | Where the device is disconnected. |
+| `two_factor_reset` | `settings` - `security` | Where it is turned on again. |
 | `permission_gaps` | `none` | About roles, which Admin → Roles lists. |
 | `app_updated` · `app_update_available` · `app_update_needs_approval` · `app_update_failed` | `none` | About an app, which is managed on the admin Apps tab. |
 | `replica_fail` · `replica_fail_spike` · `replica_reconcile_done` · `replica_status_report` · `primary_read_fail` | **`none` - honestly cannot** | These carry a path and nothing else (`internal/replica/`): a bare path does not name a storage, and guessing which storage it belongs to would send a click into another tenant's folder whenever two storages share a folder name. |
@@ -1311,8 +1313,8 @@ say where each switch is saved:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `in_app_enabled` | bool | `false` empties this user's bell: the list and the unread badge hold `device_connected` alone. |
-| `muted_events` | array of event ids | Event types dropped from this user's list **and** unread count. `device_connected` cannot be muted: it is how a person learns that somebody else signed in as them. |
+| `in_app_enabled` | bool | `false` empties this user's bell: the list and the unread badge hold `device_connected` and `two_factor_reset` alone. |
+| `muted_events` | array of event ids | Event types dropped from this user's list **and** unread count. `device_connected` and `two_factor_reset` cannot be muted: they are how a person learns that somebody else touched how they sign in. |
 | `urgent_overrides` | object, event id → bool | The person's own [digest](#the-digest) choices: `true` tells a kind at once, `false` holds it. A kind not named follows the administrator's default (out of the box: at once). ⚠ **Left out of a `PATCH`, they are kept** - unlike the two fields above - so a client that does not know them cannot wipe them. A `PATCH` that carries them first tells what is held under the old choice. |
 | `digest` | object, read only | `null` when the digest is off. `window_minutes`, `urgent_events` (what is urgent for this person now), `default_urgent` (the administrator's list), `events` (every kind a choice can be made about) and `admin_events` (the administrator alerts among them). |
 

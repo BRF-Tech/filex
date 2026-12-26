@@ -63,3 +63,40 @@ func TestResetPassword_SignsTheAccountOut(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, theirs, 1)
 }
+
+// `filex admin reset-2fa`: the way back in for an only administrator without
+// their authenticator.
+func TestResetTwoFactor_TurnsItOffAndSignsTheAccountOut(t *testing.T) {
+	dir := t.TempDir()
+	dsn := filepath.Join(dir, "filex.db")
+	t.Setenv("FILEX_DATA_DIR", dir)
+	t.Setenv("FILEX_DB_DRIVER", "sqlite")
+	t.Setenv("FILEX_DB_DSN", dsn)
+	ctx := context.Background()
+	drv, err := db.Get("sqlite")
+	require.NoError(t, err)
+	conn, err := drv.Open(ctx, dsn)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	require.NoError(t, db.Migrate(ctx, drv, conn))
+	store := drv.NewStore(conn)
+	me, err := store.CreateUser(ctx, "me@reset.local", "old", model.RoleAdmin, "en", "UTC")
+	require.NoError(t, err)
+
+	require.ErrorContains(t, resetTwoFactor("me@reset.local"), "does not use")
+	require.ErrorContains(t, resetTwoFactor("nobody@reset.local"), "no account")
+
+	require.NoError(t, store.SetTotpPendingSecret(ctx, me.ID, "JBSWY3DPEHPK3PXP", []string{"AAAAA-BBBBB"}))
+	require.NoError(t, store.ActivateTotp(ctx, me.ID))
+	_, err = store.CreateSession(ctx, me.ID, "session-1", time.Now().Add(time.Hour), "", "")
+	require.NoError(t, err)
+	require.NoError(t, resetTwoFactor("ME@reset.local"))
+
+	after, err := store.GetUser(ctx, me.ID)
+	require.NoError(t, err)
+	assert.False(t, after.TOTPEnabled)
+	assert.Empty(t, after.TOTPSecret)
+	assert.Equal(t, "old", after.PasswordHash, "the password stays")
+	s, _ := store.GetSessionByToken(ctx, "session-1")
+	assert.Nil(t, s)
+}

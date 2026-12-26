@@ -113,26 +113,47 @@ func refuseEmailRequest(w http.ResponseWriter, r *http.Request, status int, reas
 // message of a field it does not know to itself, and shows one without a
 // field. The browser goes by the reason.
 func (h *EmailChanges) proveAccount(w http.ResponseWriter, r *http.Request, u *model.User, password string) bool {
-	cur, err := h.Store.GetUser(r.Context(), u.ID)
+	reason, err := h.unproven(r, u, password)
 	if err != nil {
 		writeInternal(w, r, "EmailChange", err)
 		return false
 	}
-	if cur.PasswordHash == "" {
-		return h.session(w, r)
+	switch reason {
+	case "":
+		return true
+	case reasonPasswordWrong:
+		refuseEmailRequest(w, r, http.StatusForbidden, reason, "current_password")
+	case reasonRateLimited:
+		w.Header().Set("Retry-After", strconv.Itoa(int(passwordTriesRefill.Seconds())))
+		refuseEmailRequest(w, r, http.StatusTooManyRequests, reason, "")
+	default:
+		refuseEmailRequest(w, r, http.StatusForbidden, reason, "")
 	}
-	if password == "" {
-		refuseEmailRequest(w, r, http.StatusForbidden, reasonPasswordRequired, "")
-		return false
+	return false
+}
+
+// unproven is why the request does not prove that it is u's own person, ""
+// when it does: the account's password, or for an account with none here a
+// browser session. Two-step sign-in asks by it too (two_factor.go). Each look
+// at a password spends one of the account's tries.
+func (h *EmailChanges) unproven(r *http.Request, u *model.User, password string) (string, error) {
+	cur, err := h.Store.GetUser(r.Context(), u.ID)
+	if err != nil {
+		return "", err
 	}
-	if !h.mayTry(w, r, u) {
-		return false
+	switch {
+	case cur.PasswordHash == "" && auth.TokenFrom(r.Context()) != nil:
+		return reasonSessionRequired, nil
+	case cur.PasswordHash == "":
+		return "", nil
+	case password == "":
+		return reasonPasswordRequired, nil
+	case !h.tries.allowKey(strconv.FormatInt(u.ID, 10)):
+		return reasonRateLimited, nil
+	case bcrypt.CompareHashAndPassword([]byte(cur.PasswordHash), []byte(password)) != nil:
+		return reasonPasswordWrong, nil
 	}
-	if bcrypt.CompareHashAndPassword([]byte(cur.PasswordHash), []byte(password)) != nil {
-		refuseEmailRequest(w, r, http.StatusForbidden, reasonPasswordWrong, "current_password")
-		return false
-	}
-	return true
+	return "", nil
 }
 
 // session is sessionOnly in the reader's language.

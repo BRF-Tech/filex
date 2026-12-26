@@ -6,6 +6,7 @@
 //	filex serve                                 # default
 //	filex migrate up | down | status
 //	filex admin reset-password [--email]
+//	filex admin reset-2fa [--email]
 //	filex admin random-password [--email]
 //	filex storage list | add | remove
 //	filex thumb backfill [--storage <id|name>] [--limit N] [--retry-failed]
@@ -227,7 +228,7 @@ func adminCmd() *cobra.Command {
 		Use:   "admin",
 		Short: "Admin user utilities",
 	}
-	c.AddCommand(adminResetPasswordCmd(), adminRandomPasswordCmd())
+	c.AddCommand(adminResetPasswordCmd(), adminRandomPasswordCmd(), adminReset2FACmd())
 	return c
 }
 
@@ -272,22 +273,77 @@ func adminRandomPasswordCmd() *cobra.Command {
 	return c
 }
 
-func resetPassword(email, password, label string) error {
-	cfg, err := loadConfig()
+func adminReset2FACmd() *cobra.Command {
+	var email string
+	c := &cobra.Command{
+		Use:   "reset-2fa",
+		Short: "Turn a user's two-factor authentication off (a lost authenticator)",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if email == "" {
+				return fmt.Errorf("--email required")
+			}
+			return resetTwoFactor(email)
+		},
+	}
+	c.Flags().StringVar(&email, "email", "", "user email")
+	return c
+}
+
+// resetTwoFactor is the way back in when the only administrator lost their
+// authenticator and nobody is left to reset it in the panel.
+func resetTwoFactor(email string) error {
+	store, closeDB, err := openAdminStore()
 	if err != nil {
 		return err
+	}
+	defer closeDB()
+	user, err := store.GetUserByEmail(context.Background(), strings.ToLower(email))
+	if err != nil {
+		return fmt.Errorf("no account with the address %s: %w", email, err)
+	}
+	if !user.TOTPEnabled {
+		return fmt.Errorf("%s does not use two-factor authentication", email)
+	}
+	err = store.WithTx(context.Background(), func(ctx context.Context) error {
+		if err := store.ClearTotp(ctx, user.ID); err != nil {
+			return err
+		}
+		if err := store.DeleteSessionsForUser(ctx, user.ID, ""); err != nil {
+			return err
+		}
+		_, err := auth.SignOutDevices(ctx, store, user.ID, nil)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Println("two-factor authentication is off for", email+"; signed out everywhere")
+	return nil
+}
+
+func openAdminStore() (db.Store, func(), error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return nil, nil, err
 	}
 	setupLogger(cfg)
 	drv, err := db.Get(cfg.DB.Driver)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	conn, err := drv.Open(context.Background(), cfg.DB.DSN)
 	if err != nil {
+		return nil, nil, err
+	}
+	return sealstore.Wrap(drv.NewStore(conn), cfg.SecretKey), func() { _ = conn.Close() }, nil
+}
+
+func resetPassword(email, password, label string) error {
+	store, closeDB, err := openAdminStore()
+	if err != nil {
 		return err
 	}
-	defer conn.Close()
-	store := sealstore.Wrap(drv.NewStore(conn), cfg.SecretKey)
+	defer closeDB()
 	user, err := store.GetUserByEmail(context.Background(), strings.ToLower(email))
 	if err != nil {
 		// auto-create as admin if user did not exist.

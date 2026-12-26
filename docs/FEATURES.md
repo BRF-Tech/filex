@@ -164,7 +164,8 @@ that documents it. The [README](../README.md) is the short tour, with pictures;
   sharing, each protocol, API keys, the desktop app, the AI assistant, five admin areas), and everyone has one
   role: Administrator, User, Viewer or a custom role, which can differ in some folders ("no
   delete, except in Scratch") and carry limits (link lifetime and password, blocked file types,
-  largest file, required two-factor). Per-person exceptions beat the role, a delegated
+  largest file, required two-factor). An administrator can reset the two-factor of somebody who
+  lost their authenticator. Per-person exceptions beat the role, a delegated
   administrator can manage users without ever holding more than they hand out, and the same
   answer holds on every door - the web app, the agent API, WebDAV, SFTP, FTPS, S3, NFS and API
   keys. An installed app can add permissions of its own ("Request signatures"), handed out

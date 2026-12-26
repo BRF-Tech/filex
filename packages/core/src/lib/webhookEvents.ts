@@ -47,7 +47,7 @@ export const DIGEST_EVENT = 'notification.digest';
 /** What a webhook can also ask for by name and nobody can mute: a notice about
  *  a person's own account (backend notify `namedOnly`). Without a switch in the
  *  settings dialog, so it is not in WEBHOOK_EVENTS. */
-export const ACCOUNT_EVENTS = ['device_connected'] as const;
+export const ACCOUNT_EVENTS = ['device_connected', 'two_factor_reset'] as const;
 
 /** The checkboxes of the admin webhook form. */
 export const WEBHOOK_CHOICES = [...WEBHOOK_EVENTS, ...ACCOUNT_EVENTS] as const;

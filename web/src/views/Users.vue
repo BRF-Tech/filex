@@ -32,6 +32,7 @@ import { ChoiceButtons, DataTable, personName, setTableSort, tableSort, type Con
 import CopyButton from '@/components/ui/CopyButton.vue';
 import QuotaField from '@/components/QuotaField.vue';
 import ResetPasswordModal from '@/components/ResetPasswordModal.vue';
+import ResetTwoFactorModal from '@/components/ResetTwoFactorModal.vue';
 
 const { t, locale } = useI18n();
 const route = useRoute();
@@ -73,6 +74,7 @@ const pageSize = 25;
 const showCreate = ref(false);
 const showDelete = ref<User | null>(null);
 const showReset = ref<User | null>(null);
+const showReset2FA = ref<User | null>(null);
 
 const newEmail = ref('');
 const newName = ref('');
@@ -729,12 +731,15 @@ onMounted(async () => {
  * the reason in their title, rather than vanishing: grey with a reason reads
  * as a rule, absent reads as a feature that does not exist. Delete and reset
  * keep their own confirmation dialogs (`showDelete`, `showReset`). */
-function rowActions(_row: User): ContextAction[] {
+function rowActions(row: User): ContextAction[] {
   const ro = caps.demoReadOnly;
   const why = ro ? t('userSettings.demoReadOnly') : undefined;
   return [
     { key: 'edit', label: t('common.edit'), icon: 'rename' },
     { key: 'reset', label: t('users.resetPassword'), icon: 'lock', disabled: ro, title: why },
+    ...(row.totp_enabled && row.id !== auth.user?.id
+      ? [{ key: 'reset2fa', label: t('users.resetTwoFactor'), icon: 'lock' as const, disabled: ro, title: why }]
+      : []),
     {
       key: 'delete',
       label: t('common.delete'),
@@ -749,6 +754,7 @@ function rowActions(_row: User): ContextAction[] {
 function onRowAction(key: string, row: User) {
   if (key === 'edit') router.push({ name: 'users.edit', params: { id: row.id } });
   else if (key === 'reset') showReset.value = row;
+  else if (key === 'reset2fa') showReset2FA.value = row;
   else if (key === 'delete') showDelete.value = row;
 }
 </script>
@@ -1147,5 +1153,6 @@ function onRowAction(key: string, row: User) {
     </Modal>
 
     <ResetPasswordModal :user="showReset" @close="showReset = null" />
+    <ResetTwoFactorModal :user="showReset2FA" @close="showReset2FA = null" @done="load" />
   </div>
 </template>

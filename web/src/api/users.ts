@@ -131,4 +131,8 @@ export const UsersApi = {
     const { data } = await api.post<{ new_password: string }>(`/admin/users/${id}/reset-password`);
     return data;
   },
+  /** Somebody else's two-factor off; `password` is the caller's own. */
+  async resetTwoFactor(id: number, password: string): Promise<void> {
+    await api.post(`/admin/users/${id}/reset-2fa`, { current_password: password });
+  },
 };

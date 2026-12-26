@@ -423,6 +423,8 @@ func ActionForPath(method, p, id, name string) (string, string, string) {
 		return "user.delete", "user", id
 	case method == http.MethodPost && strings.HasSuffix(p, "/reset-password") && strings.HasPrefix(p, "/api/admin/users/"):
 		return "user.password_reset", "user", id
+	case method == http.MethodPost && strings.HasSuffix(p, "/reset-2fa") && strings.HasPrefix(p, "/api/admin/users/"):
+		return "user.two_factor_reset", "user", id
 	case method == http.MethodPatch && strings.HasSuffix(p, "/quota") && strings.HasPrefix(p, "/api/admin/users/"):
 		return "user.quota_set", "user", id
 	case method == http.MethodPost && strings.HasSuffix(p, "/quota/recompute") && strings.HasPrefix(p, "/api/admin/users/"):

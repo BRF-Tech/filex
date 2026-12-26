@@ -3,6 +3,7 @@
 // Admin-only extra actions on users.
 //
 //	POST /api/admin/users/{id}/reset-password
+//	POST /api/admin/users/{id}/reset-2fa        (two_factor.go)
 package handlers
 
 import (
@@ -15,6 +16,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/acl"
 	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/notify"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
 )
 
@@ -28,11 +30,17 @@ type UsersAdmin struct {
 	// Protocols is where an ended key's open SFTP/FTPS connections are cut;
 	// nil without those listeners.
 	Protocols *protocolauth.Resolver
+	// EmailChanges asks the calling administrator for their own password.
+	EmailChanges *EmailChanges
+	// Notify and Origin tell a person that their two-step sign-in was reset;
+	// nil tells nobody.
+	Notify notify.Service
+	Origin func(*http.Request) string
 }
 
 // NewUsersAdmin constructs the handler.
 func NewUsersAdmin(store db.Store) *UsersAdmin {
-	return &UsersAdmin{Store: store}
+	return &UsersAdmin{Store: store, EmailChanges: NewEmailChanges(store)}
 }
 
 // ResetPassword generates a fresh random password for the user, persists the

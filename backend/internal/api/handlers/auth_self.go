@@ -67,7 +67,10 @@ func (h *AuthSelf) Me(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
 		return
 	}
-	out := map[string]any{"user": withEmailChange(r.Context(), h.Store, u)}
+	me := *withEmailChange(r.Context(), h.Store, u)
+	hasPassword := me.PasswordHash != ""
+	me.HasPassword = &hasPassword
+	out := map[string]any{"user": &me}
 	// What the account may do, so the web app can shape itself — which
 	// admin pages to offer, which file actions to show — without a second
 	// round trip. The stores/auth `permissions` field has always read this;
@@ -366,6 +369,14 @@ func (h *AuthSelf) ChangePassword(w http.ResponseWriter, r *http.Request) {
 // own: the caller's own account. The session and the key the request came with
 // stay; for anybody else's nothing does.
 func setPassword(r *http.Request, store db.Store, protocols *protocolauth.Resolver, userID int64, hash string, own bool) (auth.DeviceSignOut, error) {
+	return changeAndSignOut(r, store, protocols, userID, own, func(ctx context.Context) error {
+		return store.UpdateUserPassword(ctx, userID, hash)
+	})
+}
+
+// changeAndSignOut makes a change to how userID signs in and signs the account
+// out everywhere with it, all of it or nothing (setPassword; own is its own).
+func changeAndSignOut(r *http.Request, store db.Store, protocols *protocolauth.Resolver, userID int64, own bool, change func(context.Context) error) (auth.DeviceSignOut, error) {
 	session := ""
 	var keep *model.APIToken
 	if own {
@@ -376,7 +387,7 @@ func setPassword(r *http.Request, store db.Store, protocols *protocolauth.Resolv
 	}
 	var done auth.DeviceSignOut
 	err := store.WithTx(r.Context(), func(ctx context.Context) error {
-		if err := store.UpdateUserPassword(ctx, userID, hash); err != nil {
+		if err := change(ctx); err != nil {
 			return err
 		}
 		if err := store.DeleteSessionsForUser(ctx, userID, session); err != nil {
@@ -462,43 +473,6 @@ func (h *AuthSelf) TotpVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "totp_enabled": true})
-}
-
-type totpDisableReq struct {
-	Password string `json:"password"`
-	Code     string `json:"code"`
-}
-
-// TotpDisable clears the user's TOTP secret if both password + code match.
-func (h *AuthSelf) TotpDisable(w http.ResponseWriter, r *http.Request) {
-	u := auth.UserFrom(r.Context())
-	if u == nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
-		return
-	}
-	var req totpDisableReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json"})
-		return
-	}
-	cur, err := h.Store.GetUser(r.Context(), u.ID)
-	if err != nil {
-		writeInternal(w, r, "TotpDisable", err)
-		return
-	}
-	if err := bcrypt.CompareHashAndPassword([]byte(cur.PasswordHash), []byte(req.Password)); err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "password incorrect"})
-		return
-	}
-	if !cur.TOTPEnabled || !verifyTOTP(sealstore.OpenTOTP(h.Store, cur.TOTPSecret), req.Code) {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid code"})
-		return
-	}
-	if err := h.Store.ClearTotp(r.Context(), u.ID); err != nil {
-		writeInternal(w, r, "TotpDisable", err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "totp_enabled": false})
 }
 
 // generateTotpSecret produces a base32-encoded 20-byte secret (RFC 4648).

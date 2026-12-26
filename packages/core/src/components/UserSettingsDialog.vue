@@ -1152,6 +1152,9 @@ const totpSecret = ref('');
 // nobody ever showed them.
 const totpRecoveryCodes = ref<string[]>([]);
 const totpCode = ref('');
+/** Turning it off takes the account's password too, unless it has none here. */
+const totpPassword = ref('');
+const totpAsksPassword = computed(() => props.host.user?.has_password !== false);
 const totpBusy = ref(false);
 
 function setTotpEnabled(on: boolean) {
@@ -1191,12 +1194,12 @@ async function verifyTotp() {
 async function disableTotp() {
   totpBusy.value = true;
   try {
-    await props.host.api.disableTotp(totpCode.value);
+    await props.host.api.disableTotp(totpPassword.value, totpCode.value);
     setTotpEnabled(false);
     resetTotp();
     props.host.toast('success', t('userSettings.security.totpDisabled'));
   } catch (e: unknown) {
-    props.host.toast('error', props.host.errorText(e, t('errors.generic')));
+    sayFailure(e);
   } finally {
     totpBusy.value = false;
   }
@@ -1208,6 +1211,7 @@ function resetTotp() {
   totpSecret.value = '';
   totpRecoveryCodes.value = [];
   totpCode.value = '';
+  totpPassword.value = '';
 }
 
 /* ── open / close ────────────────────────────────────────────────────── */
@@ -2409,6 +2413,16 @@ const profileSaveVisible = computed(() => section.value === 'profile' && !props.
               </div>
 
               <div v-else class="fx-us__pane">
+                <label v-if="totpAsksPassword" class="fx-us__field">
+                  <span class="fx-us__label">{{ t('common.currentPassword') }}</span>
+                  <input
+                    v-model="totpPassword"
+                    type="password"
+                    class="fx-us__input"
+                    autocomplete="current-password"
+                    data-testid="user-settings-totp-password"
+                  />
+                </label>
                 <label class="fx-us__field">
                   <span class="fx-us__label">{{ t('profile.totp.code') }}</span>
                   <input
@@ -2416,6 +2430,7 @@ const profileSaveVisible = computed(() => section.value === 'profile' && !props.
                     class="fx-us__input"
                     inputmode="numeric"
                     autocomplete="one-time-code"
+                    data-testid="user-settings-totp-code"
                   />
                 </label>
                 <div class="fx-us__actions">
@@ -2426,6 +2441,7 @@ const profileSaveVisible = computed(() => section.value === 'profile' && !props.
                     type="button"
                     class="fx-us__btn fx-us__btn--danger"
                     :disabled="totpBusy"
+                    data-testid="user-settings-totp-disable-confirm"
                     @click="disableTotp"
                   >
                     {{ t('common.confirm') }}

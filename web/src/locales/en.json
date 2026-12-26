@@ -756,6 +756,10 @@
     "resetPasswordOk": "Password reset",
     "resetPassword": "Reset password",
     "resetPasswordConfirm": "Give \"{email}\" a new password? The current one stops working, and every browser, phone and computer signed in to this account is signed out. API keys the person made keep working.",
+    "resetTwoFactor": "Reset two-factor",
+    "resetTwoFactorConfirm": "Turn off two-factor authentication for \"{email}\"? Do this only after you have checked that it is really this person who asks. Their recovery codes stop working and they are signed out everywhere. They sign in with their password and can turn it on again. They are told about it.",
+    "resetTwoFactorPassword": "Your own password",
+    "resetTwoFactorOk": "Two-factor authentication is off for this account",
     "passwordOptionalHint": "Optional - an account without a password signs in through SSO or with an API key",
     "createdOk": "User created",
     "createdRoleNotSet": "The account was created as a Viewer, but its role could not be set: {error}",
@@ -2313,6 +2317,7 @@
       "tenant_domain_suspended": "Own domain stopped working",
       "tenant_domain_restored": "Own domain works again",
       "device_connected": "New device connected",
+      "two_factor_reset": "Two-factor authentication reset",
       "permission_gaps": "Role may have lost a permission",
       "notification_digest": "Notification digest",
       "captcha_fallback": "Bot protection fell back to the local check",
@@ -2640,7 +2645,8 @@
       "e2e_request_decided": "Encryption request approved or rejected by an administrator",
       "plugin_notice": "App notification - an installed app sent a message (signature request, finished job, …)",
       "notification_digest": "Notification digest - one person's held notifications, told together at the end of their window (sent only to a target that ticks it)",
-      "device_connected": "Device connected - a phone, a computer or an app was let into a person's account, with the address it came from (sent only to a target that ticks it)"
+      "device_connected": "Device connected - a phone, a computer or an app was let into a person's account, with the address it came from (sent only to a target that ticks it)",
+      "two_factor_reset": "Two-factor authentication reset - an administrator turned it off for a person who lost their authenticator (sent only to a target that ticks it)"
     },
     "secretSet": "Secret set",
     "secretUnset": "No secret",

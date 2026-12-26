@@ -514,6 +514,25 @@ browser and every connected device: `POST /api/admin/users/{id}/reset-password`,
 a new `password` on `PATCH /api/admin/users/{id}`, and `filex admin
 reset-password` / `random-password` on the server.
 
+`POST /api/auth/totp/disable` `{"password": "...", "code": "123456"}` turns the
+caller's own two-factor authentication off. `401` says which is wrong in
+`reason`: `password_required`, `password_wrong` or `code_wrong`. An account with
+no password here (`"has_password": false` in `GET /api/auth/me`) sends the code
+alone, from a browser session.
+
+`POST /api/admin/users/{id}/reset-2fa` `{"current_password": "..."}` turns
+**somebody else's** off when they lost their authenticator and their recovery
+codes. `current_password` is the calling administrator's own. The secret and the
+codes are deleted and never answered, the account is signed out everywhere as
+with a new password (`devices_signed_out`, `keys_left`, `ssh_keys_left`), its
+person gets a [`two_factor_reset`](NOTIFICATIONS.md#event-types--severities)
+notice, and the audit log keeps `user.two_factor_reset` with who, whom, when and
+the address. A tenant's administrator reaches the ordinary accounts of that
+tenant only (`403 admin_target` for an administrator, `404` outside it). `403
+session_required` for an API key, `409 own_account` for the caller's own, `409
+not_on` for an account without it. On the server:
+`filex admin reset-2fa --email <email>`.
+
 `avatar_url` is the **profile picture**: a `data:image/…` URI (≤ 48 KB) or an
 `http(s)` / site-relative URL; an explicit `""` removes it. Anything else is a
 `400` rather than a silent drop - the person is looking at an upload they
@@ -4881,7 +4900,7 @@ dashboard's `recent_activity` rows as `user_name`, and permission grants as
 `storage.update` · `sync.action` · `totp.disable` · `totp.enroll` ·
 `totp.verify` · `trash.empty` · `uploader.create` · `uploader.delete` ·
 `uploader.key_rotate` · `uploader.update` · `user.create` · `user.delete` ·
-`user.password_reset` · `user.quota_recompute` · `user.quota_set` ·
+`user.password_reset` · `user.quota_recompute` · `user.quota_set` · `user.two_factor_reset` ·
 `user.update` · `version.delete` · `version.restore` · `login.unlocked` ·
 `login_security.update` - plus AI-admin calls, which carry the same names under
 an `ai.` prefix, except the sign-in families (`login.`, `login_security.`):

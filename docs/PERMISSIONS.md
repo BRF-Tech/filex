@@ -267,7 +267,7 @@ gets an admin panel showing only its pages:
 
 | Permission | Pages / routes |
 |---|---|
-| `admin.users` | Users (list, create, edit, delete, reset password, quotas), each person's exceptions, giving and taking custom roles, Groups ([GROUPS.md](GROUPS.md#who-may-manage-groups)) |
+| `admin.users` | Users (list, create, edit, delete, reset password, reset two-factor, quotas), each person's exceptions, giving and taking custom roles, Groups ([GROUPS.md](GROUPS.md#who-may-manage-groups)) |
 | `admin.grants` | **Folder access** - every per-file and per-folder grant ([RBAC.md](RBAC.md)); removing grants |
 | `admin.shares` | Everyone's shares; revoke, delete |
 | `admin.audit` | The audit log |
@@ -278,7 +278,7 @@ webhooks, and creating or editing roles - stays the Administrator's. New admin
 routes are admin-only unless they name a permission.
 
 A delegated administrator **never** edits, deletes, sets the quota of or
-resets the password of an administrator, never gives a built-in role above
+resets the password or two-factor of an administrator, never gives a built-in role above
 their own, and can **allow only permissions they hold** - as an exception or
 through a custom role (they can take any away). Delegation works from a
 signed-in session only, never an API key.

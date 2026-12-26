@@ -130,7 +130,7 @@ const host: UserSettingsHost = {
     changePassword: (current, next, signOutDevices) => AuthApi.changePassword(current, next, signOutDevices),
     enrollTotp: () => AuthApi.enrollTotp(),
     verifyTotp: (code) => AuthApi.verifyTotp(code),
-    disableTotp: (code) => AuthApi.disableTotp(code),
+    disableTotp: (password, code) => AuthApi.disableTotp(password, code),
     quota: () => quotaApi.me(),
     // Through the store, so the admin Notifications page reads the same
     // switches this dialog just wrote.

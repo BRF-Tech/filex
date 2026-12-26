@@ -146,6 +146,9 @@ type User struct {
 	// the account's page, a sign-up's link confirms it, and an address the
 	// directory writes is confirmed by being the directory's.
 	EmailUnconfirmed bool `json:"email_unconfirmed,omitempty"`
+	// HasPassword is told to the person alone (GET /api/auth/me): whether a
+	// dialog asks for the account's password, or there is none here (SSO).
+	HasPassword *bool `json:"has_password,omitempty"`
 	// EmailChange is the address the person asked for and has not confirmed
 	// yet (migration 00164). Filled in by the handlers that show an account to
 	// its person or an administrator; never by the store.
