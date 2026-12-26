@@ -147,9 +147,10 @@ jobs:
         run: |
           set -uo pipefail
           out="$RUNNER_TEMP/go-windows.out"
-          go test -count=1 -v -timeout 20m ./internal/storage/... ./internal/leafname/... > "$out" 2>&1
-          rc=$?
+          rc=0
+          go test -count=1 -v -timeout 20m ./internal/storage/... ./internal/leafname/... > "$out" 2>&1 || rc=$?
           grep -E '^(FAIL|panic:|--- FAIL|ok )' "$out" || true
+          grep -B25 -E -- '--- FAIL' "$out" || true
           [ "$rc" -eq 0 ] || { tail -100 "$out"; exit "$rc"; }
           for t in $MUST_PASS; do
             grep -E "^--- PASS: $t " "$out" || { echo "::error::$t did not run and pass"; exit 1; }
