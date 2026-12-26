@@ -129,6 +129,51 @@ async function unlinkSSO() {
   }
 }
 
+// The address the person wrote themselves (docs/SSO.md, "An address nobody
+// confirmed"). The address on the screen is what is confirmed: one changed
+// since answers 409, and the account is read again so the new one is seen.
+const showConfirmAddress = ref(false);
+const confirmingAddress = ref(false);
+async function confirmAddress() {
+  if (!user.value) return;
+  confirmingAddress.value = true;
+  try {
+    await UsersApi.update(id.value, { confirm_email: user.value.email });
+    toast.success(t('users.address.confirmedOk'));
+  } catch (e: unknown) {
+    toast.error(extractError(e, t('errors.generic')));
+  } finally {
+    confirmingAddress.value = false;
+    showConfirmAddress.value = false;
+  }
+  user.value = await UsersApi.get(id.value).catch(() => user.value);
+}
+
+// The address the person asked to change to (`email_change`): the account keeps
+// its own until the link mailed to the new one is opened, or it is decided here.
+const wanted = computed(() => {
+  const c = user.value?.email_change;
+  return c && c.email !== user.value?.email ? c : null;
+});
+const showAcceptAddress = ref(false);
+const decidingAddress = ref(false);
+async function decideAddress(accept: boolean) {
+  const address = wanted.value?.email;
+  if (!address) return;
+  decidingAddress.value = true;
+  try {
+    await UsersApi.update(id.value, accept ? { confirm_email: address } : { decline_email: true });
+    toast.success(accept ? t('users.address.confirmedOk') : t('users.newAddress.declinedOk'));
+  } catch (e: unknown) {
+    toast.error(extractError(e, t('errors.generic')));
+  } finally {
+    decidingAddress.value = false;
+    showAcceptAddress.value = false;
+  }
+  user.value = await UsersApi.get(id.value).catch(() => user.value);
+  if (user.value) email.value = user.value.email;
+}
+
 async function load() {
   loading.value = true;
   try {
@@ -493,7 +538,43 @@ onMounted(() => {
       </div>
     </div>
 
-    <div v-if="user.sso_linked" class="card card-body space-y-3" data-testid="user-sso">
+    <div
+      v-if="user.email_unconfirmed"
+      class="card card-body space-y-3 border-amber-300 dark:border-amber-700"
+      data-testid="user-address"
+    >
+      <h2 class="text-base font-semibold">{{ t('users.address.title') }}</h2>
+      <p class="text-sm text-zinc-600 dark:text-zinc-300">{{ t('users.address.about', { email: user.email }) }}</p>
+      <div class="flex justify-end">
+        <Button type="button" variant="outline" data-testid="user-address-confirm" @click="showConfirmAddress = true">
+          <ShieldCheck class="h-4 w-4" />
+          {{ t('users.address.confirm') }}
+        </Button>
+      </div>
+    </div>
+
+    <div
+      v-if="wanted"
+      class="card card-body space-y-3"
+      :class="wanted.mailed ? '' : 'border-amber-300 dark:border-amber-700'"
+      data-testid="user-new-address"
+    >
+      <h2 class="text-base font-semibold">{{ t('users.newAddress.title') }}</h2>
+      <p class="text-sm text-zinc-600 dark:text-zinc-300">
+        {{ t(wanted.mailed ? 'users.newAddress.aboutMailed' : 'users.newAddress.about', { email: wanted.email }) }}
+      </p>
+      <div class="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="ghost" :loading="decidingAddress" data-testid="user-new-address-decline" @click="decideAddress(false)">
+          {{ t('users.newAddress.decline') }}
+        </Button>
+        <Button type="button" variant="outline" data-testid="user-new-address-confirm" @click="showAcceptAddress = true">
+          <ShieldCheck class="h-4 w-4" />
+          {{ t('users.address.confirm') }}
+        </Button>
+      </div>
+    </div>
+
+    <div v-if="user.sso_linked || user.linked_by?.length" class="card card-body space-y-3" data-testid="user-sso">
       <h2 class="text-base font-semibold">{{ t('users.sso.title') }}</h2>
       <p class="text-sm text-zinc-600 dark:text-zinc-300">{{ t('users.sso.linked') }}</p>
       <div class="flex justify-end">
@@ -585,6 +666,26 @@ onMounted(() => {
         <Button variant="ghost" @click="showUnlink = false">{{ t('common.cancel') }}</Button>
         <Button :loading="unlinking" data-testid="user-sso-unlink-confirm" @click="unlinkSSO">
           {{ t('users.sso.unlink') }}
+        </Button>
+      </template>
+    </Modal>
+
+    <Modal v-model="showConfirmAddress" :title="t('users.address.confirm')" size="sm">
+      <p class="text-sm">{{ t('users.address.confirmAsk', { email: user.email }) }}</p>
+      <template #footer>
+        <Button variant="ghost" @click="showConfirmAddress = false">{{ t('common.cancel') }}</Button>
+        <Button :loading="confirmingAddress" data-testid="user-address-confirm-yes" @click="confirmAddress">
+          {{ t('users.address.confirm') }}
+        </Button>
+      </template>
+    </Modal>
+
+    <Modal v-model="showAcceptAddress" :title="t('users.address.confirm')" size="sm">
+      <p class="text-sm">{{ t('users.address.confirmAsk', { email: wanted?.email ?? '' }) }}</p>
+      <template #footer>
+        <Button variant="ghost" @click="showAcceptAddress = false">{{ t('common.cancel') }}</Button>
+        <Button :loading="decidingAddress" data-testid="user-new-address-confirm-yes" @click="decideAddress(true)">
+          {{ t('users.address.confirm') }}
         </Button>
       </template>
     </Modal>

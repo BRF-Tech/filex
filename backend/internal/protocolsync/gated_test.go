@@ -117,3 +117,41 @@ func TestRelocate_RowsStayWhenTheBytesDoNotMove(t *testing.T) {
 	require.NotNil(t, n)
 	require.Equal(t, f.row.ID, n.ID)
 }
+
+// WebDAV, SFTP, FTPS, NFS and the S3 gateway change names here: each change
+// waits for everybody else's of the same name (writehook.Names), so a rename
+// over SFTP and one in the explorer are never both told that a name is free.
+func TestGated_EveryChangeWaitsForItsNames(t *testing.T) {
+	ctx := context.Background()
+	const rel = "Leon/a.txt"
+	for name, c := range map[string]struct {
+		held   string
+		change func(f *gatedFixture) error
+	}{
+		"a move, its source": {rel, func(f *gatedFixture) error {
+			return f.sy.Relocate(ctx, f.st, rel, "b.txt", func(ctx context.Context) error { return f.drv.Move(ctx, rel, "b.txt") })
+		}},
+		"a move, its destination": {"b.txt", func(f *gatedFixture) error {
+			return f.sy.Relocate(ctx, f.st, rel, "b.txt", func(ctx context.Context) error { return f.drv.Move(ctx, rel, "b.txt") })
+		}},
+		"a delete": {rel, func(f *gatedFixture) error {
+			_, err := f.sy.Discard(ctx, f.st, f.drv, rel)
+			return err
+		}},
+		"a delete for good": {rel, func(f *gatedFixture) error {
+			return f.sy.Purge(ctx, f.st, rel, func(ctx context.Context) error { return f.drv.Delete(ctx, rel) })
+		}},
+		"a folder deleted for good": {"Leon", func(f *gatedFixture) error {
+			return f.sy.PurgeTree(ctx, f.st, f.drv, "Leon", func(context.Context) ([]string, error) { return []string{rel}, nil })
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newGatedFixture(t)
+			f.drv.Arm(false)
+			var err error
+			gatetest.WaitsForName(t, f.st.ID, c.held, func() { err = c.change(f) })
+			require.NoError(t, err)
+			require.Nil(t, f.live(rel))
+		})
+	}
+}

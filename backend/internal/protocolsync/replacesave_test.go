@@ -20,6 +20,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/nameturn"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
@@ -390,4 +391,159 @@ func TestRenameOfAnExistingFileOverAnotherIsAMove(t *testing.T) {
 	assert.Equal(t, moved.ID, now.ID)
 	_, err = r.drv[st.ID].Stat(ctx, vs[0].StorageKey)
 	assert.ErrorIs(t, err, storage.ErrNotFound, "the dropped row's version bytes were left behind")
+}
+
+// upload is put over a line on which it takes d: the client opens the file now
+// and its last byte is there d later (UploadBegan).
+func (r *replaceRig) upload(t *testing.T, ctx context.Context, st *model.Storage, rel, body string, d time.Duration) *model.Node {
+	t.Helper()
+	ctx = UploadBegan(ctx, r.clock)
+	r.tick(d)
+	return r.put(t, ctx, st, rel, body)
+}
+
+// A document that takes longer to upload than a save may take is the same
+// document (task #599): before, its history stayed in the trash with the row
+// that was deleted, and the new copy began without shares and comments.
+func TestReplaceSaveOfASlowUpload(t *testing.T) {
+	const slow = 10 // times the window
+	for name, save := range map[string]func(*testing.T, *replaceRig, context.Context, *model.Storage){
+		"written before the document leaves": func(t *testing.T, r *replaceRig, ctx context.Context, st *model.Storage) {
+			r.upload(t, ctx, st, "FB12D600", "ikinci", slow*ReplaceWindow)
+			r.mv(t, ctx, st, "rapor.xlsx", "70A59A43.tmp")
+			r.mv(t, ctx, st, "FB12D600", "rapor.xlsx")
+			r.tick(time.Second)
+			r.del(t, ctx, st, "70A59A43.tmp")
+		},
+		"the document leaves while it is written": func(t *testing.T, r *replaceRig, ctx context.Context, st *model.Storage) {
+			began := r.clock
+			r.tick(time.Second)
+			r.mv(t, ctx, st, "rapor.xlsx", "70A59A43.tmp")
+			r.tick(slow * ReplaceWindow)
+			r.put(t, UploadBegan(ctx, began), st, "FB12D600", "ikinci")
+			r.mv(t, ctx, st, "FB12D600", "rapor.xlsx")
+			r.tick(time.Second)
+			r.del(t, ctx, st, "70A59A43.tmp")
+		},
+		"the document is deleted before it is in its place": func(t *testing.T, r *replaceRig, ctx context.Context, st *model.Storage) {
+			began := r.clock
+			r.mv(t, ctx, st, "rapor.xlsx", "70A59A43.tmp")
+			r.del(t, ctx, st, "70A59A43.tmp")
+			r.tick(slow * ReplaceWindow)
+			r.put(t, UploadBegan(ctx, began), st, "FB12D600", "ikinci")
+			r.mv(t, ctx, st, "FB12D600", "rapor.xlsx")
+		},
+		"written to the document's own name": func(t *testing.T, r *replaceRig, ctx context.Context, st *model.Storage) {
+			r.mv(t, ctx, st, "rapor.xlsx", "C769690C.tmp")
+			r.del(t, ctx, st, "C769690C.tmp")
+			r.tick(5 * time.Second)
+			r.upload(t, ctx, st, "rapor.xlsx", "ikinci", slow*ReplaceWindow)
+		},
+		"written to its own name, deleted after": func(t *testing.T, r *replaceRig, ctx context.Context, st *model.Storage) {
+			r.mv(t, ctx, st, "rapor.xlsx", "rapor.bak")
+			r.upload(t, ctx, st, "rapor.xlsx", "ikinci", slow*ReplaceWindow)
+			r.tick(time.Second)
+			r.del(t, ctx, st, "rapor.bak")
+		},
+		"renamed over the document": func(t *testing.T, r *replaceRig, ctx context.Context, st *model.Storage) {
+			r.upload(t, ctx, st, ".rapor.swp", "ikinci", slow*ReplaceWindow)
+			r.mv(t, ctx, st, ".rapor.swp", "rapor.xlsx")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newReplaceRig(t)
+			st, ctx := r.st("depo"), as(alice)
+			doc := r.put(t, ctx, st, "rapor.xlsx", "birinci")
+			r.tick(time.Second)
+			save(t, r, ctx, st)
+			now := r.node(t, st, "rapor.xlsx")
+			require.NotNil(t, now)
+			assert.Equal(t, doc.ID, now.ID, "the document lost its record")
+			assert.Equal(t, int64(len("ikinci")), now.Size)
+			assert.Equal(t, []string{"birinci"}, r.versions(t, st, doc.ID))
+			assert.Equal(t, 0, r.trashed(t, st))
+		})
+	}
+}
+
+// Only the upload's own time is left out: what a person did long before it, or
+// does long after it, is no part of a save.
+func TestReplaceSaveOfASlowUploadHasTheSameWindow(t *testing.T) {
+	const slow = 3
+	for name, steps := range map[string]func(*testing.T, *replaceRig, context.Context, *model.Storage){
+		"begun long after the document was deleted": func(t *testing.T, r *replaceRig, ctx context.Context, st *model.Storage) {
+			r.mv(t, ctx, st, "rapor.xlsx", "eski.xlsx")
+			r.del(t, ctx, st, "eski.xlsx")
+			r.tick(ReplaceWindow + time.Second)
+			r.upload(t, ctx, st, "rapor.xlsx", "ikinci", slow*ReplaceWindow)
+		},
+		"in its place long after it had arrived": func(t *testing.T, r *replaceRig, ctx context.Context, st *model.Storage) {
+			r.mv(t, ctx, st, "rapor.xlsx", "eski.xlsx")
+			r.del(t, ctx, st, "eski.xlsx")
+			r.upload(t, ctx, st, "FB12D600", "ikinci", slow*ReplaceWindow)
+			r.tick(ReplaceWindow + time.Second)
+			r.mv(t, ctx, st, "FB12D600", "rapor.xlsx")
+		},
+		"the old one deleted long after": func(t *testing.T, r *replaceRig, ctx context.Context, st *model.Storage) {
+			r.mv(t, ctx, st, "rapor.xlsx", "eski.xlsx")
+			r.upload(t, ctx, st, "rapor.xlsx", "ikinci", slow*ReplaceWindow)
+			r.tick(ReplaceWindow + time.Second)
+			r.del(t, ctx, st, "eski.xlsx")
+		},
+		"an upload nobody timed": func(t *testing.T, r *replaceRig, ctx context.Context, st *model.Storage) {
+			r.mv(t, ctx, st, "rapor.xlsx", "eski.xlsx")
+			r.del(t, ctx, st, "eski.xlsx")
+			r.tick(slow * ReplaceWindow)
+			r.put(t, ctx, st, "rapor.xlsx", "ikinci")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newReplaceRig(t)
+			st, ctx := r.st("depo"), as(alice)
+			doc := r.put(t, ctx, st, "rapor.xlsx", "birinci")
+			r.tick(time.Second)
+			steps(t, r, ctx, st)
+			now := r.node(t, st, "rapor.xlsx")
+			require.NotNil(t, now)
+			assert.NotEqual(t, doc.ID, now.ID, "a new file was taken for the document's next save")
+			assert.Equal(t, 1, r.trashed(t, st))
+		})
+	}
+}
+
+// A save that ends in a write gives the document its record back only while the
+// name has none: somebody else's rename may be bringing one to it.
+func TestReplaceSaveWriteWaitsForTheRowsOfItsName(t *testing.T) {
+	r := newReplaceRig(t)
+	st, ctx := r.st("depo"), as(alice)
+	doc := r.put(t, ctx, st, "sunum.pptx", "eski")
+	other := r.put(t, as(bob), st, "bob.pptx", "bob")
+	r.mv(t, ctx, st, "sunum.pptx", "C769690C.tmp")
+	r.del(t, ctx, st, "C769690C.tmp")
+
+	// Bob's row is on its way to the name, which has none yet.
+	letGo := nameturn.Rows.Wait(st.ID, "/sunum.pptx")
+	require.NoError(t, os.WriteFile(filepath.Join(r.root[st.ID], "sunum.pptx"), []byte("yeni"), 0o644))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.s.Write(ctx, st, "sunum.pptx", 4, "text/plain")
+	}()
+	select {
+	case <-done:
+		letGo()
+		t.Fatal("the write settled the name's row while somebody else had it")
+	case <-time.After(200 * time.Millisecond):
+	}
+	require.NoError(t, r.s.Store.MoveNode(ctx, other.ID, nil, "sunum.pptx", "/sunum.pptx", hashOf(st.ID, "/sunum.pptx")))
+	letGo()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the write never finished")
+	}
+	assert.Equal(t, other.ID, r.node(t, st, "sunum.pptx").ID)
+	old, err := r.s.Store.GetNode(ctx, doc.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, old.DeletedAt, "two records for one name")
 }

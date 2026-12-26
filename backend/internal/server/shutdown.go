@@ -103,6 +103,9 @@ func (s *Server) shutdown() {
 	if s.ocrPool != nil {
 		step("text recognition", s.ocrPool.Stop)
 	}
+	if s.aiSearch != nil {
+		step("ai search", s.aiSearch.Stop)
+	}
 	if s.queue != nil {
 		step("queue", func() { _ = s.queue.Close() })
 	}

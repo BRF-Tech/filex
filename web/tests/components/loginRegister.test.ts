@@ -7,8 +7,9 @@
 // and the form's language, and the page says what happened for each answer
 // (a mail to confirm, an administrator to wait for, or sign in now); a
 // refusal about one field is said under that field; the confirmation mail's
-// `#verify=<token>` is confirmed, leaves the address bar, and a link that does
-// not work offers the form again; a sign-in refused because the address is
+// `#verify=<token>` leaves the address bar and asks for the password of the
+// sign-up before anything is confirmed, and a link that does not work offers
+// the form again; a sign-in refused because the address is
 // not confirmed says so.
 //
 // Red before: none of it existed - no link, no route, no form, and the
@@ -213,6 +214,12 @@ describe('the sign-up page', () => {
 });
 
 describe('the confirmation link', () => {
+  async function confirm(w: VueWrapper, password = 'long-enough-pw') {
+    await w.get('[data-testid="register-confirm-password"]').setValue(password);
+    await w.get('form#register-confirm-form').trigger('submit');
+    await flushPromises();
+  }
+
   it('reads the token from the fragment and nothing else', () => {
     expect(readVerifyFragment('#verify=abc.DEF-1')).toBe('abc.DEF-1');
     expect(readVerifyFragment('#verify=a%2Bb')).toBe('a+b');
@@ -221,11 +228,35 @@ describe('the confirmation link', () => {
     expect(readVerifyFragment('')).toBeNull();
   });
 
+  // Anybody can sign up with somebody else's address: the mail then lies in
+  // front of that person, and opening it must not vouch for the account.
+  it('confirms nothing by being opened: it asks for the password of the sign-up', async () => {
+    window.history.replaceState(null, '', '/drive/register#verify=tok123');
+    const w = await page({ open: false });
+    expect(AuthApi.verifyRegistration).not.toHaveBeenCalled();
+    expect(w.get('h1').text()).toBe(en.login.register.confirm.title);
+    expect(w.get('[data-testid="register-confirm"]').text()).toContain(en.login.register.confirm.body);
+    expect(window.location.hash).toBe('');
+  });
+
+  it('keeps the link when the password is wrong, and says so under the box', async () => {
+    window.history.replaceState(null, '', '/drive/register#verify=tok123');
+    fx.verifyAnswer = { ok: false, status: 403, data: { error: 'password_wrong', reason: 'password_wrong', field: 'password', message: 'That password is not right.' } };
+    const w = await page();
+    await confirm(w, 'nope');
+    expect(w.get('[data-testid="register-confirm-password-error"]').text()).toBe('That password is not right.');
+    fx.verifyAnswer = { ok: true, data: { status: 'active' } };
+    await confirm(w);
+    expect(AuthApi.verifyRegistration).toHaveBeenLastCalledWith('tok123', 'long-enough-pw', 'en');
+    expect(w.find('[data-testid="register-result-verified-active"]').exists()).toBe(true);
+  });
+
   it('confirms the address, takes the token out of the address bar, and says the account is ready', async () => {
     window.history.replaceState(null, '', '/drive/register#verify=tok123');
     fx.verifyAnswer = { ok: true, data: { status: 'active' } };
     const w = await page({ open: false });
-    expect(AuthApi.verifyRegistration).toHaveBeenCalledWith('tok123');
+    await confirm(w);
+    expect(AuthApi.verifyRegistration).toHaveBeenCalledWith('tok123', 'long-enough-pw', 'en');
     expect(window.location.hash).toBe('');
     const done = w.get('[data-testid="register-result-verified-active"]');
     expect(done.text()).toContain(en.login.register.verified.title);
@@ -237,6 +268,7 @@ describe('the confirmation link', () => {
     window.history.replaceState(null, '', '/drive/register#verify=tok123');
     fx.verifyAnswer = { ok: true, data: { status: 'pending_approval' } };
     const w = await page({ locale: 'tr' });
+    await confirm(w);
     expect(w.get('[data-testid="register-result-verified-pending_approval"]').text()).toContain(tr.login.register.done.pending_approval.body);
     expect(w.find('[data-testid="register-sign-in"]').exists()).toBe(false);
   });
@@ -245,6 +277,7 @@ describe('the confirmation link', () => {
     window.history.replaceState(null, '', '/drive/register#verify=spent');
     fx.verifyAnswer = { ok: false, status: 400, data: { error: 'invalid link', reason: 'verify_invalid' } };
     const w = await page();
+    await confirm(w);
     const bad = w.get('[data-testid="register-result-invalid"]');
     expect(bad.text()).toContain(en.login.register.verified.invalidTitle);
     expect(bad.text()).toContain(en.login.register.verified.invalidBody);

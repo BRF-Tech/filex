@@ -551,7 +551,19 @@ func (a *Area) WritePart(id string, n int, r io.Reader, want int64) (*Manifest, 
 //
 // Refuses an incomplete upload — assembling over a hole would hand the driver
 // a silently truncated file.
-func (a *Area) Open(id string) (*Reader, error) {
+//
+// ⚠ Held first, looked at second. A transfer that finished in between used to
+// remove the parts after they were listed and before they were held: the body
+// opened, had nothing behind it, and a download answered 200 with no bytes.
+func (a *Area) Open(id string) (_ *Reader, err error) {
+	if !a.hold(id) {
+		return nil, ErrNotFound
+	}
+	defer func() {
+		if err != nil {
+			a.letGo(id)
+		}
+	}()
 	m, err := a.Manifest(id)
 	if err != nil {
 		return nil, err
@@ -567,9 +579,6 @@ func (a *Area) Open(id string) (*Reader, error) {
 	for _, p := range parts {
 		segs = append(segs, segment{path: partPath(dir, p.N), start: off, size: p.Size})
 		off += p.Size
-	}
-	if !a.hold(id) {
-		return nil, ErrNotFound
 	}
 	return &Reader{segs: segs, total: off, release: func() { a.letGo(id) }}, nil
 }

@@ -153,7 +153,10 @@ func ResolveIn(ctx context.Context, l Lookup, t *Tenant, identifier string) (*mo
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}
-	if t.Owns(u) {
+	// ⚠ Only an address somebody vouched for: a person may write
+	// `alex@acme.local` as their own address, and the name `alex` would then
+	// mean their account instead of the one that holds the username.
+	if t.Owns(u) && !u.EmailUnconfirmed {
 		return u, nil
 	}
 	if p := Check(id); p != nil && p.Kind != ProblemReserved {

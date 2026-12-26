@@ -145,11 +145,11 @@ func (t *transport) do(ctx context.Context, kind Kind, build func() (*http.Reque
 }
 
 // answerError reads a refusal's words: `{"error": {"message": …}}` (OpenAI,
-// Anthropic), `{"error": "…"}` (Ollama), or the first 300 bytes as they came.
+// Anthropic), `{"error": "…"}` (Ollama), or the answer as it came.
 func (t *transport) answerError(kind Kind, resp *http.Response) *ProviderError {
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
-	return &ProviderError{Provider: kind, Status: resp.StatusCode, Message: t.redact(errorWords(raw))}
+	return &ProviderError{Provider: kind, Status: resp.StatusCode, Message: t.said(errorWords(raw))}
 }
 
 // errorWords is the message inside a provider's error body.
@@ -174,14 +174,29 @@ func errorWords(raw []byte) string {
 			return obj.Message
 		}
 	}
-	s := strings.TrimSpace(string(raw))
-	if len(s) > 300 {
-		s = s[:300]
+	if s := strings.TrimSpace(string(raw)); s != "" {
+		return s
 	}
-	if s == "" {
-		s = "no message"
+	return "no message"
+}
+
+// saidMax is how much of a provider's message is kept: some quote the whole
+// request.
+const saidMax = 300
+
+// said is a provider's message as it is shown: without the key, at most
+// saidMax characters. ⚠ The key goes first: cut in the middle, it would not be
+// recognised any more.
+func (t *transport) said(words string) string {
+	words = strings.ToValidUTF8(t.redact(words), "")
+	n := 0
+	for i := range words {
+		if n == saidMax {
+			return words[:i] + "…"
+		}
+		n++
 	}
-	return s
+	return words
 }
 
 // postJSON builds a POST of body to url with headers.

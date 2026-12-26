@@ -35,7 +35,11 @@ import (
 //     - bound to nobody: only an address the provider marks
 //     `email_verified: true` (or a provider the operator trusts,
 //     `trust_email`) binds it and signs in; otherwise refused, with
-//     a reason the page shows (email_unverified).
+//     a reason the page shows (email_unverified);
+//     - bound to nobody, and its address was written by the person using it
+//     and confirmed by nobody: refused whatever the provider says
+//     (address_unconfirmed, auth.AccountByAddress) - `email_verified` speaks
+//     of the person signing in, not of who holds the account here.
 //  4. No account: the first-login rule (auth.ProvisionFirstLogin). The new
 //     account is bound at once; when the address is not verified it is opened
 //     SWITCHED OFF, waiting for an administrator (account_pending).
@@ -160,6 +164,10 @@ func (d *Driver) bindExisting(ctx context.Context, u *model.User, id identity) (
 		return nil, false, auth.SSORefused(auth.SSOReasonEmailUnverified, fmt.Errorf(
 			"oidc: the identity provider did not say %s is verified, and account %d is bound to no SSO identity yet: it is not signed in to by its address alone (turn on %q for a provider whose addresses are all its people's own)",
 			id.email, u.ID, TrustEmailKey))
+	default:
+		if err := auth.AccountByAddress(ctx, d.store, u, auth.AddressMatch{Driver: "oidc", Identifier: id.email}); err != nil {
+			return nil, false, fmt.Errorf("oidc: account %d was not bound: %w", u.ID, err)
+		}
 	}
 	if err := d.store.SetUserOIDCIdentity(ctx, u.ID, id.issuer, id.subject); err != nil {
 		return nil, false, fmt.Errorf("oidc: bind account %d to its SSO identity: %w", u.ID, err)
@@ -178,7 +186,13 @@ const AuditActionAccountPending = "auth.account_pending"
 // row) and answers the sign-in with the reason the page shows. The account
 // keeps the groups the sign-in carried, so an approved account has them.
 func (d *Driver) holdForApproval(ctx context.Context, u *model.User, groups []string) error {
-	if err := d.store.SetUserDisabledReason(ctx, u.ID, model.DisabledPendingApproval); err != nil {
+	// The address is the provider's word without its "verified": approving the
+	// account lets the person in, it does not say whose the address is.
+	err := d.store.SetUserEmailUnconfirmed(ctx, u.ID)
+	if err == nil {
+		err = d.store.SetUserDisabledReason(ctx, u.ID, model.DisabledPendingApproval)
+	}
+	if err != nil {
 		// Not switched off: delete it rather than leave an account its
 		// address was never confirmed for.
 		if derr := d.store.DeleteUser(ctx, u.ID); derr != nil {
@@ -187,7 +201,7 @@ func (d *Driver) holdForApproval(ctx context.Context, u *model.User, groups []st
 		}
 		return fmt.Errorf("oidc: switch off the account opened for an unverified address: %w", err)
 	}
-	u.Enabled, u.DisabledReason = false, model.DisabledPendingApproval
+	u.Enabled, u.DisabledReason, u.EmailUnconfirmed = false, model.DisabledPendingApproval, true
 	auth.RecordSignInGroups(ctx, d.store, "oidc", u, groups, true)
 	slog.Warn("oidc: an account was opened switched off: the identity provider did not say its address is verified; an administrator switches it on to approve it",
 		slog.Int64("user_id", u.ID), slog.String("email", u.Email))

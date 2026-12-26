@@ -47,7 +47,7 @@
 
 import { ref, type Ref } from 'vue';
 import type { ExplorerConfig, LocaleCode } from '../types/ExplorerConfig';
-import { browserLocale } from '../locales/resolve';
+import { browserLocale, navigatorLanguages } from '../locales/resolve';
 import { acceptableLocale, normalizeLocaleCode, plausibleLocale } from './uiLocales';
 import { prefsConfigured } from './prefs';
 
@@ -136,6 +136,8 @@ export interface AccountLanguageDeps {
   embedded: boolean;
   /** The host's `config.locale`. */
   host?: string | null;
+  /** The device's languages, most wanted first; the page's own (`navigatorLanguages`) when left out. */
+  browser?: readonly string[];
   /** `GET /api/auth/me` with the explorer's credential. Rejects with nobody signed in. */
   me: () => Promise<{ user?: { locale?: unknown } | null } | undefined>;
   /** `PATCH /api/auth/profile` with the explorer's credential (lib/userSettingsHost `updateProfile`). */
@@ -150,11 +152,14 @@ export interface AccountLanguageDeps {
  *     is nobody's.
  *   - Nobody signed in (a public link, a refused credential): `''`.
  *   - An account with a language of its own: that language.
- *   - An account with NONE, on the web and desktop apps: the host's language
- *     is written to it and becomes its own (#191 - the desktop's pinToAdopt
- *     does the same; the web panel's sign-in has the server do it,
+ *   - An account with NONE, on the web and desktop apps: the language on
+ *     screen is written to it and becomes its own (#191 - the desktop's
+ *     pinToAdopt does the same; the web panel's sign-in has the server do it,
  *     handlers/auth.go adoptSignInLanguage), so its notifications agree with
- *     the screen. ⚠ Not in an embed (#275): there the host's language is the
+ *     the screen - ⚠ when it is the one this device wants MOST. Any other is
+ *     only what there was to show: a German computer showing English because
+ *     no German pack was installed yet kept that person in English after one
+ *     was. ⚠ Not in an embed (#275): there the host's language is the
  *     LAST resort, a default written for every visitor, and the account is
  *     written only by the person's own pick (`pickEmbedLanguage`). Seeding it
  *     from the host made one product's default every device's language.
@@ -170,8 +175,10 @@ export async function accountLanguage(d: AccountLanguageDeps): Promise<string> {
   if (!user) return '';
   const own = typeof user.locale === 'string' ? user.locale.trim() : '';
   if (own) return own;
-  const seed = clean(d.host);
-  if (d.embedded || !seed) return '';
+  if (d.embedded) return '';
+  const seed = browserLocale((d.browser ?? navigatorLanguages()).slice(0, 1));
+  const host = clean(d.host);
+  if (!seed || (host && normalizeLocaleCode(host) !== seed)) return '';
   d.updateProfile({ locale: seed }).catch(() => {
     /* an account that may not edit its profile keeps none; the host's
        language stays on screen */

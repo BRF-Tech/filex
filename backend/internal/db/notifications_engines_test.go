@@ -73,6 +73,11 @@ func TestNotificationBellOnEveryEngine(t *testing.T) {
 			require.Len(t, got, 1, "LIMIT/OFFSET after the bell clause and the mute list")
 			require.EqualValues(t, 2, total)
 
+			// A bell switched off keeps the events nobody can switch off.
+			got, total = list([]string{"comment.added"}, model.BroadcastFilter{Except: except.Except, Events: []string{"file.infected"}, ReaderID: reader.ID}, true, 50, 0)
+			require.Equal(t, []string{"alert"}, got, "Events")
+			require.EqualValues(t, 1, total)
+
 			got, _ = list(nil, model.BroadcastFilter{}, false, 50, 0)
 			require.ElementsMatch(t, []string{"own", "lost actor", "alert", "operator"}, got,
 				"the zero filter is the predicate this read always had")
@@ -87,6 +92,7 @@ func TestNotificationBellOnEveryEngine(t *testing.T) {
 				want  int64
 			}{
 				{except, nil, 3},
+				{model.BroadcastFilter{Except: except.Except, Events: []string{"file.infected"}, ReaderID: reader.ID}, []string{"comment.added"}, 1},
 				{only, nil, 2},
 				{only, []string{"file.infected"}, 1},
 			} {

@@ -63,7 +63,7 @@ const link = computed(
       downloadUrl: () => '#',
       noJsUrl: () => '#',
     }) as unknown as PublicLinkStore<PublicShareInfo> & {
-      downloadUrl: (o?: { zip?: boolean; path?: string }) => string;
+      downloadUrl: (o?: { zip?: boolean; path?: string; inline?: boolean }) => string;
       noJsUrl: () => string;
     },
 );

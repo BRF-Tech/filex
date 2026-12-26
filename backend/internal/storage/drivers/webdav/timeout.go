@@ -49,6 +49,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/brf-tech/filex/backend/internal/netguard"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/stall"
 )
@@ -188,10 +189,17 @@ func (d *Driver) attempt(ctx context.Context, c call, sent *countingReader, slur
 		return nil, &statusError{method: c.method, code: resp.StatusCode}
 	}
 	if slurp {
-		data, err := io.ReadAll(resp.Body)
+		var from io.Reader = resp.Body
+		if d.maxAnswer > 0 {
+			from = io.LimitReader(resp.Body, d.maxAnswer+1)
+		}
+		data, err := io.ReadAll(from)
 		_ = resp.Body.Close()
 		if err != nil {
 			return nil, err
+		}
+		if d.maxAnswer > 0 && int64(len(data)) > d.maxAnswer {
+			return nil, ErrAnswerTooLarge
 		}
 		resp.Body = io.NopCloser(strings.NewReader(string(data)))
 	}
@@ -201,7 +209,7 @@ func (d *Driver) attempt(ctx context.Context, c call, sent *countingReader, slur
 // retryable says whether a failed attempt may be sent again (the file
 // comment says why each case is what it is).
 func (d *Driver) retryable(c call, sent *countingReader, err error) bool {
-	if stall.RefusedByTLS(err) {
+	if stall.RefusedByTLS(err) || errors.Is(err, netguard.ErrPrivateTarget) || errors.Is(err, ErrAnswerTooLarge) {
 		return false
 	}
 	var dns *net.DNSError

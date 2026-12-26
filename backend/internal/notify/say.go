@@ -148,7 +148,7 @@ func Opens(t *model.NotificationTarget) bool {
 		return false
 	}
 	switch t.Kind {
-	case TargetShare:
+	case TargetShare, TargetSettings:
 		return strings.TrimSpace(t.ID) != ""
 	case TargetApp:
 		return t.Open != nil && strings.TrimSpace(t.Open.Plugin) != "" && strings.TrimSpace(t.Open.View) != ""
@@ -371,7 +371,8 @@ type phraseKey struct {
 // phraseKeys picks the keys an event is said with - ok=false when the
 // catalogue has no phrase for it. The one variant that applies, if any:
 // words the server phrased per language when it wrote the row (`noticed`), a
-// NO (`rejected`), a single encrypted file (`file`); a variant field the
+// NO (`rejected`), an app let into the account rather than a device (`app`), a
+// single encrypted file (`file`); a variant field the
 // catalogue lacks falls back to the plain one.
 func (c *composer) phraseKeys(event string, meta map[string]any) (phraseKey, phraseKey, bool) {
 	base := notifyKey + event
@@ -384,6 +385,8 @@ func (c *composer) phraseKeys(event string, meta map[string]any) (phraseKey, phr
 		variant = "noticed"
 	case str(meta["decision"]) == "rejected" && srvtext.Has(base+".title_rejected"):
 		variant = "rejected"
+	case str(meta["source"]) == model.TokenSourceConnect && srvtext.Has(base+".title_app"):
+		variant = "app"
 	case str(meta["kind"]) == "file" && srvtext.Has(base+".title_file"):
 		variant = "file"
 	}
@@ -504,8 +507,12 @@ func (c *composer) vars(event, title, body string, meta map[string]any, target r
 		"provider":  str(meta["provider"]),
 		"op":        str(meta["op"]),
 		"error":     first(str(meta["error"]), str(meta["primary_error"])),
-		"failed":    numText(meta["failed_count"]),
-		"repaired":  numText(meta["repaired_count"]),
+		// A device let into the account (EventDeviceConnected).
+		"device":   str(meta["device"]),
+		"when":     str(meta["when"]),
+		"ip":       first(str(meta["ip"]), c.word("unknownAddress")),
+		"failed":   numText(meta["failed_count"]),
+		"repaired": numText(meta["repaired_count"]),
 		// An app's LABEL in the reader's language, never meta.plugin (its
 		// install id): a row from before the labels has none, and then the
 		// "label:" prefix is left out.

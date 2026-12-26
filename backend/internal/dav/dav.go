@@ -30,8 +30,10 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/activity"
@@ -43,6 +45,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2epolicy"
 	"github.com/brf-tech/filex/backend/internal/filebody"
+	"github.com/brf-tech/filex/backend/internal/filelock"
 	"github.com/brf-tech/filex/backend/internal/httpx"
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/loginguard"
@@ -104,10 +107,11 @@ type Config struct {
 	// different answer per protocol to how long a revoked password keeps
 	// working.
 	Auth *protocolauth.Resolver
-	// LockDir is where the WebDAV lock table is persisted. Empty keeps the
-	// locks in memory only, which is what /dav did before 2026-08-16 and is
-	// still right for a test — see internal/davlock for why it is wrong for a
-	// server.
+	// Locks is the table of who is editing a file, shared with the API that
+	// a mounted drive takes its locks from. Nil builds one over Store.
+	Locks *filelock.Service
+	// LockDir is where filex kept the WebDAV locks before they were in the
+	// database: the live ones there are carried over. Empty: nothing to carry.
 	LockDir string
 	// Realm for WWW-Authenticate (default "filex").
 	Realm string
@@ -143,29 +147,36 @@ func NewHandler(cfg Config) *Handler {
 	if pa == nil {
 		pa = protocolauth.New(cfg.Store, cfg.ACL, cfg.MultiTenant)
 	}
-	// ⚠⚠ The lock system is durable now. webdav.NewMemLS() holds every lock in
-	// a map, so a restart silently forgot them all: a client that took a lock
-	// before the deploy presented a token that named nothing afterwards, its
-	// PUT got 412, and the server would meanwhile have let somebody else lock
-	// the same file. The lock said "exclusive" and stopped being true without
-	// telling anybody. See internal/davlock.
-	locks := davlock.NewMemory()
+	if cfg.Locks == nil {
+		cfg.Locks = filelock.New(cfg.Store)
+	}
 	if cfg.LockDir != "" {
-		if ls, err := davlock.New(cfg.LockDir); err == nil {
-			locks = ls
-		} else {
-			// Not fatal: locks that only live in memory are what /dav always
-			// had. Refusing to serve WebDAV because a cache file is unwritable
-			// would trade a small problem for an outage.
-			slog.Warn("dav: locks are memory-only", slog.String("err", err.Error()))
-		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		cfg.Locks.ImportFile(ctx, time.Now(), filepath.Join(cfg.LockDir, "dav-locks.json"), cfg.storagesNamed)
+		cancel()
 	}
 	return &Handler{
 		cfg:   cfg,
-		locks: locks,
+		locks: davlock.New(cfg.Locks),
 		auth:  pa,
 		sync:  protocolsync.New(cfg.Store, cfg.Index, cfg.Thumbs, writehook.OriginDAV).WithResolver(cfg.Resolver),
 	}
+}
+
+// storagesNamed answers every storage a first path segment may mean, whoever
+// asks.
+func (c Config) storagesNamed(ctx context.Context, name string) ([]int64, error) {
+	all, err := c.Store.ListStorages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, st := range all {
+		if st.Name == name || (name != "" && strings.EqualFold(st.UID, name)) {
+			ids = append(ids, st.ID)
+		}
+	}
+	return ids, nil
 }
 
 // principal is the resolved caller for one request. It is protocolauth's
@@ -189,6 +200,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Retry-After", strconv.Itoa(secs))
 			lang := srvtext.Pick(srvtext.FromAcceptLanguage(r.Header.Get("Accept-Language")))
 			http.Error(w, t.Verdict.Message(lang), http.StatusTooManyRequests)
+			return
+		}
+		// Nobody could judge it: a 401 has a client ask for another password,
+		// or forget the one it kept, when that one is right.
+		if errors.Is(err, protocolauth.ErrUnavailable) {
+			http.Error(w, unavailText, http.StatusServiceUnavailable)
 			return
 		}
 		w.Header().Set("WWW-Authenticate", `Basic realm="`+h.cfg.Realm+`", charset="UTF-8"`)
@@ -234,7 +251,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// of a MOVE/COPY Destination. The base was taken off for the router, so it
 	// goes back on here, for the library only — splitDavPath above and below
 	// keeps reading base-less paths.
-	base := basepath.From(r.Context())
+	base, asked := basepath.From(r.Context()), r.URL.Path
 	if base != "" {
 		u := *r.URL
 		u.Path = base + u.Path
@@ -245,14 +262,25 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.URL = &u
 	}
 	r = noteQuotaAsked(r)
-	ctx, note := withRefusalNote(r.Context())
+	ctx, note := withRefusalNote(r.Context(), failureID(r))
 	r = r.WithContext(ctx)
 	dfs := newFS(h, p)
+	dfs.replaces = r.Method == "MOVE" || r.Method == "COPY"
+	dfs.describes = r.Method == "PROPFIND"
+	defer dfs.endTurn()
+	if r.Method == "PROPFIND" && strings.TrimSpace(r.Header.Get("Depth")) != "0" && dfs.unreadable(ctx, asked) {
+		http.Error(w, unreadableText, http.StatusForbidden)
+		return
+	}
 	dh := &davlock.Handler{
 		Prefix:     base + Prefix,
 		FileSystem: dfs,
 		Locks:      h.locks,
+		Place:      dfs.place,
+		Holder:     lockHolder(p.User),
 		Exists:     dfs.exists,
+		// 503, not the library's 500 (refusal.go).
+		Unavailable: func(context.Context) { note.set(refusedUnavailable) },
 		Logger: func(req *http.Request, err error) {
 			if err != nil {
 				slog.Debug("webdav", slog.String("method", req.Method),
@@ -261,6 +289,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	dh.ServeHTTP(&refusalWriter{ResponseWriter: servedFile(w, r), note: note}, r)
+}
+
+// lockHolder is the caller as a lock names them.
+func lockHolder(u *model.User) filelock.Holder {
+	h := filelock.Holder{Client: filelock.ClientWebDAV}
+	if u != nil {
+		h.UserID, h.Name = u.ID, filelock.NameOf(u)
+	}
+	return h
 }
 
 // servedFile is the writer a request's answer goes through. A GET or a HEAD
@@ -297,7 +334,8 @@ func servedFile(w http.ResponseWriter, r *http.Request) http.ResponseWriter {
 //     resolves.
 //
 // The error is protocolauth.ErrUnauthorized for every ordinary refusal and a
-// *protocolauth.ThrottledError when a sign-in limit lock is what refused it.
+// *protocolauth.ThrottledError when a sign-in limit lock is what refused it,
+// and protocolauth.ErrUnavailable when the database did not answer.
 func (h *Handler) authenticate(r *http.Request) (*principal, error) {
 	ident, secret, ok := r.BasicAuth()
 	if !ok || secret == "" || strings.TrimSpace(ident) == "" {
@@ -319,7 +357,7 @@ func (h *Handler) authenticate(r *http.Request) (*principal, error) {
 	// access.webdav (package perm). WebDAV re-authenticates every request,
 	// so taking it away ends the mapped drive at its next request.
 	if p, err = h.auth.Admit(r.Context(), p, perm.AccessWebDAV, "webdav"); err != nil {
-		return nil, protocolauth.ErrUnauthorized
+		return nil, err
 	}
 	return &principal{Principal: p}, nil
 }
@@ -467,34 +505,6 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 				}
 				return http.StatusInsufficientStorage, "quota exceeded"
 			}
-		}
-	}
-
-	// The last moment at which the bytes a PUT is about to replace still exist
-	// -- see writehook/overwrite.go.
-	//
-	// ⚠⚠ It goes HERE, in preGate, and not in writeFile.Close() where the
-	// driver write happens, because x/net/webdav collapses ANY Close() error
-	// into a bare 405 -- and every real WebDAV client (rclone, Finder, the
-	// desktop sync client) reads 405 as "PUT is not allowed here" and
-	// abandons the file instead of retrying what is actually a transient
-	// refusal. preGate can choose its own status, and it also short-circuits
-	// before the body is spooled to a temp file, so a refusal costs no bytes.
-	//
-	// Deliberately AFTER gateWrite and the quota check above: an unauthorized
-	// caller must not be able to trigger the guard's own side effect (a
-	// snapshot write) against a file it cannot write to, and an upload already
-	// doomed by quota should not pay for a snapshot it will never need.
-	// PUT-only -- MOVE/COPY destination overwrites are a separate surface.
-	if r.Method == http.MethodPut {
-		if err := writehook.BeforeOverwrite(ctx, st.ID, rel); err != nil {
-			// ⚠ The guard's words name the server's disk (task #425): they
-			// go to the log under the id the client is given.
-			id := failureID(r)
-			slog.Warn("dav: put refused: snapshot", slog.String("request_id", id),
-				slog.Int64("storage", st.ID), slog.String("path", rel), slog.String("err", err.Error()))
-			return http.StatusServiceUnavailable,
-				"could not preserve the existing file, so it was not replaced; try again (request id " + id + ")"
 		}
 	}
 

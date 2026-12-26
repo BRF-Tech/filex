@@ -588,8 +588,12 @@ async function cmdApply(opts) {
     return 0;
   }
   const override = new Map(opts.packs.map((p) => [path.basename(path.resolve(p)), path.resolve(p)]));
+  // --packs names the packs to write, as everywhere else: the other worklists
+  // in the directory may still be with their translators.
+  const named = lists.filter(({ wl }) => !override.size || override.has(path.basename(wl.pack.dir)));
+  if (!named.length) throw new UsageError(`${slash(wlDir)}: no worklist for ${[...override.keys()].join(', ')}`);
   let ok = true;
-  for (const { wl } of lists) {
+  for (const { wl } of named) {
     const packDir = override.get(path.basename(wl.pack.dir)) ?? path.resolve(wl.pack.dir);
     const r = applyOne({ packDir, wl, wlDir, target, vcat, opts });
     for (const line of r.say) console.log(line);

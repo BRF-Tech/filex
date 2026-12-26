@@ -1,0 +1,123 @@
+# "Send to filex" in File Explorer, on GitHub's Windows runners: filex's own
+# installer, its right-click entry and its "Send to" used through the shell,
+# an update over it, and its uninstaller (sendto.ps1).
+#
+# This file is .github/workflows/sendto.yml of the public lab repository
+# BRF-Tech/filex-windows-lab. No secrets, no server, no account.
+#
+#   gh workflow run sendto.yml -R BRF-Tech/filex-windows-lab -f commit=<sha of BRF-Tech/filex main>
+#   gh workflow run sendto.yml -R BRF-Tech/filex-windows-lab -f release=v1.2.3
+#
+# With `commit` the installers are built from that commit of filex's public
+# repository: a release is measured before its tag, on the source its CI runs
+# on. With `release` they are the published ones.
+name: Send to filex
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: A commit on BRF-Tech/filex's main to build and test (all 40 characters). Not with release
+        required: false
+        default: ""
+      release:
+        description: A published BRF-Tech/filex release to test (v1.2.3)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  installers:
+    name: The installers
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: What is tested
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/installers"
+          if [ -n "$COMMIT" ] && [ -z "$RELEASE" ]; then
+            [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit: a full commit id"; exit 1; }
+            # GitHub serves a fork's commits under the repository's name too.
+            on=$(gh api "repos/BRF-Tech/filex/compare/main...$COMMIT" --jq .status)
+            case "$on" in identical|behind) ;; *) echo "::error::$COMMIT is not on filex's main ($on)"; exit 1 ;; esac
+          elif [ -n "$RELEASE" ] && [ -z "$COMMIT" ]; then
+            [[ "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::release: not a release tag"; exit 1; }
+            gh release download "$RELEASE" -R BRF-Tech/filex -p filex-desktop-x64.exe -p filex-desktop-arm64.exe -D "$RUNNER_TEMP/installers"
+          else
+            echo "::error::a commit or a release, one of them"; exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: inputs.commit != ''
+        with:
+          repository: BRF-Tech/filex
+          ref: ${{ inputs.commit }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: inputs.commit != ''
+        with:
+          node-version: 22
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        if: inputs.commit != ''
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Build them
+        if: inputs.commit != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable pnpm
+          pnpm install --frozen-lockfile
+          pnpm -r --filter './packages/*' build
+          pnpm --filter ./web build
+          node scripts/sync-embed.mjs
+          cd desktop
+          pnpm run build
+          for arch in x64 arm64; do
+            node scripts/fetch-cli.mjs --platform win32 --arch $arch
+            pnpm exec electron-builder --win nsis --$arch --publish never
+          done
+          cp release/filex-desktop-x64.exe release/filex-desktop-arm64.exe "$RUNNER_TEMP/installers/"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: installers
+          path: ${{ runner.temp }}/installers/
+          if-no-files-found: error
+          retention-days: 3
+
+  sendto:
+    name: ${{ matrix.os }}
+    needs: installers
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x64
+          - os: windows-11-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: installers
+          path: ${{ runner.temp }}/installers
+      - name: The entry, used, updated and taken back
+        shell: pwsh
+        run: ./sendto.ps1 -Installer "$env:RUNNER_TEMP\installers\filex-desktop-${{ matrix.arch }}.exe" -Out "$env:GITHUB_WORKSPACE\out"
+      - name: Keep what it printed
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sendto-${{ matrix.os }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 30

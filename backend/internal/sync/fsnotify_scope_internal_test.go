@@ -66,6 +66,7 @@ func TestAddRecursive_WatchesWhatTheScanWalks(t *testing.T) {
 		"proj/.git/index":                    false,
 		".versions/12/3":                     false,
 		".filex-trash/1700000000-x__old.txt": false,
+		"docs/.filex-import-12-1.part":       false,
 	} {
 		if got := watched(root, filepath.Join(root, filepath.FromSlash(rel)), rule); got != want {
 			t.Errorf("watched(%s) = %v, want %v", rel, got, want)

@@ -275,10 +275,8 @@ func Render(ctx context.Context, req Request) (string, error) {
 		return "", ErrTooLarge
 	}
 	ctx = context.WithValue(ctx, hostKey{}, req.Host)
-	// Anonymous (""), so any number of instances can exist side by side.
 	// _initialize is the reactor's start: the Go runtime and package inits.
-	mod, err := wrt.InstantiateModule(ctx, compiled, wazero.NewModuleConfig().
-		WithName("").WithStartFunctions("_initialize"))
+	mod, err := wrt.InstantiateModule(ctx, compiled, wasmguest.Config().WithStartFunctions("_initialize"))
 	if err != nil {
 		return "", deadlineOr(ctx, err)
 	}

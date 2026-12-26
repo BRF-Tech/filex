@@ -391,7 +391,11 @@ func (s *StateSettler) stands(ctx, bctx context.Context, drv storage.Driver, gon
 	switch {
 	case err == nil:
 		return true, ""
-	case errors.Is(err, storage.ErrNotFound) || errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, storage.ErrHeldOtherwise), errors.Is(err, storage.ErrNotFound) && !storage.Gone(err):
+		// Held under another spelling, or a path this storage names nothing
+		// by: no answer that the file is gone, and none that will change.
+		return true, ""
+	case storage.Gone(err) || errors.Is(err, fs.ErrNotExist):
 		return false, ""
 	case ctx.Err() != nil:
 		return false, "stopped"

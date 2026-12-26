@@ -257,6 +257,17 @@ notice. ⚠ That fix-up is applied for **every** change, coalesced or not.
 Avatars ride inside every presence frame, which is why the stored picture is
 capped small - see [Backend](BACKEND.md).
 
+## A file somebody is editing
+
+A [file lock](API.md#file-locks) that is taken, let go of, removed or runs out
+sends a `change` frame (`action: "modify"`) to the folder the file is in, so an
+explorer draws or removes the mark on its next listing. The frame carries no
+`name`: who may see the mark is decided by the listing, and not everybody in
+the folder may. A renewal sends nothing, recursive watchers are not told
+(nobody's files changed), and a lock that runs out is noticed within ten
+seconds. Like every frame it reaches the clients of the filex process the lock
+was taken through.
+
 ## When there is no socket
 
 If the ticket or the upgrade is unavailable (an old backend, a proxy that

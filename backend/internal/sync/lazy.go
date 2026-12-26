@@ -442,6 +442,7 @@ func (lc *lazyCatalogue) reconcileOnce(ctx context.Context, dir string, why lazy
 	// opens.
 	fenced := fences.Kids(dir)
 	objs = fencedOut(fences, dir, objs, nil)
+	s.respell(ctx, dir, parent, objs)
 	markerFirst(objs)
 	stamp := time.Now().UTC().Truncate(time.Second)
 	c := &walkCounts{}

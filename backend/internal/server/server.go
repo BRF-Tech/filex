@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/activity"
+	"github.com/brf-tech/filex/backend/internal/aisearch"
 	"github.com/brf-tech/filex/backend/internal/antivirus"
 	"github.com/brf-tech/filex/backend/internal/api"
 	"github.com/brf-tech/filex/backend/internal/api/handlers"
@@ -41,9 +42,11 @@ import (
 	"github.com/brf-tech/filex/backend/internal/external"
 	"github.com/brf-tech/filex/backend/internal/filebody"
 	"github.com/brf-tech/filex/backend/internal/filecache"
+	"github.com/brf-tech/filex/backend/internal/filecheck"
 	"github.com/brf-tech/filex/backend/internal/ftpsrv"
 	"github.com/brf-tech/filex/backend/internal/identity"
 	"github.com/brf-tech/filex/backend/internal/identitystore"
+	"github.com/brf-tech/filex/backend/internal/importer"
 	"github.com/brf-tech/filex/backend/internal/instancesettings"
 	"github.com/brf-tech/filex/backend/internal/loginguard"
 	"github.com/brf-tech/filex/backend/internal/mailer"
@@ -118,9 +121,11 @@ type Server struct {
 	ops             *ops.Service
 	queue           queue.Driver
 	qpool           *queue.Pool
-	contentPool     *queue.Pool // the content_index job alone (queue.ContentIndexWorkers)
-	ocrPool         *queue.Pool // the content_ocr job alone (queue.ContentOCRWorkers)
+	contentPool     *queue.Pool       // the content_index job alone (queue.ContentIndexWorkers)
+	ocrPool         *queue.Pool       // the content_ocr job alone (queue.ContentOCRWorkers)
+	aiSearch        *aisearch.Service // runs its own worker, only while it is on
 	notify          notify.Service
+	fileCheck       *filecheck.Service
 	replicaSvc      *replica.Service
 	replicaCron     *replica.CronScheduler
 	replicaReloader *replica.RulesReloader
@@ -198,6 +203,10 @@ type Server struct {
 // too, which is where a translator can take the exact catalogue of the
 // version they run.
 const catalogueEmbedPath = "admin/i18n/filex-catalogue-en.json"
+
+// emailUpgradeRetry is the first wait before a failed look over the accounts'
+// addresses is tried again (authsetup.RetryEmailConfirmed).
+const emailUpgradeRetry = 30 * time.Second
 
 func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
@@ -291,6 +300,21 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	instancesettings.SetLive("auth.return_origins", func(_ context.Context, v any) {
 		if list, ok := v.([]string); ok {
 			returnOrigins.Set(list)
+		}
+	})
+	// Imports from another cloud: whether people may, and whether the address
+	// may be an internal one. The run reads this holder too.
+	importSwitches := &importer.Switches{}
+	importSwitches.SetEnabled(cfg.Import.Enabled)
+	importSwitches.SetAllowPrivate(cfg.Import.AllowPrivate)
+	instancesettings.SetLive("import.enabled", func(_ context.Context, v any) {
+		if on, ok := v.(bool); ok {
+			importSwitches.SetEnabled(on)
+		}
+	})
+	instancesettings.SetLive("import.allow_private", func(_ context.Context, v any) {
+		if on, ok := v.(bool); ok {
+			importSwitches.SetAllowPrivate(on)
 		}
 	})
 	// Before the first storage opens: a driver reads its certificate switch as
@@ -519,6 +543,16 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 			return nil, fmt.Errorf("FILEX_OS_LOGIN_EMAIL_TOKEN: %w", terr)
 		}
 		loginEmailToken = tok
+	}
+	// Before anybody can sign in: the accounts whose address may be the word
+	// of the person using them (authsetup.UpgradeEmailConfirmed, once, on a
+	// database that had accounts). A failure does not stop the server: until
+	// a later try works, no account is given out by its address alone.
+	if store != nil {
+		if err := authsetup.UpgradeEmailConfirmed(ctx, store, slog.Default()); err != nil {
+			slog.Error("auth: "+authsetup.EmailUpgradeFailed, slog.Any("err", err), slog.Duration("next_try", emailUpgradeRetry))
+			go authsetup.RetryEmailConfirmed(ctx, store, slog.Default(), emailUpgradeRetry)
+		}
 	}
 	envAuth, err := envAuthEntries(ctx, cfg, store, loginEmailToken)
 	if err != nil {
@@ -1149,6 +1183,19 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		}
 	}
 
+	// The AI search (internal/aisearch): made here because the text jobs below
+	// tell it what they wrote. Nothing of it runs until Start finds it on.
+	aiBox, aiBoxErr := secretbox.New(cfg.SecretKey)
+	if aiBoxErr != nil {
+		slog.Warn("ai search: no secret box; an API key cannot be stored", slog.String("err", aiBoxErr.Error()))
+		aiBox = nil
+	}
+	var aiText aisearch.TextSource // stays nil without an index: a typed nil is not
+	if idx != nil {
+		aiText = idx
+	}
+	srvObj.aiSearch = aisearch.New(&aisearch.Config{Store: store, Box: aiBox}, store, aiText, srvObj.queue)
+
 	// Content extraction ("Bul"): register the async content_index job and
 	// hook the search index so every metadata (re)index of an eligible file
 	// enqueues extraction — this covers the upload/write handlers AND the
@@ -1190,6 +1237,11 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		srvObj.ocrPool = queue.NewPool(srvObj.queue, queue.ContentOCRWorkers,
 			queue.WithPollInterval(queue.ContentIndexPoll))
 		srvObj.ocrPool.Register(queue.TypeContentOCR, contentIdx.HandleOCR)
+		// The AI search works on the text these jobs write. Off, the hook
+		// reads one setting and does nothing.
+		contentIdx.AttachTextHook(func(ctx context.Context, n *model.Node) {
+			srvObj.aiSearch.TextChanged(context.WithoutCancel(ctx), n)
+		})
 		qd := srvObj.queue
 		idx.SetContentHook(func(ctx context.Context, n *model.Node) {
 			// WithoutCancel: a client disconnect right after a write must
@@ -1407,7 +1459,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	// same tables.
 	quotaSvc := accounting.Quota()
 	srvObj.quota = quotaSvc
-	opsSvc.SetTransferQuota(quotaSvc.CheckWriteOn)
+	opsSvc.SetTransferQuota(quotaSvc.CheckTransferOn)
 	// Seed the process gauge from the DB so a restart does not report zero
 	// usage until the next upload. One pass over the users table at boot;
 	// after this the accounting wrapper moves the gauge by the same deltas it
@@ -1455,6 +1507,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	versionsSvc := versioning.New(store, versioning.StorageResolver(resolver))
 	versionsSvc.AttachBody(bgBody)
 	srvObj.versions = versionsSvc
+	srvObj.fileCheck = filecheck.New(store, resolver, srvObj.notify)
 
 	// Mailer for invite/share notices — verified periodically in Start().
 	srvObj.mailer = mailer.New(store)
@@ -1661,6 +1714,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		Cfg:                      cfg,
 		PublicAddress:            pubAddr,
 		Store:                    scopedStore,
+		AISearch:                 srvObj.aiSearch,
 		PluginRequests:           pluginRequests,
 		Updater:                  updater,
 		Worker:                   worker,
@@ -1708,6 +1762,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		E2EEscrow:                escrowKey,          /* wiring:e2 — nil when escrow is off */
 		LoginGuard:               loginGuard,
 		TenantLockout:            tenantLockout,
+		ImportSwitches:           importSwitches,
 	}
 	// Editing together (internal/coedit, task #189): the relay an app
 	// interface with files:co-edit edits a file through. The raw store: its
@@ -2351,6 +2406,7 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.ocrPool != nil {
 		s.ocrPool.Start(ctx)
 	}
+	s.aiSearch.Start(ctx)
 	if s.zipWarmer != nil {
 		s.zipWarmer.Start(ctx)
 	}
@@ -2425,6 +2481,11 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 	if s.versions != nil {
 		go s.versions.RunRetentionLoop(ctx, 24*time.Hour)
+	}
+	// The file check: off unless an administrator switched it on, asked about
+	// once a minute (internal/filecheck).
+	if s.fileCheck != nil {
+		go s.fileCheck.Run(ctx)
 	}
 	// The notification digest's background pass: the windows that ended -
 	// a stopped server's included - are told (internal/notify digest.go).
@@ -2769,6 +2830,7 @@ func envAuthEntries(ctx context.Context, cfg config.Config, store db.Store, logi
 		case "proxy-header", "proxyheader", "header-proxy":
 			phCfg := map[string]any{
 				"header_user":     "X-Auth-User",
+				"header_id":       cfg.Auth.Header.IDHeader,
 				"header_email":    cfg.Auth.Header.EmailHeader,
 				"header_roles":    cfg.Auth.Header.GroupHeader,
 				"trusted_proxies": cfg.Auth.Header.TrustedIPs,

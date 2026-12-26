@@ -31,6 +31,11 @@ import (
 const (
 	sidPerson = "S-1-5-21-1000-2000-3000-1105"
 	sidAdmin  = "S-1-5-21-1000-2000-3000-500"
+	// Every account has a SID of its own: it is what a person is known by.
+	sidCorp   = "S-1-5-21-4000-5000-6000-1105"
+	sidUPN    = "S-1-5-21-4000-5000-6000-1106"
+	sidLocked = "S-1-5-21-1000-2000-3000-1107"
+	sidAltin  = "S-1-5-21-4000-5000-6000-1108"
 )
 
 // fakeOS answers logonFunc like Windows: it knows accounts by "user|domain",
@@ -94,16 +99,16 @@ func newDriver(t *testing.T, os *fakeOS, cfg map[string]any) (*Driver, db.Store)
 func people() *fakeOS {
 	return &fakeOS{accounts: map[string]fakeAccount{
 		key("ayse", "."):           {password: "pw-ayse", sid: sidPerson, groups: []string{`MACHINE\Users`, "Users"}},
-		key("ayse", "corp"):        {password: "pw-corp", sid: sidPerson, groups: []string{`CORP\Editors`, "Editors"}},
-		key("ayse@corp.test", ""):  {password: "pw-upn", sid: sidPerson},
+		key("ayse", "corp"):        {password: "pw-corp", sid: sidCorp, groups: []string{`CORP\Editors`, "Editors"}},
+		key("ayse@corp.test", ""):  {password: "pw-upn", sid: sidUPN},
 		key("administrator", "."):  {password: "pw-admin", sid: sidAdmin},
 		key("bilgiislem", "."):     {password: "pw-renamed", sid: sidAdmin},
 		key("guest", "."):          {password: "pw-guest", sid: "S-1-5-21-1-2-3-501"},
-		key("kilitli", "."):        {password: "pw-locked", sid: sidPerson, code: errAccountLockedOut},
+		key("kilitli", "."):        {password: "pw-locked", sid: sidLocked, code: errAccountLockedOut},
 		key("svc", "NT SERVICE"):   {password: "x", sid: "S-1-5-80-1-2-3"},
 		key("sistem", "."):         {password: "pw-sys", sid: "S-1-5-18"},
-		key("altin", "corp.test"):  {password: "pw-x", sid: sidPerson},
-		key("altin@corp.test", ""): {password: "pw-y", sid: sidPerson},
+		key("altin", "corp.test"):  {password: "pw-x", sid: sidAltin},
+		key("altin@corp.test", ""): {password: "pw-y", sid: sidAltin},
 	}}
 }
 
@@ -447,7 +452,7 @@ func TestThePasswordNeverLeavesTheCall(t *testing.T) {
 	d, store := newDriver(t, os, map[string]any{"auto_create": false})
 	const sentinel = "S3nt1nel-Pw-2026"
 	os.accounts[key("ayse", ".")] = fakeAccount{password: sentinel, sid: sidPerson}
-	os.accounts[key("kilitli", ".")] = fakeAccount{password: sentinel, sid: sidPerson, code: errAccountLockedOut}
+	os.accounts[key("kilitli", ".")] = fakeAccount{password: sentinel, sid: sidLocked, code: errAccountLockedOut}
 	os.accounts[key("bilgiislem", ".")] = fakeAccount{password: sentinel, sid: sidAdmin}
 
 	var errs []string
@@ -521,6 +526,8 @@ func TestProbe_ASignInProvesItAndNamesTheAccount(t *testing.T) {
 	checks := probe(t, d, map[string]any{}, ta)
 	assert.True(t, auth.ProbeOKAll(checks), "%+v", checks)
 	assert.Equal(t, "ayse@local", ta.Email, "the prober says which filex account the test account is")
+	assert.Equal(t, DriverName, ta.Provider)
+	assert.NotEmpty(t, ta.Subject, "and which person")
 	assert.Equal(t, auth.ProbeOK, step(checks, "logon").Status)
 	assert.Equal(t, auth.ProbeOK, step(checks, "account").Status)
 	assert.NotNil(t, step(checks, "first_login_closed"), "auto_create is off unless said")
@@ -582,11 +589,16 @@ func TestProbe_AllowedGroupsWithoutAnyAutoCreateIsStillSaid(t *testing.T) {
 
 // ── the super administrator exception ───────────────────────────────────
 
+// tested is a test account that signed in, by its address.
+func tested(address string) auth.SignInIdentity {
+	return auth.TestAccount{Email: address, Provider: DriverName, Subject: "S-" + strings.ToLower(strings.TrimSpace(address))}.Person(nil)
+}
+
 func TestGrantSuperAdmin(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)
 
-	changed, err := auth.GrantSuperAdmin(ctx, store, "Ayse@Local")
+	changed, err := auth.GrantSuperAdmin(ctx, store, tested("Ayse@Local"))
 	require.NoError(t, err)
 	assert.True(t, changed)
 	u, err := store.GetUserByEmail(ctx, "ayse@local")
@@ -595,13 +607,13 @@ func TestGrantSuperAdmin(t *testing.T) {
 	assert.True(t, u.Enabled)
 	assert.Empty(t, u.PasswordHash, "it signs in through the provider, never with a password of its own")
 
-	changed, err = auth.GrantSuperAdmin(ctx, store, "ayse@local")
+	changed, err = auth.GrantSuperAdmin(ctx, store, tested("ayse@local"))
 	require.NoError(t, err)
 	assert.False(t, changed, "already an administrator: nothing to do")
 
 	plain, err := store.CreateUser(ctx, "can@local", "", model.RoleUser, "en", model.TimezoneUnset)
 	require.NoError(t, err)
-	changed, err = auth.GrantSuperAdmin(ctx, store, "can@local")
+	changed, err = auth.GrantSuperAdmin(ctx, store, tested("can@local"))
 	require.NoError(t, err)
 	assert.True(t, changed)
 	plain, _ = store.GetUser(ctx, plain.ID)
@@ -611,11 +623,11 @@ func TestGrantSuperAdmin(t *testing.T) {
 	off, err := store.CreateUser(ctx, "kapali@local", "", model.RoleUser, "en", model.TimezoneUnset)
 	require.NoError(t, err)
 	require.NoError(t, store.SetUserEnabled(ctx, off.ID, false))
-	_, err = auth.GrantSuperAdmin(ctx, store, "kapali@local")
+	_, err = auth.GrantSuperAdmin(ctx, store, tested("kapali@local"))
 	assert.ErrorIs(t, err, auth.ErrAccountDisabled)
 	off, _ = store.GetUser(ctx, off.ID)
 	assert.Equal(t, model.RoleUser, off.Role)
 
-	_, err = auth.GrantSuperAdmin(ctx, store, "  ")
+	_, err = auth.GrantSuperAdmin(ctx, store, tested("  "))
 	assert.Error(t, err)
 }

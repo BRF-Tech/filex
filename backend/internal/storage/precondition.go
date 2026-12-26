@@ -35,6 +35,12 @@ var ErrChangedMeanwhile = errors.New("storage: the item changed while the change
 // ErrTakenMeanwhile, or the Stat's own error.
 func StillFree(ctx context.Context, drv Driver, dst, src string) error {
 	obj, err := drv.Stat(ctx, dst)
+	if as, otherwise := HeldAs(err); otherwise {
+		if src != "" && as != "" && strings.Trim(as, "/") == strings.Trim(src, "/") {
+			return nil
+		}
+		return ErrTakenMeanwhile
+	}
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return nil

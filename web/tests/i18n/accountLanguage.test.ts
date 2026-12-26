@@ -80,11 +80,32 @@ describe("the screen's language is the account's", COLD, () => {
     expect(mod.i18n.global.locale.value).toBe('tr');
   });
 
+  it('a default language the operator set is what a first visitor sees, and signs in with', async () => {
+    stubServer();
+    const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-GB', 'en']);
+    const mod = await freshI18n();
+    expect(mod.chosenLocale()).toBe('en');
+    mod.applyServerDefaultLocale('tr');
+    expect(mod.i18n.global.locale.value).toBe('tr');
+    // Else the browser's own list would make the account English at the sign-in.
+    expect(mod.signInLanguage()).toBe('tr');
+    languages.mockRestore();
+  });
+
+  it('a sign-in names the language picked here, never one that was only on the screen', async () => {
+    stubServer();
+    const mod = await freshI18n();
+    // ⚠ Red on the code before: the screen's English was sent, and kept as the account's.
+    expect(mod.signInLanguage()).toBe('');
+    localStorage.setItem('filex.locale', 'tr');
+    expect((await freshI18n()).signInLanguage()).toBe('tr');
+  });
+
   it('an account that holds no language is given one by the server at the sign-in, not by this page', async () => {
     // 0.54 full run (001b652e): the panel wrote the screen's language to such
     // an account from the page the sign-in was leaving (/admin/login ->
     // /drive/), the write was cut off or sent from pagehide, and the browser
-    // suites hung on it. The sign-in now carries the screen's language and the
+    // suites hung on it. The sign-in now carries a language and the
     // server records it (handlers/auth.go adoptSignInLanguage); the panel has
     // no adoption of its own left to call.
     stubServer();

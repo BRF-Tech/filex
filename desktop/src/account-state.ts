@@ -24,6 +24,9 @@ export interface Account {
    *  the storage list and could settle on a different one than last time,
    *  scattering working copies across the account. */
   openWithStorage?: string;
+  /** The storages the server last listed for this account: what the window
+   *  opens on while the server cannot be reached (src/offline.ts). */
+  storages?: string[];
   /**
    * When the server stopped accepting this account's token (ISO time), or
    * absent while it is signed in.
@@ -70,6 +73,9 @@ export interface DesktopState {
    *  Default ON — the desktop window has no bell of its own, so off would mean
    *  the always-running client is the one that never tells you anything. */
   notifications: boolean;
+  /** App settings → "Send to filex" in the file managers, switched off
+   *  (Linux, where the running app writes the entries). */
+  sendMenuOff?: boolean;
   /** Settings / tray → Pause sync. Absent means not paused. Stored, so a
    *  pause survives a restart, a reboot and the hidden launch at sign-in. */
   syncPaused?: boolean;
@@ -80,6 +86,9 @@ export interface DesktopState {
   /** Settings → When to sync: 'HH:MM-HH:MM' local time (may wrap midnight),
    *  absent or '' = any time. Every watcher gets it as --window. */
   syncWindow?: string;
+  /** Mac App Store copy only: the bookmarks of the folders the person picked
+   *  (src/mas-folders.ts). */
+  folderBookmarks?: Record<string, string>;
   /**
    * The ground the window last painted, as the RENDERER resolved it — the
    * palette's own `--fe-bg`, in whichever variant was active.

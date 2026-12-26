@@ -107,6 +107,10 @@ func (a apiAdapter) Remove(ctx context.Context, remote string) error {
 	return err
 }
 
+func (a apiAdapter) ConflictKept(ctx context.Context, remote, name string, theirsIsCopy bool) {
+	a.c.ConflictKept(ctx, remote, name, theirsIsCopy)
+}
+
 func syncStore() (*filesync.Store, error) {
 	dir, err := filesync.DefaultStoreDir()
 	if err != nil {

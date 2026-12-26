@@ -56,8 +56,11 @@ func lastFail(t *testing.T, cs []auth.ProbeCheck) auth.ProbeCheck {
 
 func TestProbe_HappyPathEndsInARealSignIn(t *testing.T) {
 	r := newRig(t, nil)
-	cs := r.probe(withAccount("alice", realPW), nil)
+	ctx := withAccount("alice", realPW)
+	cs := r.probe(ctx, nil)
 	assert.True(t, auth.ProbeOKAll(cs), "%+v", cs)
+	ta := auth.TestAccountFrom(ctx)
+	assert.Equal(t, auth.SignInIdentity{Provider: Name, Subject: "uid:1001:alice", Address: "alice@local"}, ta.Person(nil), "who the role is given to")
 	ids := []string{}
 	for _, c := range cs {
 		assert.Equal(t, auth.ProbeOK, c.Status, c.ID)

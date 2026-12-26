@@ -37,6 +37,8 @@ import {
   type DownloadResult,
   type LicenseInfo,
   type PrintResult,
+  type CameraPhoto,
+  type CameraResult,
   type CoEditHello,
   type CoEditKind,
   type CoEditAppendResult,
@@ -132,6 +134,15 @@ export interface FilexApp {
    * be shown `unavailable`: hand the PDF over with `download` then.
    */
   print(name: string, pdf: Blob | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array>): Promise<PrintResult>;
+  /**
+   * Pictures from the person's camera (filex 0.75; the app needs `ui.camera`
+   * in its manifest). filex opens the camera in a dialog of its own and
+   * hands over the pictures the person took and kept, as JPEGs. Call it from
+   * a click: without one, filex asks first. `cancelled` when they close the
+   * dialog; `unavailable` where there is no camera to use and
+   * `unknown_method` from an older filex: offer a file input then.
+   */
+  camera(opts?: { max?: number }): Promise<CameraPhoto[]>;
   /**
    * Editing together (filex 0.56; the app's manifest says `"co_edit":
    * {"open": true}`, granted as `files:co-edit`). filex seals what the app appends, orders it
@@ -379,6 +390,10 @@ function bridge(port: MessagePort, opts: ConnectOptions): FilexApp {
     async print(name, pdf) {
       const p = await payload(pdf);
       return request<PrintResult>('ui.print', { name, data: p.data, mime: 'application/pdf' }, p.transfer);
+    },
+    async camera(opts = {}) {
+      const r = await request<CameraResult>('ui.camera', opts.max === undefined ? {} : { max: opts.max });
+      return r.photos;
     },
     coedit: {
       join(index = 0) {

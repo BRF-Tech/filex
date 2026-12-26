@@ -22,10 +22,14 @@ import type { RegisterStatus } from '@/api/types';
  * The confirmation mail links to `<base>/drive/register#verify=<token>`: the
  * token rides in the fragment, which no server log and no Referer ever sees,
  * and leaves the address bar before it is sent (`readVerifyFragment`).
+ *
+ * ⚠ The link alone does not open the account: the page asks for the password
+ * chosen at the sign-up (`confirm`), because anybody can sign up with somebody
+ * else's address, and that person opening the mail must not vouch for it.
  */
 
 /** Where the page stands. */
-export type RegisterPhase = 'form' | 'done' | 'verifying' | 'verified' | 'invalid' | 'closed';
+export type RegisterPhase = 'form' | 'done' | 'confirm' | 'verified' | 'invalid' | 'closed';
 
 /** The panel shown instead of the form once something happened. */
 export interface RegisterResult {
@@ -81,6 +85,8 @@ export function useRegistration(opts: { captcha: CaptchaStore }) {
   const fieldError = reactive<{ email: string | null; password: string | null }>({ email: null, password: null });
   /** The last refusal, for the bot check (core useCaptcha). */
   const captchaReply = ref<CaptchaReply | null>(null);
+  /** The confirmation mail's token, while the page asks for the password. */
+  let linkToken = '';
 
   function clearErrors() {
     error.value = null;
@@ -148,20 +154,35 @@ export function useRegistration(opts: { captcha: CaptchaStore }) {
     }
   }
 
-  /** The link in the confirmation mail. */
-  async function verify(token: string) {
+  /** The link in the confirmation mail was opened: ask for the password. */
+  function openLink(token: string) {
     clearErrors();
-    phase.value = 'verifying';
+    linkToken = token;
+    password.value = '';
+    phase.value = 'confirm';
+  }
+
+  /** The link and the password of the sign-up. */
+  async function verify() {
+    if (busy.value) return;
+    clearErrors();
+    captchaReply.value = null;
+    busy.value = true;
     try {
-      const res = await AuthApi.verifyRegistration(token);
+      const res = await AuthApi.verifyRegistration(linkToken, password.value, String(locale.value));
+      linkToken = '';
+      password.value = '';
       status.value = res.status;
       phase.value = 'verified';
     } catch (e: unknown) {
+      // A link that is wrong, spent or too old is one answer. Anything else (a
+      // wrong password, too many tries, the server unreachable) is said on the
+      // form, and the same link can be tried again.
       const r = refusedOf(e);
-      // A link that is wrong, spent or too old is one answer (400); anything
-      // else (the server unreachable) says so, and the same link works later.
-      if (!r || r.status !== 400) error.value = textOf(r?.data.message) ? said(String(r?.data.message)) : t('login.register.errGeneric');
-      phase.value = 'invalid';
+      if (r?.status === 400 && r.data.reason === 'verify_invalid') phase.value = 'invalid';
+      else refused(e);
+    } finally {
+      busy.value = false;
     }
   }
 
@@ -189,7 +210,7 @@ export function useRegistration(opts: { captcha: CaptchaStore }) {
       return {
         id: 'invalid',
         title: t('login.register.verified.invalidTitle'),
-        body: error.value ?? t('login.register.verified.invalidBody'),
+        body: t('login.register.verified.invalidBody'),
         signIn: false,
         again: true,
       };
@@ -197,5 +218,5 @@ export function useRegistration(opts: { captcha: CaptchaStore }) {
     return null;
   });
 
-  return { email, name, password, phase, status, sentTo, busy, error, fieldError, result, submit, verify, reset };
+  return { email, name, password, phase, status, sentTo, busy, error, fieldError, result, submit, openLink, verify, reset };
 }

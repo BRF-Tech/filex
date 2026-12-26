@@ -9,11 +9,19 @@ package wasmguest
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 
+	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 )
+
+// Config is what every instance of an engine is started with: anonymous, so any
+// number of them can exist side by side, and with the system's random source.
+func Config() wazero.ModuleConfig {
+	return wazero.NewModuleConfig().WithName("").WithRandSource(rand.Reader)
+}
 
 // Guest is one instance being called. Err is the first thing that failed.
 type Guest struct {

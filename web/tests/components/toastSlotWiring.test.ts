@@ -52,7 +52,7 @@ describe('the drag-out’s progress', () => {
 
   it('holds its line with the named sticky time, and a failure with the error time', () => {
     expect(dragHandler).toMatch(/STICKY_TOAST_MS/);
-    expect(dragHandler).toMatch(/p\.error && p\.error !== 'cancelled' \? ERROR_TOAST_MS : FLASH_TOAST_MS/);
+    expect(dragHandler).toContain("(p.error && p.error !== 'cancelled') || p.incomplete || p.locked || p.offline ? ERROR_TOAST_MS : FLASH_TOAST_MS");
     expect(explorer, 'a literal ten minutes beside STICKY_TOAST_MS').not.toMatch(/10 \* 60_000/);
   });
 });

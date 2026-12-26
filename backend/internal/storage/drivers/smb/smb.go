@@ -80,6 +80,9 @@ type Driver struct {
 	// sessions holds the shared session; one caller dials at a time
 	// (current).
 	sessions stall.One[*session]
+
+	// names knows how the share spells what is on it (names.go).
+	names storage.Listed
 }
 
 // Name implements storage.Driver.
@@ -112,6 +115,7 @@ func (d *Driver) Init(_ context.Context, cfg map[string]any) error {
 		TotalTimeout:   cfg["total_timeout_s"],
 	}.Policy(defaults)
 	d.what = "smb server " + d.addr()
+	d.names.Names, d.names.There = d.listNames, d.found
 
 	if d.host == "" || d.share == "" {
 		return errors.New("smb: host and share required")
@@ -145,6 +149,10 @@ func (d *Driver) Capabilities() storage.Capabilities {
 // go-smb2 passes the name through. A forward-slash path reaches some servers
 // and is rejected by others with a name-invalid error that reads like the file
 // is missing.
+//
+// ⚠ A path with a backslash of its own is refused before it gets here, by
+// every verb (storage.OnePath). The folding below is for what this driver
+// joined itself, and so that a verb that forgot to ask stays under the root.
 func (d *Driver) join(p string) string {
 	rel := strings.Trim(path.Clean("/"+strings.ReplaceAll(p, `\`, "/")), "/")
 	if d.root != "" {
@@ -214,6 +222,10 @@ func objectOf(rel string, info os.FileInfo) storage.Object {
 
 // List implements storage.Driver.
 func (d *Driver) List(ctx context.Context, p string) ([]storage.Object, error) {
+	if err := d.there(ctx, p); err != nil {
+		return nil, err
+	}
+	asked := time.Now()
 	var entries []os.FileInfo
 	if err := d.run(ctx, readWork, func(fs *smb2.Share) error {
 		var err error
@@ -238,11 +250,15 @@ func (d *Driver) List(ctx context.Context, p string) ([]storage.Object, error) {
 		}
 		out = append(out, objectOf(path.Join(p, e.Name()), e))
 	}
+	d.names.Saw(p, out, asked)
 	return out, nil
 }
 
 // Stat implements storage.Driver.
 func (d *Driver) Stat(ctx context.Context, p string) (storage.Object, error) {
+	if err := d.there(ctx, p); err != nil {
+		return storage.Object{}, err
+	}
 	var info os.FileInfo
 	if err := d.run(ctx, readWork, func(fs *smb2.Share) error {
 		var err error
@@ -300,6 +316,9 @@ const readBuffer = 1 << 20
 // while it waits on the caller's slow writer, which a watch would read as a
 // silent server.
 func (d *Driver) open(ctx context.Context, p string, off, length int64) (io.ReadCloser, error) {
+	if err := d.there(ctx, p); err != nil {
+		return nil, err
+	}
 	var (
 		f     *smb2.File
 		owner *session
@@ -324,7 +343,10 @@ func (d *Driver) open(ctx context.Context, p string, off, length int64) (io.Read
 // Write implements storage.Writer. Not sent again once it reached the server:
 // r is the caller's stream.
 func (d *Driver) Write(ctx context.Context, p string, r io.Reader, _ int64) error {
-	return d.run(ctx, sendWork, func(fs *smb2.Share) error {
+	if err := d.target(ctx, p); err != nil {
+		return err
+	}
+	err := d.run(ctx, sendWork, func(fs *smb2.Share) error {
 		abs := d.join(p)
 		if err := d.mkdirAll(fs, path.Dir(slashed(abs))); err != nil {
 			return err
@@ -339,6 +361,10 @@ func (d *Driver) Write(ctx context.Context, p string, r io.Reader, _ int64) erro
 		}
 		return err
 	})
+	if err == nil {
+		d.names.Made(p)
+	}
+	return err
 }
 
 // mkdirAll creates a directory chain. go-smb2's Mkdir is one level only —
@@ -379,13 +405,21 @@ func (d *Driver) mkdirAll(fs *smb2.Share, dir string) error {
 
 // Move implements storage.Mover.
 func (d *Driver) Move(ctx context.Context, src, dst string) error {
-	return d.run(ctx, changeWork, func(fs *smb2.Share) error {
+	if err := d.bothEnds(ctx, src, dst); err != nil {
+		return err
+	}
+	err := d.run(ctx, changeWork, func(fs *smb2.Share) error {
 		to := d.join(dst)
 		if err := d.mkdirAll(fs, path.Dir(slashed(to))); err != nil {
 			return err
 		}
 		return fs.Rename(d.join(src), to)
 	})
+	if err == nil {
+		d.names.Gone(src)
+		d.names.Made(dst)
+	}
+	return err
 }
 
 // Copy implements storage.Copier — read and write back, the same as SFTP does.
@@ -395,7 +429,16 @@ func (d *Driver) Move(ctx context.Context, src, dst string) error {
 // through this host when the server refuses. Either way it is watched like an
 // upload.
 func (d *Driver) Copy(ctx context.Context, src, dst string) error {
-	return d.run(ctx, sendWork, func(fs *smb2.Share) error {
+	if err := onePath(src, dst); err != nil {
+		return err
+	}
+	if err := d.there(ctx, src); err != nil {
+		return err
+	}
+	if err := d.target(ctx, dst); err != nil {
+		return err
+	}
+	err := d.run(ctx, sendWork, func(fs *smb2.Share) error {
 		in, err := fs.Open(d.join(src))
 		if err != nil {
 			return err
@@ -415,6 +458,10 @@ func (d *Driver) Copy(ctx context.Context, src, dst string) error {
 		}
 		return err
 	})
+	if err == nil {
+		d.names.Made(dst)
+	}
+	return err
 }
 
 // Delete implements storage.Deleter.
@@ -423,24 +470,64 @@ func (d *Driver) Copy(ctx context.Context, src, dst string) error {
 // filex's trash moves a folder wholesale — a Delete that only worked on files
 // would leave the folder behind on every purge.
 func (d *Driver) Delete(ctx context.Context, p string) error {
-	return d.run(ctx, changeWork, func(fs *smb2.Share) error {
+	if err := d.there(ctx, p); err != nil {
+		return err
+	}
+	err := d.run(ctx, changeWork, func(fs *smb2.Share) error {
 		abs := d.join(p)
 		if info, err := fs.Stat(abs); err == nil && info.IsDir() {
 			return fs.RemoveAll(abs)
 		}
 		return fs.Remove(abs)
 	})
+	if err == nil {
+		d.names.Gone(p)
+	}
+	return err
+}
+
+// RemoveEmptyDir implements storage.EmptyDirRemover: the server refuses to
+// remove a folder with anything in it.
+func (d *Driver) RemoveEmptyDir(ctx context.Context, p string) error {
+	if err := d.there(ctx, p); err != nil {
+		return err
+	}
+	err := d.run(ctx, changeWork, func(fs *smb2.Share) error {
+		abs := d.join(p)
+		info, err := fs.Stat(abs)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("smb: %q is not a folder", p)
+		}
+		return fs.Remove(abs)
+	})
+	if err == nil {
+		d.names.Gone(p)
+	}
+	return err
 }
 
 // Mkdir implements storage.Mkdirer.
 func (d *Driver) Mkdir(ctx context.Context, p string) error {
-	return d.run(ctx, readWork, func(fs *smb2.Share) error {
+	if err := d.target(ctx, p); err != nil {
+		return err
+	}
+	err := d.run(ctx, readWork, func(fs *smb2.Share) error {
 		return d.mkdirAll(fs, slashed(d.join(p)))
 	})
+	if err == nil {
+		d.names.Made(p)
+	}
+	return err
 }
 
 // SetMtime implements storage.Toucher.
 func (d *Driver) SetMtime(ctx context.Context, p string, mtime time.Time) error {
+	if err := d.there(ctx, p); err != nil {
+		return err
+	}
 	return d.run(ctx, readWork, func(fs *smb2.Share) error {
 		return fs.Chtimes(d.join(p), mtime, mtime)
 	})
@@ -490,4 +577,35 @@ func (d *Driver) Close() error {
 	stop()
 	s.close()
 	return nil
+}
+
+// IsLink implements storage.LinkTeller: Stat follows a reparse point (a
+// symbolic link, a junction) on the server.
+//
+// ⚠ Samba shows a link inside the share as the plain folder it leads to, so
+// "a folder" is no answer (linkOf).
+func (d *Driver) IsLink(ctx context.Context, p string) (bool, error) {
+	if err := d.there(ctx, p); err != nil {
+		return false, err
+	}
+	var info os.FileInfo
+	err := d.run(ctx, readWork, func(fs *smb2.Share) (err error) {
+		info, err = fs.Lstat(d.join(p))
+		return err
+	})
+	if err != nil {
+		return false, err
+	}
+	return linkOf(info)
+}
+
+// linkOf reads IsLink's answer off what the server says of the entry itself.
+func linkOf(info os.FileInfo) (bool, error) {
+	if info.Mode()&os.ModeSymlink != 0 {
+		return true, nil
+	}
+	if info.IsDir() {
+		return false, storage.ErrUnsupported
+	}
+	return false, nil
 }

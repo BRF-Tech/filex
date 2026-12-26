@@ -15,7 +15,7 @@
 //     explorer's rows use);
 //   - a read of ciphertext is refused with E2E_ENCRYPTED (encryptedRefusal);
 //   - a write into an encrypted folder is refused with E2E_PLAINTEXT_REFUSED
-//     unless the caller says `allow_plaintext` (plaintextRefusal);
+//     (plaintextRefusal);
 //   - a copy across the boundary is refused with E2E_BOUNDARY
 //     (e2e.GuardTransfer, the rule every transfer surface asks);
 //   - the key file is left out of listings (syspath.Unlisted) and never
@@ -110,27 +110,10 @@ func aiErrCode(err error) string {
 	return ""
 }
 
-type plaintextConsentKey struct{}
-
-// withPlaintextConsent marks ctx as carrying the caller's `allow_plaintext`:
-// it knows the destination is an encrypted folder and stores plaintext there
-// on purpose. false leaves ctx as it is.
-func withPlaintextConsent(ctx context.Context, allow bool) context.Context {
-	if !allow {
-		return ctx
-	}
-	return context.WithValue(ctx, plaintextConsentKey{}, true)
-}
-
-func plaintextConsented(ctx context.Context) bool {
-	ok, _ := ctx.Value(plaintextConsentKey{}).(bool)
-	return ok
-}
-
 // plaintextRefusal is THE rule for bytes this surface writes INTO dir: inside
 // an encrypted folder they would be stored unencrypted (it has no key to
-// encrypt them with), so the write is refused unless the caller consented
-// (withPlaintextConsent). file_write, /api/ai/upload, ShareX, the upload
+// encrypt them with), so the write is refused; no parameter changes that.
+// file_write, /api/ai/upload, ShareX, the upload
 // ticket (minted and redeemed), the zip a file_zip writes and the members a
 // file_unzip extracts all ask it.
 func (a *aiOps) plaintextRefusal(ctx context.Context, s *model.Storage, dir string) error {
@@ -149,7 +132,7 @@ func (a *aiOps) plaintextRefusalAsking(ctx context.Context, ask askMarker, s *mo
 	}
 	return denied(errE2EPlaintext,
 		"%s is inside the end-to-end encrypted folder %s: filex holds no key, so what you write would be stored there UNENCRYPTED. "+
-			"Upload it through the filex web UI with the folder unlocked, or repeat the call with allow_plaintext=true to store it unencrypted on purpose",
+			"Upload it through the filex web UI with the folder unlocked",
 		joinAdapterPath(s.Name, dir), joinAdapterPath(s.Name, root))
 }
 

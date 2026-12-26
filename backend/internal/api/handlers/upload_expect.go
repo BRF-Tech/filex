@@ -11,6 +11,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/storage"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // ── conditional uploads ─────────────────────────────────────────────────
@@ -92,6 +93,9 @@ func listingMtimeMillis(n *model.Node) (int64, bool) {
 //     it matches the file on the storage exactly — which is what the client
 //     saw, and what is there now. A row that matches is still enough on its
 //     own, so a driver whose dates differ from the catalogue's changes nothing.
+//     Not while the row is an upload on its way to the storage: what is
+//     there then is the content before it. (One whose transfer failed is
+//     committed again with the precondition it had.)
 func uploadExpectHolds(ctx context.Context, store db.Store, resolve func(int64) (storage.Driver, error), storageID int64, rel, expect string) bool {
 	expect = strings.TrimSpace(expect)
 	if expect == "" {
@@ -125,9 +129,26 @@ func uploadExpectHolds(ctx context.Context, store db.Store, resolve func(int64) 
 		if got, _ := listingMtimeMillis(n); n.Size == size && got == mod {
 			return true
 		}
+		if n.TransferState == model.TransferStateStaged {
+			return false
+		}
 	}
 	obj, known := statOnStorage(ctx, resolve, storageID, clean)
 	return known && obj != nil && obj.Kind == storage.KindFile && obj.Size == size && obj.Mtime.UnixMilli() == mod
+}
+
+// errChanged is a write whose file is no longer the one it was for.
+var errChanged = errors.New("the file changed since it was listed")
+
+// expectStill is uploadExpectHolds as the condition of a write: asked once no
+// other write of the file is running. It answers errChanged.
+func expectStill(store db.Store, resolve func(int64) (storage.Driver, error), storageID int64, rel, expect string) writehook.Still {
+	return func(ctx context.Context) error {
+		if !uploadExpectHolds(ctx, store, resolve, storageID, rel, expect) {
+			return errChanged
+		}
+		return nil
+	}
 }
 
 // statOnStorage asks the storage what is at rel. known is false when it could

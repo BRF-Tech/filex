@@ -107,6 +107,10 @@ const (
 	// `count`, and the sentence per language (`title_<lang>`, `body_<lang>`).
 	EventPermissionGaps EventType = "permission_gaps"
 	EventDiskFull       EventType = "disk_full"
+	// EventFileDamaged: the file check (internal/filecheck) read stored files
+	// whose bytes no longer match their recorded SHA-256. Meta `count`: how
+	// many since the last notice; Admin → Protection lists them.
+	EventFileDamaged EventType = "file_damaged"
 	// EventUpdateAvailable fires ONCE per newly published release — the
 	// "already announced" mark is persisted, so a restart loop cannot turn it
 	// into a stream.
@@ -153,7 +157,40 @@ const (
 	// `request_id`, `reason`. Once per request: asking again for the same
 	// source answers the pending request and tells nobody.
 	EventPluginRequested EventType = "plugin_requested"
+
+	// EventDeviceConnected tells a person that a phone, a computer or an app
+	// was let into their account (handlers.DesktopAuth.issue, the one place
+	// such a key is made). Addressed to them and to nobody else, by email too:
+	// it is how somebody learns of a sign-in that was not theirs. So no list
+	// of theirs mutes it (unmutable), no digest holds it (digest.go), and a
+	// webhook gets it only by its name (namedOnly): it says where a person
+	// signs in from. Meta `source` ("desktop", or "connect" for an app allowed
+	// by redirect), `device`, `when`, `ip`, `token_id`.
+	EventDeviceConnected EventType = "device_connected"
 )
+
+// unmutable are the kinds neither a person's mute list nor a bell switched off
+// (in_app_enabled) reaches: a notice about their account's safety, which
+// whoever got in could otherwise switch off.
+var unmutable = []EventType{EventDeviceConnected}
+
+// mutable is a person's mute list without the kinds it does not reach.
+func mutable(list []string) []string {
+	out := make([]string, 0, len(list))
+	for _, e := range list {
+		if !hasEvent(unmutable, e) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// namedOnly reports whether an event goes only to a webhook target that names
+// it: a digest (its rows went on their own already) and a person's own
+// sign-in. The legacy webhook and a target that takes everything are skipped.
+func namedOnly(e EventType) bool {
+	return e == EventNotificationDigest || e == EventDeviceConnected
+}
 
 // operatorEvents are the alarms above: things only an administrator can act on
 // (upgrade the server, fix a replica, free a disk). They are recorded as
@@ -178,7 +215,7 @@ var operatorEvents = []EventType{
 	EventPrimaryReadFail, EventQuotaNearFull, EventQuotaFull, EventQueueStuck, EventAuthFailSpike, EventAuthProviderDown,
 	EventCaptchaFallback, EventCaptchaMisconfigured,
 	EventLDAPLegacyAccountElsewhere, EventPermissionGaps,
-	EventDiskFull, EventUpdateAvailable, EventUpdateApplied,
+	EventDiskFull, EventFileDamaged, EventUpdateAvailable, EventUpdateApplied,
 	EventAppUpdated, EventAppUpdateAvailable, EventAppUpdateNeedsApproval, EventAppUpdateFailed,
 	EventPluginUpdateAvailable, EventPluginRequested,
 }
@@ -226,7 +263,10 @@ const (
 	EventFileMoved        EventType = "file.moved"
 	EventFileTrashed      EventType = "file.trashed"
 	EventShareCreated     EventType = "share.created"
-	EventDropReceived     EventType = "drop.received"
+	// EventShareDownloaded fires once for a link whose creator asked to be
+	// told: at its first download, addressed to them.
+	EventShareDownloaded EventType = "share.downloaded"
+	EventDropReceived    EventType = "drop.received"
 	/* koru:k2 av */
 	// EventFileInfected fires when the async ClamAV scan flags an
 	// uploaded file; the payload carries the node plus a `signature`
@@ -325,16 +365,21 @@ type Target = model.NotificationTarget
 // TargetKind re-exports model.NotificationTargetKind.
 type TargetKind = model.NotificationTargetKind
 
-// The six target kinds, re-exported so an emitter never imports model just
+// The target kinds, re-exported so an emitter never imports model just
 // to name one.
 const (
-	TargetNone  = model.TargetNone
-	TargetFile  = model.TargetFile
-	TargetDir   = model.TargetDir
-	TargetShare = model.TargetShare
-	TargetTrash = model.TargetTrash
-	TargetApp   = model.TargetApp
+	TargetNone     = model.TargetNone
+	TargetFile     = model.TargetFile
+	TargetDir      = model.TargetDir
+	TargetShare    = model.TargetShare
+	TargetTrash    = model.TargetTrash
+	TargetApp      = model.TargetApp
+	TargetSettings = model.TargetSettings
 )
+
+// SettingsTarget addresses a pane of the reader's own settings dialog
+// ("devices"), or their API keys ("api-keys").
+func SettingsTarget(pane string) *Target { return &Target{Kind: TargetSettings, ID: pane} }
 
 // TrashTarget addresses the Trash view with the item that was deleted FROM
 // origPath selected — the target of a soft delete and of an antivirus

@@ -1,0 +1,8 @@
+<p>{{ 'mail.greeting' | t }}</p>
+{%- if change.done %}
+<p>{{ 'mail.email_changed.done' | t: email: account.email }}</p>
+{%- else %}
+<p>{{ 'mail.email_changed.requested' | t: email: account.email }}</p>
+{%- endif %}
+<p>{{ 'mail.email_changed.not_you' | t }}</p>
+<p class="link">{{ 'mail.email_changed.open' | t: url: link.url }}</p>

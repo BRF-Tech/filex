@@ -73,6 +73,8 @@ import (
 // "disabled account", "suspended tenant" and "that credential may not be used
 // here" must be indistinguishable to a caller, or the endpoint becomes an
 // account-enumeration oracle. Operators get the detail from the logs.
+//
+// The one other answer is ErrUnavailable: nobody could tell.
 var ErrUnauthorized = errors.New("protocolauth: unauthorized")
 
 // ConfinePolicy says what to do with a credential that carries a path
@@ -381,6 +383,21 @@ func New(store db.Store, aclResolver *acl.Resolver, multiTenant bool) *Resolver 
 // that are individually revocable, which is the whole point of the app-specific
 // password pattern.
 func (r *Resolver) Password(ctx context.Context, identifier, password string) (*Principal, error) {
+	return r.judge(ctx, func(ctx context.Context) (*Principal, error) {
+		return r.passwordOnly(ctx, identifier, password)
+	})
+}
+
+// judge runs one sign-in and answers ErrUnavailable when the database left
+// something it decides by unanswered (unanswered.settle).
+func (r *Resolver) judge(ctx context.Context, signIn func(ctx context.Context) (*Principal, error)) (*Principal, error) {
+	ctx, note := asking(ctx)
+	p, err := signIn(ctx)
+	note.settle(&p, &err)
+	return p, err
+}
+
+func (r *Resolver) passwordOnly(ctx context.Context, identifier, password string) (*Principal, error) {
 	ctx, name, lr, realmErr := r.realmOf(ctx, identifier)
 	att, err := r.gate(ctx, name, lr)
 	if err != nil {
@@ -424,7 +441,7 @@ func (r *Resolver) password(ctx context.Context, identifier, password string) (p
 	// very first time over a protocol has no row yet, and that is not a failure
 	// — the directory is asked below either way. On a multi-tenant install the
 	// lookup stays inside the sign-in's realm (auth.ResolveAccount).
-	u, err := auth.ResolveAccount(ctx, r.Store, ident)
+	u, err := auth.ResolveAccount(ctx, r.store(ctx), ident)
 	if err != nil {
 		u = nil
 	}
@@ -436,8 +453,12 @@ func (r *Resolver) password(ctx context.Context, identifier, password string) (p
 	}
 	// A rule requires this account to have 2FA and it has not enrolled: its
 	// password is refused here as an enrolled account's is, or the protocols
-	// would be the way round the rule (auth.TwoFactorPending).
-	if u != nil && auth.TwoFactorPending(ctx, r.Store, u) {
+	// would be the way round the rule (auth.MustEnrol). ⚠ r.Store, not
+	// r.store: the rules are cached per store.
+	if pending, err := auth.MustEnrol(ctx, r.Store, u); err != nil {
+		noteOf(ctx).saw(ctx, err)
+		return nil, false, ErrUnauthorized // or, noted, ErrUnavailable
+	} else if pending {
 		return nil, false, ErrUnauthorized
 	}
 	// Local password first: a bcrypt compare against a row we already hold,
@@ -474,7 +495,7 @@ func (r *Resolver) realmOf(ctx context.Context, identifier string) (context.Cont
 		return ctx, identifier, nil, nil
 	}
 	typed, name, named := tenant.SplitLogin(identifier)
-	lr, err := auth.ResolveLoginRealm(ctx, r.Store, typed, named, auth.LoginHostFrom(ctx), r.EmailToken)
+	lr, err := auth.ResolveLoginRealm(ctx, r.store(ctx), typed, named, auth.LoginHostFrom(ctx), r.EmailToken)
 	return auth.WithLoginRealm(ctx, lr), name, lr, err
 }
 
@@ -497,16 +518,41 @@ func (r *Resolver) realmRefused(ctx context.Context, att loginguard.Attempt, err
 // `alex@acme.local`): such a credential identifies its account by itself, so
 // the realm it is read in is the account's.
 func (r *Resolver) namesAccount(ctx context.Context, u *model.User, name string) bool {
-	if !r.MultiTenant || u == nil {
-		return identity.Names(u, name)
+	if u == nil {
+		return false
 	}
 	realm := ""
-	if u.ProviderID != nil {
-		if p, err := r.Store.GetProvider(ctx, *u.ProviderID); err == nil {
-			realm = p.LoginRealm()
+	if !r.MultiTenant {
+		if identity.Names(u, name) {
+			return true
+		}
+	} else {
+		if u.ProviderID != nil {
+			if p, err := r.store(ctx).GetProvider(ctx, *u.ProviderID); err == nil {
+				realm = p.LoginRealm()
+			}
+		}
+		if identity.NamesIn(u, name, realm, r.EmailToken) {
+			return true
 		}
 	}
-	return identity.NamesIn(u, name, realm, r.EmailToken)
+	// The name of a person whose account has another address by now.
+	return r.namesPerson(ctx, u, identity.DeriveEmail(name, "", realm, r.EmailToken))
+}
+
+// namesPerson reports whether the account is bound to the person a provider
+// derives this address for.
+func (r *Resolver) namesPerson(ctx context.Context, u *model.User, address string) bool {
+	rows, err := r.store(ctx).ListUserIdentities(ctx, u.ID)
+	if err != nil {
+		return false
+	}
+	for _, i := range rows {
+		if address != "" && i.LoginAddress == address {
+			return true
+		}
+	}
+	return false
 }
 
 // verified finishes a FRESH password verification: the password was right, and
@@ -568,6 +614,12 @@ func (r *Resolver) viaDirectory(ctx context.Context, ident string, local *model.
 // is needed — but a realm that IS named (`realm/name`, or the tenant's own
 // address) must be the account's, or the token is refused.
 func (r *Resolver) Token(ctx context.Context, identifier, token string) (*Principal, error) {
+	return r.judge(ctx, func(ctx context.Context) (*Principal, error) {
+		return r.tokenOnly(ctx, identifier, token)
+	})
+}
+
+func (r *Resolver) tokenOnly(ctx context.Context, identifier, token string) (*Principal, error) {
 	ctx, name, lr, err := r.realmOf(ctx, identifier)
 	if err != nil {
 		return nil, ErrUnauthorized
@@ -581,7 +633,7 @@ func (r *Resolver) token(ctx context.Context, policy ConfinePolicy, lr *auth.Log
 	if strings.TrimSpace(token) == "" {
 		return nil, ErrUnauthorized
 	}
-	tok, err := r.Store.GetAPITokenByHash(ctx, apitoken.HashToken(token))
+	tok, err := r.store(ctx).GetAPITokenByHash(ctx, apitoken.HashToken(token))
 	if err != nil || tok == nil {
 		return nil, ErrUnauthorized
 	}
@@ -594,7 +646,7 @@ func (r *Resolver) token(ctx context.Context, policy ConfinePolicy, lr *auth.Log
 		return nil, ErrUnauthorized
 	}
 
-	u, err := r.Store.GetUser(ctx, tok.UserID)
+	u, err := r.store(ctx).GetUser(ctx, tok.UserID)
 	if err != nil || u == nil {
 		return nil, ErrUnauthorized
 	}
@@ -633,6 +685,12 @@ func (r *Resolver) token(ctx context.Context, policy ConfinePolicy, lr *auth.Log
 // client DID write (`acme/alex`) must be the account's all the same — the key
 // of beta's alex is refused as `acme/alex`.
 func (r *Resolver) PublicKey(ctx context.Context, identifier, fingerprint string) (*Principal, error) {
+	return r.judge(ctx, func(ctx context.Context) (*Principal, error) {
+		return r.publicKey(ctx, identifier, fingerprint)
+	})
+}
+
+func (r *Resolver) publicKey(ctx context.Context, identifier, fingerprint string) (*Principal, error) {
 	ctx, identifier, lr, err := r.realmOf(ctx, identifier)
 	if err != nil {
 		return nil, ErrUnauthorized
@@ -641,11 +699,11 @@ func (r *Resolver) PublicKey(ctx context.Context, identifier, fingerprint string
 	if fingerprint == "" {
 		return nil, ErrUnauthorized
 	}
-	k, err := r.Store.GetSSHPublicKey(ctx, fingerprint)
+	k, err := r.store(ctx).GetSSHPublicKey(ctx, fingerprint)
 	if err != nil || k == nil || !k.Usable() {
 		return nil, ErrUnauthorized
 	}
-	u, err := r.Store.GetUser(ctx, k.UserID)
+	u, err := r.store(ctx).GetUser(ctx, k.UserID)
 	if err != nil || u == nil {
 		return nil, ErrUnauthorized
 	}
@@ -686,6 +744,12 @@ func (r *Resolver) Any(ctx context.Context, identifier, secret string) (*Princip
 // protocol that holds the Principal to its Root on every path asks for
 // ConfineHonor - one that takes its grant sets from Principal.ACL does.
 func (r *Resolver) AnyFor(ctx context.Context, policy ConfinePolicy, identifier, secret string) (*Principal, error) {
+	return r.judge(ctx, func(ctx context.Context) (*Principal, error) {
+		return r.anyFor(ctx, policy, identifier, secret)
+	})
+}
+
+func (r *Resolver) anyFor(ctx context.Context, policy ConfinePolicy, identifier, secret string) (*Principal, error) {
 	ctx, name, lr, realmErr := r.realmOf(ctx, identifier)
 	att, err := r.gate(ctx, name, lr)
 	if err != nil {
@@ -726,7 +790,7 @@ func (r *Resolver) principal(ctx context.Context, u *model.User, tok *model.APIT
 	if tok.DoorOnly() {
 		return nil, ErrUnauthorized
 	}
-	if !auth.LoginAllowed(ctx, r.Store, r.MultiTenant, u) {
+	if !auth.LoginAllowed(ctx, r.store(ctx), r.MultiTenant, u) {
 		return nil, ErrUnauthorized
 	}
 	p := &Principal{User: u, Token: tok, acl: r.ACL, aclTTL: r.CacheTTL}
@@ -734,7 +798,7 @@ func (r *Resolver) principal(ctx context.Context, u *model.User, tok *model.APIT
 		// Never nil in multi-tenant mode: ScopeForUser answers tenant.DenyAll
 		// when the account has no resolvable provider, so an unresolvable
 		// caller sees nothing instead of everything.
-		p.Scope = auth.ScopeForUser(ctx, r.Store, u)
+		p.Scope = auth.ScopeForUser(ctx, r.store(ctx), u)
 	}
 	return p, nil
 }
@@ -799,7 +863,7 @@ func (r *Resolver) cached(ctx context.Context, ident, password string) *model.Us
 	if !ok || !ent.exp.After(time.Now()) {
 		return nil
 	}
-	u, err := r.Store.GetUser(ctx, ent.userID)
+	u, err := r.store(ctx).GetUser(ctx, ent.userID)
 	if err != nil || u == nil {
 		return nil
 	}
@@ -877,6 +941,11 @@ func (p *Principal) Allows(ctx context.Context, q perm.Perm) bool {
 func (r *Resolver) Admit(ctx context.Context, p *Principal, access perm.Perm, protocol string) (*Principal, error) {
 	if p == nil {
 		return nil, ErrUnauthorized
+	}
+	if _, err := p.acl.Perms(ctx, p.User); err != nil && ctx.Err() == nil {
+		// Not a permission the account lacks: one nobody could look up.
+		slog.Warn("protocolauth: the account's permissions could not be read", slog.String("protocol", protocol), slog.Any("err", err))
+		return nil, ErrUnavailable
 	}
 	if !p.Allows(ctx, access) {
 		slog.Info("protocol login refused: account lacks the protocol permission",

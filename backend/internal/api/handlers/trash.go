@@ -45,6 +45,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/syspath"
 	"github.com/brf-tech/filex/backend/internal/trash"
 	"github.com/brf-tech/filex/backend/internal/writegate"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // Trash wires trash retention HTTP routes.
@@ -156,7 +157,7 @@ func (h *Trash) Restore(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "trash entry not found"})
 			return
 		}
-		writeInternal(w, r, "Restore", err)
+		writeDriverErr(w, r, "restore", err)
 		return
 	}
 	h.announceRestore(ctx, req.NodeID)
@@ -246,7 +247,41 @@ func (h *Trash) mayRestore(w http.ResponseWriter, r *http.Request, id int64) (no
 			return nil, false
 		}
 	}
+	if node != nil && !h.mayPlace(w, r, node) {
+		return nil, false
+	}
 	return node, true
+}
+
+// mayPlace asks mayRestore's questions of the path the entry goes back to, when
+// the storage cannot hold the name it had (trash.Service.Place): another path
+// can have other locks and other grants.
+func (h *Trash) mayPlace(w http.ResponseWriter, r *http.Request, node *model.Node) bool {
+	orig, known := trash.OriginalPath(node)
+	place := h.Service.Place(r.Context(), node)
+	if !known || place == orig {
+		return true
+	}
+	if syspath.Hidden(place) && !syspath.IsDraftOf(place, currentUserID(r.Context())) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "trash entry not found"})
+		return false
+	}
+	if gate(w, r, h.ACL, node.StorageID, writegate.Writes(place).As(syspath.OwnDraft).By(currentUserID(r.Context()))) {
+		return false
+	}
+	if root, confined := confine.RootFrom(r.Context()); confined && !root.Within(h.storageName(r.Context(), node.StorageID), place) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "path outside confined root"})
+		return false
+	}
+	if h.ACL != nil {
+		if v := aclCanTrashed(r.Context(), h.ACL, h.Store, node.StorageID, place, node.Path, perm.FilesCreate); !v.ok {
+			if !v.WritePerm(w, r) {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "insufficient permission"})
+			}
+			return false
+		}
+	}
+	return true
 }
 
 // maxRestoreBatch is how many entries one queued restore may name. Every
@@ -543,6 +578,11 @@ func (h *Trash) queuedEntry(ctx context.Context, storageID, nodeID int64) (*mode
 // meanwhile.
 func (h *Trash) restoreGated(wait, ctx context.Context, node *model.Node, id int64) error {
 	if node != nil {
+		done, err := h.placeTurn(wait, node.StorageID, id)
+		if err != nil {
+			return err
+		}
+		defer done()
 		release, err := rowgate.HoldCtx(wait, node.StorageID, h.RestoreFence(ctx, node.StorageID, id)...)
 		if err != nil {
 			return err
@@ -561,6 +601,25 @@ func (h *Trash) RestoreFence(ctx context.Context, storageID, nodeID int64) []str
 		return nil
 	}
 	return h.Service.RestoreFence(ctx, storageID, nodeID)
+}
+
+// placeTurn holds the name a restore of nodeID gives back (writehook.Onto),
+// taken before the storage's gate: nothing is renamed, moved or written onto it
+// between the question whether it is free and the entry being there.
+func (h *Trash) placeTurn(ctx context.Context, storageID, nodeID int64) (done func(), err error) {
+	place := h.RestorePlace(ctx, storageID, nodeID)
+	if place == "" {
+		return func() {}, nil
+	}
+	return writehook.Onto(ctx, writehook.NameWait, storageID, place)
+}
+
+// RestorePlace implements ops.RestorePlacer (trash.Service.RestorePlace).
+func (h *Trash) RestorePlace(ctx context.Context, storageID, nodeID int64) string {
+	if h == nil {
+		return ""
+	}
+	return h.Service.RestorePlace(ctx, storageID, nodeID)
 }
 
 // RestoreNode implements ops.Restorer: Restore's work for a queued restore.
@@ -842,7 +901,7 @@ func emptyStatusOf(op *ops.Op, lang string) emptyStatus {
 		OpID:          op.ID,
 		StorageID:     storageID,
 		OlderThanDays: days,
-		Running:       op.Status == ops.StatusPending || op.Status == ops.StatusRunning,
+		Running:       op.Status == ops.StatusPending || op.Status == ops.StatusRunning || op.Status == ops.StatusCancelling,
 		Queued:        op.Status == ops.StatusPending,
 		Cancelled:     op.Status == ops.StatusCancelled,
 		Total:         op.Total,

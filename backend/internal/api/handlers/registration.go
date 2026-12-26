@@ -10,11 +10,14 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/authsetup"
 	"github.com/brf-tech/filex/backend/internal/captcha"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/identity"
 	"github.com/brf-tech/filex/backend/internal/mailer"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
@@ -26,7 +29,7 @@ import (
 // person creates their own local account on the sign-in page.
 //
 //	POST /api/auth/register         {email, password, display_name?, locale?, captcha…}
-//	POST /api/auth/register/verify  {token}
+//	POST /api/auth/register/verify  {token, password}
 //
 // Closed unless an administrator opens it (Admin → Settings → New accounts,
 // auth.RegistrationSetting). The account it makes:
@@ -67,6 +70,8 @@ type Registration struct {
 	// limiter: per network, registrationBurst sign-ups, then one every
 	// registrationRefill.
 	limiter oauthLimiter
+	// tries: per account, the passwords sent with its confirmation link.
+	tries oauthLimiter
 }
 
 const (
@@ -88,7 +93,8 @@ const (
 
 // NewRegistration builds the sign-up handler with its own limiter.
 func NewRegistration(store db.Store) *Registration {
-	return &Registration{Store: store, limiter: oauthLimiter{burst: registrationBurst, refill: registrationRefill}}
+	return &Registration{Store: store, limiter: oauthLimiter{burst: registrationBurst, refill: registrationRefill},
+		tries: oauthLimiter{burst: 10, refill: time.Minute}}
 }
 
 func (h *Registration) clock() time.Time {
@@ -149,7 +155,7 @@ func (h *Registration) Register(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json"})
 		return
 	}
-	email := strings.ToLower(strings.TrimSpace(req.Email))
+	email := identity.NormalizeAddress(req.Email)
 	// What anybody may be told, before anything is counted: a malformed
 	// address, a short password.
 	if p := emailFormatProblem(email); p != nil {
@@ -211,21 +217,33 @@ func (h *Registration) Register(w http.ResponseWriter, r *http.Request) {
 	case approval:
 		status = signupPendingApproval
 	}
+	// Whoever signs up picks the address: until the mailed link confirms it,
+	// or an administrator does, no outside identity is given the account by it
+	// (auth.AccountByAddress). An administrator letting the account in says
+	// who may come in, not whose the address is.
+	err = h.Store.SetUserEmailUnconfirmed(ctx, u.ID)
+	u.EmailUnconfirmed = true
+	reason := ""
 	if status != signupActive {
-		reason := model.DisabledPendingApproval
+		reason = model.DisabledPendingApproval
 		if verify {
 			reason = model.DisabledEmailUnconfirmed
 		}
-		if err := h.Store.SetUserDisabledReason(ctx, u.ID, reason); err != nil {
-			// Not held: delete it rather than leave an open account nobody
-			// confirmed or approved.
-			if derr := h.Store.DeleteUser(ctx, u.ID); derr != nil {
-				slog.Error("register: an account a sign-up made could not be switched off NOR deleted",
-					slog.Int64("user_id", u.ID), slog.String("err", err.Error()), slog.String("delete_err", derr.Error()))
-			}
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "the account could not be opened"})
-			return
+		if err == nil {
+			err = h.Store.SetUserDisabledReason(ctx, u.ID, reason)
 		}
+	}
+	if err != nil {
+		// Not held: delete it rather than leave an open account nobody
+		// confirmed or approved.
+		if derr := h.Store.DeleteUser(ctx, u.ID); derr != nil {
+			slog.Error("register: an account a sign-up made could not be switched off NOR deleted",
+				slog.Int64("user_id", u.ID), slog.String("err", err.Error()), slog.String("delete_err", derr.Error()))
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "the account could not be opened"})
+		return
+	}
+	if reason != "" {
 		u.Enabled, u.DisabledReason = false, reason
 	}
 	if name := strings.TrimSpace(req.DisplayName); name != "" {
@@ -273,15 +291,24 @@ func (h *Registration) mailLink(r *http.Request, u *model.User, lang string, app
 	return true
 }
 
-// Verify answers POST /api/auth/register/verify {token}: the link the
-// sign-up mailed. The account opens, or waits for an administrator when new
+// Verify answers POST /api/auth/register/verify {token, password}: the link
+// the sign-up mailed, and the password chosen at the sign-up. The account
+// opens, or waits for an administrator when new
 // accounts are approved (the setting in force now).
 //
 //	200 {status: pending_approval | active}
-//	400 {error, reason: verify_invalid}
+//	400 {error, reason: verify_invalid | password_required}
+//	403 {error, reason: password_wrong}
+//	429 {error, reason: rate_limited}
+//
+// ⚠⚠ The link alone is not enough: it proves the mailbox, and anybody may
+// sign up with somebody else's address. That person, opening the link, would
+// hand a stranger's account their address. The password is what the one who
+// signed up knows.
 func (h *Registration) Verify(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Token string `json:"token"`
+		Token    string `json:"token"`
+		Password string `json:"password"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json"})
@@ -292,6 +319,28 @@ func (h *Registration) Verify(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if !errors.Is(err, auth.ErrSignupToken) {
 			slog.Warn("register: checking a confirmation link failed", slog.String("err", err.Error()))
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "this link is not valid", "reason": reasonVerifyInvalid})
+		return
+	}
+	if req.Password == "" {
+		refuseEmailRequest(w, r, http.StatusBadRequest, reasonPasswordRequired, "password")
+		return
+	}
+	if !h.tries.allowKey(strconv.FormatInt(u.ID, 10)) {
+		refuseEmailRequest(w, r, http.StatusTooManyRequests, reasonRateLimited, "")
+		return
+	}
+	if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(req.Password)) != nil {
+		refuseEmailRequest(w, r, http.StatusForbidden, reasonPasswordWrong, "password")
+		return
+	}
+	// The mailbox has answered: the address is theirs. Asked of the address the
+	// link was made for, so one written since stays unconfirmed.
+	if ok, err := h.Store.ConfirmUserEmail(ctx, u.ID, u.Email); err != nil || !ok {
+		if err != nil {
+			writeInternal(w, r, "Verify", err)
+			return
 		}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "this link is not valid", "reason": reasonVerifyInvalid})
 		return

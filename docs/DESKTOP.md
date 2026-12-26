@@ -194,19 +194,21 @@ arm64 Ubuntu 24.04 machines and checks this confinement before it publishes.
 
 #### The plugs you connect
 
-Two of the snap's plugs reach more than the app's own files, so connecting
-them is your choice and the Snap Store does not connect them for you. The app
-asks snapd whether each is connected (`snapctl is-connected`) and, when one is
-not, says what connecting it allows before it shows the command:
+Three of the snap's plugs reach more than the app's own files, so connecting
+them is your choice and the Snap Store does not connect them for you. For the
+first two the app asks snapd whether it is connected (`snapctl is-connected`)
+and, when it is not, says what connecting it allows before it shows the command:
 
 | Plug | What connecting it allows | When the app asks |
 |---|---|---|
 | `password-manager-service` | filex keeps your sign-in tokens encrypted in the system keyring (GNOME Keyring or KWallet). The plug gives the snap access to the secrets stored in your keyring, and other apps that can reach your keyring can also read the secrets filex puts there. | Before the first sign-in. Without a keyring filex keeps no sign-in at all (never on disk in plain text), so the sign-in window explains this and shows the command instead of starting a sign-in. |
 | `removable-media` | filex reads and writes every folder under `/media`, `/run/media` and `/mnt`, not only the one you chose. | When you choose a folder there to sync into: a folder in *App settings → Synced folders*, the filex folder that *Keep on this computer* asks for, or a new place for it ([The filex folder on this computer](#the-filex-folder-on-this-computer)). Nothing is paired or moved; the message says what the plug allows and has a button that copies the command. |
+| `camera` | An app you allowed to ask for pictures (`ui:camera`) can have you take them in filex's camera dialog. | It does not: until the plug is connected the dialog says that no camera was found. |
 
 ```bash
 sudo snap connect filex-app:password-manager-service   # then restart filex
 sudo snap connect filex-app:removable-media            # then choose the folder again
+sudo snap connect filex-app:camera                     # then open the camera again
 ```
 
 The command the app shows names the snap as snapd runs it, so a parallel
@@ -214,6 +216,32 @@ install (`filex-app_beta`) gets its own name. When snapd says the keyring plug
 is connected and the keyring still does not answer, the sign-in window says to
 start or unlock the keyring instead. When snapd gives no answer, the sign-in
 window shows the command and a folder is paired as chosen.
+
+### The Mac App Store copy
+
+In preparation; it is not in the store yet. It runs on Apple silicon and Intel,
+and in Apple's App Sandbox, which decides what it can do:
+
+| | The `.dmg` | The App Store copy |
+|---|---|---|
+| Browsing, search, uploads, previews, notifications | Yes | Yes |
+| Synced folders | Any folder | The folders you pick in the dialog, also after a restart |
+| Updates | You download them | The App Store installs them |
+| Taking pictures for an app you allowed | Yes, macOS asks once | Yes, macOS asks once |
+| Opening documents from Finder | Yes | No |
+| Mounting the server as a drive | Yes | No |
+| Dragging a large file out in one go | Yes | filex fetches it first, then you drag it |
+| The `filex` command | Install the [CLI](CLI.md) | Install the [CLI](CLI.md) |
+
+⚠ **Not yet measured on a Mac.** Whether the sync engine reaches the folders you
+pick, now and after a restart, is what Apple's documentation leaves open; it is
+measured before this copy goes to the store.
+
+Signing out, or choosing another filex folder, gives up the access to folders
+nothing else syncs: after signing in again you pick them again.
+
+The two keep separate accounts and settings. Do not sync the same folder with
+both.
 
 ### The Snap Store's channels
 
@@ -378,7 +406,8 @@ explorer. To get a working credential back, use **Reconnect** (below) instead.
 ### Signed out by the server
 
 When the server stops accepting this computer's credential - an admin revoked
-the token, or it expired - the app stops asking: the account's sync stops (the
+the token, it expired, or the password was changed with **Also sign out connected
+phones and computers** ticked - the app stops asking: the account's sync stops (the
 engine exits instead of retrying every 30 seconds), its bell is no longer
 polled, and it stays that way after a restart. You are told once, with a
 notification; the rail shows a red dot on the account, and its file view reads
@@ -389,6 +418,10 @@ notification; the rail shows a red dot on the account, and its file view reads
   folders and its filex folder; sync picks up where it stopped. The same button
   is on the account in *App settings → Accounts*.
 - **Sign out** forgets the account, as above.
+
+⚠ A computer connected with an app from before 0.49 is not signed out by a
+changed password: its key looks like any other API key. Delete that key under
+*User settings → API keys*, or sign the app out and in once.
 
 ### The token the app is given
 
@@ -756,6 +789,56 @@ default* in a Linux file manager, *Get Info → Change All…* in Finder.
 
 ---
 
+## Send to filex from your file manager
+
+Right-click files or folders on your computer, choose **Send to filex**, and
+the filex window asks where they go: its own folder chooser, with your accounts
+above the folders when there is more than one. Nothing is read or sent before
+you choose; *Cancel* sends nothing. The folder you chose then opens and the
+files arrive in it as if you had dropped them there - whole folders with the
+empty ones in them, large files in parts that resume, encrypted in an encrypted
+folder - with the progress in the operations center. Your copies stay where
+they are.
+
+| System | Where the entry is |
+|---|---|
+| **Windows**, the installer | **Send to filex** in File Explorer's right-click menu, for up to 15 selected items (Windows leaves such an entry out above that), and **Send to › filex** for more: a few hundred, as many as fit a Windows command line (32,767 characters, all the paths together). For more than that, send the folder they are in, or drag them into the window. On Windows 11 both are under *Show more options*. |
+| **Linux**: `.deb`, `.rpm`, AUR, AppImage | GNOME Files: *Scripts › Send to filex*. Thunar: *Send To › filex*. Dolphin, Nemo and PCManFM: in the menu itself. The app writes the entry of each file manager it finds when it starts, in your own data folder (`~/.local/share`); a switch in **App settings** takes them away. |
+| **macOS**, the `.dmg` | Off until you switch it on in **App settings**: it adds a Quick Action to Finder (`~/Library/Services/Send to filex.workflow`). |
+| Microsoft Store, Snap, Flatpak, the portable `.exe` | No entry: such a package cannot add one, or leaves nothing behind by design. Drag the files into the window. |
+
+- filex need not be running: the entry starts it, and the question comes when
+  the window is up. Without an account it asks you to sign in first and keeps
+  what you picked until then.
+- One selection is one question, however many files are in it. Closing the
+  filex window on it is a *Cancel*.
+- A folder that cannot take the files (read-only, no permission, a locked
+  encrypted folder) is said in the question, which stays open with your
+  selection for another one. Once you have chosen, the files go there, whatever
+  you open in the window meanwhile.
+- **Links.** One you pick yourself is sent as what it names. Inside a folder you
+  send, a link to a file is sent only when that file is in the same folder: a
+  folder that came from somebody else cannot send a file of yours it only
+  points to. Links to folders are not followed.
+- What was not sent is named in one row of the operations center, which stays
+  until you dismiss it: links as above, files that could not be read, sockets,
+  pipes and devices.
+- Two selected files of the same name (from a search, say) do not land on top of
+  each other: filex asks whether the second goes up as `name (2)`.
+- **Only the menu on your computer starts it.** A web page can open a
+  `filex://` link; filex never reads one as a request to send, and a start that
+  carries such a link sends nothing.
+- **Taking the entries away.** The Windows uninstaller removes both. Removing the
+  `.deb` or `.rpm` removes them from `~/.local/share` of every account; with
+  another `XDG_DATA_HOME`, and with the AUR package and the AppImage, which run
+  nothing when they are removed, switch them off in **App settings** first. One
+  that is left behind does nothing: Thunar, Dolphin, Nemo and PCManFM hide it once
+  the app is gone, the GNOME Files script stays in *Scripts* and ends at once.
+  The Mac's goes when you switch it off, or the first time it is used after the
+  app is gone.
+
+---
+
 ## Notifications and your account
 
 The top bar ends the way the web app's does: a **bell** and your **avatar**.
@@ -827,8 +910,8 @@ list inside the window, the notifications and the sync engine's messages all
 speak the language of the account on screen - the same one the web panel, your
 phone's push notifications and your emails use.
 
-*User settings → Preferences → Language* (the avatar) - **English** or
-**Türkçe** - **changes your account's language** on the server, so the web
+*User settings → Preferences → Language* (the avatar) - English, Türkçe
+or a language pack's - **changes your account's language** on the server, so the web
 panel follows too. With nobody signed in - or an account the server has signed
 out, until you reconnect it - there is no account to change: the app speaks
 your operating system's language (or the account's last known one) and there
@@ -841,10 +924,20 @@ another process) and the file list inside it (a separate component with its
 own catalogue) - and **keeps the folder you are looking at**; nothing reloads.
 The sync engine says its lines under each synced folder itself, in the language
 of the account it syncs ([The engine's event stream](#the-engines-event-stream)),
-and a changed account language restarts that account's engines. When the
-account's language is one a language pack on your server adds, the sync lines
-and the notifications come in it even though the window itself draws only
-English or Turkish (whichever of the two the operating system uses).
+and a changed account language restarts that account's engines.
+
+**Other languages** come from a language pack on your server. One that
+translates the app too (its `desktop.*` texts) draws the window, the tray menu
+and the dialogs in your account's language, or, for an account without one, in
+the first of your computer's languages the server has. The texts are kept on
+the computer, so the app starts in that language without the server as well.
+What you agree to (a connection without encryption, a certificate that is not
+checked, deleting from the computer) is always in the app's own words, never the
+server's: in English, Turkish, German, Spanish or French, and in English for any
+other language.
+With a pack that has none of them, the file list, the sync lines and the
+notifications come in your language, and the window in English or Turkish,
+whichever the operating system uses.
 
 ---
 
@@ -923,6 +1016,37 @@ is one right-click away:
 
 Everything else stays online-only: the window shows it, the disk does not carry
 it.
+
+### Without the server
+
+When the server cannot be reached, the window shows what this computer keeps,
+also when the app starts that way, and says so above the files.
+
+- A kept folder is listed from the disk; above it you see only the way to it. A
+  folder you had open in this window before stays listed, with everything that
+  is not on this computer marked ☁. The folder's **first** sync has to have
+  ended: before that nobody can say what is still missing.
+- Opening a file opens it in **this computer's own program** for it. What you
+  save there is a change in a synced folder: it goes to the server when it is
+  back, by the rules of any sync ([SYNC.md](SYNC.md)). Programs, scripts, web
+  pages and other kinds that could run something are shown in their folder
+  instead of started.
+- If filex itself is that program ([Opening documents from your
+  computer](#opening-documents-from-your-computer)), the file needs the server
+  after all: open it with another program from its folder.
+- Uploading, renaming, moving, deleting, sharing and searching need the server,
+  so the window does not offer them for these rows. *Open local folder* leads to
+  the files, where your file manager can do all of it, and the sync carries it
+  over.
+- A link inside a kept folder that leads out of it is not followed.
+- An end-to-end encrypted folder or file does not open: this computer has it
+  encrypted, and the window unlocks it only with the server.
+
+*Try again* asks the server at once. The window also comes back by itself, in the
+folder you are in and not while something uploads or is open in it.
+
+This is for a server that does not answer. One that answers with a refusal or an
+error is shown as that.
 
 ### Reading the badges
 
@@ -1184,51 +1308,73 @@ its own name: a file pair has the same name on both sides. To sync
 ## Dragging files out
 
 Select anything and drag it onto your desktop, into an Explorer/Finder window,
-or into another program. Folders and multi-selections arrive as **separate real
-files and folders** - nothing is zipped on the way.
+or into another program. A selection of files arrives as separate files; a
+**folder arrives as one ZIP** (`Reports.zip`), because a program takes files and
+not folders.
 
-**There is no size limit and no waiting** - a 100 GB file drags out as fast as
-a 1 KB one. The operating system copies a dragged file the moment you let go,
+**There is no size limit** - a 100 GB file leaves the window as readily as a
+1 KB one, after a moment's wait at the most. The operating system copies a dragged file the moment you let go,
 straight from a path on this computer, so something has to be at that path
 already. filex does that in one of two ways, and picks for you:
 
-**1. Real files, when it already has them.** Anything you keep on this computer,
-and any small selection you ticked a moment ago (up to ten files under 8 MB are
-fetched quietly in the background as soon as they are selected), is handed to
-the drag as a complete file. This route also works when you drop onto an
-*application* - a chat window, an image editor - because the program receives
-a file that is genuinely there.
+**1. The whole file, when it is here in time.** What you keep on this computer,
+a small selection you ticked a moment ago (up to ten files, 8 MB together, are
+fetched quietly as soon as they are selected), and up to 25 MB that you just
+drag: filex waits a moment for it (at most a second and a half; half a second
+for a folder) before the drag begins. **Keep holding for that moment:** if you
+let go before the drag has begun, nothing is dropped, and filex goes on
+fetching the file and says when it is ready. This way also works when you drop onto a
+*program* - a mail, a chat window, an image editor - because it receives a file
+that is really there.
+
+Before a copy that is already here goes out, filex asks the server (for up to a
+second) whether you may still have the file and whether it has changed. A file
+you no longer have access to is not handed out, and one that was saved again is
+fetched again. **Without a connection** only what you
+[keep on this computer](#keeping-folders-on-this-computer) drags out, as it was last synced,
+and the window says so.
 
 **2. Stand-ins, for everything else.** The drag starts with empty placeholders
 carrying the right names, which the shell copies in microseconds. filex then
 finds the folder they landed in, removes them, and downloads the real content
-there, with progress in the window ("42 files so far…", counted inside folders
-too) and **Stop**. Stop takes effect at once, in the middle of a file too: the
-file on its way down is dropped (its `name.filexpart` removed), every file that
-had fully arrived stays, and nothing more is fetched. Of two drops filling in at
-the same time, Stop ends the one the line is showing. Nothing is fetched before
-the drag, so size stops mattering. Downloads land on `name.filexpart` and are
-renamed only once complete, so nothing ever wears the real name half-written.
+there, with progress in the window and **Stop**. Stop takes effect at once, in
+the middle of a file too: the file on its way down is dropped (its
+`name.filexpart` removed), every file that had fully arrived stays, and nothing
+more is fetched. Of two drops filling in at the same time, Stop ends the one the
+line is showing. Downloads land on `name.filexpart` and are renamed only once
+complete, so nothing ever wears the real name half-written.
 
-⚠ Route 2 cannot fill in a drop onto an **application**: nothing is written to
-disk, so there is no landing place to find, and the program is left holding the
-empty stand-in. The app then says *"Could not find where it was dropped"*.
-Dropping into a folder - Explorer, Finder, the desktop - always works. To make a
-large file droppable into a program, keep it on this computer first: then
-route 1 applies.
+⚠ **A large file dropped onto a program takes two drags.** Nothing is written to
+disk there, so the program is left holding the empty stand-in of the first one.
+Meanwhile filex fetches the file, says how far it is (*Getting it ready to
+drag - 42%*, with Stop), and then *Ready - drag it again*: the second drag hands
+over the whole file. This works up to 4 GB. Dropping into a folder needs one
+drag, whatever the size.
 
 ⚠ **A copy is always what leaves.** The app never hands the OS the file that
 lives inside your synced folder, even when it is identical: a drop the target
 completes as a *move* would take that file out of the mirror, and the next sync
-run would then remove it from the server too. Prepared copies live in the app's
-data folder and are swept after a week.
+run would then remove it from the server too. So **what a program receives is a
+copy: changes you save in it there do not come back to the server.** To edit the
+file itself, use *Open with filex* or a folder you keep on this computer.
+Prepared copies live in the app's data folder; one that nobody has dragged for a
+week is deleted, and signing out of an account deletes all of its copies.
+
+A folder's ZIP holds its empty folders too. When something could not be put in
+it, or you may not download it, the window says that the ZIP is not complete. An
+**encrypted folder** inside it goes out still encrypted, and the window says that
+as well: open it in filex.
 
 ⚠ Dragging **into** the app is unchanged, and so is dragging a row onto a folder
 inside the window: that still moves the file on the server, with no bytes
 travelling to this computer.
 
-Route 2 needs a recursive filesystem watch, which Windows and macOS have and
-Linux does not; on Linux the app stays on route 1 (prepared copies).
+Where a stand-in landed is looked for on every drive of a Windows computer; on
+macOS and Linux in your home folder and on the drives you mounted. Linux cannot
+watch a whole tree, so filex goes through those folders for up to a minute after
+the drag instead; hidden folders are left out. A drop anywhere else, `/tmp` say,
+says *Could not find where it was dropped* - keep the file on this computer
+first, or drag it again once it is ready.
 
 A dragged file arrives under a name the computer can hold: a character Windows
 forbids, a control character, a bidi control and a trailing dot or space
@@ -1243,7 +1389,7 @@ explorer and the browser downloads it into wherever you dropped it. Since
 0.69 a folder drags out too, and so does a selection: select the rows with
 their checkboxes and drag one of them. Either arrives as one ZIP, because a
 web page can hand the operating system exactly one download; the desktop app
-drops the individual files and folders. Other browsers have no download
+drops the selected files one by one. Other browsers have no download
 from a drag (`DownloadURL`), so there a drag only moves items inside filex.
 
 The browser fetches that download itself, at the drop, sending cookies but
@@ -1479,8 +1625,8 @@ step stopped: look for the `[drag]` and `[xfer]` lines of that gesture.
 
 **"Could not find where it was dropped" after dragging out** - the drop went to an
 application rather than a folder, so there was nowhere on disk to put the file.
-Drop into a folder (or the desktop), or keep the file on this computer first and
-drag it from there.
+Drop into a folder (or the desktop), or drag it again once the window says that
+it is ready.
 
 **"Could not reach &lt;server&gt;"** on the file view - the server did not answer
 the file listing: it is down, or this computer is off the network. *Try again*
@@ -1519,7 +1665,7 @@ that page is the only place the default can be set at all.
 signed in to opens that kind (the message lists the kinds they do open). An
 administrator adds one from the app store; after that, *App settings → Open
 documents with filex → Refresh* (or the next double-click) finds it. A server
-named as "could not be asked" was not reachable: try again once it answers.
+named as "could not be asked" was not reachable: try again once there is an answer.
 
 **filex is not under "Open with" for a kind its apps open** - on macOS, in the
 Microsoft Store copy and in the snap the list is fixed when the package is

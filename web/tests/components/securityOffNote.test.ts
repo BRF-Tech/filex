@@ -269,7 +269,7 @@ describe('what the server declares', () => {
   it('every instance setting marked has a risk in both catalogues', () => {
     const src = read('instancesettings/instancesettings.go');
     const keys = [...src.matchAll(/Key: "([\w.]+)",[^\n]*SecurityOff: true/g)].map((m) => m[1]);
-    expect(keys).toEqual(['ftps.allow_plain']);
+    expect(keys).toEqual(['import.allow_private', 'ftps.allow_plain']);
     for (const k of keys) {
       const slug = k.replace(/\./g, '_');
       expect(lookup(en, `instanceSettings.items.${slug}.risk`), k).toBeTruthy();

@@ -162,3 +162,27 @@ func TestContentIndexer_EnqueueOnlyEligible(t *testing.T) {
 	// node_id survives the driver round-trip in a form payloadInt64 reads.
 	assert.EqualValues(t, 1, ops[0].Payload["node_id"])
 }
+
+// The AI search reads a file's text after it was indexed: the hook hears of
+// every file the job wrote a text for, once that text can be read back, and of
+// no file it did not touch.
+func TestContentIndexer_TextHook(t *testing.T) {
+	ctx := context.Background()
+	idx := newContentTestIndex(t)
+	n := textNode(7, "note.txt", "/note.txt", 64)
+	require.NoError(t, idx.IndexNode(ctx, n))
+	drv := &fakeStorage{files: map[string][]byte{"/note.txt": []byte("the invoice for March")}}
+	ci := queue.NewContentIndexer(fakeNodes{7: n}, func(int64) (storage.Driver, error) { return drv, nil }, idx, 0)
+
+	heard := map[int64]string{}
+	ci.AttachTextHook(func(_ context.Context, n *model.Node) {
+		text, _ := idx.StoredContent(n.ID)
+		heard[n.ID] = text
+	})
+	require.NoError(t, ci.Handle(ctx, queue.Op{Type: queue.TypeContentIndex, Payload: map[string]any{"node_id": int64(7)}}))
+	assert.Equal(t, map[int64]string{7: "the invoice for March"}, heard)
+
+	// A file that is gone has nothing to say.
+	require.NoError(t, ci.Handle(ctx, queue.Op{Type: queue.TypeContentIndex, Payload: map[string]any{"node_id": int64(8)}}))
+	assert.Len(t, heard, 1)
+}

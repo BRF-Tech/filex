@@ -113,4 +113,34 @@ test.describe('public link rules come from the server', () => {
     const gone = (await (await api.get('/api/shares')).json()) as { items: Array<{ share: { id: number; state?: string } }> };
     expect(gone.items.find((r) => r.share.id === share.id)?.share.state).toBe('revoked');
   });
+
+  test('a link made with notify_download tells its creator of the first download, once', async ({ request }) => {
+    const make = async (data: Record<string, unknown>) => {
+      const res = await api.post('/api/files/share', { data: { path: `${STORAGE}://${FILE}`, ...data } });
+      expect(res.ok(), `share ${res.status()}`).toBeTruthy();
+      return ((await res.json()) as { share: { token: string; notify_download: boolean } }).share;
+    };
+    const told = async (token: string) => {
+      const res = await api.get('/api/notifications?limit=100');
+      const { items } = (await res.json()) as { items?: Array<{ event: string; meta?: { share?: { token?: string } } }> };
+      return (items ?? []).filter((n) => n.event === 'share.downloaded' && n.meta?.share?.token === token).length;
+    };
+    const asked = await make({ notify_download: true });
+    const plain = await make({});
+    expect(asked.notify_download).toBe(true);
+    expect(plain.notify_download).toBe(false);
+
+    // Looking is not a download.
+    expect((await request.get(`/s/${asked.token}?inline=1`)).ok()).toBeTruthy();
+    expect((await request.get(`/s/${plain.token}?download=1`)).ok()).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 1_000));
+    expect(await told(asked.token), 'a preview').toBe(0);
+
+    expect((await request.get(`/s/${asked.token}?download=1`)).ok()).toBeTruthy();
+    await expect.poll(() => told(asked.token), { timeout: 10_000 }).toBe(1);
+    expect((await request.get(`/s/${asked.token}?download=1`)).ok()).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 1_000));
+    expect(await told(asked.token), 'the second download').toBe(1);
+    expect(await told(plain.token), 'a link nobody asked it of').toBe(0);
+  });
 });

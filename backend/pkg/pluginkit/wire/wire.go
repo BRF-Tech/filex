@@ -455,6 +455,14 @@ type UISpec struct {
 	// it needs the `media:stream` permission in the manifest. filex 0.63 and
 	// later; an older filex refuses the field.
 	MediaStream bool `json:"media_stream,omitempty"`
+	// Camera lets the interface ask filex for pictures the person takes with
+	// their camera (`ui.camera`): filex opens the camera in a dialog of its
+	// own and hands over only the pictures the person took and kept. The
+	// interface never holds the camera - its frame and its page's
+	// Permissions-Policy stay as they are. A permission (`ui:camera`),
+	// derived like the rest of this block. filex 0.75 and later; an older
+	// filex refuses the field.
+	Camera bool `json:"camera,omitempty"`
 	// Extras are the kinds of file an administrator may add to the app for
 	// its interface to read under `<package>/extra/<kind>/` - today
 	// `dictionaries` (spell checking and hyphenation of the languages the

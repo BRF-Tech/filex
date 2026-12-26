@@ -220,6 +220,8 @@ const KIND_ICONS: Record<Operation['kind'], string> = {
   trash: 'M5 7h14M9 7V5h6v2M8 7l1 13h6l1-13M10.5 11v5M13.5 11v5',
   /* "Repair thumbnails" (Admin → Tools): a picture, its frame and its hill. */
   thumbs: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9.5h.01',
+  /* Files coming in from another cloud (lib/actionIcons `import-cloud`). */
+  import: 'M7.2 15.5a4.3 4.3 0 0 1-.4-8.5 5.6 5.6 0 0 1 10.8 1.3 3.7 3.7 0 0 1 .2 7.2M12 11v9.5M8.8 17.4l3.2 3.2 3.2-3.2',
   /* An app-plugin job — the puzzle piece its menu row wears (lib/actionIcons). */
   plugin:
     'M9.5 4.5a2 2 0 1 1 4 0h3a1.5 1.5 0 0 1 1.5 1.5v3a2 2 0 1 1 0 4v3a1.5 1.5 0 0 1-1.5 1.5h-3a2 2 0 1 1-4 0h-3A1.5 1.5 0 0 1 5 16v-3a2 2 0 1 1 0-4V6a1.5 1.5 0 0 1 1.5-1.5z',
@@ -373,6 +375,14 @@ onBeforeUnmount(() => {
                     </template>
                     <span class="fe-opc__dot" aria-hidden="true">·</span>
                     <span class="fe-opc__state" :title="paceTitle(o)">{{ statusText(o) }}</span>
+                  </div>
+                  <!-- Why a job on hold does not go on by itself. -->
+                  <div
+                    v-if="o.pauseState === 'paused' && o.message"
+                    class="fe-opc__sub fe-opc__sub--err"
+                    data-testid="opc-on-hold"
+                  >
+                    {{ o.message }}
                   </div>
                   <!-- An administrator's second line (lib/errorWords): the raw
                        words behind the sentence above. Nobody else gets them. -->

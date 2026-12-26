@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,6 +31,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/testutil"
 	"github.com/brf-tech/filex/backend/internal/wasmplugin"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // officeAppManifest is an interface-only office editor named like the
@@ -335,6 +337,50 @@ func TestAppUIBeside_ASessionOnAChangedFileSavesToAConflictCopy(t *testing.T) {
 	assert.Equal(t, first, out["conflict"], "the same copy")
 	assert.Equal(t, docxBytes("mine, later"), f.readFile(t, "docs/"+first))
 	assert.Equal(t, "v2, written by somebody else", f.readFile(t, "docs/teklif.docx"))
+}
+
+// The file changes while the save waits for the write that is changing it.
+func TestAppUIBeside_AChangeTheSaveWaitedForIsNotWrittenOver(t *testing.T) {
+	f := newAppFixture(t, nil)
+	f.installOfficeApp(t)
+	for name, copied := range map[string]bool{"a.docx": false, "teklif.docx": true} {
+		rel := "docs/" + name
+		f.writeFile(t, rel, "v1")
+		q := url.Values{"expect": {f.readVersion(t, rel)}}
+		if copied {
+			q.Set("conflict", "copy")
+		}
+		done, err := writehook.Turn(context.Background(), f.st.ID, rel)
+		require.NoError(t, err)
+		type answer struct {
+			code int
+			out  map[string]any
+		}
+		answered := make(chan answer, 1)
+		go func() {
+			code, out := f.officeSave(t, nil, rel, q, docxBytes("mine"))
+			answered <- answer{code, out}
+		}()
+		select {
+		case a := <-answered:
+			t.Fatalf("it did not wait: %v", a)
+		case <-time.After(300 * time.Millisecond):
+		}
+		f.writeFile(t, rel, "v2, somebody else's")
+		at := time.Now().Add(5 * time.Second)
+		require.NoError(t, os.Chtimes(filepath.Join(f.root, "docs", name), at, at))
+		done()
+		a := <-answered
+		assert.Equal(t, "v2, somebody else's", f.readFile(t, rel))
+		if !copied {
+			assert.Equal(t, http.StatusPreconditionFailed, a.code, a.out)
+			continue
+		}
+		require.Equal(t, http.StatusOK, a.code, a.out)
+		saved, _ := a.out["conflict"].(string)
+		assert.Regexp(t, conflictNameRe, saved)
+		assert.Equal(t, docxBytes("mine"), f.readFile(t, "docs/"+saved))
+	}
 }
 
 func cloneValues(v url.Values) url.Values {

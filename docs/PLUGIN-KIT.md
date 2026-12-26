@@ -1071,9 +1071,9 @@ one action - and it is an ordinary app that needs its module.
 A pack may carry several languages (`"es": {…}, "pt-br": {…}`) and may also
 **overlay** a language filex ships (`"tr": {…}` changes only the keys it names).
 
-### Keys: one flat namespace over three catalogues
+### Keys: one flat namespace over five catalogues
 
-filex draws its words from three tables, and a pack addresses all of them with
+filex draws its words from five tables, and a pack addresses all of them with
 ONE flat object of dotted keys:
 
 | Table | Source | Key | Drawn by |
@@ -1082,10 +1082,12 @@ ONE flat object of dotted keys:
 | **admin** | `web/src/locales/en.json` (nested) | the dotted path: `appPlugins.wizard.title` | the admin panel and the settings dialog |
 | **both** | 55 keys in both (`storages.driver.*`, `storages.fields.*`, `storages.fieldHelp.*`, `home.title`) | the same key | both, with the same English - one translation serves both |
 | **server** | `backend/internal/srvtext/locales/en.json` (the notification phrases included, `server.notify.*`) | everything under `server.`: `server.mail.greeting` | the server: emails, notifications (the bell, a push, the desktop app's toast - the server says them all, [NOTIFICATIONS.md](NOTIFICATIONS.md#what-a-notification-says)), the no-JavaScript pages, the install review ([Text the server writes](#text-the-server-writes)) |
+| **mobile** | `web/src/locales/mobile.json`, written by the app's own repository | everything under `mobile.`: `mobile.offline`; `mobile.android.*` and `mobile.ios.*` for one phone only | the phone app around the file view: its screens, notifications and prompts. Written as an explorer string |
+| **desktop** | `web/src/locales/desktop.json`, written by `scripts/desktop-texts.mjs` | `desktop.window.*`, `desktop.signin.*`, `desktop.tray.*`, `desktop.dialog.*` and the others; `desktop.handoff`, `desktop.connect.*` and a few more are the admin table's, the web page that signs the app in | the desktop app around the file list: its window, tray menu, dialogs and notifications. Written as an explorer string |
 
 It is one namespace because no key of one table is a dotted prefix of a key
 of another, a shared key has identical English in both interface tables, and
-only the server's keys start with `server.`
+only the server's keys start with `server.` and only the phone app's with `mobile.`
 (`web/tests/i18n/langPackCatalogue.test.ts` fails the build otherwise). One
 file per language holds all of it: a translator never has to know which
 program prints a string, only which grammar its table follows.
@@ -1100,7 +1102,7 @@ program prints a string, only which grammar its table follows.
 
 `filex-catalogue-en.json` is **exactly** the shape of `ui_locales["<lang>"]`:
 copy it and translate the values. The context file says per key `in`
-(explorer / admin / both / server), `syntax`, the Turkish reference (`tr`),
+(explorer / admin / both / server / mobile / desktop), `syntax`, the Turkish reference (`tr`),
 the source files that use it (`where`) - for a server key instead, which
 email or page shows it (`about`) and what each placeholder holds (`vars`) -
 and `plural: true` on a sentence about a count. Its top level carries
@@ -1214,6 +1216,8 @@ Everything under `server.` is written by the server, not drawn by a screen:
 | `server.mail.smtp_test.*` | the mail settings' *Send test* | that administrator's |
 | `server.mail.cloud_verify.*` | filex cloud sign-up verification | the visitor's browser language |
 | `server.mail.account_verify.*` | the link that confirms the address of a sign-up on the sign-in page | the language the sign-in page was in (the form sends it), else the instance's; the new account starts in it too |
+| `server.mail.email_change.*`, `server.mail.email_changed.*` | the link that confirms an account's address, and the note to its earlier address | the account's |
+| `server.email_change.*` | why an address change was refused | the reader's |
 | `server.mail.app_footer` | the line under every mail an installed app sends | the language the app wrote the mail in (`MailSendIn`) when the server speaks it, else the language its call runs in |
 | `server.notify.*` | every notification - the bell, the browser pop-up, the desktop app's toast, a push to a phone, its email; the server says them all ([NOTIFICATIONS.md](NOTIFICATIONS.md#what-a-notification-says)) | the **reader's**: the language their screen names, else their account's (each reader's own: two people read one notification); a webhook's, the instance's |
 | `server.public.*` | the pages a share or file-request link opens without JavaScript, the PIN gate, the error pages, the sign-in hop | the visitor's browser language (`?lang=` wins) |
@@ -1238,6 +1242,35 @@ more.
 
 The public pages escape your text; the one piece of markup is the footer's
 `{filex}`, which becomes the link to filex.sh - keep it exactly once.
+
+### The phone app
+
+The app takes the pack from the server a person is signed in to: the file view
+in it, its own screens (`mobile.*`) and what the phone shows for it
+(`mobile.android.*`, `mobile.ios.*`) speak the account's language, else the
+first of the phone's the server has, else the instance default. It keeps the
+texts, so it speaks the same language without a connection, on its lock screen
+and in a notification with the app closed. A string the pack lacks is English.
+So is one that leaves out a `{name}` the English string has (only "one file" or
+"two files" may leave out the number), or is far longer than it. What a person
+agrees to there is the app's own in every language, and not in the catalogue:
+connecting to a server, a connection without encryption, signing out, deleting
+and the lock.
+An app from before these keys ignores them, and a server from before them
+serves a pack that has them all the same. The few names the phone reads from
+the app itself, like the one in the share sheet, stay in the phone's language.
+
+
+### The desktop app
+
+The same for the app on a computer: its window, tray menu, dialogs and
+notifications (`desktop.*`) speak the account's language, else the first of the
+computer's the server has. They are kept for a start without the server. A pack
+with none of these keys leaves the app in English or Turkish, as before; one
+that has some leaves the others in English. As on the phone, a text without a
+`{name}` of the English one, or far longer, is not used, and what a person
+agrees to (HTTP without encryption, a certificate that is not checked, deleting,
+which version of a document stays) is the app's own and not in the catalogue.
 
 ### Right-to-left languages
 
@@ -1379,7 +1412,7 @@ my-editor/
   a public page, `schedule`, an engine, `http:` - refuses the install and
   says which line needs it.
 - **Don't list `ui` permissions yourself.** `ui`, `ui:eval`, `ui:wasm-eval`,
-  `ui:package-fetch`, `ui:download`, `ui:frame-package`, `ui:connect-blob`, `ui:print`,
+  `ui:package-fetch`, `ui:download`, `ui:frame-package`, `ui:connect-blob`, `ui:print`, `ui:camera`,
   `ui-net:<as>:<url>`, `ui-viewer:<kind>` and `ui-new:.<ext>` are derived from
   the manifest; the review shows them like any other. So is
   `files:e2e-plaintext` (filex 0.56), from `"encrypted_folders": {"open":

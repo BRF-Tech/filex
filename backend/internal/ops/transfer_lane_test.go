@@ -82,6 +82,7 @@ func TestTransferLanePauseDrainsBoundedPoolAndFreesMainLane(t *testing.T) {
 	require.True(t, ok)
 	release()
 	require.Eventually(t, func() bool { o, err := f.svc.Get(ctx, op.ID); return err == nil && o.Status == ops.StatusPaused }, 10*time.Second, 10*time.Millisecond)
+	require.Equal(t, ops.RowLease{Status: ops.StatusPaused}, rowLease(t, f.svc, op.ID), "a paused row still names who had it")
 	require.DirExists(t, filepath.Join(f.rootA, "tree"))
 	require.Empty(t, w.entered)
 	ok, err = f.svc.Requeue(ctx, op.ID, ops.StatusPaused)
@@ -95,6 +96,37 @@ func TestTransferLanePauseDrainsBoundedPoolAndFreesMainLane(t *testing.T) {
 		require.Equal(t, 1, count)
 	}
 }
+
+// A transfer that is being paused and is cancelled in another server ends as
+// cancelled. Its pause found no row to pause, and the job ended as failed.
+func TestTransferLaneACancelElsewhereWinsOverAPause(t *testing.T) {
+	f, w := transferFixture(t, 1)
+	f.svc.SetTransferWorkers(1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	op, err := f.svc.SubmitTo(ctx, ops.OpMove, f.stA.ID, f.stB.ID, []string{"tree"}, "/")
+	require.NoError(t, err)
+	go f.svc.Run(ctx)
+	defer f.svc.Stop()
+	release := sync.OnceFunc(func() { close(w.release) })
+	defer release()
+	w.wait(t)
+	ok, err := f.svc.Pause(ctx, op.ID)
+	require.NoError(t, err)
+	require.True(t, ok)
+	ok, err = f.svc.Twin().Cancel(ctx, op.ID)
+	require.NoError(t, err)
+	require.True(t, ok)
+	release()
+	var end *ops.Op
+	require.Eventually(t, func() bool {
+		end, err = f.svc.Get(ctx, op.ID)
+		return err == nil && end.Status != ops.StatusCancelling && end.Status != ops.StatusPausing
+	}, 10*time.Second, 10*time.Millisecond)
+	require.Equal(t, ops.StatusCancelled, end.Status, end.Error)
+	require.DirExists(t, filepath.Join(f.rootA, "tree"))
+}
+
 func TestTransferLaneRestartReusesVerifiedFilesAndChosenRoot(t *testing.T) {
 	f, w := transferFixture(t, 2)
 	f.svc.SetTransferWorkers(1)

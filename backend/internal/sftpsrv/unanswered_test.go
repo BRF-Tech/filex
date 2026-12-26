@@ -103,3 +103,21 @@ func TestSFTP_AHiddenStorageIsNoOtherThanAMissingOne(t *testing.T) {
 	_, err = cold.ReadDir("/")
 	unanswered(t, err, "the list of storages")
 }
+
+// A login the database does not answer about ends the connection: "permission
+// denied" is what a client reads as a wrong password. And it does not get the
+// address banned.
+func TestSFTP_ALoginTheDatabaseDoesNotAnswerIsNoWrongPassword(t *testing.T) {
+	hz, bs := broken(t)
+	hz.user(t, "sftp@example.com")
+	bs.BreakAll("GetUserByEmail", "GetAPITokenByHash")
+	for range 25 {
+		_, err := hz.dial(t, "sftp@example.com", testPassword)
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), "unable to authenticate")
+	}
+	bs.Break(nil)
+	hz.mustDial(t, "sftp@example.com", testPassword)
+	_, err := hz.dial(t, "sftp@example.com", "wrong")
+	assert.ErrorContains(t, err, "unable to authenticate")
+}

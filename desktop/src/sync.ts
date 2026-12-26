@@ -106,13 +106,22 @@ export function cliPath(): string | null {
  * machine is somebody else's home directory. There is one home for this app's
  * files and it is the folder next to the .exe. See src/portable.ts.
  */
+/** Mac App Store copy: the bookmarks of the folders the person picked, for an
+ *  engine that opens them itself (backend/internal/macfolders). */
+let pickedFolders: () => string[] = () => [];
+export function engineOpensFolders(list: () => string[]): void {
+  pickedFolders = list;
+}
+
 function engineEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const p = portableMode();
   const copy = engineCopy(process.platform, CURRENT_CHANNEL, p.portable);
+  const picked = pickedFolders();
   return {
     ...process.env,
     ...(p.portable && p.dataDir ? { FILEX_SYNC_DIR: p.syncDir } : {}),
     ...(copy ? { FILEX_COPY: copy } : {}),
+    ...(picked.length ? { FILEX_FOLDER_BOOKMARKS: picked.join(',') } : {}),
     ...extra,
   };
 }
@@ -440,6 +449,8 @@ export class SyncSupervisor {
     });
     proc.stderr?.on('data', (c: Buffer) => {
       err.push(c);
+      // macfolders.go: said once at its start, while the engine goes on.
+      for (const l of c.toString().split('\n')) if (l.includes('is not open to the sync engine')) log('sync', l.trim());
       signedOut();
       this.onChange();
     });

@@ -24,7 +24,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Archive, Copy, Image as ImageIcon, Move, PenLine, Trash2, Undo2, Upload, RotateCcw, X, AlertTriangle, Check } from 'lucide-vue-next';
+import { Archive, CloudDownload, Copy, Image as ImageIcon, Move, PenLine, Trash2, Undo2, Upload, RotateCcw, X, AlertTriangle, Check } from 'lucide-vue-next';
 
 import {
   createRateBook,
@@ -149,10 +149,11 @@ function iconFor(opType: string) {
   if (isUploadCommit({ op_type: opType })) return Upload;
   if (opType === 'archive-create' || opType === 'archive-extract') return Archive;
   if (opType === 'move') return Move;
-  if (opType === 'rename') return PenLine;
+  if (opType === 'rename' || opType === 'rename-batch') return PenLine;
   if (opType === 'restore') return Undo2;
   if (opType === 'delete' || opType === 'trash-empty' || opType === 'purge') return Trash2;
   if (opType === 'thumb-repair') return ImageIcon;
+  if (opType === 'import') return CloudDownload;
   return Copy;
 }
 
@@ -170,6 +171,7 @@ function verbFor(opType: string): string {
     // A folder rename and a restore from the trash are jobs of the queue too;
     // falling through to "Copying" named them as something they are not.
     case 'rename':
+    case 'rename-batch':
       return t('pendingOps.verb.rename');
     case 'restore':
       return t('pendingOps.verb.restore');
@@ -181,6 +183,8 @@ function verbFor(opType: string): string {
       return t('pendingOps.verb.trash');
     case 'thumb-repair':
       return t('pendingOps.verb.thumbs');
+    case 'import':
+      return t('pendingOps.verb.import');
     case 'copy':
     default:
       return t('pendingOps.verb.copy');

@@ -63,7 +63,7 @@ describe('core catalogue: a label is spelled one way', () => {
 const NAMES = new Set([
   'Trash', 'Home', 'Webhooks', 'Test', // a screen or button quoted by its name
   'Drafts', // the Drafts view, quoted by name ("Keep in Drafts", issue #71)
-  'Esc', 'Claude', 'Keycloak', 'Authentik', 'Hetzner', 'Ubuntu', 'Apple', 'Silicon',
+  'Esc', 'Claude', 'Keycloak', 'Nextcloud', 'Authentik', 'Hetzner', 'Ubuntu', 'Apple', 'Silicon',
   'Active', 'Directory', 'Sunday', 'English', 'İngilizce',
   'Store', // "Microsoft Store": a product's name (install.dl.win_store)
   'Arm', 'Intel', // processor makers, in "For Arm processors (arm64)" (install.dl.other_*)

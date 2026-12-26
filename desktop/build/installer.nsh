@@ -42,6 +42,9 @@
 ; back whatever the app left (customUnInstall).
 !define FILEX_APP_PROGID "filex.AppDocument"
 
+; "Send to filex" in Explorer's right-click menu.
+!define FILEX_SEND_VERB "filex.send"
+
 ; One extension, added to filex's candidate list and to filex's own supported
 ; types. Both halves are needed: OpenWithProgids is what Explorer's "Open with"
 ; submenu reads, SupportedTypes is what the "Choose another app" dialog reads.
@@ -84,6 +87,22 @@
   !insertmacro filexClaimExt ".odp"
   !insertmacro filexClaimExt ".rtf"
   !insertmacro filexClaimExt ".csv"
+
+  ; "Send to filex" (src/send.ts, src/send-menu.ts): the right-click entry of
+  ; files and folders, and "Send to" > filex. Two, because they differ where
+  ; it matters: Explorer starts a right-click entry once per selected item
+  ; and leaves it out above 15 of them, and hands "Send to" the whole
+  ; selection on one command line. AllFilesystemObjects is files AND folders,
+  ; so a mixed selection has it too, and it is not on drives.
+  WriteRegStr SHELL_CONTEXT "Software\Classes\AllFilesystemObjects\shell\${FILEX_SEND_VERB}" "Icon" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}",0'
+  WriteRegStr SHELL_CONTEXT "Software\Classes\AllFilesystemObjects\shell\${FILEX_SEND_VERB}" "MultiSelectModel" "Document"
+  ${if} $LANGUAGE == 1055
+    WriteRegStr SHELL_CONTEXT "Software\Classes\AllFilesystemObjects\shell\${FILEX_SEND_VERB}" "MUIVerb" "filex'e gönder"
+  ${else}
+    WriteRegStr SHELL_CONTEXT "Software\Classes\AllFilesystemObjects\shell\${FILEX_SEND_VERB}" "MUIVerb" "Send to filex"
+  ${endIf}
+  WriteRegStr SHELL_CONTEXT "Software\Classes\AllFilesystemObjects\shell\${FILEX_SEND_VERB}\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --send "%1"'
+  CreateShortCut "$SENDTO\filex.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--send" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0
 
   ; Tell Explorer to re-read associations. Without it the new entry does not
   ; appear in "Open with" until the next sign-in, which reads as "the installer
@@ -167,6 +186,10 @@
     Pop $R8
     DeleteRegKey SHELL_CONTEXT "Software\Classes\${FILEX_APP_PROGID}"
   ${endIf}
+
+  ; "Send to filex". On an update too: the new copy's installer writes both.
+  DeleteRegKey SHELL_CONTEXT "Software\Classes\AllFilesystemObjects\shell\${FILEX_SEND_VERB}"
+  Delete "$SENDTO\filex.lnk"
 
   DeleteRegKey SHELL_CONTEXT "Software\Classes\${FILEX_PROGID}"
   DeleteRegKey SHELL_CONTEXT "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}"

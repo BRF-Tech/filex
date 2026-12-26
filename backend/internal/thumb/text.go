@@ -2,7 +2,6 @@ package thumb
 
 import (
 	"context"
-	"io"
 	"strings"
 
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -29,12 +28,7 @@ func isTextThumb(name string) bool {
 }
 
 func (p *Pipeline) generateText(ctx context.Context, node *model.Node, drv storage.Driver) error {
-	rc, err := p.openSource(ctx, drv, node)
-	if err != nil {
-		return err
-	}
-	defer rc.Close()
-	buf, err := io.ReadAll(io.LimitReader(rc, textReadLimit))
+	buf, err := p.readSource(ctx, drv, node, textReadLimit)
 	if err != nil {
 		return err
 	}

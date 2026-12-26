@@ -14,6 +14,7 @@ package handlers_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -36,6 +37,7 @@ import (
 )
 
 type crossHTTPFixture struct {
+	db           *sql.DB
 	oh           *handlers.Ops
 	svc          *ops.Service
 	stA, stB     *model.Storage
@@ -76,7 +78,7 @@ func newCrossHTTPFixture(t *testing.T, betaReadOnly bool) *crossHTTPFixture {
 	require.NoError(t, svc.Migrate(ctx))
 	svc.SetSync(handlers.NewManager(store, resolver))
 
-	return &crossHTTPFixture{oh: handlers.NewOps(svc, store), svc: svc, stA: stA, stB: stB, rootA: rootA, rootB: rootB}
+	return &crossHTTPFixture{db: sqlDB, oh: handlers.NewOps(svc, store), svc: svc, stA: stA, stB: stB, rootA: rootA, rootB: rootB}
 }
 
 func (f *crossHTTPFixture) post(t *testing.T, verb string, body map[string]any) *httptest.ResponseRecorder {

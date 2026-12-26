@@ -178,7 +178,7 @@ export function opensInWindow(dest: NotificationDestination): boolean {
   // ⚠ `app` too since 2026-09-27: the explorer carries out every destination
   // its own bell can land on (FileExplorer `revealNotification`), an app's
   // home view included — before that the window came forward and stopped.
-  return dest.kind === 'folder' || dest.kind === 'trash' || dest.kind === 'app';
+  return dest.kind === 'folder' || dest.kind === 'trash' || dest.kind === 'app' || dest.kind === 'settings';
 }
 
 export class DesktopNotifier {

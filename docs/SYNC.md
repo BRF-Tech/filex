@@ -71,6 +71,13 @@ makes another `report (server copy …).xlsx`, not `report (server copy …)
 busy spreadsheet on a client that kept losing its history grew 14,724 nested
 copies, one every ~30 seconds.)
 
+The person who saved the server's version gets a notification that says their
+version is the copy now ([API.md](API.md#conflict-copies)); you get none for
+your own save at another computer. Files On-Demand does the same, and there it
+is your version that gets the second name. Nobody is told by a pair of a single
+file, whose copy stays on this computer, or by a copy that could not be uploaded
+at once.
+
 ### An edit made while a run is busy is not lost
 
 A run of a large tree takes a while - a first sync can take hours. Only what

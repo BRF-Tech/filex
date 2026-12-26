@@ -95,7 +95,7 @@ func (h *ThumbRepair) statusOf(r *http.Request, op *ops.Op) thumbRepairStatus {
 	job, refused, _, _ := op.ThumbRepairOf()
 	st := thumbRepairStatus{
 		OpID:       op.ID,
-		Running:    op.Status == ops.StatusPending || op.Status == ops.StatusRunning,
+		Running:    op.Status == ops.StatusPending || op.Status == ops.StatusRunning || op.Status == ops.StatusCancelling,
 		Queued:     op.Status == ops.StatusPending,
 		Cancelled:  op.Status == ops.StatusCancelled,
 		Status:     op.Status,

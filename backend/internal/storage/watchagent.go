@@ -18,7 +18,7 @@ func WatchAgentApplies(d Driver) bool {
 	if d == nil {
 		return false
 	}
-	if r, ok := d.(*ReplicatedDriver); ok {
+	if r, ok := AsReplicated(d); ok {
 		d = r.Primary()
 	}
 	if _, ok := d.(TreeWalker); ok {

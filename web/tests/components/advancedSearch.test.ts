@@ -317,3 +317,75 @@ describe('AdvancedSearch — what the form hands the query', () => {
     w.unmount();
   });
 });
+
+// The AI search's scope (docs/AI-SEARCH.md). A question by meaning goes to a
+// provider that may charge for it, and every pause in the typing would be one:
+// the dialog asks nothing until Search is pressed.
+describe('AdvancedSearch - by meaning', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('is not on screen unless the server offers it', () => {
+    const w = mountDialog();
+    expect(w.find('[data-testid="advsearch-scope-meaning"]').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it('counts nothing while typing, says where the words go, and submits the scope', async () => {
+    const w = mountDialog({ meaningSearch: true });
+    await w.find('[data-testid="advsearch-scope-meaning"]').trigger('click');
+    await w.find('[data-testid="advsearch-query"]').setValue('what do I owe');
+    await settle(w);
+    expect(seen).toEqual([]);
+    expect(w.find('[data-testid="advsearch-scope-hint"]').text()).toContain('AI provider');
+
+    await w.find('[data-testid="advsearch-submit"]').trigger('click');
+    const sent = w.emitted('submit')?.at(-1)?.[0] as AdvSearchRequest;
+    expect(sent.scope).toBe('meaning');
+    expect(sent.text).toBe('what do I owe');
+    w.unmount();
+  });
+
+  it('a count still on its way for another scope is not shown as this one\'s', async () => {
+    let answer: (r: AdvCountResult) => void = () => {};
+    const w = mountDialog({ meaningSearch: true, count: () => new Promise<AdvCountResult>((r) => (answer = r)) });
+    await w.find('[data-testid="advsearch-query"]').setValue('report');
+    await settle(w);
+    await w.find('[data-testid="advsearch-scope-meaning"]').trigger('click');
+    // Back where a count is shown: the meaning scope shows none, whatever came.
+    await w.find('[data-testid="advsearch-scope-name"]').trigger('click');
+    answer({ count: 41, capped: false });
+    await settle(w);
+    expect(w.find('[data-testid="advsearch-count"]').text()).not.toContain('41');
+    w.unmount();
+  });
+
+  it('a count still on its way for earlier words is not shown as the new ones\'', async () => {
+    const answers: ((r: AdvCountResult) => void)[] = [];
+    const w = mountDialog({ count: () => new Promise<AdvCountResult>((r) => answers.push(r)) });
+    await w.find('[data-testid="advsearch-query"]').setValue('report');
+    await settle(w);
+    await w.find('[data-testid="advsearch-query"]').setValue('report may');
+    answers[0]!({ count: 41, capped: false });
+    await vi.advanceTimersByTimeAsync(100); // within the pause: the new count is not asked yet
+    expect(answers).toHaveLength(1);
+    expect(w.find('[data-testid="advsearch-count"]').text()).not.toContain('41');
+    await settle(w);
+    answers[1]!({ count: 7, capped: false });
+    await settle(w);
+    expect(w.find('[data-testid="advsearch-count"]').text()).toContain('7');
+    w.unmount();
+  });
+
+  it('turned off since, the scope is not kept from the last search', async () => {
+    const w = mountDialog({ meaningSearch: true });
+    await w.find('[data-testid="advsearch-scope-meaning"]').trigger('click');
+    await w.find('[data-testid="advsearch-query"]').setValue('report');
+    await w.find('[data-testid="advsearch-submit"]').trigger('click');
+    await w.setProps({ open: false, meaningSearch: false });
+    await w.setProps({ open: true, initialQuery: 'report' });
+    await settle(w);
+    expect(last().scope).not.toBe('meaning');
+    w.unmount();
+  });
+});

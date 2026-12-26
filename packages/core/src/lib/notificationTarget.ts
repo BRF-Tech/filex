@@ -40,7 +40,7 @@
  * `app` is one of an app plugin's HOME pages (`open.plugin` + `open.view`,
  * optionally `open.section`) — a notice about a list rather than a file.
  */
-export type NotificationTargetKind = 'file' | 'dir' | 'share' | 'trash' | 'app' | 'none';
+export type NotificationTargetKind = 'file' | 'dir' | 'share' | 'trash' | 'app' | 'settings' | 'none';
 
 /**
  * The typed target the backend puts on every notification row and every
@@ -121,7 +121,25 @@ export type NotificationDestination =
    * brings its window forward and stops.
    */
   | { kind: 'app'; plugin: string; view: string; section?: string }
+  /** A pane of the reader's own settings dialog (a device let into their
+   *  account opens Devices), or their API keys (an app let in). Every surface
+   *  that has them opens them over what is on screen. */
+  | { kind: 'settings'; pane: SettingsPlace }
   | { kind: 'none' };
+
+/** The settings dialog's panes, as an address names them (`?settings=devices`). */
+export const SETTINGS_PANES = ['profile', 'preferences', 'notifications', 'security', 'devices', 'uploaders', 'import', 'ai'] as const;
+export type SettingsPane = (typeof SETTINGS_PANES)[number];
+
+/** The person's API keys: a screen of the explorer, not a pane of the dialog. */
+export const API_KEYS_PLACE = 'api-keys';
+/** What `?settings=` and a `settings` target can name. */
+export type SettingsPlace = SettingsPane | typeof API_KEYS_PLACE;
+
+/** `v` when it names a pane, `undefined` for anything else (`1`, a newer server's). */
+export function settingsPane(v: unknown): SettingsPane | undefined {
+  return SETTINGS_PANES.find((p) => p === v);
+}
 
 /** The explorer's address for the Trash view (lib/listing.ts VIRTUAL_SEGMENTS). */
 export const TRASH_VIEW_PATH = '.trash';
@@ -178,6 +196,12 @@ export function resolveNotificationTarget(
   if (target.kind === 'share') {
     const token = String(target.id ?? '').trim();
     return token ? { kind: 'share', token } : { kind: 'none' };
+  }
+
+  if (target.kind === 'settings') {
+    const id = String(target.id ?? '').trim();
+    const pane = id === API_KEYS_PLACE ? API_KEYS_PLACE : settingsPane(id);
+    return pane ? { kind: 'settings', pane } : { kind: 'none' };
   }
 
   if (target.kind === 'app') {
@@ -357,6 +381,7 @@ export function notificationRoute(
       hash: '',
     };
   }
+  if (dest.kind === 'settings') return { name: 'explore', query: { settings: dest.pane }, hash: '' };
   if (dest.kind === 'folder') {
     // ⚠ The app screen travels as QUERY PARAMETERS, not as router state: the
     // same address has to work when it is pasted, reloaded or opened in a new
@@ -425,6 +450,7 @@ export function notificationHref(dest: NotificationDestination, base = '/', root
     const at = `${prefix}app/${encodeURIComponent(dest.plugin)}/${encodeURIComponent(dest.view)}`;
     return dest.section ? `${at}?section=${encodeURIComponent(dest.section)}` : at;
   }
+  if (dest.kind === 'settings') return `${prefix}explore?settings=${dest.pane}`;
   if (dest.kind !== 'folder' && dest.kind !== 'trash') return '';
   const q: string[] = [];
   if (dest.select) q.push(`select=${encodeURIComponent(dest.select)}`);

@@ -100,6 +100,9 @@ type ContentIndexer struct {
 	ocrQueue Driver
 	ocrTools func() bool
 	ocrRun   func(ceiling uint64) extract.ToolRunner
+	// textHook, when set, is told of every file whose text was written to the
+	// index (AttachTextHook).
+	textHook func(ctx context.Context, n *model.Node)
 }
 
 // NewContentIndexer wires the job. maxBytes <= 0 falls back to
@@ -121,6 +124,23 @@ func (c *ContentIndexer) AttachBody(b *filebody.Resolver) { c.body = b }
 // does nothing when it comes up; the text already indexed stays.
 func (c *ContentIndexer) AttachSettings(maxBytes func() int64, on func() bool) {
 	c.maxBytesFn, c.onFn = maxBytes, on
+}
+
+// AttachTextHook makes fn hear of every file whose text has just been written
+// to the search index - an empty text included, which is what an encrypted or
+// unreadable file has. The AI search reads the text from the index then
+// (search.Index.StoredContent); nothing is handed over here.
+func (c *ContentIndexer) AttachTextHook(fn func(ctx context.Context, n *model.Node)) { c.textHook = fn }
+
+// indexText writes n's text to the index and tells the text hook.
+func (c *ContentIndexer) indexText(ctx context.Context, n *model.Node, text string) error {
+	if err := c.index.IndexNodeContent(ctx, n, text); err != nil {
+		return err
+	}
+	if c.textHook != nil {
+		c.textHook(ctx, n)
+	}
+	return nil
 }
 
 // limit is the size cap in force.
@@ -313,7 +333,7 @@ func (c *ContentIndexer) Handle(ctx context.Context, op Op) error {
 		if c.index == nil {
 			return nil
 		}
-		return c.index.IndexNodeContent(ctx, n, "")
+		return c.indexText(ctx, n, "")
 	}
 	/* /wiring:e2 */
 	if n.Size > c.limit() {
@@ -351,7 +371,7 @@ func (c *ContentIndexer) Handle(ctx context.Context, op Op) error {
 		if c.index == nil {
 			return nil
 		}
-		return c.index.IndexNodeContent(ctx, n, "")
+		return c.indexText(ctx, n, "")
 	}
 	body := io.MultiReader(bytes.NewReader(head[:nRead]), rc)
 	/* /wiring:e2 */
@@ -388,7 +408,7 @@ func (c *ContentIndexer) Handle(ctx context.Context, op Op) error {
 	if c.index == nil {
 		return nil
 	}
-	if err := c.index.IndexNodeContent(ctx, n, text); err != nil {
+	if err := c.indexText(ctx, n, text); err != nil {
 		return fmt.Errorf("content-index: index node %d: %w", n.ID, err)
 	}
 	if scan && blank != 0 && int64(len(text)) < extract.DefaultLimit {
@@ -423,7 +443,7 @@ func (c *ContentIndexer) HandleOCR(ctx context.Context, op Op) error {
 		if c.index == nil {
 			return nil
 		}
-		return c.index.IndexNodeContent(ctx, n, "")
+		return c.indexText(ctx, n, "")
 	}
 	/* /wiring:e2 */
 	release, err := c.extractSlot(ctx)
@@ -471,7 +491,7 @@ func (c *ContentIndexer) HandleOCR(ctx context.Context, op Op) error {
 	if c.index == nil {
 		return nil
 	}
-	if err := c.index.IndexNodeContent(ctx, n, text); err != nil {
+	if err := c.indexText(ctx, n, text); err != nil {
 		return fmt.Errorf("content-ocr: index node %d: %w", n.ID, err)
 	}
 	return nil

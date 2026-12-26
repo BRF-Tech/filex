@@ -217,6 +217,31 @@ func TestStateSettler_KeepsWhatTheStorageHasAndRemovesWhatItDoesNot(t *testing.T
 	require.True(t, r.has(t, a.ID, "docs/ondisk.txt"))
 }
 
+// otherName answers for every path as err.
+type otherName struct {
+	storage.Driver
+	err error
+}
+
+func (d otherName) Stat(context.Context, string) (storage.Object, error) {
+	return storage.Object{}, d.err
+}
+
+// A name the storage does not hold the file under says nothing about the file:
+// its record stays, and the storage is settled.
+func TestStateSettler_AnotherNameIsNotGone(t *testing.T) {
+	for _, answer := range []error{storage.ErrHeldOtherwise, storage.WindowsName("a.txt.")} {
+		r := newSettleRig(t)
+		a := r.storage(t, "main")
+		r.set(t, a.ID, "docs/a.txt.")
+		r.drvs[a.ID].Driver = otherName{r.drvs[a.ID].Driver, answer}
+		rep, err := (&StateSettler{Store: r.store, Resolve: r.resolve}).Run(r.ctx)
+		require.NoError(t, err)
+		require.True(t, rep.Done)
+		require.True(t, r.has(t, a.ID, "docs/a.txt."))
+	}
+}
+
 func TestStateSettler_LeavesAStorageThatDoesNotAnswerForTheNextStart(t *testing.T) {
 	r := newSettleRig(t)
 	a, b := r.storage(t, "main"), r.storage(t, "nas")

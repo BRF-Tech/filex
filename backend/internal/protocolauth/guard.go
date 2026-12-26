@@ -73,8 +73,12 @@ func (r *Resolver) gate(ctx context.Context, identifier string, lr *auth.LoginRe
 
 // failed records a wrong attempt. It answers the error to give: the plain
 // ErrUnauthorized, or a ThrottledError when this very attempt tripped a lock —
-// the caller is told the door has just shut, not merely "no".
+// the caller is told the door has just shut, not merely "no". An attempt the
+// database left unjudged is not a wrong one, and is not counted.
 func (r *Resolver) failed(ctx context.Context, att loginguard.Attempt) error {
+	if noteOf(ctx).cause() != nil {
+		return ErrUnavailable
+	}
 	if r.Guard == nil {
 		return ErrUnauthorized
 	}

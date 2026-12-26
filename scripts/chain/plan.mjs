@@ -118,12 +118,13 @@ export const WEIGHTS = {
 export const JOB_WEIGHTS = {
   // internal/io and the rest of the packages: 0.96-1.22 GiB against 0.28-0.91 for most Go shards.
   'go-io-rest': 1.25,
-  // The handlers' plain test binary: 0.43-1.04 for two units a job. #401 runs
-  // three units a job (nine units, the ninth for 0.64's tests): each of the
-  // three holds up to the heaviest pair's budget until a night measures it.
-  'go-handlers-1-3': 1.25,
-  'go-handlers-4-6': 1.25,
-  'go-handlers-7-9': 1.25,
+  // The handlers' plain test binary: 0.43-1.04 for two units a job. A job runs
+  // its units one after another in one process, and has held three since #401
+  // and four since #601 (twelve units): each of the three jobs holds up to the
+  // heaviest pair's budget until a night measures it.
+  'go-handlers-1-4': 1.25,
+  'go-handlers-5-8': 1.25,
+  'go-handlers-9-12': 1.25,
   // ops, dav, s3api and the database packages under -race: 1.55-1.67, with
   // internal/sync among them until #401 moved it to the rest.
   'race-db-io': 1.75,
@@ -245,9 +246,14 @@ export const EXPECTED_MINUTES = {
  *     packages four at a time on four cores, this host three at a time on
  *     twenty): the nights of 2026-10-08 and -09 ran the cut -race shards in
  *     0.76-0.81 of the times' sum (0.63-0.97 a shard), and race-db-io and
- *     race-rest in 0.55-0.79 of their sum over RACE_P.
+ *     race-rest in 0.55-0.79 of their sum over RACE_P. ⚠ Both are a ratio to
+ *     GitHub's runner, so they move with test-times.json: measured again
+ *     (#601), the same test files took GitHub 1.107 times what they took in
+ *     #401's runs and the same packages 1.139 times, on a runner that had
+ *     become slower. This host had not, so 0.8 became 0.72 and 0.67 became
+ *     0.59. Set them again with every re-measurement.
  */
-export const SHARD_TIMING = { RACE_P: 3, GO_P: 6, RACE_SLOWDOWN: 10, GO_COMPILE_MIN: 2, HOST_SPEED: 0.8, HOST_SPEED_PACKAGES: 0.67 };
+export const SHARD_TIMING = { RACE_P: 3, GO_P: 6, RACE_SLOWDOWN: 10, GO_COMPILE_MIN: 2, HOST_SPEED: 0.72, HOST_SPEED_PACKAGES: 0.59 };
 
 /** Expected minutes per Go and -race job name (go-<shard>, race-<shard>), from scripts/test-shards.json in `src`. */
 export function shardMinutes(src) {
@@ -297,9 +303,18 @@ function lines(text) {
     .map((l) => l.trim().split(/\s+/));
 }
 
-/** A Go or -race list: `name run-regex package...` (scripts/test-shards.mjs --format chain prints it). */
+/**
+ * A Go or -race list: `name run-regex package...` (scripts/test-shards.mjs
+ * --format chain prints it).
+ *
+ * ⚠ A list cut on its way here reads as a shorter list, and the jobs it lost
+ * never run with every job green. So the shards' own list has to close with
+ * `# end: N jobs`, N has to be the jobs above it, and a `^(...)$` regex has to
+ * be whole. A list from elsewhere may leave the closing line out.
+ */
 export function parseTestList(text, source = 'list') {
   const out = [];
+  const ends = [...text.matchAll(/^# end: (\d+) jobs\r?$/gm)];
   for (const [name, run, ...rest] of lines(text)) {
     if (!NAME.test(name)) throw new Error(`${source}: "${name}" is not a job name ([a-z0-9-])`);
     if (!run || rest.length === 0) throw new Error(`${source}: ${name} needs a run-regex (or -) and at least one package`);
@@ -307,10 +322,17 @@ export function parseTestList(text, source = 'list') {
     const exclude = rest.filter((p) => p.startsWith('!')).map((p) => p.slice(1));
     if (pkgs.length === 0) throw new Error(`${source}: ${name} names no package to test`);
     const regex = run === '-' ? '' : run;
+    if (regex.startsWith('^(') && !regex.endsWith(')$')) throw new Error(`${source}: ${name}: its run-regex is cut short (no ")$" at its end)`);
     if (regex && (pkgs.length !== 1 || pkgs[0].includes('...') || exclude.length)) {
       throw new Error(`${source}: ${name} has a run-regex, so it names exactly one package (not ${rest.join(' ')})`);
     }
     out.push({ name, run: regex, pkgs, exclude });
+  }
+  if (ends.length === 0 && /^cmd:.*test-shards\.mjs/.test(source)) {
+    throw new Error(`${source}: the list is cut short: ${out.length} jobs and no "# end: N jobs" line`);
+  }
+  if (ends.length && Number(ends[0][1]) !== out.length) {
+    throw new Error(`${source}: the list is cut short: it says ${ends[0][1]} jobs and has ${out.length}`);
   }
   assertUnique(out, source);
   return out;

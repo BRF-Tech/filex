@@ -194,7 +194,7 @@ func (s *Service) SubmitThumbRepair(ctx context.Context, req ThumbRepairRequest)
 	}
 	params := thumbParams{mode: req.Job.Mode, path: req.Job.Path, reach: req.Job.Reach}
 	srcJSON, _ := json.Marshal(params.encode())
-	id, err := s.insertOp(ctx, OpThumbRepair, req.Job.StorageID, req.Job.StorageID, string(srcJSON), req.Tenant, 0)
+	id, err := s.insertOp(ctx, "", OpThumbRepair, req.Job.StorageID, req.Job.StorageID, string(srcJSON), req.Tenant, 0)
 	if err != nil {
 		return nil, fmt.Errorf("ops: insert: %w", err)
 	}
@@ -226,33 +226,33 @@ func (s *Service) startThumbRepair(op *Op) { s.startOwnRun(&s.thumbDone, op, s.r
 // runThumbRepair is one run, from its start to its final row.
 func (s *Service) runThumbRepair(ctx, life context.Context, op *Op, ch *cancelHandle) {
 	wctx := context.WithoutCancel(ctx)
-	res, err := s.db.ExecContext(wctx, s.q(
-		`UPDATE pending_ops SET status=?, started_at=CURRENT_TIMESTAMP WHERE id=? AND status=?`),
-		StatusRunning, op.ID, StatusPending)
-	if err != nil {
-		return
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if !s.claimOwn(wctx, op, ch) {
 		return // cancelled before it started; Cancel wrote the row
 	}
 	job, _, _, _ := op.ThumbRepairOf()
 	// The total is counted when the run starts, against the catalogue as it
 	// is then: a resumed run counts what is still left.
 	if total, cerr := s.thumbRepairer.CountRepair(ctx, job); cerr == nil {
-		_, _ = s.db.ExecContext(wctx, s.q(`UPDATE pending_ops SET total=? WHERE id=?`), total, op.ID)
+		s.note(wctx, op, `total=?`, total)
 	}
 	gate := &progressGate{every: time.Second, now: time.Now}
+	made := 0
 	counts, err := s.thumbRepairer.RunRepair(ctx, job, func(c ThumbRepairCounts) {
+		// A thumbnail that was missing and is there now is not made again; a
+		// rebuild starts from the first one every time.
+		if job.Mode == ThumbRepairFix && c.OK > made {
+			made = c.OK
+			op.hold.gotFurther()
+		}
+		op.hold.mark.Store(int64(c.Processed))
 		gate.maybe(func() {
-			_, _ = s.db.ExecContext(wctx, s.q(`UPDATE pending_ops SET done=?, failed=?, skipped=? WHERE id=?`),
-				c.Processed, c.Failed, c.Skipped, op.ID)
+			s.note(wctx, op, `done=?, failed=?, skipped=?`, c.Processed, c.Failed, c.Skipped)
 		})
 	})
-	if err != nil && life.Err() != nil && s.leave(op.ID, ch) {
-		// The server is stopping. The row stays as it is — requeued at the
-		// next boot, where the run starts again over what is left.
-		_, _ = s.db.ExecContext(wctx, s.q(`UPDATE pending_ops SET done=?, failed=?, skipped=? WHERE id=?`),
-			counts.Processed, counts.Failed, counts.Skipped, op.ID)
+	if err != nil && (life.Err() != nil || op.hold.isLost()) && s.leave(op.ID, ch) {
+		// The server is stopping. The row stays as it is — taken up by
+		// the next start, where the run starts again over what is left.
+		s.note(wctx, op, `done=?, failed=?, skipped=?`, counts.Processed, counts.Failed, counts.Skipped)
 		return
 	}
 	status, msg := StatusOK, ""
@@ -281,12 +281,12 @@ func (s *Service) runThumbRepair(ctx, life context.Context, op *Op, ch *cancelHa
 		slog.Int("failed", counts.Failed),
 		slog.Int("skipped", counts.Skipped),
 		slog.Int("refused", len(counts.Refused)))
-	s.settle(op.ID, `status=?, error=?, done=?, failed=?, skipped=?, sources_json=?, finished_at=CURRENT_TIMESTAMP`,
+	s.settle(op, `status=?, error=?, done=?, failed=?, skipped=?, sources_json=?, finished_at=CURRENT_TIMESTAMP`,
 		status, msg, counts.Processed, counts.Failed, counts.Skipped, string(srcJSON))
 }
 
 // resumeThumbRepairs starts every OpThumbRepair row a previous process left
-// behind (Migrate put them back to pending).
+// behind (reclaim put them back to pending).
 func (s *Service) resumeThumbRepairs(ctx context.Context) {
 	if s.thumbRepairer == nil {
 		return

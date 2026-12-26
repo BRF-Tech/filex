@@ -91,7 +91,7 @@ func validSavedSearch(s db.SavedSearch) bool {
 	if s.Name == "" || utf8.RuneCountInString(s.Name) > 255 || len(s.Query) > 4096 || len(s.Target) > 4096 || len(s.Filters) > 8192 || strings.ContainsRune(s.Name+s.Query+s.Target, 0) {
 		return false
 	}
-	if s.Scope != "name" && s.Scope != "content" && s.Scope != "all" {
+	if s.Scope != "name" && s.Scope != "content" && s.Scope != "all" && s.Scope != "meaning" {
 		return false
 	}
 	var fields map[string]any

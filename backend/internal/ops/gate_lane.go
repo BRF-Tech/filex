@@ -70,8 +70,8 @@ func (s *Service) putBackFrom(ctx context.Context, op *Op, i int) bool {
 		return false
 	}
 	res, err := s.db.ExecContext(context.WithoutCancel(ctx), s.q(
-		`UPDATE pending_ops SET status=?, sources_json=?, done=?, failed=? WHERE id=? AND status=?`),
-		StatusPending, string(rest), op.Done, op.Failed, op.ID, StatusRunning)
+		`UPDATE pending_ops SET status=?, sources_json=?, done=?, failed=?`+progressed+released+` WHERE id=? AND owner=? AND status=?`),
+		StatusPending, string(rest), op.Done, op.Failed, op.ID, op.hold.key(), StatusRunning)
 	if err != nil {
 		slog.Warn("ops: put a job back for its storage's row gate", slog.Int64("op", op.ID), slog.String("err", err.Error()))
 		return false
@@ -80,6 +80,7 @@ func (s *Service) putBackFrom(ctx context.Context, op *Op, i int) bool {
 		return false
 	}
 	op.putBack = true
+	s.quit(op.hold)
 	s.cancels.Delete(op.ID)
 	slog.Debug("ops: a storage judgement holds the source's row gate; the job's remaining items wait for their turn",
 		slog.Int64("op", op.ID), slog.Int64("storage", op.StorageID), slog.Int("left", len(op.Sources)-i))
@@ -89,7 +90,7 @@ func (s *Service) putBackFrom(ctx context.Context, op *Op, i int) bool {
 // takesGate is a kind whose job holds its storage's row gate.
 func takesGate(op *Op) bool {
 	switch op.Kind {
-	case OpMove, OpDelete, OpRename, OpRestore:
+	case OpMove, OpDelete, OpRename, OpRenameBatch, OpRestore:
 		return true
 	}
 	return false
@@ -134,35 +135,74 @@ func (s *Service) putBackLocked(ctx context.Context, op *Op) bool {
 // tryPutBack is putBack's one try, under claimMu.
 func (s *Service) tryPutBack(ctx context.Context, op *Op) (bool, error) {
 	ctx = context.WithoutCancel(ctx)
-	if s.claimed[op.ID] {
-		if _, err := s.db.ExecContext(ctx, s.q(
-			`UPDATE pending_ops SET status=?, finished_at=CURRENT_TIMESTAMP WHERE id=? AND status=?`),
-			StatusCancelled, op.ID, StatusRunning); err != nil {
+	// A Cancel came for it, here (claimed) or in another server: a delete that has
+	// items to put back waits for the run that does.
+	//
+	// ⚠ Asked first when none came here: the row may be waiting already (a claim
+	// whose commit failed, a put-back whose answer was lost), and putBackFirst
+	// takes a waiting delete for a cancelled one.
+	cancelled := s.claimed[op.ID]
+	if !cancelled {
+		var n int
+		if err := s.db.QueryRowContext(ctx, s.q(`SELECT COUNT(*) FROM pending_ops WHERE id=? AND owner=? AND status='cancelling'`), op.ID, op.hold.key()).Scan(&n); err != nil {
 			return false, err
 		}
+		cancelled = n > 0
+	}
+	if cancelled {
+		waits, err := s.putBackFirst(ctx, op.ID, "", nil, `owner=? AND status IN ('running','cancelling')`, op.hold.key())
+		if waits {
+			s.quit(op.hold)
+			delete(s.claimed, op.ID)
+			op.Status = StatusPending
+		}
+		if waits || err != nil {
+			return waits, err
+		}
+	}
+	if s.claimed[op.ID] {
+		if _, err := s.db.ExecContext(ctx, s.q(
+			`UPDATE pending_ops SET status=?, finished_at=CURRENT_TIMESTAMP`+released+` WHERE id=? AND owner=? AND status=?`),
+			StatusCancelled, op.ID, op.hold.key(), StatusRunning); err != nil {
+			return false, err
+		}
+		s.quit(op.hold)
 		delete(s.claimed, op.ID)
 		s.untold = append(s.untold, op.ID)
 		op.Status = StatusCancelled
 		s.dropCancelled(op.ID)
 		return false, nil
 	}
-	q := `UPDATE pending_ops SET status=?, started_at=NULL WHERE id=? AND status=?`
+	set := `status=?, started_at=NULL`
 	if op.resumed {
-		q = `UPDATE pending_ops SET status=? WHERE id=? AND status=?`
+		set = `status=?`
 	}
-	res, err := s.db.ExecContext(ctx, s.q(q), StatusPending, op.ID, StatusRunning)
+	res, err := s.db.ExecContext(ctx, s.q(`UPDATE pending_ops SET `+set+released+` WHERE id=? AND owner=? AND status=?`), StatusPending, op.ID, op.hold.key(), StatusRunning)
 	if err != nil {
 		return false, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		delete(s.claimed, op.ID)
 		if s.isCross(op) {
 			// A Pause came for it while it was claimed.
-			_, err = s.db.ExecContext(ctx, s.q(`UPDATE pending_ops SET status='paused' WHERE id=? AND status='pausing'`), op.ID)
+			if _, err = s.db.ExecContext(ctx, s.q(`UPDATE pending_ops SET status='paused'`+released+` WHERE id=? AND owner=? AND status='pausing'`), op.ID, op.hold.key()); err != nil {
+				return false, err
+			}
+		}
+		// Or a Cancel, in another server.
+		res, err := s.db.ExecContext(ctx, s.q(`UPDATE pending_ops SET status='cancelled', finished_at=CURRENT_TIMESTAMP`+released+` WHERE id=? AND owner=? AND status='cancelling'`), op.ID, op.hold.key())
+		if err != nil {
 			return false, err
 		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			s.untold = append(s.untold, op.ID)
+			op.Status = StatusCancelled
+			s.dropCancelled(op.ID)
+		}
+		delete(s.claimed, op.ID)
+		s.quit(op.hold)
 		return false, nil
 	}
+	s.quit(op.hold)
 	delete(s.claimed, op.ID)
 	op.Status = StatusPending
 	return true, nil

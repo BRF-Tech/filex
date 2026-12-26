@@ -11,6 +11,15 @@ const (
 	ShareKindDrop     = "drop"
 )
 
+// The states of Share.DownloadNotice. The last two differ only in whether the
+// one notice has gone out (Store.ClaimShareDownloadNotice moves the second to
+// the third).
+const (
+	DownloadNoticeOff     = 0
+	DownloadNoticeWaiting = 1
+	DownloadNoticeTold    = 2
+)
+
 // Share is a public token granting limited access to a node. For a
 // download share this is read (download); for a drop share it is blind
 // upload into the node (a directory) — see Kind.
@@ -57,6 +66,13 @@ type Share struct {
 	// asked by GetShareByToken): a link does not follow its storage into
 	// another tenant. Never set by a caller.
 	TenantID int64 `json:"-"`
+
+	// DownloadNotice is whether the link's first download is told to its
+	// creator (migration 00157): one of the DownloadNotice* values.
+	DownloadNotice int `json:"-"`
+	// NotifyDownload is computed: the creator asked to be told of the first
+	// download, whether or not it has happened.
+	NotifyDownload bool `json:"notify_download"`
 
 	// Drop-link fields (Kind == ShareKindDrop). Empty/zero for a normal
 	// download share.

@@ -190,6 +190,54 @@ func TestArchiveDownload_EmptySelectionIsRefused(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, resp.StatusCode)
 }
 
+// A folder dragged out of the desktop app is a folder, not the files in it: the
+// ones that hold nothing are in its archive when they are asked for, and the
+// answer names what the archive holds.
+func TestArchiveDownload_EmptyFoldersWhenAsked(t *testing.T) {
+	srv, client, _, tok := aiFixture(t)
+	seedFiles(t, client, srv.URL, tok, map[string]string{"main://docs/one.txt": "ONE"})
+	for _, dir := range []string{"main://docs/bos", "main://yalniz"} {
+		resp := aiReq(t, client, "POST", srv.URL+"/api/ai/mkdir", tok, map[string]any{"path": dir})
+		require.Equal(t, http.StatusOK, resp.StatusCode, dir)
+		resp.Body.Close()
+	}
+	mint := func(dir string, empty bool) (int, map[string]any) {
+		resp := aiReq(t, client, "POST", srv.URL+"/api/files/archive/download", tok,
+			map[string]any{"paths": []string{dir}, "empty_folders": empty})
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+
+	code, with := mint("main://docs", true)
+	require.Equal(t, http.StatusOK, code, with)
+	assert.EqualValues(t, 1, with["files"], "a folder is not counted as a file")
+	_, raw := fetchArchive(t, srv.URL, with["url"].(string))
+	members := openZip(t, raw)
+	assert.Equal(t, "ONE", members["docs/one.txt"])
+	assert.Contains(t, members, "docs/bos/")
+
+	code, plain := mint("main://docs", false)
+	require.Equal(t, http.StatusOK, code, plain)
+	_, raw = fetchArchive(t, srv.URL, plain["url"].(string))
+	assert.NotContains(t, openZip(t, raw), "docs/bos/", "nobody asked for it")
+	assert.NotEqual(t, with["signature"], plain["signature"])
+
+	_, again := mint("main://docs", true)
+	assert.Equal(t, with["signature"], again["signature"], "the same folder is called the same")
+	seedFiles(t, client, srv.URL, tok, map[string]string{"main://docs/two.txt": "TWO"})
+	_, changed := mint("main://docs", true)
+	assert.NotEqual(t, with["signature"], changed["signature"])
+
+	code, only := mint("main://yalniz", true)
+	require.Equal(t, http.StatusOK, code, only)
+	_, raw = fetchArchive(t, srv.URL, only["url"].(string))
+	assert.Equal(t, []string{"yalniz/"}, keys(openZip(t, raw)))
+	code, _ = mint("main://yalniz", false)
+	assert.Equal(t, http.StatusConflict, code)
+}
+
 func TestArchiveDownload_NoPathsIsBadRequest(t *testing.T) {
 	srv, client, _, tok := aiFixture(t)
 	resp := aiReq(t, client, "POST", srv.URL+"/api/files/archive/download", tok, map[string]any{"paths": []string{}})

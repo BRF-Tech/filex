@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
@@ -67,6 +68,19 @@ func (f *lazyFx) catalogued(t *testing.T, dir string) {
 	}, 10*time.Second, 20*time.Millisecond)
 }
 
+// upload sends one file as the explorer does.
+func (f *lazyFx) upload(t *testing.T, dir, name, content string) (int, string) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	require.NoError(t, mw.WriteField("path", "main://"+dir))
+	w, err := mw.CreateFormFile("file[]", name)
+	require.NoError(t, err)
+	_, _ = w.Write([]byte(content))
+	require.NoError(t, mw.Close())
+	return fxReq(t, http.MethodPost, f.srv.URL+"/api/files/manager?action=upload", f.tok, &buf, mw.FormDataContentType())
+}
+
 const aKeyFile = `{"v":2,"salt":"c2FsdA=="}`
 
 // A link straight into Secret/sub: the catalogue comes to know that folder and
@@ -111,6 +125,8 @@ func TestPlaintextDoors_AFolderTheCatalogueHasNotMet(t *testing.T) {
 	status, body = fxPost(t, f.srv.URL+"/api/ai/unzip", f.tok, map[string]any{"src": "main://p.zip", "dest": "main://"})
 	assert.Equal(t, http.StatusConflict, status, body)
 	assert.Contains(t, body, "E2E_PLAINTEXT_REFUSED")
+	status, body = f.upload(t, "gizli/alt", "yeni.txt", "the words")
+	assert.Equal(t, http.StatusConflict, status, body)
 	left, err := os.ReadDir(filepath.Join(f.root, "gizli", "alt"))
 	require.NoError(t, err)
 	require.Len(t, left, 1)
@@ -156,9 +172,23 @@ func TestE2eListing_AStorageThatDoesNotAnswer(t *testing.T) {
 	assert.Contains(t, body, "E2E_UNKNOWN")
 	assert.NotContains(t, body, "slow down", "the storage's own words go to the log")
 
-	// Once the first scan is over the catalogue vouches: no question per listing.
+	status, body = f.upload(t, "acik", "b.md", "b")
+	assert.Equal(t, http.StatusServiceUnavailable, status, body)
+	assert.Contains(t, body, `"error":"encryption_unknown"`)
+	assert.NoFileExists(t, filepath.Join(f.root, "acik", "b.md"))
+	status, body = f.upload(t, "gizli/alt", "b.md", "filexe2e\x01sealed")
+	assert.Equal(t, http.StatusOK, status, "ciphertext needs no answer: %s", body)
+
+	// Once the first scan is over the catalogue vouches: no question per
+	// listing, nor per upload.
 	require.NoError(t, f.store.UpdateStorageSyncCursor(context.Background(), f.st.ID, time.Now(), ""))
 	assert.NotContains(t, f.indexRaw(t, "main://gizli/alt"), "e2e_unknown")
+	status, body = f.upload(t, "acik", "b.md", "b")
+	assert.Equal(t, http.StatusOK, status, body)
+	status, body = fxPost(t, f.srv.URL+"/api/files/save-text", f.tok, map[string]any{"path": "main://acik/b.md", "content": "c"})
+	assert.Equal(t, http.StatusOK, status, body)
+	status, body = fxPost(t, f.srv.URL+"/api/files/manager?action=newfile", f.tok, map[string]any{"path": "main://acik", "name": "yeni", "type": "txt"})
+	assert.Equal(t, http.StatusOK, status, body)
 }
 
 // The catalogue knows Gizli/alt and has not met the key file above it.

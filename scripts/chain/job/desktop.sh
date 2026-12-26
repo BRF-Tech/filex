@@ -7,8 +7,11 @@
 # folder kept by itself (named after its owner on the disk, taken over again
 # after "Keep online only", nothing downloaded twice). Once per answer to the
 # unkeep question (DESKTOP_UNKEEP, "1 0": leave the local copy, then move it
-# to the Trash), each against a server of its own. Playwright image: it has
-# Electron's libraries and xvfb-run.
+# to the Trash), each against a server of its own. Then dragging files out
+# (dragout-e2e.mjs), the window without a server (offline-e2e.mjs) and
+# "Send to filex" (send-e2e.mjs), each against one more (DESKTOP_SUITES: which
+# suites follow, empty for none). Playwright image: it has Electron's libraries
+# and xvfb-run.
 #
 # One script, three callers:
 #   - ci.yml's `Desktop keep-e2e (Linux x64)` part (#514), the release's
@@ -47,16 +50,17 @@
 SRC="${DESKTOP_SRC:-/w/src}"
 BIN="${DESKTOP_BIN:-$SRC/bin/filex}"
 PORT="${DESKTOP_PORT:-5290}"
-ANSWERS="${DESKTOP_UNKEEP:-1 0}"
+ANSWERS="${DESKTOP_UNKEEP-1 0}"
+SUITES="${DESKTOP_SUITES-dragout-e2e offline-e2e send-e2e}"
 WORK="${DESKTOP_WORK:-/tmp/desktop-$JOB}"
 
 if [ "$(id -u)" = 0 ] && [ "${DESKTOP_DROPPED:-}" != 1 ]; then
   # One name at a time: `command -v a b c` answers for the last name alone.
   apt=0
-  for t in dbus-launch gnome-keyring-daemon gio; do command -v "$t" > /dev/null || apt=1; done
+  for t in dbus-launch gnome-keyring-daemon gio unzip; do command -v "$t" > /dev/null || apt=1; done
   if [ "$apt" = 1 ]; then
-    echo "apt: dbus-x11 gnome-keyring libsecret-1-0 libglib2.0-bin"
-    (export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq --no-install-recommends dbus-x11 gnome-keyring libsecret-1-0 libglib2.0-bin) > "$OUT/apt.out" 2>&1 || {
+    echo "apt: dbus-x11 gnome-keyring libsecret-1-0 libglib2.0-bin unzip"
+    (export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq --no-install-recommends dbus-x11 gnome-keyring libsecret-1-0 libglib2.0-bin unzip) > "$OUT/apt.out" 2>&1 || {
       tail -20 "$OUT/apt.out"
       summary "apt=1"
       exit 1
@@ -68,7 +72,7 @@ if [ "$(id -u)" = 0 ] && [ "${DESKTOP_DROPPED:-}" != 1 ]; then
       env DESKTOP_DROPPED=1 bash "${BASH_SOURCE[0]}"
   fi
 fi
-for t in dbus-launch gnome-keyring-daemon gio xvfb-run node corepack; do
+for t in dbus-launch gnome-keyring-daemon gio unzip xvfb-run node corepack; do
   command -v "$t" > /dev/null || { echo "no $t in this image"; summary "tools=1"; exit 1; }
 done
 [ -x "$BIN" ] || { echo "no server binary $BIN: the build did not make it"; summary "bin=1"; exit 1; }
@@ -133,21 +137,22 @@ eval "$(dbus-launch --sh-syntax)"
 export $(printf '%s' desktop-throwaway-keyring | gnome-keyring-daemon --unlock --components=secrets 2> /dev/null | xargs) > /dev/null 2>&1 || true
 sleep 1
 echo "keyrings: $(ls "$HOME/.local/share/keyrings" 2> /dev/null | xargs)"
-cd "$SRC/desktop" && timeout 1500 node scripts/keep-e2e.mjs
+cd "$SRC/desktop" && timeout 1500 node "scripts/$SUITE.mjs"
 rc=$?
 kill "$DBUS_SESSION_BUS_PID" 2> /dev/null
 exit $rc
 EOS
 
+# one <suite> <name of the run> [answer to the unkeep question]
 one() {
-  local answer="$1" run="$WORK/run-$1" pid rc i pw
+  local suite="$1" name="$2" answer="${3:-}" run="$WORK/run-$2" pid rc i pw
   rm -rf "$run"
   mkdir -p "$run/data" "$run/storage-docs"
   pw="kp-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')-9z"
   FILEX_DATA_DIR="$run/data" FILEX_LISTEN="127.0.0.1:$PORT" FILEX_PUBLIC_URL="http://127.0.0.1:$PORT" \
     FILEX_ADMIN_EMAIL=admin@example.com FILEX_ADMIN_PASSWORD="$pw" \
     FILEX_SECRET_KEY="desktop-e2e-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')" \
-    "$BIN" serve > "$OUT/server-$answer.log" 2>&1 &
+    "$BIN" serve > "$OUT/server-$name.log" 2>&1 &
   pid=$!
   for i in $(seq 1 90); do
     curl -sf "http://127.0.0.1:$PORT/healthz" > /dev/null 2>&1 && break
@@ -156,7 +161,7 @@ one() {
   done
   if ! curl -sf "http://127.0.0.1:$PORT/healthz" > /dev/null 2>&1; then
     echo "filex serve did not come up on :$PORT"
-    tail -30 "$OUT/server-$answer.log"
+    tail -30 "$OUT/server-$name.log"
     kill "$pid" 2> /dev/null
     return 2
   fi
@@ -166,8 +171,8 @@ one() {
     return 2
   fi
   FILEX_SERVER="http://127.0.0.1:$PORT" FILEX_EMAIL=admin@example.com FILEX_PASSWORD="$pw" FILEX_STORAGE=docs \
-    FILEX_TEST_DIALOG_CHOICE="$answer" SRC="$SRC" \
-    xvfb-run -a bash "$WORK/session.sh" > "$OUT/keep-e2e-$answer.out" 2>&1
+    FILEX_TEST_DIALOG_CHOICE="$answer" SRC="$SRC" SUITE="$suite" \
+    xvfb-run -a bash "$WORK/session.sh" > "$OUT/$suite${answer:+-$answer}.out" 2>&1
   rc=$?
   kill "$pid" 2> /dev/null
   wait "$pid" 2> /dev/null
@@ -180,7 +185,7 @@ line="electron=$ELECTRON"
 for answer in $ANSWERS; do
   case "$answer" in 0|1) ;; *) echo "DESKTOP_UNKEEP: \"$answer\" is not 0 or 1"; summary "unkeep=2"; exit 2 ;; esac
   echo "keep-e2e, unkeep answer $answer"
-  one "$answer"
+  one keep-e2e "$answer" "$answer"
   rc=$?
   f="$OUT/keep-e2e-$answer.out"
   grep -E '^(PASS|FAIL)  |^==== ' "$f" 2> /dev/null || tail -40 "$f"
@@ -190,6 +195,19 @@ for answer in $ANSWERS; do
   ownf=$(grep -E "^FAIL  .*($OWN)" "$f" 2> /dev/null | wc -l)
   [ "$rc" = 0 ] && [ "${fail:-0}" = 0 ] && [ "${pass:-0}" -gt 0 ] && [ "$ownp" -gt 0 ] || all=1
   line="$line unkeep$answer=rc$rc,pass${pass:-0},fail${fail:-0},own${ownp}/$((ownp + ownf))"
+done
+# The other suites of the app that hold a release: each against a server of
+# its own, signed in as the platform administrator.
+for suite in $SUITES; do
+  echo "$suite"
+  one "$suite" "$suite"
+  rc=$?
+  f="$OUT/$suite.out"
+  grep -E '^(PASS|FAIL)  |^==== ' "$f" 2> /dev/null || tail -40 "$f"
+  pass=$(grep -c '^PASS  ' "$f" 2> /dev/null)
+  fail=$(grep -c '^FAIL  ' "$f" 2> /dev/null)
+  [ "$rc" = 0 ] && [ "${fail:-0}" = 0 ] && [ "${pass:-0}" -gt 0 ] || all=1
+  line="$line $suite=rc$rc,pass${pass:-0},fail${fail:-0}"
 done
 summary "$line"
 exit $all

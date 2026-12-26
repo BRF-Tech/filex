@@ -23,6 +23,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/e2e" /* wiring:e2 */
 	"github.com/brf-tech/filex/backend/internal/e2epolicy"
 	"github.com/brf-tech/filex/backend/internal/filebody"
+	"github.com/brf-tech/filex/backend/internal/filelock"
 	"github.com/brf-tech/filex/backend/internal/listorder"
 	"github.com/brf-tech/filex/backend/internal/metrics"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -46,6 +47,10 @@ import (
 
 // Manager handles read-only browsing endpoints under /api/files/manager.
 type Manager struct {
+	// FileLocks says in a listing who is editing what (file_locks.go). Nil:
+	// nothing is said.
+	FileLocks *filelock.Service
+
 	// Templates renders the "preparing your download" page (page.cache_wait);
 	// nil = filex's own template.
 	Templates       *templates.Renderer
@@ -100,6 +105,9 @@ type Manager struct {
 	// catalogue what was just opened. See lazy_listing.go. nil = the catalogue
 	// is whatever the last scan left.
 	Lazy LazyCatalogue
+	// noKeys spares a listing the questions the one before it asked
+	// (marker_memory.go).
+	noKeys keyMemory
 	// Ops runs a folder rename asked with `queued=1` as a job of the queue
 	// (vfRename). nil renames inside the request, as it always did.
 	Ops *ops.Service
@@ -641,6 +649,12 @@ func (h *Manager) ServeLinkedFile(w http.ResponseWriter, r *http.Request, s *mod
 // reading them.
 const transferHeader = "X-Filex-Transfer"
 
+// contentHeader names the bytes themselves beside uiVersionHeader, where the
+// storage keeps such a name (storage.ContentTag): a client that finds the date
+// changed need not read the file to know its content has not. An object store
+// dates a renamed file anew, in whole seconds.
+const contentHeader = "X-Filex-Content"
+
 // transferMark names an upload to a reader without handing out its id.
 func transferMark(uploadID string) string {
 	sum := sha256.Sum256([]byte(uploadID))
@@ -789,6 +803,8 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 		}
 		if src.Staged {
 			w.Header().Set(transferHeader, transferMark(src.UploadID))
+		} else if tag := storage.ContentTag(drv, stat); tag != "" {
+			w.Header().Set(contentHeader, tag)
 		}
 	}
 
@@ -997,6 +1013,7 @@ func (h *Manager) respondIndex(w http.ResponseWriter, r *http.Request, s *model.
 		return
 	}
 	annotateAppBadges(r.Context(), h.Store, s.ID, files)
+	annotateEditing(r.Context(), h.FileLocks, s.ID, files, h.ACL, set)
 	// `starred` on the caller's starred rows, one query (filex 0.54, D4).
 	annotateStarred(r.Context(), h.Store, files)
 	resp := map[string]any{
@@ -1072,6 +1089,9 @@ func (h *Manager) annotateE2e(ctx context.Context, s *model.Storage, rel string,
 	// first, so what nobody could say is said (`e2e_unknown`), never left out.
 	here := strings.Trim(rel, "/")
 	ask := askStorage(ctx, h.StorageResolver, s.ID)
+	if ask != nil {
+		ask = h.noKeys.remembering(s.ID, ask)
+	}
 	look := func(dir string) (bool, error) {
 		switch {
 		case ask == nil:
@@ -1450,6 +1470,7 @@ func (h *Manager) vfSearch(w http.ResponseWriter, r *http.Request, s *model.Stor
 		})
 	}
 
+	var here *acl.Set
 	// RBAC: drop hits the caller isn't allowed to see. Search can be
 	// cross-storage, so resolve a per-storage ACL set (cached) and test
 	// each hit against its own storage's grants.
@@ -1459,6 +1480,7 @@ func (h *Manager) vfSearch(w http.ResponseWriter, r *http.Request, s *model.Stor
 			writeInternal(w, r, "vfSearch", err)
 			return
 		}
+		here = rights.of(s.ID)
 		filtered := nodes[:0]
 		for _, n := range nodes {
 			if rights.sees(n) {
@@ -1479,6 +1501,7 @@ func (h *Manager) vfSearch(w http.ResponseWriter, r *http.Request, s *model.Stor
 
 	files := projectFileNodes(s.Name, nodes, false, nil, h.ThumbSigner, h.hydrateOwnerNames(r.Context(), nodes))
 	annotateAppBadges(r.Context(), h.Store, s.ID, files)
+	annotateEditing(r.Context(), h.FileLocks, s.ID, files, h.ACL, here)
 	annotateStarred(r.Context(), h.Store, files)
 	annotateFolderLooks(r.Context(), h.Store, files)
 	// wiring:e2 names — a hit inside an encrypted folder says which one, so

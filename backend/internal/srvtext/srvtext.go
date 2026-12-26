@@ -285,6 +285,15 @@ func FromAcceptLanguage(h string) string {
 	return ""
 }
 
+// FirstChoice is the offered language that serves the FIRST tag of an
+// Accept-Language header, or "". What a person asks for most, as opposed to
+// what they can also read: `de, en` where nothing offers German is "", not
+// "en" (handlers/auth.go adoptSignInLanguage keeps the answer for good).
+func FirstChoice(h string) string {
+	first, _, _ := strings.Cut(h, ",")
+	return FromAcceptLanguage(first)
+}
+
 // IsRTL reports a right-to-left language (wire.IsRTL: the one list the
 // install review, the validator and the mail's Content-Language share).
 func IsRTL(lang string) bool { return wire.IsRTL(lang) }

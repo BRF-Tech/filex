@@ -364,6 +364,12 @@ func (h *Share) HandleBrowseFile(w http.ResponseWriter, r *http.Request) {
 		w, done = trackDownload(w, r, node.StorageID, full, func() int64 { return obj.Size })
 		defer done()
 	}
+	// A picture and a video are always answered inline, so what tells a file
+	// that is TAKEN from one that is shown is the request: the page's own
+	// links ask with ?download=1.
+	if !thumb && (disposition == "attachment" || r.URL.Query().Get("download") == "1") {
+		h.tellDownloaded(r, resolved, node)
+	}
 	// Slot already claimed above; a half-finished transfer still counts.
 	_, _ = io.Copy(w, rc)
 }

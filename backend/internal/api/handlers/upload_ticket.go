@@ -125,9 +125,6 @@ type uploadTicket struct {
 	TenantID  int64
 	MaxBytes  int64
 	ExpiresAt time.Time
-	// AllowPlaintext is the minter's allow_plaintext, carried to the redeem:
-	// the redeemer cannot be asked, and the write is the minter's.
-	AllowPlaintext bool
 	// claimedAt is non-zero while a redeem is in flight. A failed transfer
 	// clears it so the agent can retry with the same URL.
 	claimedAt time.Time
@@ -227,9 +224,6 @@ type uploadTicketRequest struct {
 	Path             string `json:"path"`
 	ExpiresInSeconds int    `json:"expires_in_seconds,omitempty"`
 	MaxBytes         int64  `json:"max_bytes,omitempty"`
-	// AllowPlaintext: the destination is in an end-to-end encrypted folder
-	// and the upload is stored there UNENCRYPTED on purpose (ai_e2e.go).
-	AllowPlaintext bool `json:"allow_plaintext,omitempty"`
 }
 
 // uploadTicketInfo is what a minting caller gets back.
@@ -300,13 +294,12 @@ func (a *aiOps) CreateUploadTicket(ctx context.Context, req uploadTicketRequest)
 
 	dest := joinAdapterPath(s.Name, rel)
 	t := &uploadTicket{
-		StorageID:      s.ID,
-		Rel:            rel,
-		Path:           dest,
-		OwnerID:        owner.ID,
-		MaxBytes:       max,
-		ExpiresAt:      time.Now().Add(ttl),
-		AllowPlaintext: req.AllowPlaintext,
+		StorageID: s.ID,
+		Rel:       rel,
+		Path:      dest,
+		OwnerID:   owner.ID,
+		MaxBytes:  max,
+		ExpiresAt: time.Now().Add(ttl),
 	}
 	if scope, ok := tenant.FromContext(ctx); ok && scope != nil {
 		t.Scoped, t.TenantID = true, scope.ProviderID
@@ -339,8 +332,8 @@ func (a *aiOps) CreateUploadTicket(ctx context.Context, req uploadTicketRequest)
 // ticketDestination resolves the mint's destination and asks, now, everything
 // the redeem's WriteStream will ask, so the agent learns before it transfers
 // 130 MB: the write gate (filex's own names, an encrypted folder's key file,
-// an app's lock), the grant, an encrypted destination without
-// allow_plaintext, and a folder where the file would go. It returns the
+// an app's lock), the grant, an encrypted destination,
+// and a folder where the file would go. It returns the
 // storage as soon as it is known, for mintRefusal's words.
 func (a *aiOps) ticketDestination(ctx context.Context, req uploadTicketRequest) (*model.Storage, string, error) {
 	s, rel, err := a.resolveStorage(ctx, req.Path)
@@ -371,7 +364,6 @@ func (a *aiOps) ticketDestination(ctx context.Context, req uploadTicketRequest) 
 	if err := newLeafErr(need, rel); err != nil {
 		return s, "", err
 	}
-	ctx = withPlaintextConsent(ctx, req.AllowPlaintext)
 	if err := a.plaintextRefusal(ctx, s, aiParent(rel)); err != nil {
 		return s, "", err
 	}
@@ -637,8 +629,6 @@ func (h *TicketUpload) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx = withPlaintextConsent(ctx, t.AllowPlaintext)
-
 	entry, err := h.ops.WriteStreamOn(ctx, t.StorageID, dest, src, size)
 	if errors.Is(err, errTicketStorageMoved) {
 		h.refuseSpent(w, tok, t, "storage")
@@ -706,7 +696,7 @@ func (h *TicketUpload) failWrite(w http.ResponseWriter, err error, dest string, 
 		"read_only":             "The destination storage is read-only. Mint a ticket for a writable storage instead.",
 		"forbidden":             "The ticket owner no longer has permission to write there. Ask for access, or mint a ticket for a path you can write.",
 		"e2e_plaintext_refused": "The destination is now inside an end-to-end encrypted folder, and filex holds no key to encrypt the upload with. " +
-			"Upload it through the filex web UI with the folder unlocked, or mint a new ticket with allow_plaintext=true to store it unencrypted on purpose.",
+			"Upload it through the filex web UI with the folder unlocked.",
 	}[code]
 	ticketRefusal(w, status, code, hint, nil)
 }

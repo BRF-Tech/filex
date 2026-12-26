@@ -22,6 +22,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/api/handlers"
 	"github.com/brf-tech/filex/backend/internal/auth"
+	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/testutil"
 )
@@ -39,10 +40,18 @@ func readRefusal(t *testing.T, rec *httptest.ResponseRecorder) refusal {
 	return r
 }
 
+// ownHash is the hash of personPassword.
+func ownHash(t *testing.T) string {
+	t.Helper()
+	hash, err := authlocal.HashPassword(personPassword)
+	require.NoError(t, err)
+	return hash
+}
+
 func TestProfile_TheEmailIsCheckedBeforeAnythingIsSaved(t *testing.T) {
 	ctx := context.Background()
 	_, store := testutil.NewTestDB(t)
-	ayse, err := store.CreateUser(ctx, "ayse@local", "x", model.RoleUser, "tr", "")
+	ayse, err := store.CreateUser(ctx, "ayse@local", ownHash(t), model.RoleUser, "tr", "")
 	require.NoError(t, err)
 	_, err = store.CreateUser(ctx, "bob@local", "x", model.RoleUser, "tr", "")
 	require.NoError(t, err)
@@ -76,7 +85,7 @@ func TestProfile_TheEmailIsCheckedBeforeAnythingIsSaved(t *testing.T) {
 	assert.NotEqual(t, "Ayşe Y.", stored().DisplayName, "a refused save wrote the display name anyway")
 
 	// Another account's address: refused as taken, not reported as saved.
-	rec = patch(`{"email":"BOB@local"}`, "tr")
+	rec = patch(`{"email":"BOB@local","current_password":"`+personPassword+`"}`, "tr")
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 	r = readRefusal(t, rec)
 	assert.Equal(t, "email_taken", r.Error)
@@ -92,15 +101,16 @@ func TestProfile_TheEmailIsCheckedBeforeAnythingIsSaved(t *testing.T) {
 	// first administrator's admin@local included): fine.
 	rec = patch(`{"email":"ayse@local"}`, "tr")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	rec = patch(`{"email":"Ayse.Yilmaz@Example.com"}`, "tr")
+	rec = patch(`{"email":"Ayse.Yilmaz@Example.com","current_password":"`+personPassword+`"}`, "tr")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.Equal(t, "ayse.yilmaz@example.com", stored().Email)
+	assert.Equal(t, "ayse@local", stored().Email, "asked for, not written")
+	assert.Contains(t, rec.Body.String(), `"email_change":{"email":"ayse.yilmaz@example.com"`)
 }
 
 func TestProfile_AUsernameIsRefusedInTheReadersWords(t *testing.T) {
 	ctx := context.Background()
 	_, store := testutil.NewTestDB(t)
-	u, err := store.CreateUser(ctx, "ayse@local", "x", model.RoleUser, "tr", "")
+	u, err := store.CreateUser(ctx, "ayse@local", ownHash(t), model.RoleUser, "tr", "")
 	require.NoError(t, err)
 	h := handlers.NewAuthSelf(store)
 
@@ -117,7 +127,7 @@ func TestProfile_AUsernameIsRefusedInTheReadersWords(t *testing.T) {
 		{"root", "tr", "ayrılmış bir ad"},
 	} {
 		req := httptest.NewRequest(http.MethodPatch, "/api/auth/profile",
-			strings.NewReader(`{"username":`+strconvQuote(c.name)+`,"email":"new@local"}`))
+			strings.NewReader(`{"username":`+strconvQuote(c.name)+`,"email":"new@local","current_password":"`+personPassword+`"}`))
 		req.Header.Set("Accept-Language", c.lang)
 		cur, err := store.GetUser(ctx, u.ID)
 		require.NoError(t, err)
@@ -134,6 +144,9 @@ func TestProfile_AUsernameIsRefusedInTheReadersWords(t *testing.T) {
 		after, err := store.GetUser(ctx, u.ID)
 		require.NoError(t, err)
 		assert.Equal(t, "ayse@local", after.Email, "a refused username left the e-mail half-saved")
+		waiting, err := store.GetEmailChange(ctx, u.ID)
+		require.NoError(t, err)
+		assert.Nil(t, waiting, "or asked for")
 	}
 }
 

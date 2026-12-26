@@ -15,12 +15,15 @@ package proxyheader
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/db"
@@ -45,6 +48,7 @@ type Driver struct {
 
 	mu             sync.RWMutex
 	headerUser     string
+	headerID       string // "" = the proxy sends no permanent identity
 	headerEmail    string
 	headerName     string
 	headerRoles    string
@@ -57,6 +61,9 @@ type Driver struct {
 	// homing decides which tenant a just-in-time account lands in. Zero value
 	// (MultiTenant=false) is the single-tenant install and does nothing.
 	homing auth.TenantHoming
+	// refusals keeps an account refused on every request from filling the
+	// audit trail.
+	refusals refusalLog
 }
 
 // New constructs an empty driver — Init must be called.
@@ -83,6 +90,7 @@ func (d *Driver) load(cfg map[string]any) error {
 	defer d.mu.Unlock()
 
 	d.headerUser = stringOr(cfg, "header_user", defaultUserHeader)
+	d.headerID = strings.TrimSpace(stringOr(cfg, "header_id", ""))
 	d.headerEmail = stringOr(cfg, "header_email", defaultEmailHeader)
 	d.headerName = stringOr(cfg, "header_name", defaultNameHeader)
 	d.headerRoles = stringOr(cfg, "header_roles", defaultRolesHeader)
@@ -151,6 +159,7 @@ func (d *Driver) Capabilities() auth.Capabilities {
 func (d *Driver) Authenticate(r *http.Request) (*model.User, error) {
 	d.mu.RLock()
 	headerUser := d.headerUser
+	headerID := d.headerID
 	headerEmail := d.headerEmail
 	headerName := d.headerName
 	headerRoles := d.headerRoles
@@ -207,9 +216,29 @@ func (d *Driver) Authenticate(r *http.Request) (*model.User, error) {
 	// account in that tenant. Unlike the LDAP driver this one runs INSIDE an
 	// *http.Request, so the signal is always there.
 	ctx := auth.WithRequestLoginHost(r.Context(), r)
-	created := false
-	user, err := d.store.GetUserByEmail(ctx, email)
+	// Who this is, for good: what the identity header says, else the user
+	// header. The address only finds the account the first time.
+	id := auth.SignInIdentity{Provider: "proxy-header", Subject: "user:" + strings.ToLower(uid), Address: email}
+	if headerID != "" {
+		if v := strings.TrimSpace(r.Header.Get(headerID)); v != "" {
+			// An account bound before the identity header was configured moves
+			// to it at the person's next request.
+			id.Earlier, id.Subject = id.Subject, "id:"+v
+		}
+	}
+	created, byIdentity := false, true
+	user, err := auth.AccountByIdentity(ctx, d.store, id)
 	if err != nil {
+		return nil, err
+	}
+	if user == nil {
+		byIdentity = false
+		user, err = d.store.GetUserByEmail(ctx, email)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("proxyheader: look the account up: %w", err)
+		}
+	}
+	if user == nil {
 		// ⚠⚠ NOT store.CreateUser directly — that homes the account in
 		// `default`, which is seeded is_supertenant = 1 and therefore
 		// confine-EXEMPT. On a multi-tenant install, header-trust
@@ -232,7 +261,22 @@ func (d *Driver) Authenticate(r *http.Request) (*model.User, error) {
 			}
 			return nil, fmt.Errorf("proxyheader: provision user: %w", err)
 		}
+		auth.BindNew(ctx, d.store, user, id)
 		created = true
+	} else {
+		if !d.reaches(ctx, homing, user) {
+			slog.Warn("proxyheader: the account is in another tenant than the address the request came to; refused",
+				slog.Int64("user_id", user.ID))
+			return nil, auth.ErrUnauthorized
+		}
+		if !byIdentity {
+			if err := d.claim(ctx, user, id, uid); err != nil {
+				if errors.Is(err, auth.ErrFirstLoginRefused) {
+					return nil, auth.RefusalToTell(err)
+				}
+				return nil, err
+			}
+		}
 	}
 	if saysGroups {
 		// The header's groups, recorded and REPLACED - the proxy is the
@@ -345,5 +389,68 @@ func sameGroups(a, b []string) bool {
 			return false
 		}
 	}
+	return true
+}
+
+// reaches reports whether an existing account may be signed in to at the
+// address the request came to: on a multi-tenant install a tenant's own
+// address signs in that tenant's people and the platform's own, never another
+// tenant's (auth.LoginRealm's rule for a password). An address no tenant has
+// says nothing and refuses nobody.
+func (d *Driver) reaches(ctx context.Context, h auth.TenantHoming, u *model.User) bool {
+	if !h.MultiTenant || u.ProviderID == nil || *u.ProviderID == 0 {
+		return true
+	}
+	host := auth.LoginHostFrom(ctx)
+	if host == "" {
+		return true
+	}
+	p, err := d.store.GetProviderByHost(ctx, host)
+	if err != nil || p == nil || p.IsSupertenant || p.ID == *u.ProviderID {
+		return true
+	}
+	own, err := d.store.GetProvider(ctx, *u.ProviderID)
+	return err == nil && own != nil && own.IsSupertenant
+}
+
+// claim asks the shared rule whether the account at the address is the
+// person's (auth.ClaimByAddress). Every request is a sign-in here: a refusal
+// is recorded once an hour for an account, not once a request.
+func (d *Driver) claim(ctx context.Context, u *model.User, id auth.SignInIdentity, uid string) error {
+	m := auth.AddressMatch{Driver: "proxyheader", Identifier: uid, Quiet: true}
+	err := auth.ClaimByAddress(ctx, d.store, u, id, m)
+	if errors.Is(err, auth.ErrFirstLoginRefused) && d.refusals.first(u.ID, time.Now()) {
+		m.Quiet = false
+		return auth.ClaimByAddress(ctx, d.store, u, id, m)
+	}
+	return err
+}
+
+// refusalEvery is how often a refusal of the same account is recorded again.
+const refusalEvery = time.Hour
+
+// refusalLog remembers which accounts' refusals were recorded lately. It holds
+// at most one entry for each account refused in the last hour.
+type refusalLog struct {
+	mu   sync.Mutex
+	last map[int64]time.Time
+}
+
+// first reports whether this refusal is to be recorded, and notes it.
+func (l *refusalLog) first(id int64, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if at, ok := l.last[id]; ok && now.Sub(at) < refusalEvery {
+		return false
+	}
+	for k, at := range l.last {
+		if now.Sub(at) >= refusalEvery {
+			delete(l.last, k)
+		}
+	}
+	if l.last == nil {
+		l.last = map[int64]time.Time{}
+	}
+	l.last[id] = now
 	return true
 }

@@ -621,13 +621,20 @@ func (h *AuthProviders) apply(w http.ResponseWriter, r *http.Request, ctx contex
 	firstHere := t.row == nil || !t.row.PromotedIn(scope.key)
 	promote := next.Enabled && testOK && ta != nil && firstHere && (isGranter || (strict && ta.Email != ""))
 	if promote && ta.Email != "" {
-		if gerr := auth.CheckAdminCandidate(r.Context(), h.Store, ta.Email, scope.tenant); gerr != nil {
+		if gerr := auth.CheckAdminCandidate(r.Context(), h.Store, ta.Person(scope.tenant), scope.tenant); gerr != nil {
 			key, code := "server.auth_provider.test_account_disabled", "test_account_disabled"
 			switch {
 			case errors.Is(gerr, auth.ErrNotSupertenant):
 				key, code = "server.auth_provider.test_account_not_platform", "test_account_not_platform"
 			case errors.Is(gerr, auth.ErrOtherTenant):
 				key, code = "server.auth_provider.test_account_other_tenant", "test_account_other_tenant"
+			case errors.Is(gerr, auth.ErrAddressUnconfirmed):
+				key, code = "server.auth_provider.test_account_address_unconfirmed", "test_account_address_unconfirmed"
+			case errors.Is(gerr, auth.ErrOtherIdentity):
+				key, code = "server.auth_provider.test_account_other_person", "test_account_other_person"
+			case !errors.Is(gerr, auth.ErrAccountDisabled):
+				writeInternal(w, r, "TestAccount", gerr)
+				return
 			}
 			writeProviderRefusal(w, r, http.StatusConflict, code, nil, key, nil)
 			return
@@ -659,13 +666,13 @@ func (h *AuthProviders) apply(w http.ResponseWriter, r *http.Request, ctx contex
 		changedRole := true
 		if scope.tenant != nil && !scope.tenant.IsSupertenant {
 			var gerr error
-			if changedRole, gerr = auth.GrantTenantAdmin(r.Context(), h.Store, ta.Email, scope.tenant); gerr != nil {
+			if changedRole, gerr = auth.GrantTenantAdmin(r.Context(), h.Store, ta.Person(scope.tenant), scope.tenant); gerr != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "tenant_admin: " + gerr.Error()})
 				return
 			}
 			auth.AddAuditDetail(r.Context(), "tenant_admin_tenant", scope.tenant.ID)
 		} else if isGranter {
-			if gerr := granter.GrantTestAccount(r.Context(), h.Store, probeCfg, ta.Username); gerr != nil {
+			if gerr := granter.GrantTestAccount(r.Context(), h.Store, probeCfg, ta); gerr != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "super_admin: " + gerr.Error()})
 				return
 			}
@@ -673,7 +680,7 @@ func (h *AuthProviders) apply(w http.ResponseWriter, r *http.Request, ctx contex
 			superAdmin = true
 		} else {
 			var gerr error
-			if changedRole, gerr = auth.GrantSuperAdmin(r.Context(), h.Store, ta.Email); gerr != nil {
+			if changedRole, gerr = auth.GrantSuperAdmin(r.Context(), h.Store, ta.Person(nil)); gerr != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "super_admin: " + gerr.Error()})
 				return
 			}

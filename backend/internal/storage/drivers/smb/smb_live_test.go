@@ -230,6 +230,34 @@ func TestLive_MissingPathsAreNotFound(t *testing.T) {
 	}
 }
 
+// The share finds a name in any letter case; the driver has one path for it.
+func TestLive_OneSpellingForOneFile(t *testing.T) {
+	d := liveDriver(t)
+	ctx := context.Background()
+	const dir = "Spelling-Live"
+	_ = d.Delete(ctx, dir)
+	must(t, d.Write(ctx, dir+"/May.txt", strings.NewReader("text"), 4))
+	t.Cleanup(func() { _ = d.Delete(ctx, dir) })
+	for _, p := range []string{"spelling-live/May.txt", dir + "/may.txt"} {
+		if _, err := d.Stat(ctx, p); !errors.Is(err, storage.ErrNotFound) {
+			t.Errorf("stat %s: %v", p, err)
+		}
+		if _, err := d.Read(ctx, p); !errors.Is(err, storage.ErrNotFound) {
+			t.Errorf("read %s: %v", p, err)
+		}
+		if err := d.Write(ctx, p, strings.NewReader("new"), 3); !errors.Is(err, storage.ErrOtherSpelling) {
+			t.Errorf("write %s: %v", p, err)
+		}
+	}
+	must(t, d.Move(ctx, dir+"/May.txt", dir+"/MAY.txt"))
+	if _, err := d.Stat(ctx, dir+"/MAY.txt"); err != nil {
+		t.Errorf("after the rename: %v", err)
+	}
+	if _, err := d.Stat(ctx, dir+"/May.txt"); !errors.Is(err, storage.ErrNotFound) {
+		t.Errorf("the old name: %v", err)
+	}
+}
+
 func TestLive_SetMtime(t *testing.T) {
 	d := liveDriver(t)
 	ctx := context.Background()

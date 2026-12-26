@@ -10,14 +10,17 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"time"
 
 	ftpserver "github.com/fclairamb/ftpserverlib"
 
 	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/protoperm"
 	"github.com/brf-tech/filex/backend/internal/storage"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // The transfer handles.
@@ -203,7 +206,7 @@ func (f *fs) openWrite(name string, flags int, offset int64) (ftpserver.FileTran
 	}
 	os.Remove(spool.Name()) // unlinked: a crash leaves nothing behind
 
-	up := &upload{fs: f, target: t, drv: drv, spool: spool}
+	up := &upload{fs: f, target: t, drv: drv, spool: spool, began: time.Now()}
 
 	// APPE, or STOR after REST: the existing bytes have to be in the spool
 	// first, or committing it would truncate the file to whatever arrived now.
@@ -227,6 +230,7 @@ type upload struct {
 	target target
 	drv    storage.Driver
 	spool  *os.File
+	began  time.Time // when the client opened it (protocolsync.UploadBegan)
 
 	mu      sync.Mutex
 	size    int64
@@ -346,12 +350,19 @@ func (u *upload) Close() error {
 		return err
 	}
 	writer, _ := u.drv.(storage.Writer)
+	// One writer of a file at a time (writehook.Turn): not between the version
+	// another surface takes of it and that surface's own write.
+	done, err := writehook.Turn(ctx, u.target.Storage.ID, u.target.Rel)
+	if err != nil {
+		return mapStorageErr(err)
+	}
+	defer done()
 	if err := writer.Write(ctx, u.target.Rel, io.LimitReader(u.spool, u.size), u.size); err != nil {
 		return mapStorageErr(err)
 	}
 	// The same bookkeeping every other protocol does, through the shared
 	// syncer rather than a copy of it.
-	u.fs.srv.syncer.Write(ctx, u.target.Storage, u.target.Rel, u.size, mimeOf(u.target.Rel))
+	u.fs.srv.syncer.Write(protocolsync.UploadBegan(ctx, u.began), u.target.Storage, u.target.Rel, u.size, mimeOf(u.target.Rel))
 	return nil
 }
 

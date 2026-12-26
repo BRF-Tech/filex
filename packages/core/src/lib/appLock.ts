@@ -136,6 +136,40 @@ export function lockWords(lock: AppLock | LockedRefusal | null, host: LockWordsH
   return until ? `${base} ${until}` : base;
 }
 
+/** What a row says of a file somebody holds, the same in every view. */
+export interface RowMark {
+  kind: 'app' | 'editing';
+  glyph: string;
+  /** The word on the chip. */
+  badge: string;
+  /** The whole sentence: tooltip and screen reader. */
+  title: string;
+}
+
+/**
+ * The mark on a row: an app's hold, or a person who has the file open for
+ * editing. An app's hold comes first, since it is the one that refuses.
+ */
+export function rowMark(node: Pick<FileNode, 'locked' | 'lock' | 'editing'>, host: LockWordsHost): RowMark | null {
+  const held = lockWords(lockOf(node), host);
+  if (held) return { kind: 'app', glyph: '\u{1F512}', badge: host.t('applock.badge'), title: held };
+  const title = editingWords(node.editing, host);
+  return title ? { kind: 'editing', glyph: '\u270E', badge: host.t('filelock.badge'), title } : null;
+}
+
+/** "Ada is editing this file, since 3 Oct 2026 14:05", or `''`. */
+export function editingWords(editing: FileNode['editing'], host: LockWordsHost): string {
+  if (!editing || typeof editing !== 'object') return '';
+  const ms = Date.parse(editing.since);
+  const since = Number.isFinite(ms) ? (host.formatDate ? host.formatDate(ms, { time: true }) : new Date(ms).toISOString()) : '';
+  const base = editing.mine
+    ? host.t('filelock.mine')
+    : editing.name
+      ? host.t('filelock.by', { name: editing.name })
+      : host.t('filelock.somebody');
+  return since ? `${base} ${host.t('filelock.since', { date: since })}` : base;
+}
+
 /** " — until 3 Oct 2026", or `''` when the lock has no end. */
 export function lockUntilText(until: string | null | undefined, host: LockWordsHost): string {
   if (!until) return '';

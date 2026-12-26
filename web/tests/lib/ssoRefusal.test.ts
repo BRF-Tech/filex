@@ -60,6 +60,7 @@ describe('SSO refusal reasons', () => {
     expect(ssoRefusalKey({ error: 'oidc', reason: 'email_unverified' })).toBe('login.ssoRefused.email_unverified');
     expect(ssoRefusalKey({ error: 'oidc', reason: 'account_pending' })).toBe('login.ssoRefused.account_pending');
     expect(ssoRefusalKey({ error: 'oidc', reason: 'identity_mismatch' })).toBe('login.ssoRefused.identity_mismatch');
+    expect(ssoRefusalKey({ error: 'oidc', reason: 'address_unconfirmed' })).toBe('login.ssoRefused.address_unconfirmed');
   });
 
   it('reads a code from an answer body (the password form, /api/auth/me)', () => {

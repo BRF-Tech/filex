@@ -38,8 +38,8 @@ func windowsMachine(t *testing.T) {
 			sid  string
 			code uint32
 		}{
-			"ayse|.": {sid: winPerson}, "can|.": {sid: winPerson}, "administrator|.": {sid: winAdmin},
-			"kilitli|.": {sid: winPerson, code: 1909},
+			"ayse|.": {sid: winPerson}, "can|.": {sid: winPerson + "6"}, "administrator|.": {sid: winAdmin},
+			"kilitli|.": {sid: winPerson + "7", code: 1909},
 		}
 		a, ok := acc[strings.ToLower(user)+"|"+strings.ToLower(domain)]
 		if !ok || password != winPw {

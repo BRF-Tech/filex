@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -17,7 +18,9 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/e2e"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/storage"
 )
 
@@ -40,6 +43,9 @@ func TestPlaintextDoors_NothingIsWrittenWhenTheCatalogueCannotSay(t *testing.T) 
 	require.False(t, refusePlaintextInto(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", nil), f.store, nil, f.st.ID, "docs"))
 	assert.Error(t, plaintextWriteErr(ctx, away, nil, f.st.ID, "docs"))
 	assert.NoError(t, plaintextWriteErr(ctx, f.store, nil, f.st.ID, "docs"))
+	assert.ErrorIs(t, uploadRefusal(ctx, away, nil, f.st.ID, "docs/a.txt", []byte("a")), e2e.ErrUnknown)
+	assert.NoError(t, uploadRefusal(ctx, away, nil, f.st.ID, "docs/a.txt", []byte("filexe2e\x01sealed")))
+	assert.ErrorIs(t, publicLinkRefusal(ctx, nil, away, f.st.ID, "docs", perm.ShareLinks), e2e.ErrUnknown)
 
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
@@ -108,6 +114,33 @@ func TestAskStorage_AFileHoldsNoKeyFile(t *testing.T) {
 	}
 	_, err := askStorage(context.Background(), func(int64) (storage.Driver, error) { return nil, errors.New("away") }, f.st.ID)("taken.txt")
 	assert.Error(t, err)
+}
+
+// heldKey answers for a key file as a disk does that holds it, or its folder,
+// in another letter case.
+type heldKey struct {
+	storage.Driver
+	as string
+}
+
+func (d heldKey) Stat(ctx context.Context, p string) (storage.Object, error) {
+	parts := strings.Split(d.as, "/")
+	return storage.Object{}, storage.NotThere(storage.AsHeld(ctx, p, func(_ context.Context, dir, _ string) (string, error) {
+		return parts[len(strings.FieldsFunc(dir, func(r rune) bool { return r == '/' }))], nil
+	}))
+}
+
+func TestAskStorage_AKeyFileInAnotherLetterCaseIsOne(t *testing.T) {
+	f := newMovedFixture(t)
+	for as, want := range map[string]bool{
+		"docs/.FILEX-E2E.json": true,
+		"Docs/.filex-e2e.json": false, // the folder's own name: nothing is at docs
+	} {
+		drv := heldKey{f.drv, as}
+		there, err := askStorage(context.Background(), func(int64) (storage.Driver, error) { return drv, nil }, f.st.ID)("docs")
+		assert.NoError(t, err)
+		assert.Equal(t, want, there, as)
+	}
 }
 
 // That a folder is encrypted is said to somebody who may see it, and to nobody else.

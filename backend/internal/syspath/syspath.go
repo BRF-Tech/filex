@@ -37,6 +37,7 @@ import (
 	"errors"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -101,6 +102,24 @@ const KeepMarker = ".keepdir"
 // that holds no key may not write it (Keyless).
 const E2EKeyFile = ".filex-e2e.json"
 
+// importPart is what ImportPart makes; `-2` is a second one of the same file.
+var importPart = regexp.MustCompile(`^\.filex-import-[0-9]+-[0-9]+(-2)?\.part$`)
+
+// ImportPart is the name a file of an import from another cloud is written
+// under, beside its own, until all of it is there (handlers/imports_run.go):
+// record id, in run.
+//
+// ⚠ None of the rules above apply to it: it is a file that is about to have a
+// name of its own. One rule only: a scan does not take it for a new document
+// (internal/sync), or an import of large files would fill the catalogue, the
+// search and the notifications with names that are gone a minute later.
+func ImportPart(id int64, run int) string {
+	return ".filex-import-" + strconv.FormatInt(id, 10) + "-" + strconv.Itoa(run) + ".part"
+}
+
+// IsImportPart reports whether an entry's name is one ImportPart makes.
+func IsImportPart(name string) bool { return importPart.MatchString(name) }
+
 // dirs is the closed set, in the order web/tests/lib/internalPaths.test.ts
 // expects to read it. Keep the declaration on one line — that test parses it.
 var dirs = []string{Trash, Versions, Thumbs, OpenWith, Drafts}
@@ -113,13 +132,17 @@ func Dirs() []string {
 	return out
 }
 
-// IsDirName reports whether one path segment names an internal directory.
+// IsDirName reports whether one path segment names an internal directory, in any
+// letter case: on a disk that does not tell the cases apart `.Filex-Trash` is
+// `.filex-trash`, and the name a storage holds is the one its first writer gave.
 func IsDirName(name string) bool {
-	switch strings.TrimSpace(name) {
-	case Trash, Versions, Thumbs, OpenWith, Drafts:
-		return true
-	}
-	return false
+	return named(name, dirs...)
+}
+
+// named reports whether name is one of names, in any letter case.
+func named(name string, names ...string) bool {
+	name = strings.TrimSpace(name)
+	return slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) })
 }
 
 // IsName reports whether a single listing entry is filex's own: an internal
@@ -210,8 +233,7 @@ func Hidden(rel string) bool {
 // editor, and SealedFor is the one exception that lets that editor through.
 func Sealed(rel string) bool {
 	for _, seg := range segments(rel) {
-		switch seg {
-		case Trash, Versions, Thumbs, Drafts:
+		if named(seg, Trash, Versions, Thumbs, Drafts) {
 			return true
 		}
 	}

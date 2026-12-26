@@ -21,6 +21,8 @@ import {
   isPlainHttp,
   type GuideContext,
 } from '@brftech/filex-core/src/lib/connectionGuides';
+import { en } from '@brftech/filex-core/src/locales/en';
+import { tr } from '@brftech/filex-core/src/locales/tr';
 
 /** Identity translator: the assertions below are about the GENERATED parts
  *  (host, storage, username), not about the prose, so the key is enough. */
@@ -166,6 +168,21 @@ describe('the registry', () => {
   it('is honest about a protocol it does not know', () => {
     // null, not a half-rendered page.
     expect(buildGuide('gopher', ctx, t)).toBeNull();
+  });
+});
+
+// Every protocol moves what a client deletes to the trash (docs/WEBDAV.md,
+// docs/PROTOCOLS.md). The WebDAV guide said "permanent" long after it did.
+describe('what a delete does', () => {
+  it.each([
+    ['en', en, 'trash'],
+    ['tr', tr, 'çöp kutusu'],
+  ] as const)('is said the same way in every guide (%s)', (_lang, messages, trash) => {
+    const said = (key: string) => messages[key];
+    for (const key of ['webdav.note.delete', 's3.note.trash', 'sftp.note.trash', 'ftps.note.trash', 'nfs.note.trash', 'mount.note.trash']) {
+      expect(said(`conn.guide.${key}`), key).toContain(trash);
+      expect(said(`conn.guide.${key}`), key).toBe(said('conn.guide.s3.note.trash'));
+    }
   });
 });
 

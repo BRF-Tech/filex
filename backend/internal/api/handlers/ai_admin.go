@@ -18,6 +18,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/activity"
+	"github.com/brf-tech/filex/backend/internal/aisearch"
 	"github.com/brf-tech/filex/backend/internal/archivecli"
 	"github.com/brf-tech/filex/backend/internal/assoc"
 	"github.com/brf-tech/filex/backend/internal/auth"
@@ -33,6 +34,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/plugin"
 	"github.com/brf-tech/filex/backend/internal/pluginreq"
+	"github.com/brf-tech/filex/backend/internal/protocolauth"
 	"github.com/brf-tech/filex/backend/internal/publicaddr"
 	"github.com/brf-tech/filex/backend/internal/queue"
 	"github.com/brf-tech/filex/backend/internal/replica"
@@ -112,6 +114,9 @@ type AIAdmin struct {
 	// assistant: the AI assistant's settings - the AI assistant page's
 	// handler. Nil when none is wired.
 	assistant *AssistantAdmin
+	// aiSearch: the AI search's settings - the AI search page's handler. Nil
+	// when none is wired.
+	aiSearch *AISearchAdmin
 	// watch: a storage's filex-watch keys - the storage page's card.
 	watch *StorageWatch
 }
@@ -120,7 +125,13 @@ type AIAdmin struct {
 // Mirrors the subset of api.Deps relevant to the admin surface (declared
 // here to avoid an api→handlers→api import cycle).
 type AIAdminDeps struct {
-	Store           db.Store
+	Store db.Store
+	// EmailChanges is the running one (Users.EmailChanges); nil: one that
+	// sends no mail.
+	EmailChanges *EmailChanges
+	// Protocols cuts the SFTP/FTPS connections of a key that ends with a
+	// changed password; nil without those listeners.
+	Protocols       *protocolauth.Resolver
 	Caps            *capability.Service
 	Worker          *syncpkg.Worker
 	Queue           queue.Driver
@@ -193,6 +204,9 @@ type AIAdminDeps struct {
 	// Assistant backs the AI assistant settings tools: the page's own
 	// settings (and its sealed key). Nil = those tools answer 503.
 	Assistant *AssistantConfig
+	// AISearch backs the AI search settings tools: the page's own service.
+	// Nil = those tools answer 503.
+	AISearch *aisearch.Service
 	// Watch backs the filex-watch tools: the same handler as the storage
 	// page's card (one record of each key's agent). Nil = a handler of its own
 	// with no agent heard (tests that build the surface alone).
@@ -214,13 +228,16 @@ func newTrashWithOps(svc *trash.Service, store db.Store, o *ops.Service) *Trash 
 // handler is the same type the native /admin routes use, so behaviour is
 // identical — only the auth front-door differs.
 func NewAIAdmin(d AIAdminDeps) *AIAdmin {
+	if d.EmailChanges == nil {
+		d.EmailChanges = NewEmailChanges(d.Store)
+	}
 	return &AIAdmin{
 		store:       d.Store,
 		demoMode:    d.DemoMode,
 		dash:        newDemoAwareDashboard(d),
 		settings:    newDemoAwareSettings(d),
-		users:       NewUsers(d.Store),
-		usersAdm:    NewUsersAdmin(d.Store),
+		users:       &Users{Store: d.Store, Protocols: d.Protocols, EmailChanges: d.EmailChanges},
+		usersAdm:    &UsersAdmin{Store: d.Store, Protocols: d.Protocols},
 		storages:    newDemoAwareStorages(d),
 		storagesAdm: NewStoragesAdmin(d.Store),
 		syncAdm:     NewSyncAdmin(d.Store),
@@ -246,6 +263,7 @@ func NewAIAdmin(d AIAdminDeps) *AIAdmin {
 		protection:  NewProtection(d.Store),
 		archives:    newAIArchiveAdmin(d),
 		assistant:   newAIAssistantAdmin(d),
+		aiSearch:    newAISearchAdmin(d),
 		watch:       newAIStorageWatch(d),
 	}
 }
@@ -277,6 +295,26 @@ func (a *AIAdmin) assistantOr(pick func(*AssistantAdmin) http.HandlerFunc) http.
 		}
 	}
 	return pick(a.assistant)
+}
+
+// newAISearchAdmin is the AI search page's handler, nil when no service is
+// wired (aiSearchOr answers 503 then).
+func newAISearchAdmin(d AIAdminDeps) *AISearchAdmin {
+	if d.AISearch == nil {
+		return nil
+	}
+	return &AISearchAdmin{AI: d.AISearch}
+}
+
+// aiSearchOr is the AI search settings handler pick names, or a 503 when this
+// server has none.
+func (a *AIAdmin) aiSearchOr(pick func(*AISearchAdmin) http.HandlerFunc) http.HandlerFunc {
+	if a.aiSearch == nil {
+		return func(w http.ResponseWriter, r *http.Request) {
+			writeError(w, r, http.StatusServiceUnavailable, "aisearch_off", nil)
+		}
+	}
+	return pick(a.aiSearch)
 }
 
 // newAIArchiveAdmin is the Archives page's handler over the panel's engine,
@@ -401,6 +439,9 @@ func (a *AIAdmin) Register(r chi.Router) {
 		r.Get("/held", a.trash.HeldList)
 		r.Post("/held/{id}/reattach", a.trash.HeldReattach)
 		r.Post("/held/{id}/discard", a.trash.HeldDiscard)
+		r.Get("/strays", a.trash.StraysList)
+		r.Post("/strays/restore", a.trash.StraysRestore)
+		r.Post("/strays/delete", a.trash.StraysDelete)
 	})
 
 	r.Route("/search", func(r chi.Router) {
@@ -494,6 +535,12 @@ func (a *AIAdmin) Register(r chi.Router) {
 	r.Get("/assistant", a.assistantOr(func(h *AssistantAdmin) http.HandlerFunc { return h.Get }))
 	r.Patch("/assistant", a.assistantOr(func(h *AssistantAdmin) http.HandlerFunc { return h.Patch }))
 	r.Post("/assistant/test", a.assistantOr(func(h *AssistantAdmin) http.HandlerFunc { return h.Test }))
+	// The AI search page: the same handler, the key sealed and never
+	// answered.
+	r.Get("/ai-search", a.aiSearchOr(func(h *AISearchAdmin) http.HandlerFunc { return h.Get }))
+	r.Patch("/ai-search", a.aiSearchOr(func(h *AISearchAdmin) http.HandlerFunc { return h.Patch }))
+	r.Post("/ai-search/test", a.aiSearchOr(func(h *AISearchAdmin) http.HandlerFunc { return h.Test }))
+	r.Post("/ai-search/rebuild", a.aiSearchOr(func(h *AISearchAdmin) http.HandlerFunc { return h.Rebuild }))
 
 	r.Route("/audit", func(r chi.Router) {
 		r.Get("/", a.audit.List)
@@ -872,8 +919,10 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 		func(in adminBodyIn) reqSpec {
 			return reqSpec{handler: a.users.Create, method: http.MethodPost, path: "/api/ai/admin/users", body: in.Body}
 		})
-	regAdminTool(r, "admin_users_update", "Update a user by id. body may include any of {password, display_name, role, locale, timezone, enabled, sso_unlink}. "+
-		"sso_unlink: true removes the account's SSO bind (issuer + subject): its next SSO sign-in is matched by its email address again. "+
+	regAdminTool(r, "admin_users_update", "Update a user by id. body may include any of {password, display_name, role, locale, timezone, enabled, sso_unlink, confirm_email, decline_email}. "+
+		"confirm_email: \"<the address>\" confirms the address of an account marked email_unconfirmed (the person wrote it themselves), after which an SSO or directory sign-in with that address opens the account: only when you know the address is that person's. The address a person asked to change to (email_change.email) is confirmed the same way and becomes the account's; decline_email: true ends that request instead. "+
+		"sso_unlink: true removes the account's binds to the people of its sign-in providers (SSO, Windows, PAM, proxy header, LDAP without permanent ids): its next such sign-in is matched by its email address again. "+
+		"A new password signs the account out everywhere, as admin_users_reset_password does. "+
 		"Switching an account on (enabled: true) approves one an SSO sign-in opened switched off (disabled_reason pending_approval).",
 		func(in adminIDBodyIn) reqSpec {
 			return reqSpec{handler: a.users.Update, method: http.MethodPatch, path: "/api/ai/admin/users/" + itoa(in.ID),
@@ -884,7 +933,7 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 			return reqSpec{handler: a.users.Delete, method: http.MethodDelete, path: "/api/ai/admin/users/" + itoa(in.ID),
 				urlParams: idParam(in.ID)}
 		})
-	regAdminTool(r, "admin_users_reset_password", "Reset a user's password to a fresh random one (returned ONCE).",
+	regAdminTool(r, "admin_users_reset_password", "Reset a user's password to a fresh random one (returned ONCE). Signs the account out everywhere: every browser and every connected phone and computer. API keys and SSH keys the person made keep working (keys_left, ssh_keys_left).",
 		func(in adminIDIn) reqSpec {
 			return reqSpec{handler: a.usersAdm.ResetPassword, method: http.MethodPost, path: "/api/ai/admin/users/" + itoa(in.ID) + "/reset-password",
 				urlParams: idParam(in.ID)}
@@ -1024,6 +1073,18 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 		func(in adminIDIn) reqSpec {
 			return reqSpec{handler: a.trash.HeldDiscard, method: http.MethodPost, path: "/api/ai/admin/trash/held/" + itoa(in.ID) + "/discard",
 				urlParams: idParam(in.ID)}
+		})
+	regAdminTool(r, "admin_trash_strays_list", "Files in one storage's trash that no trash entry stands for (a delete that was cut short left them; nobody knows whose they were or where they lay): filters {storage_id, after?} -> {storage_id, entries: [{key, path, name, size, deleted_at}], next, partial, recent}. next, when present, is handed back as after to go on; recent counts deletes too young to judge. Nothing removes them on its own: admin_trash_strays_restore and admin_trash_strays_delete do.",
+		func(in adminFiltersIn) reqSpec {
+			return reqSpec{handler: a.trash.StraysList, method: http.MethodGet, path: "/api/ai/admin/trash/strays", query: filtersToQuery(in.Filters)}
+		})
+	regAdminTool(r, "admin_trash_strays_restore", "Put files without a trash entry into a folder of the same storage. body: {storage_id, keys: [...] (1-200, as admin_trash_strays_list names them), dest: \"storage://folder\"}. A file of a deleted folder keeps its way below that folder; a taken name gets the next free one. Answers {done, failed, failures: [{key, error, message}]}.",
+		func(in adminBodyIn) reqSpec {
+			return reqSpec{handler: a.trash.StraysRestore, method: http.MethodPost, path: "/api/ai/admin/trash/strays/restore", body: in.Body}
+		})
+	regAdminTool(r, "admin_trash_strays_delete", "Delete files without a trash entry for good. body: {storage_id, keys: [...] (1-200)}. Answers {done, failed, failures: [{key, error, message}]}.",
+		func(in adminBodyIn) reqSpec {
+			return reqSpec{handler: a.trash.StraysDelete, method: http.MethodPost, path: "/api/ai/admin/trash/strays/delete", body: in.Body}
 		})
 	regAdminTool(r, "admin_trash_purge_batch", "Hard-delete several trashed nodes. body: {node_ids: [...]} (at most 1000), each judged like admin_trash_purge; with queued: true one job of the operations queue per storage (202 {ops}). Answers {done, failed, reason_code, summary}: summary is the server's sentence for it in the token user's language.",
 		func(in adminQueuedBodyIn) reqSpec {
@@ -1319,11 +1380,11 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 		})
 
 	// ── protection and archive settings (validated, as on their pages) ──
-	regAdminTool(r, "admin_protection_get", "The Protection settings (Admin, Protection): trash_retention_days, versions_keep_n, share_max_ttl_days (with shares_over_max_ttl), drafts_limit (with its bounds) and the antivirus status. The platform operator's only in multi-tenant mode.",
+	regAdminTool(r, "admin_protection_get", "The Protection settings (Admin, Protection): trash_retention_days, versions_keep_n, share_max_ttl_days (with shares_over_max_ttl), drafts_limit (with its bounds), the antivirus status and file_check: the check that reads stored files again and compares them with their recorded SHA-256, its last pass and the damaged files it found. The platform operator's only in multi-tenant mode.",
 		func(_ adminVoidIn) reqSpec {
 			return reqSpec{handler: a.protection.Get, method: http.MethodGet, path: "/api/ai/admin/protection"}
 		})
-	regAdminTool(r, "admin_protection_update", "Change Protection settings, validated as the page validates them (a value out of bounds is refused, not stored - unlike admin_settings_set's raw keys). body: any of {trash_retention_days (1-3650), versions_keep_n (0-1000, 0 = unlimited), share_max_ttl_days (0-3650), drafts_limit, av_enabled, av_mode, av_clamd_addr, av_save_scan_window_minutes, av_max_scan_mb}; the three av_enabled/av_mode/av_clamd_addr take effect at the next restart (restart_pending).",
+	regAdminTool(r, "admin_protection_update", "Change Protection settings, validated as the page validates them (a value out of bounds is refused, not stored - unlike admin_settings_set's raw keys). body: any of {trash_retention_days (1-3650), versions_keep_n (0-1000, 0 = unlimited), share_max_ttl_days (0-3650), drafts_limit, file_check_enabled (off by default; reads every stored file), file_check_mb_per_second (1-1000), file_check_every_days (1-365), av_enabled, av_mode, av_clamd_addr, av_save_scan_window_minutes, av_max_scan_mb}; the three av_enabled/av_mode/av_clamd_addr take effect at the next restart (restart_pending).",
 		func(in adminBodyIn) reqSpec {
 			return reqSpec{handler: a.protection.Patch, method: http.MethodPatch, path: "/api/ai/admin/protection", body: in.Body}
 		})
@@ -1352,6 +1413,24 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 	regAdminTool(r, "admin_ai_assistant_test", "Test the AI assistant's provider: list its models and ask the model for a one-word reply with a tool on offer (a model that cannot call tools fails here). body (optional): {provider, base_url, model, api_key} to test values not saved yet; the stored key is used only for the address it was saved for.",
 		func(in adminBodyIn) reqSpec {
 			return reqSpec{handler: a.assistantOr(func(h *AssistantAdmin) http.HandlerFunc { return h.Test }), method: http.MethodPost, path: "/api/ai/admin/assistant/test", body: in.Body}
+		})
+
+	// ── the AI search ──
+	regAdminTool(r, "admin_ai_search_get", "The AI search settings (Admin, Settings, AI search): search_enabled (search by meaning), tags_enabled (tag suggestions), provider (ollama, or openai - any OpenAI-compatible server too), base_url, address (where everything is sent), allow_private (the address may be this machine or a private network), embed_model, tag_model, the limits (max_file_chars, tag_chars, max_files, index_per_minute, requests_per_minute, timeout_seconds), has_key (whether an API key is stored - the key itself is never answered), search_state and tags_state (on, off, not_configured) and index (files indexed, refused and waiting, whether indexing is paused and the provider's last error). The platform operator's only in multi-tenant mode.",
+		func(_ adminVoidIn) reqSpec {
+			return reqSpec{handler: a.aiSearchOr(func(h *AISearchAdmin) http.HandlerFunc { return h.Get }), method: http.MethodGet, path: "/api/ai/admin/ai-search"}
+		})
+	regAdminTool(r, "admin_ai_search_update", "Change the AI search settings, validated as the page validates them. body: any of {search_enabled, tags_enabled, provider, base_url, allow_private, embed_model, tag_model, max_file_chars, tag_chars, max_files, index_per_minute, requests_per_minute, timeout_seconds, api_key (sealed with FILEX_SECRET_KEY, never answered back; removed when the address changes without a new one), clear_api_key, confirm_plain_http (needed for a new http:// address outside your own network: the text and the key travel unencrypted; without it 409 aisearch_plain_http)}. Turning search on sends the start of every readable file's text, and every question, to the address; turning it off removes the index.",
+		func(in adminBodyIn) reqSpec {
+			return reqSpec{handler: a.aiSearchOr(func(h *AISearchAdmin) http.HandlerFunc { return h.Patch }), method: http.MethodPatch, path: "/api/ai/admin/ai-search", body: in.Body}
+		})
+	regAdminTool(r, "admin_ai_search_test", "Test the AI search's provider: list its models, ask for one vector and one list of tags, with no file of anybody's. body (optional): {provider, base_url, allow_private, embed_model, tag_model, api_key, confirm_plain_http} to test values not saved yet; the stored key is used only for the address it was saved for.",
+		func(in adminBodyIn) reqSpec {
+			return reqSpec{handler: a.aiSearchOr(func(h *AISearchAdmin) http.HandlerFunc { return h.Test }), method: http.MethodPost, path: "/api/ai/admin/ai-search/test", body: in.Body}
+		})
+	regAdminTool(r, "admin_ai_search_rebuild", "Throw the AI search's index away and make it again: the start of every readable file's text is sent to the provider once more.",
+		func(_ adminVoidIn) reqSpec {
+			return reqSpec{handler: a.aiSearchOr(func(h *AISearchAdmin) http.HandlerFunc { return h.Rebuild }), method: http.MethodPost, path: "/api/ai/admin/ai-search/rebuild"}
 		})
 
 	registerPluginTools(r, a)

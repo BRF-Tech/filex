@@ -173,6 +173,9 @@ type shareCreateReq struct {
 	// Shared.
 	ExpiresAt    string `json:"expires_at,omitempty"` // RFC3339 — overrides expires_in
 	MaxDownloads int    `json:"max_downloads,omitempty"`
+	// NotifyDownload: tell me when the link is first downloaded
+	// (share_downloaded.go). Off unless asked for.
+	NotifyDownload bool `json:"notify_download,omitempty"`
 
 	// File-drop (public upload link) fields. kind=="drop" mints an UPLOAD
 	// link into a folder — the inverse of a download share. The target must
@@ -202,6 +205,8 @@ type shareCreateRespInner struct {
 	// echoing a date the user never picked.
 	ExpiryClamped bool `json:"expiry_clamped,omitempty"`
 	MaxDownloads  *int `json:"max_downloads,omitempty"`
+	// NotifyDownload: the first download will be told to the creator.
+	NotifyDownload bool `json:"notify_download"`
 	// DownloadCommand is the one line that fetches a DOWNLOAD link's file
 	// from a terminal (share_command.go), the PIN in it when this answer
 	// carries one. Absent for a file-drop link, which has nothing to fetch.
@@ -361,6 +366,7 @@ func (h *Share) HandleCreate(w http.ResponseWriter, r *http.Request) {
 	if req.MaxDownloads > 0 {
 		opts.MaxDownloads = &req.MaxDownloads
 	}
+	opts.NotifyDownload = req.NotifyDownload
 	if isDrop {
 		opts.Kind = model.ShareKindDrop
 		if req.MaxUploads > 0 {
@@ -406,6 +412,8 @@ func (h *Share) HandleCreate(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt:     sh.ExpiresAt,
 		ExpiryClamped: expiryClamped,
 		MaxDownloads:  sh.MaxDownloads,
+
+		NotifyDownload: sh.NotifyDownload,
 	}
 	// `node` was already resolved (and ownership-checked) at the top of the
 	// handler; re-reading it here would be a third lookup of the same row.
@@ -453,15 +461,16 @@ func (h *Share) HandleCreate(w http.ResponseWriter, r *http.Request) {
 	// Dual envelope: nested `share` for the SFC + flat fields at the
 	// top level for legacy embed.js. Cheap to ship both.
 	writeJSON(w, http.StatusOK, map[string]any{
-		"share":          inner,
-		"id":             inner.ID,
-		"token":          inner.Token,
-		"url":            inner.URL,
-		"kind":           inner.Kind,
-		"has_pin":        inner.HasPin,
-		"expires_at":     inner.ExpiresAt,
-		"expiry_clamped": inner.ExpiryClamped,
-		"max_downloads":  inner.MaxDownloads,
+		"share":           inner,
+		"id":              inner.ID,
+		"token":           inner.Token,
+		"url":             inner.URL,
+		"kind":            inner.Kind,
+		"has_pin":         inner.HasPin,
+		"expires_at":      inner.ExpiresAt,
+		"expiry_clamped":  inner.ExpiryClamped,
+		"max_downloads":   inner.MaxDownloads,
+		"notify_download": inner.NotifyDownload,
 		// null for a drop link, which has nothing to fetch
 		"download_command": inner.DownloadCommand,
 	})
@@ -737,13 +746,14 @@ func (h *Share) HandleList(w http.ResponseWriter, r *http.Request) {
 			link = base + "/d/" + sh.Token
 		}
 		out = append(out, map[string]any{
-			"uuid":          strconv.FormatInt(sh.ID, 10),
-			"url":           link,
-			"kind":          sh.Kind,
-			"expires_at":    sh.ExpiresAt,
-			"max_downloads": sh.MaxDownloads,
-			"downloads":     sh.DownloadCount,
-			"created_at":    sh.CreatedAt,
+			"uuid":            strconv.FormatInt(sh.ID, 10),
+			"url":             link,
+			"kind":            sh.Kind,
+			"expires_at":      sh.ExpiresAt,
+			"max_downloads":   sh.MaxDownloads,
+			"notify_download": sh.NotifyDownload,
+			"downloads":       sh.DownloadCount,
+			"created_at":      sh.CreatedAt,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"shares": out})
@@ -1207,7 +1217,7 @@ func (h *Share) HandleDownload(w http.ResponseWriter, r *http.Request) {
 		// Every member answers the link's member rule (LinkMembers, as the
 		// creator): a file the creator may not download is not in the ZIP.
 		keep := LinkMembers(r.Context(), h.ACL, h.Store, resolved, node.StorageID)
-		h.serveFolderZip(r.Context(), w, r, drv, node.StorageID, node.Path, node.Name, node.ID, resolved.ID, pin, keep)
+		h.serveFolderZip(r.Context(), w, r, drv, node.StorageID, node.Path, node.Name, node.ID, resolved, pin, keep)
 		return
 	}
 
@@ -1263,6 +1273,7 @@ func (h *Share) HandleDownload(w http.ResponseWriter, r *http.Request) {
 					StorageID: activity.Int64(node.StorageID), Action: activity.ActionDownload, Path: node.Path,
 					SizeAfter: activity.Int64(node.Size), Detail: map[string]any{"presigned": true},
 				})
+				h.tellDownloaded(r, resolved, node)
 			}
 			http.Redirect(w, r, u, http.StatusFound)
 			return
@@ -1292,6 +1303,7 @@ func (h *Share) HandleDownload(w http.ResponseWriter, r *http.Request) {
 		var done func()
 		w, done = trackDownload(w, r, node.StorageID, node.Path, func() int64 { return node.Size })
 		defer done()
+		h.tellDownloaded(r, resolved, node)
 	}
 	// The slot is already claimed; a transfer that dies half-way still counts
 	// (the visitor got bytes, and a refund here would reopen the very gap this
@@ -1358,7 +1370,9 @@ func (h *Share) claimDownloadSlot(r *http.Request, shareID int64) bool {
 // ⚠ No Content-Length. There is no way to know one before the last member is
 // deflated, and this repo has already shipped a download that promised a length
 // it did not have (see declareBodyLength). Chunked is the honest answer.
-func (h *Share) streamFolderZip(ctx context.Context, w http.ResponseWriter, drv storage.Driver, storageID int64, root, name string, keep sharezip.Keep) error {
+//
+// began is called once the archive is about to be written.
+func (h *Share) streamFolderZip(ctx context.Context, w http.ResponseWriter, drv storage.Driver, storageID int64, root, name string, keep sharezip.Keep, began func()) error {
 	files, err := sharezip.CollectFiles(ctx, drv, root)
 	if err != nil {
 		return err
@@ -1369,6 +1383,8 @@ func (h *Share) streamFolderZip(ctx context.Context, w http.ResponseWriter, drv 
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", httpx.ContentDisposition("attachment", name+".zip"))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+
+	began()
 
 	members := make([]zipstream.Member, 0, len(files))
 	for _, f := range files {
@@ -1422,27 +1438,32 @@ func (h *Share) streamFolderZip(ctx context.Context, w http.ResponseWriter, drv 
 //
 // keep is the link's member rule (LinkMembers); both the cached and the
 // streamed archive hold only the members it keeps.
-func (h *Share) serveFolderZip(ctx context.Context, w http.ResponseWriter, r *http.Request, drv storage.Driver, storageID int64, root, name string, nodeID, shareID int64, pin string, keep sharezip.Keep) {
+func (h *Share) serveFolderZip(ctx context.Context, w http.ResponseWriter, r *http.Request, drv storage.Driver, storageID int64, root, name string, nodeID int64, sh *model.Share, pin string, keep sharezip.Keep) {
+	// The ZIP is a download of the link (its status poll and the "preparing"
+	// page are not): told once the archive starts to leave.
+	began := func() {
+		h.tellDownloaded(r, sh, &model.Node{StorageID: storageID, Path: root, Name: name, Type: model.NodeTypeDirectory})
+	}
 	// Both serving paths claim their download BEFORE writing (see
 	// claimDownload): a folder ZIP takes long enough that two clicks used to
 	// overlap comfortably inside the old check-then-count gap.
 	stream := func() {
-		if !h.claimDownload(w, r, shareID) {
+		if !h.claimDownload(w, r, sh.ID) {
 			return
 		}
 		// streamFolderZip writes its headers up front, so a failure part-way
 		// through has already handed bytes over — the claim stands.
-		err := h.streamFolderZip(ctx, w, drv, storageID, root, name, keep)
+		err := h.streamFolderZip(ctx, w, drv, storageID, root, name, keep, began)
 		recordShareZip(r.Context(), storageID, root, name, err)
 	}
 	serve := func(cachePath string) {
-		if !h.claimDownload(w, r, shareID) {
+		if !h.claimDownload(w, r, sh.ID) {
 			return
 		}
-		err := serveZipFile(w, cachePath, name)
+		err := serveZipFile(w, cachePath, name, began)
 		if err != nil && errors.Is(err, errZipUnopened) {
 			// The cache file could not even be opened — nothing was served.
-			_ = h.Service.ReleaseDownload(ctx, shareID)
+			_ = h.Service.ReleaseDownload(ctx, sh.ID)
 			return
 		}
 		recordShareZip(r.Context(), storageID, root, name, err)
@@ -1498,7 +1519,6 @@ func (h *Share) serveFolderZip(ctx context.Context, w http.ResponseWriter, r *ht
 	default:
 		// Cold cache → kick off the build and show a progress page.
 		h.Zip.StartOrGet(cachePath, files, nodeID, drv)
-		sh, _ := h.Store.GetShareByID(ctx, shareID)
 		h.renderZipWaitPage(w, r, sh, name, pin)
 	}
 }
@@ -1509,8 +1529,9 @@ func (h *Share) serveFolderZip(ctx context.Context, w http.ResponseWriter, r *ht
 var errZipUnopened = errors.New("share: cached zip could not be opened")
 
 // serveZipFile streams a finished cached zip with an explicit Content-Length so
-// the browser shows real download progress.
-func serveZipFile(w http.ResponseWriter, cachePath, name string) error {
+// the browser shows real download progress. began is called once the file is
+// open and about to be written.
+func serveZipFile(w http.ResponseWriter, cachePath, name string, began func()) error {
 	f, err := os.Open(cachePath)
 	if err != nil {
 		return fmt.Errorf("%w: %v", errZipUnopened, err)
@@ -1524,6 +1545,7 @@ func serveZipFile(w http.ResponseWriter, cachePath, name string) error {
 	w.Header().Set("Content-Disposition", httpx.ContentDisposition("attachment", name+".zip"))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
+	began()
 	_, err = io.Copy(w, f)
 	return err
 }
@@ -1613,15 +1635,9 @@ func shareURLPath(r *http.Request, token string) string {
 	return basepath.Path(r.Context(), "/s/"+path.Clean(token))
 }
 
-// publicBrandMark is the tiny inline filex logo used in the public-page
-// footer — the same folder+check mark as the SPA's LogoMark.vue, with a solid
-// fill so no gradient ids can collide across pages.
-// ⚠ The brand mark is hand-typed here because this page is served by the Go
-// binary with no bundler and no access to packages/core. It MUST be kept in
-// step with web/src/components/LogoMark.vue, web/public/favicon.svg,
-// web/public/icons/icon.svg, site/index.html and desktop/ui/*.html — this
-// copy shipped the pre-rebrand indigo on the page strangers see for a whole
-// wave after the others went blue (2026-09-13, found by the duplicate gate).
+// publicBrandMark is the small filex mark in the public pages' footer:
+// templates.ProductMark, which scripts/sync-brand-mark.mjs writes from
+// packages/core's LogoMark.vue.
 const publicBrandMark = templates.ProductMark
 
 // The public-page footer line ("Shared with filex") is built per language by

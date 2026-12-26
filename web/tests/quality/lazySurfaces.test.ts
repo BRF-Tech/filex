@@ -54,12 +54,21 @@ describe('the dialogs a person opens are not loaded with the explorer', () => {
   });
 
   it('each is still loaded: by import() from the explorer, or by a surface that is', () => {
+    // Also by what a surface loads: the camera is opened from an app's frame,
+    // and the frame comes with the viewer.
     const imported = new Set<string>();
-    for (const f of withExplorer) {
+    const looked = new Set<string>();
+    const todo = [...withExplorer];
+    while (todo.length) {
+      const f = todo.pop()!;
+      if (looked.has(f)) continue;
+      looked.add(f);
       const abs = path.join(CORE, f);
       for (const spec of dynamicImports(abs)) {
         const r = resolveImport(abs, spec);
-        if (r) imported.add(rel(r));
+        if (!r) continue;
+        imported.add(rel(r));
+        if (surfaces.has(rel(r))) todo.push(...loadedWith(r));
       }
     }
     const orphans = LAZY_SURFACES.filter((s) => !imported.has(s) && staticImportersOf(s, LAZY_SURFACES).length === 0);

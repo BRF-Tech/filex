@@ -59,9 +59,11 @@ func TestE2EConvert_AConversionWriteKeepsNoPlaintextVersion(t *testing.T) {
 	f.stagedAt(t, "Kasa", "b.txt", cipherBody("b"), false)
 	require.Len(t, versionsOf(t, f, "Kasa/b.txt"), 1)
 
-	// With the flag but plaintext going in: not a conversion write.
-	f.stagedAt(t, "Kasa", "c.txt", []byte("still plaintext"), true)
-	require.Len(t, versionsOf(t, f, "Kasa/c.txt"), 1)
+	// Plaintext going in is no conversion write, and no upload either.
+	code, out := f.hnxMultipart(t, "Kasa", []hnxPart{{filename: "c.txt", content: "still plaintext"}})
+	require.Equal(t, http.StatusConflict, code, "%v", out)
+	require.Empty(t, versionsOf(t, f, "Kasa/c.txt"))
+	require.Equal(t, "plaintext of c.txt", f.fileText(t, "Kasa/c.txt"))
 
 	// With the flag, once the key file no longer says a conversion is under way.
 	f.stagedAt(t, "Kasa", ".filex-e2e.json", []byte(kfConvDone), false)

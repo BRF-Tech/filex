@@ -30,7 +30,7 @@ administrator makes a group nobody is in one.
 - [Audit](#audit)
 - [Things to know](#things-to-know)
 
-![Admin → Groups: where each group's members come from, its role and priority, its members, folders and the SSO or LDAP groups it is linked to](https://filex.sh/shots/groups/groups-list-1440.22ff57b029f5.png)
+![Admin → Groups: where each group's members come from, its role and priority, its members, folders and the SSO or LDAP groups it is linked to](https://filex.sh/shots/groups/groups-list-1440.8e0f1942b237.png)
 
 ## Folder access
 
@@ -59,7 +59,7 @@ entry. A restore brings it back; until then it can only be revoked
 
 ## The role
 
-![A person's page: the role they hold through a group, and the groups they are in](https://filex.sh/shots/groups/user-groups-1440.cc83e46d0fb4.png)
+![A person's page: the role they hold through a group, and the groups they are in](https://filex.sh/shots/groups/user-groups-1440.57636bb30208.png)
 
 Every person has **one** role ([PERMISSIONS.md](PERMISSIONS.md#custom-roles)).
 Groups only fill it in for someone who has none of their own:
@@ -91,7 +91,7 @@ page. Until one exists the list offers only **No role** and **Administrator
 (full access)**, and an administrator sees a note under it saying so, with a
 link to Roles. A group directory sync brought in gets its role the same way.
 
-![A group's page before any custom role exists: the Role list holds No role and Administrator, and the note says to create a custom role first, with a link to Roles](https://filex.sh/shots/groups/group-no-roles-1440.d8cc13bd3c76.png)
+![A group's page before any custom role exists: the Role list holds No role and Administrator, and the note says to create a custom role first, with a link to Roles](https://filex.sh/shots/groups/group-no-roles-1440.f9bf97d4da8e.png)
 
 Everything else is as if the role were given on the person's page: a
 switched-off role gives nothing, "different in some folders" applies per path,
@@ -162,7 +162,7 @@ keep it, and who may edit it, as tight as the directory's own admin groups.
 
 ## Members and SSO links
 
-![One group's page: its name, role and role priority, its SSO and LDAP groups, and its members with how each one joined](https://filex.sh/shots/groups/group-page-1440.e3e98c4b2c4c.png)
+![One group's page: its name, role and role priority, its SSO and LDAP groups, and its members with how each one joined](https://filex.sh/shots/groups/group-page-1440.615e15a70c5f.png)
 
 A membership is either:
 

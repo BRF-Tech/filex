@@ -2,9 +2,9 @@ package ops
 
 // The machinery shared by the ops kinds that run in a goroutine of their own
 // rather than on the queue's single worker: "empty the trash now"
-// (trash_empty.go) and "repair thumbnails" (thumb_repair.go). One copy, so a
-// fix to how such a run starts, is followed, is found again after a restart
-// or is cancelled reaches both.
+// (trash_empty.go), "repair thumbnails" (thumb_repair.go) and "import from
+// another cloud" (import_run.go). One copy, so a fix to how such a run starts,
+// is followed, is found again after a restart or is cancelled reaches them all.
 
 import (
 	"context"
@@ -20,7 +20,7 @@ import (
 func (s *Service) latestOfKind(ctx context.Context, kind, key string, activeOnly bool) (*Op, error) {
 	q := `SELECT id FROM pending_ops WHERE kind=? AND COALESCE(dest,'')=?`
 	if activeOnly {
-		q += ` AND status IN ('pending','running')`
+		q += ` AND status IN ('pending','running','cancelling')`
 	}
 	q += ` ORDER BY id DESC LIMIT 1`
 	var id int64
@@ -54,6 +54,7 @@ func (s *Service) startOwnRun(runs *sync.Map, op *Op, run func(ctx, life context
 	ctx, cancel := context.WithCancel(life)
 	ch := &cancelHandle{}
 	ch.cancel = func() { ch.cancelled.Store(true); cancel() }
+	ch.cut = cancel
 	s.cancels.Store(op.ID, ch)
 	s.bg.Add(1)
 	go func() {
@@ -62,12 +63,13 @@ func (s *Service) startOwnRun(runs *sync.Map, op *Op, run func(ctx, life context
 		defer close(done)
 		defer s.cancels.Delete(op.ID)
 		defer cancel()
+		defer func() { s.letGo(op.hold) }()
 		run(ctx, life, op, ch)
 	}()
 }
 
 // resumeKind starts every row of kind a previous process left behind
-// (Migrate put them back to pending), oldest first.
+// (reclaim put them back to pending), oldest first.
 func (s *Service) resumeKind(ctx context.Context, kind, what string, start func(*Op)) {
 	rows, err := s.db.QueryContext(ctx, s.q(`SELECT id FROM pending_ops WHERE kind=? AND status=? ORDER BY id ASC`),
 		kind, StatusPending)

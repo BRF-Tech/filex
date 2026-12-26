@@ -14,7 +14,7 @@
 // ⚠ No `electron` import, so node:test can drive it (the same boundary as
 // src/notifications.ts and src/account-state.ts).
 
-/** The two languages this app's own chrome is drawn in. */
+/** The two languages this app carries itself; a language pack brings others (src/pack-language.ts). */
 export type UiLocale = 'en' | 'tr';
 
 function primary(tag: string | null | undefined): string {
@@ -22,13 +22,12 @@ function primary(tag: string | null | undefined): string {
 }
 
 /**
- * The language this app draws its own chrome in, for an account's language
- * (users.locale) and the system's tag (app.getLocale()). The window and the
- * tray speak English and Turkish only, so an account in a language a language
- * pack adds on the server (`es`, `de`...) draws the window in the system's
- * guess - its notifications and the sync engine's messages are still said in
- * the account's own language by the server and the engine. No account (or one
- * whose language was never read): the system's.
+ * Which of its own two languages the app draws, for an account's language
+ * (users.locale) and the system's tag (app.getLocale()), while no language
+ * pack brings the app's texts in the account's (`es`, `de`...): the system's
+ * guess then - its notifications and the sync engine's messages are still said
+ * in the account's own language by the server and the engine. No account (or
+ * one whose language was never read): the system's.
  */
 export function uiLocaleFor(account: string | null | undefined, system: string): UiLocale {
   const a = primary(account);

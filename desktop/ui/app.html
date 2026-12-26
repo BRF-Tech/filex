@@ -141,6 +141,7 @@
         -webkit-app-region: drag;
         z-index: 220;   /* above #settings / #conn overlays, so it always drags */
       }
+      #titlebar { direction: ltr; }   /* the window's own buttons stay where the system has them */
       body.is-mac #titlebar { padding-left: 76px; }   /* room for traffic lights */
       #titlebar__brand {
         display: flex; align-items: center; gap: 8px;
@@ -191,7 +192,7 @@
         width: var(--rail);
         flex: 0 0 var(--rail);
         background: var(--fe-bg-elev);
-        border-right: 1px solid var(--fe-border);
+        border-inline-end: 1px solid var(--fe-border);
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -208,8 +209,8 @@
          supplies the contrast. */
       .slot.active::before {
         content: '';
-        position: absolute; left: 0; top: 50%; transform: translateY(-50%);
-        width: 3px; height: 26px; border-radius: 0 3px 3px 0;
+        position: absolute; inset-inline-start: 0; top: 50%; transform: translateY(-50%);
+        width: 3px; height: 26px; border-start-end-radius: 3px; border-end-end-radius: 3px;
         background: var(--fe-primary);
       }
       .avatar {
@@ -233,7 +234,7 @@
          opening anything. The ring is the rail's own ground, so the dot reads
          as cut out of it rather than stuck on top. */
       .avatar .dot {
-        position: absolute; right: -1px; bottom: -1px;
+        position: absolute; inset-inline-end: -1px; bottom: -1px;
         width: 12px; height: 12px; border-radius: 50%;
         border: 2.5px solid var(--fe-bg-elev);
       }
@@ -371,7 +372,7 @@
       .boot__err {
         margin-top: 14px; padding: var(--fe-gap-sm) var(--fe-gap); border-radius: var(--fe-radius);
         background: var(--fe-bg-elev); border: 1px solid var(--fe-danger);
-        color: var(--fe-danger); font-size: var(--fe-text-sm); overflow-wrap: anywhere; text-align: left;
+        color: var(--fe-danger); font-size: var(--fe-text-sm); overflow-wrap: anywhere; text-align: start;
       }
       .boot__actions { margin-top: var(--fe-gap-lg); display: flex; gap: var(--fe-gap-sm); }
 
@@ -599,12 +600,12 @@
       .segmented button {
         height: var(--fe-h-md);
         border: 0;
-        border-right: 1px solid var(--fe-border);
+        border-inline-end: 1px solid var(--fe-border);
         border-radius: 0;
         background: var(--fe-bg);
         color: var(--fe-text-muted);
       }
-      .segmented button:last-child { border-right: 0; }
+      .segmented button:last-child { border-inline-end: 0; }
       .segmented button.is-active {
         background: var(--fe-primary-soft);
         color: var(--fe-primary);
@@ -631,13 +632,14 @@
       .switch:disabled { opacity: .55; cursor: not-allowed; }
       .switch__knob {
         position: absolute;
-        top: 2px; left: 2px;
+        top: 2px; inset-inline-start: 2px;
         width: 16px; height: 16px;
         border-radius: 999px;
         background: var(--fe-bg);
         transition: transform 120ms ease;
       }
       .switch.is-on .switch__knob { transform: translateX(14px); }
+      [dir='rtl'] .switch.is-on .switch__knob { transform: translateX(-14px); }
       .tls-row { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--fe-border); gap: 12px; }
       .security-off { margin-top: 4px; font-size: var(--fe-text-sm, 12.5px); color: var(--fe-warning); }
 
@@ -669,7 +671,7 @@
       #pk-list li:hover { background: var(--fe-bg-hover); }
       /* #510: a file is chosen, not opened; the chosen one stays marked. */
       #pk-list li[aria-current="true"] { background: var(--fe-bg-selected); }
-      .dlg li .muted { margin-left: auto; }
+      .dlg li .muted { margin-inline-start: auto; }
     </style>
   </head>
   <body>
@@ -683,6 +685,8 @@
       <div id="main">
         <div id="explorer-host" style="flex:1;min-height:0;display:flex"></div>
         <div id="boot"></div>
+        <!-- "Send to filex": the main process fills it (main.ts fillSendInput). -->
+        <input id="send-files" type="file" multiple hidden />
         <section id="settings"></section>
         <section id="conn">
           <div id="conn-host"></div>
@@ -881,14 +885,23 @@
       // locale is the best guess.
       let LANG = (navigator.language || 'en').toLowerCase().startsWith('tr') ? 'tr' : 'en';
       function explorerLocale() {
-        // Packs translate the file surfaces; native chrome keeps its fallback.
-        return state.accountLocale || LANG;
+        // An account without a language leaves it to the explorer, which takes
+        // the first of this computer's languages the server has. The window
+        // chooses the same way (src/pack-language.ts), but may have no words
+        // of its own in it: LANG is what the window is drawn in.
+        return state.accountLocale || '';
       }
-      function applyLang(next) {
-        const lang = next === 'tr' || next === 'en' ? next : LANG;
-        const changed = lang !== LANG;
+      // A language pack's own words for this window (`desktop.window.*`), and
+      // whether they read from right to left.
+      let PACK = {};
+      function applyLang(next, pack, rtl) {
+        const lang = next || LANG;
+        const words = pack || {};
+        const changed = lang !== LANG || JSON.stringify(words) !== JSON.stringify(PACK);
         LANG = lang;
+        PACK = words;
         document.documentElement.lang = lang;
+        document.documentElement.dir = rtl ? 'rtl' : 'ltr';
         // The explorer is a web component that WATCHES its config, so the file
         // list switches language in place — no reload, and the folder you were
         // looking at stays open.
@@ -1088,7 +1101,7 @@
                                  'Sunucularındaki hiçbir uygulama henüz bir dosya türü açmıyor. Uygulamaları yönetici uygulama mağazasından ekler.'],
         'ow.apps_on':           ['{app} on {server}', '{server} üzerinde {app}'],
         'ow.apps_office_ds':    ['Office documents also open with the Document Server on {servers}.', 'Ofis belgeleri {servers} üzerindeki Document Server ile de açılır.'],
-        'ow.apps_unasked':      ['{servers} did not answer; what it said last is kept.', '{servers} yanıt vermedi; en son söyledikleri tutuluyor.'],
+        'ow.apps_unasked':      ['{servers} did not answer; the last answer is kept.', '{servers} yanıt vermedi; en son söyledikleri tutuluyor.'],
         'ow.apps_read_at':      ['Last asked {when}', 'Son sorulma: {when}'],
         'ow.apps_reading':      ['Asking your servers…', 'Sunucularına soruluyor…'],
         'ow.apps_show':         ['Show the kinds', 'Türleri göster'],
@@ -1097,6 +1110,16 @@
         'ow.apps_choices':      ['When more than one of your servers opens a kind, filex asks where to open it. It remembers {n} of your answers.',
                                  'Bir türü birden fazla sunucun açıyorsa filex nerede açılacağını sorar. Cevaplarından {n} tanesini hatırlıyor.'],
         'ow.apps_forget':       ['Forget my answers', 'Cevaplarımı unut'],
+        // "Send to filex" in the system's file manager (src/send-menu.ts).
+        'send.menu_title':      ['“Send to filex” in your file manager', 'Dosya yöneticisinde “filex’e gönder”'],
+        'send.menu_win':        ['Right-click files or folders in File Explorer: “Send to filex”, or Send to › filex for more than 15 at once. On Windows 11 both are under “Show more options”. filex asks where they go before anything is sent.',
+                                 'Dosya Gezgini’nde dosya ya da klasörlere sağ tıkla: “filex’e gönder”; 15’ten fazlası için Gönder › filex. Windows 11’de ikisi de “Daha fazla seçenek göster” altındadır. Göndermeden önce filex nereye gideceklerini sorar.'],
+        'send.menu_linux':      ['Right-click files or folders: in GNOME Files under Scripts, in Thunar under Send To, in Dolphin, Nemo and PCManFM in the menu itself. filex asks where they go before anything is sent.',
+                                 'Dosya ya da klasörlere sağ tıkla: GNOME Dosyalar’da Betikler altında, Thunar’da Gönder altında, Dolphin, Nemo ve PCManFM’de menünün kendisinde. Göndermeden önce filex nereye gideceklerini sorar.'],
+        'send.menu_mac':        ['Adds “Send to filex” to Finder: right-click files or folders, Quick Actions. filex asks where they go before anything is sent.',
+                                 'Finder’a “filex’e gönder” ekler: dosya ya da klasörlere sağ tıkla, Hızlı İşlemler. Göndermeden önce filex nereye gideceklerini sorar.'],
+        'send.menu_none':       ['This copy of filex cannot add an entry to your file manager. Drag files into the window instead.',
+                                 'filex’in bu kopyası dosya yöneticisine bir öğe ekleyemez. Dosyaları pencereye sürükleyebilirsin.'],
         'ow.registered':        ['filex is listed under "Open with" for these files.',
                                  'filex bu dosyalar için “Birlikte aç” listesinde görünür.'],
         'ow.dev':               ['Only the installed app is registered with the system - a run from source is not.',
@@ -1130,7 +1153,7 @@
         'upd.current':          ['Up to date', 'Güncel'],
         'upd.unchecked':        ['Not checked yet', 'Henüz denetlenmedi'],
         'upd.available':        ['Version {v} found', '{v} sürümü bulundu'],
-        'upd.downloading':      ['Downloading… %{p}', 'İndiriliyor… %{p}'],
+        'upd.downloading':      ['Downloading… {p}%', 'İndiriliyor… %{p}'],
         'upd.ready':            ['Version {v} installs itself shortly', '{v} sürümü birazdan kendiliğinden kurulacak'],
         'upd.restart':          ['Install it now', 'Şimdi kur'],
         'upd.error':            ['Could not check for updates', 'Güncelleme denetlenemedi'],
@@ -1201,9 +1224,20 @@
         'pick.pick_storage':    ['Open a storage first, then choose a folder inside it.',
                                  'Önce bir depo aç, sonra içindeki klasörü seç.'],
       };
+      /** A pack's text where it fits the English one, in the plural form of its number (src/strings.ts packText, src/pack-language.ts fits). */
+      function packText(key, english, vars) {
+        const name = 'desktop.window.' + key.replace(/[^\w.]/g, '_');
+        const n = vars && vars.n !== undefined && String(vars.n).trim() !== '' ? Number(vars.n) : NaN;
+        const form = Number.isNaN(n) ? '' : new Intl.PluralRules(LANG).select(n);
+        const fits = (text, inWords) => text && text.length <= english.length * 4 + 100
+          && [...english.matchAll(/\{(\w+)\}/g)].every(([one]) => text.includes(one) || (inWords && one === '{n}'));
+        const own = form && PACK[name + '_' + form];
+        if (fits(own, ['zero', 'one', 'two'].includes(form))) return own;
+        return fits(PACK[name], false) ? PACK[name] : '';
+      }
       function T(key, vars) {
         const entry = STRINGS[key];
-        let s = entry ? (LANG === 'tr' ? entry[1] : entry[0]) : key;
+        let s = (entry && packText(key, entry[0], vars)) || (entry ? (LANG === 'tr' ? entry[1] : entry[0]) : key);
         if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(v);
         return s;
       }
@@ -1249,12 +1283,41 @@
       // Drag-out preparation progress — one subscriber, refreshed on mount.
       let explorerDragCb = null;
       let mountedFor = null;
+      /** #486 - the account whose explorer was mounted without a server. */
+      let offlineMount = null;
+      const OFFLINE_ASK_MS = 10000;
+      /**
+       * An explorer mounted without a server knows nothing of the account: its
+       * settings, permissions and apps. When the server answers, the explorer
+       * is told, and says itself when it can be mounted again (desktopSync
+       * `online`): not while an upload runs or a dialog is open in it. One that
+       * lost the server later needs none of this: its own next listing brings
+       * it back.
+       */
+      async function backOnline(account) {
+        const mine = explorer;
+        const waiting = () => offlineMount === account.id && explorer === mine;
+        while (waiting()) {
+          await new Promise((r) => setTimeout(r, OFFLINE_ASK_MS));
+          if (!waiting()) return;
+          try { await window.filexApp.storages(account.id); } catch {
+            // Refused now (401): the main process has marked the account.
+            try { state = await window.filexApp.getState(); } catch { continue; }
+            const now = (state.accounts || []).find((a) => a.id === account.id);
+            if (now && now.signedOut) { render(); return; }
+            continue;
+          }
+          // ⚠ Not the end of it: the explorer may have to wait before it can
+          // be mounted again, and the server be gone once more by then.
+          if (waiting()) await mine.askServer();
+        }
+      }
 
       // ── the explorer ──────────────────────────────────────────
       // Mounted once per account. `auth.token` is a FUNCTION, which the component
       // supports: the credential is fetched from the main process at call time
       // rather than being handed to this page up front and kept lying around.
-      // The application's own mark — the same folder-and-check the web app uses
+      // The application's own mark — the same folder with "fx" the web app uses
       // (web/src/components/LogoMark.vue), so the desktop and the browser are
       // recognisably one product. Fixed: it says filex, never which server.
       // gorunum:v1 — flat product blue, not the old indigo→violet gradient.
@@ -1271,10 +1334,8 @@
       const ICON_APP =
         '<svg viewBox="0 0 32 32" aria-hidden="true">' +
         '<rect width="32" height="32" rx="8" fill="var(--fe-primary, #2f6ceb)"/>' +
-        '<path d="M7 11a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V11z" ' +
-        'fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/>' +
-        '<path d="M11.5 17.5l3 2.5 5.5-6" fill="none" stroke="#fff" stroke-width="1.8" ' +
-        'stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        '<path d="M7.11 9.04h6.22l2.07 2.52h9.48a0.89 0.89 0 0 1 0.89 0.89v9.63a0.89 0.89 0 0 1 -0.89 0.89H7.11a0.89 0.89 0 0 1 -0.89 -0.89V9.93a0.89 0.89 0 0 1 0.89 -0.89z" fill="#fff" fill-opacity=".14" stroke="#fff" stroke-width="1.63" stroke-linejoin="round"/>' +
+        '<path d="M15.59 13.53Q15.26 13.4 14.96 13.4Q14.13 13.4 14.13 14.3V14.89H15.4V16.16H14.13V20.44H12.42V16.16H11.49V14.89H12.42V14.2Q12.42 13.25 13.04 12.67Q13.66 12.09 14.73 12.09Q15.24 12.09 15.59 12.2ZM21.15 14.89 19.32 17.58 21.14 20.44H19.16L18.36 18.95Q18.26 18.77 18.13 18.44H18.1Q18.02 18.67 17.88 18.93L17.07 20.44H15.1L16.99 17.67L15.22 14.89H17.21L18 16.44Q18.16 16.76 18.22 16.97H18.24Q18.33 16.71 18.47 16.44L19.28 14.89Z" fill="#fff"/></svg>';
 
       /**
        * The SAME mark, as something an `<img src>` can load — for the
@@ -1360,7 +1421,7 @@
        *  explorer's config (applyLang). */
       async function pickLanguage(code) {
         state = await window.filexApp.setSettings({ locale: code });
-        if (applyLang(state.effectiveLocale)) relabelStatic();
+        if (applyLang(state.effectiveLocale, state.packStrings, state.rtl)) relabelStatic();
         render();
         if ($('#settings').classList.contains('open')) renderSettings();
       }
@@ -1418,6 +1479,8 @@
        * mounted explorer (revealNotification) and then cleared.
        */
       let pendingReveal = null;
+      /** The next mount opens on Home: the one before it was there. */
+      let pendingHome = false;
 
       /**
        * Carry a destination out in the mounted explorer — the SAME code the
@@ -1507,6 +1570,9 @@
         }
         if (mountedFor === account.id) return;
         mountedFor = account.id;
+        offlineMount = null;
+        const onHome = pendingHome;
+        pendingHome = false;
         slot.innerHTML = '';
         showBoot(
           `<div class="boot__title">${esc(T('boot.connecting', { host: host(account.serverUrl) }))}</div>` +
@@ -1539,6 +1605,12 @@
           if (mountedFor !== account.id) return;
           const now = (state.accounts || []).find((a) => a.id === account.id);
           if (now && now.signedOut) { renderRail(); showSignedOut(now); return; }
+          // #486 - with folders kept on this computer the window opens on
+          // them; the explorer says that it is offline.
+          const kept = await window.filexApp.offlineStorages(account.id).catch(() => null);
+          if (mountedFor !== account.id) return;
+          if (kept && kept.length) { storages = kept; offlineMount = account.id; }
+          else {
           showBoot(
             `<div class="boot__title">${esc(T('boot.unreachable', { host: host(account.serverUrl) }))}</div>` +
             `<div class="boot__sub">${esc(T('boot.unreachable_sub'))}</div>` +
@@ -1551,6 +1623,7 @@
           );
           $('#boot-retry').addEventListener('click', () => { mountedFor = null; void mountExplorer(account); });
           return;
+          }
         }
         if (mountedFor !== account.id) return;   // switched away while loading
 
@@ -1566,13 +1639,14 @@
           // streams from its address instead of being fetched whole (#494).
           mediaRequestsSigned: true,
           storages,
+          ...(onHome ? { initialPath: '.home' } : {}),
           // gorunum:v3-shell — the product mark and wordmark at the far left
           // of the top bar. Without this the desktop window's top-left corner
           // is blank while the web app's is not: the same product, shipped two
           // ways, with a logo in only one of them. See brandMarkUrl().
           brand: { name: 'filex', markUrl: brandMarkUrl() },
-          // No `multiStorageRoot` and no `initialPath` (task #453): with
-          // nothing naming a storage the explorer opens the drives root, and
+          // No `multiStorageRoot`, and no `initialPath` but Home above
+          // (task #453): with nothing naming a storage the explorer opens the drives root, and
           // with one storage that storage, as on the web. A pending
           // notification or palette hit is carried out AFTER the mount, by the
           // explorer itself (revealIn below) — it navigates in place, so there
@@ -1620,16 +1694,27 @@
             // One subscriber — the mounted explorer. A rail switch remounts
             // and overwrites it, so a stale component never gets poked.
             onChange: (cb) => { explorerSyncCb = cb; },
+            offline: (remote) => window.filexApp.offlineList(account.id, remote),
+            openOffline: (remote) => window.filexApp.offlineOpen(account.id, remote),
+            online: (at) => {
+              if (offlineMount !== account.id || mountedFor !== account.id) return;
+              pendingHome = at === '.home';
+              const cut = at.indexOf('://');
+              if (cut > 0) pendingReveal = { kind: 'folder', storage: at.slice(0, cut), folder: at.slice(cut + 3) };
+              mountedFor = null;
+              void mountExplorer(account);
+            },
           },
           // Drag out — onto the desktop / into another app. The browser can drop
           // a single file through its own download path; folders and multi-select
-          // want REAL local paths, and this shell prepares them (src/dragout.ts).
+          // want REAL local paths, and this shell prepares them (src/drag-cache.ts).
           // The account id is captured here, at mount time: switching accounts on
           // the rail rebuilds the explorer from scratch.
           dragOut: {
             prepare: (items) => window.filexApp.dragPrepare(account.id, items),
             start: (items) => window.filexApp.dragStart(account.id, items),
             cancel: () => window.filexApp.dragCancel(),
+            release: () => window.filexApp.dragRelease(),
             stop: () => window.filexApp.dragStop(),
             onProgress: (cb) => { explorerDragCb = cb; },
           },
@@ -1732,6 +1817,117 @@
           pendingReveal = null;
           void revealIn(explorer, want);
         }
+        void offerSend();
+        if (offlineMount === account.id) void backOnline(account);
+      }
+
+      /**
+       * "Send to filex" (src/send.ts): files picked in the system's file
+       * manager wait in the main process for a folder. The explorer asks
+       * where, with its own folder chooser, and uploads them with its own
+       * upload; this page brings the question to the right account and passes
+       * the files through. Asked on the main process's word and after every
+       * mount: a sign-in, or another account chosen in the question itself,
+       * mounts the explorer again and the question is still open.
+       */
+      async function offerSend() {
+        let p = await window.filexApp.sendPending();
+        if (!p) return;
+        let lost = false;
+        if (!(state.accounts || []).length) state = await window.filexApp.getState();
+        const live = (state.accounts || []).filter((a) => !a.signedOut);
+        if (!live.length) return;
+        const active = live.find((a) => a.id === state.activeId);
+        if (!active) {
+          state = await window.filexApp.switchAccount(live[0].id);
+          render(); // its mount asks again
+          return;
+        }
+        if (!explorer || mountedFor !== active.id || typeof explorer.sendFiles !== 'function') return;
+        // The question is the explorer's: nothing may cover it.
+        toggleConnections(false);
+        toggleSettings(false);
+        const asked = explorer;
+        sendQuestion = new AbortController();
+        const answer = await asked.sendFiles({
+          signal: sendQuestion.signal,
+          names: p.names,
+          // Another send was being taken: what waits now may be other files,
+          // or nothing.
+          current: async () => {
+            const now = await window.filexApp.sendPending();
+            if (!now) return null;
+            p = now;
+            return now.names;
+          },
+          accounts: live.map(searchAccountRef),
+          account: active.id,
+          onAccount: async (id) => {
+            state = await window.filexApp.switchAccount(id);
+            render();
+          },
+          // One at a time: two sends would share the one file input.
+          load: () => (sendLoading = sendLoading.catch(() => {}).then(async () => {
+            const got = await loadSend(p.id);
+            lost = !got;
+            if (lost) throw new Error('these files are being sent already');
+            return got;
+          })),
+        });
+        // Taken by another question: that one ends it.
+        if (answer !== 'replaced' && !lost) await window.filexApp.sendEnd(p.id);
+      }
+
+      let sendLoading = Promise.resolve();
+      /** The question on screen: closing the window on it is a Cancel. */
+      let sendQuestion = null;
+
+      /** The picked files as the explorer uploads a dropped tree. */
+      async function loadSend(id) {
+        const plan = await window.filexApp.sendTake(id);
+        if (!plan) return null;
+        const input = $('#send-files');
+        const files = [];
+        const unreadable = [...plan.unreadable];
+        for (let from = 0; from < plan.count;) {
+          const part = await window.filexApp.sendFiles(id, from);
+          const got = part.files.length ? Array.from(input.files) : [];
+          if (part.next <= from || got.length !== part.files.length) throw new Error('the files could not be read');
+          got.forEach((file, i) => {
+            const { name, dir } = part.files[i];
+            // A link goes up under its own name, not that of the file it names.
+            files.push({ dir, file: file.name === name ? file : new File([file], name, { type: file.type, lastModified: file.lastModified }) });
+          });
+          unreadable.push(...part.unreadable);
+          from = part.next;
+        }
+        input.value = '';
+        return { dirs: plan.dirs, files, unreadable };
+      }
+
+      /** Where "Send to filex" stands on this computer (main.ts sendMenuState). */
+      let sendMenu = null;
+      function refreshSendMenu() {
+        window.filexApp.sendMenu().then((s) => {
+          if (JSON.stringify(s) === JSON.stringify(sendMenu)) return;
+          sendMenu = s;
+          if ($('#settings').classList.contains('open')) renderSettings();
+        }).catch(() => {});
+      }
+      function sendMenuCard() {
+        if (!sendMenu) return '';
+        const text = {
+          installer: 'send.menu_win', linux: 'send.menu_linux', mac: 'send.menu_mac', none: 'send.menu_none',
+        }[sendMenu.route];
+        const on = sendMenu.on;
+        return `
+          <div class="card" data-send-menu><div class="between">
+            <div style="min-width:0">
+              <div class="label">${esc(T('send.menu_title'))}</div>
+              <div class="muted">${esc(T(text))}</div>
+            </div>
+            ${sendMenu.route === 'mac' || sendMenu.route === 'linux' ? `<button class="switch ${on ? 'is-on' : ''}" id="send-menu-switch" role="switch" aria-checked="${on}" aria-label="${esc(T('send.menu_title'))}"><span class="switch__knob"></span></button>` : ''}
+          </div></div>`;
       }
 
       /**
@@ -1743,9 +1939,9 @@
        */
       async function openNotification(payload) {
         const dest = payload && payload.dest;
-        // A folder, the Trash view or an app's home view — the kinds main.ts
+        // A folder, the Trash view, an app's home view or a settings pane — the kinds main.ts
         // forwards (src/notifications.ts opensInWindow).
-        if (!dest || (dest.kind !== 'folder' && dest.kind !== 'trash' && dest.kind !== 'app')) return;
+        if (!dest || (dest.kind !== 'folder' && dest.kind !== 'trash' && dest.kind !== 'app' && dest.kind !== 'settings')) return;
         // ⚠ A click on a toast while the app sat in the tray OPENS this window,
         // and the main process sends the destination as soon as it has loaded —
         // before this page's first getState() has answered. Ask for the state
@@ -2256,7 +2452,7 @@
 
       function driveCard() {
         const active = state.accounts.find((a) => a.id === state.activeId);
-        if (!active) return '';
+        if (!active || (driveState && driveState.available === false)) return '';
         const plat = (driveState && driveState.platform) || 'win32';
         const note = plat === 'darwin' ? 'drive.note_mac' : plat === 'linux' ? 'drive.note_linux' : 'drive.note_win';
         const http = /^http:\/\//i.test(active.serverUrl);
@@ -2292,7 +2488,8 @@
 
       function openWithCard() {
         const ow = owState;
-        if (!ow) return '';
+        // The Mac App Store copy opens no documents from Finder (src/channel.ts → masSandbox).
+        if (!ow || state.updateChannel === 'mas') return '';
         const route = ow.defaultRoute;
         const hint = route === 'settings' ? 'ow.default_win'
           : route === 'xdg' ? 'ow.default_linux'
@@ -2313,6 +2510,7 @@
             <div class="muted">${esc(T(ow.registered ? 'ow.registered' : 'ow.dev'))}</div>
           </div>
           ${appKindsCard(ow.apps, store)}
+          ${sendMenuCard()}
           <div class="card"><div class="between">
             <div style="min-width:0">
               <div class="muted">${esc(T(hint, { store }))}</div>
@@ -2349,7 +2547,7 @@
         const sub = a.route === 'build' ? T('ow.apps_sub_build', { platform, n: String(a.packageKinds || 0) })
           : a.route === 'none' ? T('ow.apps_sub_none') : T('ow.apps_sub_dynamic');
         let when = '';
-        try { when = a.readAt ? new Date(a.readAt).toLocaleString(LANG === 'tr' ? 'tr-TR' : 'en-GB') : ''; } catch {}
+        try { when = a.readAt ? new Date(a.readAt).toLocaleString(LANG === 'en' ? 'en-GB' : LANG) : ''; } catch {}
         const list = owAppsOpen && rows.length ? `
             <div id="ow-apps-list" style="margin-top:8px">${rows.map((r) => `
               <div class="muted" style="overflow-wrap:anywhere"><code>.${esc(r.ext)}</code> - ${esc(r.openers
@@ -2401,7 +2599,7 @@
       }
 
       /** The store behind each channel of src/channel.ts — product names, not translated. */
-      const STORE_NAMES = { msstore: 'Microsoft Store', flatpak: 'Flathub', snap: 'Snap Store', aur: 'AUR' };
+      const STORE_NAMES = { msstore: 'Microsoft Store', mas: 'App Store', flatpak: 'Flathub', snap: 'Snap Store', aur: 'AUR' };
 
       /** The update row: what the app knows, plus the one button that matters. */
       function updateCard() {
@@ -2617,6 +2815,12 @@
           owAppsBusy = false;
           renderSettings();
         });
+        const sendSwitch = $('#send-menu-switch', el);
+        if (sendSwitch) sendSwitch.addEventListener('click', async () => {
+          sendMenu = await window.filexApp.sendSetMenu(sendSwitch.getAttribute('aria-checked') !== 'true');
+          renderSettings();
+        });
+        refreshSendMenu();
         const owAppsForget = $('#ow-apps-forget', el);
         if (owAppsForget) owAppsForget.addEventListener('click', async () => {
           try { applyOpenWith(await window.filexApp.openWithForgetChoices()); } catch {}
@@ -2783,7 +2987,7 @@
         state = await window.filexApp.getState();
         // The language the main process resolved (the choice, or the OS behind
         // 'system'). Everything already on screen is relabelled when it moves.
-        if (applyLang(state.effectiveLocale)) relabelStatic();
+        if (applyLang(state.effectiveLocale, state.packStrings, state.rtl)) relabelStatic();
         render();
         if ($('#settings').classList.contains('open')) renderSettings();
       }
@@ -2851,6 +3055,8 @@
       window.filexApp.onDragProgress((p) => {
         if (explorerDragCb) explorerDragCb(p);
       });
+      window.filexApp.onSendOffer(() => void offerSend());
+      window.filexApp.onSendWithdraw(() => sendQuestion?.abort());
       window.filexApp.onOpenSettings(() => toggleSettings(true));
       window.filexApp.onNotificationOpen((p) => void openNotification(p));
       window.filexApp.onNotificationUnread((p) => {

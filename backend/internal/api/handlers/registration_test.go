@@ -70,7 +70,13 @@ func (f signupFix) signUp(t *testing.T, body map[string]any) *httptest.ResponseR
 
 func (f signupFix) verify(t *testing.T, token string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/api/auth/register/verify", strings.NewReader(`{"token":`+strconvQuote(token)+`}`))
+	return f.verifyWith(t, token, signupPassword)
+}
+
+func (f signupFix) verifyWith(t *testing.T, token, password string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/register/verify",
+		strings.NewReader(`{"token":`+strconvQuote(token)+`,"password":`+strconvQuote(password)+`}`))
 	rec := httptest.NewRecorder()
 	f.reg.Verify(rec, req)
 	return rec
@@ -223,6 +229,53 @@ func TestRegister_VerificationWithoutApproval(t *testing.T) {
 	assert.Equal(t, "active", statusOf(t, rec))
 	code, _ := f.signIn(t, "ada@example.test")
 	assert.Equal(t, http.StatusOK, code)
+}
+
+// ⚠⚠ Anybody can sign up with somebody else's address. The mail then reaches
+// that person, and opening its link must not vouch for the stranger's account:
+// the password of the sign-up goes with it.
+func TestRegister_TheLinkAloneDoesNotVouchForAStrangersAccount(t *testing.T) {
+	f := newSignupFix(t, on(auth.RegistrationSetting, true), on(auth.RegistrationApprovalSetting, false))
+	sink := newSMTPSink(t)
+	f.reg.Mailer = sink.mailer(t, f.store)
+	ctx := context.Background()
+	// Mallory signs up as Alice.
+	require.Equal(t, "verify_email", statusOf(t, f.signUp(t, map[string]any{"email": "alice@example.test", "password": signupPassword, "locale": "en"})))
+	_, body := mailParts(t, sink.only(t))
+	m := regexp.MustCompile(`#verify=([^\s"<]+)`).FindStringSubmatch(body)
+	require.NotNil(t, m)
+
+	// Alice opens it.
+	rec := f.verifyWith(t, m[1], "")
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Equal(t, "password_required", statusOf(t, rec))
+	rec = f.verifyWith(t, m[1], "Alices-0wn-word!")
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	assert.Equal(t, "password_wrong", statusOf(t, rec))
+	assert.Equal(t, "password", readRefusal(t, rec).Field)
+	u, err := f.store.GetUserByEmail(ctx, "alice@example.test")
+	require.NoError(t, err)
+	assert.True(t, u.EmailUnconfirmed)
+	assert.False(t, u.Enabled)
+
+	// Guessing is limited, and a limit is not a spent link.
+	for i := 0; i < 9; i++ {
+		require.Equal(t, http.StatusForbidden, f.verifyWith(t, m[1], "Alices-0wn-word!").Code)
+	}
+	rec = f.verify(t, m[1])
+	assert.Equal(t, http.StatusTooManyRequests, rec.Code)
+	assert.Equal(t, "rate_limited", statusOf(t, rec))
+}
+
+// The address of an account that exists is taken in any spelling.
+func TestRegister_AnAddressIsTakenInAnySpelling(t *testing.T) {
+	f := newSignupFix(t, on(auth.RegistrationSetting, true))
+	_, err := f.store.CreateUser(context.Background(), "taken@example.test", "x", model.RoleUser, "en", "")
+	require.NoError(t, err)
+	for _, typed := range []string{" Taken@Example.test ", "ｔaken@example.test"} {
+		rec := f.signUp(t, map[string]any{"email": typed, "password": signupPassword})
+		assert.Equal(t, http.StatusConflict, rec.Code, "%q: %s", typed, rec.Body.String())
+	}
 }
 
 func TestRegister_FieldProblemsAndTheLimit(t *testing.T) {

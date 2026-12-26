@@ -22,6 +22,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/davlock"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2epolicy"
+	"github.com/brf-tech/filex/backend/internal/filelock"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/storage"
@@ -618,10 +619,6 @@ func TestChiMountPassesWebdavMethods(t *testing.T) {
 func TestALockSurvivesARestart(t *testing.T) {
 	ha := newHarness(t)
 	ha.addStorage(t, "depo", false, false)
-	lockDir := t.TempDir()
-	ha.h.cfg.LockDir = lockDir
-	ha.h.locks = mustLocks(t, lockDir)
-
 	resp := ha.req(t, http.MethodPut, "/dav/depo/kilit.txt", ha.adminEmail, ha.adminPass, "v1", nil)
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 
@@ -637,9 +634,9 @@ func TestALockSurvivesARestart(t *testing.T) {
 	lockToken := resp.Header.Get("Lock-Token")
 	require.NotEmpty(t, lockToken)
 
-	// filex restarts. Everything in memory is gone; only the data directory is
+	// filex restarts. Everything in memory is gone; only the database is
 	// left, which is exactly what a deploy looks like.
-	ha.h.locks = mustLocks(t, lockDir)
+	ha.h.locks = ha.afterRestart()
 
 	// The same client, the same token, its next save.
 	resp = ha.req(t, http.MethodPut, "/dav/depo/kilit.txt", ha.adminEmail, ha.adminPass, "v2",
@@ -654,9 +651,6 @@ func TestALockSurvivesARestart(t *testing.T) {
 		"a restart made a locked file writable by anybody")
 }
 
-func mustLocks(t *testing.T, dir string) *davlock.System {
-	t.Helper()
-	ls, err := davlock.New(dir)
-	require.NoError(t, err)
-	return ls
-}
+// afterRestart is the lock system the next start of the server has: only what
+// is in the database is left.
+func (ha *harness) afterRestart() *davlock.System { return davlock.New(filelock.New(ha.store)) }

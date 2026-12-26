@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
 )
@@ -70,5 +71,18 @@ func TestCollectFilesSkipsFilexsOwnDirectories(t *testing.T) {
 	}
 	if len(got) != 2 {
 		t.Errorf("walk returned %d files, want exactly the 2 real ones: %v", len(got), names)
+	}
+}
+
+// The form a client computes over its own copy of a folder (docs/API.md); the
+// desktop app's test holds the same value (desktop/test/zipfile.test.ts).
+func TestSignature_IsTheOneTheClientsCompute(t *testing.T) {
+	got := Signature([]File{
+		{Rel: "a/ş.txt", Size: 5, Mtime: time.Unix(1700000001, 999)},
+		{Rel: "a/e/", Mtime: time.Unix(0, 0)},
+		{Rel: "a/b.txt", Size: 3, Mtime: time.Unix(1700000000, 0)},
+	})
+	if got != "c89a0bfa642f2851" {
+		t.Fatalf("signature is %s", got)
 	}
 }

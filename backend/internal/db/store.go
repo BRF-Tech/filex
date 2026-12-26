@@ -145,6 +145,18 @@ type Store interface {
 	// many: the folders the trash purge keeps (trash.ErrRowsStillUnder,
 	// issue #383). See VanishedSQL.
 	ListHeldFolders(ctx context.Context, storageID int64, limit int) ([]HeldFolder, error)
+	// The file check (internal/filecheck, migration 00158). See FileDamageSQL.
+	// ListNodeIDsToCheck pages through the live files whose bytes are on
+	// their storage; RecordNodeDigest keeps the SHA-256 read for content that
+	// had none; the rest are the findings: files whose bytes are not the ones
+	// their digest was recorded for.
+	ListNodeIDsToCheck(ctx context.Context, afterID int64, limit int) ([]int64, error)
+	RecordNodeDigest(ctx context.Context, n *model.Node, digest string) error
+	MarkFileDamaged(ctx context.Context, d FileDamage) error
+	ClearFileDamage(ctx context.Context, nodeID int64) error
+	ForgetSettledFileDamage(ctx context.Context) error
+	ClaimUntoldFileDamage(ctx context.Context) (int, error)
+	ListFileDamage(ctx context.Context, limit int) ([]FileDamage, int, error)
 	// MarkNodeUnavailable records that the storage could not answer for the
 	// live row id (migration 00078, issue #104), and reports whether that
 	// changed the row. See NodeUnavailableSQL.
@@ -163,6 +175,11 @@ type Store interface {
 	// one. The common node reads do not carry it (model.Node.LinkState): a
 	// listing asks for its link rows' reasons with this.
 	NodeLinkStates(ctx context.Context, ids []int64) (map[int64]string, error)
+	// ListPathsFrom returns the path of every row, live or deleted, whose path
+	// begins with start, byte for byte and with or without the leading slash:
+	// for a trash key's time and random part, the rows of that one delete
+	// whatever its name was. start ends in an ASCII character.
+	ListPathsFrom(ctx context.Context, storageID int64, start string) ([]string, error)
 	// ListStaleNodesUnder is ListStaleNodes bounded to the rows strictly BELOW
 	// dir (the folder's own row excluded), matched exactly as ListNodesUnder
 	// matches — the tombstone candidates of a folder rescan.
@@ -261,6 +278,8 @@ type Store interface {
 	// Users
 	CreateUser(ctx context.Context, email, passwordHash, role, locale, tz string) (*model.User, error)
 	GetUser(ctx context.Context, id int64) (*model.User, error)
+	// GetUserByEmail is sql.ErrNoRows without one. ⚠ Every lookup by address
+	// ends with AtAddress: an engine's collation may answer another address.
 	GetUserByEmail(ctx context.Context, email string) (*model.User, error)
 	// Dual-side login (migration 00025): an account answers to its e-mail or
 	// its username. Reach these through identity.Resolve, not directly — the
@@ -319,7 +338,64 @@ type Store interface {
 	ListUsers(ctx context.Context) ([]*model.User, error)
 	CountUsers(ctx context.Context) (int64, error)
 	UpdateUserPassword(ctx context.Context, id int64, hash string) error
+	// LockUser holds the account's row until the transaction ctx carries
+	// (WithTx) ends, and reads it as it is now: a password change, a key being
+	// made for the account and a device being disconnected happen one after the
+	// other, on every engine. ⚠ Call it first in the transaction: on MySQL an
+	// earlier read fixes what the later ones see.
+	LockUser(ctx context.Context, id int64) (*model.User, error)
+	// UpdateUserEmail writes an address the CALLER vouches for: an
+	// administrator, the directory, the operating system. It clears
+	// model.User.EmailUnconfirmed and ends the change the person had asked
+	// for. ⚠ An address the person asks for themselves goes through
+	// PutEmailChange and is written by ApplyEmailChange once confirmed.
 	UpdateUserEmail(ctx context.Context, id int64, email string) error
+	// SetUserEmailUnconfirmed marks the address the account already has as
+	// one nobody confirmed (a sign-up, an SSO address its provider did not
+	// verify).
+	SetUserEmailUnconfirmed(ctx context.Context, id int64) error
+	// ConfirmUserEmail clears the mark, but only while the account's address
+	// is still email: it reports false when the address changed meanwhile, or
+	// the account is gone.
+	ConfirmUserEmail(ctx context.Context, id int64, email string) (bool, error)
+	// The address a person asked for on their own page (migration 00164,
+	// auth.EmailToken): one request per account, which replaces the earlier
+	// one. ⚠ It also ends with a new password, with the account switched off
+	// and with an address somebody else writes: those statements drop it.
+	// GetEmailChange is (nil, nil) without one.
+	GetEmailChange(ctx context.Context, userID int64) (*model.EmailChange, error)
+	ListEmailChanges(ctx context.Context) ([]*model.EmailChange, error)
+	PutEmailChange(ctx context.Context, c model.EmailChange) error
+	DropEmailChange(ctx context.Context, userID int64) error
+	// ApplyEmailChange writes the address of a request that still stands,
+	// confirmed, and ends it. false: the request was cancelled or replaced.
+	// A unique-constraint error: another account has the address by now.
+	ApplyEmailChange(ctx context.Context, c model.EmailChange) (bool, error)
+	// AddressHolder is the account that has this address in any spelling
+	// (identity.NormalizeAddress), 0 when none has.
+	AddressHolder(ctx context.Context, email string) (int64, error)
+	// The permanent identities people sign in with (migration 00164;
+	// auth.AccountByIdentity). GetUserIdentity is (nil, nil) when nobody is
+	// bound to it.
+	GetUserIdentity(ctx context.Context, provider string, tenantID int64, subject string) (*model.UserIdentity, error)
+	ListUserIdentities(ctx context.Context, userID int64) ([]*model.UserIdentity, error)
+	// BindUserIdentity binds an account that has no identity of the provider
+	// yet. It never replaces one: false when the account is bound to another
+	// identity of the provider, or the identity to another account, also when
+	// that happened a moment ago in another request.
+	BindUserIdentity(ctx context.Context, i model.UserIdentity) (bool, error)
+	// RebindUserIdentity writes the subject and the login address of a bind
+	// whose subject is still from. false: it is not any more.
+	RebindUserIdentity(ctx context.Context, i model.UserIdentity, from string) (bool, error)
+	ClearUserIdentities(ctx context.Context, userID int64) (bool, error)
+	// MoveUserIdentities follows an account to another tenant (0: the
+	// platform's own) for the providers whose identities are kept per tenant
+	// (model.UserIdentity.PerTenant). One the tenant already has an account
+	// for is dropped.
+	MoveUserIdentities(ctx context.Context, userID, tenantID int64) error
+	// FirstAuditRows is, for every account that wrote an audit row of this
+	// action, the id of its first one.
+	FirstAuditRows(ctx context.Context, action string) (map[int64]int64, error)
 	UpdateUserDisplayName(ctx context.Context, id int64, displayName string) error
 	// UpdateUserAvatar sets (or clears, with "") the profile picture — a small
 	// data: URI or an http(s)/site-relative URL. Validation lives at the API
@@ -444,6 +520,32 @@ type Store interface {
 	GetUploadDeletion(ctx context.Context, tokenHash string) (*model.UploadDeletion, error)
 	// DeleteUploadDeletion: ok = this call spent the link.
 	DeleteUploadDeletion(ctx context.Context, id int64) (bool, error)
+
+	// Imports from another cloud (migration 00156): a person's connections,
+	// the folders they import and what became of every file. Written once for
+	// every engine (ImportSQL). Get* answer sql.ErrNoRows when there is no
+	// such row. ⚠ An ImportSource's Secret and Spent are sealed by the caller.
+	SaveImportSource(ctx context.Context, s *model.ImportSource) (*model.ImportSource, error)
+	SetImportSecret(ctx context.Context, id int64, sealed string) error
+	TouchImportSource(ctx context.Context, id int64) error
+	SetImportSpent(ctx context.Context, id int64, sealed string) error
+	SetImportKeep(ctx context.Context, id int64, keep bool) error
+	GetImportSource(ctx context.Context, id int64) (*model.ImportSource, error)
+	ListImportSources(ctx context.Context, userID int64) ([]*model.ImportSource, error)
+	StaleImportSources(ctx context.Context, cutoff time.Time) ([]*model.ImportSource, error)
+	SpentImportSources(ctx context.Context) ([]*model.ImportSource, error)
+	SaveImportJob(ctx context.Context, j *model.ImportJob) (*model.ImportJob, error)
+	GetImportJob(ctx context.Context, id int64) (*model.ImportJob, error)
+	GetImportJobByOp(ctx context.Context, opID int64) (*model.ImportJob, error)
+	ListImportJobs(ctx context.Context, userID int64) ([]*model.ImportJob, error)
+	StartImportRun(ctx context.Context, id, opID int64, status string) error
+	SetImportCounts(ctx context.Context, id int64, c model.ImportCounts) error
+	EndImportRun(ctx context.Context, opID int64, status, errorCode string) error
+	DeleteImportJob(ctx context.Context, id, userID int64) (bool, error)
+	GetImportFile(ctx context.Context, importID int64, srcPath string) (*model.ImportFile, error)
+	GetImportFileAt(ctx context.Context, importID int64, dstPath, srcPath string) (*model.ImportFile, error)
+	SaveImportFile(ctx context.Context, f *model.ImportFile) error
+	ListImportFiles(ctx context.Context, importID int64, run int, state string, afterID int64, limit int) ([]*model.ImportFile, error)
 
 	// Storage plugins (migration 00029) — the admin's registration of an
 	// out-of-process storage driver; see internal/plugin. Runtime state is
@@ -706,6 +808,10 @@ type Store interface {
 	// fails before a single byte reaches the client, so a storage error does
 	// not silently eat one of the downloads the owner granted.
 	ReleaseShareDownload(ctx context.Context, id int64) error
+	// ClaimShareDownloadNotice takes the one notice a link owes its creator
+	// for its first download (migration 00157) and reports whether this call
+	// got it: false when the link was not asked to tell, or has told already.
+	ClaimShareDownloadNotice(ctx context.Context, id int64) (bool, error)
 	// ReserveShareUpload claims n files against a file request's total cap
 	// (max_uploads) and reports whether it got them - the same claim as
 	// ReserveShareDownload, for the same reason: a handler that read
@@ -1304,6 +1410,25 @@ type Store interface {
 	// conversation last used before beforeMs (unix milliseconds).
 	DeleteAssistantConversationsBefore(ctx context.Context, beforeMs int64) error
 
+	// The AI search index (migration 00159, internal/aisearch): the vectors a
+	// model made of files' text, in ordinary tables. Written once for every
+	// engine (AISearchSQL). Where a file is and who may see it are read from
+	// its node with every search, never from here.
+	GetAIDocument(ctx context.Context, nodeID int64) (*model.AIDocument, error)
+	ListAIDocuments(ctx context.Context, nodeIDs []int64) (map[int64]*model.AIDocument, error)
+	// PutAIDocument replaces everything indexed of one file.
+	PutAIDocument(ctx context.Context, d *model.AIDocument, vecs []model.AIVector) error
+	DeleteAIDocument(ctx context.Context, nodeID int64) error
+	ClearAIDocuments(ctx context.Context) error
+	AIIndexStats(ctx context.Context, profile string) (model.AIIndexStats, error)
+	// ListAICandidates pages by id through the live files of storageIDs the
+	// profile has vectors for; ListAIVectors reads the vectors of files the
+	// caller has already judged.
+	ListAICandidates(ctx context.Context, profile string, storageIDs []int64, after int64, limit int) ([]*model.Node, error)
+	ListAIVectors(ctx context.Context, nodeIDs []int64) ([]*model.AIVector, error)
+	// ListLiveFilesAfter pages by id through every live file.
+	ListLiveFilesAfter(ctx context.Context, after int64, limit int) ([]*model.Node, error)
+
 	// Plugin install requests (migration 00070, internal/pluginreq) — what an
 	// API key leaves instead of installing a plugin, for an administrator to
 	// approve or reject. Written once for every engine (PluginRequestSQL).
@@ -1459,6 +1584,9 @@ type Store interface {
 	// Editing together (migration 00107, internal/coedit, #189): see
 	// CoEditStore, which internal/coedit asks for by name.
 	CoEditStore
+
+	// Who is editing a file (migration 00155, internal/filelock).
+	FileLockStore
 
 	// Vault write locks (migration 00096, internal/vaultlock,
 	// docs/E2E-VAULT-FORMAT.md → The write lock): one row per tenant and

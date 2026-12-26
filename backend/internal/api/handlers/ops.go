@@ -904,6 +904,14 @@ func opInCallerRoot(ctx context.Context, store db.Store, op *ops.Op) bool {
 			return false
 		}
 		return true
+	case ops.OpRenameBatch:
+		pairs := op.Renames()
+		for _, p := range pairs {
+			if !in(op.StorageID, p.From) || !in(op.StorageID, p.To) {
+				return false
+			}
+		}
+		return len(pairs) > 0
 	case ops.OpRestore:
 		for _, s := range op.Sources {
 			id, err := strconv.ParseInt(s, 10, 64)
@@ -974,12 +982,14 @@ type opListRow struct {
 type opView struct {
 	*ops.Op
 	// Transfer: a copy or a move between two storages (ops.Op.IsTransfer),
-	// the only jobs that pause, resume and retry.
+	// the only jobs a person pauses and retries.
 	Transfer bool `json:"transfer"`
 	// CanPause follows Cancel's rule: anyone who sees the row (opsViewer).
 	CanPause bool `json:"can_pause"`
 	// CanResume and CanRetry are the person who queued it only (control): a
-	// replay bills their account and runs as them.
+	// replay bills their account and runs as them. A job the queue put on
+	// hold (ops.Op.OnHold), of any kind, an administrator resumes too: it is
+	// the job as it was asked for, which the server kept dying under.
 	CanResume bool `json:"can_resume"`
 	CanRetry  bool `json:"can_retry"`
 }
@@ -988,11 +998,17 @@ type opView struct {
 // asked o.sees (or listed it through opsViewer) before.
 func (o *Ops) view(r *http.Request, op *ops.Op) opView {
 	v := opView{Op: op, Transfer: op.IsTransfer()}
-	if !v.Transfer || !auth.TokenAllows(r.Context(), auth.VerbWrite) {
+	if !auth.TokenAllows(r.Context(), auth.VerbWrite) {
 		return v
 	}
-	u := auth.UserFrom(r.Context())
-	submitter := u != nil && op.ActorID != nil && *op.ActorID == u.ID
+	submitter := submitted(r, op)
+	if op.OnHold() {
+		v.CanResume = submitter || auth.CallerMayAdminister(r.Context())
+		return v
+	}
+	if !v.Transfer {
+		return v
+	}
 	switch op.Status {
 	case ops.StatusPending, ops.StatusRunning:
 		v.CanPause = true
@@ -1002,6 +1018,12 @@ func (o *Ops) view(r *http.Request, op *ops.Op) opView {
 		v.CanRetry = submitter
 	}
 	return v
+}
+
+// submitted reports whether the caller of r queued op.
+func submitted(r *http.Request, op *ops.Op) bool {
+	u := auth.UserFrom(r.Context())
+	return u != nil && op.ActorID != nil && *op.ActorID == u.ID
 }
 
 func newOpListRow(v opView) opListRow {
@@ -1225,12 +1247,22 @@ func (o *Ops) control(w http.ResponseWriter, r *http.Request, action string) {
 		o.controlResult(w, r, id, changed, err)
 		return
 	}
+	if action == "resume" && op.OnHold() && (!op.IsTransfer() || !submitted(r, op)) {
+		// The submitter's own transfer is judged again below, as any replay.
+		if !submitted(r, op) && !auth.CallerMayAdminister(r.Context()) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "only the submitter or an administrator can resume a job on hold"})
+			return
+		}
+		changed, err := o.Service.ResumeHeld(r.Context(), id)
+		o.controlResult(w, r, id, changed, err)
+		return
+	}
 	if (op.Kind != ops.OpCopy && op.Kind != ops.OpMove) || op.StorageID == op.DestStorageID || (action == "resume") != (op.Status == ops.StatusPaused) {
 		o.controlResult(w, r, id, false, nil)
 		return
 	}
 	// Do not bill another person's account for a replay.
-	if u := auth.UserFrom(r.Context()); op.ActorID == nil || u == nil || *op.ActorID != u.ID {
+	if !submitted(r, op) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "only the submitter can replay a transfer"})
 		return
 	}

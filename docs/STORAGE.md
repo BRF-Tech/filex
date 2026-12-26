@@ -199,9 +199,9 @@ one order, decided in three layers - the most personal wins:
 3. **Creation order**, when neither has been set - what every install showed
    before this existed.
 
-![A storage row's order menu in the navigation panel](https://filex.sh/shots/sidenav/storage-order-menu-1440.cb8c28254ec6.png)
+![A storage row's order menu in the navigation panel](https://filex.sh/shots/sidenav/storage-order-menu-1440.e7435ec4f1df.png)
 
-![The admin Storages table while a row is dragged by its handle: the row in hand is faded, the line shows where it lands](https://filex.sh/shots/sidenav/admin-storages-order-1440.6bbbd3383337.png)
+![The admin Storages table while a row is dragged by its handle: the row in hand is faded, the line shows where it lands](https://filex.sh/shots/sidenav/admin-storages-order-1440.c1a00a08f627.png)
 
 A storage the person's own order does not name - one added after they
 arranged theirs, or one they could not see then - keeps the position the
@@ -503,9 +503,9 @@ Capabilities: read, write, move, copy, delete, mkdir, **live change events**
 (fsnotify).
 
 **Path traversal.** A `..` segment can never leave the configured folder, on
-any host. Wire paths use `/`; on Windows a `\` is treated as a separator too,
-and on Linux it is treated as an ordinary character in a file name, because
-that is what each host means by it.
+any host. Paths use `/`. On a Windows host, and on an SMB share, a path with a
+`\` in it names nothing and is refused, so that a file has one path; on Linux it
+is an ordinary character in a file name.
 
 > ⚠ **Fixed in v0.43.0 - this was not true before.** On a **Windows** host a
 > backslash payload escaped the folder: `?action=index&path=..\other-storage`

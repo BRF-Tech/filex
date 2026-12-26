@@ -103,11 +103,11 @@ type NotificationE2EName struct {
 
 // NotificationTargetKind says WHAT a notification is about, so a click on it
 // can go somewhere. It is a closed set on purpose: every click surface (bell
-// row, browser notification, desktop notification) switches on these five and
+// row, browser notification, desktop notification) switches on these and
 // nothing else, which is what keeps the three from disagreeing.
 type NotificationTargetKind string
 
-// The five target kinds. "none" is a real answer, not a missing one — an
+// The target kinds. "none" is a real answer, not a missing one — an
 // event about the whole instance (a replica failure, an available update)
 // has nothing to open, and saying so is better than inventing a path.
 const (
@@ -132,6 +132,10 @@ const (
 	// than about a file. No storage, no path. A click surface that has no
 	// such page (the desktop app) brings its window forward and stops.
 	TargetApp NotificationTargetKind = "app"
+	// TargetSettings opens a pane (ID) of the reader's own settings dialog, or
+	// their API keys ("api-keys"): a notice about their account, not about a
+	// file.
+	TargetSettings NotificationTargetKind = "settings"
 )
 
 // NotificationTarget is the typed "where does this go" of one notification.
@@ -151,7 +155,7 @@ type NotificationTarget struct {
 	Storage string                 `json:"storage,omitempty"`
 	Path    string                 `json:"path,omitempty"`
 	// ID is the opaque id of a target that is not a path — the share token
-	// for TargetShare.
+	// for TargetShare, the pane for TargetSettings.
 	ID string `json:"id,omitempty"`
 	// Open, when set, says what to do once the file is reached: start an
 	// app-plugin action or view on it (a "sign this" notification lands the
@@ -229,6 +233,11 @@ type BroadcastFilter struct {
 	Only []string
 	// Except leaves out the broadcasts of these events.
 	Except []string
+	// Events, when not empty, admits only rows of these events, the reader's
+	// own too: a person who switched their bell off is still told the few
+	// things nobody can switch off (notify unmutable). Ignored by the
+	// admin-global read.
+	Events []string
 	// ReaderID is whose read state a broadcast carries in this read
 	// (migration 00056). For that reader a broadcast is read when it is at or
 	// below their "mark all read" point, when they marked it on its own, or

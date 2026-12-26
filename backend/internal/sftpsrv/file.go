@@ -13,6 +13,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/pkg/sftp"
 
@@ -20,8 +21,10 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/filebody"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/protoperm"
 	"github.com/brf-tech/filex/backend/internal/storage"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // Reading and writing, written for the concurrency the library actually has.
@@ -297,7 +300,7 @@ func (f *fs) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 		return nil, err
 	}
 	os.Remove(spool.Name()) // unlinked: a crash leaves nothing behind
-	return &writer{fs: f, target: t, drv: drv, spool: spool}, nil
+	return &writer{fs: f, target: t, drv: drv, spool: spool, began: time.Now()}, nil
 }
 
 // writer spools an upload and commits it on Close.
@@ -306,6 +309,7 @@ type writer struct {
 	target target
 	drv    storage.Driver
 	spool  *os.File
+	began  time.Time // when the client opened it (protocolsync.UploadBegan)
 
 	mu      sync.Mutex
 	high    int64 // the highest offset written, i.e. the object's size
@@ -374,6 +378,13 @@ func (w *writer) Close() error {
 	digest := md5.New()
 	body := io.TeeReader(io.LimitReader(w.spool, w.high), digest)
 	writer, _ := w.drv.(storage.Writer)
+	// One writer of a file at a time (writehook.Turn): not between the version
+	// another surface takes of it and that surface's own write.
+	done, err := writehook.Turn(ctx, w.target.Storage.ID, w.target.Rel)
+	if err != nil {
+		return mapStorageErr(err)
+	}
+	defer done()
 	if err := writer.Write(ctx, w.target.Rel, body, w.high); err != nil {
 		return mapStorageErr(err)
 	}
@@ -381,7 +392,7 @@ func (w *writer) Close() error {
 	// The same bookkeeping every other protocol does — node row, parent chain,
 	// search index, thumbnail, write hook — through the shared syncer rather
 	// than a copy of it.
-	w.fs.srv.syncer.Write(ctx, w.target.Storage, w.target.Rel, w.high, mimeOf(w.target.Rel))
+	w.fs.srv.syncer.Write(protocolsync.UploadBegan(ctx, w.began), w.target.Storage, w.target.Rel, w.high, mimeOf(w.target.Rel))
 	_ = hex.EncodeToString(digest.Sum(nil))
 	return nil
 }

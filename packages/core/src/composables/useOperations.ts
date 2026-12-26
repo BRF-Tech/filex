@@ -38,7 +38,7 @@ import { combineEstimates, createRateBook, type RateEstimate, type TotalEstimate
  *  queue kind this package has no drawing for is shown as. */
 export type OperationKind =
   | 'sync' | 'drag-out' | 'upload' | 'copy' | 'move' | 'delete' | 'rename' | 'restore' | 'purge' | 'convert'
-  | 'archive' | 'archive-create' | 'archive-extract' | 'plugin' | 'trash' | 'thumbs';
+  | 'archive' | 'archive-create' | 'archive-extract' | 'plugin' | 'trash' | 'thumbs' | 'import';
 export type OperationStatus = 'running' | 'done' | 'error' | 'aborted';
 
 /** What a publisher hands to `sync()` for one row. */

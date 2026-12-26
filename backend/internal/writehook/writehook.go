@@ -44,12 +44,13 @@ const (
 	// value until that endpoint is removed, so a webhook consumer reading
 	// the old path sees no change.
 	OriginShareX = "sharex"
-	OriginDAV    = "dav"  // WebDAV surface
-	OriginOps    = "ops"  // async ops worker (copy/move/delete)
-	OriginS3     = "s3"   // S3-compatible endpoint (internal/s3api)
-	OriginSFTP   = "sftp" // SFTP endpoint (internal/sftpsrv)
-	OriginFTP    = "ftp"  // FTPS endpoint (internal/ftpsrv)
-	OriginNFS    = "nfs"  // NFSv3 endpoint (internal/nfssrv)
+	OriginDAV    = "dav"    // WebDAV surface
+	OriginOps    = "ops"    // async ops worker (copy/move/delete)
+	OriginImport = "import" // an import from another cloud (handlers/imports_run.go)
+	OriginS3     = "s3"     // S3-compatible endpoint (internal/s3api)
+	OriginSFTP   = "sftp"   // SFTP endpoint (internal/sftpsrv)
+	OriginFTP    = "ftp"    // FTPS endpoint (internal/ftpsrv)
+	OriginNFS    = "nfs"    // NFSv3 endpoint (internal/nfssrv)
 	// OriginOnlyOffice is the document server writing an edited office
 	// document back through the save callback (internal/onlyoffice). It is a
 	// surface of its own and not "manager": the bytes are assembled and

@@ -76,7 +76,10 @@ compared the `sub` it kept (the security fix in the
    - an account bound to nobody yet is signed in to, and bound, only when the
      provider marks the address **`email_verified: true`** - or when the
      operator trusts the provider's addresses (below). Otherwise it is refused
-     (`email_unverified`) and left as it was.
+     (`email_unverified`) and left as it was;
+   - an account bound to nobody whose address **the person using it wrote** and
+     nobody confirmed is refused whatever the provider says
+     (`address_unconfirmed`, [below](#an-address-nobody-confirmed)).
 4. **No account:** [the first sign-in rule](LDAP.md#the-first-sign-in-rule-who-gets-an-account)
    decides, and the new account is bound at once. When the provider did not
    mark the address verified, the account is opened **switched off**: the
@@ -119,12 +122,186 @@ with a kept `sub`), off otherwise - and off on a fresh install. The card of the
 environment's OIDC says the same note then. Changing the setting on the page is
 audited (`changed_fields`, `oidc_trust_email_before` / `_after`).
 
+### How a person is recognised
+
+An address finds an account **once**: at a person's first sign-in through a
+provider. That sign-in binds the account to the permanent identity the provider
+knows the person by, and every later one finds the account by it. So a person
+who changes their address keeps their account, and somebody who is given their
+old address does not get it.
+
+| Provider | The permanent identity |
+|---|---|
+| OIDC | the issuer and the person's `sub` |
+| LDAP / Active Directory | `entryUUID` / `objectGUID` ([LDAP.md](LDAP.md)). A directory that lets filex read neither: the address the directory has for the person |
+| Windows | the account's SID |
+| Linux (PAM) | the user number together with the login name: a system gives a deleted account's number out again |
+| Header proxy | the header named by `id_header`, else the user header ([LDAP.md](LDAP.md#reverse-proxy-header-auth)) |
+
+Accounts that existed before 0.75 are bound at their person's next sign-in. An
+OIDC account that has signed in before, and a directory's with a permanent id,
+are bound already. ⚠ **The other providers kept no bind before 0.75**: Windows,
+PAM, the header proxy, and a directory without a permanent id. The first
+sign-in after the upgrade is a first match by address for everybody there, so
+an account whose address is [to be confirmed](#an-address-nobody-confirmed) is
+closed to its own person too until somebody confirms it: go through the
+**Waiting** filter of Admin → Users right after the upgrade. The rules of the first match are the same for every
+provider: an account bound to another person of that provider is refused
+(`identity_mismatch`) until an administrator
+[removes the bind](#removing-an-accounts-sso-bind), and an address
+[nobody confirmed](#an-address-nobody-confirmed) finds nothing.
+
+What this means for the providers that found an account by its address every
+time before 0.75:
+
+- **Windows and PAM.** An account deleted on the machine and made again under
+  the same name is another person: refused until an administrator removes the
+  bind. Somebody who signed in under two names (`CORP\alex` and
+  `alex@corp.example`) and had an account for each now reaches the one that was
+  bound first, under either name.
+- **Header proxy without `id_header`.** Somebody renamed at the proxy is
+  refused until an administrator removes the bind. Send a permanent id when
+  your proxy has one.
+- **A directory with no readable permanent id.** The person may change their
+  address here. An address changed in the directory is a new person to filex;
+  when that leaves them with a second account, let filex read `entryUUID` or
+  `objectGUID`. Once it can, each account is bound by it at the next sign-in.
+
+### Changing an email address
+
+An address is written on an account only once its owner is known.
+
+1. The person writes the new address on their profile page, with their current
+   password (an account that signs in elsewhere has none, and needs its browser
+   session). The account **keeps the address it has**.
+2. A link goes to the new address, in the person's language, and the address the
+   account has is told that a change was asked for. The profile page shows the
+   address that is waiting, with **Send the link again** and **Keep my address**.
+3. The person opens the link, **signed in to that account**, and confirms on the
+   page. Opening the page alone changes nothing, so a mail scanner that follows
+   links does not confirm anything, and nobody is signed in by it. The account
+   then has the new address, and the earlier one is told.
+
+⚠ **The link works only in a browser signed in to the account that asked.** A
+mailed link proves who reads the mailbox, not whose account it is. When
+somebody writes your address on their account, the link reaches you, and opening
+it gives them nothing.
+
+The link works for 24 hours and once. Another request, **Keep my address**, a new
+password, an administrator's change or refusal, and switching the account off
+all end it. Five requests at once, then one every ten minutes.
+
+**An address another account has is refused**, in any spelling: upper or lower
+case, spaces around it, another Unicode form of the same letters. When two people
+wait for one free address, the first to confirm has it and the other is told
+that it is taken. The same holds for a [sign-up](RBAC.md#open-registration).
+
+**Without a working mail server** the request waits for an administrator:
+Admin → Users shows it (filter **Waiting**) and the person's page has **Confirm
+the address** and **Turn down**. In the API, `PATCH
+/api/admin/users/{id}` with `{"confirm_email": "<the address asked for>"}` or
+`{"decline_email": true}`.
+
+**An administrator's own address** is written at once, but only by the
+administrator: signed in to filex, not through an API key (`403
+session_required`, whatever the key may do), and with their current password. An
+administrator's account with no password here needs the browser session alone.
+
+**In an app that works with a key** (the desktop app, an embedded explorer) the
+profile sends the person to filex in their browser for confirming an address;
+asking for another one works there with the password. An app from before 0.75
+does not ask for the password and shows why the address was not changed.
+
+Ten wrong passwords in a row, here or when changing the password, are the limit
+for an account; after that one a minute (`429 rate_limited`).
+
+### An address nobody confirmed
+
+`email_verified` says that the person signing in owns the address. It says
+nothing about the account here that carries the same address, so filex keeps
+that apart: an account is given to somebody by its address only when an
+administrator, the identity provider, the directory or a confirmed link put
+the address there.
+
+Two kinds of account can still have an address nobody confirmed: one whose
+person changed it before 0.75, and a [sign-up](RBAC.md#open-registration) that
+was let in without its link. They work as before, and are marked **Address to
+confirm** in **Admin → Users** (`email_unconfirmed: true` in the API). While one
+is marked, a **first** sign-in with that address through OIDC, LDAP, Windows, PAM
+or the header proxy is refused: the page says `address_unconfirmed`, the audit
+has `auth.first_login_refused` with that reason and the account's id. An account
+that is already bound to its person keeps signing in.
+
+What clears the mark:
+
+- **The person confirms it themselves.** Their profile page says that the
+  address is not confirmed and mails the link; a refused sign-in mails it too,
+  once an hour at most. As above, the link works only while they are signed in
+  to that account: whoever only owns the mailbox does not get the account, nor
+  vouches for it.
+- **An administrator confirms the address:** Admin → Users → the person →
+  **Confirm the address**, or tick several people in the **Waiting** filter and
+  confirm them together. In the API, `PATCH /api/admin/users/{id}`
+  `{"confirm_email": "ada@example.com"}` (also MCP `admin_users_update`). The
+  address is sent along so that one changed meanwhile is not confirmed unseen
+  (`409`, reason `email_changed`). An administrator's own account needs a
+  sign-in in a browser session, and a delegated administrator cannot confirm
+  their own address.
+- The directory writing the address it has for the person.
+
+Switching an account on, or approving it, does **not** confirm its address.
+
+⚠ **Confirm an address only when you know that it belongs to the person using
+the account.** At their next SSO sign-in whoever the identity provider names by
+it signs in to that account. Its password, open sessions, API keys, passkeys and
+connected devices go on working: nothing of it is reset. If the account is
+somebody else's, set another password or delete it, and let the right person's
+first sign-in open their own.
+
+**On the first start of 0.75** filex looks once through the audit log of a
+database that already had accounts and marks the ones whose address may be
+their person's own word:
+
+- the address is not the one an administrator made the account with, or the
+  account came from a sign-up whose link was never opened;
+- nothing says which address the account was made with (audit rows from before
+  0.43 do not), the person has saved their own page at least once, and the
+  account has a password of its own or is bound to SSO already. An SSO account
+  keeps opening for the person it is bound to; the mark is for a second
+  provider that names somebody else by the address.
+
+Not marked: administrators, accounts whose person never saved their page, the
+directory's own, and accounts whose address was the same before the first save
+of that page, as an earlier audit row says (the roles or permissions an
+administrator set name the account by its address). Somebody who only picked a
+language is then left alone.
+
+⚠ **An account with neither a password nor a bind is named, not marked.** Only
+its own provider can sign it in, and the mark would shut its person out. Its
+address may still have been changed before the upgrade: the start logs the ids
+of those whose person saved their page, and the audit row
+`auth.addresses_to_confirm` lists them as `check_user_ids`. Look at their
+addresses, and put right one that is not the person's, before you tell people
+that the upgrade is done.
+
+The start also logs how many accounts were marked, the same audit row lists
+their ids as `user_ids`, and the **Waiting** filter of Admin → Users shows them.
+
+**When that look fails** (the database did not answer), the server starts all
+the same and says so in the log. Until it has worked, nobody is signed in to an
+account for the first time by its address: the page says `address_unconfirmed`
+and the log says why. People already bound sign in as usual. filex tries again
+after half a minute and then at growing intervals, at most half an hour apart,
+and at every start; an address confirmed meanwhile stays confirmed.
+
 ### Removing an account's SSO bind
 
-**Admin → Users →** the person **→ Remove SSO bind** (after a question), or
+**Admin → Users →** the person **→ Remove the bind** (after a question), or
 `PATCH /api/admin/users/{id}` `{"sso_unlink": true}` (also MCP
-`admin_users_update`). The account's next SSO sign-in is matched by its address
-again, as a first sign-in is (rule 3, verified address or trusted provider). Use
+`admin_users_update`). Every bind of the account is removed: the SSO identity and
+the ones Windows, PAM, the header proxy or a directory without a permanent id
+keep. Its next sign-in through a provider is matched by its address again, as a
+first sign-in is (for OIDC rule 3, verified address or trusted provider). Use
 it when the identity provider gave the person a new identity, or when the
 provider moved to a new issuer address (a renamed Keycloak realm): until then
 every bound account of that provider answers `identity_mismatch`. A tenant's
@@ -552,6 +729,7 @@ refusal cannot loop.
 | Too many SSO sign-ins in flight on the server (a start refused) | `busy` | Too many sign-ins are in progress on this server. Try again in a few minutes. |
 | The account with this address (in the sign-in's tenant) is bound to no SSO identity yet, and the provider did not mark the address verified ([Which account an SSO sign-in opens](#which-account-an-sso-sign-in-opens)) | `email_unverified` | Your identity provider did not confirm that your email address is verified, so your account is not opened by the address alone. Contact your administrator. |
 | A first sign-in with an unverified address: the account was opened switched off, waiting for an administrator; also its later sign-ins until then | `account_pending` | Your account was opened and is waiting for your administrator's approval. Sign in again once it is approved. |
+| The account with this address (in the sign-in's tenant) got the address from the person using it, and nobody confirmed it ([An address nobody confirmed](#an-address-nobody-confirmed)) | `address_unconfirmed` | There is an account with your email address, but nobody has confirmed that the address belongs to the person using it, so it is not opened for you. Ask your administrator to confirm it. |
 | The account with this address (in the sign-in's tenant) is bound to another SSO identity | `identity_mismatch` | This account is bound to another SSO identity. Contact your administrator. |
 | On a multi-tenant install, the callback came back without the sign-in's flow cookie | `expired` | (the `expired` sentence above) |
 | **The e-mail address has an account in another tenant** - the sign-in is for one tenant, the account is another's | none | SSO sign-in failed. Try again, or sign in with password. |
@@ -583,8 +761,8 @@ the same `idp_denied`. A first-login refusal also writes the audit row
 `auth.first_login_refused`; an account opened waiting for approval,
 `auth.account_pending`.
 
-`email_unverified`, `account_pending` and `identity_mismatch` are said only
-about an account of the tenant the sign-in is for, so they tell nothing about
+`email_unverified`, `address_unconfirmed`, `account_pending` and
+`identity_mismatch` are said only about an account of the tenant the sign-in is for, so they tell nothing about
 another tenant either.
 
 The same sentences reach the sign-in page two other ways
@@ -702,11 +880,21 @@ only when its addresses all belong to their people
 ([why](#trust-this-providers-email-addresses)). Accounts already opened
 switched off are approved by switching them on in **Admin → Users**.
 
+### `address_unconfirmed` at somebody's first SSO sign-in
+The account with that address changed it itself, signed up with it, or was
+marked by the upgrade to 0.75. The refused sign-in mailed a link to the address:
+the person signs in to the account the way they always have and opens it. Or open
+the person in **Admin → Users** (the **Waiting** filter lists them), check that
+the account is theirs, and choose **Confirm the address**
+([why](#an-address-nobody-confirmed)).
+
 ### `identity_mismatch` after changing the identity provider
 The accounts are bound to the identity they signed in with, issuer included,
 and the new provider (or the renamed realm) is another issuer. Remove the bind
 of each account ([Removing an account's SSO bind](#removing-an-accounts-sso-bind));
-its next sign-in binds it to the new identity.
+its next sign-in binds it to the new identity. The same answer from Windows, PAM
+or the header proxy means that the machine or the proxy knows somebody else by
+that name now ([How a person is recognised](#how-a-person-is-recognised)).
 
 ### User logs in but isn't admin
 The mapping is applied at every sign-in, so the person has to sign in again after

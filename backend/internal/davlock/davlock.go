@@ -1,467 +1,368 @@
-// Package davlock is the WebDAV lock system, and it exists because the one
-// filex shipped with was a lie.
+// Package davlock is the WebDAV lock system: golang.org/x/net/webdav's
+// LockSystem over filex's one table of file locks (internal/filelock), and
+// the Handler that ends the locks the library leaves behind (handler.go).
 //
-// # What was wrong
+// # Where a lock is
 //
-// /dav used webdav.NewMemLS(). It implements RFC 4918 class-2 locking
-// correctly — the semantics below are its algorithm — but it holds every lock
-// in a Go map, so the locks last exactly as long as the process. Restart filex,
-// deploy a new version, let the container be rescheduled, and EVERY lock
-// silently ceases to exist.
+// The library's own webdav.NewMemLS keeps every lock in a Go map, so a restart
+// silently forgot them all: a client that took a lock before a deploy presented
+// a token that named nothing afterwards, its PUT got 412, and the server would
+// meanwhile have let somebody else lock the same file. A lock a client took is
+// therefore in the table, by the hash of its token, and the token goes on
+// meaning the same lock across a restart. A mounted drive's locks are in the
+// same table, so the two stop each other, and so do two filex processes on one
+// database.
 //
-// That matters because of what a client does with a lock. Windows Explorer and
-// macOS Finder take one before they write, hold it across the whole edit, and
-// present the token on the PUT. After a restart the token names nothing, the
-// PUT gets 412 Precondition Failed, and the person editing the file sees their
-// save fail with no explanation — while the server, having forgotten, would
-// happily let a SECOND client lock and write the same file. The lock said
-// "exclusive" and stopped being true without telling anybody.
+// What belongs to one running request is NOT in the table (System.busy): the
+// hold the library takes on a path for a request that presented no lock, and
+// the claim on a lock whose token was presented. Nobody has such a hold's
+// token and it has no end; written down, one left by a server stopped in the
+// middle of an upload kept that path locked for good. ⚠ So two processes do
+// not see each other's running requests, only each other's locks.
 //
-// # What this does instead
-//
-// The same algorithm, with the lock table written to a file in the data
-// directory on every change and read back at boot — TOKENS INCLUDED, which is
-// the whole point: a client's token has to keep meaning the same lock across a
-// restart or the durability buys nothing.
-//
-// ⚠ What it does NOT do, stated plainly rather than implied: it is not a
-// distributed lock. Two filex processes serving the same storage each keep
-// their own file and would each grant a lock the other does not know about. One
-// process per deployment is filex's shape today; if that ever changes, this is
-// the thing that has to move into the database, and the honest place to say so
-// is here rather than in an incident.
-//
-// ⚠ WebDAV locks are advisory in the first place (RFC 4918 §6.3): they
-// coordinate polite clients, they do not stop the S3 endpoint or the web
-// explorer from writing the same file. That is the protocol's design, not a gap
-// here.
-//
-// When a lock ends without an UNLOCK or its time running out - what it is on
-// was deleted or moved - is Handler's (handler.go).
+// ⚠ WebDAV locks are advisory (RFC 4918 §6.3): they coordinate polite clients,
+// they do not stop the S3 endpoint or the web explorer from writing the same
+// file. That is the protocol's design, not a gap here.
 package davlock
 
 import (
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
-	"fmt"
+	"context"
+	"errors"
 	"log/slog"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/net/webdav"
+
+	"github.com/brf-tech/filex/backend/internal/filelock"
+	"github.com/brf-tech/filex/backend/internal/model"
 )
 
-// Lock is one held lock. It is also the on-disk record, so the JSON tags are
-// part of the file format.
-type Lock struct {
-	Token     string    `json:"token"`
-	Root      string    `json:"root"`
-	Duration  int64     `json:"duration_ns"`
-	OwnerXML  string    `json:"owner_xml"`
-	ZeroDepth bool      `json:"zero_depth"`
-	Expiry    time.Time `json:"expiry"`
-
-	// held is in-flight request state: webdav.LockSystem.Confirm claims a lock
-	// for the duration of one request and releases it afterwards.
-	//
-	// ⚠ Deliberately NOT persisted. After a restart no request is in flight, so
-	// a held flag read back from disk would mark a lock permanently claimed and
-	// every later Confirm on it would fail — a durable lock that can never be
-	// used again is worse than no durability.
-	held bool `json:"-"`
-
-	// passing is one request's own hold on a path, for a request that
-	// presented no lock (hold). ⚠ Never persisted either, for the same reason:
-	// nobody has its token and it has no end, so one read back after a restart
-	// in the middle of an upload kept that path locked for good.
-	passing bool `json:"-"`
-}
-
-func (l *Lock) details() webdav.LockDetails {
-	return webdav.LockDetails{
-		Root:      l.Root,
-		Duration:  time.Duration(l.Duration),
-		OwnerXML:  l.OwnerXML,
-		ZeroDepth: l.ZeroDepth,
-	}
-}
-
-// System is a durable webdav.LockSystem.
+// System is the lock state every request of a WebDAV server shares.
 type System struct {
-	path string
+	table *filelock.Service
 
-	mu    sync.Mutex
-	locks map[string]*Lock // by token
+	mu sync.Mutex
+	// busy is what running requests hold, by token.
+	busy map[string]hold
 }
 
-var _ webdav.LockSystem = (*System)(nil)
-
-// New opens (or creates) a lock system backed by `<dir>/dav-locks.json`.
-//
-// A missing or unreadable file is not an error: the locks are then simply
-// empty, which is exactly what memLS gave and no worse. Refusing to start /dav
-// because a cache file is corrupt would trade a small problem for an outage.
-func New(dir string) (*System, error) {
-	if dir == "" {
-		return nil, fmt.Errorf("davlock: no directory")
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("davlock: %w", err)
-	}
-	s := &System{path: filepath.Join(dir, "dav-locks.json"), locks: map[string]*Lock{}}
-	s.load()
-	return s, nil
+// hold is a path a running request has to itself. passing: the request's own
+// (it presented no lock); otherwise the claim on a lock in the table, which
+// stands for as long as the request runs even if the lock runs out meanwhile.
+type hold struct {
+	at       filelock.Place
+	infinite bool
+	passing  bool
 }
 
-// NewMemory returns a lock system that never touches the disk. For tests, and
-// for a deployment that would rather have memLS's behaviour back.
-func NewMemory() *System { return &System{locks: map[string]*Lock{}} }
+// New is a lock system over table.
+func New(table *filelock.Service) *System {
+	return &System{table: table, busy: map[string]hold{}}
+}
 
-// Len reports how many locks are held, for a status page or a test.
-func (s *System) Len() int {
+// NewMemory is a lock system whose locks end with the process, for a server
+// without a database.
+func NewMemory() *System { return New(filelock.NewMemory()) }
+
+// Running is how many paths running requests hold for themselves.
+func (s *System) Running() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.locks)
+	n := 0
+	for _, h := range s.busy {
+		if h.passing {
+			n++
+		}
+	}
+	return n
 }
 
-// ───────────────────────────── webdav.LockSystem ─────────────────────────────
+// claim adds h under token unless a running request is in its way.
+func (s *System) claim(token string, h hold) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, b := range s.busy {
+		if b.at.Storage == h.at.Storage && model.FileLockInTheWay(b.at.Rel, b.infinite, h.at.Rel, h.infinite) {
+			return false
+		}
+	}
+	s.busy[token] = h
+	return true
+}
+
+// claimLocks claims every lock of ls, or none.
+func (s *System) claimLocks(ls map[string]*model.FileLock) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for token := range ls {
+		if _, held := s.busy[token]; held {
+			return false
+		}
+	}
+	for token, l := range ls {
+		s.busy[token] = hold{at: filelock.Place{Storage: l.StorageID, Rel: l.Rel}, infinite: l.Infinite}
+	}
+	return true
+}
+
+func (s *System) held(token string) (hold, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h, ok := s.busy[token]
+	return h, ok
+}
+
+func (s *System) letGo(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.busy, token)
+}
+
+// Session is the lock system as one caller sees it: the names the library
+// speaks are the caller's (place), and the locks it takes are the caller's.
+type Session struct {
+	sys *System
+	ctx context.Context
+	// place is where a name is; nil = the name itself, in storage 0.
+	place func(ctx context.Context, name string) (filelock.Place, error)
+	who   filelock.Holder
+	// storage is where a token presented without a name is looked for.
+	storage func() (int64, error)
+}
+
+var _ webdav.LockSystem = (*Session)(nil)
+
+// Session is the lock system for a caller whose names are paths of storage 0.
+func (s *System) Session(ctx context.Context, who filelock.Holder) *Session {
+	return &Session{sys: s, ctx: ctx, who: who}
+}
+
+func (s *Session) at(name string) (filelock.Place, error) {
+	if s.place == nil {
+		return filelock.At(0, name), nil
+	}
+	return s.place(s.ctx, name)
+}
+
+func (s *Session) byToken(now time.Time, token string) (*model.FileLock, error) {
+	var storage int64
+	if s.storage != nil {
+		var err error
+		if storage, err = s.storage(); err != nil {
+			return nil, err
+		}
+	}
+	return s.sys.table.ByToken(s.ctx, now, storage, token)
+}
 
 // Confirm claims the locks that cover name0/name1 for one request.
-func (s *System) Confirm(now time.Time, name0, name1 string, conditions ...webdav.Condition) (func(), error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.expire(now)
-
-	var l0, l1 *Lock
-	if name0 != "" {
-		if l0 = s.lookup(slashClean(name0), conditions...); l0 == nil {
+func (s *Session) Confirm(now time.Time, name0, name1 string, conditions ...webdav.Condition) (func(), error) {
+	claims := map[string]*model.FileLock{}
+	for _, name := range []string{name0, name1} {
+		if name == "" {
+			continue
+		}
+		token, l, err := s.lookup(now, name, conditions...)
+		if err != nil {
+			return nil, err
+		}
+		if l == nil {
 			return nil, webdav.ErrConfirmationFailed
 		}
+		// One lock can cover both names.
+		claims[token] = l
 	}
-	if name1 != "" {
-		if l1 = s.lookup(slashClean(name1), conditions...); l1 == nil {
-			return nil, webdav.ErrConfirmationFailed
-		}
-	}
-	// One lock can cover both names; holding it twice would deadlock the
-	// release.
-	if l1 == l0 {
-		l1 = nil
-	}
-	if l0 != nil {
-		l0.held = true
-	}
-	if l1 != nil {
-		l1.held = true
+	if !s.sys.claimLocks(claims) {
+		return nil, webdav.ErrConfirmationFailed
 	}
 	return func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if l1 != nil {
-			l1.held = false
-		}
-		if l0 != nil {
-			l0.held = false
+		for token := range claims {
+			s.sys.letGo(token)
 		}
 	}, nil
 }
-
-// Create takes a new lock, or refuses with ErrLocked (→ 423).
-func (s *System) Create(now time.Time, details webdav.LockDetails) (string, error) {
-	return s.create(now, details, false)
-}
-
-// hold is Create for a request's own hold on a path: it stops everybody else
-// as a lock does, ends with the request, and is never written down.
-func (s *System) hold(now time.Time, details webdav.LockDetails) (string, error) {
-	return s.create(now, details, true)
-}
-
-func (s *System) create(now time.Time, details webdav.LockDetails, passing bool) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.expire(now)
-
-	root := slashClean(details.Root)
-	if !s.canCreate(root, details.ZeroDepth) {
-		return "", webdav.ErrLocked
-	}
-	token, err := newToken()
-	if err != nil {
-		return "", err
-	}
-	l := &Lock{
-		Token:     token,
-		Root:      root,
-		Duration:  int64(details.Duration),
-		OwnerXML:  details.OwnerXML,
-		ZeroDepth: details.ZeroDepth,
-		passing:   passing,
-	}
-	if details.Duration >= 0 {
-		l.Expiry = now.Add(details.Duration)
-	}
-	s.locks[token] = l
-	if !passing {
-		s.save()
-	}
-	return token, nil
-}
-
-// Refresh extends a lock's life.
-func (s *System) Refresh(now time.Time, token string, duration time.Duration) (webdav.LockDetails, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.expire(now)
-
-	l := s.locks[token]
-	if l == nil {
-		return webdav.LockDetails{}, webdav.ErrNoSuchLock
-	}
-	if l.held {
-		return webdav.LockDetails{}, webdav.ErrLocked
-	}
-	l.Duration = int64(duration)
-	if duration >= 0 {
-		l.Expiry = now.Add(duration)
-	} else {
-		l.Expiry = time.Time{}
-	}
-	s.save()
-	return l.details(), nil
-}
-
-// Unlock releases a lock.
-func (s *System) Unlock(now time.Time, token string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.expire(now)
-
-	l := s.locks[token]
-	if l == nil {
-		return webdav.ErrNoSuchLock
-	}
-	if l.held {
-		return webdav.ErrLocked
-	}
-	delete(s.locks, token)
-	if !l.passing {
-		s.save()
-	}
-	return nil
-}
-
-// end destroys the locks rooted at name or below it: the request that took
-// away what was there calls it (Handler). gone, when given, is asked for each
-// root first, outside the mutex - it is a question to a storage.
-//
-// ⚠ A HELD lock goes too, unlike in Unlock and expire. The request that holds
-// it is this one (its own token for what it deleted), or one still writing
-// under a folder that was deleted around it; either way what the lock was on
-// is gone. Its release only lets go of a lock no longer in the table. Another
-// request's passing hold is left alone: it ends with that request.
-func (s *System) end(name string, gone func(root string) bool) {
-	name = slashClean(name)
-	s.mu.Lock()
-	var on []*Lock
-	for _, l := range s.locks {
-		if !l.passing && (l.Root == name || isDescendant(l.Root, name)) {
-			on = append(on, l)
-		}
-	}
-	s.mu.Unlock()
-	if gone != nil {
-		// Root and Token never change once a lock is made.
-		on = slices.DeleteFunc(on, func(l *Lock) bool { return !gone(l.Root) })
-	}
-	if len(on) == 0 {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, l := range on {
-		delete(s.locks, l.Token)
-	}
-	s.save()
-}
-
-// ───────────────────────────────── the rules ─────────────────────────────────
 
 // lookup finds the lock that covers name and matches one of the conditions.
 //
 // The lock may be on an ANCESTOR of name: an infinite-depth lock on a
 // collection locks everything under it, which is how a client locks a folder
 // once and then writes twenty files inside it.
-func (s *System) lookup(name string, conditions ...webdav.Condition) *Lock {
+func (s *Session) lookup(now time.Time, name string, conditions ...webdav.Condition) (string, *model.FileLock, error) {
+	at, err := s.at(name)
+	if err != nil {
+		return "", nil, err
+	}
 	// ⚠ Condition.Not and Condition.ETag are not evaluated, the same gap
 	// x/net/webdav has. Every real client presents a plain token here; a
 	// condition this does not understand simply fails to match, which refuses
 	// the request rather than granting something unverified.
 	for _, c := range conditions {
-		l := s.locks[c.Token]
-		if l == nil || l.held {
+		if c.Token == "" {
 			continue
 		}
-		if name == l.Root {
-			return l
-		}
-		if l.ZeroDepth {
+		if _, held := s.sys.held(c.Token); held {
 			continue
 		}
-		if l.Root == "/" || strings.HasPrefix(name, l.Root+"/") {
-			return l
+		l, err := s.sys.table.ByToken(s.ctx, now, at.Storage, c.Token)
+		if err != nil {
+			return "", nil, err
+		}
+		if l != nil && model.FileLockInTheWay(l.Rel, l.Infinite, at.Rel, false) {
+			return c.Token, l, nil
 		}
 	}
-	return nil
+	return "", nil, nil
 }
 
-// canCreate reports whether a lock on name may be taken.
+// Create takes a new lock, or refuses with ErrLocked (→ 423).
 //
-// Three ways it may not, and all three are about the tree rather than the one
-// path: the exact path is locked; we want an infinite-depth lock and something
-// BELOW is locked; or something ABOVE holds an infinite-depth lock.
-func (s *System) canCreate(name string, zeroDepth bool) bool {
-	for _, l := range s.locks {
-		if l.Root == name {
-			return false
-		}
-		if !zeroDepth && isDescendant(l.Root, name) {
-			return false
-		}
-		if !l.ZeroDepth && isDescendant(name, l.Root) {
-			return false
-		}
-	}
-	return true
-}
-
-// isDescendant reports whether child is strictly below parent.
-func isDescendant(child, parent string) bool {
-	if parent == "/" {
-		return child != "/"
-	}
-	return strings.HasPrefix(child, parent+"/")
-}
-
-// expire drops the locks whose time is up.
-//
-// ⚠ A HELD lock is never expired. It is claimed by a request that is running
-// right now, and pulling it out from under that request is how a PUT ends up
-// writing through a lock it was told it holds.
-func (s *System) expire(now time.Time) {
-	changed := false
-	for token, l := range s.locks {
-		if l.held || l.Duration < 0 {
-			continue
-		}
-		if !l.Expiry.IsZero() && !now.Before(l.Expiry) {
-			delete(s.locks, token)
-			changed = true
-		}
-	}
-	if changed {
-		s.save()
-	}
-}
-
-// ─────────────────────────────── persistence ────────────────────────────────
-
-// save rewrites the lock file. Called with the mutex held.
-//
-// Best-effort by design: a lock that could not be written down is still a lock
-// that works until the process ends, which is memLS's behaviour — so a failure
-// here is logged and moved past rather than turned into a failed LOCK request.
-func (s *System) save() {
-	if s.path == "" {
-		return
-	}
-	out := make([]*Lock, 0, len(s.locks))
-	for _, l := range s.locks {
-		if !l.passing {
-			out = append(out, l)
-		}
-	}
-	buf, err := json.Marshal(out)
+// ⚠ An account that holds too many locks, and a path too long to be kept, are
+// refused the same way: 423 is the one refusal the library has, and a client
+// that cannot have the lock opens the file read-only, which is what is wanted.
+func (s *Session) Create(now time.Time, details webdav.LockDetails) (string, error) {
+	at, err := s.at(details.Root)
 	if err != nil {
-		slog.Warn("davlock: cannot encode locks", slog.String("err", err.Error()))
-		return
+		return "", err
 	}
-	// Written to a temp file and renamed: a crash mid-write must not leave a
-	// truncated file that loses every lock at the next boot.
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, buf, 0o600); err != nil {
-		slog.Warn("davlock: cannot write locks", slog.String("err", err.Error()))
-		return
-	}
-	if err := os.Rename(tmp, s.path); err != nil {
-		slog.Warn("davlock: cannot replace lock file", slog.String("err", err.Error()))
-		_ = os.Remove(tmp)
-	}
-}
-
-// load reads the lock file, dropping anything that expired while the process
-// was down.
-func (s *System) load() {
-	buf, err := os.ReadFile(s.path)
+	// Held as a running request's while the table is asked, so that an upload
+	// that began before the lock and one that begins now both count.
+	reserve, err := filelock.NewToken()
 	if err != nil {
-		return
+		return "", err
 	}
-	var in []*Lock
-	if err := json.Unmarshal(buf, &in); err != nil {
-		slog.Warn("davlock: lock file unreadable, starting empty",
-			slog.String("path", s.path), slog.String("err", err.Error()))
-		return
+	if !s.sys.claim(reserve, hold{at: at, infinite: !details.ZeroDepth, passing: true}) {
+		return "", webdav.ErrLocked
 	}
-	now := time.Now()
-	kept := 0
-	for _, l := range in {
-		if l == nil || l.Token == "" {
-			continue
-		}
-		if l.Duration >= 0 && !l.Expiry.IsZero() && !now.Before(l.Expiry) {
-			continue
-		}
-		// A request's own hold, written down by a filex older than `passing`
-		// and left behind when it was stopped: its request is over, and
-		// nothing else would ever end it.
-		if l.Duration < 0 && l.ZeroDepth && l.OwnerXML == "" {
-			slog.Info("davlock: dropped the hold of a request that was interrupted", slog.String("root", l.Root))
-			continue
-		}
-		l.held = false
-		s.locks[l.Token] = l
-		kept++
+	defer s.sys.letGo(reserve)
+	token, _, err := s.sys.table.Take(s.ctx, now, filelock.Want{
+		Place: at, Infinite: !details.ZeroDepth, Holder: s.who, OwnerXML: details.OwnerXML, For: details.Duration,
+	})
+	if errors.Is(err, filelock.ErrLocked) || errors.Is(err, filelock.ErrLimit) || errors.Is(err, filelock.ErrPathTooLong) {
+		return "", webdav.ErrLocked
 	}
-	if kept > 0 {
-		slog.Info("davlock: restored WebDAV locks", slog.Int("count", kept))
-	}
+	return token, err
 }
 
-// newToken returns an opaquelocktoken URI.
+// hold is a request's own hold on a path, for a request that presented no
+// lock: it stops everybody else as a lock does, ends with the request, and is
+// never written down.
+func (s *Session) hold(now time.Time, name string) (string, error) {
+	at, err := s.at(name)
+	if err != nil {
+		return "", err
+	}
+	token, err := filelock.NewToken()
+	if err != nil {
+		return "", err
+	}
+	if !s.sys.claim(token, hold{at: at, passing: true}) {
+		return "", webdav.ErrLocked
+	}
+	l, err := s.sys.table.On(s.ctx, now, at)
+	if err != nil {
+		// ⚠ Not a refusal: a lock warns, and a save is not lost because
+		// nobody can say whether there is one.
+		slog.Warn("webdav: the lock table does not answer, a request goes on without asking it", slog.String("err", err.Error()))
+	}
+	if l != nil {
+		s.sys.letGo(token)
+		return "", webdav.ErrLocked
+	}
+	return token, nil
+}
+
+// Refresh extends a lock's life.
+func (s *Session) Refresh(now time.Time, token string, duration time.Duration) (webdav.LockDetails, error) {
+	l, err := s.byToken(now, token)
+	if err != nil {
+		return webdav.LockDetails{}, err
+	}
+	if l == nil {
+		return webdav.LockDetails{}, webdav.ErrNoSuchLock
+	}
+	if _, held := s.sys.held(token); held {
+		return webdav.LockDetails{}, webdav.ErrLocked
+	}
+	ok, err := s.sys.table.Renew(s.ctx, now, l, duration)
+	if err != nil {
+		return webdav.LockDetails{}, err
+	}
+	if !ok {
+		return webdav.LockDetails{}, webdav.ErrNoSuchLock
+	}
+	return webdav.LockDetails{
+		Root:      "/" + l.Rel,
+		Duration:  time.Duration(l.DurationMs) * time.Millisecond,
+		OwnerXML:  l.OwnerXML,
+		ZeroDepth: !l.Infinite,
+	}, nil
+}
+
+// Unlock releases a lock, or a request's own hold.
+func (s *Session) Unlock(now time.Time, token string) error {
+	if h, held := s.sys.held(token); held {
+		if !h.passing {
+			return webdav.ErrLocked
+		}
+		s.sys.letGo(token)
+		return nil
+	}
+	l, err := s.byToken(now, token)
+	if err != nil {
+		return err
+	}
+	if l == nil {
+		return webdav.ErrNoSuchLock
+	}
+	return s.sys.table.Release(s.ctx, l)
+}
+
+// end destroys the locks on name or below it: the request that took away what
+// was there calls it (Handler). gone, when given, is asked for each root
+// first.
 //
-// ⚠ A URI, not a counter. RFC 4918 §6.5 requires the token to be an absolute
-// URI, and memLS returns a plain incrementing integer — which also means two
-// runs hand out the same tokens for different locks. Persisting the counter's
-// output would make that collision permanent instead of transient.
-func newToken() (string, error) {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", fmt.Errorf("davlock: token: %w", err)
+// ⚠ A lock a request has claimed goes too, unlike in Unlock. The request that
+// claimed it is this one (its own token for what it deleted), or one still
+// writing under a folder that was deleted around it; either way what the lock
+// was on is gone. Another request's passing hold is left alone: it ends with
+// that request.
+func (s *Session) end(ctx context.Context, name string, gone func(at filelock.Place) bool) error {
+	at, err := s.at(name)
+	if err != nil {
+		return err
 	}
-	return "opaquelocktoken:" + hex.EncodeToString(b[:]), nil
+	on, err := s.sys.table.Under(ctx, time.Now(), at)
+	if err != nil {
+		return err
+	}
+	for _, l := range on {
+		if gone != nil && !gone(filelock.Place{Storage: l.StorageID, Rel: l.Rel}) {
+			continue
+		}
+		if rerr := s.sys.table.Release(ctx, l); rerr != nil {
+			err = rerr
+		}
+	}
+	return err
 }
 
-// slashClean is x/net/webdav's own path normaliser, reproduced because it is
-// unexported there: the lock tree and the request path have to agree on what a
-// name looks like.
-func slashClean(name string) string {
-	if name == "" || name[0] != '/' {
-		name = "/" + name
+// othersBelow reports whether somebody else has a lock on something below
+// name. A lock whose holder is not known (one carried over from an older
+// filex) is nobody else's.
+func (s *Session) othersBelow(now time.Time, name string) (bool, error) {
+	at, err := s.at(name)
+	if err != nil {
+		return false, err
 	}
-	return filepath.ToSlash(filepath.Clean(name))
+	on, err := s.sys.table.Under(s.ctx, now, at)
+	if err != nil {
+		return false, err
+	}
+	for _, l := range on {
+		if l.Rel != at.Rel && l.HolderUserID != 0 && l.HolderUserID != s.who.UserID {
+			return true, nil
+		}
+	}
+	return false, nil
 }

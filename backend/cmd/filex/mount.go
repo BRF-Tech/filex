@@ -21,6 +21,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/brf-tech/filex/backend/internal/cliclient"
 	"github.com/brf-tech/filex/backend/internal/mountfs"
 )
 
@@ -32,6 +33,7 @@ type mountOpts struct {
 	cacheBlocks int
 	attrTTL     time.Duration
 	spoolDir    string
+	locks       string
 	debug       bool
 }
 
@@ -78,6 +80,7 @@ macOS is not supported - use ` + "`filex sync`" + ` or the desktop app there.
 	f.IntVar(&o.cacheBlocks, "cache-blocks", 64, "how many blocks to keep in memory")
 	f.DurationVar(&o.attrTTL, "attr-ttl", 5*time.Second, "how long a listing is trusted before it is re-fetched")
 	f.StringVar(&o.spoolDir, "spool-dir", "", "where in-flight writes are spooled (default: the system temp dir)")
+	f.StringVar(&o.locks, "locks", "documents", "which files others see as being edited while a program has them open for writing: documents (Office, OpenDocument and the like), all, or off")
 	f.BoolVar(&o.debug, "debug", false, "log every filesystem call")
 	return quiet(cmd)
 }
@@ -88,6 +91,11 @@ func (o *mountOpts) run(ctx context.Context, mountpoint string) error {
 		return err
 	}
 
+	locks, err := mountfs.ParseLockMode(o.locks)
+	if err != nil {
+		return err
+	}
+	computer, _ := os.Hostname()
 	// ⚠ Checked BEFORE the mount rather than after: the driver's own error for
 	// a bad mountpoint ("no such file or directory") reads as though the SERVER
 	// were missing.
@@ -118,6 +126,9 @@ func (o *mountOpts) run(ctx context.Context, mountpoint string) error {
 		CacheBlocks: o.cacheBlocks,
 		AttrTTL:     o.attrTTL,
 		SpoolDir:    o.spoolDir,
+		Locks:       locks,
+		Computer:    computer,
+		Device:      cliclient.InstallID(),
 		Notice: func(msg string) {
 			fmt.Fprintf(os.Stderr, "%s  %s\n", time.Now().Format("15:04:05"), msg)
 		},
@@ -146,6 +157,18 @@ func (o *mountOpts) run(ctx context.Context, mountpoint string) error {
 
 	fmt.Fprintf(os.Stdout, "mounted %s at %s\n", fsys.Describe(), mountpoint)
 	fmt.Fprintf(os.Stdout, "%s\n", unmountHint(mountpoint))
+
+	// Given back after the unmount, when the last file is closed.
+	locking, unlock := context.WithCancel(context.WithoutCancel(ctx))
+	unlocked := make(chan struct{})
+	go func() {
+		defer close(unlocked)
+		fsys.KeepLocks(locking)
+	}()
+	defer func() {
+		unlock()
+		<-unlocked
+	}()
 
 	// ⚠⚠ The unmount on the way out is not optional. A mount whose process died
 	// without detaching leaves a directory where every `ls` hangs until somebody

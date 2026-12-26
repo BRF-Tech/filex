@@ -510,7 +510,7 @@ func (f *fs) rename(r *sftp.Request, overwrite bool) error {
 		}
 		// Asked again once the row gate is held: a rename that waited for
 		// it refuses a file that landed on the name meanwhile (sec055).
-		checks = append(checks, protocolsync.StillFree(drv, dst.Rel, src.Rel))
+		checks = append(checks, f.srv.syncer.StillFree(src.Storage, drv, dst.Rel, src.Rel))
 	}
 	// Who may encrypt (internal/e2epolicy): a rename onto a key file's or a
 	// `.fxe`'s name is asked as an upload of the file there would be (a
@@ -614,7 +614,7 @@ func (f *fs) remove(r *sftp.Request, folder bool) error {
 			return sftp.ErrSSHFxOpUnsupported
 		}
 		if err := f.srv.syncer.Purge(f.ctx, t.Storage, t.Rel, func(ctx context.Context) error {
-			if derr := del.Delete(ctx, t.Rel); derr != nil && !errors.Is(derr, storage.ErrNotFound) {
+			if derr := del.Delete(ctx, t.Rel); derr != nil && !storage.Gone(derr) {
 				return derr
 			}
 			return nil

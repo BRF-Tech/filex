@@ -133,6 +133,9 @@ type fakeFTP struct {
 	retrAsk   chan struct{}
 	retrPiece int
 
+	mlsd string // what MLSD answers; "" = the server has no MLSD
+	list string // what LIST answers instead of its two entries
+
 	mu    sync.Mutex
 	files map[string][]byte
 	conns []net.Conn
@@ -240,6 +243,10 @@ func (s *fakeFTP) serve(c net.Conn) {
 		case "PASS":
 			reply("%s", s.login)
 		case "FEAT":
+			if s.mlsd != "" {
+				reply("211-Features:\r\n UTF8\r\n MLST type*;size*;modify*;\r\n211 End")
+				continue
+			}
 			reply("211-Features:\r\n UTF8\r\n211 End")
 		case "TYPE", "OPTS", "PBSZ", "NOOP":
 			reply("200 ok")
@@ -262,11 +269,18 @@ func (s *fakeFTP) serve(c net.Conn) {
 			}
 			data = l
 			reply("229 Entering Extended Passive Mode (|||%d|)", l.Addr().(*net.TCPAddr).Port)
-		case "LIST":
+		case "LIST", "MLSD":
+			body := "-rw-r--r-- 1 u g 3 Jan 01 00:00 a.txt\r\ndrwxr-xr-x 2 u g 4096 Jan 01 00:00 sub\r\n"
+			if s.list != "" {
+				body = s.list
+			}
+			if strings.EqualFold(cmd, "MLSD") {
+				body = s.mlsd
+			}
 			dc := accept()
 			reply("150 here it comes")
 			if dc = secure(dc); dc != nil {
-				_, _ = io.WriteString(dc, "-rw-r--r-- 1 u g 3 Jan 01 00:00 a.txt\r\ndrwxr-xr-x 2 u g 4096 Jan 01 00:00 sub\r\n")
+				_, _ = io.WriteString(dc, body)
 				_ = dc.Close()
 			}
 			reply("226 done")

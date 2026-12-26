@@ -13,6 +13,7 @@ import (
 	"golang.org/x/net/webdav"
 
 	"github.com/brf-tech/filex/backend/internal/davlock"
+	"github.com/brf-tech/filex/backend/internal/filelock"
 )
 
 // The WebDAV server filex has, without a storage behind it: Handler over the
@@ -26,9 +27,19 @@ type client struct {
 	h *davlock.Handler
 }
 
-func newClient(t *testing.T, fs webdav.FileSystem, locks *davlock.System) *client {
+func newClient(t *testing.T, fs webdav.FileSystem, table *filelock.Service) *client {
 	t.Helper()
-	return &client{t: t, h: &davlock.Handler{Prefix: "/dav", FileSystem: fs, Locks: locks}}
+	return &client{t: t, h: &davlock.Handler{Prefix: "/dav", FileSystem: fs, Locks: davlock.New(table)}}
+}
+
+// count is how many locks the table has.
+func count(t *testing.T, table *filelock.Service) int {
+	t.Helper()
+	on, err := table.Under(context.Background(), time.Now(), filelock.At(0, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(on)
 }
 
 func (c *client) do(method, path, body string, hdr ...string) *httptest.ResponseRecorder {
@@ -61,21 +72,21 @@ func (c *client) lock(path string) string {
 
 // Windows' save window, and the save after it (GitHub #194).
 func TestADeleteEndsTheLockOnWhatItDeleted(t *testing.T) {
-	locks := davlock.NewMemory()
-	c := newClient(t, webdav.NewMemFS(), locks)
+	table := filelock.NewMemory()
+	c := newClient(t, webdav.NewMemFS(), table)
 	c.want(http.StatusCreated, http.MethodPut, "/new.txt", "")
 	token := c.lock("/new.txt")
 	c.want(http.StatusLocked, http.MethodDelete, "/new.txt", "")
 	c.want(http.StatusNoContent, http.MethodDelete, "/new.txt", "", "If", token)
-	if n := locks.Len(); n != 0 {
+	if n := count(t, table); n != 0 {
 		t.Fatalf("%d locks left after the DELETE, want none", n)
 	}
 	c.want(http.StatusCreated, http.MethodPut, "/new.txt", "saved")
 }
 
 func TestAMoveEndsTheLocksUnderWhatItMoved(t *testing.T) {
-	locks := davlock.NewMemory()
-	c := newClient(t, webdav.NewMemFS(), locks)
+	table := filelock.NewMemory()
+	c := newClient(t, webdav.NewMemFS(), table)
 	c.want(http.StatusCreated, "MKCOL", "/a", "")
 	c.want(http.StatusCreated, "MKCOL", "/ab", "")
 	c.want(http.StatusCreated, http.MethodPut, "/a/1.txt", "x")
@@ -83,7 +94,7 @@ func TestAMoveEndsTheLocksUnderWhatItMoved(t *testing.T) {
 	c.lock("/a/1.txt")
 	c.lock("/ab/2.txt")
 	c.want(http.StatusCreated, "MOVE", "/a", "", "Destination", "/dav/b")
-	if n := locks.Len(); n != 1 {
+	if n := count(t, table); n != 1 {
 		t.Fatalf("%d locks left after the MOVE, want the neighbour's alone", n)
 	}
 	c.want(http.StatusCreated, http.MethodPut, "/b/1.txt", "y")
@@ -93,13 +104,13 @@ func TestAMoveEndsTheLocksUnderWhatItMoved(t *testing.T) {
 // Windows' ReplaceFile: the program's new file is locked and renamed, with its
 // own token, to a name nobody has locked.
 func TestAFilesHolderMayRenameIt(t *testing.T) {
-	locks := davlock.NewMemory()
-	c := newClient(t, webdav.NewMemFS(), locks)
+	table := filelock.NewMemory()
+	c := newClient(t, webdav.NewMemFS(), table)
 	c.want(http.StatusCreated, http.MethodPut, "/new.tmp", "new")
 	token := c.lock("/new.tmp")
 	c.want(http.StatusLocked, "MOVE", "/new.tmp", "", "Destination", "/dav/doc.txt")
 	c.want(http.StatusCreated, "MOVE", "/new.tmp", "", "Destination", "/dav/doc.txt", "If", token)
-	if n := locks.Len(); n != 0 {
+	if n := count(t, table); n != 0 {
 		t.Fatalf("%d locks left after the MOVE, want none", n)
 	}
 	if got := c.do(http.MethodGet, "/doc.txt", "").Body.String(); got != "new" {
@@ -112,8 +123,8 @@ func TestAFilesHolderMayRenameIt(t *testing.T) {
 // The holder of one file's lock has no say over another's: not over the name
 // it renames its file to, and not over the file it renames.
 func TestALockOpensNothingBesidesItsOwnFile(t *testing.T) {
-	locks := davlock.NewMemory()
-	c := newClient(t, webdav.NewMemFS(), locks)
+	table := filelock.NewMemory()
+	c := newClient(t, webdav.NewMemFS(), table)
 	for _, n := range []string{"/mine.txt", "/theirs.txt"} {
 		c.want(http.StatusCreated, http.MethodPut, n, n)
 	}
@@ -122,7 +133,7 @@ func TestALockOpensNothingBesidesItsOwnFile(t *testing.T) {
 	c.want(http.StatusPreconditionFailed, "MOVE", "/mine.txt", "", "Destination", "/dav/theirs.txt", "If", mine)
 	c.want(http.StatusPreconditionFailed, "MOVE", "/theirs.txt", "", "Destination", "/dav/taken.txt", "If", mine)
 	c.want(http.StatusPreconditionFailed, "MOVE", "/theirs.txt", "", "Destination", "/dav/taken.txt", "If", "<http://example.com/dav/mine.txt> "+mine)
-	if n := locks.Len(); n != 2 {
+	if n := count(t, table); n != 2 {
 		t.Fatalf("%d locks left, want both", n)
 	}
 }
@@ -162,8 +173,8 @@ func TestADeleteThatFailedHalfWay(t *testing.T) {
 	for _, silent := range []bool{false, true} {
 		mem := webdav.NewMemFS()
 		b := &brokenFS{FileSystem: mem}
-		locks := davlock.NewMemory()
-		c := newClient(t, b, locks)
+		table := filelock.NewMemory()
+		c := newClient(t, b, table)
 		c.want(http.StatusCreated, "MKCOL", "/d", "")
 		for _, n := range []string{"/d/gone.txt", "/d/there.txt"} {
 			c.want(http.StatusCreated, http.MethodPut, n, "x")
@@ -193,8 +204,8 @@ func TestADeleteThatFailedHalfWay(t *testing.T) {
 // destination it had already cleared is gone, and so is that lock.
 func TestAMoveThatFailedAfterClearingItsDestination(t *testing.T) {
 	b := &brokenFS{FileSystem: webdav.NewMemFS()}
-	locks := davlock.NewMemory()
-	c := newClient(t, b, locks)
+	table := filelock.NewMemory()
+	c := newClient(t, b, table)
 	for _, d := range []string{"/new", "/old"} {
 		c.want(http.StatusCreated, "MKCOL", d, "")
 		c.want(http.StatusCreated, http.MethodPut, d+"/f.txt", "x")
@@ -203,7 +214,7 @@ func TestAMoveThatFailedAfterClearingItsDestination(t *testing.T) {
 	b.rename = func(context.Context, string, string) error { return errors.New("the storage went away") }
 	c.want(http.StatusForbidden, "MOVE", "/new", "", "Destination", "/dav/old", "Overwrite", "T")
 	b.rename = nil
-	if n := locks.Len(); n != 1 {
+	if n := count(t, table); n != 1 {
 		t.Fatalf("%d locks left, want the source's alone", n)
 	}
 	c.want(http.StatusLocked, http.MethodPut, "/new/f.txt", "y")
@@ -214,8 +225,8 @@ func TestAMoveThatFailedAfterClearingItsDestination(t *testing.T) {
 func TestAFileTheCallerCannotSeeIsStillThere(t *testing.T) {
 	mem := webdav.NewMemFS()
 	b := &brokenFS{FileSystem: mem}
-	locks := davlock.NewMemory()
-	c := newClient(t, b, locks)
+	table := filelock.NewMemory()
+	c := newClient(t, b, table)
 	c.want(http.StatusCreated, "MKCOL", "/d", "")
 	c.want(http.StatusCreated, http.MethodPut, "/d/hidden.txt", "x")
 	c.lock("/d/hidden.txt")
@@ -231,7 +242,7 @@ func TestAFileTheCallerCannotSeeIsStillThere(t *testing.T) {
 	}
 	b.remove = func(context.Context, string) error { return os.ErrPermission }
 	c.want(http.StatusMethodNotAllowed, http.MethodDelete, "/d", "")
-	if n := locks.Len(); n != 1 {
+	if n := count(t, table); n != 1 {
 		t.Fatalf("%d locks left, want the hidden file's", n)
 	}
 }
@@ -239,23 +250,16 @@ func TestAFileTheCallerCannotSeeIsStillThere(t *testing.T) {
 // The hold of a request that presented no lock stops others while it runs and
 // is never written down.
 func TestARequestsOwnHoldIsNotWrittenDown(t *testing.T) {
-	dir := t.TempDir()
-	locks, err := davlock.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	table := filelock.NewMemory()
 	mem := webdav.NewMemFS()
 	b := &brokenFS{FileSystem: mem}
-	c := newClient(t, b, locks)
+	c := newClient(t, b, table)
 	c.want(http.StatusCreated, http.MethodPut, "/a.txt", "x")
 	asked := false
 	b.remove = func(ctx context.Context, name string) error {
 		asked = true
 		c.want(http.StatusLocked, http.MethodPut, "/a.txt", "somebody else")
-		after, err := davlock.New(dir)
-		if err != nil {
-			t.Error(err)
-		} else if n := after.Len(); n != 0 {
+		if n := count(t, table); n != 0 {
 			t.Errorf("a restart now would find %d locks, want none", n)
 		}
 		return mem.RemoveAll(ctx, name)
@@ -264,32 +268,72 @@ func TestARequestsOwnHoldIsNotWrittenDown(t *testing.T) {
 	if !asked {
 		t.Fatal("the DELETE did not reach the file system")
 	}
-	if n := locks.Len(); n != 0 {
+	if n := c.h.Locks.Running(); n != 0 {
 		t.Fatalf("%d holds left after the request", n)
-	}
-	if _, err := os.Stat(dir + "/dav-locks.json"); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("requests without a lock wrote the lock file: %v", err)
 	}
 }
 
-// A lock file an older filex was stopped over in the middle of an upload: the
-// upload's own hold has no end and no owner, and does not come back. A
-// client's lock without an end does.
-func TestAnOlderServersInterruptedHoldDoesNotComeBack(t *testing.T) {
-	dir := t.TempDir()
-	if err := writeFile(dir+"/dav-locks.json", `[
-	  {"token":"opaquelocktoken:aa","root":"/depo/upload.bin","duration_ns":-1,"owner_xml":"","zero_depth":true,"expiry":"0001-01-01T00:00:00Z"},
-	  {"token":"opaquelocktoken:bb","root":"/depo/open.docx","duration_ns":-1,"owner_xml":"<owner>alice</owner>","zero_depth":true,"expiry":"0001-01-01T00:00:00Z"}]`); err != nil {
-		t.Fatal(err)
+// Somebody else's lock below a folder keeps the folder where it is: not
+// deleted, not moved, not replaced by a MOVE or a COPY. One's own does not,
+// and neither does one whose holder is not known.
+func TestAFolderWithSomebodyElsesLockInItStays(t *testing.T) {
+	table := filelock.NewMemory()
+	alice := newClient(t, webdav.NewMemFS(), table)
+	alice.h.Holder = filelock.Holder{UserID: 1, Name: "Alice"}
+	bobs := *alice.h
+	bobs.Holder = filelock.Holder{UserID: 2, Name: "Bob"}
+	bob := &client{t: t, h: &bobs}
+	alice.want(http.StatusCreated, "MKCOL", "/d", "")
+	alice.want(http.StatusCreated, "MKCOL", "/new", "")
+	alice.want(http.StatusCreated, http.MethodPut, "/d/open.docx", "x")
+	ifHdr := alice.lock("/d/open.docx")
+
+	bob.want(http.StatusLocked, http.MethodDelete, "/d", "")
+	bob.want(http.StatusLocked, "MOVE", "/d", "", "Destination", "/dav/e")
+	for _, method := range []string{"MOVE", "COPY"} {
+		bob.want(http.StatusLocked, method, "/new", "", "Destination", "http://example.com/dav/d", "Overwrite", "T")
 	}
-	s, err := davlock.New(dir)
-	if err != nil {
-		t.Fatal(err)
+	if n := count(t, table); n != 1 {
+		t.Fatalf("%d locks after the refusals, want Alice's", n)
 	}
-	if _, err := s.Create(time.Now(), infinite("/depo/upload.bin", true)); err != nil {
-		t.Fatalf("the path of an interrupted upload is still locked: %v", err)
+	alice.want(http.StatusCreated, http.MethodPut, "/d/open.docx", "saved", "If", ifHdr)
+	// The folder beside it, and a copy of the folder, are nobody's.
+	bob.want(http.StatusCreated, "COPY", "/d", "", "Destination", "/dav/copy")
+	bob.want(http.StatusNoContent, http.MethodDelete, "/new", "")
+	alice.want(http.StatusNoContent, http.MethodDelete, "/d", "")
+
+	alice.h.Holder, bobs.Holder = filelock.Holder{}, filelock.Holder{UserID: 2}
+	alice.want(http.StatusCreated, "MKCOL", "/d", "")
+	alice.want(http.StatusCreated, http.MethodPut, "/d/open.docx", "x")
+	alice.lock("/d/open.docx")
+	bob.want(http.StatusNoContent, http.MethodDelete, "/d", "")
+}
+
+// The client is told how long its lock lasts, whatever it asked for.
+func TestTheAnswerSaysHowLongTheLockLasts(t *testing.T) {
+	c := newClient(t, webdav.NewMemFS(), filelock.NewMemory())
+	for i, tc := range []struct{ asked, told string }{
+		{"", "Second-3600"},
+		{"Infinite", "Second-3600"},
+		{"Infinite, Second-4100000000", "Second-3600"},
+		{"Second-604800", "Second-3600"},
+		{"Second-99999999999999999999", "Second-3600"},
+		{"Second-180", "Second-180"},
+	} {
+		p := "/f" + string(rune('a'+i))
+		var hdr []string
+		if tc.asked != "" {
+			hdr = []string{"Timeout", tc.asked}
+		}
+		w := c.do("LOCK", p, lockBody, hdr...)
+		if w.Code != http.StatusCreated || !strings.Contains(w.Body.String(), tc.told+"<") {
+			t.Fatalf("LOCK with Timeout %q = %d %s, want %s", tc.asked, w.Code, w.Body.String(), tc.told)
+		}
+		ifHdr := "(" + w.Header().Get("Lock-Token") + ")"
+		w = c.do("LOCK", p, "", append(hdr, "If", ifHdr)...)
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tc.told+"<") || !strings.Contains(w.Body.String(), ">"+p+"<") {
+			t.Fatalf("refresh with Timeout %q = %d %s", tc.asked, w.Code, w.Body.String())
+		}
 	}
-	if _, err := s.Create(time.Now(), infinite("/depo/open.docx", true)); !errors.Is(err, webdav.ErrLocked) {
-		t.Fatalf("a client's own lock did not come back: %v", err)
-	}
+	c.want(http.StatusBadRequest, "LOCK", "/x", lockBody, "Timeout", "soon")
 }

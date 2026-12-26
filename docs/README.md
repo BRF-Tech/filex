@@ -172,7 +172,8 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   shapes and frontend conventions the explorer, admin panel and public shell
   are built against; [printing a PDF](APP-PLUGINS-API.md#printing-a-pdf-uiprint-055)
   (`ui.print`: filex's print page, asked every time, printed on the person's
-  *Allow*), [which rows say `encrypted`](APP-PLUGINS-API.md#which-rows-say-encrypted)
+  *Allow*), [pictures from the camera](APP-PLUGINS-API.md#pictures-from-the-camera-uicamera-075)
+  (`ui.camera`, 0.75), [which rows say `encrypted`](APP-PLUGINS-API.md#which-rows-say-encrypted)
   [a file of an encrypted folder, in the clear](APP-PLUGINS-API.md#a-file-of-an-encrypted-folder-in-the-clear-encrypted_folders-056)
   (`encrypted_folders`, `files:e2e-plaintext`, 0.56)
   and [editing together](APP-PLUGINS-API.md#editing-together-coedit-056)
@@ -193,8 +194,8 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   language pack, the exported catalogue and the per-key context that comes with
   it, the byte limits, CLDR plural categories (`<key>_few` …), the `server.*`
   table that carries the text the server writes - mail, notifications, the
-  pages behind a link - and the validator that refuses a pack this version
-  would not accept. Spanish, German and French ship as examples, and
+  pages behind a link - and, since 0.75, the desktop app's and the phone app's
+  own words, and the validator that refuses a pack this version would not accept. Spanish, German and French ship as examples, and
   `BRF-Tech/filex-lang-template` is the template to start from
 - [Right-to-left languages](RTL.md) - how filex turns for Arabic, Hebrew,
   Persian, Urdu: the one list that decides, the `dir` rule for pages and
@@ -215,13 +216,16 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   like the preview (0.68)
 - [WebDAV](WEBDAV.md) - mapping a drive from Windows / macOS / Linux, and what
   its locks do (0.73: a lock ends with the file it is on, so a program's *Save
-  as* works on a mapped Windows drive)
+  as* works on a mapped Windows drive; 0.75: they are kept in the database, last
+  an hour at most without a renewal, and are the ones
+  [the file lock API](API.md#file-locks) gives out)
 - [`filex mount`](PROTOCOLS.md#filex-mount) - a remote server over ordinary
   HTTPS: a folder on Linux, a drive letter on Windows; ⚠ not a sync, and not
   available on macOS. [Files other people work
   on](CLI.md#files-other-people-work-on): an open reads the server's current
   version, a save that meets one you had not opened keeps both (0.73; 0.74.2:
-  also from Word, Excel and PowerPoint, which save by replacing the file)
+  also from Word, Excel and PowerPoint, which save by replacing the file);
+  [who is editing a document](CLI.md#who-is-editing-a-document) (0.75)
 - [CLI client](CLI.md) - `filex client` and `filex sync` against a remote server:
   [copy and move](CLI.md#mkdir--rm--mv--cp) across storages, [the trash and
   versions](CLI.md#trash--versions), [tags](CLI.md#tag), [app
@@ -242,7 +246,10 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   [coming back to another app after SSO](SSO.md#coming-back-to-another-app-after-sso)
   and [signing in inside a frame](SSO.md#signing-in-inside-a-frame) (0.63), and
   [storages with access control off](SSO.md#first-sign-in-and-storages-with-access-control-off)
-  where a provider opens an account at a first sign-in
+  where a provider opens an account at a first sign-in,
+  [how a person is recognised](SSO.md#how-a-person-is-recognised) and
+  [changing an email address](SSO.md#changing-an-email-address), which its owner
+  confirms (0.75)
 - [LDAP & reverse-proxy auth](LDAP.md) - Active Directory / LDAP, [groups](LDAP.md#groups)
   (0.66: read from `memberOf` unless another attribute is named, set up on the
   panel or from the environment alike) and [directory sync](LDAP.md#directory-sync), several
@@ -298,6 +305,10 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   MIT): attach files from filex, save attachments and messages to filex, send
   large files as links; it connects with **Allow**, and the key stays on the
   Bulwark server
+- [AI search and suggested tags](AI-SEARCH.md) - search by meaning and tag
+  suggestions over a local Ollama, OpenAI or an OpenAI-compatible server: off by
+  default, what is sent where, setting it up, the index in filex's own database,
+  the limits and the API
 - [AI assistant](AI-ASSISTANT.md) - the assistant in the explorer (0.57): Anthropic,
   OpenAI or an OpenAI-compatible server, or a fully local Ollama; it works
   through the MCP tools as the person who asks, a change that can be undone
@@ -343,6 +354,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 
 - [Desktop app](DESKTOP.md) - Windows/Linux/macOS app: multiple accounts, background sync,
   [dragging files out onto the desktop](DESKTOP.md#dragging-files-out),
+  [Send to filex](DESKTOP.md#send-to-filex-from-your-file-manager) in the file
+  manager's menu (0.75), [the window without the server](DESKTOP.md#without-the-server)
+  (0.75),
   [opening Office documents off your own disk](DESKTOP.md#opening-documents-from-your-computer)
   ([a save in another format](DESKTOP.md#a-save-in-another-format),
   [when the file changes while it is open](DESKTOP.md#when-the-file-changes-while-it-is-open)),
@@ -378,6 +392,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   shortcut, a script - that puts files into one folder and answers each with a
   public or private link and a deletion link whose opening never deletes; the
   key opens nothing else (0.60)
+- [Move from Nextcloud](IMPORT-NEXTCLOUD.md) - a person brings the files of
+  their own Nextcloud here from the New menu: what moves and what does not,
+  running it again, how the sign-in is kept, the administrator's two switches
 - [Mail and page templates](TEMPLATES.md) - every mail and every page a link
   opens as a Liquid template the administrator (or a tenant's administrator)
   rewrites, with a live preview and a test mail; the public link page's frame,
@@ -453,7 +470,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   deleted folder's grants go into the trash with it), and
   [programs that save by replacing the file](TRASH-VERSIONING.md#programs-that-save-by-replacing-the-file)
   (0.73.2: a document Excel, Word or PowerPoint saves through `filex mount`,
-  WebDAV, rclone, SFTP, FTPS or NFS keeps its row and its history)
+  WebDAV, rclone, SFTP, FTPS or NFS keeps its row and its history), and
+  [files in the trash without an entry](TRASH-VERSIONING.md#files-in-the-trash-without-an-entry)
+  (0.75: found, put back or deleted on the admin Trash page)
 - [Replication](REPLICATION.md) - primary→replica mirroring, the initial copy of a linked storage & reconcile
 - [Quotas](QUOTAS.md) - per-user ceilings and, in multi-tenant mode, a tenant's
   total across its accounts (0.69); the quota a new account starts
@@ -465,7 +484,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 - [Protection & antivirus](PROTECTION.md) - ClamAV scanning, through a local
   binary or a clamd daemon over TCP or a unix socket, plus the trash and version
   retention windows, the share-link life ceiling and how many drafts a person
-  may keep, behind one admin screen
+  may keep, behind one admin screen; and the
+  [damaged file check](PROTECTION.md#damaged-file-check) (0.75), which reads the
+  stored files again and reports one that no longer matches its SHA-256
 - [Archives](ARCHIVES.md) - ZIP/7z/TAR creation, multi-format extraction and encryption providers
 - [End-to-end encryption](E2E-ENCRYPTION.md) - client-side WebCrypto folders
   at a level of the owner's choosing: contents only (the default), or contents

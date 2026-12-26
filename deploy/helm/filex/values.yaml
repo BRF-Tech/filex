@@ -312,6 +312,7 @@ auth:
   # filex from inside trustedIPs can forge any identity.
   headerProxy:
     trustedIPs: ""        # comma list of proxy CIDRs; REQUIRED for this driver
+    idHeader: ""          # header with the person's permanent id; blank → the user header identifies them
     emailHeader: ""       # blank → X-Auth-Email
     groupHeader: ""       # blank → X-Auth-Roles
     adminGroup: ""        # group value that elevates to admin

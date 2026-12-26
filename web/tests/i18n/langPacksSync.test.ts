@@ -245,7 +245,7 @@ describe('release day', () => {
 
   it("rewrites the README's status block and nothing around it, and says when there is none", () => {
     const counts = tableCounts({ keys: ROWS });
-    expect(counts).toEqual({ admin: 1, explorer: 5, server: 0, both: 0 });
+    expect(counts).toEqual({ admin: 1, explorer: 5, server: 0, mobile: 0, desktop: 0, both: 0 });
     const block = statusBlock({ version: '0.1.10', filex: '0.53.0', total: 5844, counts, languages: [{ tag: 'de', translated: 5844, total: 5844, percent: 100, extra: 1 }] });
     expect(block).toContain('| Version | 0.1.10, for filex 0.53.0 |');
     expect(block).toContain('100 % - 5,844 of 5,844 strings, plus 1 extra plural form |');
@@ -361,6 +361,14 @@ describe('status, todo and apply: a pack follows this tree', () => {
     for (const it of wl.languages.de.items) it.text = texts[it.key] ?? '';
     fs.writeFileSync(file, json(wl));
   };
+
+  it('apply writes only the packs --packs names', SLOW, () => {
+    const before = filesOf(pack);
+    const r = cli(['apply', '--packs', path.join(path.dirname(pack), 'filex-lang-other'), '--worklist', work]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('no worklist for filex-lang-other');
+    expect(filesOf(pack)).toEqual(before);
+  });
 
   it('apply refuses a wrong answer and writes nothing to the pack', SLOW, () => {
     answer({ 'b.office': 'In OnlyOffice bearbeiten', 'd.new': 'Neues Ding' });

@@ -13,12 +13,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
+	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/staging"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/writehook"
@@ -116,6 +118,8 @@ type uploadKey struct {
 	// Mime is taken at initiation: the Content-Type belongs to
 	// CreateMultipartUpload and CompleteMultipartUpload does not repeat it.
 	Mime string
+	// Began is when the upload was created (protocolsync.UploadBegan).
+	Began time.Time
 }
 
 // createMultipartUpload starts an upload and hands back its id.
@@ -155,7 +159,7 @@ func (h *Handler) createMultipartUpload(w http.ResponseWriter, r *http.Request, 
 	if u := auth.UserFrom(ctx); u != nil {
 		userID = u.ID
 	}
-	h.uploads.put(id, uploadKey{StorageID: st.ID, Key: key, UserID: userID, Mime: mimeFor(r, key)})
+	h.uploads.put(id, uploadKey{StorageID: st.ID, Key: key, UserID: userID, Mime: mimeFor(r, key), Began: time.Now()})
 
 	WriteXML(w, r, http.StatusOK, InitiateMultipartUploadResult{
 		Bucket: clientBucket(p, st.Name), Key: clientKey(p, key), UploadID: id,
@@ -212,8 +216,7 @@ func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, p *protocol
 	// chunked.go exists to prevent; this path had been missed (2026-08-16).
 	body, _, cerr := h.requestBody(r)
 	if cerr != nil {
-		status, code := chunkedError(cerr)
-		WriteError(w, r, status, code, cerr.Error())
+		writeBodyError(w, r, cerr)
 		return
 	}
 	sums := newChecksumSet(r.Header)
@@ -225,8 +228,7 @@ func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, p *protocol
 	}
 	if err != nil {
 		if bodyMismatched(body) {
-			status, code := chunkedError(ErrDecodedLength)
-			WriteError(w, r, status, code, ErrDecodedLength.Error())
+			writeBodyError(w, r, ErrDecodedLength)
 			return
 		}
 		// The staging disk failing is the server's, and its words name the
@@ -389,7 +391,7 @@ func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- h.commitUpload(ctx, r, st, drv, writer, key, uploadID, body, size, mimeType, etag)
+		done <- h.commitUpload(protocolsync.UploadBegan(ctx, up.Began), r, st, drv, writer, key, uploadID, body, size, mimeType, etag)
 	}()
 	started, err := h.cfg.CompleteKeepAlive.wait(w, r, done)
 
@@ -432,9 +434,11 @@ func (h *Handler) commitUpload(ctx context.Context, r *http.Request, st *model.S
 	// write.go's single-part guard never runs for one. ⚠ Inside the long half:
 	// preserving a large object it replaces is a copy of that object, and
 	// as slow.
-	if err := writehook.BeforeOverwrite(ctx, st.ID, key); err != nil {
+	done, err := writehook.Overwrite(ctx, st.ID, key)
+	if err != nil {
 		return &preserveError{err: err}
 	}
+	defer done()
 	if err := storage.WriteWithMime(ctx, writer, key, body, size, mimeType); err != nil {
 		return err
 	}

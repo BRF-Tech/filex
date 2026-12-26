@@ -49,7 +49,7 @@ const AppFrame = defineAsyncComponent(() => import('../plugin/AppFrame.vue'));
 
 const props = defineProps<{
   link: PublicLinkStore<PublicShareInfo> & {
-    downloadUrl: (o?: { zip?: boolean; path?: string }) => string;
+    downloadUrl: (o?: { zip?: boolean; path?: string; inline?: boolean }) => string;
     /** #240 - the address a file is dragged out to the desktop with
      *  (usePublicLink `shareDragUrl`); absent: no drag out (the
      *  administrator's preview of the page). */
@@ -327,7 +327,7 @@ watch(
           :title="labelOf(fileViewer.label, String(locale))"
         />
       </div>
-      <img v-else-if="isImage" class="fe-ppage__shot" :src="link.downloadUrl()" :alt="visibleName(node?.name ?? '')" />
+      <img v-else-if="isImage" class="fe-ppage__shot" :src="link.downloadUrl({ inline: true })" :alt="visibleName(node?.name ?? '')" />
       <!-- ⚠ The name is NOT repeated here. The shell's heading is already the
            file's own name (`PublicLinkPage.title`), and printing it again
            under itself — "brand-guidelines.pdf" over "brand-guidelines.pdf ·

@@ -1,7 +1,7 @@
 {
   "name": "@brftech/filex-desktop",
   "private": true,
-  "version": "0.74.3",
+  "version": "0.75.0",
   "description": "filex desktop - the filex explorer in a window, with browser sign-in, background folder sync and secure token storage",
   "author": "BRF Tech <security@brf.sh>",
   "license": "MIT",
@@ -24,6 +24,9 @@
     "dist:win": "pnpm run build && node scripts/fetch-cli.mjs --platform win32 && electron-builder --win",
     "dist:win:arm64": "pnpm run build && node scripts/fetch-cli.mjs --platform win32 --arch arm64 && electron-builder --win --arm64",
     "dist:mac": "pnpm run build && node scripts/fetch-cli.mjs --platform darwin && electron-builder --mac",
+    "dist:mas": "pnpm run build && node scripts/fetch-cli.mjs --platform darwin --arch universal && electron-builder --mac mas --universal --publish never",
+    "dist:mas:unsigned": "pnpm run build && node scripts/fetch-cli.mjs --platform darwin --arch universal && electron-builder --mac mas --universal --publish never -c.mas.identity=null",
+    "dist:mas:adhoc": "pnpm run build && node scripts/fetch-cli.mjs --platform darwin --arch universal && electron-builder --mac mas-dev --universal --publish never -c.mas.identity=-",
     "dist:store": "pnpm run build && node scripts/fetch-cli.mjs --platform win32 && electron-builder --win appx",
     "dist:store:arm64": "pnpm run build && node scripts/fetch-cli.mjs --platform win32 --arch arm64 && electron-builder --win appx --arm64",
     "dist:snap": "pnpm run build && node scripts/fetch-cli.mjs --platform linux && electron-builder --linux snap --publish never",

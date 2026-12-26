@@ -127,6 +127,11 @@ func (s *Service) Snapshot(ctx context.Context, nodeID int64) (*model.NodeVersio
 		}
 		return nil, fmt.Errorf("versioning: stat live: %w", err)
 	}
+	if source.Staged {
+		if onStorage, at, ok := writtenSince(ctx, drv, livePath, node, obj.Etag); ok {
+			source, obj = onStorage, at
+		}
+	}
 
 	versionN, err := s.Store.NextNodeVersionNumber(ctx, nodeID)
 	if err != nil {
@@ -180,6 +185,31 @@ func (s *Service) Snapshot(ctx context.Context, nodeID int64) (*model.NodeVersio
 		_ = err
 	}
 	return created, nil
+}
+
+// writtenSince is the source of what another surface wrote over a file while
+// an upload of it waits for its transfer. The row then describes the bytes on
+// the storage, not the upload (stagedETag), and it is those bytes the next
+// write replaces. The upload's own content became a version at the first such
+// write; read from staging again, it would be one a second time and what is on
+// the storage would be in none.
+//
+// Nothing else changes such a row: the storage sync leaves the row of an
+// upload on its way alone.
+func writtenSince(ctx context.Context, drv storage.Driver, livePath string, node *model.Node, stagedETag string) (*filebody.Source, storage.Object, bool) {
+	if node.Etag == stagedETag {
+		return nil, storage.Object{}, false
+	}
+	var storageOnly *filebody.Resolver
+	source, err := storageOnly.Resolve(ctx, drv, node.StorageID, livePath, node)
+	if err != nil {
+		return nil, storage.Object{}, false
+	}
+	obj, err := source.Stat(ctx)
+	if err != nil || obj.Kind == storage.KindDirectory || obj.Size != node.Size || obj.Etag != node.Etag {
+		return nil, storage.Object{}, false
+	}
+	return source, obj, true
 }
 
 // List returns all versions for one node, newest-first.

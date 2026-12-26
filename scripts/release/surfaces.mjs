@@ -78,6 +78,7 @@ export const CLI_PACKAGES = [
   'dbsetting',
   'e2e',
   'e2edecrypt',
+  'filelock',
   'filesync',
   'group',
   'homename',

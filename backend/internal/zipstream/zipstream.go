@@ -63,6 +63,9 @@ type Member struct {
 	Mtime time.Time
 	// Open yields the member's bytes.
 	Open func(ctx context.Context) (io.ReadCloser, error)
+	// Dir makes the member a folder's own entry, with nothing to open: how a
+	// folder that holds nothing gets into an archive.
+	Dir bool
 }
 
 // Skip records one member that did not make it into the archive whole, and
@@ -183,6 +186,13 @@ func Write(ctx context.Context, out io.Writer, members []Member, opt Options) ([
 		}
 		name = Dedupe(used, name)
 
+		if m.Dir {
+			if _, err := zw.CreateHeader(&zip.FileHeader{Name: name + "/", Method: zip.Store}); err != nil {
+				_ = zw.Close()
+				return skips, err
+			}
+			continue
+		}
 		if m.Open == nil {
 			note(Skip{Name: name, Err: errNoOpener})
 			continue

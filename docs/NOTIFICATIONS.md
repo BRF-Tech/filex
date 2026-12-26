@@ -316,7 +316,7 @@ An event the server has a phrase for also carries itself untranslated
 | `ts` | string (RFC 3339) | Event timestamp (UTC). |
 | `at` | string (RFC 3339) | The same timestamp under the webhook v2 field name. **Always present** - it is filled from `ts` on every send. |
 | `node` | object | The file/folder the event is about: `storage_id`, `path`, `name`, `size` (`size` omitted when zero). Present on the file events. |
-| `share` | object | The public link the event is about: `token`, `path`. Present on `share.created`. |
+| `share` | object | The public link the event is about: `token`, `path`. Present on `share.created` and `share.downloaded`. |
 | `actor` | object | Who triggered it, best-effort: `id`, `email`. Omitted on anonymous surfaces such as a public drop. |
 | `target` | object | **Where a click on this notification goes** - `kind` (`file`/`dir`/`share`/`none`) plus `storage`, `path`, `id`. **Always present**; see [Click target](#click-target). |
 | `i18n` | object | **The message untranslated**, for a receiver that translates for itself: `lang` (the language `title`/`body` above are in), `title` and `body`, each `{key, count?, vars?}` - the server catalogue's key (`server.notify.*`, the keys a translator gets in `filex-catalogue-en.json`), the count its plural form is chosen by (CLDR: `<key>_one`, `_few`... in the receiver's language; the plain key is `other`), and the values its `{placeholders}` take. An item inside an encrypted folder is the lock word here too. `body` is absent where the body is not one phrase (a digest: its lines are `meta.groups[].parts`, keys `server.notify.digest.*`); `i18n` is absent for an event the catalogue has no phrase for. |
@@ -374,7 +374,7 @@ Each notification row tracks this lifecycle in `webhook_status`
 [admin view](#admin-endpoints). For a `skipped` row `webhook_error` is a CODE:
 `no_destination` (no URL, no enabled target takes the event), `digest_unnamed`
 (a digest goes only to a target that names `notification.digest`, and none
-does), `sibling` (the webhooks received this event with another row of it) or
+does), `unnamed` (the same for `device_connected`), `sibling` (the webhooks received this event with another row of it) or
 `stopped` (the server was shutting down). Every row read through the API also
 carries `webhook_reason`: why it was skipped, said by the server in the
 reader's language (`server.webhooks.skipped.<code>`), or a failed delivery's
@@ -416,8 +416,10 @@ a problem, which is the worst way to learn your monitoring was never wired.
 | `ldap_legacy_account_elsewhere` | warning | yes | Multi-tenant: a directory sign-in found the account an older filex opened under the same bare login name in **another** tenant. It is left alone; the person gets the first sign-in rule in their own tenant ([LDAP.md](LDAP.md#accounts-an-older-filex-opened-under-the-bare-name)). **Once** per old account. Only a platform administrator's bell carries it, never a tenant administrator's. Meta: `provider`, `account`, `account_tenant`, `login_tenant`, `title_<lang>`, `body_<lang>`. |
 | `tenant_domain_suspended` | warning | yes | Multi-tenant: a tenant's own domain no longer has its CNAME to the tenant's platform subdomain, so it stopped routing; it is kept and comes back with the record. Told to that tenant's administrators, each in their own bell ([TENANT-ADMIN.md](TENANT-ADMIN.md#bringing-a-domain)). |
 | `tenant_domain_restored` | info | yes | The CNAME of a suspended own domain is back, and the domain routes again. |
+| `device_connected` | info | yes | A phone, a computer or an app was connected to a person's account: the desktop app's sign-in, a phone from a QR code or through its browser, an app allowed by redirect. Told to that person only, by email too where mail is set up: the device's name, the time and the address it came from. A person's mute list and digest do not reach it, and only a webhook target that **names** it receives it. Meta: `source` (`desktop` \| `connect`), `device`, `when`, `ip`, `token_id`. |
 | `permission_gaps` | warning | yes | Saved roles allow adding files but not encrypting, as a save on 0.50 or older leaves them; Admin → Roles lists them with one click to give the permission back ([PERMISSIONS.md → Things to know](PERMISSIONS.md#things-to-know)). **Once** per new one: a broadcast the administrators nobody confines read, and one notification each to a tenant's administrators about that tenant's own roles. Meta: `count`, `title_<lang>`, `body_<lang>`. |
 | `disk_full` | critical | **no** ⚠ | The host disk is out of space. |
+| `file_damaged` | error | yes | The [damaged file check](PROTECTION.md#damaged-file-check) read stored files that no longer match their recorded SHA-256 (meta `count`); Admin → Protection lists them. At most once an hour during a check, and once at its end. |
 | `update_available` | info | yes | A newer release was published. Fires **once** per release - the announcement is persisted, so a restart loop cannot turn it into a stream. |
 | `update_applied` | info | **no** ⚠ | A self-upgrade replaced the binary. |
 | `app_updated` | info | yes | An administrator approved another version of an app - an upgrade, or going back (meta `rollback`) ([APP-PLUGINS.md → Updates](APP-PLUGINS.md#updates)). Nothing updates itself since 0.48. Meta: `plugin`, `plugin_label_<lang>`, `version`, `from`. |
@@ -432,7 +434,7 @@ of them tickable on a target in **Admin → Webhooks**:
 
 | Event | When |
 |---|---|
-| `file.uploaded` | A write **created** a file that was not there before. Since 0.51 also the file an ONLYOFFICE edit was saved as, beside a document in a format the document server does not write (`meta.saved_beside`: the document that was edited; the editors' own words in `meta.title_<lang>` / `meta.body_<lang>`; [ONLYOFFICE.md → A save in another format](ONLYOFFICE.md#a-save-in-another-format)). |
+| `file.uploaded` | A write **created** a file that was not there before. Since 0.51 also the file an ONLYOFFICE edit was saved as, beside a document in a format the document server does not write (`meta.saved_beside`: the document that was edited; the editors' own words in `meta.title_<lang>` / `meta.body_<lang>`; [ONLYOFFICE.md → A save in another format](ONLYOFFICE.md#a-save-in-another-format)). And, to the person who saved a document first, that `filex mount`, a folder sync or Files On-Demand kept a second version of it (`meta.conflict_of`: the document; the words in the same two keys; not sent to webhooks, which got the copy's own event; [API.md → Conflict copies](API.md#conflict-copies)). |
 | `file.updated` | A write **replaced the bytes of a file that already existed** - an editor save, a re-upload over the same name, a WebDAV `PUT`/S3 `PutObject` over an existing key. |
 | `file.upload_failed` | Bytes filex had already acknowledged could not be written to the storage driver: `meta.reason` is the English sentence, `meta.reason_code` / `meta.reason_params` the failure's code (`upload_store_failed` with a `request_id` the server log keeps the storage's error under, or `storage_too_large`, `storage_unavailable`, `read_only`), and the notification says it in its reader's language; never the storage's own words since 0.67 ([UPLOADS.md](UPLOADS.md#commit)). Since 0.51 also an ONLYOFFICE save filex did not write: a `.csv` save that was not CSV text, or a save in a format filex does not keep (`meta.origin: "onlyoffice"`, `meta.reason`, the editors' own words in `meta.title_<lang>` / `meta.body_<lang>`; [ONLYOFFICE.md → What a save writes](ONLYOFFICE.md#what-a-save-writes), [A save in another format](ONLYOFFICE.md#a-save-in-another-format)). |
 | `file.deleted` | Permanent removal (trash purge, or a hard delete on a driver without move support). |
@@ -442,6 +444,7 @@ of them tickable on a target in **Admin → Webhooks**:
 | `archive.created` | Background archive creation completed. The component file write does not also emit `file.uploaded`. |
 | `archive.extracted` | Archive extraction completed. One event describes the batch rather than emitting `file.uploaded` for every extracted member; `meta.count` carries the number of files. |
 | `share.created` | A public share link was created. |
+| `share.downloaded` | A public link was downloaded for the first time. Only for a link whose creator asked to be told as they made it ([SHARING.md](SHARING.md#told-when-a-link-is-downloaded)), once, and addressed to them. Carries `node` and `share`; nothing about the visitor. |
 | `drop.received` | A file arrived through a public "request files" link. |
 | `comment.added` | Somebody commented on a file or folder. `meta` carries `comment_id` and the first 200 characters of the body. |
 | `e2e.escrow_used` | An encrypted folder - or a single encrypted file (`.fxe`) - was opened with the operator's **escrow key** instead of its owner's passphrase - not the recovery key, which the owner holds. `meta` carries `escrow_kid`, `storage`, `folder` (for a file: `file` and `kind: "file"` instead) and, when the caller was signed in, `actor_email`. |
@@ -512,10 +515,10 @@ bell item, and in the row the admin list returns.
 
 | Field | Type | Notes |
 |---|---|---|
-| `kind` | string | `file` · `dir` · `share` · `trash` · `app` · `none`. A **closed set** - clients switch on these six and nothing else; an older client reads an unknown kind as `none`. |
+| `kind` | string | `file` · `dir` · `share` · `trash` · `app` · `settings` · `none`. A **closed set** - clients switch on these seven and nothing else; an older client reads an unknown kind as `none`. |
 | `storage` | string | The storage **NAME**, not its numeric id. Present on `file`/`dir`. |
 | `path` | string | Path **inside that storage**, relative, never carrying a `<storage>://` prefix. The file itself for `file`, the folder for `dir`, the path the item was deleted **from** for `trash`. |
-| `id` | string | The share **token**, for `kind: "share"`. |
+| `id` | string | The share **token**, for `kind: "share"`; the pane of the reader's own settings dialog (`devices`), or `api-keys` for their API keys, for `kind: "settings"`. |
 | `open` | object | **App plugins only** (`plugin.notice`): `{plugin, action?, view?}` - one of that app's own screens to open ON the file; for `kind: "app"`, `{plugin, view, section?}` - one of the app's **home** pages, no file. The server validates the pair before storing it, so a client acts on it without re-checking. See [APP-PLUGINS-API.md](APP-PLUGINS-API.md) → *Frontend needs (v2)* §7. |
 
 Three rules the field is built on, each of which is a bug somebody would
@@ -565,11 +568,14 @@ otherwise hit:
 | `e2e.request_created` | `dir` - the folder to encrypt (for a file, its folder) | |
 | `e2e.request_decided` | `dir` - the folder to encrypt (for a file, its folder) | |
 | `share.created` | `share` - the token | The event is "a link now exists"; the link is the thing. |
+| `share.downloaded` | `file` **or** `dir` | The shared item. |
 | `notification.digest` | the row's own target for a digest of one row; `dir` - the folder for a digest of one folder; `none` for several | A digest of several folders has no one place; the rows it carries are in the list under it. |
 | `admin_test` · `webhook_test` | `none` | |
 | `update_available` · `update_applied` | `none` | Not about a file. |
 | `auth_provider_down` · `ldap_legacy_account_elsewhere` · `captcha_fallback` · `captcha_misconfigured` | `none` | About sign-in and the public forms, not a file. |
 | `tenant_domain_suspended` · `tenant_domain_restored` | `none` | About a tenant's address, not a file. |
+| `file_damaged` | `none` | About one file or many, which Admin → Protection lists. |
+| `device_connected` | `settings` - `devices`; `api-keys` for an app allowed by redirect | Where the device is disconnected. |
 | `permission_gaps` | `none` | About roles, which Admin → Roles lists. |
 | `app_updated` · `app_update_available` · `app_update_needs_approval` · `app_update_failed` | `none` | About an app, which is managed on the admin Apps tab. |
 | `replica_fail` · `replica_fail_spike` · `replica_reconcile_done` · `replica_status_report` · `primary_read_fail` | **`none` - honestly cannot** | These carry a path and nothing else (`internal/replica/`): a bare path does not name a storage, and guessing which storage it belongs to would send a click into another tenant's folder whenever two storages share a folder name. |
@@ -613,6 +619,7 @@ same file** - so the three cannot disagree about where a click lands.
 | `dir` | `/{base}explore#<storage>/<folder>` | the explorer opens the folder in place |
 | `trash` | `/{base}explore?select=<storage>://<path>#.trash` - the Trash view, the item selected | the explorer opens the Trash view and selects the item |
 | `app` | `/{base}app/<plugin>/<view>?section=<section>` - the app's home page, in the same tab | the explorer opens the app's home view |
+| `settings` | the user settings dialog on that pane (`?settings=<pane>`), over the page on screen; `api-keys` opens the explorer's API keys | the same dialog in the window |
 | `share` | the public `/s/<token>` page | opened in the **system browser** - a public page is not something to load into a window holding a bearer token |
 | `none` | **nowhere - the row is not clickable** | the bell's row is not clickable; a native notification brings the window to the front |
 
@@ -930,7 +937,7 @@ them (`internal/notify/digest.go`).
 administrator who chose nothing has). The kinds that flood - and so the ones
 worth holding - are the file activity (`file.uploaded`, `file.updated`,
 `file.moved`, `file.trashed`, `file.deleted`), `archive.*`, `share.created`,
-`drop.received` and `comment.added`. The security and administrator alerts
+`share.downloaded`, `drop.received` and `comment.added`. The security and administrator alerts
 (`file.infected`, `file.upload_failed`, the `e2e.*` events, the operator
 alarms) can be held as well; that is a choice, not a default.
 
@@ -1163,7 +1170,7 @@ and marking it changes the caller's bell and nobody else's:
 
 ⚠ **Operator alarms reach administrators only.** `update_available`,
 `update_applied`, the four `app_update*` notices, the replica, quota,
-queue, auth and disk alarms, `ldap_legacy_account_elsewhere` and
+queue, auth and disk alarms, `file_damaged`, `ldap_legacy_account_elsewhere` and
 `permission_gaps` are
 recorded as broadcasts, but a non-administrator's list and unread count leave
 them out - they are about a server that person cannot touch (a plain user's
@@ -1282,7 +1289,7 @@ say where each switch is saved:
   this device's, and another device keeps its own. The part is drawn only
   where the device has one of them.
 
-![User settings, Notifications in Turkish, dark: Hesabım, with the in-app bell's switch and the events it tells about](https://filex.sh/shots/usersettings/notifications-tr-dark-1440.c067e96d0bd8.png)
+![User settings, Notifications in Turkish, dark: Hesabım, with the in-app bell's switch and the events it tells about](https://filex.sh/shots/usersettings/notifications-tr-dark-1440.d009ce99e9d0.png)
 
 `GET`/`PATCH /api/notifications/settings` stores one preference row per user:
 
@@ -1304,8 +1311,8 @@ say where each switch is saved:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `in_app_enabled` | bool | `false` empties this user's bell: the list returns nothing and the unread badge is 0. |
-| `muted_events` | array of event ids | Event types dropped from this user's list **and** unread count. |
+| `in_app_enabled` | bool | `false` empties this user's bell: the list and the unread badge hold `device_connected` alone. |
+| `muted_events` | array of event ids | Event types dropped from this user's list **and** unread count. `device_connected` cannot be muted: it is how a person learns that somebody else signed in as them. |
 | `urgent_overrides` | object, event id → bool | The person's own [digest](#the-digest) choices: `true` tells a kind at once, `false` holds it. A kind not named follows the administrator's default (out of the box: at once). ⚠ **Left out of a `PATCH`, they are kept** - unlike the two fields above - so a client that does not know them cannot wipe them. A `PATCH` that carries them first tells what is held under the old choice. |
 | `digest` | object, read only | `null` when the digest is off. `window_minutes`, `urgent_events` (what is urgent for this person now), `default_urgent` (the administrator's list), `events` (every kind a choice can be made about) and `admin_events` (the administrator alerts among them). |
 
@@ -1368,7 +1375,7 @@ Check, in order:
 1. **Any destination at all?** A row shows `webhook_status: skipped` when
    `FILEX_WEBHOOK_URL` is empty **and** no enabled target matched the event
    (otherwise `webhook_error` holds the code of why - `stopped`, `sibling`,
-   `digest_unnamed` - and `webhook_reason` says it in words) -
+   `digest_unnamed`, `unnamed` - and `webhook_reason` says it in words) -
    so check the target's `enabled` flag and its event allow-list too, not just
    the env var. Set the URL (env, or `PATCH …/webhook-config`) or add a target
    in **Admin → Webhooks**.

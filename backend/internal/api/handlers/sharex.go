@@ -159,7 +159,7 @@ func (h *ShareX) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := h.ops.CreateShare(r.Context(), dest, false, 0, 0)
+	res, err := h.ops.CreateShare(r.Context(), dest, false, 0, 0, false)
 	if err != nil {
 		writeAIError(w, err)
 		return

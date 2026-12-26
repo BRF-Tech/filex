@@ -80,7 +80,7 @@ in its own shape:
 | **Gallery** | The same folder large behind, and up to three prints fanned out in front of it from their foot. |
 | **List** | The row's small folder, with the newest file rising out of its mouth. |
 
-![The grid: each folder drawn with the files that came into it last](https://filex.sh/shots/thumbnails/folders-grid-1440.47b07144270d.png)
+![The grid: each folder drawn with the files that came into it last](https://filex.sh/shots/thumbnails/folders-grid-1440.72da5981bb84.png)
 
 **Which files.** The three files directly in the folder that came in last:
 for each file, the later of when it entered the catalogue and its own
@@ -885,17 +885,17 @@ it judges every field.
 
 ![An app's Folder color dialog on a folder: who sees it, filex's colors with a HEX box, and filex's emblems](https://filex.sh/shots/folderlooks/look-dialog-1440.126e64eb27c7.png)
 
-![The grid with folder previews: each folder in its color with its emblem on the front, one left as filex draws it](https://filex.sh/shots/folderlooks/looks-grid-1440.2f990143b317.png)
+![The grid with folder previews: each folder in its color with its emblem on the front, one left as filex draws it](https://filex.sh/shots/folderlooks/looks-grid-1440.0a842037fa0b.png)
 
-![The same grid in the dark theme](https://filex.sh/shots/folderlooks/looks-grid-dark-1440.612234ce08d7.png)
+![The same grid in the dark theme](https://filex.sh/shots/folderlooks/looks-grid-dark-1440.57dedc520676.png)
 
-![The list: the same colors and emblems on each row's small folder](https://filex.sh/shots/folderlooks/looks-list-1440.63f2457a0721.png)
+![The list: the same colors and emblems on each row's small folder](https://filex.sh/shots/folderlooks/looks-list-1440.f6bef49ae7a8.png)
 
-![The list in the dark theme](https://filex.sh/shots/folderlooks/looks-list-dark-1440.28989c88e267.png)
+![The list in the dark theme](https://filex.sh/shots/folderlooks/looks-list-dark-1440.29064c5425bc.png)
 
-![The gallery: each folder drawn large in its color, its newest files fanned out in front and its emblem on a badge at the front's corner](https://filex.sh/shots/folderlooks/looks-gallery-1440.72277829cb7c.png)
+![The gallery: each folder drawn large in its color, its newest files fanned out in front and its emblem on a badge at the front's corner](https://filex.sh/shots/folderlooks/looks-gallery-1440.41933868bf88.png)
 
-![The gallery in the dark theme](https://filex.sh/shots/folderlooks/looks-gallery-dark-1440.b968ff22fff5.png)
+![The gallery in the dark theme](https://filex.sh/shots/folderlooks/looks-gallery-dark-1440.235b5fd34ca6.png)
 
 ![The folder chooser behind Move to: each folder row in its color with its emblem, as the listing draws it, one left plain](https://filex.sh/shots/folderlooks/looks-picker-1440.cfb1129593cc.png)
 
@@ -1000,10 +1000,13 @@ Cached JPEGs are released two ways, both described in
 Notes:
 
 - **Images** decode with the Go standard library plus `golang.org/x/image`
-  (BMP / TIFF / WebP), capped at **~50 MB** of decoded input, and are downscaled
+  (BMP / TIFF / WebP), reading at most **50 MB** of the file, and are downscaled
   to fit **320×320** (aspect preserved; larger sources only) and encoded at JPEG
   quality **80**. HEIC, HEIF and AVIF, which Go can't decode, go to ImageMagick
-  (0.50; before, they ended `failed`).
+  (0.50; before, they ended `failed`). The header is read first: an unknown
+  format, or a picture that would take more than 1 GB decoded (a square of
+  16384 pixels in 8-bit colour), ends `failed` there, and so does a file over
+  50 MB that is not a GIF or a JPEG, which can be drawn without their end.
 - **The type a file is drawn as** (0.50). The catalogue records a file's type
   by sniffing its first bytes, and the sniff names only a handful of formats:
   an SVG comes out `text/xml` or `text/plain`; a Word 97, Excel 97 or
@@ -1387,7 +1390,7 @@ SVG limit, after restoring the cache from elsewhere), use the repair.
 
 ### Admin → Tools → Thumbnail repair
 
-![Admin → Tools → Thumbnail repair after a Fix run: the counts and the files without a thumbnail, with the reason](https://filex.sh/shots/thumbnails/thumbnail-repair-1440.20d89532c445.png)
+![Admin → Tools → Thumbnail repair after a Fix run: the counts and the files without a thumbnail, with the reason](https://filex.sh/shots/thumbnails/thumbnail-repair-1440.86d3de24b091.png)
 
 Pick **all storages**, one storage, or a file or folder inside a storage (the
 folder with everything in it), and a mode:

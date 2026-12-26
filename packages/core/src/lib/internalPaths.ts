@@ -32,6 +32,9 @@ export const KEEP_MARKER_NAME = '.keepdir';
 
 const DIRS: ReadonlySet<string> = new Set<string>(INTERNAL_DIR_NAMES);
 
+/** One of the directories, in any letter case (syspath.IsDirName). */
+const isDir = (name: string): boolean => DIRS.has(name.toLowerCase());
+
 /** The storage-relative segments of a path in any of the shapes the explorer
  *  carries: `docs://a/b`, `docs/a/b` (the hash form — its first segment is the
  *  storage, which is never an internal name), `/a/b/`, `a\b`. */
@@ -45,7 +48,7 @@ function segments(path: string): string[] {
 /** True for one entry name that is filex's own — a directory or the marker. */
 export function isInternalName(name: string): boolean {
   const n = String(name ?? '').trim();
-  return DIRS.has(n) || n === KEEP_MARKER_NAME;
+  return isDir(n) || n === KEEP_MARKER_NAME;
 }
 
 /**
@@ -55,7 +58,7 @@ export function isInternalName(name: string): boolean {
  */
 export function isInternalPath(path: string): boolean {
   const segs = segments(path);
-  if (segs.some((s) => DIRS.has(s))) return true;
+  if (segs.some(isDir)) return true;
   return segs.length > 0 && segs[segs.length - 1] === KEEP_MARKER_NAME;
 }
 

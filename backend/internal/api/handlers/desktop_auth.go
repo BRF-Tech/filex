@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -24,6 +25,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth/drivers/apitoken"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/notify"
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/returnto"
 	"github.com/brf-tech/filex/backend/internal/tokenperm"
@@ -85,6 +87,12 @@ type DesktopAuth struct {
 	// app may only send people back to an address on it. Nil or empty: to
 	// any https address.
 	ReturnOrigins *returnto.Origins
+	// Notify tells the person about the key issue made; nil: nobody is told.
+	Notify notify.Service
+	// Origin is this filex's address for the link in that notice's email
+	// (tenanturl.Resolver.FromRequest: whoever collects a key is not signed
+	// in, so never the address they came to).
+	Origin func(*http.Request) string
 
 	mu      sync.Mutex
 	pending map[string]*desktopPending
@@ -102,6 +110,9 @@ type desktopPending struct {
 	label  string
 	scopes string
 	source string
+	// password is the account's password hash when the person allowed it: a
+	// grant from before a password change mints nothing (issue).
+	password string
 	// redirect is the address the code was sent to; "" for the deep link.
 	redirect string
 	expires  time.Time
@@ -237,7 +248,7 @@ func (h *DesktopAuth) Complete(w http.ResponseWriter, r *http.Request) {
 	code, err := h.park(req.State, &desktopPending{
 		challenge: req.Challenge, userID: u.ID, email: u.Email, label: label, scopes: scopes,
 		// Using this token is access.desktop, not access.api (package perm).
-		source: model.TokenSourceDesktop,
+		source: model.TokenSourceDesktop, password: u.PasswordHash,
 	}, desktopTTL)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
@@ -357,7 +368,7 @@ func (h *DesktopAuth) completeRedirect(w http.ResponseWriter, r *http.Request, u
 	}
 	code, err := h.park(req.State, &desktopPending{
 		challenge: req.Challenge, userID: u.ID, email: u.Email, label: g.label, scopes: g.scopes,
-		source: model.TokenSourceConnect, redirect: g.address.Raw,
+		source: model.TokenSourceConnect, password: u.PasswordHash, redirect: g.address.Raw,
 	}, connectTTL)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
@@ -627,14 +638,15 @@ func (h *DesktopAuth) exchange(w http.ResponseWriter, r *http.Request, connect b
 func (h *DesktopAuth) issue(w http.ResponseWriter, r *http.Request, p *desktopPending, plain string) (*model.APIToken, bool) {
 	ctx := r.Context()
 	u, err := h.store.GetUser(ctx, p.userID)
-	if err != nil || u == nil || auth.AccountBlock(ctx, h.store, u) != "" || !h.mayHold(ctx, u, p) {
+	if err != nil || u == nil || u.PasswordHash != p.password || auth.AccountBlock(ctx, h.store, u) != "" || !h.mayHold(ctx, u, p) {
 		// The person signed in a minute ago; an administrator may have closed
-		// the account or taken the permission since. Nothing is minted.
+		// the account or taken the permission since, or the password changed
+		// and with it every device was signed out. Nothing is minted.
 		h.refusedExchange(r, p, "account")
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "this account may not hold this credential"})
 		return nil, false
 	}
-	row, err := h.store.CreateAPIToken(ctx, &model.APIToken{
+	row, err := auth.MintKey(ctx, h.store, &model.APIToken{
 		UserID:    p.userID,
 		Label:     p.label,
 		TokenHash: apitoken.HashToken(plain),
@@ -647,7 +659,16 @@ func (h *DesktopAuth) issue(w http.ResponseWriter, r *http.Request, p *desktopPe
 		// until they are made again (docs/DESKTOP.md).
 		Kind:   model.TokenKindUser,
 		Source: p.source,
+	}, func(_ context.Context, u *model.User) (bool, error) {
+		// Once more, with the account held: the password may have changed
+		// since the look above.
+		return u.PasswordHash == p.password, nil
 	})
+	if errors.Is(err, auth.ErrSignInEnded) {
+		h.refusedExchange(r, p, "account")
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "this account may not hold this credential"})
+		return nil, false
+	}
 	if err != nil {
 		writeInternal(w, r, "exchange", err)
 		return nil, false
@@ -666,7 +687,56 @@ func (h *DesktopAuth) issue(w http.ResponseWriter, r *http.Request, p *desktopPe
 		UserID: &uid, Action: auditTokenIssued, TargetType: "user", TargetID: strconv.FormatInt(p.userID, 10),
 		Metadata: meta, IP: clientIP(r),
 	})
+	h.tellConnected(r, u, p, row)
 	return row, true
+}
+
+// tellConnected tells the person that their account was joined: a phone or a
+// computer that signed in, or an app they allowed. They may not be the one who
+// did it. Facts only; the words are said to each reader in their own language
+// (notify say.go).
+func (h *DesktopAuth) tellConnected(r *http.Request, u *model.User, p *desktopPending, row *model.APIToken) {
+	if h.Notify == nil {
+		return
+	}
+	at := time.Now()
+	loc, err := time.LoadLocation(u.Timezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	uid := u.ID
+	ev := notify.Event{
+		Event:    notify.EventDeviceConnected,
+		Severity: notify.SeverityInfo,
+		Meta: map[string]any{
+			"source": p.source, "device": p.label, "ip": clientIP(r),
+			// The email carries no time of its own, so the sentence says it, on
+			// the person's clock.
+			"when": at.In(loc).Format("2006-01-02 15:04 (UTC-07:00)"),
+		},
+		TS:     at,
+		UserID: &uid,
+		Mail:   &notify.Mail{},
+	}
+	if row != nil {
+		ev.Meta["token_id"] = row.ID
+	}
+	// Where it is disconnected: an app's key is not under Devices.
+	where := "devices"
+	if p.source != model.TokenSourceDesktop {
+		where = "api-keys"
+	}
+	ev.Target = notify.SettingsTarget(where)
+	link := "/drive/home?settings=" + where
+	if h.Origin != nil {
+		if base := h.Origin(r); base != "" {
+			ev.Mail.Link = base + link
+		}
+	}
+	// The key exists by now: an app that hangs up is no reason not to say so.
+	if _, err := h.Notify.Send(context.WithoutCancel(r.Context()), ev); err != nil {
+		slog.Warn("auth: the notice of a new device was not written", slog.Int64("user_id", uid), slog.String("err", err.Error()))
+	}
 }
 
 // mayHold reports whether the person may still hold the kind of credential

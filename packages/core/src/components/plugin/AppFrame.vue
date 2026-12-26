@@ -50,6 +50,11 @@
  * it in the row): only a click in that page counts as the person's there
  * (security review sec055 S9).
  *
+ * `ui.camera` (0.75, task #551): the frame may not open the camera, and
+ * keeps not being able to (no `allow`, `camera=()` on its page). An app
+ * granted `ui:camera` asks for pictures, the person takes them in filex's own
+ * dialog (modals/CameraModal), and the app is handed the ones they kept.
+ *
  * A file of an end-to-end encrypted folder (filex 0.56, task #189) is
  * handed to an app granted `files:e2e-plaintext` IN THE CLEAR when the host
  * gives this frame the folder's door (`e2e`, lib/appPlaintext): `file.read`
@@ -85,6 +90,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   BRIDGE_VERSION,
   LIMITS,
+  type CameraParams,
+  type CameraResult,
   type CoEditAppendParams,
   type CoEditBlobGetParams,
   type CoEditBlobPutParams,
@@ -118,6 +125,8 @@ import { onAppUpdated } from '../../lib/appUpdates';
 import { labelOf } from '../../lib/pluginLabel';
 import { parentOfWire } from '../../lib/destinationTree';
 import { isInternalPath, listingAddress } from '../../lib/internalPaths';
+import { cameraOffered, type TakenPhoto } from '../../lib/camera';
+import { lazySurface } from '../../lib/lazySurface';
 import { collectPdf, isPdf, lookOf, printPdf, PrintFailure } from '../../lib/printPdf';
 import { isEncryptedKind, type EncryptedKind } from '../../lib/encryptedRow';
 import { APP_PLAINTEXT_LIMIT, LedgerNeedsAccount, TooLargeToHand, VaultAppRefused, type AppPlaintextDoor } from '../../lib/appPlaintext';
@@ -130,6 +139,8 @@ import { browserOutbox, type OutboxStore } from '../../lib/coeditOutbox';
 import PluginConfirmModal from './PluginConfirmModal.vue';
 import Modal from '../../modals/Modal.vue';
 import DestinationPickerModal from '../../modals/DestinationPickerModal.vue';
+
+const CameraModal = lazySurface(() => import('../../modals/CameraModal.vue'));
 
 /** A file the interface was opened with. `path` is adapter-qualified. */
 export interface AppFrameFile {
@@ -706,6 +717,10 @@ function printQuestion(name: string): string {
   return t('appframe.consent_print', { app: who.value, name });
 }
 
+function cameraQuestion(): string {
+  return t('appframe.consent_camera', { app: who.value });
+}
+
 /** The print page's one button: filex's Allow, in the reader's language now. */
 function printAllowLabel(): string {
   return t('appframe.consent_allow');
@@ -880,6 +895,19 @@ function primaryLook(): Record<string, string> {
 
 function tooLargeToPrint(): BridgeFailure {
   return new BridgeFailure('too_large', `at most ${LIMITS.maxPrintBytes >> 20} MiB`);
+}
+
+/* ── ui.camera: pictures the person takes in filex's own dialog ──────── */
+
+/** The camera dialog while it is on screen; it answers once. */
+const cameraAsk = ref<{ max: number; resolve: (r: TakenPhoto[] | 'cancelled' | 'unavailable') => void } | null>(null);
+/** From the call to the dialog: one at a time. */
+let cameraPending = false;
+
+function answerCamera(r: TakenPhoto[] | 'cancelled' | 'unavailable') {
+  const q = cameraAsk.value;
+  cameraAsk.value = null;
+  q?.resolve(r);
 }
 
 /* ── file.saveAs: a new file, in a folder the person picks ────────────── */
@@ -1265,6 +1293,35 @@ const handlers = {
     }
   },
 
+  /**
+   * 0.75: pictures from the person's camera (`ui:camera`). filex opens the
+   * camera, in its own dialog and on the person's call; the interface gets
+   * the pictures they took and kept, nothing of the camera itself.
+   */
+  async 'ui.camera'(params: unknown): Promise<CameraResult> {
+    need('ui:camera');
+    const asked = (params as CameraParams | null)?.max;
+    if (asked !== undefined && !(Number.isInteger(asked) && asked >= 1)) throw new BridgeFailure('invalid', 'max is a whole number from 1');
+    if (!cameraOffered()) throw new BridgeFailure('unavailable', 'this browser offers no camera here');
+    if (cameraPending) throw new BridgeFailure('unavailable', 'the camera is already open');
+    cameraPending = true;
+    try {
+      await consent(cameraQuestion());
+      const taken = await new Promise<TakenPhoto[] | 'cancelled' | 'unavailable'>((resolve) => {
+        cameraAsk.value = { max: Math.min(asked ?? LIMITS.maxPhotos, LIMITS.maxPhotos), resolve };
+      });
+      if (taken === 'cancelled') throw new BridgeFailure('cancelled');
+      if (taken === 'unavailable') throw new BridgeFailure('unavailable', 'no camera could be used');
+      return {
+        photos: await Promise.all(
+          taken.map(async (p) => ({ data: await p.blob.arrayBuffer(), mime: 'image/jpeg' as const, width: p.width, height: p.height })),
+        ),
+      };
+    } finally {
+      cameraPending = false;
+    }
+  },
+
   async 'engine.call'(params: unknown) {
     if (!current.value.engine) throw new BridgeFailure('unavailable', 'this app has no module');
     refuseWhilePlain("the app's module");
@@ -1560,6 +1617,7 @@ function unmount() {
   if (consentAsk.value) answerConsent(false);
   if (closeAsk.value) answerClose('keep');
   if (saveAsAsk.value) answerSaveAs(null);
+  if (cameraAsk.value) answerCamera('cancelled');
 }
 
 let offUpdated: (() => void) | null = null;
@@ -1820,6 +1878,15 @@ defineExpose({ requestSave, confirmClose, notifyUpdated, notifyClosing, reload, 
         </button>
       </template>
     </Modal>
+    <CameraModal
+      v-if="cameraAsk"
+      :locale="locale"
+      :theme="theme"
+      :app="who"
+      :max="cameraAsk.max"
+      @done="answerCamera"
+      @close="answerCamera"
+    />
     <DestinationPickerModal
       v-if="saveAsAsk"
       :open="true"

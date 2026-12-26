@@ -9,7 +9,7 @@
 //
 // Both are needed, and until v0.43.0 only a broken version of the first
 // existed. The lexical layer alone let `..\sibling` out on Windows (see
-// toSlash and within); the real layer alone cannot judge a path that names
+// resolve and within); the real layer alone cannot judge a path that names
 // nothing on disk yet, which is every upload.
 package local
 
@@ -24,6 +24,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/diskfree"
@@ -61,6 +62,12 @@ type Driver struct {
 	// boundary, so there is nothing to protect, and refusing it is what issue
 	// #34 was reported about.
 	followSymlinks bool
+	// backslash: `\` separates on this host (Windows). A field and not a
+	// question asked where it matters, so that a test can ask it on any host.
+	backslash bool
+	// held answers under which name the folder dir (absolute) holds what the
+	// disk finds for name: spelling.go, and spelling_windows.go.
+	held func(dir, name string) (string, error)
 	// skipped remembers which special entries (named pipes, sockets, devices —
 	// regfile.Special) this driver has already told the log about, so a
 	// storage rescanned every few minutes says it ONCE per process.
@@ -114,6 +121,8 @@ func (d *Driver) Init(_ context.Context, cfg map[string]any) error {
 		d.realRoot = abs
 	}
 	d.followSymlinks, _ = cfg["follow_symlinks"].(bool)
+	d.backslash = os.IsPathSeparator('\\')
+	d.held = hostHeld()
 	return nil
 }
 
@@ -134,38 +143,31 @@ func (d *Driver) Capabilities() storage.Capabilities {
 // resolve joins p onto the root LEXICALLY, returning a clean absolute path or
 // an error if the result escapes root. It does not touch the filesystem; see
 // contained for the layer that does.
+//
+// ⚠⚠ On a host where `\` separates, a path with one is refused
+// (storage.OnePath), not folded to `/` as it was: folded, it was a second
+// path to the same file. It also has to go before path.Clean, the POSIX
+// cleaner, which does not see it: `..\sibling` survived that whole, and
+// filepath.Join then spent the `..` on the way out of the root.
+//
+// ⚠ On Linux a backslash is an ordinary character in a file name. Refusing it
+// there would make `weird\name.txt`, which List returns, impossible to open -
+// "an entry you can see and cannot open", issue #34.
 func (d *Driver) resolve(p string) (string, error) {
-	p = path.Clean("/" + strings.TrimLeft(toSlash(p), "/"))
+	if d.backslash {
+		if err := storage.OnePath(p); err != nil {
+			return "", err
+		}
+		if err := storage.WindowsName(p); err != nil {
+			return "", err
+		}
+	}
+	p = path.Clean("/" + strings.TrimLeft(p, "/"))
 	abs := filepath.Join(d.root, filepath.FromSlash(p))
 	if !within(d.root, abs) {
 		return "", ErrEscapesRoot
 	}
 	return abs, nil
-}
-
-// toSlash rewrites the HOST's path separators to '/' so path.Clean can see
-// them.
-//
-// ⚠⚠ path.Clean is the POSIX cleaner and does not know that '\' separates
-// anything, so `..\sibling` survives it whole — and filepath.Join, which DOES
-// know on Windows, then spends the `..` on the way back out of the root.
-// Measured over HTTP against a live Windows instance before this existed:
-//
-//	GET /api/files/manager?action=index&adapter=depo&path=..\depo-gizli
-//	  → 200, listing a directory outside the storage root
-//	GET …&path=../depo-gizli   (forward slash)
-//	  → correctly refused
-//
-// ⚠ Only the host's own separators are folded, which is why this is not
-// strings.ReplaceAll. On Linux a backslash is an ordinary, legal character in
-// a file name; folding it there would make `weird\name.txt` — which List
-// happily returns — permanently unopenable, and "an entry you can see and
-// cannot open" is the exact complaint issue #34 was filed about.
-func toSlash(p string) string {
-	if !os.IsPathSeparator('\\') || !strings.ContainsRune(p, '\\') {
-		return p
-	}
-	return strings.ReplaceAll(p, `\`, "/")
 }
 
 // within reports whether abs is root itself or something underneath it.
@@ -312,14 +314,32 @@ func (d *Driver) appeal(abs string) error {
 	return nil
 }
 
-// resolveDeref is resolve plus containment for a verb that will read or write
-// through the leaf.
+// asHeld refuses p when a part of it that is there has another name on the disk
+// (storage.AsHeld). Asked after contained: it looks behind links.
+func (d *Driver) asHeld(p string) error {
+	return storage.AsHeld(context.Background(), p, func(_ context.Context, dir, name string) (string, error) {
+		return d.held(filepath.Join(d.root, filepath.FromSlash(dir)), name)
+	})
+}
+
+// resolveDeref is resolve plus containment for a verb that will read through
+// the leaf. Another spelling of what is there is not there.
 func (d *Driver) resolveDeref(p string) (string, error) {
+	abs, err := d.resolveTarget(p)
+	return abs, storage.NotThere(err)
+}
+
+// resolveTarget is resolveDeref for a path that is written to: another spelling
+// of what is there is storage.ErrOtherSpelling.
+func (d *Driver) resolveTarget(p string) (string, error) {
 	abs, err := d.resolve(p)
 	if err != nil {
 		return "", err
 	}
 	if err := d.contained(abs, derefLeaf); err != nil {
+		return "", err
+	}
+	if err := d.asHeld(p); err != nil {
 		return "", err
 	}
 	return abs, nil
@@ -335,7 +355,21 @@ func (d *Driver) resolveNode(p string) (string, error) {
 	if err := d.contained(abs, nodeLeaf); err != nil {
 		return "", err
 	}
+	if err := d.asHeld(p); err != nil {
+		return "", storage.NotThere(err)
+	}
 	return abs, nil
+}
+
+// respelled reports that b is a itself under another spelling, in the same
+// folder: a rename that changes only the letters' case.
+func (d *Driver) respelled(src, dst string) bool {
+	src, dst = path.Clean("/"+src), path.Clean("/"+dst)
+	if path.Dir(src) != path.Dir(dst) || path.Base(src) == path.Base(dst) {
+		return false
+	}
+	as, err := d.held(filepath.Join(d.root, filepath.FromSlash(path.Dir(dst))), path.Base(dst))
+	return err == nil && as == path.Base(src)
 }
 
 // List implements storage.Driver.
@@ -515,6 +549,13 @@ func (d *Driver) Stat(_ context.Context, p string) (storage.Object, error) {
 	// with an explanation becomes an error the moment anything asks about it,
 	// and List and Stat are back to disagreeing, which is the bug.
 	if li, lerr := os.Lstat(abs); lerr == nil && li.Mode()&os.ModeSymlink != 0 {
+		// The folder it is in, before anything is looked at behind it.
+		if err := d.contained(filepath.Dir(abs), derefLeaf); err != nil {
+			return storage.Object{}, err
+		}
+		if err := d.asHeld(p); err != nil {
+			return storage.Object{}, storage.NotThere(err)
+		}
 		obj := storage.Object{
 			Path:  p,
 			Name:  filepath.Base(p),
@@ -528,6 +569,9 @@ func (d *Driver) Stat(_ context.Context, p string) (storage.Object, error) {
 	}
 	if err := d.contained(abs, derefLeaf); err != nil {
 		return storage.Object{}, err
+	}
+	if err := d.asHeld(p); err != nil {
+		return storage.Object{}, storage.NotThere(err)
 	}
 	info, err := os.Stat(abs)
 	if err != nil {
@@ -652,7 +696,7 @@ func (d *Driver) Write(_ context.Context, p string, r io.Reader, _ int64) error 
 	// ⚠ derefLeaf, not nodeLeaf: os.Create on an existing symlink writes
 	// THROUGH it. A link planted at an upload path would otherwise let an
 	// ordinary upload overwrite a file outside the storage.
-	abs, err := d.resolveDeref(p)
+	abs, err := d.resolveTarget(p)
 	if err != nil {
 		return err
 	}
@@ -705,7 +749,10 @@ func (d *Driver) Move(ctx context.Context, src, dst string) error {
 	if err != nil {
 		return err
 	}
-	b, err := d.resolveDeref(dst)
+	b, err := d.resolveTarget(dst)
+	if errors.Is(err, storage.ErrOtherSpelling) && d.respelled(src, dst) {
+		b, err = d.resolve(dst)
+	}
 	if err != nil {
 		return err
 	}
@@ -752,7 +799,7 @@ func (d *Driver) Copy(ctx context.Context, src, dst string) error {
 	if err != nil {
 		return err
 	}
-	b, err := d.resolveDeref(dst)
+	b, err := d.resolveTarget(dst)
 	if err != nil {
 		return err
 	}
@@ -792,7 +839,7 @@ func (d *Driver) Delete(_ context.Context, p string) error {
 
 // Mkdir implements storage.Mkdirer.
 func (d *Driver) Mkdir(_ context.Context, p string) error {
-	abs, err := d.resolveDeref(p)
+	abs, err := d.resolveTarget(p)
 	if err != nil {
 		return err
 	}
@@ -898,4 +945,38 @@ func sniffMime(abs string) string {
 	var buf [512]byte
 	n, _ := f.Read(buf[:])
 	return storage.RefineOfficeMime(http.DetectContentType(buf[:n]), abs)
+}
+
+// IsLink implements storage.LinkTeller. A Windows junction is no symbolic link
+// to Go (fs.ModeIrregular), and Stat follows it like one.
+func (d *Driver) IsLink(_ context.Context, p string) (bool, error) {
+	abs, err := d.resolve(p)
+	if err != nil {
+		return false, err
+	}
+	info, err := os.Lstat(abs)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, storage.ErrNotFound
+		}
+		return false, err
+	}
+	return info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0, nil
+}
+
+// RemoveEmptyDir implements storage.EmptyDirRemover.
+func (d *Driver) RemoveEmptyDir(_ context.Context, p string) error {
+	abs, err := d.resolveNode(p)
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(abs)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("local: %s is not a folder", p)
+	}
+	// Not os.Remove, which takes a file put there since.
+	return syscall.Rmdir(abs)
 }

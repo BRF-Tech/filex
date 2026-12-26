@@ -351,17 +351,25 @@ func (c *Cache) run(cachePath string, files []File, nodeID int64, drv storage.Dr
 // quietly starts including `.filex-trash` after somebody adds a fourth internal
 // directory to the other.
 func CollectFiles(ctx context.Context, drv storage.Driver, root string) ([]File, error) {
-	var out []File
+	files, _, err := CollectTree(ctx, drv, root)
+	return files, err
+}
+
+// CollectTree is CollectFiles with the folders that hold nothing beside it
+// (Rel "" for root itself): an archive of files alone loses them.
+func CollectTree(ctx context.Context, drv storage.Driver, root string) (out, empty []File, err error) {
 	var walk func(dir, prefix string) error
 	walk = func(dir, prefix string) error {
 		objs, err := drv.List(ctx, dir)
 		if err != nil {
 			return err
 		}
+		held := false
 		for _, o := range objs {
 			if internalName(o.Name) {
 				continue
 			}
+			held = true
 			entry := prefix + o.Name
 			switch o.Kind {
 			case storage.KindDirectory:
@@ -372,13 +380,22 @@ func CollectFiles(ctx context.Context, drv storage.Driver, root string) ([]File,
 				out = append(out, File{Path: o.Path, Rel: entry, Size: o.Size, Mtime: o.Mtime})
 			}
 		}
+		if !held {
+			empty = append(empty, File{Path: dir, Rel: strings.TrimSuffix(prefix, "/")})
+		}
 		return nil
 	}
 	if err := walk(root, ""); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return out, nil
+	return out, empty, nil
 }
+
+// Signature is what a set of files is called: another one the moment a file
+// is added, removed, renamed or saved again. A client that keeps a copy of a
+// folder computes the same over its copy (docs/API.md, "Downloading a
+// selection"), so its form is part of the API.
+func Signature(files []File) string { return signature(files) }
 
 // internalName reports whether a listing entry is filex's own bookkeeping
 // rather than one of the user's files.

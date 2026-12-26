@@ -192,14 +192,27 @@ func (h *Manager) vfNewFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The catalogue's half of "is this name taken?": an upload whose bytes are
+	// still on their way has only its row, and would be written over the new
+	// document (liveRowTaken).
+	rowAt := liveRowTaken(r.Context(), h.Store, current.ID)
+
 	// A file landing on an existing folder name: the same collision from the
 	// other side, and on an object store nothing else would notice it.
 	if err := storage.EnsureFileTarget(r.Context(), drv, fullRel); err != nil {
-		// A folder holds the name: taken, as far as a dry run is concerned.
-		if body.DryRun && errors.Is(err, storage.ErrKindConflict) {
+		// A folder, or a file in another letter case, holds the name: taken.
+		taken := errors.Is(err, storage.ErrOtherSpelling)
+		if body.DryRun && (taken || errors.Is(err, storage.ErrKindConflict)) {
 			writeJSON(w, http.StatusOK, vfNewFileCheck{
 				DryRun: true, Path: joinAdapterPath(current.Name, fullRel), Name: name,
-				Taken: true, Code: "NAME_TAKEN", Suggested: freeNewDocName(r, drv, fullRel),
+				Taken: true, Code: "NAME_TAKEN", Suggested: freeNewDocName(r, drv, fullRel, rowAt),
+			})
+			return
+		}
+		if taken {
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"error": "a file with that name already exists here", "code": "NAME_TAKEN",
+				"name": name, "suggested": freeNewDocName(r, drv, fullRel, rowAt),
 			})
 			return
 		}
@@ -214,8 +227,8 @@ func (h *Manager) vfNewFile(w http.ResponseWriter, r *http.Request) {
 	// already there" followed by a write is how a document gets destroyed by
 	// a feature whose entire purpose is to make a new one. So anything other
 	// than a clean not-found stops us.
-	if _, err := drv.Stat(r.Context(), fullRel); err == nil {
-		suggested := freeNewDocName(r, drv, fullRel)
+	if _, err := drv.Stat(r.Context(), fullRel); err == nil || (errors.Is(err, storage.ErrNotFound) && rowAt(fullRel)) {
+		suggested := freeNewDocName(r, drv, fullRel, rowAt)
 		if body.DryRun {
 			writeJSON(w, http.StatusOK, vfNewFileCheck{
 				DryRun: true, Path: joinAdapterPath(current.Name, fullRel), Name: name,
@@ -262,6 +275,33 @@ func (h *Manager) vfNewFile(w http.ResponseWriter, r *http.Request) {
 	// no node rows yet is normal, and giving up here would leave the new file
 	// out of the catalogue.
 	parentID, parentLookupErr := h.ensureDirChain(r.Context(), current.ID, destRel)
+
+	// The name was free when it was asked above. It is this document's from
+	// here (writehook.Onto), and is asked once more: a rename, an upload or a
+	// second "new document" that took it meanwhile is not written over.
+	named, err := writehook.Onto(r.Context(), writehook.NameWait, current.ID, fullRel)
+	if err != nil {
+		writeDriverErr(w, r, "write", err)
+		return
+	}
+	defer named()
+	err = storage.StillFree(r.Context(), drv, fullRel, "")
+	if err == nil && rowAt(fullRel) {
+		err = storage.ErrTakenMeanwhile
+	}
+	if err != nil {
+		if errors.Is(err, storage.ErrTakenMeanwhile) {
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"error":     "a file with that name already exists here",
+				"code":      "NAME_TAKEN",
+				"name":      name,
+				"suggested": freeNewDocName(r, drv, fullRel, rowAt),
+			})
+			return
+		}
+		writeDriverErr(w, r, "write", err)
+		return
+	}
 
 	started := time.Now()
 	if err := wr.Write(r.Context(), fullRel, bytes.NewReader(blob), size); err != nil {
@@ -381,7 +421,7 @@ func (h *Manager) planNewDoc(w http.ResponseWriter, r *http.Request, body vfNewF
 		return nil, false
 	}
 	// The server writes the template: plaintext, in any folder.
-	if refusePlaintextInto(w, r, h.Store, h.StorageResolver, current.ID, destRel) {
+	if refusePlaintextInto(w, r, h.Store, h.uploadAsk(r.Context(), current), current.ID, destRel) {
 		return nil, false
 	}
 
@@ -430,14 +470,12 @@ func (h *Manager) planNewDoc(w http.ResponseWriter, r *http.Request, body vfNewF
 // index, thumbnail, notify + antivirus gate.
 //
 // The "row already exists" branch is not dead code even though the write
-// refuses to overwrite. The refusal asks STORAGE whether the file is there;
-// the catalogue can still hold a row for a file that storage no longer has
-// (deleted out of band, restored from a backup, a driver that lost it). In
-// that state a plain CreateNode would fail the path-hash uniqueness constraint
-// and the file would be on disk but invisible.
+// refuses a name that a row has as well as one the storage has: a storage scan
+// that runs between the write and this finds the new file first and gives it a
+// row. A plain CreateNode would then fail the path-hash uniqueness constraint.
 //
-// ⚠ That row's etag describes bytes that no longer exist. The row takes what
-// landed instead (storage.Landed), or an empty etag when the backend cannot say.
+// The row takes what landed (storage.Landed), or an empty etag when the backend
+// cannot say.
 func (h *Manager) mirrorNewDocNode(r *http.Request, drv storage.Driver, storageID int64, parentID *int64, name, rel, clean, mime string, size int64) {
 	ctx := r.Context()
 	hash := pathkey.Hash(storageID, clean)
@@ -479,9 +517,10 @@ func (h *Manager) mirrorNewDocNode(r *http.Request, drv storage.Driver, storageI
 
 // freeNewDocName is the first free `name (n).ext` beside a taken rel - the
 // server's numbering (ops.UniqueDestNumbered, the one a draft saved beside a
-// file of its name gets) - or "" when there is none.
-func freeNewDocName(r *http.Request, drv storage.Driver, rel string) string {
-	free, err := ops.UniqueDestNumbered(r.Context(), drv, rel)
+// file of its name gets) - or "" when there is none. rowAt is the catalogue's
+// half (liveRowTaken): a name it offers is one the create takes.
+func freeNewDocName(r *http.Request, drv storage.Driver, rel string, rowAt ops.Taken) string {
+	free, err := ops.UniqueDestNumbered(r.Context(), drv, rel, rowAt)
 	if err != nil || free == "" {
 		return ""
 	}

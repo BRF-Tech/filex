@@ -643,7 +643,7 @@ func (h *DevicePair) proved(w http.ResponseWriter, r *http.Request) *devicePairi
 
 // grant is the pairing as the desktop's code mints it.
 func (p *devicePairing) grant() *desktopPending {
-	return &desktopPending{userID: p.userID, email: p.email, label: p.name, scopes: p.scopes, source: model.TokenSourceDesktop}
+	return &desktopPending{userID: p.userID, email: p.email, label: p.name, scopes: p.scopes, source: model.TokenSourceDesktop, password: p.password}
 }
 
 // over answers the phone about a pairing that ended.

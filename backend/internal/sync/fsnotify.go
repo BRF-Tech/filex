@@ -3,6 +3,7 @@ package sync
 import (
 	"io/fs"
 	"log/slog"
+	"path"
 	"path/filepath"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/scanrule"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
+	"github.com/brf-tech/filex/backend/internal/syspath"
 )
 
 // loopFSNotify uses inotify (Linux) / kqueue (BSD) / ReadDirectoryChangesW
@@ -142,5 +144,7 @@ func watched(root, abs string, rule *scanrule.Rule) bool {
 	if rel == "." {
 		return true
 	}
-	return !rule.Skips(rel)
+	// A file an import is still writing changes with every write, and is not
+	// catalogued before it has its own name (storageSyncer.arriving).
+	return !rule.Skips(rel) && !syspath.IsImportPart(path.Base(rel))
 }

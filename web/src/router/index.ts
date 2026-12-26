@@ -195,6 +195,16 @@ const routes: RouteRecordRaw[] = [
     meta: { public: true, layout: 'blank' },
   },
   {
+    // The link mailed to an address an account asks for (docs/SSO.md,
+    // "Changing an email address"), `#confirm=<token>`. ⚠ Public so that
+    // the page can say which account must be signed in, and so that the
+    // guard's sign-in redirect never carries the token in `?redirect=`.
+    path: '/confirm-email',
+    name: 'confirm-email',
+    component: () => import('@/views/ConfirmEmail.vue'),
+    meta: { public: true, layout: 'blank' },
+  },
+  {
     // The landing page, for both front doors and every role.
     //
     // ⚠⚠ It renders `Explore.vue` — the SAME component `/explore` renders, not
@@ -623,6 +633,13 @@ const routes: RouteRecordRaw[] = [
         name: 'ai-assistant',
         component: () => import('@/views/AiAssistant.vue'),
         meta: { breadcrumb: 'nav.aiAssistant' },
+      },
+      {
+        // Search by meaning and tag suggestions: the platform operator's.
+        path: 'ai-search',
+        name: 'ai-search',
+        component: () => import('@/views/AiSearch.vue'),
+        meta: { breadcrumb: 'nav.aiSearch' },
       },
       {
         path: 'search',

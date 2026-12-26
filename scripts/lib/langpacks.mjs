@@ -94,7 +94,7 @@ export const TRANSLATOR_RULES = [
   'Names stay as the English writes them: filex (lower case), ONLYOFFICE (that spelling, never translated), draw.io, GitHub, WebDAV, SFTP, LDAP, OIDC, MCP and every other product or protocol name the glossary lists.',
   'A dash is the plain hyphen "-": " - " between two clauses, "3-60" for a range. Never an em dash or an en dash, nor a character that only looks like a hyphen.',
   'Keep every {placeholder} exactly as written. A `server` item must keep all of them; the server refuses a translation that drops one.',
-  "Follow the item's `syntax`: plain (the explorer: @ and | are ordinary characters), vue-i18n (the admin panel: write {'@'} for @, plural forms split by |, in the CLDR order of the language's categories), shared (drawn by both: no @, no | and no {'...'} at all), server (emails and public pages: {name} only).",
+  "Follow the item's `syntax`: plain (the explorer, the phone and the desktop app: @ and | are ordinary characters), vue-i18n (the admin panel: write {'@'} for @, plural forms split by |, in the CLDR order of the language's categories), shared (drawn by both: no @, no | and no {'...'} at all), server (emails and public pages: {name} only).",
   "`forms_needed` lists the plural categories of the language that the English has no key for. Write a form in `forms` (\"few\": \"...\") only where the language's words change for it; a form left out shows the plain text. Every form keeps the count placeholder unless the category holds one single number and the language says it as a word.",
   'Keep `code` spans, <...> tokens, paths, environment variables and leading or trailing spaces, a trailing ... or :, as the English has them.',
   "Write the language's own letters and punctuation: every accent, umlaut and cedilla (é, ü, ß, ñ, ç), each language in its own script with its own comma and question mark, and the quotation marks the glossary names. Never fall back to a plain ASCII spelling of a word.",
@@ -259,13 +259,13 @@ export function packDiff({ prev, next, translation }) {
 
 /**
  * The plural categories of `lang` a translation of `key` writes as extra keys
- * (`<key>_few` ...): the explorer and the server take one key per category,
+ * (`<key>_few` ...): the explorer, the server and the apps take one key per category,
  * the plain key is `other`, and a category the English already has a key for
  * (`<key>_one`) is an item of its own. The admin panel writes its forms
  * inside one string, so it has none.
  */
 export function formsNeeded(lang, key, row, next) {
-  if (!row?.plural || !(row.in === 'explorer' || row.in === 'server')) return [];
+  if (!row?.plural || !['explorer', 'server', 'mobile', 'desktop'].includes(row.in)) return [];
   const f = FORM.exec(key);
   if (f && f[1] in next) return [];
   return pluralCategories(lang).filter((c) => c !== 'other' && !(`${key}_${c}` in next));
@@ -451,9 +451,9 @@ export function bumpPatch(v) {
   return `${m[1]}.${m[2]}.${Number(m[3]) + 1}`;
 }
 
-/** Strings per table of a catalogue context: admin, explorer, server and both (a key drawn by both counts once, there). */
+/** Strings per table of a catalogue context: admin, explorer, server, mobile, desktop and both (a key drawn by both counts once, there). */
 export function tableCounts(context) {
-  const n = { admin: 0, explorer: 0, server: 0, both: 0 };
+  const n = { admin: 0, explorer: 0, server: 0, mobile: 0, desktop: 0, both: 0 };
   for (const row of Object.values(context?.keys ?? {})) if (row.in in n) n[row.in] += 1;
   return n;
 }
@@ -488,7 +488,7 @@ export function statusBlock({ version, filex, total, counts, languages, validato
     '| | |',
     '|---|---|',
     `| Version | ${version}, for filex ${filex} |`,
-    `| Catalogue | filex **${filex}** (\`catalogue/\`): ${num(total)} strings - ${num(counts.admin)} admin, ${num(counts.explorer)} explorer, ${num(counts.server)} the server's, ${num(counts.both)} drawn by both |`,
+    `| Catalogue | filex **${filex}** (\`catalogue/\`): ${num(total)} strings - ${num(counts.admin)} admin, ${num(counts.explorer)} explorer, ${num(counts.server)} the server's, ${counts.mobile ? `${num(counts.mobile)} the phone app's, ` : ''}${counts.desktop ? `${num(counts.desktop)} the desktop app's, ` : ''}${num(counts.both)} drawn by both |`,
     `| Coverage | ${cov} |`,
     `| Validators | platform: ${plural(validators.errors, 'error')}, ${plural(validators.warnings, 'warning')}; the pack's own check passes - the last run is [\`validate-output.txt\`](validate-output.txt) |`,
     STATUS_CLOSE,

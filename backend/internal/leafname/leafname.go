@@ -66,6 +66,9 @@ const (
 	NUL       = "nul"
 	Control   = "control"
 	Dots      = "dots"
+	// Host is not Check's: a storage whose disk cannot hold the name says it
+	// (storage.WindowsName).
+	Host = "host"
 )
 
 // Error is a refusal: the name and why.
@@ -84,6 +87,8 @@ func (e *Error) Error() string {
 		return "a name cannot contain a NUL character"
 	case Control:
 		return "a name cannot contain a control character (a tab, a line break)"
+	case Host:
+		return "this storage cannot hold a name that ends in a dot or a space, or has one of < > : \" | ? * in it"
 	default:
 		return "a name cannot be . or .. or only dots and spaces"
 	}

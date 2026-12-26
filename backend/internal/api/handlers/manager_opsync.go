@@ -15,6 +15,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/storage"
 	syncpkg "github.com/brf-tech/filex/backend/internal/sync"
 	"github.com/brf-tech/filex/backend/internal/thumb"
+	"github.com/brf-tech/filex/backend/internal/trash"
 	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
@@ -70,6 +71,11 @@ func (h *Manager) NameTaken(ctx context.Context, storageID int64, src, dst strin
 	return destinationTaken(ctx, h.Store, drv, storageID, src, dst)
 }
 
+// LiveRow implements ops.RowSync: liveRowTaken, for a job that picks a name.
+func (h *Manager) LiveRow(ctx context.Context, storageID int64, rel string) bool {
+	return liveRowTaken(ctx, h.Store, storageID)(rel)
+}
+
 // SyncRename implements ops.RenameSync: vfRename's catalogue side for a queued
 // rename (finishRename).
 func (h *Manager) SyncRename(ctx context.Context, storageID int64, src, dst string) {
@@ -88,6 +94,32 @@ func (h *Manager) SyncRename(ctx context.Context, storageID int64, src, dst stri
 // result, a starred list — reached nobody watching the item's own folder.
 func (h *Manager) finishRename(ctx context.Context, storageID int64, src, dst, origin string) {
 	h.applyDBMove(ctx, storageID, src, dst)
+	announceRename(ctx, storageID, src, dst, origin)
+}
+
+// SyncRenameRows and AnnounceRename are of ops.RenameBatchSync too: the two
+// halves of finishRename, for a bulk rename, where an item may move twice (it
+// waits under a name of the job's own) and is announced once.
+func (h *Manager) SyncRenameRows(ctx context.Context, storageID int64, src, dst string) {
+	h.applyDBMove(ctx, storageID, src, dst)
+}
+
+func (h *Manager) AnnounceRename(ctx context.Context, storageID int64, src, dst string) {
+	announceRename(ctx, storageID, src, dst, writehook.OriginOps)
+}
+
+// NodeAt implements ops.RenameBatchSync: the live row at rel, 0 for none.
+func (h *Manager) NodeAt(ctx context.Context, storageID int64, rel string) int64 {
+	n, err := h.Store.GetNodeByPath(ctx, storageID, pathkey.Hash(storageID, normalizeDBPath(rel)))
+	if err != nil || n == nil {
+		return 0
+	}
+	return n.ID
+}
+
+// announceRename tells the write gate and the item's folder that src is called
+// dst now.
+func announceRename(ctx context.Context, storageID int64, src, dst, origin string) {
 	srcClean, dstClean := normalizeDBPath(src), normalizeDBPath(dst)
 	/* bag:b3 event */
 	writehook.OnFileMoved(ctx, storageID, srcClean, dstClean, path.Base(dstClean),
@@ -137,6 +169,13 @@ func (h *Manager) SyncSoftDelete(ctx context.Context, storageID int64, src, tras
 	h.syncer().TrashRows(ctx, st, src, trashRel)
 }
 
+// SyncLeft lists in the trash what a failed delete left there.
+func (h *Manager) SyncLeft(ctx context.Context, storageID int64, left []trash.Stray) {
+	sy := h.syncer()
+	sy.Origin = writehook.OriginOps
+	sy.Left(ctx, &model.Storage{ID: storageID}, left)
+}
+
 // SyncHardDelete drops the rows of an item whose bytes are gone for good: the
 // driver could not trash them and deleted them outright, they were already
 // missing, or a move across storages took them away. Mirrors vfDelete's
@@ -156,6 +195,12 @@ func (h *Manager) SyncHardDelete(ctx context.Context, storageID int64, src strin
 		/* bag:b3 event — only when the index actually reflected the file */
 		writehook.OnFileDeleted(ctx, storageID, origClean, name, writehook.OriginOps)
 	}
+}
+
+// SecondRow implements ops.SecondRowSync (protocolsync.SecondRow).
+func (h *Manager) SecondRow(ctx context.Context, storageID int64, drv storage.Driver, src string, cause error) bool {
+	st, err := h.Store.GetStorage(ctx, storageID)
+	return err == nil && st != nil && h.syncer().SecondRow(ctx, st, drv, src, cause)
 }
 
 // SyncMovedAway implements ops.MovedAwaySync: the source of a move to another

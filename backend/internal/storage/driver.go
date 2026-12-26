@@ -87,7 +87,9 @@ const EmptyMarker = ".empty"
 // folder's prefixes rather than holding the storage's row gate
 // (internal/rowgate FenceCtx, FenceFor).
 func ObjectByObject(d Driver) bool {
-	if r, ok := d.(*ReplicatedDriver); ok {
+	// ⚠ AsReplicated, not a type assertion: the server hands out the wrapper
+	// in one of its shapes (Shaped), and none of those is a *ReplicatedDriver.
+	if r, ok := AsReplicated(d); ok {
 		d = r.Primary()
 	}
 	_, ok := d.(TreeWalker)

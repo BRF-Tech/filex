@@ -97,6 +97,8 @@ function shortID(id: string): string {
 const QUEUE_TYPES = [
   'content_index',
   'content_ocr',
+  'ai_index',
+  'ai_backfill',
   'antivirus_scan',
   'thumb',
   'copy',
@@ -123,7 +125,10 @@ function typeLabel(type: string): string {
  */
 function aboutOf(row: { subject?: string; payload: Record<string, unknown> }): string {
   if (row.subject) return row.subject;
-  const vals = Object.values(row.payload ?? {})
+  // `profile` names a set of AI search settings by its hash: not words.
+  const vals = Object.entries(row.payload ?? {})
+    .filter(([k]) => k !== 'profile')
+    .map(([, v]) => v)
     .filter((v) => v !== null && v !== undefined && typeof v !== 'object')
     .map(String);
   const s = vals.join(' · ');

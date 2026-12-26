@@ -553,9 +553,9 @@ func setPath(m map[string]any, path string, v any) {
 // ProductMark is the filex mark the public pages' footer shows: the Go side's
 // one copy of LogoMark (packages/core), for the pages that are drawn without
 // a bundler - the templates' `product.mark` and the handlers' fallback pages
-// (handlers.publicBrandMark). Kept in step with LogoMark by the duplication
-// gate (web/tests/quality/duplication.test.ts, brand-mark).
-const ProductMark = `<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#2f6ceb"/><path d="M7 11a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V11z" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/><path d="M11.5 17.5l3 2.5 5.5-6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+// (handlers.publicBrandMark). Written by scripts/sync-brand-mark.mjs, not by
+// hand (web/tests/quality/brandMark.test.ts).
+const ProductMark = `<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#2f6ceb"/><path d="M7.11 9.04h6.22l2.07 2.52h9.48a0.89 0.89 0 0 1 0.89 0.89v9.63a0.89 0.89 0 0 1 -0.89 0.89H7.11a0.89 0.89 0 0 1 -0.89 -0.89V9.93a0.89 0.89 0 0 1 0.89 -0.89z" fill="#fff" fill-opacity=".14" stroke="#fff" stroke-width="1.63" stroke-linejoin="round"/><path d="M15.59 13.53Q15.26 13.4 14.96 13.4Q14.13 13.4 14.13 14.3V14.89H15.4V16.16H14.13V20.44H12.42V16.16H11.49V14.89H12.42V14.2Q12.42 13.25 13.04 12.67Q13.66 12.09 14.73 12.09Q15.24 12.09 15.59 12.2ZM21.15 14.89 19.32 17.58 21.14 20.44H19.16L18.36 18.95Q18.26 18.77 18.13 18.44H18.1Q18.02 18.67 17.88 18.93L17.07 20.44H15.1L16.99 17.67L15.22 14.89H17.21L18 16.44Q18.16 16.76 18.22 16.97H18.24Q18.33 16.71 18.47 16.44L19.28 14.89Z" fill="#fff"/></svg>`
 
 // productLink is the product's name as a link; in a mail's plain text, the
 // name alone (data-text="label": "Sent with filex", not "filex: https://…").

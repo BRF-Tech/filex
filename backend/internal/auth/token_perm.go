@@ -96,18 +96,25 @@ func SetPermissionStore(store db.Store) {
 
 // TwoFactorPending reports whether u is bound by a Require 2FA rule and has
 // not enrolled.
+//
+// Unreadable rules: false, so as not to lock the account out of its own
+// session over a settings read; every permission check behind it fails closed
+// on the same error anyway. A door that lets somebody IN asks MustEnrol.
 func TwoFactorPending(ctx context.Context, store db.Store, u *model.User) bool {
+	pending, err := MustEnrol(ctx, store, u)
+	return err == nil && pending
+}
+
+// MustEnrol is TwoFactorPending with the error of rules that could not be read.
+func MustEnrol(ctx context.Context, store db.Store, u *model.User) (bool, error) {
 	if store == nil || u == nil || u.TOTPEnabled || u.OIDCSubject != "" || u.Role == model.RoleAdmin {
-		return false
+		return false, nil
 	}
 	res, err := loaderFor(store).Load(ctx, u)
 	if err != nil {
-		// Unreadable rules: do not lock the account out of its own session
-		// over a settings read; every permission check behind it fails
-		// closed on the same error anyway.
-		return false
+		return false, err
 	}
-	return res.Settings.Require2FA
+	return res.Settings.Require2FA, nil
 }
 
 // twoFactorPendingAllowed lists what a session waiting on enrolment may still

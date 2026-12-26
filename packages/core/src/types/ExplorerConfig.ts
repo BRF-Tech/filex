@@ -22,6 +22,8 @@ import type { GlobalSearchHit, GlobalSearchScope } from '../composables/useFileA
 import type { AccountAction, AccountPerson } from '../lib/accountMenu';
 import type { DownloadFileHook } from '../lib/hostDownload';
 import type { ShareFileHook } from '../lib/hostShare';
+import type { StartUploadHook } from '../lib/hostUpload';
+import type { OfflineListing, OfflineOpened } from '../lib/offlineListing';
 
 export type { UiProfile };
 
@@ -329,6 +331,27 @@ export interface ExplorerConfig {
    * lib/hostShare.
    */
   shareFile?: ShareFileHook;
+
+  /**
+   * How this host uploads (task #555): asked before every upload a person
+   * starts in the explorer - Upload in any menu, the U shortcut, a drop of
+   * files or folders. Return `true` when the host took it; anything else lets
+   * the explorer upload, as it does without the hook.
+   *
+   * Asked with `files: null` when Upload is pressed, before anything is
+   * picked, so a phone app can open the system's picker and upload in the
+   * background, with the app closed. Declined, the browser's picker opens and
+   * the hook is asked again with the files. The second argument, `report`,
+   * draws the host's progress in the operations center and has the folder
+   * read again as files arrive.
+   *
+   * ⚠ Synchronous, like `downloadFile`: return `true` at once and do the work
+   * after. Not asked for a folder inside an encrypted folder or a vault,
+   * whose files the explorer encrypts itself, nor for files the host hands to
+   * `uploadFiles`. Unset (the default, the web and desktop apps): nothing
+   * changes. lib/hostUpload.
+   */
+  startUpload?: StartUploadHook;
 
   /**
    * OnlyOffice config endpoint. Backend POST returns
@@ -1064,12 +1087,15 @@ export interface ExplorerConfig {
    */
   dragOut?: {
     prepare: (
-      items: Array<{ path: string; basename: string; type: 'file' | 'dir' }>,
+      items: Array<{ path: string; basename: string; type: 'file' | 'dir'; size?: number; modified?: number }>,
     ) => Promise<{ ready: boolean; error?: string }>;
     start: (
-      items: Array<{ path: string; basename: string; type: 'file' | 'dir' }>,
-    ) => void | Promise<void>;
+      items: Array<{ path: string; basename: string; type: 'file' | 'dir'; size?: number; modified?: number }>,
+    ) => void | Promise<unknown>;
     cancel?: () => void | Promise<void>;
+    /** The button came up before the OS had the drag: there is nothing left to
+     *  start. */
+    release?: () => void | Promise<void>;
     onProgress?: (
       cb: (p: {
         done: number;
@@ -1080,6 +1106,17 @@ export interface ExplorerConfig {
         error?: string;
         /** Files written into the drop so far, inside folders too. */
         files?: number;
+        /** Bytes that have arrived, and how many there will be when known. */
+        bytes?: number;
+        size?: number;
+        /** What could not be handed over whole is ready: drag it again. */
+        ready?: boolean;
+        /** Something of a dragged folder is not in its ZIP. */
+        incomplete?: boolean;
+        /** A folder inside it is encrypted, and left as it is. */
+        locked?: boolean;
+        /** The server gave no answer: a copy kept on this computer went out. */
+        offline?: boolean;
       }) => void,
     ) => void;
     /** Stops filling in a drop that has landed (the explorer offers "Stop"
@@ -1150,6 +1187,25 @@ export interface ExplorerConfig {
      *  the explorer re-reads `kept` and `status` when poked. The shell keeps
      *  ONE subscriber (the mounted explorer) and overwrites it on remount. */
     onChange?: (cb: () => void) => void;
+    /**
+     * What this computer has of a folder (wire form), asked for when the
+     * server does not answer. The explorer then lists it read only, says that
+     * it is offline, and asks the server again at its own pace. Give only what
+     * is really here: `here: false` for an item whose content is not, and
+     * `encrypted` for anything inside an end-to-end encrypted folder.
+     */
+    offline?: (remote: string) => Promise<OfflineListing>;
+    /** Opens a file of `offline` with this computer's own program for it; what
+     *  is saved there is the host's to send. */
+    openOffline?: (remote: string) => Promise<OfflineOpened>;
+    /**
+     * The server answers again after a listing of `offline`, or after
+     * `askServer()`. A host that mounted this explorer without a server mounts
+     * it anew here. Called once a folder is on screen and nothing runs or is
+     * open in the explorer; `at` is that folder (wire form), '' for the list
+     * of storages, '.home' for Home (`initialPath` takes it).
+     */
+    online?: (at: string) => void;
   };
 
   /**
@@ -1299,6 +1355,45 @@ export interface SearchAccount {
   /** The account's colour on the host (the rail avatar's), for the badge dot. */
   color?: string;
 }
+
+/**
+ * Files a host wants to send without knowing where (the desktop app's "Send to
+ * filex"): what the explorer's `sendFiles(send)` takes. The explorer asks for
+ * the folder with its own chooser; only then is `load` called.
+ */
+export interface HostSend {
+  /** What is sent, by name - the question names it. */
+  names: string[];
+  /**
+   * The files, once a folder is chosen: `dirs` are the folders to make
+   * (relative, parents first), each file names the one it goes in ('' for a
+   * file on its own), `unreadable` is what is not sent, by name.
+   */
+  load: () => Promise<{ dirs: string[]; files: Array<{ file: File; dir: string }>; unreadable: string[] }>;
+  /**
+   * Asked when the question had to wait for another send to be read: what is
+   * to be sent NOW, by name (`load` must answer for the same), or null when
+   * nothing is any more - then `sendFiles` answers 'replaced'. Without it the
+   * question opens with `names`.
+   */
+  current?: () => Promise<string[] | null>;
+  /** The accounts to choose from, this explorer's among them. With one, or
+   *  none given, nothing is asked. */
+  accounts?: SearchAccount[];
+  /** The account this explorer is mounted for. */
+  account?: string;
+  /** Another account was chosen: the host mounts its explorer and asks again there. */
+  onAccount?: (accountId: string) => void;
+  /** Aborted, the question is closed as if the person had closed it. Once a
+   *  folder is chosen it changes nothing. */
+  signal?: AbortSignal;
+}
+
+/** How a `sendFiles` ended: every file had its turn; the person closed the
+ *  question; another `sendFiles` took its place before it was answered; or
+ *  the files could not be read, which was said on screen. A folder that
+ *  cannot take them does not end it: the question says so and stays. */
+export type HostSendOutcome = 'sent' | 'cancelled' | 'replaced' | 'refused';
 
 /** See `ExplorerConfig.accountSearch`. */
 export interface AccountSearchHook {

@@ -393,6 +393,28 @@ func (l *ledger) gone(p string, at time.Time, m *made) *departed {
 	return &was
 }
 
+// away reports whether the document p left its name and nothing has it again;
+// late, that this was longer ago than a save takes.
+func (l *ledger) away(p string, at time.Time) (left, late bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	d := l.left[p]
+	return d != nil, d != nil && at.Sub(d.at) > replaceWindow
+}
+
+// aside reports whether p is the name a document was given a moment ago to make
+// room for its next version.
+func (l *ledger) aside(p string, at time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, d := range l.left {
+		if d.to == p && at.Sub(d.at) <= replaceWindow {
+			return true
+		}
+	}
+	return false
+}
+
 // settled: something has the name p again.
 func (l *ledger) settled(p string) {
 	l.mu.Lock()
@@ -591,7 +613,7 @@ func (f *FS) landed(ctx context.Context, remote string, of *reading, was *depart
 	if err != nil || ver.Size != of.ver.Size {
 		return of
 	}
-	if of.ver.SameForSure(ver) || ver.Size > compareMax {
+	if of.ver.SameForSure(ver) || of.ver.SameBytes(ver) || ver.Size > compareMax {
 		return of.dated(ver)
 	}
 	all, _, err := f.wholeOf(ctx, remote)
@@ -686,7 +708,7 @@ func (f *FS) isAnother(ctx context.Context, d *departed, had []*reading, mine *r
 	}
 	same, alike := false, mine != nil && mine.ver.Size == d.ver.Size
 	for _, r := range had {
-		if r.ver.SameForSure(d.ver) {
+		if r.ver.SameForSure(d.ver) || r.ver.SameBytes(d.ver) || (d.now != nil && r.ver.SameBytes(*d.now)) {
 			return false
 		}
 		same = same || r.ver.Same(d.ver)
@@ -751,6 +773,8 @@ func (f *FS) keepOther(ctx context.Context, p string, d *departed) error {
 		return err
 	}
 	f.ledger.keeps(p, &copied{of: d.ver, name: name, at: time.Now()})
+	// Now, and not after the new file has the name: then that is the last save.
+	f.tellOther(ctx, p, path.Base(name), true)
 	f.notice(fmt.Sprintf("%s changed on the server while it was open here. Both are kept: %s is the version saved here, and the other one is now %s", p, p, name))
 	return nil
 }
@@ -763,7 +787,7 @@ func (f *FS) keeps(ctx context.Context, c *copied, remote string, ver cliclient.
 	if err != nil || now.Size != ver.Size {
 		return false
 	}
-	if c.of.SameForSure(ver) {
+	if c.of.SameForSure(ver) || now.SameBytes(ver) {
 		return true
 	}
 	if ver.Size > compareMax {

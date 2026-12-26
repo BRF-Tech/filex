@@ -185,6 +185,11 @@ func AdoptAccount(ctx context.Context, store AdoptStore, a Adoption) (*model.Use
 	hadPassword := u.PasswordHash != ""
 	if err := store.UpdateUserEmail(ctx, u.ID, email); err != nil {
 		if cur, gerr := store.GetUserByEmail(ctx, email); gerr == nil && cur != nil {
+			// Taken between the caller's lookup and now: an account found by
+			// its address like any other.
+			if err := AccountByAddress(ctx, store, cur, AddressMatch{Driver: a.Driver, Identifier: a.LoginName}); err != nil {
+				return nil, err
+			}
 			return cur, nil
 		}
 		return nil, fmt.Errorf("%s: adopt account %d as %s: %w", a.Driver, u.ID, email, err)

@@ -590,12 +590,9 @@ func (a *aiOps) ArchiveCreate(ctx context.Context, in aiArchiveCreate) (doorAnsw
 	}
 	// An encrypted file does not leave its folder inside an archive either; the
 	// encrypted folder itself may, its key file goes with it (file_zip's rule).
-	// allow_plaintext waives only "plaintext into an encrypted folder", which
-	// plaintextRefusal has already put to the caller.
 	if lk, ok := a.store.(e2e.NodeByPathLookup); ok {
 		for sid, rels := range byStorage {
-			if gerr := guardTransfer(ctx, lk, askStorages(ctx, a.resolver), sid, rels, sDest.ID, destDir); gerr != nil &&
-				!(plaintextConsented(ctx) && errors.Is(gerr, e2e.ErrPlaintextIntoEncrypted)) {
+			if gerr := guardTransfer(ctx, lk, askStorages(ctx, a.resolver), sid, rels, sDest.ID, destDir); gerr != nil {
 				return doorAnswer{}, gerr
 			}
 		}
@@ -656,8 +653,7 @@ func (a *aiOps) ArchiveExtract(ctx context.Context, in aiArchiveExtract) (doorAn
 		}
 		destRel, qDest = dRel, dq
 	}
-	// The members land as plaintext: into an encrypted folder only with
-	// allow_plaintext (file_unzip's rule).
+	// The members land as plaintext (file_unzip's rule).
 	if err := a.plaintextRefusal(ctx, s, destRel); err != nil {
 		return doorAnswer{}, err
 	}
@@ -899,31 +895,23 @@ func (h *AI) VersionSnapshot(w http.ResponseWriter, r *http.Request) {
 	writeDoor(w, ans, err)
 }
 
-// ArchiveCreate → POST /api/ai/archive/create {sources, dest, format?, password?, allow_plaintext?}.
+// ArchiveCreate → POST /api/ai/archive/create {sources, dest, format?, password?}.
 func (h *AI) ArchiveCreate(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		aiArchiveCreate
-		AllowPlaintext bool `json:"allow_plaintext,omitempty"`
-	}
+	var body aiArchiveCreate
 	if !decodeAI(w, r, &body) {
 		return
 	}
-	ctx := withPlaintextConsent(withDoorOrigin(r.Context(), r), body.AllowPlaintext)
-	ans, err := h.ops.ArchiveCreate(ctx, body.aiArchiveCreate)
+	ans, err := h.ops.ArchiveCreate(withDoorOrigin(r.Context(), r), body)
 	writeDoor(w, ans, err)
 }
 
-// ArchiveExtract → POST /api/ai/archive/extract {path, dest?, members?, password?, allow_plaintext?}.
+// ArchiveExtract → POST /api/ai/archive/extract {path, dest?, members?, password?}.
 func (h *AI) ArchiveExtract(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		aiArchiveExtract
-		AllowPlaintext bool `json:"allow_plaintext,omitempty"`
-	}
+	var body aiArchiveExtract
 	if !decodeAI(w, r, &body) {
 		return
 	}
-	ctx := withPlaintextConsent(withDoorOrigin(r.Context(), r), body.AllowPlaintext)
-	ans, err := h.ops.ArchiveExtract(ctx, body.aiArchiveExtract)
+	ans, err := h.ops.ArchiveExtract(withDoorOrigin(r.Context(), r), body)
 	writeDoor(w, ans, err)
 }
 

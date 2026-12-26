@@ -266,13 +266,13 @@ func TestCapabilities_SayWhichChangesTheServerQueues(t *testing.T) {
 		srv, client := withQueue(t, true)
 		got, ok := queuedOf(t, srv, client)
 		require.True(t, ok, "the server does not say what it queues")
-		assert.Equal(t, []any{"rename", "restore", "purge"}, got)
+		assert.Equal(t, []any{"rename", "rename-batch", "restore", "purge"}, got)
 	})
 
 	t.Run("with no trash, no restore", func(t *testing.T) {
 		srv, client := withQueue(t, false)
 		got, _ := queuedOf(t, srv, client)
-		assert.Equal(t, []any{"rename"}, got)
+		assert.Equal(t, []any{"rename", "rename-batch"}, got)
 	})
 
 	t.Run("with no queue", func(t *testing.T) {

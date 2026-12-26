@@ -1163,10 +1163,17 @@ func (h *AppPlugins) CommitSibling(ctx context.Context, storageID int64, dir, na
 	if err := writegate.Check(h.ACL.Locks(ctx, storageID), writegate.AppFrom(ctx), writegate.Writes(rel)); err != nil {
 		return "", err
 	}
-	rel, err = ops.UniqueDest(ctx, drv, rel)
+	// The name is this output's from the question whether it is free until its
+	// row is written: two outputs, or an output and an upload, are never given
+	// the same one.
+	want := rel
+	rel, done, err := ops.PickName(ctx, storageID, "", func(taken ops.Taken) (string, error) {
+		return ops.UniqueDest(ctx, drv, want, taken, liveRowTaken(ctx, h.Store, storageID))
+	})
 	if err != nil {
 		return "", err
 	}
+	defer done()
 	if err := storage.EnsureFileTarget(ctx, drv, rel); err != nil {
 		return "", err
 	}
@@ -1200,6 +1207,13 @@ func (h *AppPlugins) CommitSibling(ctx context.Context, storageID int64, dir, na
 // CommitVersion overwrites rel in place; the previous bytes become a version
 // when versioning is on (writehook.BeforeOverwrite).
 func (h *AppPlugins) CommitVersion(ctx context.Context, storageID int64, rel string, r io.Reader, size int64, actor *int64) error {
+	return h.commitVersion(ctx, storageID, rel, r, size, actor, nil, nil)
+}
+
+// commitVersion is CommitVersion under a condition (writehook.Still), with
+// landed called once the file is the new one and before the next write of it
+// may begin. Both may be nil.
+func (h *AppPlugins) commitVersion(ctx context.Context, storageID int64, rel string, r io.Reader, size int64, actor *int64, still writehook.Still, landed func()) error {
 	drv, err := h.StorageResolver(storageID)
 	if err != nil {
 		return err
@@ -1243,9 +1257,15 @@ func (h *AppPlugins) CommitVersion(ctx context.Context, storageID int64, rel str
 	if r, err = h.appBytesFor(ctx, storageID, rel, r); err != nil {
 		return err
 	}
-	if err := writehook.BeforeOverwrite(ctx, storageID, rel); err != nil {
+	var conditions []writehook.Still
+	if still != nil {
+		conditions = append(conditions, still)
+	}
+	done, err := writehook.Overwrite(ctx, storageID, rel, conditions...)
+	if err != nil {
 		return err
 	}
+	defer done()
 	if err := wr.Write(ctx, rel, r, size); err != nil {
 		return err
 	}
@@ -1254,6 +1274,9 @@ func (h *AppPlugins) CommitVersion(ctx context.Context, storageID int64, rel str
 		size, mime = obj.Size, obj.Mime
 	}
 	h.syncer().Write(ctx, st, rel, size, mime)
+	if landed != nil {
+		landed()
+	}
 	return nil
 }
 

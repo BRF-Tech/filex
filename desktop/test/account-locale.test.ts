@@ -66,7 +66,7 @@ test('an older install\'s pinned language goes to an account that holds none, an
 
 test('the bell poll names no language: the server says the rows in the account language', () => {
   assert.doesNotMatch(main, /searchParams\.set\('lang'/);
-  assert.match(main, /function effectiveLocale\(\): 'en' \| 'tr' \{\s*return uiLocaleFor\(activeAccount\(state\)\?\.locale, app\.getLocale\(\)\);/);
+  assert.match(main, /own: uiLocaleFor\(acc\?\.locale, app\.getLocale\(\)\)/);
 });
 
 test('the sync engine is started without --lang and restarts when the account language changes', () => {
@@ -95,7 +95,7 @@ test('User settings → Language writes the account through the main process, an
   const pick = /async function pickLanguage\(code\) \{([\s\S]*?)\n {6}\}/.exec(html);
   assert.ok(pick, 'pickLanguage is where the dialog\'s pick lands');
   assert.match(pick[1], /window\.filexApp\.setSettings\(\{ locale: code \}\)/);
-  assert.match(pick[1], /applyLang\(state\.effectiveLocale\)/);
+  assert.match(pick[1], /applyLang\(state\.effectiveLocale, state\.packStrings, state\.rtl\)/);
   // ...and the ⚙ screen draws no language buttons.
   assert.doesNotMatch(html, /data-locale=/);
   assert.doesNotMatch(html, /'set\.language'/);

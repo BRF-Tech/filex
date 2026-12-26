@@ -1,14 +1,23 @@
 package davlock_test
 
 import (
-	"os"
+	"context"
 	"testing"
 	"time"
 
 	"golang.org/x/net/webdav"
 
 	"github.com/brf-tech/filex/backend/internal/davlock"
+	"github.com/brf-tech/filex/backend/internal/filelock"
 )
+
+// session is one caller of a lock system over table: a second one over the
+// same table is the server after a restart, or another process.
+func session(table *filelock.Service) *davlock.Session {
+	return davlock.New(table).Session(context.Background(), filelock.Holder{})
+}
+
+func memory() *davlock.Session { return session(filelock.NewMemory()) }
 
 func infinite(root string, zeroDepth bool) webdav.LockDetails {
 	return webdav.LockDetails{Root: root, Duration: time.Hour, ZeroDepth: zeroDepth}
@@ -19,26 +28,15 @@ func infinite(root string, zeroDepth bool) webdav.LockDetails {
 // SAME token on its PUT. If the token no longer names the lock, the save fails
 // with 412 and the server would meanwhile let somebody else lock the same file.
 func TestALockSurvivesARestartWithItsTokenIntact(t *testing.T) {
-	dir := t.TempDir()
+	table := filelock.NewMemory()
 	now := time.Now()
-
-	first, err := davlock.New(dir)
-	if err != nil {
-		t.Fatalf("new: %v", err)
-	}
-	token, err := first.Create(now, infinite("/main/report.docx", true))
+	token, err := session(table).Create(now, infinite("/main/report.docx", true))
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
 
-	// Everything the process knew is gone; only the directory remains.
-	second, err := davlock.New(dir)
-	if err != nil {
-		t.Fatalf("reopen: %v", err)
-	}
-	if got := second.Len(); got != 1 {
-		t.Fatalf("locks after restart = %d, want 1", got)
-	}
+	// Everything the process knew is gone; only the table remains.
+	second := session(table)
 	release, err := second.Confirm(now, "/main/report.docx", "", webdav.Condition{Token: token})
 	if err != nil {
 		t.Fatalf("the client's token stopped naming its lock across a restart: %v", err)
@@ -51,38 +49,48 @@ func TestALockSurvivesARestartWithItsTokenIntact(t *testing.T) {
 	}
 }
 
-// A lock whose time ran out while the process was down must NOT come back.
-// Durability that resurrects expired locks would leave files locked by nobody.
-func TestAnExpiredLockDoesNotComeBack(t *testing.T) {
-	dir := t.TempDir()
-	past := time.Now().Add(-2 * time.Hour)
-
-	first, err := davlock.New(dir)
+// A lock whose time ran out is gone, and its token with it.
+func TestAnExpiredLockIsGone(t *testing.T) {
+	now := time.Now()
+	s := memory()
+	token, err := s.Create(now, webdav.LockDetails{Root: "/main/stale.txt", Duration: time.Minute, ZeroDepth: true})
 	if err != nil {
-		t.Fatalf("new: %v", err)
-	}
-	if _, err := first.Create(past, webdav.LockDetails{
-		Root: "/main/stale.txt", Duration: time.Minute, ZeroDepth: true,
-	}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-
-	second, err := davlock.New(dir)
-	if err != nil {
-		t.Fatalf("reopen: %v", err)
+	later := now.Add(2 * time.Minute)
+	if _, err := s.Refresh(later, token, time.Minute); err != webdav.ErrNoSuchLock {
+		t.Fatalf("an expired lock was refreshed: err=%v", err)
 	}
-	if got := second.Len(); got != 0 {
-		t.Fatalf("locks after restart = %d, want 0 — an expired lock was restored", got)
-	}
-	if _, err := second.Create(time.Now(), infinite("/main/stale.txt", true)); err != nil {
+	if _, err := s.Create(later, infinite("/main/stale.txt", true)); err != nil {
 		t.Fatalf("a file locked by an expired lock could not be relocked: %v", err)
+	}
+}
+
+// A lock without an end lasts an hour, and may be renewed for as long as its
+// holder is there.
+func TestALockWithoutAnEndGetsOne(t *testing.T) {
+	now := time.Now()
+	s := memory()
+	token, err := s.Create(now, webdav.LockDetails{Root: "/main/a.txt", Duration: -1, ZeroDepth: true})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	ld, err := s.Refresh(now.Add(59*time.Minute), token, -1)
+	if err != nil {
+		t.Fatalf("refresh within the hour: %v", err)
+	}
+	if ld.Duration != time.Hour || ld.Root != "/main/a.txt" {
+		t.Fatalf("refreshed to %v on %q, want an hour", ld.Duration, ld.Root)
+	}
+	if _, err := s.Refresh(now.Add(3*time.Hour), token, -1); err != webdav.ErrNoSuchLock {
+		t.Fatalf("a lock nobody renewed for hours is still there: err=%v", err)
 	}
 }
 
 // The tree rules, which are what makes a lock on a folder mean anything.
 func TestDepthRules(t *testing.T) {
 	now := time.Now()
-	s := davlock.NewMemory()
+	s := memory()
 
 	// An infinite-depth lock on a collection.
 	if _, err := s.Create(now, infinite("/main/projects", false)); err != nil {
@@ -99,7 +107,7 @@ func TestDepthRules(t *testing.T) {
 
 	// The other direction: a file is locked, so an infinite-depth lock on its
 	// ANCESTOR must be refused — it would claim exclusivity it cannot have.
-	s2 := davlock.NewMemory()
+	s2 := memory()
 	if _, err := s2.Create(now, infinite("/main/docs/a.txt", true)); err != nil {
 		t.Fatalf("lock the file: %v", err)
 	}
@@ -116,7 +124,7 @@ func TestDepthRules(t *testing.T) {
 // client locks a folder once and then writes twenty files inside it.
 func TestAnInfiniteDepthLockConfirmsItsDescendants(t *testing.T) {
 	now := time.Now()
-	s := davlock.NewMemory()
+	s := memory()
 	token, err := s.Create(now, infinite("/main/projects", false))
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -128,7 +136,7 @@ func TestAnInfiniteDepthLockConfirmsItsDescendants(t *testing.T) {
 	release()
 
 	// A zero-depth lock does not.
-	s2 := davlock.NewMemory()
+	s2 := memory()
 	t2, err := s2.Create(now, infinite("/main/projects", true))
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -142,7 +150,7 @@ func TestAnInfiniteDepthLockConfirmsItsDescendants(t *testing.T) {
 // confirmed again, refreshed or unlocked until the request lets go.
 func TestAConfirmedLockIsHeldUntilReleased(t *testing.T) {
 	now := time.Now()
-	s := davlock.NewMemory()
+	s := memory()
 	token, err := s.Create(now, infinite("/main/a.txt", true))
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -166,7 +174,7 @@ func TestAConfirmedLockIsHeldUntilReleased(t *testing.T) {
 // ⚠ A held lock must not be expired out from under the request holding it.
 func TestAHeldLockIsNotExpired(t *testing.T) {
 	now := time.Now()
-	s := davlock.NewMemory()
+	s := memory()
 	token, err := s.Create(now, webdav.LockDetails{
 		Root: "/main/a.txt", Duration: time.Second, ZeroDepth: true,
 	})
@@ -189,10 +197,10 @@ func TestAHeldLockIsNotExpired(t *testing.T) {
 }
 
 // Tokens must be absolute URIs (RFC 4918 §6.5) and must not repeat. memLS
-// hands out "1", "2", "3" — persisting that would make two runs collide.
+// hands out "1", "2", "3", which two runs would hand out for different locks.
 func TestTokensAreOpaqueURIsAndUnique(t *testing.T) {
 	now := time.Now()
-	s := davlock.NewMemory()
+	s := memory()
 	seen := map[string]bool{}
 	for i := 0; i < 50; i++ {
 		token, err := s.Create(now, webdav.LockDetails{
@@ -211,24 +219,38 @@ func TestTokensAreOpaqueURIsAndUnique(t *testing.T) {
 	}
 }
 
-// A corrupt lock file must not stop /dav from serving.
-func TestACorruptLockFileStartsEmptyRatherThanFailing(t *testing.T) {
-	dir := t.TempDir()
-	if err := writeFile(dir+"/dav-locks.json", "{not json at all"); err != nil {
-		t.Fatalf("seed: %v", err)
+// A refresh is a WebDAV client's renewal: one that began before its lock was
+// removed, or ran out and was taken, brings nothing back.
+func TestARefreshBringsNoLockBack(t *testing.T) {
+	ctx, now := context.Background(), time.Now()
+	table := filelock.NewMemory()
+	s := session(table)
+	refused := func(token string) {
+		t.Helper()
+		if _, err := s.Refresh(now.Add(time.Second), token, time.Hour); err != webdav.ErrNoSuchLock {
+			t.Fatalf("a refresh brought the lock back: err=%v", err)
+		}
 	}
-	s, err := davlock.New(dir)
-	if err != nil {
-		t.Fatalf("a corrupt lock file made the lock system refuse to start: %v", err)
-	}
-	if got := s.Len(); got != 0 {
-		t.Fatalf("locks = %d, want 0", got)
-	}
-	if _, err := s.Create(time.Now(), infinite("/main/a.txt", true)); err != nil {
-		t.Fatalf("cannot lock after a corrupt file: %v", err)
-	}
-}
 
-func writeFile(path, body string) error {
-	return os.WriteFile(path, []byte(body), 0o600)
+	token, err := s.Create(now, infinite("/main/removed.docx", true))
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	l, err := table.ByToken(ctx, now, 0, token)
+	if err != nil || l == nil {
+		t.Fatalf("no lock: %v", err)
+	}
+	if ok, err := table.End(ctx, now.Add(time.Minute), l, filelock.ReasonBroken, "x"); !ok || err != nil {
+		t.Fatalf("end: %v %v", ok, err)
+	}
+	refused(token)
+
+	token, err = s.Create(now, infinite("/main/taken.docx", true))
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err := s.Create(now.Add(time.Hour), infinite("/main/taken.docx", true)); err != nil {
+		t.Fatalf("a lock that ran out was in the way: %v", err)
+	}
+	refused(token)
 }

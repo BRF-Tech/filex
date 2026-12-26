@@ -262,6 +262,27 @@ func TestRendersShareNothing(t *testing.T) {
 	}
 }
 
+// An instance has the system's random source (wasmguest.Config): the order Go
+// walks a map in is drawn from it, so it is not the same in every render.
+func TestRendersHaveTheSystemsRandomSource(t *testing.T) {
+	names := map[string]any{}
+	for i := range 20 {
+		names[fmt.Sprintf("k%02d", i)] = i
+	}
+	orders := map[string]bool{}
+	for range 8 {
+		out, err, _ := render(t, 5*time.Second, Request{Name: "x",
+			Source: `{% for n in names %}{{ n[0] }} {% endfor %}`, Data: map[string]any{"names": names}})
+		if err != nil || len(strings.Fields(out)) != len(names) {
+			t.Fatalf("%q, %v", out, err)
+		}
+		orders[out] = true
+	}
+	if len(orders) == 1 {
+		t.Fatal("eight renders walked the map in the same order")
+	}
+}
+
 func BenchmarkPage(b *testing.B) {
 	if err := Prepare(); err != nil {
 		b.Fatal(err)

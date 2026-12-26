@@ -141,11 +141,71 @@ type Policy struct {
 	// server in service never needs it, and with it on, a manifest that names
 	// a loopback address makes filex send GET requests to its own services.
 	Loopback bool
+	// Private lets a request reach the networks behind this server: RFC 1918,
+	// unique local IPv6 and the shared 100.64.0.0/10. The administrator turns
+	// it on for an import from a cloud on the internal network
+	// (import.allow_private). ⚠ Everything else that is refused stays refused:
+	// this machine itself, link-local (a cloud provider's metadata service),
+	// the metadata addresses inside those ranges, multicast, and a private
+	// address embedded in an IPv6 one.
+	Private bool
+	// PrivateNetwork lets a request reach this machine and the private
+	// network: loopback, RFC 1918, ULA and the shared address space overlay
+	// meshes use (100.64.0.0/10). For an address an administrator names AND
+	// says is on their own network (the AI search's local model server), never
+	// for one that came from anybody else. Everything else Refused names stays
+	// refused - link-local above all, where cloud metadata lives - and so do
+	// the metadata addresses inside the ranges this opens.
+	PrivateNetwork bool
 }
 
-// Refused is the package-level Refused with the policy's one exception.
+// metadataIPs are cloud metadata services that answer inside the ranges
+// Private and PrivateNetwork open: AWS's IPv6 address and Alibaba Cloud's.
+var metadataIPs = []net.IP{net.ParseIP("fd00:ec2::254"), net.ParseIP("100.100.100.200")}
+
+// sharedSpace is the shared address space (CGNAT, WARP, Tailscale).
+var sharedSpace = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
+
+// ownNetwork reports whether ip is an address PrivateNetwork opens.
+func ownNetwork(ip net.IP) bool {
+	return !metadataIP(ip) && (ip.IsLoopback() || ip.IsPrivate() || sharedSpace.Contains(ip))
+}
+
+func metadataIP(ip net.IP) bool {
+	for _, m := range metadataIPs {
+		if m.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// OnOwnNetwork reports whether every address host has is one PrivateNetwork
+// opens. A name that does not resolve is not.
+func OnOwnNetwork(ctx context.Context, host string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil || len(ips) == 0 {
+		return false
+	}
+	for _, ip := range ips {
+		if !ownNetwork(ip.IP) {
+			return false
+		}
+	}
+	return true
+}
+
+// Refused is the package-level Refused with the policy's exceptions.
 func (p Policy) Refused(ip net.IP) bool {
 	if p.Loopback && ip != nil && ip.IsLoopback() {
+		return false
+	}
+	if p.Private && ip != nil && !metadataIP(ip) && (ip.IsPrivate() || sharedSpace.Contains(ip)) {
+		return false
+	}
+	if p.PrivateNetwork && ip != nil && ownNetwork(ip) {
 		return false
 	}
 	return Refused(ip)

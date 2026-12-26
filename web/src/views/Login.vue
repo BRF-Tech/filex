@@ -280,7 +280,7 @@ onMounted(async () => {
     const token = typeof window !== 'undefined' ? readVerifyFragment(window.location.hash) : null;
     if (token) {
       window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
-      void reg.verify(token);
+      reg.openLink(token);
     }
     if (!caps.loaded) await caps.fetch();
     return;
@@ -646,16 +646,76 @@ function startOidc(c?: LoginSSO) {
             <span class="lg-brand__word">{{ wordmark }}</span>
           </div>
 
-          <h1 class="lg-title">{{ registerMode ? t('login.register.title') : t('login.title') }}</h1>
+          <h1 class="lg-title">{{ registerMode ? t(reg.phase.value === 'confirm' ? 'login.register.confirm.title' : 'login.register.title') : t('login.title') }}</h1>
           <p v-if="!registerMode" class="lg-subtitle">{{ t('login.subtitle') }}</p>
           <p v-else-if="reg.phase.value === 'form' && !registerClosed" class="lg-subtitle">{{ t('login.register.subtitle') }}</p>
 
           <!-- Task #400: the sign-up (composables/useRegistration). -->
           <div v-if="registerMode" data-testid="register">
-            <p v-if="reg.phase.value === 'verifying'" class="lg-redirecting" data-testid="register-verifying">
-              <span class="lg-spinner" aria-hidden="true" />
-              {{ t('login.register.verifying') }}
-            </p>
+            <!-- The confirmation mail's link: it proves the mailbox, the
+                 password proves who signed up. -->
+            <form
+              v-if="reg.phase.value === 'confirm'"
+              id="register-confirm-form"
+              class="lg-form"
+              novalidate
+              data-testid="register-confirm"
+              @submit.prevent="reg.verify()"
+            >
+              <p class="lg-hint">{{ t('login.register.confirm.body') }}</p>
+              <label class="lg-label lg-label--next" for="reg-confirm-password">{{ t('common.password') }}</label>
+              <div class="lg-field">
+                <label class="lg-field__grow" for="reg-confirm-password">
+                  <Lock class="lg-field__icon" aria-hidden="true" />
+                  <input
+                    id="reg-confirm-password"
+                    v-model="reg.password.value"
+                    name="password"
+                    :type="showPassword ? 'text' : 'password'"
+                    autocomplete="current-password"
+                    required
+                    class="lg-field__input lg-field__input--pw"
+                    :aria-invalid="reg.fieldError.password ? true : undefined"
+                    :aria-describedby="reg.fieldError.password ? 'reg-confirm-password-error' : undefined"
+                    data-testid="register-confirm-password"
+                  />
+                </label>
+                <button
+                  type="button"
+                  class="lg-eye"
+                  :aria-label="showPassword ? t('login.hideChars') : t('login.showChars')"
+                  :aria-pressed="showPassword"
+                  @click="showPassword = !showPassword"
+                >
+                  <EyeOff v-if="showPassword" class="lg-i20" aria-hidden="true" />
+                  <Eye v-else class="lg-i20" aria-hidden="true" />
+                </button>
+              </div>
+              <p
+                v-if="reg.fieldError.password"
+                id="reg-confirm-password-error"
+                class="lg-hint lg-hint--error"
+                role="alert"
+                data-testid="register-confirm-password-error"
+              >
+                {{ reg.fieldError.password }}
+              </p>
+              <p v-if="reg.error.value" role="alert" class="lg-alert lg-alert--form" data-testid="register-confirm-error">
+                {{ reg.error.value }}
+              </p>
+              <button
+                type="submit"
+                class="lg-btn lg-btn--primary"
+                :style="accentStyle"
+                :disabled="reg.busy.value"
+                :aria-busy="reg.busy.value || undefined"
+                data-testid="register-confirm-submit"
+              >
+                <span v-if="reg.busy.value" class="lg-spinner" aria-hidden="true" />
+                <ArrowRight v-else class="lg-i18" aria-hidden="true" />
+                {{ t('login.register.confirm.submit') }}
+              </button>
+            </form>
             <div
               v-else-if="reg.result.value"
               class="lg-note lg-result"
@@ -775,7 +835,7 @@ function startOidc(c?: LoginSSO) {
                 {{ t('login.register.again') }}
               </button>
             </div>
-            <p v-if="reg.phase.value !== 'verifying' && !reg.result.value?.signIn" class="lg-localhint lg-localhint--text">
+            <p v-if="reg.phase.value !== 'confirm' && !reg.result.value?.signIn" class="lg-localhint lg-localhint--text">
               {{ t('login.register.haveAccount') }}
               <router-link :to="signInTo" class="lg-link" data-testid="register-to-sign-in">{{ t('login.register.signIn') }}</router-link>
             </p>

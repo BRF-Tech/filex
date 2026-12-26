@@ -52,7 +52,7 @@ func SignupToken(ctx context.Context, store dbsetting.Store, u *model.User, now 
 		return "", err
 	}
 	exp := now.Add(SignupTokenTTL).Unix()
-	return fmt.Sprintf("%d.%d.%s", u.ID, exp, signupMAC(key, u.ID, u.Email, exp)), nil
+	return fmt.Sprintf("%d.%d.%s", u.ID, exp, linkMAC(key, signupPurpose, u.ID, u.Email, strconv.FormatInt(exp, 10))), nil
 }
 
 // signupTokenStore is what checking a token reads.
@@ -74,28 +74,116 @@ func CheckSignupToken(ctx context.Context, store signupTokenStore, token string,
 	if err1 != nil || err2 != nil || id <= 0 || now.Unix() > exp {
 		return nil, ErrSignupToken
 	}
-	raw, err := store.GetSetting(ctx, SignupSecretKey)
-	if err != nil || raw == "" {
-		return nil, ErrSignupToken
-	}
-	key, err := hex.DecodeString(raw)
-	if err != nil {
+	key := linkKey(ctx, store)
+	if key == nil {
 		return nil, ErrSignupToken
 	}
 	u, err := store.GetUser(ctx, id)
 	if err != nil || u == nil || u.Enabled || u.DisabledReason != model.DisabledEmailUnconfirmed {
 		return nil, ErrSignupToken
 	}
-	if !hmac.Equal([]byte(signupMAC(key, u.ID, u.Email, exp)), []byte(parts[2])) {
+	if !hmac.Equal([]byte(linkMAC(key, signupPurpose, u.ID, u.Email, parts[1])), []byte(parts[2])) {
 		return nil, ErrSignupToken
 	}
 	return u, nil
 }
 
-func signupMAC(key []byte, id int64, email string, exp int64) string {
+// linkMAC signs a mailed link: what it is for, the account, the address, and
+// what limits it (an expiry, or the request it belongs to).
+func linkMAC(key []byte, purpose string, id int64, email, limit string) string {
 	m := hmac.New(sha256.New, key)
-	fmt.Fprintf(m, "%s|%d|%s|%d", signupPurpose, id, strings.ToLower(email), exp)
+	fmt.Fprintf(m, "%s|%d|%s|%s", purpose, id, strings.ToLower(email), limit)
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+// linkKey reads the key for a check, which never makes one: nil without one.
+func linkKey(ctx context.Context, store dbsetting.Getter) []byte {
+	raw, err := store.GetSetting(ctx, SignupSecretKey)
+	if err != nil || raw == "" {
+		return nil
+	}
+	key, err := hex.DecodeString(raw)
+	if err != nil {
+		return nil
+	}
+	return key
+}
+
+// ── The link an address change mails ──────────────────────────────────────
+//
+//	<user id>.<nonce>.<HMAC-SHA256 over purpose|id|address|nonce>
+//
+// The request (model.EmailChange) is the record: it holds the nonce and the
+// expiry, never the link, and the link is worth nothing once the request is
+// replaced, cancelled, done, or ended by a new password or by the account
+// being switched off. Same key, another purpose: neither link passes for the
+// other.
+//
+// ⚠⚠ The link proves the MAILBOX, not the account. Whoever writes somebody
+// else's address on their account has the link sent to that person, who may
+// well open it. handlers.EmailChanges.Confirm therefore also asks for a
+// session of the account the link belongs to, and a sign-up's link for the
+// account's password.
+
+const emailChangePurpose = "filex-email-change-v1"
+
+// EmailChangeTTL is how long the link of an address change works.
+const EmailChangeTTL = 24 * time.Hour
+
+// ErrEmailChangeToken is every refusal of such a link (ErrSignupToken's rule).
+var ErrEmailChangeToken = errors.New("auth: the address link is not valid")
+
+// NewEmailChange is the request of an account for an address; mailed: a link
+// goes to it, else an administrator decides.
+func NewEmailChange(userID int64, email string, mailed bool, now time.Time) (model.EmailChange, error) {
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return model.EmailChange{}, err
+	}
+	c := model.EmailChange{UserID: userID, Email: email, Nonce: hex.EncodeToString(raw), Mailed: mailed, CreatedAt: now.UTC()}
+	if mailed {
+		exp := now.Add(EmailChangeTTL).UTC()
+		c.ExpiresAt = &exp
+	}
+	return c, nil
+}
+
+// EmailChangeToken makes the link token of a request.
+func EmailChangeToken(ctx context.Context, store dbsetting.Store, c model.EmailChange) (string, error) {
+	key, err := signupKey(ctx, store)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d.%s.%s", c.UserID, c.Nonce, linkMAC(key, emailChangePurpose, c.UserID, c.Email, c.Nonce)), nil
+}
+
+// CheckEmailChangeToken returns the request a link belongs to, which still
+// stands and has not expired. ErrEmailChangeToken otherwise.
+func CheckEmailChangeToken(ctx context.Context, store interface {
+	dbsetting.Getter
+	GetEmailChange(ctx context.Context, userID int64) (*model.EmailChange, error)
+}, token string, now time.Time) (*model.EmailChange, error) {
+	parts := strings.Split(strings.TrimSpace(token), ".")
+	if len(parts) != 3 {
+		return nil, ErrEmailChangeToken
+	}
+	id, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || id <= 0 {
+		return nil, ErrEmailChangeToken
+	}
+	key := linkKey(ctx, store)
+	if key == nil {
+		return nil, ErrEmailChangeToken
+	}
+	c, err := store.GetEmailChange(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil || !c.Mailed || c.Expired(now) ||
+		!hmac.Equal([]byte(linkMAC(key, emailChangePurpose, c.UserID, c.Email, c.Nonce)), []byte(parts[2])) {
+		return nil, ErrEmailChangeToken
+	}
+	return c, nil
 }
 
 // signupKey reads the key, making it on first use. The row read back after

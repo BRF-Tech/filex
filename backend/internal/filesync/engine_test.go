@@ -44,6 +44,8 @@ type fakeServer struct {
 	ignoreExpect bool
 	// noUploadEcho plays a server whose upload answer carries no listing.
 	noUploadEcho bool
+	// kept is every ConflictKept, with what the document held by then.
+	kept []string
 	// Counters for assertions about traffic.
 	uploads, refused, lists, downloads, mkdirs int
 	// served, when it has an entry, is what Download sends INSTEAD of the file
@@ -218,6 +220,13 @@ func (f *fakeServer) Mkdir(_ context.Context, remote string) error {
 	}
 	f.dirs[rel] = true
 	return nil
+}
+
+func (f *fakeServer) ConflictKept(_ context.Context, remote, name string, theirsIsCopy bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	rel, err := f.rel(remote)
+	f.kept = append(f.kept, fmt.Sprintf("%s|%s|%t|%s|%v", rel, name, theirsIsCopy, f.files[rel], err))
 }
 
 func (f *fakeServer) Remove(_ context.Context, remote string) error {
@@ -564,6 +573,42 @@ func TestConflictKeepsBothVersions(t *testing.T) {
 	}
 	if got := string(r.srv.files["report.txt"]); got != "my edit" {
 		t.Errorf("the local edit should also have reached the server, got %q", got)
+	}
+	// The person who saved there is told, once, while the document is still
+	// theirs.
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "report (server copy") {
+			side = e.Name()
+		}
+	}
+	if want := "report.txt|" + side + "|true|their edit|<nil>"; len(r.srv.kept) != 1 || r.srv.kept[0] != want {
+		t.Errorf("told %q, want %q", r.srv.kept, want)
+	}
+	r.run()
+	if len(r.srv.kept) != 1 {
+		t.Errorf("told again: %q", r.srv.kept)
+	}
+}
+
+// The same bytes on both sides are no conflict, and a copy the server has not
+// got is nothing to tell about.
+func TestConflictTellsNobodyWithoutACopyOnTheServer(t *testing.T) {
+	r := newRig(t)
+	r.writeLocal("same.txt", "v1")
+	r.writeLocal("report.txt", "v1")
+	r.run()
+	r.writeLocal("same.txt", "the new one")
+	r.writeRemote("same.txt", "the new one")
+	r.writeLocal("report.txt", "my edit")
+	r.writeRemote("report.txt", "their edit")
+	r.srv.uploadErr = func(rel string) error {
+		if strings.Contains(rel, "(server copy") {
+			return errors.New("no room")
+		}
+		return nil
+	}
+	if res := r.run(); res.Conflicts != 1 || len(r.srv.kept) != 0 {
+		t.Errorf("%d conflicts, told %q", res.Conflicts, r.srv.kept)
 	}
 }
 

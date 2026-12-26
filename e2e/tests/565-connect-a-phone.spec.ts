@@ -6,7 +6,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
-import { loginAs } from '../helpers/auth';
+import { apiLogin, loginAs, openSignedIn } from '../helpers/auth';
 import { confirmRowAction } from '../helpers/rowMenu';
 
 const secret = () => randomBytes(32).toString('base64url');
@@ -141,4 +141,55 @@ test('a wrong number lets nobody in', async ({ page, playwright, baseURL }, info
   await info.attach('wrong', { body: await page.screenshot({ path }), contentType: 'image/png' });
   expect((await app.exchange()).status()).toBe(403);
   await app.done();
+});
+
+test('a changed password signs the phone out, unless the person unticks it', async ({ page, playwright, baseURL }, info) => {
+  const admin = await playwright.request.newContext({ baseURL });
+  await apiLogin(admin);
+  const who = { email: `pw-devices-${Date.now()}@example.com`, first: 'First-Passw0rd-1', second: 'Second-Passw0rd-2', third: 'Third-Passw0rd-3' };
+  const made = await admin.post('/api/admin/users', { data: { email: who.email, password: who.first, role: 'user' } });
+  expect(made.ok()).toBe(true);
+  const { id } = await made.json();
+  try {
+    // Not the form: it waits for the administrator's start page (/admin).
+    await openSignedIn(page, '/drive/home', { email: who.email, password: who.first });
+    await openDevices(page);
+    const app = await phone(playwright, baseURL ?? '', await showCode(page), 'filex Android - Pixel');
+    await page.getByTestId(`devices-choice-${app.body.check}`).click();
+    await expect(page.getByTestId('devices-choices')).toHaveCount(0);
+    const { token } = await (await app.exchange()).json();
+    expect((await app.confirm()).status()).toBe(200);
+
+    const change = async (from: string, to: string, signOut: boolean) => {
+      await page.getByTestId('user-settings-tab-security').click();
+      const pane = page.getByTestId('user-settings-security');
+      const box = pane.getByTestId('user-settings-signout-devices');
+      await expect(box).toBeChecked();
+      if (!signOut) await box.uncheck();
+      const fields = pane.locator('input[type="password"]');
+      await fields.nth(0).fill(from);
+      await fields.nth(1).fill(to);
+      await fields.nth(2).fill(to);
+      if (signOut) {
+        const path = SHOTS ? `${SHOTS}/565-password.png` : undefined;
+        await info.attach('password', { body: await page.screenshot({ path }), contentType: 'image/png' });
+      }
+      const answered = page.waitForResponse((r) => r.url().endsWith('/api/auth/password'));
+      await pane.locator('form button[type="submit"]').click();
+      expect((await answered).status()).toBe(200);
+    };
+    await change(who.first, who.second, false);
+    expect((await app.me(token)).status()).toBe(200);
+    await change(who.second, who.third, true);
+    expect((await app.me(token)).status()).toBe(401);
+
+    // This browser is still in, and the list says the phone is not.
+    await page.getByTestId('user-settings-tab-devices').click();
+    await expect(page.getByTestId('devices-panel')).toBeVisible();
+    await expect(page.getByTestId('devices-panel').getByRole('row').filter({ hasText: 'Pixel' })).toHaveCount(0);
+    await app.done();
+  } finally {
+    await admin.delete(`/api/admin/users/${id}`);
+    await admin.dispose();
+  }
 });

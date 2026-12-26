@@ -27,12 +27,12 @@ hero:
 features:
   - icon: ✍️
     title: Apps - things to do with a file
-    details: A second kind of plugin - a sandboxed WebAssembly module, an interface of its own that filex runs in a sandboxed frame, or both - adding actions to the file menu, screens and public pages for people with no account. Installed from a GitHub address or a trusted store's link through a review of every permission it asks for, with exactly that grant, and the people of your filex can browse a store's catalog on filex's own App store screen and ask for an app; the review also says plainly what a browser cannot promise about an interface. An interface prints through filex, on the person's Allow; one you allow edits a file of an end-to-end encrypted folder, which your browser decrypts for it and encrypts again, and one can let several people edit a file together through filex's relay, which never reads their changes. Apps say when their source has a newer version, nothing is installed until an administrator has reviewed what it changes, and the previous version is one click away. An app can ask to be set up once in a wizard, keep data of its own beside filex's database, answer public addresses of its own and hold the link-shortener role, which puts Get short link beside filex's links. Six ship alongside filex as public repositories - e-Signature, which sends a document round for signature and seals the finished file with the installation's own seal, Convert, the Office editor (Word, Excel and PowerPoint in ONLYOFFICE's editor, in the browser, with no Document Server - and on the server the office thumbnails and conversions a Document Server used to make), filextext (an end-to-end encrypted text workspace), draw.io, the Video player (videos the browser cannot play, converted on the server while you watch, on a graphics card when there is one) and Folder colors (a folder's color and icon, yours or the team's). An app can stream a video, and where an administrator allows it, its viewer opens a shared file right on the share link's page. Write your own in stock Go, against a test kit.
+    details: A second kind of plugin - a sandboxed WebAssembly module, an interface of its own that filex runs in a sandboxed frame, or both - adding actions to the file menu, screens and public pages for people with no account. Installed from a GitHub address or a trusted store's link through a review of every permission it asks for, with exactly that grant, and the people of your filex can browse a store's catalog on filex's own App store screen and ask for an app; the review also says plainly what a browser cannot promise about an interface. An interface prints through filex, on the person's Allow; one you allow edits a file of an end-to-end encrypted folder, which your browser decrypts for it and encrypts again, and one can let several people edit a file together through filex's relay, which never reads their changes. Apps say when their source has a newer version, nothing is installed until an administrator has reviewed what it changes, and the previous version is one click away. An app can ask to be set up once in a wizard, keep data of its own beside filex's database, answer public addresses of its own and hold the link-shortener role, which puts Get short link beside filex's links. Seven ship alongside filex as public repositories - e-Signature, which sends a document round for signature and seals the finished file with the installation's own seal, Convert, the Office editor (Word, Excel and PowerPoint in ONLYOFFICE's editor, in the browser, with no Document Server - and on the server the office thumbnails and conversions a Document Server used to make), filextext (an end-to-end encrypted text workspace), draw.io, the Video player (videos the browser cannot play, converted on the server while you watch, on a graphics card when there is one) and Folder colors (a folder's color and icon, yours or the team's). An app can stream a video, and where an administrator allows it, its viewer opens a shared file right on the share link's page. Write your own in stock Go, against a test kit.
     link: /APP-PLUGINS
     linkText: Apps docs
   - icon: 🌍
     title: Your language, right to left included
-    details: English and Turkish are built in; any other language is a language pack - a manifest of strings, no code and no release - which joins every picker and translates the explorer, the admin panel, the public pages and the text the server writes, with its coverage of this version shown beside it. Plural forms follow CLDR. Arabic, Hebrew, Persian and Urdu lay the whole interface out right to left, and stop where mirroring would be wrong. A person has one language - the account's - in the web app, the desktop app and every notification, and the ONLYOFFICE editor opens in it too.
+    details: English and Turkish are built in; any other language is a language pack - a manifest of strings, no code and no release - which joins every picker and translates the explorer, the admin panel, the public pages, the text the server writes, and the desktop app and the phone app around them, with its coverage of this version shown beside it. Plural forms follow CLDR. Arabic, Hebrew, Persian and Urdu lay the whole interface out right to left, and stop where mirroring would be wrong. A person has one language - the account's - in the web app, the desktop app and every notification, and the ONLYOFFICE editor opens in it too.
     link: /RTL
     linkText: Right-to-left docs
   - icon: 🎨
@@ -57,12 +57,12 @@ features:
     linkText: Roles and access
   - icon: 🖥️
     title: Desktop app
-    details: The same explorer in its own window on Windows, Linux and macOS - several accounts at once, right-click a folder or file to keep it on the computer, sync that keeps running when the window is closed, on Windows a storage in File Explorer with every file listed and downloaded when it is opened, and double-click an Office document on your own disk to edit it without Office installed - or any kind of file an app on one of your servers opens. Not allowed to install software? Every platform also has a copy that runs from wherever you put it, and the Windows portable one keeps all its files in one folder beside the .exe. Get it from the Microsoft Store, the Snap Store or Homebrew.
+    details: The same explorer in its own window on Windows, Linux and macOS - several accounts at once, right-click a folder or file to keep it on the computer and open it there while the server is away, Send to filex in your file manager's own menu, sync that keeps running when the window is closed, on Windows a storage in File Explorer with every file listed and downloaded when it is opened, and double-click an Office document on your own disk to edit it without Office installed - or any kind of file an app on one of your servers opens. Not allowed to install software? Every platform also has a copy that runs from wherever you put it, and the Windows portable one keeps all its files in one folder beside the .exe. Get it from the Microsoft Store, the Snap Store or Homebrew.
     link: /DESKTOP
     linkText: Desktop docs
   - icon: 🪄
     title: Drag files out, copy between storages
-    details: Drag a selection from the desktop app onto your desktop and it lands as separate real files and folders, not an archive; a Chromium browser gets a folder or a selection as one ZIP. Copy or cut in one storage and paste in another - filex streams the tree between the two backends, keeps every timestamp, only removes the original once the copy is verified, and lets you pause, resume or retry the transfer.
+    details: Drag a selection from the desktop app onto your desktop or into another program - files arrive as files, a folder as one ZIP; a Chromium browser gets a folder or a selection as one ZIP. Copy or cut in one storage and paste in another - filex streams the tree between the two backends, keeps every timestamp, only removes the original once the copy is verified, and lets you pause, resume or retry the transfer.
     link: /DESKTOP#dragging-files-out
     linkText: How dragging out works
   - icon: 🔁
@@ -72,7 +72,7 @@ features:
     linkText: Sync docs
   - icon: 🔍
     title: Search that forgives
-    details: Find files by name or by what is inside them, across every mounted storage. "invoice 2026" finds invoice_2026.pdf, "mian.go" finds main.go, and tag:source narrows to what you tagged - with exact matches always ranked first. Save a search and it opens like a folder on every device you sign in to; with OCR turned on, a scanned PDF is found by its words too.
+    details: Find files by name or by what is inside them, across every mounted storage. "invoice 2026" finds invoice_2026.pdf, "mian.go" finds main.go, and tag:source narrows to what you tagged - with exact matches always ranked first. Save a search and it opens like a folder on every device you sign in to; with OCR turned on, a scanned PDF is found by its words too. Search by meaning and suggested tags, over a model you choose, are off until an administrator turns them on.
     link: /SEARCH
     linkText: Search docs
   - icon: 🔌
@@ -102,7 +102,7 @@ features:
     linkText: Thumbnail docs
   - icon: 💾
     title: Mount it as a drive
-    details: filex mount attaches a remote server over ordinary HTTPS - a folder on Linux, a drive letter on Windows. Not a sync - it opens one file out of a hundred thousand without downloading the rest. A file opens in the server's current version, and a save that meets somebody else's newer one keeps both.
+    details: filex mount attaches a remote server over ordinary HTTPS - a folder on Linux, a drive letter on Windows. Not a sync - it opens one file out of a hundred thousand without downloading the rest. A file opens in the server's current version, a document somebody has open says who is editing it, and a save that meets somebody else's newer one keeps both.
     link: /PROTOCOLS#filex-mount
     linkText: How to mount
   - icon: 🌐
@@ -110,6 +110,11 @@ features:
     details: Mount your drives in Finder, Explorer or davfs2 - every storage served over one WebDAV endpoint.
     link: /WEBDAV
     linkText: WebDAV docs
+  - icon: 🚚
+    title: Move from Nextcloud
+    details: Everybody brings their own files - sign in at your Nextcloud, choose a folder there and one here, and filex copies in the background. It carries on after a restart, names every file it could not bring, and copies only what is new or changed when you run it again. Nothing is changed or deleted in the Nextcloud.
+    link: /IMPORT-NEXTCLOUD
+    linkText: How to move
   - icon: ⌨️
     title: CLI
     details: The same binary doubles as a remote client - script uploads, downloads and syncs, copy and move across storages, the trash, versions, tags, archives and an app's actions, each server job followed to its end. filex encrypt turns a folder - one on disk, or one on the server where it is - into an end-to-end encrypted folder, the keys made on your own machine, for folders too large for a browser tab.
@@ -137,7 +142,7 @@ features:
     linkText: AI assistant docs
   - icon: 🛡️
     title: Roles and permissions
-    details: Everyone has one role - Administrator, User, Viewer or a custom role that is its own list of 30 permissions, with limits and folder exceptions - given to the person or through a group they are in, plus per-person exceptions, per-file and per-folder grants with inheritance, and the permissions installed apps declare. Enforced in the backend on every door, from the web app and the agent API to WebDAV, SFTP, FTPS, S3 and NFS; an API key is held to its own verbs on each of them.
+    details: Everyone has one role - Administrator, User, Viewer or a custom role that is its own list of permissions (30 in all, one of them the Administrator's alone), with limits and folder exceptions - given to the person or through a group they are in, plus per-person exceptions, per-file and per-folder grants with inheritance, and the permissions installed apps declare. Enforced in the backend on every door, from the web app and the agent API to WebDAV, SFTP, FTPS, S3 and NFS; an API key is held to its own verbs on each of them.
     link: /PERMISSIONS
     linkText: Roles & permissions docs
   - icon: 🗂️
@@ -187,7 +192,7 @@ features:
     linkText: Notifications docs
   - icon: 🦠
     title: Antivirus
-    details: Optional ClamAV scanning on every write, including the built-in editor and files the storage sync discovers - through a local binary or a clamd container over the network - with quarantine, retention windows and infected-file events.
+    details: Optional ClamAV scanning on every write, including the built-in editor and files the storage sync discovers - through a local binary or a clamd container over the network - with quarantine, retention windows and infected-file events. An optional background check reads the stored files again and tells administrators about one that is damaged.
     link: /PROTECTION
     linkText: Protection docs
   - icon: 🧾

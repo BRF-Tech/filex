@@ -315,8 +315,11 @@ func TestEditAgainstServerChangeKeepsBoth(t *testing.T) {
 	// test went red with nothing uploaded beside the server's version.
 	old := at.Add(-time.Hour)
 	_ = os.Chtimes(g.path("doc.txt"), old, old)
+	settled := false
+	g.r.keptHook = func() { settled = g.state("doc (conflict 2026-12-09 10.30).txt").InSync }
 	g.tick(false)
 	g.tick(false)
+	eq(t, "in sync before the server is asked to tell", settled, true)
 	srv, _ := g.r.get("doc.txt")
 	eq(t, "server keeps its edit", srv, "server edit")
 	conflict := "doc (conflict 2026-12-09 10.30).txt"
@@ -325,6 +328,7 @@ func TestEditAgainstServerChangeKeepsBoth(t *testing.T) {
 	eq(t, "both here", names(t, g.root), []string{conflict, "doc.txt"})
 	eq(t, "original name has the server version", g.read("doc.txt"), "server edit")
 	eq(t, "conflict copy in sync", g.state(conflict).InSync, true)
+	eq(t, "the other person is told", g.r.kept, []string{adapter + "doc.txt|" + conflict + "|false"})
 }
 
 func TestNewFilesAndFoldersUpload(t *testing.T) {

@@ -7,6 +7,7 @@ package mountfs
 // second mount on this one.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -29,14 +30,23 @@ func (r *rig) mounted(change func(*Config)) string {
 		r.t.Skipf("no file system driver here (%s=1 makes this a failure)", liveEnv)
 	}
 	at := liveMountpoint(r.t)
-	srv, err := Mount(r.fs(change), at, os.Getenv(liveEnv+"_DEBUG") == "1")
+	f := r.fs(change)
+	srv, err := Mount(f, at, os.Getenv(liveEnv+"_DEBUG") == "1")
 	if err != nil {
 		if must {
 			r.t.Fatalf("mount at %s: %v", at, err)
 		}
 		r.t.Skipf("mount at %s: %v", at, err)
 	}
+	locking, unlock := context.WithCancel(context.Background())
+	unlocked := make(chan struct{})
+	go func() {
+		defer close(unlocked)
+		f.KeepLocks(locking)
+	}()
 	r.t.Cleanup(func() {
+		unlock()
+		<-unlocked
 		for range 50 {
 			if err = srv.Unmount(); err == nil {
 				srv.Wait()

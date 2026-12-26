@@ -44,6 +44,7 @@ var platformPages = []struct {
 	{"external", "/api/admin/external"},
 	{"webhooks", "/api/admin/webhooks"},
 	{"ai-assistant", "/api/admin/assistant"},
+	{"ai-search", "/api/admin/ai-search"},
 }
 
 func TestAdminMenuPlatformPages_TenantAdminIsRefusedEveryOne(t *testing.T) {

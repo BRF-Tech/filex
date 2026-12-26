@@ -2,6 +2,7 @@ package nfssrv
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net"
 	"sync"
@@ -83,6 +84,11 @@ func (h *handler) Mount(ctx context.Context, conn net.Conn, req nfs.MountRequest
 		// with it: any stranger who probes one wrong export path stops filex
 		// for everybody. Measured 2026-08-16, on the first refused mount the
 		// test suite attempted.
+		if errors.Is(err, protocolauth.ErrUnavailable) {
+			// Nobody could tell, the same for every path: not a refusal the
+			// client should take for the export's end.
+			return nfs.MountStatusErrServerFault, denied, nil
+		}
 		return nfs.MountStatusErrAcces, denied, nil
 	}
 

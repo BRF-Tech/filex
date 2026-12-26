@@ -516,6 +516,7 @@ export function shareDownloadUrl(base: string | undefined, token: string, opts: 
   const t = encodeURIComponent(token);
   const drag = opts.drag ? '&drag=1' : '';
   if (opts.path) return `${origin}/s/${t}/f/${opts.path.split('/').map(encodeURIComponent).join('/')}?download=1${drag}`;
+  if (opts.inline) return `${origin}/s/${t}?inline=1`;
   const zip = opts.zip === 'wait' ? 'zip=wait' : opts.zip ? 'zip=1' : '';
   return `${origin}/s/${t}?${zip || 'download=1'}${drag}`;
 }
@@ -529,12 +530,16 @@ export function shareDownloadUrl(base: string | undefined, token: string, opts: 
  *   waits for the archive and answers it, which is what a drop needs;
  * - `drag`: the address is for a drag out of the page (#240, below). The
  *   server answers an error rather than its PIN form when the link's unlock
- *   cookie is gone (handlers/share.go HandleDownload).
+ *   cookie is gone (handlers/share.go HandleDownload);
+ * - `inline`: the one shared file, to SHOW it on the page. ⚠ Not the download
+ *   address: a link can tell its creator of its first download, and looking at
+ *   the picture is not one.
  */
 export interface ShareDownloadOpts {
   zip?: boolean | 'wait';
   path?: string;
   drag?: boolean;
+  inline?: boolean;
 }
 
 /**
@@ -566,7 +571,7 @@ export function usePublicShare(token: string, opts: PublicLinkOptions) {
   });
   return {
     ...link,
-    downloadUrl: (o: { zip?: boolean; path?: string } = {}) => shareDownloadUrl(opts.base, token, o),
+    downloadUrl: (o: { zip?: boolean; path?: string; inline?: boolean } = {}) => shareDownloadUrl(opts.base, token, o),
     /** #240 - the address a file or the folder's archive is dragged out with. */
     dragUrl: (o: { zip?: boolean; path?: string } = {}) => shareDragUrl(opts.base, token, o),
     noJsUrl: () => shareNoJsUrl(opts.base, token),

@@ -154,6 +154,33 @@ func runSyncIndexed(t *testing.T, store db.Store, st *model.Storage, idx *search
 	return run
 }
 
+// A file an import from another cloud is still writing is not a document yet;
+// one that could not get its name has a row (handlers/imports_run.go), and
+// that row stays, up to date.
+func TestSyncLeavesAFileAnImportIsWriting(t *testing.T) {
+	_, store := dbtest.NewTestDB(t)
+	st, _, root := localStorage(t, store)
+	writeUnder(t, root, "d/rapor.txt", "x")
+	writeUnder(t, root, "d/.filex-import-7-1.part", "half")
+	writeUnder(t, root, "d/.filex-import-7-1-2.part", "half")
+	writeUnder(t, root, "d/.filex-import-notes.part", "somebody's own")
+	_, run := runSync(t, store, st)
+	require.Equal(t, "ok", run.Status, run.Error)
+	want := []string{"/d", "/d/.filex-import-notes.part", "/d/rapor.txt"}
+	assert.ElementsMatch(t, want, livePaths(t, store, st.ID))
+
+	dir := node(t, store, st.ID, "/d")
+	require.NotNil(t, dir)
+	aside := seedRow(t, store, st, &dir.ID, "/d/.filex-import-7-1.part", model.NodeTypeFile, 99)
+	_, run = runSync(t, store, st)
+	require.Equal(t, "ok", run.Status, run.Error)
+	assert.ElementsMatch(t, append(want, aside.Path), livePaths(t, store, st.ID))
+	kept := node(t, store, st.ID, aside.Path)
+	require.NotNil(t, kept)
+	assert.Equal(t, aside.ID, kept.ID)
+	assert.Equal(t, int64(len("half")), kept.Size, "and is read again like any other")
+}
+
 func TestSyncDropsRowsAnEarlierScanMintedInsideFilexsOwnTrees(t *testing.T) {
 	ctx := context.Background()
 	_, store := dbtest.NewTestDB(t)

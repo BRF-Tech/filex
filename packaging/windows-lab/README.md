@@ -65,6 +65,16 @@ And filex's WebDAV, as Windows' own network drive uses it:
   go. `savedialog.ps1` is the real save window, `davlog/` the proxy that
   writes the requests down (never the `Authorization` header).
 
+And the desktop app's "Send to filex" in File Explorer:
+
+- `.github/workflows/sendto.yml` with `sendto.ps1` and `senddrop.ps1`: the
+  installers built from a commit on filex's public main
+  (`gh workflow run sendto.yml -f commit=<sha>`, before a release's tag) or a
+  published release's own (`-f release=v1.2.3`); the right-click entry used
+  through the shell on a file, a folder and eleven files at once, *Send to ›
+  filex* with 40, 200 and 600 files, the installer run again over it and as a
+  silent update, and the uninstaller, which has to take both back.
+
 The workflows use no secrets: every server, account and password is made up
 for the job. The code is assembled from filex's own tree; changes are made
 there, not here. License: MIT, as filex.

@@ -3,6 +3,7 @@ package officeengine
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -139,6 +140,7 @@ func (l *layoutEngine) start(ctx context.Context, kind string) (*worker, error) 
 		WithEnv("LAYOUT_CACHE", cacheEnv).
 		WithFSConfig(fsc).
 		WithStdin(inR).WithStdout(outW).WithStderr(io.Discard).
+		WithRandSource(rand.Reader). // as x2t has it (x2t.go)
 		WithSysWalltime().WithSysNanotime().WithStartFunctions()
 	inst, err := l.rt.InstantiateModule(ctx, l.mod, cfg)
 	if err != nil {

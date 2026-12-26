@@ -47,11 +47,19 @@ happens next is the same **first-login rule** as for OIDC, LDAP and the header
 proxy ([LDAP.md → The first sign-in rule](LDAP.md#the-first-sign-in-rule-who-gets-an-account)):
 
 ```
-the account exists (same e-mail address)    → it signs in
+the person has an account                   → it signs in
 auto_create is off                          → refused
 allowed_groups is set, no group matches     → refused
 otherwise                                   → the account is created
 ```
+
+A person has an account when one is bound to them - by the Windows account's SID,
+or by the Linux user number and login name - or, the first time, when one has
+their address; that sign-in binds it
+([SSO.md](SSO.md#how-a-person-is-recognised)). From then on the address of the
+account may change. An account deleted on the machine and made again under the
+same name is somebody else, and is refused (`identity_mismatch` in the audit
+row) until an administrator removes the bind.
 
 ⚠ **`auto_create` is OFF by default for the operating-system providers**
 (it is on for the others). Having a login on the machine does not make anybody a
@@ -75,8 +83,8 @@ and a locked account refuses even the right password.
 
 ## The e-mail token - choose it once
 
-filex accounts are keyed by e-mail address. A machine login has none, so it gets
-one made from its name:
+Every filex account has an e-mail address, and it is what finds the account at
+the first sign-in. A machine login has none, so it gets one made from its name:
 
 | Setting | `alex` becomes |
 |---|---|
@@ -86,8 +94,9 @@ one made from its name:
 | a sign-in in tenant realm `acme` (multi-tenant) | `alex@acme.local` (`alex@acme.evim` with the token above) |
 
 > ⚠⚠ **Set `FILEX_OS_LOGIN_EMAIL_TOKEN` once, at installation, and never change
-> it.** The address *is* the account. Change the token later and `alex` signs in
-> as `alex@evim` while the `alex@local` account - its files, shares, quota - sits
+> it.** The address is what finds the account at the first sign-in. Change the
+> token later and an `alex` who has not signed in since 0.75 signs in as
+> `alex@evim` while the `alex@local` account - its files, shares, quota - sits
 > beside it: **one person, two accounts.** That is why the token is read from the
 > environment only; nothing on the page or in the API edits it. (`email_domain`
 > is the same kind of choice: pick it before the first person signs in.)
@@ -208,15 +217,17 @@ of typing a name finds the same account:
 | `alex@corp.example` (UPN), or `alex` with default domain `corp.example` | `alex@corp.example` |
 
 ⚠ **Choose the token before the first sign-in and leave it.** It is part of every
-machine account's address; changing it later makes `alex@evim` a second account
-of the same person, next to the old `alex@local`. That is why it is an
+machine account's address; changing it later can make `alex@evim` a second
+account of the same person, next to the old `alex@local` (when that one was not
+bound to them yet). That is why it is an
 environment setting and not a field on the page.
 
 ### Who gets an account
 
 The [first sign-in rule](LDAP.md#the-first-sign-in-rule-who-gets-an-account):
 
-1. the account exists (same e-mail) → signs in;
+1. an account is bound to the person's SID, or, the first time, has their
+   address → signs in;
 2. `auto_create` is off (the default) → refused;
 3. `allowed_groups` is set and none of the person's Windows groups is in it →
    refused;
@@ -277,7 +288,13 @@ the provider was on there before, promotes nobody. On a multi-tenant install
 the scope is the tenant the test signs in in (`test_account.realm`, default the
 platform's own tenant when the provider serves it): there the account becomes
 a **super administrator**, in any other tenant **that tenant's administrator**
-(an account of another tenant is refused, `409 test_account_other_tenant`).
+(an account of another tenant is refused, `409 test_account_other_tenant`, and
+one whose address its own user wrote and nobody confirmed, `409
+test_account_address_unconfirmed`: [SSO.md](SSO.md#an-address-nobody-confirmed)).
+The role goes to the **person** who signed in, by the SID or by the user number
+with the login name, whatever address their account has: when the account at the
+address is bound to somebody else of the machine (the name was given out again),
+the answer is `409 test_account_other_person` and nothing is saved.
 A provider that was already on before the upgrade counts as having promoted in
 the platform's tenant. [TENANT-ADMIN.md](TENANT-ADMIN.md#the-operating-system-test-account-in-a-tenant).
 

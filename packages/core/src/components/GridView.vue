@@ -21,7 +21,7 @@ import { useFolderDropTarget } from '../composables/useFolderDropTarget'; /* #23
 import { useCardWindow, type CardUnit } from '../composables/useCardWindow'; /* #180 */
 import type { LocaleCode } from '../types/ExplorerConfig';
 import { useLocale } from '../composables/useLocale';
-import { lockOf, lockWords } from '../lib/appLock';
+import { rowMark, type RowMark } from '../lib/appLock';
 import { linkWordsFor } from '../lib/symlink'; /* issue #34 — a link that will not open */
 import { unavailableWordsFor } from '../lib/unavailable'; /* issue #104 - an entry the storage could not answer for */
 import { thumbNoteWords } from '../lib/thumbNote'; /* 0.50 - why a file has no thumbnail */
@@ -186,8 +186,8 @@ const { t, formatSize, nodeDisplayName, parentDirName, formatDate, formatMonthYe
    locks"). The listing already caps `perm` at viewer, so the write verbs are
    gone without this; the badge is what stops that reading as a bug. ⚠ One
    source of words for every view and the details panel (lib/appLock). */
-function lockTitleOf(n: FileNode): string {
-  return lockWords(lockOf(n), { t, formatDate, locale: props.locale });
+function markOf(n: FileNode): RowMark | null {
+  return rowMark(n, { t, formatDate, locale: props.locale });
 }
 
 /* issue #34 — a symlink the server will not follow. Same shape as the lock
@@ -697,13 +697,14 @@ defineExpose({ revealPath });
                lost its year to the ellipsis, v0.43.0 translator pass). -->
           <div class="fe-grid__meta" :title="captionFor(u.n)">
             <span
-            v-if="lockTitleOf(u.n)"
+            v-if="markOf(u.n)"
             class="fe-applock"
             role="img"
-            :title="lockTitleOf(u.n)"
-            :aria-label="lockTitleOf(u.n)"
+            :title="markOf(u.n)!.title"
+            :aria-label="markOf(u.n)!.title"
             data-testid="lock-badge"
-            ><span class="fe-applock__glyph" aria-hidden="true">&#128274;</span>{{ t('applock.badge') }}</span>
+            :data-kind="markOf(u.n)!.kind"
+            ><span class="fe-applock__glyph" aria-hidden="true">{{ markOf(u.n)!.glyph }}</span>{{ markOf(u.n)!.badge }}</span>
             <!-- issue #34 — a symlink the server will not follow. Same badge,
                  same words, same module as the list and the gallery. -->
             <span

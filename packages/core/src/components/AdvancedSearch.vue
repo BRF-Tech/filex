@@ -134,6 +134,9 @@ const props = defineProps<{
    * pass `false` on a multi-storage install until it does.
    */
   contentSearch?: boolean;
+  /** Whether files can be searched by meaning here (lib/aiSearch): the
+   *  scope is on screen only then. */
+  meaningSearch?: boolean;
   /** Runs the real query and returns what it found. Owned by the explorer,
    *  which is the only thing holding the API client. */
   count: (req: AdvSearchRequest) => Promise<AdvCountResult>;
@@ -253,7 +256,10 @@ const UNIT_FACTOR: Record<'kb' | 'mb' | 'gb', number> = {
  * same thing.
  */
 const scopeOptions = computed<AdvScope[]>(() =>
-  props.contentSearch ? ['all', 'content', 'name'] : ['name'],
+  [
+    ...((props.contentSearch ? ['all', 'content', 'name'] : ['name']) as AdvScope[]),
+    ...((props.meaningSearch ? ['meaning'] : []) as AdvScope[]),
+  ],
 );
 
 /**
@@ -265,6 +271,7 @@ const SCOPE_ICON: Record<AdvScope, string> = {
   all: 'search',
   content: 'preview',
   name: 'copy-path',
+  meaning: 'ai',
 };
 
 /** The three answers to "where does the folder come into it". */
@@ -372,7 +379,8 @@ function snapshot(): FormState {
 
 function restore(s: FormState) {
   text.value = s.text;
-  scope.value = s.scope;
+  // Turned off since: the scope is not on screen to be chosen again.
+  scope.value = s.scope === 'meaning' && !props.meaningSearch ? 'name' : s.scope;
   tagsRaw.value = s.tagsRaw;
   excludeRaw.value = s.excludeRaw;
   type.value = s.type;
@@ -466,6 +474,7 @@ const request = computed<AdvSearchRequest>(() => ({
 }));
 
 const nothingToAsk = computed(() => advSearchEmpty(request.value));
+const byMeaning = computed(() => scope.value === 'meaning');
 
 /** Exactly what would go on the wire, shown to the user. The tag box becomes
  *  `tag:` tokens and there is no reason to hide that — somebody who learns the
@@ -525,8 +534,12 @@ let seq = 0;
 
 function scheduleCount() {
   if (timer) clearTimeout(timer);
+  // An answer still on its way is to an earlier question, not to this one.
+  seq++;
   countError.value = false;
-  if (nothingToAsk.value) {
+  // A search by meaning is a question to the AI provider: it is asked when
+  // Search is pressed, not at every pause in the typing.
+  if (nothingToAsk.value || byMeaning.value) {
     counted.value = null;
     counting.value = false;
     return;
@@ -908,10 +921,10 @@ function submit() {
             <p class="fe-advsearch__grouphead">
               <!-- eslint-disable-next-line vue/no-v-html — static markup from lib/actionIcons -->
               <span class="fe-advsearch__grouphead-icon" aria-hidden="true" v-html="actionIconSvg('preview')"></span>
-              {{ t('advsearch.content.heading') }}
+              {{ t(byMeaning ? 'advsearch.scope.meaning' : 'advsearch.content.heading') }}
             </p>
-            <p class="fe-advsearch__hint fe-advsearch__hint--block">
-              {{ contentSearch ? t('advsearch.scope.hint') : t('advsearch.scope.name_only') }}
+            <p class="fe-advsearch__hint fe-advsearch__hint--block" data-testid="advsearch-scope-hint">
+              {{ byMeaning ? t('advsearch.scope.meaning_hint') : contentSearch ? t('advsearch.scope.hint') : t('advsearch.scope.name_only') }}
             </p>
           </div>
         </div>
@@ -923,7 +936,8 @@ function submit() {
       <div class="fe-advsearch__count" data-testid="advsearch-count">
         <div class="fe-advsearch__count-top">
           <p class="fe-advsearch__count-line">
-            <span v-if="nothingToAsk">{{ t('advsearch.count.idle') }}</span>
+            <span v-if="nothingToAsk">{{ t(byMeaning ? 'advsearch.count.meaning_idle' : 'advsearch.count.idle') }}</span>
+            <span v-else-if="byMeaning">{{ t('advsearch.count.meaning') }}</span>
             <span v-else-if="counting">{{ t('advsearch.count.counting') }}</span>
             <span v-else-if="countError">{{ t('advsearch.count.error') }}</span>
             <strong v-else-if="counted">{{ countLabel }}</strong>
@@ -936,8 +950,8 @@ function submit() {
             @click="submit"
           >{{ t('advsearch.viewall') }}</button>
         </div>
-        <p class="fe-advsearch__hint fe-advsearch__hint--block">{{ t('advsearch.count.cost') }}</p>
-        <p v-if="wireQuery" class="fe-advsearch__wire">
+        <p v-if="!byMeaning" class="fe-advsearch__hint fe-advsearch__hint--block">{{ t('advsearch.count.cost') }}</p>
+        <p v-if="wireQuery && !byMeaning" class="fe-advsearch__wire">
           {{ t('advsearch.wire') }} <code>{{ wireQuery }}</code>
         </p>
       </div>

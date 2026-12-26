@@ -50,8 +50,8 @@ func TestAuditTenantBackfillOnEveryEngine(t *testing.T) {
 			require.NoError(t, goose.UpToContext(ctx, sqlDB, ".", versionBeforeAuditTenant))
 			store := drv.NewStore(sqlDB)
 
-			// The tenants in plain SQL: today's store reads every column of today's
-			// table, and this one is the table of 00148.
+			// The tenants and the people in plain SQL: today's store reads every column of today's
+			// table, and these are the tables of 00148.
 			providerID := func(where string) *model.Provider {
 				t.Helper()
 				p := &model.Provider{}
@@ -67,10 +67,13 @@ func TestAuditTenantBackfillOnEveryEngine(t *testing.T) {
 			super := providerID(`is_supertenant = ` + boolLit(e.driver, true))
 			acme, globex := tenantRow("acme"), tenantRow("globex")
 			mk := func(email string, p *model.Provider) int64 {
-				u, err := store.CreateUser(ctx, email, "", model.RoleUser, "en", "UTC")
+				t.Helper()
+				pid := strconv.FormatInt(p.ID, 10)
+				_, err := sqlDB.ExecContext(ctx, `INSERT INTO users (email, password_hash, role, locale, timezone, provider_id) VALUES ('`+email+`', '', 'user', 'en', 'UTC', `+pid+`)`)
 				require.NoError(t, err, e.name)
-				require.NoError(t, store.SetUserProvider(ctx, u.ID, p.ID, ""), e.name)
-				return u.ID
+				var id int64
+				require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT id FROM users WHERE email = '`+email+`'`).Scan(&id), e.name)
+				return id
 			}
 			op := mk("op@platform.test", super)
 			a := mk("a@acme.test", acme)

@@ -38,6 +38,13 @@ re-attaches in the right place in the tree. If the original parent no longer
 exists, filex falls back to a **root restore** rather than leaving the row
 orphaned in trash.
 
+The entry leaves the trash only when the object did: a restore that cannot move
+it (the storage is away, the disk does not take the name) fails, and the entry
+stays to be tried again. The one exception is an object that is no longer in
+the trash at all: the entry comes back without it, and the server log names the
+key. An item whose name the disk had changed (a dot at the end, on Windows)
+comes back under the name the disk gives it.
+
 ⚠ **Restoring enqueues a virus scan** of every file it brings back (a folder
 restore scans its whole subtree). The trash is also where the antivirus job
 puts an infected file - quarantine and a user deletion produce the identical
@@ -148,6 +155,21 @@ Restore brings the whole subtree back. Note that the descendants are still
 individual rows, and the trash listing is flat - a deleted folder therefore
 shows its children as separate entries even though restoring the folder is one
 action.
+
+An object store moves a folder one object at a time. A delete that fails or is
+cancelled in the middle of that puts back what had moved, and never over a file
+that is there meanwhile. What cannot go back is in the trash list:
+
+- **Nothing is at its old place:** the file's own entry, restored as any other.
+- **A file is there:** that file stays where it is, listed as before. What is in
+  the trash gets an entry beside it: a copy of that file, kept because a removal
+  that timed out can still reach the storage later, or the deleted file when
+  somebody saved a new one in its place. Restoring it answers "already exists" until the place is free.
+- **The storage did not list a folder of it:** one entry for that folder, with
+  everything in it.
+
+A storage that does not answer at all at that moment leaves only a line in the
+server's log, with the place in the trash.
 
 ⚠ Until this was fixed, a folder whose name (or whose parent's name) is not plain
 ASCII - `Müşteri`, `Çıktılar` - went to the trash **without** its contents: the
@@ -342,6 +364,86 @@ The same three calls, for a script or an agent:
 The admin MCP tools `admin_trash_held_list`, `admin_trash_held_reattach` and
 `admin_trash_held_discard` are the same handlers ([MCP.md](MCP.md)). The audit
 log names a put back `trash.repair` and a move to the trash `file.delete`.
+
+### Files in the trash without an entry
+
+A delete moves the bytes into the trash first and writes the trash entry
+after. When it is cut short in between - the server stopped, or the storage
+stopped answering - files can stay under `.filex-trash/` with no entry. No
+trash listing shows them, retention never removes them, and they take up space
+on the storage. Nobody knows whose they were or which folder they lay in; only
+their names, the way to them inside the deleted folder, and the time of the
+delete are left.
+
+The admin **Trash** page finds them under **Files without an entry**: pick a
+storage and press **Look for them**. It reads the storage's whole trash folder,
+so nothing looks on its own, and nothing here is ever removed automatically.
+Each file, or a selection, has two ways out:
+
+- **Put into a folder** moves it into a folder of the same storage that you
+  choose. The way inside the deleted folder is kept (`Acme/sub/a.txt` below
+  the chosen folder), and a taken name gets a free numbered one; nothing is
+  replaced. To filex it is a **new** file: its owner, shares, versions,
+  comments and tags are not known any more. An
+  [end-to-end encrypted](E2E-ENCRYPTION.md) folder takes only files that are
+  encrypted already, and such a file opens only in the folder whose key it was
+  encrypted with. **Put the key file of an encrypted folder
+  (`.filex-e2e.json`) back first**, or together with its files: without it they
+  cannot be opened. It goes into a folder that is empty or holds nothing but
+  encrypted files (up to 1,000 of them), and not inside an encrypted one: it
+  would turn any other into an encrypted one with readable files in it.
+- **Delete for good** removes it from the storage, after a confirmation.
+
+A file is offered only when no entry stands for it or for any folder above it
+in the trash. What was put there within the last 2 hours and 15 minutes (a
+delete may go on for two hours after its client has left), or since the oldest
+delete that is still queued or running was asked for, is left out and counted
+(`recent`): its entry may still be on the way.
+
+A link is never followed, listed or removed here (`links`): the files it leads
+to are live files somewhere else. A WebDAV, FTP or SMB storage and a storage
+plugin cannot say for certain that a folder is not a link (an FTP server may
+list one as a plain folder, and so may Samba), so on those only files that lie
+directly in the trash are offered. `links` counts those folders too, and names
+with a backslash in them, which some storages read as a path: remove such a
+file on the storage itself.
+
+**The trash has to be this storage's alone.** When another storage of the same
+server is set to the same place, or the storage's `.filex-trash` is itself a
+link, all three calls answer **409** `stray_shared`: a file without an entry
+here may have one there. Who signs in is not compared, because two accounts may
+see one folder: two SFTP, FTP, SMB or WebDAV storages on one server with the
+same path are refused also when each account has a home of its own there. Give
+each storage its full path on the server if the server allows it; otherwise
+look into those trash folders on the server itself.
+
+On an FTP, SMB or WebDAV storage and on a storage plugin filex may not see that
+`.filex-trash` itself is a link, and the 409 may then not come. If you made it
+one there, do not use this list on that storage: the files it shows are the
+ones in the folder the link leads to.
+
+> **Two filex servers on one bucket or folder.** filex compares the storages of
+> its own database only. If a **second filex** (a test copy, an old server, a
+> server restored from a backup) keeps its files in the same bucket and prefix,
+> or in the same folder, its whole trash looks like files without an entry here,
+> and deleting them takes them from that server's trash for good. The same holds
+> for one place reached in two ways, such as a bucket behind two addresses or a
+> folder that is also shared over SFTP. Do not use this list on such a storage.
+
+Administrators only, on the storages they reach (a tenant's administrator:
+their own). A caller confined to a root folder is refused, since nothing says
+whether such a file was inside it.
+
+| Method & path | Answer |
+|---|---|
+| `GET /api/admin/trash/strays?storage_id=…&after=…` | `{ "storage_id", "entries": [{ "key", "path", "name", "size", "deleted_at" }], "next", "partial", "recent", "links" }`. It stops after 500 files or 40 seconds; `next` is then the `after` of the call that goes on. `partial: true`: one deleted folder holds more files than one answer carries, so look again when these are dealt with. |
+| `POST /api/admin/trash/strays/restore` | body `{ "storage_id", "keys": […], "dest": "storage://folder" }`, 1-200 keys: `{ "done", "failed", "failures": [{ "key", "error", "message" }] }`, each file judged on its own. **404** `stray_folder_missing` when the folder is not there, **403** `read_only` on a read-only storage, **400** `stray_batch` for no keys or too many, **409** `stray_shared`. A key file for a folder that holds readable files, or is inside an encrypted one, fails with `stray_key_file`. |
+| `POST /api/admin/trash/strays/delete` | body `{ "storage_id", "keys": […] }`, the same answer. A file that has an entry by now, or is gone, fails with `stray_gone` and is not touched. |
+
+The admin MCP tools `admin_trash_strays_list`, `admin_trash_strays_restore` and
+`admin_trash_strays_delete` are the same handlers ([MCP.md](MCP.md)). The audit
+log names them `file.restore` and `trash.delete`, with the keys that were done
+(`done`) and the ones that were not (`not_done`).
 
 ### Trash endpoints
 
@@ -684,6 +786,16 @@ retention trims them.
 > kept, while editing the *same* file in the browser kept a version - so the
 > feature looked like it worked right up until the moment you needed it.
 
+**One write of a file at a time.** The snapshot and the write that follows it
+are one turn: a second write of the same file, on any of the surfaces above,
+waits for the first to land and then keeps what it left, so two saves at the
+same moment lose nothing. SFTP, FTPS and NFS wait for the turn as well, though
+they keep no version. A write that has waited two minutes is refused like one
+whose snapshot failed (below) and changes nothing. A rename or a move **onto** a
+file over WebDAV, SFTP, FTPS or NFS counts as a write of it. Deleting a file, or
+moving it somewhere else, does not wait for its turn. The turn is kept in the
+server's memory: two filex servers on one database do not wait for each other.
+
 **If the snapshot cannot be taken, the write is refused.** That is the whole
 point: losing version history is not a reason to also lose the file. The
 surfaces answer **503** with `"code": "SNAPSHOT_FAILED"` and the existing file
@@ -759,11 +871,13 @@ The steps are joined only when every one of these holds. Otherwise each is
 recorded as what it is: a new file, a move, a delete into the trash.
 
 - One person took every step.
-- Within two minutes.
+- Within two minutes, the time the new copy takes to upload left out: the
+  document may have been moved aside up to two minutes before the upload
+  began, and the next step may follow up to two minutes after it ended.
 - On one storage.
 - Files only, never folders.
-- The copy that takes the name is new: the same person made it within those two
-  minutes. Moving an existing file onto a document's name is a move, and the
+- The copy that takes the name is new: its upload ended within the last two
+  minutes, and the same person made it. Moving an existing file onto a document's name is a move, and the
   document goes to the trash.
 - The document was renamed away and then deleted, or replaced by a WebDAV
   `MOVE` or `COPY`. Deleting a file and then making a new one with the same
@@ -779,10 +893,11 @@ Not joined:
 
 - **The S3 gateway.** S3 has no rename: rclone over S3 copies and deletes, and
   the copy is a new object.
-- **Steps more than two minutes apart**, such as a new copy that takes longer
-  to upload over a slow link.
+- **Steps more than two minutes apart**, the upload itself not counted. A
+  program that writes the new copy to a cache first and uploads it more than
+  two minutes later is such a case.
 - **A restart between the steps.** filex keeps the steps it has seen in memory
-  for those two minutes.
+  (for a day at most, the last few thousand of each storage).
 - **A rename over a file on `filex mount`.** The mount renames through the
   explorer's rename, which refuses a taken name, so a program that saves with
   one rename over the document gets an error on `filex mount`. Office renames

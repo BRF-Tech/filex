@@ -7,6 +7,523 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-26
+
+⚠ **Before you upgrade, if an agent or a script writes into an encrypted
+folder:** `allow_plaintext` is gone from the agent API and the MCP tools, and
+the server refuses a file that is not encrypted there, whichever client sends
+it (`409 E2E_PLAINTEXT_REFUSED`). Write to a folder that is not encrypted, or
+upload through the web UI with the folder unlocked (see *Security*).
+
+⚠ **Before you upgrade, if a script changes the email address of the account it
+runs as:** `PATCH /api/auth/profile` with a new `email` no longer writes it. The
+answer carries the old `email` and an `email_change` that waits until the link
+mailed to the new address is confirmed, and the request needs
+`current_password`. An administrator's own address is still written at once, but
+no longer through an API key, and it needs `current_password` too.
+`POST /api/auth/register/verify` needs the `password` of the sign-up (see
+*Security*).
+
+⚠ **Before you upgrade, if people sign in through SSO, LDAP, Windows, PAM or a
+header proxy, or soon will:** an account whose address its own user wrote is no
+longer opened by that address until it is confirmed. The first start marks the
+accounts this may be true of, and their **first** sign-in through such a
+provider answers `address_unconfirmed`. Those people can confirm the address
+themselves, from their profile page or from the link the refused sign-in mails,
+signed in to the account as before; or confirm the ones you know in **Admin →
+Users**, filter **Waiting**. An account that has signed in through OIDC, or from
+a directory that has a permanent id for it, is bound to its person already and
+goes on opening for them. **Windows, PAM, a header proxy and a directory without
+a permanent id kept no such bind before 0.75**: there the next sign-in of
+everybody counts as the first, and a marked account is closed to its own person
+until its address is confirmed. If you use one of these, go through the
+**Waiting** filter right after the upgrade. The start also logs, by id, the
+accounts without a password whose person has saved their page: they are not
+marked, so check that their addresses are theirs. See
+[SSO.md](docs/SSO.md#an-address-nobody-confirmed).
+
+⚠ **Before you upgrade, if people sign in through Windows, PAM or a header
+proxy:** their accounts are bound to them at the next sign-in (the SID, the user
+number with the login name, the proxy's user name or the new `id_header`). An
+account deleted on the machine and made again under the same name, or a person
+renamed at a proxy that sends no permanent id, is refused
+(`identity_mismatch`) until an administrator removes the bind on the person's
+page.
+
+### Added
+
+- **A language pack also translates the phone app.** The catalogue has the
+  app's own screens, notifications and prompts (`mobile.*`), and a pack that
+  translates them is what the app speaks, with a person's language, on Android
+  and iPhone, offline too. Nothing changes for a pack without them: the app
+  shows those texts in English. See
+  [Writing a language pack](docs/PLUGIN-KIT.md#the-phone-app).
+- **And the desktop app's own window.** Its settings, the tray menu, dialogs
+  and notifications (`desktop.*` in the catalogue) follow the account's
+  language, or the computer's, when a pack of the server translates them; until
+  now they were in English or Turkish whatever the file list spoke. A
+  right-to-left language turns the window around too. The texts are kept for a
+  start without the server. Nothing changes for a pack without them.
+- **Be told when a link is first downloaded.** The Share dialog has a new
+  option, **Tell me when it is first downloaded**: one notification to the
+  person who made the link, at its first download only. Off unless switched on
+  for that link. Looking at a preview does not count, and the notification says
+  nothing about the visitor. Also `notify_download` on `POST /api/files/share`,
+  `POST /api/ai/share` and MCP `file_share`, and a new event for webhooks,
+  `share.downloaded`. Migration `00157`.
+- **The desktop window works without the server.** Folders and files kept on
+  this computer are listed when the server cannot be reached, also when the
+  app starts that way, and open in this computer's own programs. What you save
+  goes up when the server is back. Everything that is not on this computer is
+  marked, and what needs the server is not offered. Encrypted folders still
+  need the server. A host of the explorer gives the same with
+  `desktopSync.offline` and `openOffline`
+  ([DESKTOP.md](docs/DESKTOP.md#without-the-server)).
+- **"Send to filex" in your file manager's right-click menu** (desktop app).
+  Pick files and folders on your computer, choose the entry, and filex asks
+  which folder - and, with several accounts, which account - they go to before
+  anything is sent. They go up as a dropped folder does: whole trees, empty
+  folders included, large files in resumable parts, encrypted in an encrypted
+  folder, with progress in the operations center. In File Explorer the
+  installer adds the entry and *Send to › filex*; on Linux the app adds it for
+  GNOME Files, Nemo, Thunar, Dolphin and PCManFM; on a Mac a switch in App
+  settings adds a Quick Action. A link inside a folder you send never brings a
+  file from outside it. The Windows uninstaller and the `.deb` and `.rpm` take
+  the entries back; elsewhere a switch in App settings does. No web
+  page or `filex://` link can start it. Not in the Microsoft Store, Snap,
+  Flatpak and portable copies
+  ([DESKTOP.md](docs/DESKTOP.md#send-to-filex-from-your-file-manager)).
+- **`sendFiles(send)`** on the explorer and the web component: a host hands over
+  files without a folder, and the explorer asks where with its own chooser
+  ([API.md](docs/API.md)).
+- **An app around the explorer can take its uploads.** `config.startUpload` is
+  asked before every upload a person starts (Upload in any menu, a drop of
+  files or folders), first of all before anything is picked, so a phone app
+  can open the system's picker and go on uploading with the app closed. What
+  the app reports is drawn in the explorer's operations center, and the folder
+  is read again as files arrive. Without the hook nothing changes, and
+  encrypted folders and vaults never ask.
+  ([docs/API.md](docs/API.md#download-share-and-back-for-a-host))
+- **Swipe a row on a phone.** In the list on a phone, drawing a row sideways
+  uncovers **Share**, **Move** and **Delete**. The swipe itself runs nothing:
+  you tap one of them, and Delete asks as it always does. What you may not do
+  with an item is not shown, right-to-left languages swipe the other way, and
+  everything there is still in the row's menu for a keyboard or a screen
+  reader. The list says once that its rows can be swiped.
+- **Changing your password can sign your phones and computers out too.** Until
+  now only the other browsers were signed out; a filex app connected to the
+  account stayed in. The form in User settings → Security has a new box, **Also
+  sign out connected phones and computers**, ticked from the start. The apps
+  stop at once and ask you to connect again; the browser or device you are on
+  stays signed in. API keys and SSH keys you made yourself keep working, and
+  filex says how many there are; so does a computer connected before 0.49, which
+  is listed as an API key. In the API the choice is `sign_out_devices` on
+  `POST /api/auth/password`; without it nothing changes
+  ([BACKEND.md](docs/BACKEND.md#patch-apiauthprofile-)).
+- **A check for damaged files.** Admin → Protection can have filex read the
+  stored files again in the background and compare each with the SHA-256
+  recorded for it. A file its storage has damaged is listed there and
+  administrators are told; nothing is changed or deleted. Files that had no
+  SHA-256 get one from their first read. It is off by default and reads at
+  most 10 MB per second unless you change that
+  ([Protection](docs/PROTECTION.md#damaged-file-check)).
+- **Move your files from Nextcloud yourself.** **New → Import from Nextcloud**
+  (also in your account settings) signs you in at your own Nextcloud, asks which
+  folder to bring and where to put it, and copies the files in the background.
+  Files already here are skipped, replaced or kept beside the new one, as you
+  choose; a file that cannot be copied is listed at the end with the reason;
+  running it again copies only what is new or changed. Modification times are
+  kept, quotas and permissions count for every file, and nothing in the
+  Nextcloud is changed. Shares, tags, versions and calendars do not move.
+  Administrators can switch it off, and decide whether a Nextcloud on the
+  internal network may be reached (off by default). The sign-in is stored
+  encrypted, so the entry appears only on a server with `FILEX_SECRET_KEY`.
+  ([docs/IMPORT-NEXTCLOUD.md](docs/IMPORT-NEXTCLOUD.md))
+- **Desktop: the Mac App Store package can be built** (`pnpm run dist:mas`), for
+  Apple silicon and Intel in one package, in Apple's App Sandbox. Synced folders
+  are the ones picked in the dialog and stay reachable after a restart. What the
+  sandbox does not allow is left out of that copy: updating itself, mounting the
+  server as a drive, opening documents from Finder. It is not in the store yet,
+  and syncing in the sandbox is not yet measured on a Mac.
+- **Dropping a file from the desktop app onto a program works on the first
+  drag** for anything up to 25 MB: the drag waits a moment for the whole file
+  instead of handing over an empty stand-in. A larger one is fetched while the
+  window says how far it is, then *Ready - drag it again*
+  ([DESKTOP.md](docs/DESKTOP.md#dragging-files-out)).
+- **What you keep on this computer drags out without a connection**, a folder
+  as its ZIP.
+- **`POST /api/files/archive/download` says what the ZIP holds**: `signature`,
+  so that a client with a copy need not download it again, and `withheld`, the
+  files left out because the caller may not download them. `empty_folders: true`
+  puts empty folders in ([API.md](docs/API.md#downloading-a-selection-is-two-requests)).
+- **Rename many items at once.** Select several files or folders and choose
+  **Rename all…** (or press F2): number them ("Holiday 001", "Holiday 002"),
+  replace a piece of text, or add a date. Every new name is shown before
+  anything happens, a name that is taken or not allowed is marked with the
+  reason and holds the whole rename back, and file extensions stay as they are
+  unless you say otherwise. The rename is one job in the operations center. The
+  message that says it is done offers **Undo** for eight seconds; undoing leaves
+  alone a file that has been put at one of the names since. Items in an
+  encrypted folder are still renamed one at a time.
+  ([docs/API.md](docs/API.md#bulk-rename))
+- **filex knows who is editing a document.** A client that opens a file for
+  editing can take a lock on it (`/api/files/locks`), and a second person is
+  told who has it, in their own language, and since when. The locks are shared
+  with WebDAV, and folder listings, search and the starred, recent and tag
+  views carry `editing` on such a file. Who has a document open is said only to
+  those who may open it. Two settings under **Admin → Settings →
+  General** switch it off and bound the locks of one account (500); their first
+  values come from `FILEX_FILE_LOCKS` and `FILEX_FILE_LOCKS_PER_USER`.
+- **The explorer marks a file somebody is editing** in every view, and the
+  details panel says who and since when. There the file's owner, an
+  administrator and the holder can remove the lock
+  (`POST /api/files/locks/break`); it is written to the audit log. The mark
+  comes and goes without a reload.
+- **`filex mount` takes that lock for the documents you edit.** A document
+  somebody has open for editing opens for reading on another computer, and the
+  window `filex mount` runs in says who has it. `--locks documents|all|off` says
+  which files (Office and OpenDocument files by default); with an older server
+  nothing changes ([CLI.md](docs/CLI.md#who-is-editing-a-document)).
+- **When `filex mount`, folder sync or Files On-Demand keeps two versions of a
+  document, the person who saved first is told too.** They get a notification that names both files and
+  says which is theirs. New endpoint: `POST /api/files/conflict-copy`
+  ([API.md](docs/API.md#conflict-copies)).
+- **Search by meaning.** Advanced search has a new scope, **By meaning**: write
+  what you are looking for in your own words and filex finds the files that are
+  about it, even when they use other words. The results are the ordinary list
+  with the ordinary filters, and hold only what you may open. Off until an
+  administrator turns it on under **Admin → Settings → AI search**, over a local
+  Ollama, OpenAI or any server that speaks OpenAI's API. The page says which text
+  goes to which address before anything is turned on; an address on your own
+  network needs a tick of its own; encrypted folders, the vault and the trash are
+  never sent. The index is in filex's own database (SQLite, PostgreSQL, MySQL)
+  with no extension, follows changed and deleted files, is made again when the
+  model changes and is removed when the feature is turned off
+  ([docs/AI-SEARCH.md](docs/AI-SEARCH.md)).
+- **Suggested tags.** **Suggest tags** beside a file's tags proposes some that
+  fit, from the model and from the files most like it that you can see. Nothing is
+  written until you pick one, and text inside a file cannot add a tag or reach
+  another file. A switch of its own on the same page, off by default. For the
+  API: `scope=meaning` on `/api/files/search`, `POST
+  /api/files/manager/tags/suggest`, `ai_search` in the capabilities, and the
+  `admin_ai_search_*` MCP tools.
+- **You are told when a device is connected to your account.** A phone, a
+  computer or an app that is let in sends you a notification, and an email
+  where mail is set up: its name, when, and the address it came from. A click
+  opens **Devices** in your settings, or **API keys** for an app: where it is
+  disconnected. The notice cannot be muted or held for a digest, stays in a
+  bell that is switched off, and goes to a webhook only
+  when the webhook names it (`device_connected`,
+  [NOTIFICATIONS.md](docs/NOTIFICATIONS.md#event-types--severities)).
+- **Apps can ask for pictures from your camera** (`ui.camera`, permission
+  `ui:camera`, not given by default and shown when the app is installed). filex
+  opens the camera in its own dialog; you take the pictures, and the app gets
+  the ones you keep, never the camera itself. In the snap the camera needs
+  `sudo snap connect filex-app:camera`. For app authors: `"ui":
+  {"camera": true}` and `fx.camera()`
+  ([docs](docs/APP-PLUGINS-API.md#pictures-from-the-camera-uicamera-075)).
+- **Files left in the trash without an entry can be found and dealt with.** A
+  delete that was cut short, because the server or the storage stopped in the
+  middle, could leave files in a storage's trash that no list showed and
+  nothing removed. The admin **Trash** page now looks for them on the storage
+  you pick and puts them into a folder or deletes them for good. Nothing is
+  removed on its own, and links are left alone. Do not use it on a bucket or a
+  folder that a second filex server also uses
+  ([docs/TRASH-VERSIONING.md](docs/TRASH-VERSIONING.md#files-in-the-trash-without-an-entry)).
+
+### Changed
+
+- **One filex mark everywhere.** The sign-in page, the panel, public links,
+  the server's own pages, the desktop window, the site and the browser tab
+  show the folder with "fx" that the app's icon already was, instead of the
+  older folder with a tick. A logo of your own or a tenant's is shown as
+  before.
+- **A password an administrator sets signs the account out everywhere.**
+  **Reset password** ended the browser sessions only, a new `password` sent to
+  `PATCH /api/admin/users/{id}` and `filex admin reset-password` /
+  `random-password` ended nothing. All of them now sign out every browser and
+  every connected phone and computer. API keys made by hand keep working.
+- `POST /api/tokens` takes `for_device`: a phone app says so for the key it
+  makes to keep a folder in step, and the key ends with the devices. A folder
+  key made by an app that does not say it yet counts as an API key.
+- **Disconnecting a phone or a computer also stops the folders it keeps.**
+  **Disconnect** under Devices, **Sign out** in the app and an administrator
+  removing its key ended the app's own key only; a folder a lost phone kept in
+  step has a key of its own, which went on working. Both end now.
+- **A folder dragged out of the desktop app arrives as one ZIP**, in a folder
+  and in a program alike. It used to be rebuilt file by file, which no program
+  could take. The window says so when something is missing from the ZIP, and when
+  a folder in it is encrypted.
+- **A WebDAV lock without an end now lasts one hour.** A client that asks for
+  no time limit, or for more than an hour, gets an hour, is told so, and may
+  renew it as often as it likes. Until now such a lock stayed until the client
+  let go of it, which a program that crashed never did.
+- **A folder with somebody else's WebDAV lock in it can no longer be deleted,
+  moved or replaced over WebDAV** (`423`): the document disappeared under the
+  person editing it. Your own locks do not stop you. The folder's owner and an
+  administrator can end the lock.
+- **WebDAV locks are in the database** and no longer in
+  `<data>/dav/dav-locks.json`. The first start carries over the locks that are
+  live, so a document open during the upgrade can still be saved. After going
+  back to an older version an open document may have to be opened again
+  ([WEBDAV.md](docs/WEBDAV.md)).
+- The office engine's page layout, edited templates and the built-in SVG engine
+  use the system's random source, as the office conversion does.
+
+### Fixed
+
+- **On a phone, the rows beside the operations badge answer again.** While a
+  job ran, and for a few minutes after it, a tap, a swipe or a scroll that
+  began at the height of the badge did nothing, across the whole width of the
+  list.
+- **A download that starts as an upload finishes gets the whole file.** If the
+  upload reached its storage in the very moment the download opened the file,
+  the download could end as a success with nothing in it.
+- **A language pack reaches people who signed in before it was installed.** A
+  German browser says "German, then English". While no German pack was there,
+  the sign-in kept the *English* as that person's own choice, and the desktop
+  app did the same, so a pack installed later never showed. Only the language
+  wanted most is kept now, and only when filex has it. Accounts created by an
+  administrator, by LDAP, OIDC or another directory and by the first run no
+  longer start as "English" either: they follow the person's device. An
+  account that already holds English keeps it until the person picks another
+  language in their settings.
+- **The desktop app's file list follows the computer's language** for an
+  account without one, when the server has a pack for it; it was English or
+  Turkish only.
+- **The introduction tour fits a narrow phone.** Its card ran past the right
+  edge of a 320-pixel screen, with a part of its button.
+- **A sign-in the database does not answer is no longer a wrong password.**
+  WebDAV answered 401, and SFTP, FTPS, NFS and the S3 gateway their own
+  "wrong credentials", while the database was restarting or locked, so clients
+  asked for a new password, dropped the saved one, or ran into the sign-in
+  limit. WebDAV now answers 503, S3 a 500 `InternalError`, NFS a server fault,
+  and SFTP and FTPS end the connection. Nobody is let in, and the attempt does
+  not count towards the sign-in limit or the SFTP address ban.
+- **WebDAV: a folder the server may not read is refused, not shown empty.** A
+  `PROPFIND` for the contents of a folder whose permissions on the disk keep
+  filex's own system account out now answers 403. It used to answer as an
+  empty folder, and a one-way sync client deletes its copy of what is missing.
+  The folder itself is now in its parent's listing, where it was left out, and
+  can be asked about (`Depth: 0`), which answered nothing at all.
+- **Two writes of one file at the same moment lose no content.** The version
+  of what a write replaces and the write itself are now one turn. Between the
+  two another write of the same file could land, and its content was replaced
+  without being in any version. This covers the explorer, the text editor,
+  WebDAV, the S3 gateway, the agent API and MCP, archives, the office editor
+  and restoring a version. It is about writes: a delete of the file, or a move
+  of it to another place, does not wait. A file that stays in use for two
+  minutes refuses the next write with the same answer as a version that cannot
+  be kept, and changes nothing. A WebDAV `MOVE` or `COPY` onto such a file
+  answers 503 and leaves both files where they are.
+  A save made between accepting a large upload and its arrival on the storage
+  is kept as a version too, and stays the file when the upload then fails.
+  So is every further save made meanwhile; the second one used to keep the
+  upload's content once more and lose what the first one had written.
+- **"Only if the file is still the one I saw" holds while another write is
+  running.** The desktop sync, the text editor, the office editor and apps ask
+  for it before they write. The check is now made once the other write is over,
+  not before waiting for it.
+- **A restore follows a file that is moved meanwhile** instead of bringing it
+  back where it was.
+- **A folder whose delete fails or is cancelled in the middle is put back.** On
+  an object store a folder goes to the trash one file at a time. When that
+  ended half-way, the files that had moved were in no folder and in no trash
+  list, and went on taking up space. They now go back to where they were, from
+  every place that deletes. What the storage does not take back is in the trash
+  list, where it can be restored.
+- **Files dropped while a search is on screen are uploaded.** The explorer
+  said "read-only" in a folder the person may write in. They go into the folder
+  that is searched, as they do without a search.
+- **A WebDAV storage lists a name with a `+` in it as it is.** When the server
+  sends the `+` as it stands, filex showed a space instead, and the file did not
+  open. A server that answers with whole addresses instead of paths is read too.
+- **`uploadFiles(files, path)`** refused a folder the person may write to when
+  their role holds the permission per folder and the server's answer was still
+  on its way, and sent the files to another folder when one was opened while
+  `path` was being read. It now asks about `path` itself, waits for the answer,
+  and uploads there whatever is on screen.
+- **A folder dropped into an encrypted folder** goes on uploading, encrypted,
+  when you open another folder meanwhile. Until now the rest of it stopped.
+- What a dropped folder could not upload is one row in the operations center that
+  stays until you dismiss it, with every name, instead of toasts that replaced
+  each other.
+- **A large file dragged out on Linux arrives.** To find where it was dropped,
+  the app asked for a watch of the whole disk, which Linux refuses, so the
+  empty stand-in stayed empty. It now looks in your home folder and on the
+  drives you mounted, and fills in the drop there. On macOS the watch is on
+  those places instead of the whole disk.
+- **A file changed on the server is dragged out as it is now.** A copy fetched
+  for an earlier drag, up to a week old, could be handed over instead, also one
+  that a program had saved into, or of a file you no longer have access to. The
+  server is asked first now, and signing out deletes the copies.
+- **A file that could not be fetched is not dropped as an empty one**, and the
+  window says why in your language.
+- **Moving a large file inside the window no longer downloads it** in the
+  background as if it were being dragged out.
+- **A WebDAV lock holds whichever way the storage is addressed.** A file locked
+  under the storage's name could be written under its uid, and the other way
+  round.
+- **Two filex processes on one database know each other's WebDAV locks.**
+- **A copy or a move between two storages is held to the size its source
+  declared.** One that sent more was written to the end before it was refused,
+  and a file whose size the source does not know (a WebDAV server that leaves
+  it out) was not asked of the quota at all. The first stops at the declared
+  size now, and the second is asked for as its bytes arrive. A document
+  ONLYOFFICE saves has an upper size too (2 GB).
+- **Browsing a remote storage with the lazy catalogue asks it less.** Every
+  listing asked the storage about each folder above the one on screen, one
+  request after another; "not encrypted" now holds for ten seconds.
+- **The WebDAV connection guide says what a delete does.** It called it
+  permanent; it goes to the trash, as over every other protocol.
+- **An agent's move between two storages asks the quota** (`file_move`,
+  `POST /api/ai/move`), as the explorer's does: moving somebody else's file
+  makes it yours where it lands, and past your quota or your tenant's it is
+  refused with `413` and `QUOTA_EXCEEDED` / `TENANT_QUOTA_EXCEEDED`. Your own
+  files still move for nothing. A move of both no longer lets the size of your
+  own files cover any number of somebody else's, and one that goes on after a
+  restart counts the files that had already landed.
+- **On a server that runs Windows, a text file or a picture can be renamed or
+  deleted right after it was saved.** filex kept the file open while it drew the
+  thumbnail, and Windows renames no open file: a `.txt` or `.md` renamed within
+  about a second of its upload answered with an internal error, also when a
+  program saved it through a mount that way. Nothing was lost. Linux and macOS
+  servers were never affected.
+- **Two servers on one database no longer carry the same job out twice.** A
+  server that started took over every copy, move and delete another one was
+  working on (during a rolling update, for instance), and so did
+  `filex thumb backfill` beside a running server. A job now belongs to the
+  server that took it for as long as that server is heard from. One of a
+  server that was killed goes on after half a minute, also in another server
+  that is already running. A cancel pressed in one server reaches a job in the
+  other. Migration 00162 adds four columns.
+- **A job that brings the server down is not started again for ever.** After five
+  unclean stops in a row without the job getting any further it is put on hold,
+  says why in the operations center, and goes on when the person who queued it or
+  an administrator presses **Resume**.
+- **Two changes that want one name at the same moment no longer replace one file
+  with the other.** Renames, moves, copies, restores, uploads, new documents,
+  drafts and what apps and editors save could all find the same name free, most
+  easily on S3, where a rename is a copy and a delete, and the last one's bytes
+  were the only ones left. They now take turns, from whatever surface they come:
+  the explorer, `filex mount`, the operations queue, WebDAV, SFTP, FTPS, NFS, the
+  agent API and MCP. One gets the name; a rename is told that it is taken
+  (`409 NAME_TAKEN`), a move or a copy gets the next free name. The name of an
+  upload that is still on its way to the storage counts as taken. WebDAV MOVE and
+  SFTP rename now also refuse the name of a file filex still lists although it
+  was deleted on the storage by something else, until the next scan. A name that
+  stays in use for 30 seconds refuses the request with 503 and changes nothing.
+- **A document that takes more than two minutes to upload keeps its history when
+  a program saves it by replacing the file.** The upload counted towards the two
+  minutes in which filex joins the steps of such a save, so a large document over
+  a slow line became a new one at every save, with its versions, shares and
+  comments in the trash. The upload's own time is left out now, on every surface.
+- **`filex mount` on Windows: a document keeps its name while a program saves it
+  over a slow line.** The document was moved out of the way while the new copy
+  was still going up, so nobody else found it in the folder until the upload was
+  done. It leaves its name now when the new copy has arrived.
+- **`filex mount` no longer downloads a document from S3 to know that a rename
+  changed only its date.** The server says which bytes a file has where the
+  storage keeps a digest of them (`X-Filex-Content`).
+- **A picture that cannot be drawn is no longer read to find that out.** Its
+  first bytes say whether filex knows the format and how large the picture is;
+  up to 50 MB of it were read first, from a remote storage too. One that would
+  take more than 1 GB of memory gets no thumbnail (a phone's 200 megapixels
+  take less).
+- **An S3 storage linked to a replication target is treated as an object store
+  again.** filex took it for a disk. When the server stopped during a copy or a
+  move and went on with it after the restart, a file somebody had put at the
+  destination in between was written over if it was empty or held only the
+  first part of the file being copied, and a moved folder could come back empty
+  at its old place. Moving or deleting a large folder also held up the scan of
+  the whole storage until it was done, and the storage page offered the
+  `filex-watch` agent, which cannot serve a bucket.
+- **The number of matches in Advanced search belongs to the words in the box.**
+  When the count for the earlier words arrived while new ones were being typed,
+  it was shown for the new ones until their own count came.
+
+### Security
+
+- **An account is not given to somebody else by an address its own user wrote**
+  (GHSA-qc5c-w2ff-j88w). People could change the email address of their own
+  account to any free one, and a first sign-in through an identity provider or a
+  directory finds the account by its address. The two together could put two
+  people into one account, with the role the second one's groups give. Reported
+  by @nik-kl.
+  - **An address changes only when its owner confirms it.** The account keeps
+    the address it has, a link goes to the new one and a note to the earlier
+    one. The link works once, for a day, and only in a browser signed in to the
+    account that asked, so somebody whose address a stranger wrote gives that
+    stranger nothing by opening the mail. Without a mail server an
+    administrator decides.
+    [Changing an email address](docs/SSO.md#changing-an-email-address).
+  - **An administrator's own address** needs a browser session and the current
+    password; an API key does not change it.
+  - **An account's password cannot be guessed from a session somebody left
+    open**: ten wrong ones, then one a minute, here and at the password change.
+  - **An address an account has cannot be taken** in another spelling either
+    (case, spaces, another Unicode form), here and at a sign-up.
+  - **Every provider recognises people by a permanent identity**, and uses the
+    address only at the first sign-in. OIDC and directories did already; now
+    Windows (the SID), PAM (the user number with the login name) and the header
+    proxy (the new `id_header` / `FILEX_HEADER_ID`, else the user name) do too,
+    so changing an address locks nobody out of their account.
+    [How a person is recognised](docs/SSO.md#how-a-person-is-recognised).
+  - **Opening a sign-up's link asks for the password of the sign-up**, for the
+    same reason.
+  - *Exposure:* installations where people have an account with a password here
+    and others sign in through one of those providers for the first time.
+  - *Upgrading:* the first start looks through the audit log and marks the
+    accounts whose address may have been written by their user (migrations
+    `00163` and `00164`). Accounts with neither a password nor an SSO bind are
+    not marked; the log and the audit log name the ones to look at.
+    [What is marked, and what to check](docs/SSO.md#an-address-nobody-confirmed).
+    Also look through your administrators for an account that should not be one.
+- **With several tenants, the header proxy no longer opens another tenant's
+  account.** At a tenant's own address the proxy signs in that tenant's people
+  and the platform's own, as the password form does; a person whose account is
+  in another tenant is refused there.
+- A sign-in with a password over WebDAV, SFTP, FTPS and the other file
+  protocols is refused whenever the database leaves one of the questions it is
+  decided by unanswered.
+- **The server refuses an upload into an encrypted folder that is not
+  encrypted** (`409 E2E_PLAINTEXT_REFUSED`), whichever client sends it: in one
+  request, in parts, or as text saved by the editor. An archive no longer
+  replaces the key file of a folder that has one, and when nobody can say
+  whether a folder is encrypted, an upload, a new vault or a public link
+  answers `503` instead of going ahead.
+- **`allow_plaintext` is gone** from the agent API and the MCP tools. Nothing
+  writes readable files into an encrypted folder through them any more.
+  - *Upgrading:* a call that still sends it is answered as one without it:
+    refused in an encrypted folder (`E2E_PLAINTEXT_REFUSED`), carried out
+    anywhere else. Write to a folder that is not encrypted, or upload through
+    the web UI with the folder unlocked.
+- **On a Windows host's local storage and an SMB share a path with a backslash
+  names nothing.** No file there can have one in its name; such a path is
+  answered as a name that is not there.
+- **On a local storage and an SMB share a path is the name as the storage holds
+  it.** A Windows or macOS disk and an SMB share find `Report.txt` as
+  `report.txt` too; filex answers such a path as not there, and a save under it
+  with `409`. A rename that only changes the case works as before. A Windows
+  host's local storage refuses a name it cannot hold as given (one that ends in
+  a dot or a space, or has one of `< > : " | ? *` in it), and an SMB share one
+  with a colon. When another program changes the letter case of a name from now
+  on, the next scan keeps the entry's shares, versions, comments and tags with
+  it; an entry that is in the catalogue twice already, once in each spelling,
+  stays so. A folder made on a Windows host with a dot at the end of its name is
+  listed under the name the disk gave it, without the dot, and one that was
+  deleted is restored under that name. A restore whose file cannot be moved out
+  of the trash now fails and leaves the entry there, and the entry of a name the
+  disk does not take is not dropped while its file is still in the trash.
+  *Upgrading:* where such a folder is listed twice, with and without the dot,
+  delete the entry with the dot: only the entry goes, with its shares, comments
+  and version history, and the files stay. A script, a sync client or a bookmark
+  that opens a file in another letter case than the folder lists has to use the
+  listed one. filex's own folders (`.versions`, `.thumbs`, `.filex-trash`,
+  `.filex-drafts`, `.filex-open`) are hidden in any letter case, also on Linux: a folder of your
+  own named `.Versions` or `.Thumbs` is not shown any more. It stays on the
+  disk; rename it there to see it.
+
 ## [0.74.3] - 2026-12-25
 
 A patch for everyone who runs the plain `filex.exe` on Windows, as a server or
@@ -100,8 +617,11 @@ changed by the update.
   and the window `filex mount` runs in says so. The other version is kept first:
   if it cannot be, the save fails and nothing is replaced. That holds with the
   version history on or off, for editors that keep a backup and for Windows'
-  `ReplaceFile`, and the document keeps its history, shares and comments. Saves
-  one after the other, by one person or in turn, make no second file. What it
+  `ReplaceFile`. The document keeps its history, shares and comments, unless the
+  new copy takes longer than two minutes to upload: the server may then record it
+  as a new document, and the old one is in the trash with its history, shares and
+  comments. Nothing is lost. Saves one after the other, by one person or in turn,
+  make no second file. What it
   does not see is in [docs/CLI.md](docs/CLI.md#files-other-people-work-on).
 - **Two renames onto one name at the same moment no longer replace one file with
   the other** when they come from the explorer, `filex mount` or the operations

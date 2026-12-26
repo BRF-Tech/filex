@@ -208,7 +208,7 @@
       "authProviders": "Kim, nasıl oturum açabilir",
       "loginSecurity": "Hatalı parola sınırları ve kilitlenmeler",
       "encryption": "Uçtan uca şifreleme kuralları ve onaylar",
-      "protection": "Çöp kutusu, sürümler, bağlantı süresi, taslaklar, antivirüs",
+      "protection": "Çöp kutusu, sürümler, bağlantı süresi, taslaklar, bozuk dosyalar, antivirüs",
       "apiMcp": "Yapay zekâ ajanları için API anahtarları ve MCP",
       "plugins": "Depolama eklentileri, uygulamalar, varsayılan uygulamalar",
       "external": "filex'in bağlandığı editörler ve önizleme servisleri",
@@ -225,11 +225,13 @@
       "updates": "Yeni sürümler ve güncelleme kuralı",
       "about": "Sürüm ve derleme bilgisi",
       "aiAssistant": "Gezgindeki asistan: sağlayıcı, model, sınırlar",
+      "aiSearch": "Anlamla arama ve etiket önerileri: sağlayıcı, model, dizin",
       "botProtection": "Oturum açma, PIN ve yükleme kutularında captcha",
       "templates": "Her e-postanın ve herkese açık sayfanın HTML'i",
       "doctor": "Sunucu ve depoların durumunu kontrol et"
     },
     "aiAssistant": "AI asistanı",
+    "aiSearch": "AI arama",
     "botProtection": "Bot koruması",
     "templates": "Şablonlar",
     "doctor": "Sistem tanılama"
@@ -279,6 +281,7 @@
       "email_unverified": "Kimlik sağlayıcınız e-posta adresinizin doğrulandığını bildirmedi; hesabınız yalnız bu adresle açılmaz. Yöneticinize başvurun.",
       "account_pending": "Hesabınız açıldı ve yöneticinizin onayını bekliyor. Onaylandıktan sonra yeniden oturum açın.",
       "identity_mismatch": "Bu hesap başka bir SSO kimliğine bağlı. Yöneticinize başvurun.",
+      "address_unconfirmed": "E-posta adresinizle açılmış bir hesap var, ancak adresin hesabı kullanan kişiye ait olduğunu kimse onaylamadı; bu yüzden hesap sizin için açılmıyor. Yöneticinizden adresi onaylamasını isteyin.",
       "email_unconfirmed": "E-posta adresiniz henüz doğrulanmadı. Kaydolduğunuzda gönderilen doğrulama e-postasındaki bağlantıyı açın, sonra yeniden oturum açın."
     },
     "popup": {
@@ -303,7 +306,11 @@
       "signIn": "Oturum aç",
       "closed": "Bu sunucuda kayıt kapalı. Hesap için sunucuyu yöneten kişiye başvurun.",
       "errGeneric": "Hesap oluşturulamadı. Yeniden deneyin.",
-      "verifying": "E-posta adresiniz doğrulanıyor…",
+      "confirm": {
+        "title": "E-posta adresinizi doğrulayın",
+        "body": "Kaydolurken seçtiğiniz parolayı girin. Burada kaydolmadıysanız bu sayfayı kapatın: bağlantı tek başına bir şey yapmaz.",
+        "submit": "Doğrula"
+      },
       "again": "Yeniden kaydol",
       "done": {
         "verify_email": {
@@ -325,6 +332,20 @@
         "invalidBody": "Doğrulama bağlantısı hatalı, daha önce kullanılmış ya da süresi geçmiş. Yeni bir bağlantı için yeniden kaydolun."
       }
     }
+  },
+  "confirmEmail": {
+    "title": "E-posta adresinizi doğrulayın",
+    "askBody": "{account} olarak oturum açtınız. Adresi yalnız bu hesap sizinse ve bunu siz istediyseniz doğrulayın.",
+    "notYou": "Bunu siz istemediyseniz sayfayı kapatın. Hiçbir şey değişmez.",
+    "signInBody": "Bu adresi isteyen hesapla oturum açın, sonra doğrulayın. Bağlantı yalnız o hesapta çalışır.",
+    "signIn": "Oturum aç",
+    "confirm": "Adresi doğrula",
+    "otherAccount": "Başka bir hesapla oturum aç",
+    "doneTitle": "E-posta adresiniz doğrulandı",
+    "doneBody": "Hesabınızın adresi: {email}.",
+    "continue": "filex'e geç",
+    "deadTitle": "Bu bağlantı çalışmıyor",
+    "deadBody": "Doğrulama bağlantısı hatalı, daha önce kullanılmış, yenisiyle değiştirilmiş ya da süresi geçmiş. Kullanıcı ayarlarınızdaki Profil sekmesinden yenisini isteyebilirsiniz."
   },
   "newAccounts": {
     "title": "Yeni hesaplar",
@@ -734,7 +755,7 @@
     "resetPasswordSubtitle": "Bu parolayı kopyalayın - bir daha gösterilmeyecek.",
     "resetPasswordOk": "Parola sıfırlandı",
     "resetPassword": "Parolayı sıfırla",
-    "resetPasswordConfirm": "\"{email}\" için yeni bir parola oluşturulsun mu? Mevcut parola geçersiz olur ve bu hesabın tüm oturumları kapanır.",
+    "resetPasswordConfirm": "\"{email}\" için yeni bir parola oluşturulsun mu? Mevcut parola geçersiz olur; bu hesapla oturum açmış tüm tarayıcı, telefon ve bilgisayarların oturumu kapanır. Kişinin kendi oluşturduğu API anahtarları çalışmayı sürdürür.",
     "passwordOptionalHint": "İsteğe bağlı - parolası olmayan bir hesap SSO ile ya da bir API anahtarıyla oturum açar",
     "createdOk": "Kullanıcı oluşturuldu",
     "createdRoleNotSet": "Hesap İzleyici olarak oluşturuldu, ancak rolü atanamadı: {error}",
@@ -747,6 +768,11 @@
       "pendingSignUpTitle": "Oturum açma sayfasında kaydoldu ve bir yöneticiyi bekliyor. Onaylamak için hesabı açın.",
       "unconfirmed": "E-posta doğrulanmadı",
       "unconfirmedTitle": "Oturum açma sayfasında kaydoldu ve adresine gönderilen doğrulama bağlantısını henüz açmadı. Hesabı açmak, doğrulama olmadan onaylar.",
+      "address": "Adres onay bekliyor",
+      "addressTitle": "Bu e-posta adresinin hesabı kullanan kişiye ait olduğunu kimse doğrulamadı. Kişi adresine gönderilen bağlantıyı açana ya da bir yönetici onaylayana kadar bu adresle SSO ya da dizin üzerinden ilk oturum açma reddedilir.",
+      "newAddress": "Yeni adres istedi",
+      "newAddressTitle": "Bu hesabı kullanan kişi adresini {email} olarak değiştirmek istedi, ancak bu adrese e-posta gönderilemedi. Bir yöneticinin onaylaması gerekiyor; o zamana kadar hesabın adresi değişmez.",
+      "newAddressMailedTitle": "Bu hesabı kullanan kişi adresini {email} olarak değiştirmek istedi. Bu adrese bir doğrulama bağlantısı gönderildi.",
       "directory": "LDAP tarafından devre dışı",
       "directoryTitle": "LDAP dizininde devre dışı veya artık listelenmiyor. Dizin hesabı yeniden etkinleştirdiğinde dizin senkronu da etkinleştirir."
     },
@@ -760,12 +786,30 @@
       "enabledOk": "Hesap açıldı",
       "directoryAbout": "LDAP dizin senkronu tarafından devre dışı bırakıldı: kişi dizinde devre dışı ya da artık listelenmiyor. Oturumları, API anahtarları ve SFTP anahtarları çalışmaz. Dizin hesabı yeniden etkinleştirdiğinde senkron da etkinleştirir; burada etkinleştirmek, bir yönetici ya da dizin yeniden kapatana kadar açık tutar."
     },
+    "address": {
+      "title": "Onay bekleyen e-posta adresi",
+      "about": "{email} adresini bu hesabı kullanan kişi kendisi yazdı ya da yazmış olabilir; adresin ona ait olduğunu kimse onaylamadı. Hesabı kullanmayı sürdürebilir ve adresini kendi kullanıcı ayarlarından doğrulayabilir. O doğrulayana ya da siz onaylayana kadar bu adresle SSO, dizin ya da oturum açma vekili üzerinden ilk oturum açma reddedilir.",
+      "confirm": "Adresi onayla",
+      "confirmAsk": "{email} adresinin bu hesabı kullanan kişiye ait olduğunu onaylıyor musunuz? Bundan sonra kimlik sağlayıcınızın ya da dizininizin bu adresle bildirdiği kişi, içindeki her şeyle birlikte bu hesapta oturum açar; hesabın parolası, açık oturumları ve anahtarları da çalışmayı sürdürür. Yalnız aynı kişi olduğunu biliyorsanız onaylayın.",
+      "bulk": "Adresleri onayla ({count})",
+      "bulkTitle": "Bu adresleri onaylayın",
+      "bulkAsk": "Her adresin, hesabı kullanan kişiye ait olduğunu onaylıyor musunuz? Bundan sonra kimlik sağlayıcınızın ya da dizininizin bu adresle bildirdiği kişi, içindeki her şeyle birlikte o hesapta oturum açar. Yalnız bildiklerinizi onaylayın.",
+      "bulkOk": "{count} adres onaylandı",
+      "confirmedOk": "Adres onaylandı"
+    },
+    "newAddress": {
+      "title": "Yeni e-posta adresi isteği",
+      "about": "Bu hesabı kullanan kişi adresini {email} olarak değiştirmek istedi. Bu sunucu doğrulama bağlantısı gönderemediği için kararı siz verirsiniz. O zamana kadar hesabın adresi değişmez.",
+      "aboutMailed": "Bu hesabı kullanan kişi adresini {email} olarak değiştirmek istedi. Bu adrese bir doğrulama bağlantısı gönderildi; bağlantıyı açtığında adres değişir. Kararı buradan siz de verebilirsiniz.",
+      "decline": "Reddet",
+      "declinedOk": "Hesabın adresi değişmedi"
+    },
     "sso": {
-      "title": "SSO kimliği",
-      "linked": "Bu hesap, ilk oturum açtığı SSO kimliğine bağlı. Aynı e-posta adresiyle gelen başka bir kimlik reddedilir.",
-      "unlink": "SSO bağını kaldır",
-      "unlinkConfirm": "\"{email}\" hesabının SSO bağı kaldırılsın mı? Bir sonraki SSO oturum açışı, ilk oturum açışta olduğu gibi yeniden e-posta adresiyle eşleştirilir.",
-      "unlinkedOk": "SSO bağı kaldırıldı"
+      "title": "Oturum açma kimliği",
+      "linked": "Bu hesap, SSO, bir dizin, oturum açma vekili ya da işletim sistemi hesabı üzerinden ilk kez oturum açan kişiye bağlı. Aynı e-posta adresiyle gelen başka biri reddedilir.",
+      "unlink": "Bağı kaldır",
+      "unlinkConfirm": "\"{email}\" hesabının oturum açma bağı kaldırılsın mı? Dışarıdan bir sonraki oturum açışı, ilk oturum açışta olduğu gibi yeniden e-posta adresiyle eşleştirilir.",
+      "unlinkedOk": "Bağ kaldırıldı"
     },
     "quota": {
       "title": "Depolama kotası",
@@ -880,12 +924,13 @@
       "GB": "GB",
       "people": "kişi",
       "seconds": "saniye",
-      "streams": "akış"
+      "streams": "akış",
+      "files": "dosya"
     },
     "groups": {
       "general": {
         "title": "Sunucu varsayılanları",
-        "desc": "Kimsenin başka bir şey seçmediği yerde bu sunucunun davranışı: dili, depoların ne sıklıkla tarandığı, yarım kalan yüklemeler, dosya önbelleği ve küçük resim önbelleğinin bakımı."
+        "desc": "Kimsenin başka bir şey seçmediği yerde bu sunucunun davranışı: dili, depoların ne sıklıkla tarandığı, yarım kalan yüklemeler, dosya önbelleği, küçük resim önbelleğinin bakımı ve düzenlenen belgelerin kilitleri."
       },
       "protection": {
         "title": "Bir dosyanın üzerine yazılmadan önce",
@@ -937,6 +982,14 @@
       "thumbs_sweep_interval_minutes": {
         "label": "Küçük resim önbelleğini düzenleme sıklığı",
         "hint": "Düzenleme açıkken küçük resim önbelleğinin ne sıklıkla kontrol edildiği."
+      },
+      "file_locks_enabled": {
+        "label": "Belgeyi kimin düzenlediğini göster",
+        "hint": "Bir belgeyi düzenlemek için açan program onu kilitleyebilir, başkaları da belgenin kimde açık olduğunu görür. Kapalıyken belgeler sorulmadan açılır; WebDAV kendi kilitlerini kullanmaya devam eder."
+      },
+      "file_locks_per_user": {
+        "label": "Bir kişinin kilitli tutabileceği belge sayısı",
+        "hint": "WebDAV üzerinden alınan kilitler de sayılır."
       },
       "versions_on_overwrite": {
         "label": "Üzerine yazmadan önce sürüm tut",
@@ -998,6 +1051,15 @@
         "label": "Varsayılan webhook'un dili",
         "hint": "Varsayılan webhook'a giden iletilerin yazıldığı dil.",
         "none": "Sunucunun varsayılan dili"
+      },
+      "import_enabled": {
+        "label": "Nextcloud'dan içe aktarma",
+        "hint": "Kişiler kendi Nextcloud hesaplarındaki dosyaları, Yeni menüsünden ya da ayarlarından, yazabildikleri bir klasöre getirebilir. Kapalıyken kimse içe aktarma başlatamaz, sürmekte olan durur."
+      },
+      "import_allow_private": {
+        "label": "İç ağdaki bir Nextcloud'a izin ver",
+        "hint": "Kapalıyken içe aktarma yalnızca https ile herkese açık adreslere ulaşır. Açıkken özel adreslere de ulaşır ve düz http, herkese açık olanlar dahil her adres için kabul edilir.",
+        "risk": "İçe aktarabilen herkes bu sunucuya iç ağda seçtiği bir adresi açtırabilir. Sunucunun kendi adresi her durumda kapalı kalır."
       },
       "ftps_allow_plain": {
         "label": "FTPS ucunda şifresiz FTP'ye izin ver",
@@ -1214,6 +1276,7 @@
       "start_tls": "StartTLS",
       "trusted_proxies": "Güvenilen proxy'ler (CIDR)",
       "header_user": "Kullanıcı başlığı",
+      "header_id": "Kalıcı kimlik başlığı (boş = kullanıcı başlığı)",
       "header_email": "E-posta başlığı",
       "header_name": "Ad başlığı",
       "header_roles": "Roller başlığı",
@@ -1760,7 +1823,7 @@
       "authProviders": "LDAP, Active Directory, SSO, OIDC, Keycloak, tek oturum açma",
       "loginSecurity": "kaba kuvvet, kilitlenme, IP adresleri, güvenilir vekil sunucular",
       "encryption": "uçtan uca, E2E",
-      "protection": "saklama, sürümler, antivirüs, ClamAV",
+      "protection": "saklama, sürümler, antivirüs, ClamAV, bozulma, sağlama toplamı, SHA-256",
       "apiMcp": "API anahtarları, MCP, yapay zekâ ajanları",
       "plugins": "uygulamalar, uzantılar, mağaza",
       "external": "ONLYOFFICE, draw.io, belge sunucusu, editörler",
@@ -1878,6 +1941,34 @@
     "one_entry": "Çöp kutusundan tek bir öğe gösteriliyor.",
     "one_entry_gone": "Bu öğe artık çöp kutusunda değil.",
     "show_all": "Tümünü göster",
+    "strays": {
+      "title": "Kaydı olmayanlar",
+      "body": "Yarıda kesilen bir silme (sunucu ya da depo ortasında durduysa) deponun çöp klasöründe bu sayfada kaydı olmayan dosyalar bırakabilir. Kimin olduklarını ve nerede durduklarını kimse bilmez, geriye yalnız adları kalır. Bu yüzden kendiliğinden silinmezler: bir klasöre geri koyun ya da kalıcı olarak silin.",
+      "storage": "Depo",
+      "pick": "Depo seçin",
+      "look": "Ara",
+      "looking": "Aranıyor…",
+      "go_on": "Aramayı sürdür",
+      "none": "Bu depoda kaydı olmayan dosya yok.",
+      "none_so_far": "Şimdilik yok. Bu çöp kutusu büyük: aramayı sürdürün.",
+      "more": "Bu çöp kutusunun tamamına henüz bakılmadı.",
+      "partial": "Buradaki bir klasörde gösterilenden çok dosya var. Bunlarla işiniz bitince yeniden arayın.",
+      "recent": "Çok yeni ya da hâlâ süren {count} silme dışarıda bırakıldı.",
+      "links": "{count} öğe dışarıda bırakıldı: bağlantı, bu deponun bağlantıdan ayıramadığı klasör ya da adında ters bölü olan öğe.",
+      "found": "{count} dosya, {size}",
+      "selected": "{count} seçili",
+      "select_all": "Tümünü seç",
+      "select_none": "Seçimi temizle",
+      "restore": "Bir klasöre koy…",
+      "restore_title": "Hangi klasöre konsun?",
+      "delete": "Kalıcı sil",
+      "delete_title": "Kalıcı olarak silinsin mi?",
+      "delete_body": "{count} dosya ({size}) depodan silinecek. Bu işlem geri alınamaz.",
+      "working": "{done} / {total}…",
+      "restored": "{count} dosya {folder} klasörüne kondu.",
+      "deleted": "{count} dosya kalıcı olarak silindi.",
+      "failed": "{count} dosya olduğu gibi bırakıldı: {reason}"
+    },
     "held": {
       "title": "Çöp kutusunun boşaltamadığı silinmiş klasörler",
       "body": "{count} klasör silinmiş, ama altında silinmemiş öğeler duruyor. filex'in eski bir sürümü yalnız klasörü silmişti: dosyalar depoda duruyor, dosya yöneticisi ise klasörü boş gösteriyor. Günlük temizlik siz karar verene kadar bunlara dokunmaz.",
@@ -2055,7 +2146,7 @@
     "creds": "Demo hesabı: {email} · parola: {password}",
     "sandbox": "Ortak deneme alanı - her gece sıfırlanır; burada depolama, eklenti ve uygulamalar kapalıdır.",
     "adminHint": "Burada yönetim paneli her hesap için salt okunur - gösterdiklerini değiştirmek için kendi filex'inizi çalıştırın.",
-    "alsoIncluded": "Ayrıca: uygulamalar - izin incelemesinden geçerek kurulan WebAssembly eklentileri, e-İmza, Dönüştür, ofis düzenleyici, filextext, draw.io, video oynatıcı ve klasör renkleri ile birlikte · izin verdiğiniz bir uygulamayla bir dosyayı birlikte düzenleme ya da şifreli bir klasördeki dosyayı tarayıcınızda çözülmüş olarak açma · dil paketleri ve sağdan sola yerleşim · Görünüm ekranından kurum temaları · oluşturduğunuz bağlantılar, Paylaştıklarım'da · yükleyiciler - ShareX, curl ya da bir betik için, her yüklemeye bir bağlantıyla yanıt veren bir anahtar · düzenlenebilir bir şablon olarak her e-posta ve herkese açık sayfa · kişisel ve takım etiketleri · sembolik bağlantılı klasörler · klasör başına hatırlanan görünüm ve sıralama · roller, gruplar ve kişiye özel istisnalar, dosya ve klasör bazında erişim ve uygulamaların kendi izinleri · her kiracının kendi realm'iyle (oturum açma adıyla) çok kiracılık; kiracı kendi oturum açma sağlayıcılarını, alan adını ve sertifikasını kendisi yönetir · OIDC SSO, LDAP / Active Directory ve Windows ya da Linux hesabıyla oturum açma · IP izin listesiyle giriş denemesi sınırı · yerinde görüntüleyiciler ve düzenleyiciler, ofis düzenleyici uygulamasında ya da ONLYOFFICE ile Office belgeleri · ofis belgesi, SVG, HEIC, metin ve arşiv küçük resimleri, içine en son gelen dosyalarla çizilen klasörler · Varsayılan uygulamalar: bir dosya türünü hangi uygulamanın açacağı · + Yeni menüsünden belge oluşturma - Markdown, metin, CSV ve kod her yerde; Word, Excel, PowerPoint ve OpenDocument ise ONLYOFFICE bağlıyken ya da ofis düzenleyici uygulaması kuruluyken · tüm seçimi tek akışlı arşiv olarak indirme · çöp kutusu ve sürümleme · replikasyon · kotalar · denetim kaydı · webhook ve uygulama içi bildirimler · depolama eklentileri · canlı izlenen yerel depolar ve başka bir makinedeki disk için filex-watch · kalıcı işlem kuyruğu · depolama sağlayıcınızın kendi günlük raporundan üretilen kullanım ve maliyet görünümü.",
+    "alsoIncluded": "Ayrıca: uygulamalar - izin incelemesinden geçerek kurulan WebAssembly eklentileri, e-İmza, Dönüştür, ofis düzenleyici, filextext, draw.io, video oynatıcı ve klasör renkleri ile birlikte · izin verdiğiniz bir uygulamayla bir dosyayı birlikte düzenleme ya da şifreli bir klasördeki dosyayı tarayıcınızda çözülmüş olarak açma · dil paketleri ve sağdan sola yerleşim · Görünüm ekranından kurum temaları · oluşturduğunuz bağlantılar, Paylaştıklarım'da · yükleyiciler - ShareX, curl ya da bir betik için, her yüklemeye bir bağlantıyla yanıt veren bir anahtar · düzenlenebilir bir şablon olarak her e-posta ve herkese açık sayfa · kişisel ve takım etiketleri · birçok öğeyi tek kuralla yeniden adlandırma · seçtiğiniz bir modelle anlama göre arama ve etiket önerileri · Nextcloud'dan dosya getirme · sembolik bağlantılı klasörler · klasör başına hatırlanan görünüm ve sıralama · roller, gruplar ve kişiye özel istisnalar, dosya ve klasör bazında erişim ve uygulamaların kendi izinleri · her kiracının kendi realm'iyle (oturum açma adıyla) çok kiracılık; kiracı kendi oturum açma sağlayıcılarını, alan adını ve sertifikasını kendisi yönetir · OIDC SSO, LDAP / Active Directory ve Windows ya da Linux hesabıyla oturum açma · IP izin listesiyle giriş denemesi sınırı · yerinde görüntüleyiciler ve düzenleyiciler, ofis düzenleyici uygulamasında ya da ONLYOFFICE ile Office belgeleri · ofis belgesi, SVG, HEIC, metin ve arşiv küçük resimleri, içine en son gelen dosyalarla çizilen klasörler · Varsayılan uygulamalar: bir dosya türünü hangi uygulamanın açacağı · + Yeni menüsünden belge oluşturma - Markdown, metin, CSV ve kod her yerde; Word, Excel, PowerPoint ve OpenDocument ise ONLYOFFICE bağlıyken ya da ofis düzenleyici uygulaması kuruluyken · tüm seçimi tek akışlı arşiv olarak indirme · çöp kutusu ve sürümleme · replikasyon · kotalar · denetim kaydı · webhook ve uygulama içi bildirimler · depolama eklentileri · canlı izlenen yerel depolar ve başka bir makinedeki disk için filex-watch · kalıcı işlem kuyruğu · depolama sağlayıcınızın kendi günlük raporundan üretilen kullanım ve maliyet görünümü.",
     "features": {
       "storageTitle": "6 depolama sürücüsü, iki yönde",
       "storageBody": "Yerel diskleri, S3'ü, SFTP'yi, WebDAV'ı, FTP/FTPS'i ve SMB/NAS paylaşımlarını tek bir ağaçta yan yana bağlayın - sonra aynı ağaca S3, SFTP, FTPS, NFSv3 ya da WebDAV olarak geri erişin.",
@@ -2107,6 +2198,8 @@
     "type": {
       "content_index": "İçerik indeksleme",
       "content_ocr": "Metin tanıma (OCR)",
+      "ai_index": "AI arama: bir dosya",
+      "ai_backfill": "AI arama: bütün dosyalar",
       "antivirus_scan": "Virüs taraması",
       "thumb": "Küçük resim",
       "copy": "Kopyalama",
@@ -2124,7 +2217,7 @@
     "prefs": {
       "title": "Bildirimleriniz",
       "inApp": "Uygulama içi zil",
-      "inAppHint": "Kapatırsanız ziliniz boşalır. Hiçbir kayıt silinmez - yönetici tüm olayları görmeye devam eder.",
+      "inAppHint": "Kapatırsanız ziliniz boşalır; yalnızca hesabınıza bağlanan yeni cihazın bildirimi kalır. Hiçbir kayıt silinmez - yönetici tüm olayları görmeye devam eder.",
       "browser": "Tarayıcı bildirimleri",
       "browserHint": "Yeni bir şey geldiğinde sekmenin dışında bildirim göster. Bildirime tıklayınca konusu olan dosya, klasör ya da paylaşım açılır.",
       "enableBrowser": "Bildirimlere izin ver",
@@ -2186,6 +2279,7 @@
       "file_trashed": "Çöpe taşındı",
       "file_moved": "Dosya taşındı",
       "share_created": "Paylaşım bağlantısı oluşturuldu",
+      "share_downloaded": "Bağlantıdan indirildi",
       "drop_received": "Dosya geldi",
       "comment_added": "Yeni yorum",
       "e2e_escrow_used": "Emanet anahtarı kullanıldı",
@@ -2212,11 +2306,13 @@
       "auth_fail_spike": "Başarısız oturum açma denemeleri artıyor",
       "auth_provider_down": "Oturum açma sağlayıcısı çalışmıyor",
       "ldap_legacy_account_elsewhere": "Eski dizin hesabı başka bir kiracıda",
+      "file_damaged": "Bozuk dosya bulundu",
       "disk_full": "Disk dolu",
       "admin_test": "Test bildirimi",
       "webhook_test": "Webhook testi",
       "tenant_domain_suspended": "Kendi alan adı çalışmıyor",
       "tenant_domain_restored": "Kendi alan adı yeniden çalışıyor",
+      "device_connected": "Yeni cihaz bağlandı",
       "permission_gaps": "Rolde izin düşmüş olabilir",
       "notification_digest": "Bildirim özeti",
       "captcha_fallback": "Bot koruması yerel doğrulamaya düştü",
@@ -2470,7 +2566,8 @@
       "archive": "Arşiv",
       "archiveCreate": "Arşiv oluşturuluyor",
       "archiveExtract": "Arşiv çıkarılıyor",
-      "thumbs": "Küçük resimler onarılıyor"
+      "thumbs": "Küçük resimler onarılıyor",
+      "import": "İçe aktarılıyor"
     },
     "progress": "{done} / {total} dosya · {'%'}{percent}",
     "progressPercent": "{'%'}{percent}",
@@ -2534,6 +2631,7 @@
       "archive_created": "Arşiv oluşturma tamamlandı",
       "archive_extracted": "Arşiv çıkarma tamamlandı",
       "share_created": "Paylaşım bağlantısı oluşturuldu",
+      "share_downloaded": "Bir paylaşım bağlantısından ilk kez indirildi (yalnız oluşturanı haber istemişse)",
       "drop_received": "Herkese açık istek bağlantısından dosya alındı",
       "comment_added": "Bir dosyaya veya klasöre yorum eklendi",
       "e2e_escrow_used": "Şifreli klasör parolası yerine emanet anahtarıyla açıldı",
@@ -2541,7 +2639,8 @@
       "e2e_request_created": "Şifreleme isteği - onay politikasında biri bir klasörü ya da dosyayı şifrelemek istedi",
       "e2e_request_decided": "Şifreleme isteği bir yönetici tarafından onaylandı ya da reddedildi",
       "plugin_notice": "Uygulama bildirimi - kurulu bir uygulama mesaj gönderdi (imza isteği, biten iş, …)",
-      "notification_digest": "Bildirim özeti - bir kişinin bekletilen bildirimleri, bekleme süresinin sonunda birlikte (yalnızca bunu işaretleyen hedefe gönderilir)"
+      "notification_digest": "Bildirim özeti - bir kişinin bekletilen bildirimleri, bekleme süresinin sonunda birlikte (yalnızca bunu işaretleyen hedefe gönderilir)",
+      "device_connected": "Cihaz bağlandı - bir kişinin hesabına telefon, bilgisayar ya da uygulama bağlandı, bağlandığı adresle birlikte (yalnızca bunu işaretleyen hedefe gönderilir)"
     },
     "secretSet": "Secret tanımlı",
     "secretUnset": "Secret yok",
@@ -2602,6 +2701,31 @@
       "desc": "Yeni bir belge, ilk kaydına kadar bir taslaktır: onu oluşturan kişinin, başka kimsenin göremediği Taslaklar’ında bekler ve kaydedilene kadar klasöründe hiçbir şey oluşturulmaz. Bir kişinin tutabileceği en fazla taslak sayısı budur; sınıra gelindiğinde Yeni belge önce bazılarının kaydedilmesini ya da silinmesini ister.",
       "label": "Kişi başına taslak",
       "hint": "{min} ile {max} arasında. Varsayılan 50. Yeniden başlatma gerekmeden hemen geçerli olur."
+    },
+    "fileCheck": {
+      "title": "Bozuk dosya denetimi",
+      "desc": "Depodaki dosyaları arka planda yavaşça yeniden okur ve her birini kaydedilmiş SHA-256 özetiyle karşılaştırır. Artık eşleşmeyen dosya deposunda bozulmuştur. Hiçbir şey değiştirilmez ya da silinmez. Kayıtlı SHA-256 özeti olmayan dosyanın özeti ilk okunuşunda kaydedilir.",
+      "enable": "Depodaki dosyaları denetle",
+      "enableHint": "Varsayılan olarak kapalıdır: depodaki her bayt okunur ve bazı bulut depoları bunu ücretlendirir. Açılınca bir dakika içinde başlar.",
+      "rate": "En yüksek okuma hızı (saniyede MB)",
+      "every": "İki denetim arasındaki gün",
+      "range": "{min} ile {max} arasında",
+      "never": "Henüz denetim yapılmadı.",
+      "running": "Denetim başladı: {when}. Şimdiye kadar okunan dosya: {files} ({size}).",
+      "paused": "Yarıda durdu. Açtığınızda kaldığı yerden sürer.",
+      "finished": "Son denetim bitti: {when}. Okunan dosya: {files} ({size}).",
+      "recorded": "SHA-256 özeti kaydedilen: {n}",
+      "unread": "Okunamayan: {n}",
+      "skipped": "Dışarıda bırakılan: {n} (depoda değişmiş ya da deposu kapalı)",
+      "leftOut": "Yanıt vermediği için kalan dosyaları dışarıda bırakılan depo: {names}",
+      "none": "Bilinen bozuk dosya yok.",
+      "damaged": "{n} bozuk dosya",
+      "damagedHint": "Dosyanın sürümlerini açıp önceki birini geri yükleyin ya da yedekteki kopyayı geri koyun. Dosya değiştirilince bu listeden çıkar. Değişiklikten sonra eski tarihini geri yazan bir programın dosyası da (örneğin VeraCrypt kapsayıcısı) burada görünür; o dosya bozuk değildir.",
+      "shown": "En yeni {n} dosya listeleniyor.",
+      "colFile": "Dosya",
+      "colStorage": "Depo",
+      "colSize": "Boyut",
+      "colFound": "Bulunma"
     },
     "av": {
       "title": "Antivirüs",
@@ -3851,6 +3975,7 @@
         "archive_created": "Bir arşiv oluşturulduğunda",
         "archive_extracted": "Bir arşiv çıkarıldığında",
         "share_created": "Biri paylaşım bağlantısı oluşturduğunda",
+        "share_downloaded": "Haber verilmesini istediğiniz bir bağlantıdan ilk kez indirildiğinde",
         "drop_received": "İstek bağlantısıyla bir dosya geldiğinde",
         "comment_added": "Biri bir dosyaya yorum yaptığında",
         "e2e_escrow_used": "Şifreli bir klasör emanet anahtarıyla açıldığında",
@@ -4955,6 +5080,55 @@
     "retentionHint": "Bir konuşmanın son kullanımından itibaren sayılır; sonra silinir. Herkes kendi konuşmalarını istediği an silebilir.",
     "saved": "AI asistanı ayarları kaydedildi"
   },
+  "aiSearchAdmin": {
+    "title": "AI arama",
+    "subtitle": "Dosyaları ne anlattıklarına göre bulma ve etiket önerileri; modeli siz seçersiniz.",
+    "search": "Anlamla arama",
+    "searchHint": "Varsayılan olarak kapalıdır. Açıkken arama, dosyaları kendi sözcükleri geçmese de ne anlattıklarına göre bulabilir. Kapatınca dizin silinir.",
+    "tags": "Etiket önerileri",
+    "tagsHint": "Varsayılan olarak kapalıdır. Açıkken kişiler bir dosyaya hangi etiketlerin uyduğunu sorabilir. Bunlar yalnızca öneridir: etiket, kişi kabul edince eklenir.",
+    "noIndex": "Bu sunucu arama dizini ya da iş kuyruğu olmadan çalışıyor, bu yüzden anlamla aranacak bir şey yok. Etiket önerileri de dizine ihtiyaç duyar.",
+    "noContent": "Dosya içeriğinde arama kapalı; filex dosyalardan metin okumuyor ve dizine eklenecek bir şey yok. Buradan açın:",
+    "sent": {
+      "title": "Ne, nereye gönderilir",
+      "to": "Aşağıdakilerin hepsi yalnızca bu adrese gider:",
+      "nowhere": "sağlayıcı seçilmedi",
+      "search": "Anlamla arama: filex'in okuyabildiği her dosyanın metninin ilk {chars} karakteri, dosya yeni ya da değişmişse; ve anlamla yapılan her aramanın sözcükleri.",
+      "tags": "Etiket önerileri: bir kişi istediğinde o dosyanın adı, metninin ilk {chars} karakteri ve o kişinin görebildiği etiketlerin adları.",
+      "never": "Hiçbir zaman gönderilmez: şifreli klasörler ve dosyalar, kasa, çöp kutusundaki dosyalar, kimin sorduğu ve dosyanın nerede olduğu."
+    },
+    "providerHelp": {
+      "ollama": "Yerel bir Ollama sunucusu: hiçbir şey ağınızın dışına çıkmaz. Bu sunucuda ya da kendi ağınızdaysa aşağıdaki kutuyu işaretleyin.",
+      "openai": "OpenAI ya da onun API'sini konuşan herhangi bir sunucu (OpenRouter, vLLM, LM Studio): adresini girin."
+    },
+    "allowPrivate": "Adres kendi ağımda",
+    "allowPrivateHint": "İşaretli değilse filex bu sunucuya ya da özel bir adrese bağlanmaz.",
+    "keyLost": "Kayıtlı anahtar önceki adrese ait. Kaydettiğinizde silinir; bu adresin anahtarını yazın.",
+    "confirmPlain": "Anladım: her şey bu adrese şifresiz gönderilsin",
+    "embed_model": "Anlamla arama modeli",
+    "embed_model_hint": "nomic-embed-text ya da text-embedding-3-small gibi bir gömme (embedding) modeli. Model değişince her dosya yeniden dizine eklenir.",
+    "tag_model": "Etiket önerisi modeli",
+    "tag_model_hint": "Bir sohbet modeli. Küçük bir model yeterlidir.",
+    "index": {
+      "title": "Dizin",
+      "indexed": "{count} dosya dizinde",
+      "waiting": "{count} dosya yeniden eklenecek",
+      "refused": "{count} dosyayı sağlayıcı kabul etmedi",
+      "full": "Dizinde aşağıdaki sınırın izin verdiği kadar dosya var; diğer dosyalar anlamla bulunmaz.",
+      "paused": "Sağlayıcı yanıt vermediği için dizine ekleme durdu. Yaklaşık {minutes} dk sonra yeniden denenecek.",
+      "rebuild": "Her şeyi yeniden dizine ekle",
+      "rebuildHint": "Dosyalar değişince kendiliğinden dizine eklenir. Her şeyi yeniden eklemek, her dosyanın metnini bir kez daha gönderir.",
+      "rebuilding": "Dizine ekleme yeniden başladı"
+    },
+    "limits": "Sınırlar",
+    "maxFileChars": "Dosya başına dizine eklenen karakter",
+    "maxFileCharsHint": "Dosyanın başı buraya kadar okunur. Değişince her dosya yeniden dizine eklenir.",
+    "tagChars": "Etiket önerisi başına gönderilen karakter",
+    "maxFiles": "Dizindeki dosya sayısı",
+    "maxFilesHint": "Her arama hepsiyle karşılaştırır: dizin büyüdükçe arama yavaşlar.",
+    "indexPerMinute": "Dakikada dizine ekleme isteği",
+    "saved": "AI arama ayarları kaydedildi"
+  },
   "botProtection": {
     "title": "Bot koruması",
     "subtitle": "Hesabı olmayan herkesin erişebildiği formlarda bir doğrulama: oturum açma, bir bağlantının PIN'i, bir dosya isteğinin yükleme kutusu. Sunucu sağlayıcıya ulaşamadığında tarayıcı onun yerine kendi kısa doğrulamasını yapar.",
@@ -5097,6 +5271,8 @@
       "mail_smtp_test": "SMTP testi",
       "mail_cloud_verify": "Bulut kayıt kodu",
       "mail_account_verify": "Kayıt doğrulaması",
+      "mail_email_change": "E-posta adresi doğrulaması",
+      "mail_email_changed": "E-posta adresi değişikliği, önceki adrese",
       "mail_app": "Bir uygulamanın gönderdiği e-posta",
       "page_layout": "Sayfa düzeni (aşağıdaki tüm sayfalar)",
       "page_pin": "PIN kapısı",

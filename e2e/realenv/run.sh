@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # e2e/realenv/run.sh - filex against REAL third-party servers in Docker.
 #
-#   e2e/realenv/run.sh                 every stage: tls, sso, office
+#   e2e/realenv/run.sh                 every stage: tls, sso, office, import
 #   e2e/realenv/run.sh tls sso         only those
 #
 # Stages (each starts its own containers on its own networks, runs its specs
@@ -18,6 +18,9 @@
 #           the first sign-in rule, group links.
 #   office  ONLYOFFICE Document Server: issue #80's S2 (JWT off on the
 #           document server) and S5 (a secret that does not match).
+#   import  Nextcloud: a person signs in there in a browser and imports an
+#           account of thousands of files, filex is killed half way, and what
+#           arrived is compared with what is there, file by file.
 #
 # A stage whose images are not on this machine is SKIPPED and says so (set
 # REALENV_PULL=1 to pull them). Linux and Docker only. The specs skip
@@ -34,7 +37,7 @@
 #   REALENV_KEEP=1       leave the last stage's containers running
 #   REALENV_PULL=1       pull missing images instead of skipping
 #   REALENV_*_IMAGE      PEBBLE, CHALLTESTSRV, CADDY, KEYCLOAK, LDAP, OO,
-#                        BASE (runs filex), RUNNER (Playwright)
+#                        NC (Nextcloud), BASE (runs filex), RUNNER (Playwright)
 #   REALENV_OO_S5_URL    office S5: a running document server with JWT on (any
 #                        secret but filex's) instead of starting a second one;
 #                        REALENV_OO_S5_NETWORK is the network it is reached on
@@ -54,6 +57,7 @@ CADDY_IMAGE=${REALENV_CADDY_IMAGE:-caddy:2-alpine}
 KEYCLOAK_IMAGE=${REALENV_KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.8.0}
 LDAP_IMAGE=${REALENV_LDAP_IMAGE:-osixia/openldap:1.5.0}
 OO_IMAGE=${REALENV_OO_IMAGE:-onlyoffice/documentserver:latest}
+NC_IMAGE=${REALENV_NC_IMAGE:-nextcloud:35-apache}
 BASE_IMAGE=${REALENV_BASE_IMAGE:-alpine:3.24}
 
 PW_PKG=$REPO/e2e/node_modules/@playwright/test/package.json
@@ -65,7 +69,7 @@ ADMIN_EMAIL=admin@local
 ADMIN_PASSWORD=admin
 
 STAGES=("$@")
-[ ${#STAGES[@]} -eq 0 ] && STAGES=(tls sso office)
+[ ${#STAGES[@]} -eq 0 ] && STAGES=(tls sso office import)
 
 SKIPPED=()
 FAILED=()
@@ -367,6 +371,50 @@ stage_office() {
   docker rm -f -v "$(c ds)" >/dev/null 2>&1
 }
 
+# The account's files as the seed left them: nothing an import does may change
+# this list.
+nc_list() {
+  docker exec -u www-data "$(c nc)" bash -c 'cd data/ayse/files && find . -printf "%y %s %T@ %P\n" | LC_ALL=C sort' | sha256sum
+}
+
+stage_import() {
+  need_images import "$NC_IMAGE" "$BASE_IMAGE" "$RUNNER_IMAGE" || return 0
+  common_up import || return 0
+  docker update --memory 3g --memory-swap 3g --cpus 3 "$(c runner)" >/dev/null
+  rm -rf "$WORK/import" && mkdir -p "$WORK/import/files" && chmod 777 "$WORK/import"
+
+  docker run -d --name "$(c nc)" --network "$P-priv" --ip "$PRIV.70" --network-alias cloud.example.test \
+    --memory 1500m --memory-swap 1500m --cpus 3 \
+    -e SQLITE_DATABASE=nc -e NEXTCLOUD_ADMIN_USER=admin -e NEXTCLOUD_ADMIN_PASSWORD=realenv-admin-pass \
+    -e NEXTCLOUD_TRUSTED_DOMAINS=cloud.example.test \
+    -v "$HERE/stack/nextcloud-seed.sh:/realenv/seed.sh:ro" -v "$WORK/import:/realenv/out" "$NC_IMAGE" >/dev/null
+  follow_log "$(c nc)"
+  start_filex imp "$PRIV.71" --network-alias files.import.test --memory 1g --memory-swap 1g --cpus 2 -- \
+    FILEX_PUBLIC_URL=http://files.import.test:5212
+  wait_url 60 http://files.import.test:5212/healthz || { FAILED+=("import: filex did not start"); return 0; }
+  local i ready=
+  for ((i = 0; i < 180; i += 3)); do
+    rexec curl -s --max-time 3 http://cloud.example.test/status.php | grep -q '"installed":true' && { ready=1; break; }
+    sleep 3
+  done
+  [ -n "$ready" ] || { FAILED+=("import: nextcloud did not start"); return 0; }
+  docker exec -u www-data "$(c nc)" bash /realenv/seed.sh ayse Realenv-Pass-2468 /realenv/out/manifest.txt ||
+    { FAILED+=("import: the account could not be filled"); return 0; }
+  local before after
+  before=$(nc_list)
+
+  local envs=(REALENV_IMPORT=1 REALENV_IMPORT_URL=http://files.import.test:5212 REALENV_NC_URL=http://cloud.example.test
+    REALENV_NC_USER=ayse REALENV_NC_PASSWORD=Realenv-Pass-2468 "REALENV_NC_LOG=/work/logs/$(c nc).log" "REALENV_FILEX_LOG=/work/logs/$(c imp).log")
+  # The first spec leaves the import running; the process is killed, not asked.
+  run_specs import import-start REALENV_IMPORT_PART=start "${envs[@]}" -- realenv/tests/import.spec.ts
+  docker kill "$(c imp)" >/dev/null && docker start "$(c imp)" >/dev/null
+  wait_url 60 http://files.import.test:5212/healthz || { FAILED+=("import: filex did not start again"); return 0; }
+  run_specs import import-finish REALENV_IMPORT_PART=finish "${envs[@]}" -- realenv/tests/import.spec.ts
+  after=$(nc_list)
+  if [ "$before" = "$after" ]; then PASSED+=("import-source-untouched"); else FAILED+=("import: the account in Nextcloud changed"); fi
+  run_specs import import-again REALENV_IMPORT_PART=again "${envs[@]}" -- realenv/tests/import.spec.ts
+}
+
 if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
   for s in "${STAGES[@]}"; do skip "$s" "no Docker here"; done
   exit 0
@@ -388,8 +436,8 @@ trap 'exit 130' INT TERM
 
 for s in "${STAGES[@]}"; do
   case $s in
-  tls | sso | office) ;;
-  *) log "unknown stage $s (tls, sso, office)"; exit 2 ;;
+  tls | sso | office | import) ;;
+  *) log "unknown stage $s (tls, sso, office, import)"; exit 2 ;;
   esac
   down_all
   if [ -n "${REALENV_LOCK:-}" ]; then

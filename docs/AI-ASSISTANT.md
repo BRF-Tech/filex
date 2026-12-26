@@ -8,7 +8,7 @@ LM Studio), or a local **Ollama** that keeps everything on your network.
 
 It is **off** until an administrator turns it on.
 
-![The explorer with the AI assistant's panel open: a question, the step the tool took, the answer](https://filex.sh/shots/assistant/panel-1440.ab167021d62a.png)
+![The explorer with the AI assistant's panel open: a question, the step the tool took, the answer](https://filex.sh/shots/assistant/panel-1440.d12f3a1c2c63.png)
 
 ## Set it up
 
@@ -22,7 +22,7 @@ It is **off** until an administrator turns it on.
 4. **Turn the assistant on** and save. The explorer's toolbar now shows the
    spark button to everybody whose role allows it ([Who may use it](#who-may-use-it)).
 
-![Admin → Settings → AI assistant: the provider, the address, the model, the test's answer and the limits](https://filex.sh/shots/assistant/settings-1440.81a92370b71f.png)
+![Admin → Settings → AI assistant: the provider, the address, the model, the test's answer and the limits](https://filex.sh/shots/assistant/settings-1440.1acbba447aa3.png)
 
 The API key is stored encrypted with the installation's `FILEX_SECRET_KEY`
 and is never shown again - the page says only whether one is stored. A server

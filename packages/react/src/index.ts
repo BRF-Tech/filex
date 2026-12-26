@@ -155,6 +155,14 @@ export type {
   ExplorerShareFile,
   ShareFileHook,
 } from '@brftech/filex-core';
+// #555 - what a shell's `startUpload` is handed.
+export type {
+  ExplorerUpload,
+  ExplorerUploadFile,
+  HostUploadFile,
+  HostUploadReport,
+  StartUploadHook,
+} from '@brftech/filex-core';
 
 /**
  * Helper-typed payloads the events carry — matches the SFC's emit

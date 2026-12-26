@@ -12,6 +12,14 @@ import type { FolderLook } from '../lib/folderLook';
 /** Why a file has no thumbnail, when the reason is the file's own (`thumb_note`). */
 export type ThumbNote = 'corrupt' | 'encrypted' | 'too_large';
 
+/** Who has a file open for editing (`FileNode.editing`). `name` is empty
+ *  when the server does not know. */
+export interface FileEditing {
+  name: string;
+  since: string;
+  mine: boolean;
+}
+
 export interface FileNode {
   /** DB node ID — needed by the per-user meta routes (starred, tags,
    *  recently-opened). Backend's projectFileNodes() emits it for every
@@ -48,6 +56,9 @@ export interface FileNode {
   size_partial?: boolean;
   /** Unix ms (backend "last_modified"). */
   last_modified?: number;
+  /** Set while the server cannot be reached: its content is not on this
+   *  computer (lib/offlineListing). */
+  online_only?: boolean;
   /** MIME. */
   mime_type?: string;
   /** Optional thumbnail URL (backend may inline). */
@@ -133,6 +144,10 @@ export interface FileNode {
    *  panel say out loud, and what turns the server's 423 into words. */
   locked?: boolean;
   lock?: AppLock;
+  /** Somebody has this file open for editing (docs/API.md, "File locks"): who,
+   *  since when, and whether it is the reader. It warns and stops nothing;
+   *  `perm` is not capped by it. Read it through `lib/appLock.rowMark`. */
+  editing?: FileEditing;
   /** The state keys apps keep on this file, `<plugin>:<key>`. Read by the
    *  menu's state-aware rows (`applies.state` / `no_state`). */
   app_state?: string[];
@@ -191,6 +206,8 @@ export interface ShareInfo {
    *  max-TTL setting — the UI then shows the real date, not the request. */
   expiry_clamped?: boolean;
   max_downloads?: number | null;
+  /** The link's creator is told of its first download. */
+  notify_download?: boolean;
   downloads?: number;
   created_at?: string;
   /** On the creation answer of a DOWNLOAD link only (absent for a file
@@ -257,6 +274,13 @@ export interface Capabilities {
    *  explorer draws its button. Absent (an older server, an anonymous
    *  caller): no button. */
   assistant?: { state: 'on' | 'off' | 'not_configured'; permitted: boolean; button: boolean };
+  /** This caller may import from another cloud: the server offers it and can
+   *  keep the credential. Absent: the entry is not drawn. */
+  imports?: boolean;
+  /** The AI search: whether files can be searched by meaning and whether tags
+   *  are suggested (lib/aiSearch). Absent (an older server, an anonymous
+   *  caller): neither is offered. */
+  ai_search?: { meaning: boolean; tags: boolean };
   /** Folder previews are on (Settings; default on): pictures on folder
    *  cards and the list of what a folder holds when the pointer rests on it.
    *  Absent (an older server): on. */
@@ -367,11 +391,12 @@ export interface Capabilities {
    *  link-shortener role is running and THIS person may use it. Absent on an
    *  older server, read as "no". */
   short_links?: { available: boolean };
-  /** The changes this server runs as jobs of its operations queue when asked
-   *  with `queued=1`: `rename` (POST /api/files/manager?action=rename) and
-   *  `restore` (POST /api/files/manager/restore, a `node_ids` batch). Absent on
+  /** The changes this server runs as jobs of its operations queue: `rename`
+   *  (POST /api/files/manager?action=rename) and `restore` (POST
+   *  /api/files/manager/restore, a `node_ids` batch) when asked with
+   *  `queued=1`, and `rename-batch`, the bulk rename, always. Absent on
    *  an older server, which changes inside the request. */
-  queued?: Array<'rename' | 'restore' | (string & {})>;
+  queued?: Array<'rename' | 'rename-batch' | 'restore' | (string & {})>;
   /* wiring:e2 */
   /** Whether this installation holds an escrow key for E2E-encrypted folders,
    *  and the public half the browser wraps new folders' master keys to.

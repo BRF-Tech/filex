@@ -71,6 +71,8 @@ func Classify(err error) ErrKind {
 		return ErrReadOnlyFS
 	case errors.Is(err, errStale):
 		return ErrStale
+	case errors.Is(err, errEdited):
+		return ErrDenied
 	case errors.Is(err, ErrTooLarge):
 		return ErrTooBig
 	case errors.Is(err, cliclient.ErrTargetExists):

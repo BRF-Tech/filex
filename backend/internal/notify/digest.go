@@ -174,7 +174,7 @@ var digestEvents = func() []string {
 		string(EventFileUploaded), string(EventFileUpdated), string(EventFileUploadFailed),
 		string(EventFileInfected), string(EventFileDeleted), string(EventFileTrashed), string(EventFileMoved),
 		string(EventArchiveCreated), string(EventArchiveExtracted),
-		string(EventShareCreated), string(EventDropReceived), string(EventCommentAdded),
+		string(EventShareCreated), string(EventShareDownloaded), string(EventDropReceived), string(EventCommentAdded),
 		string(EventE2EEscrowUsed), string(EventE2EPasswordChanged),
 		string(EventE2ERequestCreated), string(EventE2ERequestDecided),
 		string(EventPluginNotice), string(EventAdminTest),
@@ -608,7 +608,7 @@ func (s *service) mutedOf(ctx context.Context, userID int64) []string {
 	if err != nil || st == nil {
 		return nil
 	}
-	return st.MutedList()
+	return mutable(st.MutedList())
 }
 
 // tell writes the digest of kept, moves the person's point from `from` to `to`

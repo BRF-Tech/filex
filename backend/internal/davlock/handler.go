@@ -5,11 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/http"
+	"net/url"
+	"path"
+	"strconv"
 	"strings"
 	"time"
 
 	"golang.org/x/net/webdav"
+
+	"github.com/brf-tech/filex/backend/internal/filelock"
 )
 
 // Handler is golang.org/x/net/webdav's Handler over a System, and it ends the
@@ -52,6 +58,22 @@ import (
 // Whoever holds it has the document open, and their next save presents the
 // token: with the lock gone it would be a 412, a lost save, where today it
 // puts the file back. The lock ends by UNLOCK or by its time, as ever.
+//
+// # A folder with somebody else's lock in it
+//
+// The library asks about the name a request takes something away from and not
+// about what is below it, so a folder went away under the person editing a
+// file in it, who then saved into nothing. RFC 4918 §9.6.1: a DELETE that
+// cannot take a locked member fails with 423. So a DELETE, a MOVE and what a
+// MOVE or a COPY replaces are refused while somebody ELSE has a lock below;
+// one's own are no obstacle, as they never were. The way out for the folder's
+// owner and an administrator is to end the lock (POST /api/files/locks/break).
+//
+// # How long a lock lasts
+//
+// The server chooses (RFC 4918 §6.6, §10.7). A client that asks for a lock
+// without an end, or names no time at all, gets filelock.MaxLease and is told
+// so: an endless one left by a program that crashed locked its file for good.
 type Handler struct {
 	// Prefix, FileSystem and Logger are webdav.Handler's.
 	Prefix     string
@@ -59,18 +81,82 @@ type Handler struct {
 	Logger     func(*http.Request, error)
 	// Locks is the lock table, shared by every request.
 	Locks *System
+	// Place is where a name is: the storage it is in and the path there. nil:
+	// a server of one tree, whose names are the paths themselves.
+	Place func(ctx context.Context, name string) (filelock.Place, error)
+	// Holder is whose request it is; the locks it takes are theirs.
+	Holder filelock.Holder
 	// Exists reports whether something is at name, whoever asks: a resource
 	// hidden from the caller is there. nil asks FileSystem.Stat.
 	Exists func(ctx context.Context, name string) (bool, error)
+	// Unavailable, when given, is told that the lock table did not answer a
+	// request that cannot go on without it: a LOCK, an UNLOCK, or one that
+	// presents a token. The library then answers 500, which this may turn into
+	// a 503. ⚠ A request without a token goes on (Session.hold).
+	Unavailable func(ctx context.Context)
 }
 
 // settleWait bounds how long a request may spend asking which locked resources
 // are still there (one question per lock under what it took away).
 const settleWait = 10 * time.Second
 
+// foreignLockText is the answer to taking a folder away around somebody's lock.
+const foreignLockText = "somebody else is editing a file in this folder: it can be deleted, moved or replaced when they have closed the file, or when the folder's owner or an administrator has removed the lock"
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	q := &request{FileSystem: h.FileSystem, System: h.Locks, h: h, r: r}
+	if r.Method == "LOCK" {
+		r = r.Clone(r.Context())
+		r.Header.Set("Timeout", cappedTimeout(r.Header.Get("Timeout")))
+	}
+	q := &request{FileSystem: h.FileSystem, h: h, r: r}
+	q.Session = &Session{sys: h.Locks, ctx: r.Context(), place: h.Place, who: h.Holder, storage: q.ownStorage}
+	switch others, err := q.othersInTheWay(); {
+	case err != nil:
+		if h.Logger != nil {
+			h.Logger(r, err)
+		}
+		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+		return
+	case others:
+		http.Error(w, foreignLockText, http.StatusLocked)
+		return
+	}
 	(&webdav.Handler{Prefix: h.Prefix, FileSystem: q, LockSystem: q, Logger: h.Logger}).ServeHTTP(w, r)
+}
+
+// cappedTimeout is a LOCK's Timeout header as the library is to read it: a
+// time no longer than the longest there is. What the library cannot read is
+// left for it to refuse.
+func cappedTimeout(s string) string {
+	first, _, _ := strings.Cut(s, ",")
+	first = strings.TrimSpace(first)
+	limit := fmt.Sprintf("Second-%d", int(filelock.MaxLease/time.Second))
+	if first == "" || strings.EqualFold(first, "Infinite") {
+		return limit
+	}
+	digits, ok := strings.CutPrefix(first, "Second-")
+	if !ok {
+		return s
+	}
+	n, err := strconv.ParseUint(digits, 10, 64)
+	if errors.Is(err, strconv.ErrRange) || (err == nil && n > uint64(filelock.MaxLease/time.Second)) {
+		return limit
+	}
+	return s
+}
+
+// asked hands err on, and tells the handler when it is none of the library's
+// own: the lock table did not answer.
+func (q *request) asked(err error) error {
+	for _, own := range []error{nil, webdav.ErrLocked, webdav.ErrNoSuchLock, webdav.ErrConfirmationFailed, webdav.ErrForbidden} {
+		if errors.Is(err, own) {
+			return err
+		}
+	}
+	if q.h.Unavailable != nil {
+		q.h.Unavailable(q.r.Context())
+	}
+	return err
 }
 
 // request is the file system and the lock system one request sees: the
@@ -78,11 +164,50 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // the request's own goroutine.
 type request struct {
 	webdav.FileSystem
-	*System
+	*Session
 
 	h     *Handler
 	r     *http.Request
 	taken []takenAway
+}
+
+// own is the name the request is addressed to.
+func (q *request) own() (string, bool) {
+	name, ok := strings.CutPrefix(q.r.URL.Path, q.h.Prefix)
+	return slashClean(name), ok
+}
+
+// ownStorage is the storage the request is addressed to: a token presented
+// without a name (UNLOCK, a refresh) is one of a lock there.
+func (q *request) ownStorage() (int64, error) {
+	name, _ := q.own()
+	at, err := q.at(name)
+	return at.Storage, err
+}
+
+// othersInTheWay reports whether the request would take away something below
+// which somebody else has a lock.
+func (q *request) othersInTheWay() (bool, error) {
+	var names []string
+	if q.r.Method == http.MethodDelete || q.r.Method == "MOVE" {
+		if name, ok := q.own(); ok {
+			names = append(names, name)
+		}
+	}
+	if q.r.Method == "MOVE" || q.r.Method == "COPY" {
+		// A Destination the library would refuse is left for it to refuse.
+		if u, err := url.Parse(q.r.Header.Get("Destination")); err == nil && u.Path != "" && (u.Host == "" || u.Host == q.r.Host) {
+			if name, ok := strings.CutPrefix(u.Path, q.h.Prefix); ok {
+				names = append(names, slashClean(name))
+			}
+		}
+	}
+	for _, name := range names {
+		if others, err := q.othersBelow(time.Now(), name); others || err != nil {
+			return others, err
+		}
+	}
+	return false, nil
 }
 
 // takenAway is a name something was taken away from. sure: nothing is left at
@@ -109,12 +234,12 @@ func (q *request) Rename(ctx context.Context, oldName, newName string) error {
 // Confirm claims the locks the request presented. Letting go of them is the
 // library's last step, so it is where the locks of what is gone end.
 func (q *request) Confirm(now time.Time, name0, name1 string, conditions ...webdav.Condition) (func(), error) {
-	release, err := q.System.Confirm(now, name0, name1, conditions...)
+	release, err := q.Session.Confirm(now, name0, name1, conditions...)
 	if errors.Is(err, webdav.ErrConfirmationFailed) && name1 != "" && q.isSource(name0) {
 		release, err = q.confirmSource(now, name0, name1, conditions...)
 	}
 	if err != nil {
-		return nil, err
+		return nil, q.asked(err)
 	}
 	return func() {
 		q.settle()
@@ -130,17 +255,20 @@ func (q *request) Confirm(now time.Time, name0, name1 string, conditions ...webd
 // the library does when no token is presented at all. Locked by anybody, it is
 // the 412 it was.
 func (q *request) confirmSource(now time.Time, src, dst string, conditions ...webdav.Condition) (func(), error) {
-	release, err := q.System.Confirm(now, src, "", conditions...)
+	release, err := q.Session.Confirm(now, src, "", conditions...)
 	if err != nil {
 		return nil, err
 	}
-	held, err := q.System.hold(now, webdav.LockDetails{Root: dst, Duration: -1, ZeroDepth: true})
+	held, err := q.hold(now, dst)
 	if err != nil {
 		release()
-		return nil, webdav.ErrConfirmationFailed
+		if errors.Is(err, webdav.ErrLocked) {
+			err = webdav.ErrConfirmationFailed
+		}
+		return nil, err
 	}
 	return func() {
-		_ = q.System.Unlock(now, held)
+		_ = q.Session.Unlock(now, held)
 		release()
 	}, nil
 }
@@ -205,23 +333,40 @@ func (q *request) goneFromListing(ctx context.Context, op, name string, err erro
 // the request's own besides: a token for some other file must not be enough to
 // move this one.
 func (q *request) isSource(name string) bool {
-	own, ok := strings.CutPrefix(q.r.URL.Path, q.h.Prefix)
-	return ok && name != "" && slashClean(name) == slashClean(own)
+	own, ok := q.own()
+	return ok && name != "" && slashClean(name) == own
 }
 
 // Create is a client's LOCK, or the hold the library takes on a name for the
 // length of a request that presented no lock (confirmLocks).
 func (q *request) Create(now time.Time, details webdav.LockDetails) (string, error) {
 	if q.r.Method == "LOCK" {
-		return q.System.Create(now, details)
+		token, err := q.Session.Create(now, details)
+		return token, q.asked(err)
 	}
-	return q.System.hold(now, details)
+	return q.hold(now, details.Root)
+}
+
+// Refresh answers the lock's root by the name the client knows it by, which
+// is the one the request itself is in.
+func (q *request) Refresh(now time.Time, token string, duration time.Duration) (webdav.LockDetails, error) {
+	ld, err := q.Session.Refresh(now, token, duration)
+	if err != nil {
+		return ld, q.asked(err)
+	}
+	name, _ := q.own()
+	at, err := q.at(name)
+	if err != nil {
+		return ld, err
+	}
+	ld.Root = path.Join("/", strings.TrimSuffix(name, at.Rel), ld.Root)
+	return ld, nil
 }
 
 // Unlock is a client's UNLOCK, or the library letting go of such a hold.
 func (q *request) Unlock(now time.Time, token string) error {
 	q.settle()
-	return q.System.Unlock(now, token)
+	return q.asked(q.Session.Unlock(now, token))
 }
 
 // settle ends the locks on what this request took away.
@@ -236,14 +381,21 @@ func (q *request) settle() {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(q.r.Context()), settleWait)
 	defer cancel()
 	for _, t := range taken {
-		if t.sure {
-			q.System.end(t.name, nil)
-			continue
+		var gone func(at filelock.Place) bool
+		if !t.sure {
+			from, err := q.at(t.name)
+			if err != nil {
+				continue
+			}
+			gone = func(at filelock.Place) bool {
+				there, err := q.exists(ctx, path.Join(t.name, strings.TrimPrefix(at.Rel, from.Rel)))
+				return err == nil && !there
+			}
 		}
-		q.System.end(t.name, func(root string) bool {
-			there, err := q.exists(ctx, root)
-			return err == nil && !there
-		})
+		if err := q.end(ctx, t.name, gone); err != nil {
+			// The lock is left, and runs out by its time.
+			slog.Warn("webdav: a lock is still on what was taken away", slog.String("err", err.Error()))
+		}
 	}
 }
 
@@ -257,3 +409,7 @@ func (q *request) exists(ctx context.Context, name string) (bool, error) {
 	}
 	return err == nil, err
 }
+
+// slashClean is x/net/webdav's own path normaliser, reproduced because it is
+// unexported there.
+func slashClean(name string) string { return path.Clean("/" + name) }

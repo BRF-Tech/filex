@@ -153,7 +153,8 @@ that needs it mounts the Vue SFC. `navigate` is forwarded since 0.70.
 **Methods on the element.** Drive the explorer by reassigning `config` (it is
 watched deeply, so a new `initialPath` re-navigates). A few things a host does
 are not settings, and the element has a method for each: `reload()`,
-`revealNotification(dest)`, `openAppTarget(target)`, and since 0.70 a host's
+`revealNotification(dest)`, `openAppTarget(target)`, `askServer()` (ask a
+server that did not answer again; true when it does), and since 0.70 a host's
 Back: `canGoUp()`, `goUp()`, `closeTopLayer()`
 ([Download, Share and Back for a host](#download-share-and-back-for-a-host)). A method
 called before the explorer is mounted waits for it, except the three for Back,
@@ -388,6 +389,68 @@ and do the work after.
   disk), none on Windows or Linux, so the dialog stays the one Share on every
   desktop.
 
+**Uploading.** Since 0.75. The explorer uploads inside its page. A phone
+app's page stops when the app is closed, and a large file stops with it, while
+the app itself can go on in the background. `config.startUpload` lets the host
+take the upload:
+
+```ts
+const config: ExplorerConfig = {
+  // ...
+  startUpload: (upload, report) => {
+    // upload: { path, files: Array<{ file, folder }> | null, folders }
+    if (upload.files) return false;             // files in the page: the explorer's
+    void pickAndUpload(upload.path, report);    // your picker, your upload
+    return true;                                 // "mine": no browser picker
+  },
+};
+```
+
+It is asked before every upload a person starts in the explorer: Upload in any
+menu, the `U` shortcut, the phone's round button, a drop of files or folders.
+Return `true` when the host took it; anything else (or a hook that throws,
+emitted as `error` with `context: { op: 'upload' }`) lets the explorer upload,
+as without the hook. Synchronous, like `downloadFile`: return `true` at once
+and do the work after. An `async` hook returns a promise, which is not `true`:
+the explorer uploads and emits the same `error`. There are two moments, told apart by `files`:
+
+| `upload.files` | When | If the host declines |
+|---|---|---|
+| `null` | The person pressed Upload and has picked nothing yet. Open a picker of your own. This is the moment for a phone app: the system's picker gives it files it can still read with the app closed, a `File` of the page does not outlive the page | The browser's picker opens, and the hook is asked again with the files |
+| an array | The files are here: picked in the browser's picker, or dropped. `folder` is the folder of each below `path` (`''` for `path` itself, or `Album/2024`), `folders` every folder of a dropped tree, parents first, empty ones included. Making them is the host's work | The explorer uploads them |
+
+`path` is the folder that was open, as the API takes it (`docs://reports`): the
+`path` of `POST /api/files/upload/begin`.
+
+The second argument, `report`, is how the host tells the explorer what becomes
+of the upload:
+
+| Call | Does |
+|---|---|
+| `report.file({ id, name, size?, sent?, status?, error?, cancel? })` | Draws one file in the operations center, and moves it when called again with the same `id`. `status` is `'waiting'`, `'uploading'` (the default), `'done'`, `'error'` or `'cancelled'`; `sent` and `size` are bytes, and without a `size` the row shows a moving indicator; `error` is shown as it is, so say it in the person's language; with `cancel` the row has a Stop button that calls it. A file that is `'done'` has the folder read again, once for a burst |
+| `report.done()` | The upload is over, or the person closed the picker without picking. The folder is read again, rows still on their way are taken off, failed ones stay until the person closes them. Later calls do nothing |
+
+Call `done()` for every upload you took, in a `finally`: a host that took one
+and has reported nothing for a minute gets a console warning. A report belongs to the page it was
+given in: after the page was closed and opened again, an upload that is still
+running has none, and the host calls `reload()` on the element when it ends.
+
+- **Encrypted folders and vaults** never ask: the explorer encrypts those files
+  as it sends them, and the host would send plaintext. That goes for every
+  folder of a dropped tree: one that lands in an encrypted folder or a vault
+  makes the whole drop the explorer's. Before it offers you files, the explorer
+  asks the server about the folders they go into, and keeps the upload when the
+  server cannot say. A folder can still be encrypted while you upload.
+- **Over search results** the hook is not asked with `files: null`: they do not
+  say what kind of folder is open. It is asked with the files once they are
+  picked or dropped.
+- **`uploadFiles(files, path?)`** does not ask either: a host that calls it has
+  chosen the explorer's upload.
+- **The rules stay the server's.** The explorer asks only where the person may
+  upload, but the host's own request can still be refused (quota, a name, a
+  read-only storage). Say that with `status: 'error'`.
+- **Unset** (the web and desktop apps): nothing changes.
+
 **Back.** Three methods, on the SFC and on the element:
 
 | Method | Returns | Does |
@@ -426,12 +489,41 @@ on screen. `path` is the folder, qualified (`docs://inbox`) or as the explorer
 writes it (`docs/inbox`); left out, the folder on screen. A folder that is not
 on screen is opened first, so the person sees where the files go and that
 folder's rules apply (write permission, read-only storage, an encrypted folder
-encrypts them or refuses them while locked). It resolves `true` once every
+encrypts them or refuses them while locked). The files go to `path` even if the
+person opens another folder meanwhile. It resolves `true` once every
 file has had its turn, `false` when nothing was sent (no files, a folder that
 could not be opened or cannot take files, such as the drives root, a view or
 Trash). The web component has the same method on the element
 (`el.uploadFiles(files, path)`), and waits for the explorer if it is not
 mounted yet.
+
+`sendFiles(send)` is for a host that has files but no folder for them (the
+desktop app's "Send to filex"): the explorer asks where with its own folder
+chooser, opens that folder and uploads there, folders included.
+
+```ts
+const outcome = await fx.value?.sendFiles({
+  names: ['Report.pdf', 'Photos'],          // named in the question
+  load: async () => ({                      // called once a folder is chosen
+    dirs: ['Photos'],                       // folders to make, parents first
+    files: [{ file: pdf, dir: '' }, { file: jpg, dir: 'Photos' }],
+    unreadable: [],                         // what is not sent, named on screen
+  }),
+  accounts, account, onAccount,             // optional: a choice of accounts
+  signal,                                   // optional: abort closes the question
+  current,                                  // optional: see below
+});
+```
+
+It answers `'sent'`, `'cancelled'`, `'replaced'` (another `sendFiles` came
+before this one was answered) or `'refused'` (`load` failed; said on screen). A
+folder that cannot take the files does not end it: the question says why and
+stays open. With more
+than one entry in `accounts` (`SearchAccount[]`), the chooser offers them;
+choosing another than `account` calls `onAccount(id)`, and the host mounts that
+account and calls `sendFiles` there. A call made while another send is being read
+waits for it, then asks `current()` for the names that are still to be sent;
+`null` ends it with `'replaced'`. Types: `HostSend`, `HostSendOutcome`.
 
 ### Composables (advanced)
 
@@ -524,6 +616,7 @@ embed one product.
 | Export | What it is |
 |---|---|
 | `FileExplorer`, `PreviewModal`, `QuickLook` | the explorer, the viewer dispatch, the space-bar preview |
+| `CameraModal` | the camera dialog an app's interface asks for (`ui.camera`); the explorer mounts it by itself |
 | `FilePane`, `TabBar` | one pane of the split view, and the tab strip |
 | `NewDocumentModal` | the "+ New → document" picker. Exported because the entry belongs on every surface, not just the admin app |
 | `DestinationPickerModal` + `destinationTree` helpers | the **one** folder chooser, spanning every storage. "Move to" and "Copy to" both mount it; its rules (`destinationRows`, `blockedReason`, `permAllowsWrite`, `isAtOrInside`, …) are pure functions so a host can reuse the decisions without the dialog |
@@ -750,6 +843,22 @@ export interface ExplorerConfig {
     path: string; name: string; size?: number; mime?: string; url: string;
   }) => boolean | void;
 
+  /** A host that uploads files itself, e.g. in the background of a phone app:
+   *  return `true` when it took the upload, else the explorer uploads.
+   *  `files` is null when nothing is picked yet. Synchronous. See "Download,
+   *  Share and Back for a host". */
+  startUpload?: (
+    upload: { path: string; files: Array<{ file: File; folder: string }> | null; folders: string[] },
+    report: {
+      file(state: {
+        id: string | number; name: string; size?: number; sent?: number;
+        status?: 'waiting' | 'uploading' | 'done' | 'error' | 'cancelled';
+        error?: string; cancel?: () => void;
+      }): void;
+      done(): void;
+    },
+  ) => boolean | void;
+
   /** Remember how each folder was last viewed (view mode + sort), Windows
    *  Explorer style. Default on - the opt-out is for an embed with one shape
    *  it wants. The state lives in a per-user document on the server, not in
@@ -905,6 +1014,8 @@ export interface ShareInfo {
    *  shows the real date rather than the one that was asked for. */
   expiry_clamped?: boolean;
   max_downloads?: number | null;
+  /** The creator is told of the link's first download. */
+  notify_download?: boolean;
   downloads?: number;
   created_at?: string;
 }
@@ -1003,6 +1114,10 @@ export interface Capabilities {
   drafts?: { limit: number };
   /** 'user' for a session or a person's own token, 'app' for an integration. */
   caller_kind?: 'user' | 'app';
+  /** Signed in (true) or through an API key, a paired app's included (false).
+   *  Absent when nobody is signed in. What only a person in a session may do,
+   *  such as confirming an address, is offered by it. */
+  caller_session?: boolean;
   external?: {
     onlyoffice?: ExternalServiceStatus;
     drawio?: ExternalServiceStatus;
@@ -1081,13 +1196,14 @@ root, path included, as `apiBase`.
 | `POST /api/files/manager?action=newfile` | create a document: `{ path, name, type, exact_name? }`, where `type` is an `ext` from `newdoc_types` - or, for an app's row, its `key` (`app:<plugin>:<ext>`, made of the app's template, `400 UNSUPPORTED_TYPE` while the app is not running or its grant lacks the kind). Without `exact_name` the type's extension is appended when the name lacks it; with `exact_name: true` the name is the whole file name - a text type is created under exactly it (`LICENSE`, `test.conf`), and only a type with `ext_required` still gains its extension (#56). A text type named with an `ext_required` type's extension (`x.docx` as `txt`) is `400 EXT_NEEDS_TYPE`. Answers `{ path, name, ext, size, mime }`, where `ext` is the **type** the bytes were made from, not the name's extension - deliberately **not** the re-rendered listing, because a create is followed by "open the thing I just made" and the one fact the client cannot reconstruct is the final path (the name may have gained an extension). `409 { code: "NAME_TAKEN", name, suggested }` on a collision - creation is the one verb where replacing is never the intent - where `suggested` is the first free `name (n).ext` beside it (the numbering a draft saved beside a file of its name gets). With `dry_run: true` nothing is written: every refusal is the same, and a name that passes them answers `200 { dry_run: true, path, name, taken, code?, suggested? }` - `taken` is the create's own existence check (byte for byte on a case-sensitive store), and `suggested` the free name when taken. The New document dialog asks it while a name is typed (0.54) |
 | `GET /api/files/manager?action=changes&path=<storage>://<folder>&since=<cursor>` | `{ cursor, changed }`: has anything under this folder changed since the cursor this caller got last time? No `since` (or a cursor from before a server restart) is always `changed`. One request instead of re-listing a tree; the sync client and the desktop app ask it every round. Same visibility rules as `index`, and a change counts only if the caller can see what it touched. Servers before it answer `501` - walk instead |
 | `POST /api/files/manager?action=rename` | rename one item in place: `{ path, item, name }`, with an optional `expect` (`<size>:<mtime ms>`: `412` when the file is no longer that version). `409 { code: "NAME_TAKEN", name }` when anything already has the name - a rename never replaces it, and is not given a `-copy` name either, because the client's undo assumes the item landed exactly where it was asked to. `503 { code: "EXISTS_CHECK_FAILED" }` when the backend cannot tell. A case-only rename is allowed. With `queued=1` the rename that passes those checks is a job of the operations queue instead: `202 { op }` (kind `rename`); the explorer asks for that for a folder, from a server that lists `rename` under `capabilities.queued` |
+| `POST /api/files/manager?action=rename-preview`, `rename-batch`, `rename-undo` | many items given new names as one job, its preview and its undo: [Bulk rename](#bulk-rename) |
 | `/api/files/upload/resumable` and `GET /api/files/capabilities` → `resumable_upload` | a file in one request that goes on after a dropped connection, in the protocol a phone's system uploader speaks (draft-ietf-httpbis-resumable-upload). `resumable_upload` is the draft's interop version; absent where the server does not take these. Full reference: [UPLOADS.md → Resumable uploads](UPLOADS.md#resumable-uploads-an-operating-system-speaks) |
 | `GET /api/files/capabilities` → `push_kinds` | the kinds of device `POST /api/notifications/push/subscriptions` takes here: `webpush` (a browser), `unifiedpush` (the Android app) and, where the server has a relay to Apple, `apns` (the iPhone app). Absent on an older server, which takes browsers only. Reference: [NOTIFICATIONS.md → Web Push](NOTIFICATIONS.md#web-push) |
-| `GET /api/files/capabilities` → `queued` | the changes this server runs as jobs of its operations queue when asked with `queued=1`: `rename` (above), `restore` (`POST /api/files/manager/restore?queued=1` with `{ node_ids }`) and `purge` (`DELETE /api/admin/trash/{id}?queued=1`), see [TRASH-VERSIONING.md](TRASH-VERSIONING.md#trash-endpoints). Absent on an older server, which changes inside the request: ask it the old way |
+| `GET /api/files/capabilities` → `queued` | the changes this server runs as jobs of its operations queue when asked with `queued=1`: `rename` (above), `restore` (`POST /api/files/manager/restore?queued=1` with `{ node_ids }`) and `purge` (`DELETE /api/admin/trash/{id}?queued=1`), see [TRASH-VERSIONING.md](TRASH-VERSIONING.md#trash-endpoints); and `rename-batch`, the [bulk rename](#bulk-rename), which is always one. Absent on an older server, which changes inside the request: ask it the old way |
 | `/api/files/e2e/vault/*` and `GET /api/files/capabilities` → `e2e_vault` | the vault, encryption level 3 ([E2E-VAULT-FORMAT.md](E2E-VAULT-FORMAT.md)): `create`, `state`, `list`, `lock` (`renew`, `release`, `break`), `PUT pack`, `PUT index`, `delete` and `prefs`, with the write lock's token in `X-Filex-Vault-Lock`. A pack is up to 16 MiB and an index file up to 64 MiB of request body - a proxy that caps bodies must let those two through. `e2e_vault` is always present and `true` only where the API answers (`FILEX_E2E_VAULT`); while it is `false` every route answers `404 VAULT_DISABLED`. Full reference: [BACKEND.md → Vault](BACKEND.md#vault-encryption-level-3) |
 | `/api/files/drafts` | a new document is a **draft** until its first save (#71): `POST` makes one (the `newfile` body), `GET` lists the caller's own (`{ drafts, count, limit }`), `GET …/count` is the panel's badge, `POST …/{key}/save` puts it in its folder - `409 TARGET_TAKEN` with a `suggested` free `name (2).ext` when the name is taken, never a replace - and `DELETE …/{key}` discards it into the trash. A person's own, only: an app token or a caller confined to a root gets `403 DRAFTS_UNAVAILABLE` and keeps using `newfile`, and `capabilities.drafts` says which a caller is. Full reference: [BACKEND.md → Drafts](BACKEND.md#drafts); what a person sees: [ONLYOFFICE.md → Drafts](ONLYOFFICE.md#drafts-nothing-is-in-the-folder-until-you-save) |
 | `/api/files/saved-searches` and `GET /api/files/capabilities` → `saved_searches` | saved searches (0.69): `GET` the list, `POST` one, `PUT …/{id}`, `DELETE …/{id}`. A person's own, like drafts: an app token or a caller confined to a root gets `403`, and `capabilities.saved_searches` (`false` for them) says so before anything is asked; the explorer then keeps the browser's own list. Full reference: [BACKEND.md → Saved searches](BACKEND.md#saved-searches) |
-| `POST /api/files/ops/{id}/pause`, `…/resume`, `…/retry` | the operations center's controls for a copy or a move between two storages (0.69); each op row's `can_pause`, `can_resume` and `can_retry` say which this caller may press. Full reference: [BACKEND.md → Transfer controls](BACKEND.md#transfer-controls) |
+| `POST /api/files/ops/{id}/pause`, `…/resume`, `…/retry` | the operations center's controls for a copy or a move between two storages (0.69), and `resume` for a job of any kind the server put on hold (`error_code: job_on_hold`); each op row's `can_pause`, `can_resume` and `can_retry` say which this caller may press. Full reference: [BACKEND.md → Transfer controls](BACKEND.md#transfer-controls) |
 | `POST /api/files/archive/download` with `mode: "drag-zip"` and `GET /api/files/capabilities` → `drag_zip` | a folder or several rows dragged out of a browser as one ZIP (0.69): the link is a `/z/<ticket>` under the API base, like an archive's ([Dragging a folder or selection](#dragging-a-folder-or-selection)) |
 | `/api/files/plugins/ui/{plugin}/{view}/coedit/*` and `GET /api/coedit/ws` | editing together (0.56, an app with `files:co-edit`): the frame's join, appends, lease, blobs and leave, and the member's own socket (a WebSocket upgrade, opened with the ticket the join answered - like `/api/ws`, a proxy must pass the upgrade). An appended entry is up to about 3 MiB of JSON and a blob up to the session's budget (256 MiB by default) - a proxy that caps bodies must let those through. Without them an app edits alone. Full reference: [APP-PLUGINS-API.md → Editing together](APP-PLUGINS-API.md#editing-together-coedit-056) |
 | `GET /api/files/capabilities` → `newdoc_types` | the document types **this build** can create, from a template registry compiled into the binary. Each row is `{ ext, group, mime, requires, ext_required }` - `ext_required` is `true` where the editor finds the file by its extension (office, diagrams) and `false` for text, which may be named anything (#56). Published to anonymous callers too: it is a static property of the build and names no host. A **signed-in person** is also told the rows running apps add (`new_documents`): `{ ext, key, group: "app", requires: "app", ext_required: true, app: { plugin, view, label } }` - never an anonymous caller or an app token |
@@ -1096,6 +1212,149 @@ root, path included, as `apiBase`.
 | `GET /api/files/capabilities` → `home_folders` | the other people's own folders the caller can see (an administrator, someone a folder or something inside it is shared with), as `{ "<storage>://<path>": "<owner's name>" }`; absent when there are none. Nobody else is told a name, or that such a folder exists. An explorer shows these folders by their owners' names wherever it would print the uid (rows, path segments, Location, search hits) ([RBAC.md → A folder of its own](RBAC.md#a-folder-of-its-own)) |
 | `GET /api/branding` → `sso_label` | the operator's text for the sign-in page's SSO button (settings key `branding.sso_label`, tenant-overlaid like the rest of branding). Empty means the translated default |
 | `GET /api/me/custom-css` | the operator stylesheet (settings key `ui.custom_css`), **behind authentication** and `no-store`: `{ css, enabled }`, already sanitised and already wrapped in its `@scope` guard. ⚠ It used to ride `GET /api/branding`, which is public - so it reached anonymous visitors and the sign-in form. The `custom_css` field is **removed** from that payload rather than emptied, so a client still reading it fails loudly instead of quietly rendering nothing. Off by default (`ui.custom_css_enabled`); see [INTEGRATION.md](INTEGRATION.md#operator-custom-css) |
+
+#### Bulk rename
+
+Many items of one storage, given new names by a rule. The server makes the
+names, for the preview and for the rename alike; a client never works one out.
+
+`POST /api/files/manager?action=rename-preview` renames nothing. A key that
+may only read can ask it.
+
+```json
+{
+  "items": [{ "path": "docs://Photos/IMG_1.jpg" }, { "path": "docs://Photos/IMG_2.jpg" }],
+  "rule": { "mode": "number", "name": "Holiday", "start": 1 },
+  "tz": "Europe/Istanbul"
+}
+```
+
+`items` are numbered in the order they are sent. The `rule`:
+
+| `mode` | Fields |
+|---|---|
+| `number` | `name` (empty: only numbers), `start` (0 or more; 0 when absent), `digits` (at least this many; 0 or absent: three, or more when the last number needs it) |
+| `replace` | `find` (required), `replace`, `match_case`, and `extension` to let it change a file's extension too |
+| `date` | `date`: `modified` or `today`; `position`: `before` or `after` the name; `format`: `iso` (2026-12-31), `compact` (20261231) or `dmy` (31.12.2026). `tz` is the zone the date is written in |
+
+The answer has a row for every item, and `plan`, which names this preview:
+
+```json
+{
+  "items": [
+    { "path": "docs://Photos/IMG_1.jpg", "name": "IMG_1.jpg", "new_name": "Holiday 001.jpg", "changed": true },
+    { "path": "docs://Photos/IMG_2.jpg", "name": "IMG_2.jpg", "new_name": "Holiday 002.jpg", "changed": true,
+      "problem": "taken", "problem_text": "…" }
+  ],
+  "changed": 2, "problems": 1, "plan": "…"
+}
+```
+
+`changed: false` is an item the rule leaves as it is. `problem` says why an
+item cannot have its new name, and `problem_text` says it in the reader's
+language: `taken` (something else has the name and keeps it), `duplicate` (two
+items would get it), `missing`, `nested` (it is inside another item of the
+list), `blank` (no name would be left), `encrypted` and `encrypts` (names in an encrypted folder are made by
+the browser; a new name may not make a file an encrypted one), `no_date`,
+`forbidden`, `unchecked` (the storage did not answer), and the codes a rename
+of one item is refused with, such as `name_not_allowed`, `name_too_long`,
+`reserved_name` and `permission_denied`. An undo adds `replaced`: another item
+is at the name now. A name another item of the list is giving up is free.
+
+`POST /api/files/manager?action=rename-batch` takes the same body with the
+preview's `plan`, and answers `202 { op }`: one job (kind `rename-batch`) of
+the operations queue. `409 rename_plan_changed` means the names would now be
+others than the ones previewed, `409 rename_conflicts` that an item has a
+problem; both carry the new `preview`, and nothing was renamed. At most 1,000
+items (`413 rename_too_many`). Should a name be taken between the preview and
+the job, that item keeps its old name, the job ends as `partial` and says
+which. Items that take each other's names (a swap, or a ring of more) are
+renamed together or not at all: when one of them cannot go on, the others get
+their old names back. If an old name is somebody else's by then, the item gets
+a free one beside it (`a (2).txt`) and the job says so
+(`error_code: rename_left_name`).
+
+The job **cannot be cancelled once it runs**; while it is queued it can. It
+holds its place in the line the server renames, restores and deletes for good
+in: one such job runs at a time, so another person's queued folder rename waits
+until this one is done.
+
+`name`, `find` and `replace` hold at most 255 characters each
+(`400 rename_rule`), and the body at most 4 MB.
+
+`POST /api/files/manager?action=rename-undo` with `{ "op": <id> }` puts the
+names of a finished job back, as another job. Only for the account that made
+the rename, and only after it went through as a whole (`404` or `409
+rename_undo_gone` otherwise). Everything is asked again: when an old name has
+been taken since, another item is at the new one, or the right to rename is
+gone, it is `409
+rename_undo_blocked` with the `preview` that says so.
+
+### File locks
+
+Who has a document open for editing. A client that is about to edit a file takes a lock on
+it, renews it while the file is open and lets go of it at the end; whoever comes next is
+told who has it, and opens the file for reading. WebDAV clients take the same locks
+([WEBDAV.md](WEBDAV.md)).
+
+| Endpoint | |
+|---|---|
+| `POST /api/files/locks` | `{ path, client: "mount", label, device }` → `{ token, lease_seconds, renew_seconds, expires_at }`. Asks what changing the file asks (`files.modify`, or `files.create` where there is no file yet). `label` is the computer's name and `device` (optional, up to 64 characters) a random id it keeps, which tells two computers of one name apart; both are shown to the holder alone. |
+| `POST /api/files/locks/renew` | `{ tokens }` → `{ locks }`, one entry per token: `{ token, expires_at }`, or `{ token, lost, by?, message }` with `lost` one of `expired`, `broken` (somebody ended it), `taken` (it ran out, and somebody else has the file) and `denied` (you may no longer change the file). |
+| `POST /api/files/locks/release` | `{ tokens }` → `204`. |
+| `GET /api/files/locks?path=` | `{ lock, inside }`: the lock on a file, `null` when there is none, and for a folder the locks on what is in it. Only of files the caller may open. |
+| `POST /api/files/locks/break` | `{ path }` → `{ broken, refused }`: ends somebody's lock. For the holder, the owner of the file or of the folder, and an administrator; written to the audit log as `file.lock_break`. |
+
+- `423 file_locked` carries `holder` (`{ name, mine, since }`), `since` and a `message` in the
+  reader's language. The same person at a second computer gets it as well, with `mine: true`
+  and where the file is open: the two would overwrite each other like anybody else.
+- A lock taken here lasts 3 minutes and is renewed every minute, so it ends by itself when a
+  computer is switched off.
+- ⚠ A lock **warns**. Uploading, renaming or deleting a locked file through the API is not
+  refused; the file's versions keep what was there.
+- `501 file_locks_off`: the server has them switched off (**Admin → Settings → General**;
+  `capabilities.file_locks` says so beforehand). `404`: an older server. `503
+  file_locks_unavailable`: the locks cannot be read right now. In all three a client opens the
+  file without a lock.
+- In a folder listing, in search and in the starred, recent and tag views a file somebody is
+  editing has `editing: { name, since, mine }`.
+- `inside` is filled for a folder only.
+
+**What renewing costs.** Send all your tokens in one `renew` request each minute, as
+`filex mount` does. The server gathers the renewals of 0.2 seconds and writes them in one
+transaction for each storage, one storage after the other, on a single database connection.
+For 2,500 people with three documents open each, worked out and not measured:
+
+| | |
+|---|---|
+| locks held | 7,500 |
+| `renew` requests | about 42 a second |
+| lock rows updated | about 125 a second |
+| transactions, all in one storage | at most 5 a second |
+| transactions, spread over 350 storages | at most 42 a second (one for each request) |
+| the same with a transaction for each lock | 125 a second |
+
+Each request also reads the account, its token, its access to the storages and its locks,
+and notes when the token was last used, like every API request. SQLite writes one
+transaction at a time for the whole server: use PostgreSQL or MySQL at that size.
+
+### Conflict copies
+
+`POST /api/files/conflict-copy` `{ path, copy, theirs }` → `204`. For a client that saves
+files itself, as `filex mount`, folder sync and Files On-Demand do: it met somebody else's
+newer save of `path` and kept both, the second one in the same folder as `copy`
+(`plan (conflict 2026-12-20 15.04).docx`, or `plan (server copy 2026-12-20 15-04).docx`
+from a folder sync). The server tells the person who saved first, in
+their own language, which of the two is theirs: `theirs` is `name` when theirs kept the
+document's name and `copy` when it is the copy.
+
+- Call it right after the copy is made, and with `copy` before your own version takes the
+  name: who saved first is the server's own record of the last save under that name. The
+  answer is `204` whether somebody was told or not. Nobody is when it was you, when it is
+  not known who it was, or when they may no longer read the files.
+- `copy` has to be a file you made in the last 10 minutes, else `404`, and be named like
+  that exactly, else `400`. Each copy is told about once, and one person hears of one
+  document once a minute at the most, and of five documents a minute; the rest is not said. An older server answers `404`.
 
 ### Downloading a selection is two requests
 
@@ -1108,7 +1367,7 @@ a `GET` cannot carry 300 paths in its URL, and it cannot carry an
 
 ```
 POST /api/files/archive/download   { "paths": ["main://a", "main://b/"], "name": "Invoices" }
-  → { url: "/z/<ticket>", ticket, name, files, bytes, expires_at }
+  → { url: "/z/<ticket>", ticket, name, files, bytes, signature, withheld, expires_at }
 GET  /z/<ticket>                   ← a navigation; streams the ZIP
 ```
 
@@ -1128,6 +1387,16 @@ GET  /z/<ticket>                   ← a navigation; streams the ZIP
   `413` more members than the cap. The `409` matters - an empty ZIP arriving as
   a "successful" download is the kind of thing people file bugs about six
   months later.
+- `"empty_folders": true` puts a folder that holds nothing into the archive as
+  an entry of its own. A selection of empty folders is then an archive, not a
+  `409`. `files` counts files only.
+- `signature` names what the archive holds: the first 16 hex digits of the MD5
+  of one line per entry, sorted by the bytes of its name - name, size and
+  modification time in Unix seconds, with a zero byte between them and a line
+  feed after (an empty folder is its name with `/`, 0 and 0). A client that has
+  a copy of the folder compares instead of downloading it again.
+- `withheld` counts the files the caller sees and may not download, which the
+  archive leaves out; it is absent when there are none.
 - The answer says what was minted: `mode: "zip"`, and `ttl_seconds` - the
   ticket's life from now, so a client never compares its clock with the
   server's.

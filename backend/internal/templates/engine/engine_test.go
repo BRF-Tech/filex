@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -111,10 +112,16 @@ func TestMarkSafeWritesFilexMarkupAsIs(t *testing.T) {
 // go.mod of the working directory (measured 2026-11-11 with osteele/liquid
 // v1.9.2's NewEngine).
 func TestIncludeReadsOnlyTheSharedPieces(t *testing.T) {
+	// A folder of its own: the source tree may be read-only to whoever runs
+	// the tests.
+	dir := filepath.Join(t.TempDir(), "engine")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
 	if err := os.WriteFile("go.mod.probe", []byte("SECRET-FROM-DISK"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Remove("go.mod.probe") })
 	for _, src := range []string{
 		`{% include 'go.mod.probe' %}`,
 		`{% render 'go.mod.probe' %}`,

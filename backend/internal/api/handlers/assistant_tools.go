@@ -108,10 +108,8 @@ var assistantToolClass = map[string]string{
 
 // assistantHiddenArgs are arguments the assistant's tools are offered
 // without, and that are dropped when a model sends them anyway: a password
-// (it would sit in the stored conversation and travel to the model), and
-// the consent to write plaintext into an encrypted folder (the guard refuses
-// those folders whatever is said).
-var assistantHiddenArgs = []string{"password", "encrypt_filenames", "allow_plaintext"}
+// would sit in the stored conversation and travel to the model.
+var assistantHiddenArgs = []string{"password", "encrypt_filenames"}
 
 // assistantPathArgs and assistantPathListArgs are the arguments that name a
 // place: what the guard holds to the person's root and keeps out of

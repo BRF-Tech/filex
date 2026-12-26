@@ -1,5 +1,5 @@
 // Types for i18n-catalogue.mjs (read by web/vite.config.ts and web tests).
-export type Table = 'explorer' | 'admin' | 'both' | 'server';
+export type Table = 'explorer' | 'admin' | 'both' | 'server' | 'mobile' | 'desktop';
 export interface Catalogue {
   explorer: Record<string, string>;
   explorerTr: Record<string, string>;
@@ -7,6 +7,11 @@ export interface Catalogue {
   adminTr: Record<string, string>;
   server: Record<string, string>;
   serverTr: Record<string, string>;
+  mobile: Record<string, string>;
+  mobileTr: Record<string, string>;
+  mobileNotes: Record<string, string>;
+  desktop: Record<string, string>;
+  desktopTr: Record<string, string>;
 }
 export interface KeyContext {
   in: Table;
@@ -27,6 +32,14 @@ export declare function loadCoreTable(file: string): Record<string, string>;
 export declare function flatten(obj: object, prefix?: string, out?: Record<string, string>): Record<string, string>;
 export declare function loadAdminTable(file: string): Record<string, string>;
 export declare function serverTable(file: string): Record<string, string>;
+export declare function loadMobileTable(root: string): {
+  en: Record<string, string>;
+  tr: Record<string, string>;
+  notes: Record<string, string>;
+};
+export declare function loadDesktopTable(root: string): { en: Record<string, string>; tr: Record<string, string> };
+export declare function desktopNote(key: string): string;
+export declare function mobileNote(cat: Catalogue, key: string): string;
 export declare function loadCatalogue(root: string): Catalogue;
 export declare function loadServerNotes(root: string): ServerNotes;
 export declare function serverNote(

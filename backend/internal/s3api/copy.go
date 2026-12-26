@@ -275,7 +275,9 @@ func (h *Handler) performCopy(ctx context.Context, srcSt, dstSt *model.Storage, 
 	// below: the driver Copier fast path and the stream fallback are equally a
 	// destructive write onto dstKey, and server-side CopyObject (rclone copy,
 	// every GUI rename) was unguarded at any size.
-	if err := writehook.BeforeOverwrite(ctx, dstSt.ID, dstKey); err != nil {
+	done, err := writehook.Overwrite(ctx, dstSt.ID, dstKey)
+	defer done()
+	if err != nil {
 		return "", &overwriteRefusedError{err}
 	}
 	if srcSt.ID == dstSt.ID {

@@ -141,10 +141,12 @@
       const root = document.getElementById('root');
       const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 
-      // Same rule as the app window: follow the OS language, fall back to
-      // English. A sign-in screen in a language the user does not read is the
+      // Same rule as the app window: the main process says which language
+      // (render), until then the OS's, else English. A sign-in screen in a language the user does not read is the
       // worst possible place to start.
-      const LANG = (navigator.language || 'en').toLowerCase().startsWith('tr') ? 'tr' : 'en';
+      let LANG = (navigator.language || 'en').toLowerCase().startsWith('tr') ? 'tr' : 'en';
+      // A language pack's own words for this window (`desktop.signin.*`).
+      let PACK = {};
       const STRINGS = {
         'connect.title':   ['Connect to filex', "filex'e bağlan"],
         'connect.sub':     ['Enter your server address. Sign-in opens in your browser, so single sign-on, passkeys and MFA all work exactly as they do on the web.',
@@ -188,9 +190,20 @@
         'keychain.os-storage': ['This computer’s secure storage is not available, so filex cannot keep your sign-in. Once it is, restart filex.',
                             'Bu bilgisayarın güvenli depolaması kullanılamıyor; filex oturumunu saklayamaz. Kullanılabilir olduğunda filex’i yeniden başlat.'],
       };
+      /** A pack's text where it fits the English one, in the plural form of its number (src/strings.ts packText, src/pack-language.ts fits). */
+      function packText(key, english, vars) {
+        const name = 'desktop.signin.' + key.replace(/[^\w.]/g, '_');
+        const n = vars && vars.n !== undefined && String(vars.n).trim() !== '' ? Number(vars.n) : NaN;
+        const form = Number.isNaN(n) ? '' : new Intl.PluralRules(LANG).select(n);
+        const fits = (text, inWords) => text && text.length <= english.length * 4 + 100
+          && [...english.matchAll(/\{(\w+)\}/g)].every(([one]) => text.includes(one) || (inWords && one === '{n}'));
+        const own = form && PACK[name + '_' + form];
+        if (fits(own, ['zero', 'one', 'two'].includes(form))) return own;
+        return fits(PACK[name], false) ? PACK[name] : '';
+      }
       function T(key, vars) {
         const entry = STRINGS[key];
-        let s = entry ? (LANG === 'tr' ? entry[1] : entry[0]) : key;
+        let s = (entry && packText(key, entry[0], vars)) || (entry ? (LANG === 'tr' ? entry[1] : entry[0]) : key);
         if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(v);
         return s;
       }
@@ -245,7 +258,7 @@
           <p class="sub">${esc(T('connect.sub'))}</p>
           ${keychainNotice()}
           <label for="server">${esc(T('connect.label'))}</label>
-          <input id="server" type="text" placeholder="https://app.filex.com" autofocus />
+          <input id="server" type="text" dir="ltr" placeholder="https://app.filex.com" autofocus />
           ${tlsOption()}
           <div class="row" style="margin-top:16px">
             <button id="go" ${blocked ? 'disabled' : ''}>${esc(T('connect.go'))}</button>
@@ -265,13 +278,13 @@
 
           <label>${esc(T('wait.url_label'))}</label>
           <div class="row">
-            <input id="authurl" type="text" readonly value="${esc(waiting.authUrl)}" />
+            <input id="authurl" type="text" dir="ltr" readonly value="${esc(waiting.authUrl)}" />
             <button class="ghost" id="copyurl" style="white-space:nowrap">${esc(T('wait.copy'))}</button>
           </div>
 
           <label style="margin-top:22px">${esc(T('wait.code_label'))}</label>
           <div class="row">
-            <input id="code" type="text" placeholder="${esc(T('wait.code_ph'))}" />
+            <input id="code" type="text" dir="ltr" placeholder="${esc(T('wait.code_ph'))}" />
             <button id="usecode" style="white-space:nowrap">${esc(T('wait.signin'))}</button>
           </div>
 
@@ -301,13 +314,15 @@
       const MARK =
         '<svg class="mark" viewBox="0 0 32 32" aria-hidden="true">' +
         '<rect width="32" height="32" rx="7" fill="var(--fe-primary, #2f6ceb)"/>' +
-        '<path d="M7 11a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V11z" ' +
-        'fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/>' +
-        '<path d="M11.5 17.5l3 2.5 5.5-6" fill="none" stroke="#fff" stroke-width="1.8" ' +
-        'stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        '<path d="M7.11 9.04h6.22l2.07 2.52h9.48a0.89 0.89 0 0 1 0.89 0.89v9.63a0.89 0.89 0 0 1 -0.89 0.89H7.11a0.89 0.89 0 0 1 -0.89 -0.89V9.93a0.89 0.89 0 0 1 0.89 -0.89z" fill="#fff" fill-opacity=".14" stroke="#fff" stroke-width="1.63" stroke-linejoin="round"/>' +
+        '<path d="M15.59 13.53Q15.26 13.4 14.96 13.4Q14.13 13.4 14.13 14.3V14.89H15.4V16.16H14.13V20.44H12.42V16.16H11.49V14.89H12.42V14.2Q12.42 13.25 13.04 12.67Q13.66 12.09 14.73 12.09Q15.24 12.09 15.59 12.2ZM21.15 14.89 19.32 17.58 21.14 20.44H19.16L18.36 18.95Q18.26 18.77 18.13 18.44H18.1Q18.02 18.67 17.88 18.93L17.07 20.44H15.1L16.99 17.67L15.22 14.89H17.21L18 16.44Q18.16 16.76 18.22 16.97H18.24Q18.33 16.71 18.47 16.44L19.28 14.89Z" fill="#fff"/></svg>';
 
       async function render() {
         state = await window.filexShell.getState();
+        LANG = state.effectiveLocale || LANG;
+        PACK = state.packStrings || {};
+        document.documentElement.lang = LANG;
+        document.documentElement.dir = state.rtl ? 'rtl' : 'ltr';
         const signIn = (state && state.signIn) || { view: 'connect', failure: null };
         root.innerHTML = '';
         root.appendChild($(`<div>${MARK}${signIn.view === 'waiting' ? waitingView(signIn) : connectView()}</div>`));

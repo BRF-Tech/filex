@@ -86,3 +86,31 @@ func TestListNodesUnderOnEveryEngine(t *testing.T) {
 		})
 	}
 }
+
+// Which rows one delete left in the trash: by the beginning of the path, byte
+// for byte, in both spellings, live and deleted.
+func TestListPathsFromOnEveryEngine(t *testing.T) {
+	for _, e := range engines() {
+		t.Run(e.name, func(t *testing.T) {
+			sqlDB, drv := openMigrated(t, e)
+			store := drv.NewStore(sqlDB)
+			ctx := context.Background()
+			st := createEngineStorage(t, store)
+			n := seedTreeRow(t, store, st.ID, "/.filex-trash/17-abc123__Acme Ltd.", model.NodeTypeDirectory)
+			require.NoError(t, store.SoftDeleteNode(ctx, n.ID))
+			seedTreeRow(t, store, st.ID, "/.filex-trash/17-abc123__Acme Ltd./teklif ş.txt", model.NodeTypeFile)
+			seedTreeRow(t, store, st.ID, ".filex-trash/17-abc123__bare", model.NodeTypeFile)
+			seedTreeRow(t, store, st.ID, "/.filex-trash/17-abc123_x", model.NodeTypeFile)
+			seedTreeRow(t, store, st.ID, "/.filex-trash/17-abc124__Acme", model.NodeTypeFile)
+			seedTreeRow(t, store, st.ID, "/.filex-trash/17-ABC123__Acme", model.NodeTypeFile)
+
+			got, err := store.ListPathsFrom(ctx, st.ID, ".filex-trash/17-abc123__")
+			require.NoError(t, err)
+			require.ElementsMatch(t, []string{
+				"/.filex-trash/17-abc123__Acme Ltd.", "/.filex-trash/17-abc123__Acme Ltd./teklif ş.txt", ".filex-trash/17-abc123__bare",
+			}, got)
+			_, err = store.ListPathsFrom(ctx, st.ID, "/")
+			require.Error(t, err)
+		})
+	}
+}

@@ -7,6 +7,17 @@
 //   viewer — explorer only; read-only (view+download; no edit/convert/mutate)
 export type UserRole = 'admin' | 'user' | 'viewer';
 
+/** An address an account asked for, not confirmed yet (docs/SSO.md, "Changing
+ *  an email address"). */
+export interface EmailChange {
+  email: string;
+  /** A confirmation link went to it; false: an administrator decides. */
+  mailed: boolean;
+  created_at?: string;
+  /** When the mailed link stops working. */
+  expires_at?: string | null;
+}
+
 export interface User {
   id: number;
   email: string;
@@ -36,6 +47,16 @@ export interface User {
   disabled_reason?: string;
   /** Bound to the SSO identity it first signed in with (docs/SSO.md). */
   sso_linked?: boolean;
+  /** The person using the account wrote its address (or may have) and nobody
+   *  confirmed it: no SSO or directory sign-in is given the account by that
+   *  address until the person confirms it from the link mailed to it, or an
+   *  administrator does (docs/SSO.md). */
+  email_unconfirmed?: boolean;
+  /** The address the person asked to change to: not theirs until confirmed. */
+  email_change?: EmailChange | null;
+  /** The sign-in methods whose person this account is bound to (one account
+   *  read alone; docs/SSO.md, "How a person is recognised"). */
+  linked_by?: string[];
   /** Where the account comes from (migration 00084): made here, or by an SSO,
    *  LDAP or reverse-proxy sign-in. A label only. */
   auth_source?: 'local' | 'sso' | 'ldap' | 'proxy' | string;
@@ -520,6 +541,9 @@ export interface Capabilities {
   /** The caller could configure the instance (the server's answer — the
    *  same checks the admin routes apply, supertenant included). */
   caller_admin?: boolean;
+  /** Signed in (true) or through an API key (false); absent when nobody was
+   *  signed in (core lib/userSettingsHost). */
+  caller_session?: boolean;
   /** The caller stands in the platform's scope: every caller of a
    *  single-tenant install, the supertenant's people on a multi-tenant one
    *  (the scope `requireSupertenant` lets through). The admin menu's
@@ -827,6 +851,7 @@ export interface Share {
   pin_recoverable?: boolean;
   expires_at?: string | null;
   max_downloads?: number | null;
+  notify_download?: boolean;
   download_count?: number;
   created_by?: string | number;
   /** Token username the creating API call acted under ("work", "fishapp"…). */
@@ -969,8 +994,8 @@ export interface NotificationItem {
   audience?: 'everyone' | 'viewers' | 'admins' | 'nobody';
   read_at?: string | null;
   webhook_status: WebhookStatus;
-  /** A skipped delivery's code (no_destination, digest_unnamed, sibling,
-   *  stopped) or a failed one's error, as stored. */
+  /** A skipped delivery's code (no_destination, digest_unnamed, unnamed,
+   *  sibling, stopped) or a failed one's error, as stored. */
   webhook_error?: string;
   /** The webhook cell's second half in the screen's language, said by the
    *  server (notify.WebhookReason): why it was skipped, or the receiver's

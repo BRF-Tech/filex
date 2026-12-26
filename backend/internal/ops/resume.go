@@ -8,7 +8,7 @@ package ops
 // next start never took it up, and a folder on an object store stayed half in
 // one place and half in the other. A stop is not a Cancel (stopping): the row
 // goes back to the queue with what is left of it (returnStopped), and a row a
-// killed process left `running` is requeued by Migrate as before. Either way
+// killed process left `running` is taken up again (lease.go). Either way
 // the run that carries on must know what the last one had begun, or it would
 // write the item a second time beside its own half (`-copy`), or put the rest
 // of a folder in the trash under a second key and lose the first.
@@ -31,11 +31,9 @@ package ops
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"path"
 	"strconv"
@@ -43,8 +41,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/trash"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // ErrCancelled is the cause (context.Cause) of a job's context that a Cancel
@@ -160,11 +160,23 @@ func (s *Service) tellEnded(ctx context.Context) {
 			worker = s.uploadCommitter
 		case OpPluginAction:
 			worker = s.pluginRunner
+		case OpImport:
+			if i := s.imports.importer; i != nil {
+				i.ImportEnded(ctx, op.ID, op.Status, ImportCounts{Done: op.Done, Failed: op.Failed, Skipped: op.Skipped}, failureOf(op))
+			}
 		}
 		if n, ok := worker.(EndNotice); ok {
 			n.JobEnded(ctx, op)
 		}
 	}
+}
+
+// failureOf is the error op's row ended with, nil when it did not fail.
+func failureOf(op *Op) error {
+	if op.Status != StatusFailed {
+		return nil
+	}
+	return apierr.New(op.ErrorCode, op.ErrorParams, errors.New(op.Error))
 }
 
 // stopping is Stopping for a job's handle: a Cancel wins over a stop that
@@ -186,6 +198,10 @@ const (
 	// failureKey keeps what the first run's last failed item said, for the
 	// row's error once a later run ends the job.
 	failureKey = "failure"
+	// cancelKey says that a Cancel came for a delete that was running, before
+	// what it had moved is put back: a server killed during that runs the row
+	// again, and must go on putting back and not delete the rest.
+	cancelKey = "cancelled"
 	// baseKey keeps the counts of a delete whose row went back to the queue
 	// without the items it had finished (stopBase).
 	baseKey = "base"
@@ -228,7 +244,11 @@ func (s *Service) returnStopped(ctx context.Context, op *Op, ch *cancelHandle, s
 	if h := stopHook.Load(); h != nil {
 		(*h)(op.ID)
 	}
-	set, args := `status=?, started_at=NULL, done=?, failed=?`, []any{StatusPending, op.Done, op.Failed}
+	// One another server was asked to cancel stays so, given up as letGo does:
+	// whoever takes it up ends it.
+	set := `lease_until=CASE WHEN status='cancelling' THEN ` + s.now() + ` ELSE NULL END, status=CASE WHEN status='cancelling' THEN status ELSE ? END, started_at=NULL, done=?, failed=?, crashes=0, owner=''`
+	args := []any{StatusPending, op.Done, op.Failed}
+	left, leftArgs := `, done=?, failed=?`, []any{op.Done, op.Failed}
 	if sources != nil {
 		raw, err := json.Marshal(sources)
 		base, berr := json.Marshal(stopBase{Done: op.Done, Failed: op.Failed})
@@ -237,6 +257,7 @@ func (s *Service) returnStopped(ctx context.Context, op *Op, ch *cancelHandle, s
 			// not believed (runDeletes).
 			if err = (&journal{s: s, op: op}).put(ctx, baseKey, string(base)); err == nil {
 				set, args = set+`, sources_json=?`, append(args, string(raw))
+				left, leftArgs = left+`, sources_json=?`, append(leftArgs, string(raw))
 			}
 		}
 	}
@@ -244,7 +265,18 @@ func (s *Service) returnStopped(ctx context.Context, op *Op, ch *cancelHandle, s
 	cancelled := false // under claimMu: an owed write runs on another lane
 	write := func(ctx context.Context) error {
 		if ch.cancelled.Load() || s.claimed[op.ID] {
-			n, err := s.writeWorking(ctx, op.ID, `status=?, error='', done=?, failed=?, finished_at=CURRENT_TIMESTAMP`, StatusCancelled, op.Done, op.Failed)
+			// A delete the stop cut off is not over: the next run puts back what
+			// it had moved, and ends it.
+			waits, err := s.putBackFirst(ctx, op.ID, left, leftArgs, `owner=? AND status IN (`+atWork+`)`, op.hold.key())
+			if err != nil {
+				return err
+			}
+			if waits {
+				delete(s.claimed, op.ID)
+				s.quit(op.hold)
+				return nil
+			}
+			n, err := s.writeWorking(ctx, op, `status=?, error='', done=?, failed=?, finished_at=CURRENT_TIMESTAMP`+released, StatusCancelled, op.Done, op.Failed)
 			if err != nil {
 				return err
 			}
@@ -258,10 +290,11 @@ func (s *Service) returnStopped(ctx context.Context, op *Op, ch *cancelHandle, s
 					s.dropJournal(ctx, op.ID)
 				}
 			}
-		} else if _, err := s.writeWorking(ctx, op.ID, set, args...); err != nil {
+		} else if _, err := s.writeWorking(ctx, op, set, args...); err != nil {
 			return err
 		}
 		delete(s.claimed, op.ID)
+		s.quit(op.hold)
 		return nil
 	}
 	bound, done := context.WithTimeout(ctx, lockedWrite)
@@ -321,7 +354,7 @@ func (s *Service) putItemStep(ctx context.Context, op *Op, key, place string) er
 // answer and never "nothing".
 func at(ctx context.Context, drv storage.Driver, p string) (*storage.Object, error) {
 	o, err := drv.Stat(ctx, p)
-	if errors.Is(err, storage.ErrNotFound) {
+	if storage.Gone(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -336,84 +369,53 @@ func at(ctx context.Context, drv storage.Driver, p string) (*storage.Object, err
 func halves(drv storage.Driver) bool { return !storage.ObjectByObject(drv) }
 
 // ownCopy reports whether the file at dst is taken for a copy of src this job
-// had begun (beginsAs), and whether it is all of it.
+// had begun (trash.BeginsAs), and whether it is all of it.
 func ownCopy(ctx context.Context, drv storage.Driver, src, dst string) (own, whole bool, err error) {
-	begins, whole, err := beginsAs(ctx, drv, src, dst)
+	begins, whole, err := trash.BeginsAs(ctx, drv, src, dst)
 	return whole || (begins && halves(drv)), whole, err
 }
 
-// beginsAs reports how much of src the file at dst is: begins when its bytes
-// are src's first ones (a write that stopped, or all of them), whole when they
-// are all of them. One file is read after the other: a driver may serve one
-// download at a time.
-func beginsAs(ctx context.Context, drv storage.Driver, src, dst string) (begins, whole bool, err error) {
-	digest := func(p string, limit int64) (sum string, n int64, more bool, err error) {
-		r, err := drv.Read(ctx, p)
-		if err != nil {
-			return "", 0, false, err
-		}
-		defer r.Close()
-		h := sha256.New()
-		var from io.Reader = r
-		if limit >= 0 {
-			from = io.LimitReader(r, limit)
-		}
-		if n, err = io.Copy(h, from); err != nil {
-			return "", 0, false, err
-		}
-		if limit >= 0 {
-			var one [1]byte
-			m, rerr := io.ReadFull(r, one[:])
-			if rerr != nil && !errors.Is(rerr, io.EOF) {
-				return "", 0, false, rerr
-			}
-			more = m > 0
-		}
-		return string(h.Sum(nil)), n, more, nil
-	}
-	is, n, _, err := digest(dst, -1)
-	if err != nil {
-		return false, false, err
-	}
-	want, m, more, err := digest(src, n)
-	if err != nil {
-		return false, false, err
-	}
-	begins = n == m && is == want
-	return begins, begins && !more, nil
-}
-
 // copyItem copies one item within its storage, and returns where it landed.
-func (s *Service) copyItem(ctx context.Context, drv storage.Driver, op *Op, src string) (string, error) {
+// The name it lands on is held (PickName) until done, which the caller calls
+// once the rows are written; it is never nil.
+func (s *Service) copyItem(ctx context.Context, drv storage.Driver, op *Op, src string) (dst string, done func(), err error) {
+	none := func() {}
 	c, ok := drv.(storage.Copier)
 	if !ok {
-		return "", errors.New("driver not copyable")
+		return "", none, errors.New("driver not copyable")
 	}
 	key := itemKey(op.item)
-	dst, err := s.itemStep(ctx, op, key)
+	dst, err = s.itemStep(ctx, op, key)
 	if err != nil {
-		return "", err
+		return "", none, err
 	}
 	if dst != "" {
-		mine, done, err := s.carryOnCopy(ctx, drv, c, src, dst)
+		done, err := writehook.Onto(ctx, writehook.TurnWait, op.StorageID, dst)
 		if err != nil {
-			return "", err
+			return "", none, err
 		}
-		if done {
-			return dst, nil
+		var mine, whole bool
+		if !s.leftTo(ctx, drv, op.StorageID, dst) {
+			mine, whole, err = s.carryOnCopy(ctx, drv, c, src, dst)
 		}
-		if mine {
-			return dst, c.Copy(ctx, src, dst)
+		if err == nil && !whole && mine {
+			err = c.Copy(ctx, src, dst)
 		}
+		if err != nil || mine || whole {
+			return dst, done, err
+		}
+		done()
 	}
-	dst, err = uniqueCopyDest(ctx, drv, src, joinIntoDir(op.Dest, src))
+	dst, done, err = PickName(ctx, op.StorageID, "", func(taken Taken) (string, error) {
+		return uniqueCopyDest(ctx, drv, src, joinIntoDir(op.Dest, src), taken, s.rowTaken(ctx, op.StorageID))
+	})
 	if err != nil {
-		return "", err
+		return "", none, err
 	}
 	if err := s.putItemStep(ctx, op, key, dst); err != nil {
-		return "", err
+		return "", done, err
 	}
-	return dst, c.Copy(ctx, src, dst)
+	return dst, done, c.Copy(ctx, src, dst)
 }
 
 // carryOnCopy looks at the place an earlier run chose for a copy. done: the
@@ -442,7 +444,7 @@ func (s *Service) carryOnCopy(ctx context.Context, drv storage.Driver, c storage
 // children lists dir by name.
 func children(ctx context.Context, drv storage.Driver, dir string) (map[string]storage.Object, []storage.Object, error) {
 	objs, err := drv.List(ctx, dir)
-	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+	if err != nil && !storage.Gone(err) {
 		return nil, nil, err
 	}
 	by := make(map[string]storage.Object, len(objs))
@@ -506,7 +508,7 @@ func (s *Service) fillFolder(ctx context.Context, drv storage.Driver, c storage.
 				continue
 			}
 		}
-		if err := c.Copy(ctx, from, to); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		if err := c.Copy(ctx, from, to); err != nil && !storage.Gone(err) {
 			return err
 		}
 	}
@@ -604,7 +606,7 @@ func joinFolders(ctx context.Context, drv storage.Driver, src, dst string, depth
 				}
 			}
 		}
-		if err := trash.Relocate(ctx, drv, from, to); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		if err := trash.Relocate(ctx, drv, from, to); err != nil && !storage.Gone(err) {
 			return err
 		}
 	}
@@ -623,7 +625,7 @@ func moveMarker(ctx context.Context, drv storage.Driver, src, dst string) error 
 		return err
 	}
 	if marker != nil && marker.Kind == storage.KindFile {
-		if err := trash.Relocate(ctx, drv, from, path.Join(dst, storage.EmptyMarker)); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		if err := trash.Relocate(ctx, drv, from, path.Join(dst, storage.EmptyMarker)); err != nil && !storage.Gone(err) {
 			return err
 		}
 	}
@@ -683,6 +685,36 @@ var errTrashedBefore = errors.New("ops: the item is in the trash already")
 
 // trashedMark replaces the key in an item's step once its rows have followed.
 const trashedMark = "done"
+
+// putBackTrashed is for an item whose delete failed or was cancelled in the
+// middle: what of it had moved goes back (trash.Undo), and what cannot is
+// listed in the trash, where it can be restored (SyncLeft). On an object
+// store the moved half was in no folder and in no list.
+//
+// Not when the server is stopping: the next start goes on with the delete.
+func (s *Service) putBackTrashed(ctx context.Context, drv storage.Driver, op *Op, src string) {
+	if Stopping(ctx) || !trash.Supported(drv) {
+		return
+	}
+	off := context.WithoutCancel(ctx)
+	key, err := s.itemStep(off, op, trashKey(src))
+	if err != nil {
+		slog.Warn("ops: read where a failed delete had moved its item", slog.Int64("op", op.ID),
+			slog.String("src", src), slog.String("err", err.Error()))
+		return
+	}
+	if key == "" || key == trashedMark {
+		return
+	}
+	if ctx.Err() != nil {
+		if err := s.putItemStep(off, op, cancelKey, trashedMark); err != nil {
+			slog.Warn("ops: note that a delete was cancelled", slog.Int64("op", op.ID), slog.String("err", err.Error()))
+		}
+	}
+	if left := trash.Undo(off, drv, src, key); s.dbsync != nil {
+		s.dbsync.SyncLeft(off, op.StorageID, left)
+	}
+}
 
 // noteTrashed writes that down.
 func (s *Service) noteTrashed(ctx context.Context, op *Op, src string) {

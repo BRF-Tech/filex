@@ -3,14 +3,21 @@ package handlers_test
 import (
 	"archive/zip"
 	"bytes"
+	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/brf-tech/filex/backend/internal/api/handlers"
+	"github.com/brf-tech/filex/backend/internal/storage"
+	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
 )
 
 // What the server writes itself never lands in plaintext in an encrypted
@@ -123,6 +130,7 @@ func TestPlaintextDoors_AnArchiveOfAnEncryptedFolderUnpacksWhole(t *testing.T) {
 	require.NoError(t, zw.Close())
 	require.NoError(t, os.WriteFile(filepath.Join(f.depoRoot, "kasa.zip"), buf.Bytes(), 0o644))
 
+	require.NoError(t, os.WriteFile(filepath.Join(f.depoRoot, "kasa", e2eKeyFile), []byte(key), 0o644))
 	for _, dest := range []string{"docs/geri", ""} {
 		code, body, raw := f.rest(t, http.MethodPost, "/api/files/archive/extract", map[string]any{"path": "depo://kasa.zip", "dest": "depo://" + dest})
 		require.Equal(t, http.StatusOK, code, raw)
@@ -141,4 +149,127 @@ func TestPlaintextDoors_AnArchiveOfAnEncryptedFolderUnpacksWhole(t *testing.T) {
 		list, _ := body["skipped"].([]any)
 		assert.Len(t, list, 1, "the folder with a readable name is said: %s", raw)
 	}
+}
+
+// The folder may have been encrypted anew since the archive was made: with the
+// old key file back, nothing in it would open again.
+func TestPlaintextDoors_AnArchiveDoesNotReplaceAKeyFile(t *testing.T) {
+	f := newE2eAIFixture(t)
+	before, err := os.ReadFile(filepath.Join(f.depoRoot, "kasa", e2eKeyFile))
+	require.NoError(t, err)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, err := zw.Create("kasa/" + e2eKeyFile)
+	require.NoError(t, err)
+	_, _ = w.Write([]byte(`{"v":2,"salt":"YmFza2E="}`))
+	require.NoError(t, zw.Close())
+	require.NoError(t, os.WriteFile(filepath.Join(f.depoRoot, "eski.zip"), buf.Bytes(), 0o644))
+	code, body, raw := f.rest(t, http.MethodPost, "/api/files/archive/extract", map[string]any{"path": "depo://eski.zip", "dest": "depo://"})
+	require.Equal(t, http.StatusOK, code, raw)
+	after, err := os.ReadFile(filepath.Join(f.depoRoot, "kasa", e2eKeyFile))
+	require.NoError(t, err)
+	assert.Equal(t, string(before), string(after))
+	list, _ := body["skipped"].([]any)
+	require.Len(t, list, 1, raw)
+	assert.Equal(t, "kasa/"+e2eKeyFile, list[0].(map[string]any)["name"])
+}
+
+// An upload is looked at too: what a client did not encrypt does not land in an
+// encrypted folder.
+func TestPlaintextDoors_WhatAClientUploads(t *testing.T) {
+	f := newStagedFixture(t)
+	const sealed = "filexe2e\x01ciphertext"
+	upload := func(dir string, parts ...hnxPart) (int, map[string]any) {
+		t.Helper()
+		return f.hnxMultipart(t, dir, parts)
+	}
+	refused := func(code int, out map[string]any) {
+		t.Helper()
+		assert.Equal(t, http.StatusConflict, code, "%v", out)
+		assert.Equal(t, "upload_not_encrypted", out["error"], "%v", out)
+		assert.Equal(t, "E2E_PLAINTEXT_REFUSED", out["code"], "%v", out)
+	}
+	onDisk := func(rel string) bool {
+		_, err := os.Stat(filepath.Join(f.rootDir, filepath.FromSlash(rel)))
+		return err == nil
+	}
+
+	f.stagedAt(t, "Kasa", "eski.txt", []byte("from before"), false)
+	code, out := upload("Kasa", hnxPart{filename: e2eKeyFile, content: aKeyFile})
+	require.Equal(t, http.StatusOK, code, "the key file makes the folder: %v", out)
+	code, out = upload("Kasa", hnxPart{filename: "a.txt", content: sealed})
+	require.Equal(t, http.StatusOK, code, "%v", out)
+
+	// One of a batch: none of it is written, and no folder is made for it.
+	refused(upload("Kasa/yeni", hnxPart{filename: "b.txt", content: sealed}, hnxPart{filename: "c.txt", content: "readable"}))
+	assert.False(t, onDisk("Kasa/yeni"))
+	for _, short := range []string{"", "filex"} {
+		refused(upload("Kasa", hnxPart{filename: "kisa.txt", content: short}))
+	}
+	assert.False(t, onDisk("Kasa/kisa.txt"))
+
+	// What belongs there as it is.
+	code, out = upload("Kasa", hnxPart{filename: "tek.fxe", content: "filexfxe\x01ciphertext"})
+	assert.Equal(t, http.StatusOK, code, "%v", out)
+	code, out = upload("Kasa", hnxPart{filename: strings.Repeat("q", 40) + ".fxl.name", content: "the whole encrypted name"})
+	assert.Equal(t, http.StatusOK, code, "%v", out)
+	code, out = upload("Acik", hnxPart{filename: "c.txt", content: "readable"})
+	assert.Equal(t, http.StatusOK, code, "an ordinary folder: %v", out)
+
+	// In parts, and by the text editor.
+	body := []byte("readable")
+	size := int64(len(body))
+	code, begun := f.begin(t, map[string]any{"path": "main://Kasa", "name": "parca.txt", "size": size})
+	require.Equal(t, http.StatusOK, code, "%v", begun)
+	id := begun["id"].(string)
+	code, out = f.putChunk(t, id, 0, size, size, body)
+	require.Equal(t, http.StatusOK, code, "%v", out)
+	refused(f.commit(t, id))
+	assert.False(t, onDisk("Kasa/parca.txt"))
+	assert.Equal(t, http.StatusConflict, f.saveText(t, "main://Kasa/eski.txt", "readable"))
+	assert.Equal(t, "from before", f.fileText(t, "Kasa/eski.txt"))
+}
+
+// laterEncrypted is a storage on which Kasa has a key file from the second look.
+type laterEncrypted struct {
+	*local.Driver
+	looks *atomic.Int32
+}
+
+func (d laterEncrypted) Stat(ctx context.Context, p string) (storage.Object, error) {
+	if strings.Trim(p, "/") == "Kasa/"+e2eKeyFile && d.looks.Add(1) > 1 {
+		return storage.Object{Path: p, Name: e2eKeyFile, Kind: storage.KindFile, Size: 1}, nil
+	}
+	return d.Driver.Stat(ctx, p)
+}
+
+// An upload waits its turn in the queue; the folder is looked at again then.
+func TestPlaintextDoors_AFolderEncryptedWhileAnUploadWaited(t *testing.T) {
+	var looks atomic.Int32
+	f := stagedFixtureOver(t, func(d *local.Driver) storage.Driver { return laterEncrypted{d, &looks} })
+	body := []byte("readable")
+	size := int64(len(body))
+	code, begun := f.begin(t, map[string]any{"path": "main://Kasa", "name": "a.txt", "size": size})
+	require.Equal(t, http.StatusOK, code, "%v", begun)
+	id := begun["id"].(string)
+	code, out := f.putChunk(t, id, 0, size, size, body)
+	require.Equal(t, http.StatusOK, code, "%v", out)
+	code, out = f.commit(t, id)
+	require.Equal(t, http.StatusAccepted, code, "%v", out)
+	op := num(out["op_id"])
+	assert.Equal(t, "failed", f.waitForOp(t, op))
+	_, raw, _ := f.hnxDo(t, http.MethodGet, fmt.Sprintf("/api/files/ops/%d", op), nil, "")
+	assert.Contains(t, string(raw), "upload_not_encrypted")
+	assert.NoFileExists(t, filepath.Join(f.rootDir, "Kasa", "a.txt"))
+
+	// In one request: looked at before the first file and before each write.
+	looks.Store(0)
+	code, out = f.hnxMultipart(t, "Kasa", []hnxPart{{filename: "b.txt", content: "readable"}})
+	assert.Equal(t, http.StatusConflict, code, "%v", out)
+	assert.NoFileExists(t, filepath.Join(f.rootDir, "Kasa", "b.txt"))
+	// And what a file request hands over.
+	m := handlers.NewManager(f.store, f.deps.StorageResolver)
+	_, err := m.IngestFile(context.Background(), f.storage, "Kasa", "c.txt", strings.NewReader("readable"), 8)
+	assert.Error(t, err)
+	assert.NoFileExists(t, filepath.Join(f.rootDir, "Kasa", "c.txt"))
 }

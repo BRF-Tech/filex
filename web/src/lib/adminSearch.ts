@@ -86,7 +86,7 @@ export interface AdminSearchSetting {
 const INSTANCE_SETTING_PAGES: Record<string, { route: string; query?: Record<string, string>; keys: string[] }> = {
   general: {
     route: 'settings',
-    keys: ['instance.default_locale', 'sync.default_interval_minutes', 'upload.staging_ttl_hours', 'cache.max_gb', 'thumbs.sweep', 'thumbs.sweep_interval_minutes'],
+    keys: ['instance.default_locale', 'sync.default_interval_minutes', 'upload.staging_ttl_hours', 'cache.max_gb', 'thumbs.sweep', 'thumbs.sweep_interval_minutes', 'import.enabled', 'import.allow_private', 'file_locks.enabled', 'file_locks.per_user'],
   },
   protection: { route: 'protection', keys: ['versions.on_overwrite'] },
   apps: {
@@ -155,6 +155,7 @@ export const ADMIN_SEARCH_SETTINGS: readonly AdminSearchSetting[] = [
   { id: 'version-policy', route: 'protection', label: 'protection.versions.title' },
   { id: 'share-links', route: 'protection', label: 'protection.share.title' },
   { id: 'drafts', route: 'protection', label: 'protection.drafts.title' },
+  { id: 'file-check', route: 'protection', label: 'protection.fileCheck.title' },
   { id: 'antivirus', route: 'protection', label: 'protection.av.title' },
   { id: 'require-2fa', route: 'roles', label: 'permissions.rules.require2fa', alias: 'adminSearch.alias.twoFactor' },
   { id: 'link-lifetime', route: 'roles', label: 'permissions.rules.maxDays' },

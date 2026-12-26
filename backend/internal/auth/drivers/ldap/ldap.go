@@ -444,7 +444,7 @@ func (d *Driver) verifyWith(ctx context.Context, identifier, password string, wi
 	// never another tenant's `alex@local` (auth.TenantHoming.DirectoryRealm).
 	// "" on a single-tenant install and for the platform's own tenant.
 	realm, home, viaPin := d.homing.DirectoryRealm(ctx, d.store)
-	entry, name, err := d.find(c, identifier, realm)
+	entry, name, err := d.find(c, auth.ProviderLogin(ctx, d.store, "ldap:"+d.Directory(), identifier), realm)
 	if err != nil {
 		return nil, err
 	}

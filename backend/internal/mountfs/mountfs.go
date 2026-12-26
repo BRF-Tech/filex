@@ -106,6 +106,13 @@ type Config struct {
 	// UnsavedDir is where a written file goes that could not be uploaded.
 	// Empty uses ~/.filex/unsaved.
 	UnsavedDir string
+	// Locks is which files are locked at the server while they are open for
+	// writing, so that others are told (lock.go). Computer is this one's name:
+	// the account itself is shown it when it opens the same file elsewhere.
+	// Device (cliclient.InstallID) tells two computers of one name apart.
+	Locks    LockMode
+	Computer string
+	Device   string
 	// Notice is told, in a sentence, what the person at this computer should
 	// know and no program will say: a file kept in two versions, a save that
 	// failed. nil logs it only.
@@ -151,6 +158,8 @@ type FS struct {
 	nonce   atomic.Int64
 	// ledger is which version each program here has of a document (replace.go).
 	ledger *ledger
+	// locks are the documents being edited here (lock.go).
+	locks *locks
 
 	mu    sync.Mutex
 	attrs map[string]attrEntry
@@ -203,6 +212,7 @@ func New(cfg Config) (*FS, error) {
 		ledger: newLedger(),
 	}
 	f.blocks = newBlockCache(cfg.CacheBlocks)
+	f.locks = newLocks(f)
 
 	if strings.TrimSpace(cfg.Remote) != "" {
 		rp, err := cliclient.ParseRemotePath(cfg.Remote)
@@ -432,6 +442,9 @@ func (f *FS) Remove(ctx context.Context, p string) error {
 	if f.isRoot(p) {
 		return os.ErrPermission
 	}
+	if err := f.locks.guard(ctx, normalize(p), "deleted"); err != nil {
+		return err
+	}
 	f.moving.Lock()
 	defer f.moving.Unlock()
 	held, release := f.hold(p)
@@ -470,6 +483,12 @@ func (f *FS) Rename(ctx context.Context, oldPath, newPath string) error {
 	// that.
 	asked := time.Now()
 	from, to := normalize(oldPath), normalize(newPath)
+	if err := f.locks.guard(ctx, from, "renamed"); err != nil {
+		return err
+	}
+	if err := f.locks.guard(ctx, to, "replaced"); err != nil {
+		return err
+	}
 	f.finish(from)
 	f.moving.Lock()
 	defer f.moving.Unlock()

@@ -27,9 +27,18 @@ describe('the Store e2e lab (#248, path A)', () => {
     expect(s).toMatch(/quser .*e2e/);
     expect(s).toMatch(/notmatch '\\sActive\\s'/);
     // In THAT session, as e2e, with the filtered token UAC gives an administrator.
-    expect(s).toMatch(/schtasks \/create \/tn filex-store-e2e .* \/ru e2e \/rp \$plain \/it \/f/);
-    expect(s).not.toMatch(/\/rl HIGHEST/);
+    // Not schtasks: `/ru e2e /rp ... /it` never started it ("Element not found", 2147943568).
+    expect(s).toMatch(/New-ScheduledTaskPrincipal -UserId "[^"]*e2e" -LogonType Interactive -RunLevel Limited/);
+    expect(s).not.toMatch(/^\s*schtasks |RunLevel Highest/im);
     expect(s).toMatch(/AllowDevelopmentWithoutDevLicense -Value 1/);
+  });
+
+  it('fails at once when Windows does not start the check, and does not wait for it', () => {
+    const s = ps1();
+    expect(s).toMatch(/"echo started > `"\$started`""/);
+    const gate = s.search(/if \(-not \(Test-Path \$started\)\) \{[^}]*exit 1/);
+    expect(gate).toBeGreaterThan(s.indexOf('Start-ScheduledTask'));
+    expect(gate).toBeLessThan(s.indexOf('$clock.Elapsed.TotalMinutes'));
   });
 
   it('lets no check only warn: neither CI nor GITHUB_ACTIONS reaches store-e2e', () => {
@@ -59,7 +68,11 @@ describe('the Store e2e lab (#248, path A)', () => {
     expect(y).toMatch(/FILEX_CLI_BIN="\$PWD\/\.\.\/bin\/filex-release-e2e\.exe" node scripts\/fetch-cli\.mjs --platform win32/);
     expect(y).toMatch(/\.\/lab\/run-store-e2e-as\.ps1 -Desktop /);
     expect(y).toMatch(/timeout-minutes: \d+/);
-    expect(y).toMatch(/if: always\(\)\n\s+uses: actions\/upload-artifact@v4/);
+    expect(y).toMatch(/if: always\(\)\n\s+uses: actions\/upload-artifact@/);
+    // The organization starts no job whose actions are not pinned to a full commit.
+    const uses = y.match(/uses: \S+/g) ?? [];
+    expect(uses.length).toBeGreaterThan(5);
+    for (const u of uses) expect(u).toMatch(/@[0-9a-f]{40}$/);
     // It publishes nothing and asks for nothing more than reading.
     expect(y).toMatch(/permissions:\n {2}contents: read\n/);
     expect(y).not.toMatch(/secrets\./);

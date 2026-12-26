@@ -68,6 +68,10 @@ answer: *is this build good?*
 read it. Use `FILEX_ADMIN_EMAIL` / `FILEX_ADMIN_PASSWORD` (which is what
 `run.mjs` does).
 
+⚠ `226-import-nextcloud.spec.ts` needs a private network address on the machine
+(any container network or LAN gives one): filex refuses to import from its own
+machine, so the server it imports from listens there and not on `127.0.0.1`.
+
 ⚠ Use `127.0.0.1`, not `localhost`: on Windows `localhost` resolves to `::1`
 first, and a server bound to `127.0.0.1` answers that with `ECONNREFUSED` -
 indistinguishable from a server that failed to start.

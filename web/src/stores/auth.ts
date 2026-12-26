@@ -39,7 +39,7 @@ function attachViewPrefsFor(userId: number | null): void {
     credentials: getUseCredentials() ? 'include' : 'omit',
   });
 }
-import { applyAccountLocale, i18n, t } from '@/i18n';
+import { applyAccountLocale, signInLanguage, t } from '@/i18n';
 import { applyAccountTimeZone } from '@/lib/timezone';
 import { forgetWebPush } from '@/lib/webPush';
 
@@ -237,7 +237,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       // The language on screen goes with the sign-in: an account that holds
       // none is given it by the server (AuthApi.login).
-      const res = await AuthApi.login(payload, String(i18n.global.locale.value));
+      const res = await AuthApi.login(payload, signInLanguage());
       if (res.handoff) {
         // Signed in, but the session belongs to the tenant's address: nothing
         // is kept here. The caller navigates (see `handoff`).
@@ -268,7 +268,7 @@ export const useAuthStore = defineStore('auth', () => {
     handoffResume.value = null;
     handoffReturnTo.value = null;
     try {
-      const res = await AuthApi.handoff(code, String(i18n.global.locale.value));
+      const res = await AuthApi.handoff(code, signInLanguage());
       handoffResume.value = typeof res.resume === 'string' ? res.resume : null;
       handoffReturnTo.value =
         typeof res.return_to === 'string' && /^https?:\/\//i.test(res.return_to) ? res.return_to : null;

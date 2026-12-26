@@ -8,6 +8,10 @@
 # mount.ps1 for the job and die with the runner.
 #
 #   gh workflow run mount.yml -R BRF-Tech/filex-windows-lab
+#
+# [program only] in the message of the commit leaves out the tests in Go, on both
+# systems, for a commit that changes nothing but mount.ps1. [only some words] runs
+# just the checks of mount.ps1 with those words in their name.
 name: filex mount
 
 on:
@@ -27,7 +31,7 @@ jobs:
   windows:
     name: WinFsp, ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 55
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
@@ -50,26 +54,35 @@ jobs:
           if ($hash -ne '073a70e00f77423e34bed98b86e600def93393ba5822204fac57a29324db9f7a') { throw "another installer: sha256 $hash" }
           $p = Start-Process msiexec -ArgumentList '/i', $msi, '/qn', '/norestart' -Wait -PassThru
           if ($p.ExitCode -notin 0, 3010) { throw "msiexec exited $($p.ExitCode)" }
-      - name: two mounts of one server, in Go
+      - name: stand-ins for the web interface, which the binary embeds
         shell: pwsh
-        timeout-minutes: 25
         working-directory: backend
         run: |
           New-Item -ItemType Directory -Force embed/admin, embed/web | Out-Null
           Set-Content embed/admin/.keep '' ; Set-Content embed/web/.keep ''
+      - name: two mounts of one server, in Go
+        if: ${{ !contains(github.event.head_commit.message, '[program only]') }}
+        shell: pwsh
+        timeout-minutes: 25
+        working-directory: backend
+        run: |
           go test -count=1 -v -timeout 20m ./internal/mountfs/
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: two mounts of one server, the program itself
         if: always()
         shell: pwsh
-        # Two uploads of more than two minutes are part of it.
-        timeout-minutes: 20
+        # Two uploads of more than two minutes and 90 documents saved by two
+        # people are part of it.
+        timeout-minutes: 50
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           Push-Location backend
           go build -trimpath -o ../bin/filex.exe ./cmd/filex
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Pop-Location
-          ./mount.ps1 -Filex "$env:GITHUB_WORKSPACE\bin\filex.exe" -Out "$env:GITHUB_WORKSPACE\out"
+          $only = if ($env:MESSAGE -match '\[only ([^\]]+)\]') { $Matches[1] } else { '' }
+          ./mount.ps1 -Filex "$env:GITHUB_WORKSPACE\bin\filex.exe" -Out "$env:GITHUB_WORKSPACE\out" -Only $only
       - name: keep logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -84,6 +97,7 @@ jobs:
   # last one runs whatever the other two do not name.
   linux:
     name: FUSE, ubuntu-24.04, ${{ matrix.part }}
+    if: ${{ !contains(github.event.head_commit.message, '[program only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:

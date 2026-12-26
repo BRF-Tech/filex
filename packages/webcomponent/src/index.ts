@@ -42,7 +42,7 @@
 import { defineCustomElement, h, ref, watch, type PropType } from 'vue';
 import FileExplorer from '@brftech/filex-core/src/FileExplorer.vue';
 import ConnectionsPanel from '@brftech/filex-core/src/components/ConnectionsPanel.vue';
-import type { ExplorerConfig, LocaleCode, ThemeMode } from '@brftech/filex-core';
+import type { ExplorerConfig, HostSend, HostSendOutcome, LocaleCode, ThemeMode } from '@brftech/filex-core';
 import { plausibleLocale, resolveUiProfile } from '@brftech/filex-core';
 import coreCss from '@brftech/filex-core/style.css?inline';
 import type { loadLocales as coreLoadLocales } from '@brftech/filex-core';
@@ -250,12 +250,14 @@ const FilexExplorerWrapper = defineCustomElement({
      */
     interface ExplorerMethods {
       reload?: () => unknown;
+      askServer?: () => Promise<boolean>;
       canGoUp?: () => boolean;
       goUp?: () => Promise<boolean>;
       closeTopLayer?: () => boolean;
       openAppTarget?: (p: Record<string, unknown>) => Promise<boolean>;
       revealNotification?: (dest: unknown) => Promise<boolean>;
       uploadFiles?: (files: Iterable<File> | ArrayLike<File>, path?: string) => Promise<boolean>;
+      sendFiles?: (send: HostSend) => Promise<HostSendOutcome>;
     }
     const inner = ref<ExplorerMethods | null>(null);
     const ready = (): Promise<ExplorerMethods> =>
@@ -270,6 +272,7 @@ const FilexExplorerWrapper = defineCustomElement({
           });
     expose({
       reload: async () => (await ready()).reload?.(),
+      askServer: async () => (await ready()).askServer?.() ?? false,
       // #491 — a host's Back (the phone app): close what is open, else go up.
       // ⚠ These do NOT wait for the explorer: an element with nothing mounted
       // has nothing open and nowhere to go up to, and a Back that waited for a
@@ -282,6 +285,8 @@ const FilexExplorerWrapper = defineCustomElement({
       // #455 — a share target / "Send to filex": the explorer's own upload.
       uploadFiles: async (files: Iterable<File> | ArrayLike<File>, path?: string) =>
         (await ready()).uploadFiles?.(files, path) ?? false,
+      // The desktop's "Send to filex": the explorer asks where, then uploads.
+      sendFiles: async (send: HostSend) => (await ready()).sendFiles?.(send) ?? 'refused',
     });
 
     // Reactive config — recomputed when any input attribute or the
@@ -475,6 +480,8 @@ declare global {
 export type { ExplorerConfig } from '@brftech/filex-core';
 /* #491 / #493 - what a shell's `downloadFile` and `shareFile` are handed. */
 export type { DownloadFileHook, ExplorerDownload, ExplorerShareFile, ShareFileHook } from '@brftech/filex-core';
+/* #555 - what a shell's `startUpload` is handed. */
+export type { ExplorerUpload, ExplorerUploadFile, HostUploadFile, HostUploadReport, StartUploadHook } from '@brftech/filex-core';
 /* Share the source registry used by the bundled explorer, not a second core
  * build: `@brftech/filex-core` itself resolves to core's dist, a second copy of
  * the module with a language list of its own - so the VALUE comes from core's

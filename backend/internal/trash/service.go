@@ -91,6 +91,10 @@ type Service struct {
 	// GrantsGone, when wired (internal/server), writes the grants a purge or
 	// a restore removed to the audit log (OnGrantGone). Nil logs them only.
 	GrantsGone OnGrantGone
+	// DeletesSince, when wired (ops.Service.DeletesSince), answers when the
+	// oldest delete still waiting or running on a storage was asked for: what
+	// it puts in the trash has no row yet and is no stray (strays.go).
+	DeletesSince func(ctx context.Context, storageID int64) (since time.Time, waiting bool, err error)
 
 	// sweep admits one purge sweep at a time (see sweepLock): the nightly
 	// retention run, EmptyOlderThan and every RunEmpty take it.
@@ -246,6 +250,22 @@ func (s *Service) RestoreFence(ctx context.Context, storageID, nodeID int64) []s
 	return storage.FenceFor(drv, n.Type == model.NodeTypeDirectory, n.Path, n.StorageKey)
 }
 
+// RestorePlace answers where a restore of nodeID on storageID puts the entry,
+// "" for one that stays where it is, is not in the trash or cannot be read.
+// The caller holds that name from before Restore asks whether it is free
+// (writehook.Onto).
+func (s *Service) RestorePlace(ctx context.Context, storageID, nodeID int64) string {
+	if s == nil || s.Store == nil {
+		return ""
+	}
+	n, err := s.Store.GetNode(ctx, nodeID)
+	if err != nil || n == nil || n.StorageID != storageID || n.DeletedAt == nil || Vanished(n) {
+		return ""
+	}
+	place, _ := OriginalPath(n)
+	return place
+}
+
 // Restore lifts the deleted_at flag on a node AND moves the underlying
 // file back from the `.filex-trash/` location to its original path
 // (saved in `storage_key` at delete time).
@@ -278,36 +298,41 @@ func (s *Service) Restore(ctx context.Context, nodeID int64) error {
 	}
 	var drv storage.Driver
 	if s.Resolver != nil {
-		if d, err := s.Resolver(n.StorageID); err == nil {
-			drv = d
+		if drv, err = s.Resolver(n.StorageID); err != nil {
+			return fmt.Errorf("trash: storage %d: %w", n.StorageID, err)
 		}
+	}
+	origPath = storage.AsMade(ctx, drv, origPath)
+	key, own := s.keyOf(ctx, drv, n)
+	if !own {
+		return ErrNotInTrash
 	}
 	// ⚠ Before ANY byte moves, and as an error rather than a log line. The
 	// driver step below is a rename: it silently replaces a file at the
 	// original path, and for a folder the rename fails with ENOTEMPTY and
 	// TakeBack's per-object walk pours the trashed tree INTO the occupying
-	// folder, overwriting what shares a name. That step is best-effort by
-	// contract, so nothing after it can refuse — this is the only place the
-	// answer fits.
+	// folder, overwriting what shares a name.
 	if s.occupied(ctx, drv, n, origPath) {
 		return &ConflictError{Path: origPath}
 	}
-	// Move the file back on disk. Best-effort: keep going even if the
-	// driver step fails (admin can recover via SQL + storage CLI).
+	// ⚠⚠ The bytes first, and the row only after them: a row brought back over
+	// bytes that stayed in the trash is a file nobody can open, and nobody can
+	// find the bytes. The one error the row still comes back on is "nothing is
+	// under the trash key" (storage.Gone): there is nothing left to wait for.
 	if drv != nil {
 		// TakeBack mirrors Put: native rename when the driver has one,
 		// Copy+Delete when it does not, and a per-object walk for a folder
 		// an object store never had a real object for.
 		//
-		// ⚠ ErrNotFound is logged too. The contract is best-effort — the
-		// row comes back whatever the driver did, and the documented fix
-		// is to find the object under `.filex-trash/` by hand — which only
-		// works if this line names the key. Filtering ErrNotFound out
-		// left the one restore that delivers nothing without a record.
-		if err := TakeBack(ctx, drv, n.Path, origPath); err != nil {
+		// ⚠ That one is logged, with the key: it is the only record of a
+		// restore that delivered nothing.
+		if err := TakeBack(ctx, drv, key, origPath); err != nil {
+			if !storage.Gone(err) {
+				return fmt.Errorf("trash: restore %d: %w", n.ID, err)
+			}
 			slog.Warn("trash restore move failed",
 				slog.Int64("node_id", n.ID),
-				slog.String("from", n.Path),
+				slog.String("from", key),
 				slog.String("to", origPath),
 				slog.String("err", err.Error()))
 		}
@@ -324,6 +349,39 @@ func (s *Service) Restore(ctx context.Context, nodeID int64) error {
 	s.grantsBack(ctx, n, origPath)
 	s.appStateBack(ctx, n, origPath)
 	return nil
+}
+
+// Place is where Restore puts n: where it came from, under the name its storage
+// can hold (storage.AsMade). Whoever judges a restore judges this path too.
+func (s *Service) Place(ctx context.Context, n *model.Node) string {
+	orig, _ := OriginalPath(n)
+	if s == nil || s.Resolver == nil || n == nil {
+		return orig
+	}
+	drv, err := s.Resolver(n.StorageID)
+	if err != nil {
+		return orig
+	}
+	return storage.AsMade(ctx, drv, orig)
+}
+
+// keyOf is n's trash key as drv holds it. own is false when drv holds another
+// entry's bytes there and none of n's: a folder that went to the trash with an
+// item in it catalogued twice, under the name filex gave it and the disk's own.
+func (s *Service) keyOf(ctx context.Context, drv storage.Driver, n *model.Node) (key string, own bool) {
+	key = storage.AsMade(ctx, drv, n.Path)
+	if key == n.Path {
+		return key, true
+	}
+	other, err := s.Store.GetNodeByPathIncludingDeleted(ctx, n.StorageID, pathkey.Hash(n.StorageID, key))
+	return key, err != nil || other == nil || other.ID == n.ID
+}
+
+// kept reports whether a delete that failed with err left bytes that are still
+// there under a name the storage does not take: the row must stay, it is all
+// that names them.
+func kept(err error) bool {
+	return errors.Is(err, storage.ErrNotFound) && !storage.Gone(err)
 }
 
 // appStateBack brings the apps' per-file records the item took into the trash
@@ -704,8 +762,16 @@ func (s *Service) purgeOlderThan(ctx context.Context, cutoff time.Time, scope []
 // would silently drop the child rows BEFORE their storage objects and quota
 // were reclaimed (leaked `.filex-trash/` objects).
 func (s *Service) purgeOne(ctx context.Context, n *model.Node) error {
+	var drv storage.Driver
+	if s.Resolver != nil {
+		drv, _ = s.Resolver(n.StorageID)
+	}
+	key, own := n.Path, true
+	if drv != nil && ownsBytesAt(n.Path) {
+		key, own = s.keyOf(ctx, drv, n)
+	}
 	if n.Type == model.NodeTypeDirectory {
-		s.purgeDirDescendants(ctx, n)
+		s.purgeDirDescendants(ctx, n, own)
 		// ⚠⚠ Issue #104: a LIVE row that still names the folder as its parent
 		// would go with it (the parent_id cascade) - a row nobody deleted,
 		// gone from every listing, its quota never released, its caches and
@@ -731,30 +797,30 @@ func (s *Service) purgeOne(ctx context.Context, n *model.Node) error {
 		slog.Info("trash purge: row was deleted in place; leaving its path alone",
 			slog.Int64("node_id", n.ID),
 			slog.String("path", n.Path))
-	} else if s.Resolver != nil {
-		if drv, err := s.Resolver(n.StorageID); err == nil {
-			if d, ok := drv.(storage.Deleter); ok {
-				// `n.Path` is the actual on-disk location for trashed
-				// rows (the `.filex-trash/...` key after vfDelete's
-				// rename). storage_key carries the ORIGINAL path so
-				// Restore can put the file back — purging that would
-				// look at the wrong key, miss, and leak the trash file.
-				key := n.Path
-				if n.Type == model.NodeTypeFile {
-					if err := d.Delete(ctx, key); err != nil && !errors.Is(err, storage.ErrNotFound) {
-						// Continue anyway — DB row removal still happens, but
-						// log the leftover-object warning.
-						slog.Warn("trash storage delete failed",
-							slog.Int64("node_id", n.ID),
-							slog.String("err", err.Error()))
-					}
-				} else {
-					// Directory/marker cleanup is best-effort — object
-					// stores may have a "<key>/" marker, local FS a dir. The
-					// files were purged (and counted) row by row above.
-					cleanupMarkers(ctx, d, true, key)
-				}
+	} else if !own {
+		slog.Info("trash purge: another entry holds what is at this key; only the row goes",
+			slog.Int64("node_id", n.ID),
+			slog.String("path", n.Path))
+	} else if d, ok := drv.(storage.Deleter); ok {
+		// The key is the actual on-disk location for trashed rows (the
+		// `.filex-trash/...` key after vfDelete's rename). storage_key carries
+		// the ORIGINAL path so Restore can put the file back — purging that
+		// would look at the wrong key, miss, and leak the trash file.
+		if n.Type == model.NodeTypeFile {
+			if err := d.Delete(ctx, key); kept(err) {
+				return fmt.Errorf("trash: delete %q: %w", key, err)
+			} else if err != nil && !storage.Gone(err) {
+				// Continue anyway — DB row removal still happens, but
+				// log the leftover-object warning.
+				slog.Warn("trash storage delete failed",
+					slog.Int64("node_id", n.ID),
+					slog.String("err", err.Error()))
 			}
+		} else {
+			// Directory/marker cleanup is best-effort — object
+			// stores may have a "<key>/" marker, local FS a dir. The
+			// files were purged (and counted) row by row above.
+			cleanupMarkers(ctx, d, true, key)
 		}
 	}
 	/* calisma:d3 comments */
@@ -911,8 +977,9 @@ func Vanished(n *model.Node) bool {
 // trashed directory's `.filex-trash/...` path (SoftDeleteAndRetag rewrites
 // descendants to live there). Files get their storage object deleted and
 // quota reclaimed; rows are removed explicitly rather than left to the FK
-// cascade. Best-effort throughout.
-func (s *Service) purgeDirDescendants(ctx context.Context, dir *model.Node) {
+// cascade. Best-effort throughout: what a file's own delete leaves goes with
+// the folder's (purgeOne). own false leaves the storage alone (keyOf).
+func (s *Service) purgeDirDescendants(ctx context.Context, dir *model.Node, own bool) {
 	prefixes := prefixVariants(dir.Path)
 	if len(prefixes) == 0 {
 		return
@@ -951,9 +1018,10 @@ func (s *Service) purgeDirDescendants(ctx context.Context, dir *model.Node) {
 		drv, _ = s.Resolver(dir.StorageID)
 	}
 	for _, c := range descendants {
-		if c.Type == model.NodeTypeFile && drv != nil && ownsBytesAt(c.Path) {
-			if d, ok := drv.(storage.Deleter); ok {
-				if err := d.Delete(ctx, c.Path); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		if c.Type == model.NodeTypeFile && drv != nil && own && ownsBytesAt(c.Path) {
+			key, own := s.keyOf(ctx, drv, c)
+			if d, ok := drv.(storage.Deleter); ok && own {
+				if err := d.Delete(ctx, key); err != nil && !storage.Gone(err) {
 					slog.Warn("trash storage delete failed",
 						slog.Int64("node_id", c.ID),
 						slog.String("err", err.Error()))

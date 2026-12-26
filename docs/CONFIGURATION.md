@@ -137,15 +137,18 @@ exactly the values an install had.
 
 The tables below mark each such variable as a **seed**: the ClamAV family
 (except `FILEX_CLAMAV_BIN`), `FILEX_SHARE_MAX_TTL`, `FILEX_DRAFTS_LIMIT`,
+the `FILEX_FILE_CHECK*` family,
 `FILEX_APPS_E2E_PLAINTEXT`, the `FILEX_THUMBS_SVG_*`, `FILEX_THUMBS_OFFICE_*`
 and `FILEX_THUMBS_FOLDER_PREVIEWS` thumbnail settings, the `FILEX_USAGE_*`
 family, `FILEX_SEARCH_CONTENT`, `FILEX_SEARCH_PDF_OCR`, `FILEX_SEARCH_CONTENT_MAX`,
-`FILEX_SEARCH_MEMORY_PERCENT`, `FILEX_SEARCH_AUTO_REBUILD`, `FILEX_FTPS_ALLOW_PLAIN` and
+`FILEX_SEARCH_MEMORY_PERCENT`, `FILEX_SEARCH_AUTO_REBUILD`, `FILEX_FTPS_ALLOW_PLAIN`,
+`FILEX_IMPORT_ENABLED`, `FILEX_IMPORT_ALLOW_PRIVATE` and
 `FILEX_SEARCH_EXTRACT_MEMORY_MB` (edited on
 **Admin → Settings → General**), and the server defaults edited on the admin
 panel: `FILEX_DEFAULT_LOCALE`, `FILEX_SYNC_INTERVAL`,
 `FILEX_UPLOAD_STAGING_TTL`, `FILEX_CACHE_MAX_BYTES`,
-`FILEX_THUMBS_SWEEP_INTERVAL` (**Admin → Settings → General**),
+`FILEX_THUMBS_SWEEP_INTERVAL`, `FILEX_FILE_LOCKS`,
+`FILEX_FILE_LOCKS_PER_USER` (**Admin → Settings → General**),
 `FILEX_VERSIONS_ON_OVERWRITE` (**Protection**), `FILEX_APP_PLUGIN_MAX_*_MB`,
 `FILEX_PLUGIN_REQUEST_TTL_DAYS`, `FILEX_COEDIT_MAX_MEMBERS`,
 `FILEX_COEDIT_UNSAVED_DAYS`, the five `FILEX_MEDIA_*` stream limits
@@ -719,6 +722,7 @@ the page can never lock the instance out. See
 | Env var | Description |
 |---|---|
 | `FILEX_HEADER_EMAIL` | Header carrying the authenticated email (e.g. `X-Auth-Email`) |
+| `FILEX_HEADER_ID` | Header carrying an id that never changes for a person. Unset, the user header is who they are. See [LDAP.md](LDAP.md#reverse-proxy-header-auth) |
 | `FILEX_HEADER_GROUP` | Header carrying roles/groups (e.g. `X-Auth-Roles`) - the person's groups, recorded whenever a request carries it; see [LDAP.md → Groups from the roles header](LDAP.md#groups-from-the-roles-header) |
 | `FILEX_HEADER_TRUSTED_IPS` | Comma list of proxy CIDRs allowed to set the identity headers - checked against the direct peer, and a separate list from `FILEX_TRUSTED_PROXIES` (whose forwarded client address filex believes) |
 | `FILEX_HEADER_ADMIN_GROUP` | Group value that creates a new account as admin (an existing account's role is not changed by the header) |
@@ -788,9 +792,9 @@ next). Nothing to switch on: it is on by default.
 | **What counts** | A wrong password, and a wrong second-factor code. Not: the form asking for the code, a right password on a disabled account, an API token (not a password). |
 | **What resets** | A success resets the *account's* counter - never the address's, so one valid login between guesses cannot launder a spray. A protocol's cached credential and an API token do not reset it either (a busy client would wipe the counter with every request). |
 
-![The sign-in form after a wrong password: how many tries are left](https://filex.sh/shots/loginsecurity/login-remaining-1440.d8a65ee48275.png)
+![The sign-in form after a wrong password: how many tries are left](https://filex.sh/shots/loginsecurity/login-remaining-1440.493d578fad0e.png)
 
-![The sign-in form on a locked account: the lock counted down on its button](https://filex.sh/shots/loginsecurity/login-locked-1440.7e6c904d539f.png)
+![The sign-in form on a locked account: the lock counted down on its button](https://filex.sh/shots/loginsecurity/login-locked-1440.e5909c412713.png)
 
 **The IP allow-list** (`login.ip_allowlist`) is the way back in. An address on it is
 exempt from the per-address limit, and may sign in to **any** locked account (the
@@ -854,7 +858,7 @@ instance within a minute. A database read that fails keeps the last value known
 (the default when there is none). A `login.*` key written through the generic
 settings API reaches the running limit the same way.
 
-![Admin → Sign-in security: the limit, allowed addresses, trusted proxies, the locks and the sign-in trail](https://filex.sh/shots/loginsecurity/login-security-page-1440.3837d761021e.png)
+![Admin → Sign-in security: the limit, allowed addresses, trusted proxies, the locks and the sign-in trail](https://filex.sh/shots/loginsecurity/login-security-page-1440.9fc91bc4549b.png)
 
 | Key | Default | Range |
 |---|---|---|
@@ -871,6 +875,22 @@ settings API reaches the running limit the same way.
 no password to guess), NFS (an export is bound to an address, not a password), API
 tokens (256-bit), and the *current password* prompts on a signed-in account's
 profile.
+
+---
+
+## Import from another cloud
+
+People bring the files of their own Nextcloud account themselves
+([IMPORT-NEXTCLOUD.md](IMPORT-NEXTCLOUD.md)). Both settings are on
+**Admin → Settings → General** and apply at once; the sign-in is sealed with
+[`FILEX_SECRET_KEY`](#the-secret-key), and without one imports are not offered.
+
+| Variable | Default | |
+|---|---|---|
+| `FILEX_IMPORT_ENABLED` | `true` | [**Seed**](#variables-that-seed-a-stored-setting) of `import.enabled`. `false`: nobody can start an import. |
+| `FILEX_IMPORT_ALLOW_PRIVATE` | `false` | [**Seed**](#variables-that-seed-a-stored-setting) of `import.allow_private`. `true` lets an import reach a Nextcloud on the internal network, and accepts plain http for **every** address, public ones included. ⚠ Anybody who may import can then have the server open an internal address they choose. |
+
+In `config.yaml`: `import: { enabled: true, allow_private: false }`.
 
 ---
 
@@ -946,6 +966,9 @@ Kubernetes forms).
 | `FILEX_TRASH_RETENTION_DAYS` | Days to keep trashed items before purge (see [TRASH-VERSIONING.md](TRASH-VERSIONING.md)). |
 | `FILEX_SHARE_MAX_TTL` | Longest life a **new** share link may be given - `7`, `7d` or `168h`; `0` = no ceiling. Seeds `share.max_ttl_days` (default 7) once; afterwards the admin **Protection** page owns it. Existing links are never changed (see [SHARING.md](SHARING.md)). |
 | `FILEX_DRAFTS_LIMIT` | How many drafts (new documents not saved yet) one person may keep, `1`-`1000`. Seeds `drafts.limit` (default 50) once; afterwards the admin **Protection** page owns it (see [PROTECTION.md → Drafts](PROTECTION.md#drafts)). |
+| `FILEX_FILE_CHECK` | Reads stored files again in the background and compares them with their recorded SHA-256, `true`/`false`. Seeds `file_check.enabled` (default off) once; afterwards the admin **Protection** page owns it (see [PROTECTION.md → Damaged file check](PROTECTION.md#damaged-file-check)). |
+| `FILEX_FILE_CHECK_MB_PER_SECOND` | The most that check reads, `1`-`1000` MB per second. Seeds `file_check.mb_per_second` (default 10) once. |
+| `FILEX_FILE_CHECK_EVERY_DAYS` | Days from the end of one check to the next, `1`-`365`. Seeds `file_check.every_days` (default 30) once. |
 
 **Default storage** - seeds one initial storage when **no storage exists yet**, so
 a fresh install already has a working place for files. Leave
@@ -1440,6 +1463,8 @@ should be able to make one.
 
 | Env var | Default | Description |
 |---|---|---|
+| `FILEX_FILE_LOCKS` | `1` | [**Seed**](#variables-that-seed-a-stored-setting) of `file_locks.enabled` (**Admin → Settings → General**; applies at the next start). Clients may take a lock on a document they open for editing, and the explorer shows who has one open ([API.md](API.md#file-locks)). `0` switches that off: the endpoints answer `501` and clients open files without asking. WebDAV's own locks stay, they are part of the protocol. ⚠ Several filex processes on one database need clocks that agree (NTP): a lock lasts three minutes and is renewed every minute, so a clock two minutes ahead ends the locks of the others early. |
+| `FILEX_FILE_LOCKS_PER_USER` | `500` | [**Seed**](#variables-that-seed-a-stored-setting) of `file_locks.per_user` (10-10000, **Admin → Settings → General**; applies at the next start): how many files one account may hold locked at a time, WebDAV included. |
 | `FILEX_E2E_VAULT` | `0` | Turns the vault on: the API under `/api/files/e2e/vault` ([BACKEND.md](BACKEND.md#vault-encryption-level-3)), `e2e_vault: true` in `GET /api/files/capabilities` (a client offers level 3 only then), and the rule that inside a vault folder only that API writes - every other door (the explorer, the queue, the agent API and MCP, archives, apps, the document server's save, WebDAV, S3, SFTP, FTPS, NFS) is refused there. Off, every vault route answers `404 VAULT_DISABLED`, the capability is `false`, and the doors do not look for vaults: a vault made while it was on is then an ordinary encrypted folder to them, so do not turn it off on an instance whose people use vaults. |
 
 In `config.yaml`: `e2e_vault: true`, top-level. The vault's write lock lives in
@@ -2268,6 +2293,7 @@ auth:
     email_domains: ""              # only these e-mail domains sign in through it
   header_proxy:                    # trust an auth proxy - also FILEX_HEADER_*
     email_header: X-Auth-Email
+    id_header: ""                  # a permanent id the proxy sends (empty: the user header)
     group_header: X-Auth-Roles
     trusted_ips: ["10.0.0.0/8"]
     admin_group: admin

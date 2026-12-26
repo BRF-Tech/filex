@@ -57,8 +57,10 @@ import type { DriveFilters, PeopleOption } from './fileFilters';
 import { EMPTY_FILTERS, modifiedWindow, sizeBounds } from './fileFilters';
 import { splitList } from './listInput';
 
-/** Which fields the backend consults. Mirrors `search.ParseScope`. */
-export type AdvScope = 'name' | 'content' | 'all';
+/** Which fields the backend consults. Mirrors `search.ParseScope`. `meaning`
+ *  is the AI search: files about what the words say, whatever words they use
+ *  themselves (docs/AI-SEARCH.md). */
+export type AdvScope = 'name' | 'content' | 'all' | 'meaning';
 
 /**
  * What one live-count run reports back.
@@ -172,8 +174,10 @@ export function advFilterParams(
   return out;
 }
 
-/** Nothing for the server to answer — no text and no tag filter. */
+/** Nothing for the server to answer — no text and no tag filter. By meaning a
+ *  tag alone is no question: there must be words. */
 export function advSearchEmpty(req: AdvSearchRequest): boolean {
+  if (req.scope === 'meaning') return req.text.trim() === '';
   return advQueryString(req) === '';
 }
 

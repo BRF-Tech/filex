@@ -35,7 +35,7 @@ export function snippetSegments(snippet: string): SnippetSegment[] {
 }
 
 /** Matched-in values the search contract allows on a hit. */
-export type SearchMatched = 'name' | 'content' | 'both';
+export type SearchMatched = 'name' | 'content' | 'both' | 'meaning';
 
 /** True when the hit matched (at least partly) inside file CONTENT. */
 export function matchedInContent(matched: unknown): boolean {

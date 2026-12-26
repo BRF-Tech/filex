@@ -14,6 +14,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/e2e"
+	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/storage"
 )
 
@@ -25,17 +26,18 @@ import (
 // e2e.GuardTransfer and the agent surface by plaintextRefusal; these doors
 // ask here.
 //
-// An upload is not one of them: its bytes come from a client, and only the
-// client knows the folder's key.
+// An upload comes from a client, and only the client knows the folder's key.
+// The explorer encrypts before it sends; what arrives is looked at all the same
+// (uploadRefusal), because a folder can become encrypted while a file is on its
+// way, and not every client is the explorer.
 
-// encryptedRootAt is the encrypted folder dir is, or lies in. false for a
-// caller that said it wants plaintext there (withPlaintextConsent). ⚠ An error
-// is "not known", and then nothing is written.
+// encryptedRootAt is the encrypted folder dir is, or lies in. ⚠ An error is
+// "not known", and then nothing is written.
 //
 // ask looks on the storage where the catalogue has no key file (askStorage).
 func encryptedRootAt(ctx context.Context, store any, ask askMarker, storageID int64, dir string) (string, bool, error) {
 	lk, ok := store.(e2e.NodeByPathLookup)
-	if !ok || plaintextConsented(ctx) {
+	if !ok {
 		return "", false, nil
 	}
 	root, enc, err := e2e.FindRootAsking(ctx, lk, storageID, strings.Trim(dir, "/"), ask)
@@ -66,7 +68,8 @@ type driverResolver = func(int64) (storage.Driver, error)
 
 // askStorage is the askMarker of a storage: the catalogue may not have met a
 // key file yet (a storage still being scanned, a lazy one, a folder put there
-// past filex). ⚠ Only a definite "not found" is no key file. A storage that
+// past filex). ⚠ Only a definite "not found" is no key file, and
+// one held in another letter case is one. A storage that
 // does not answer (a timeout, a 403, a 503) is an error, so not known.
 func askStorage(ctx context.Context, resolve driverResolver, storageID int64) askMarker {
 	if resolve == nil {
@@ -77,7 +80,13 @@ func askStorage(ctx context.Context, resolve driverResolver, storageID int64) as
 		if err != nil {
 			return false, err
 		}
-		o, err := drv.Stat(ctx, path.Join(rel, e2e.MarkerName))
+		marker := path.Join(rel, e2e.MarkerName)
+		o, err := drv.Stat(ctx, marker)
+		if as, otherwise := storage.HeldAs(err); otherwise && (as == "" || path.Dir(as) == path.Dir(marker)) {
+			// The key file in another letter case is one: the folder is
+			// encrypted. Any other spelling is rel's own, and nothing is at rel.
+			return true, nil
+		}
 		switch {
 		case errors.Is(err, storage.ErrNotFound), errors.Is(err, syscall.ENOTDIR):
 			return false, nil
@@ -130,8 +139,8 @@ func plaintextWriteErr(ctx context.Context, store any, resolve driverResolver, s
 
 // refusePlaintextInto answers 409 when the server is about to write a file of
 // its own making into dir and dir is in an encrypted folder.
-func refusePlaintextInto(w http.ResponseWriter, r *http.Request, store any, resolve driverResolver, storageID int64, dir string) bool {
-	_, enc, err := encryptedRootAt(r.Context(), store, askStorage(r.Context(), resolve, storageID), storageID, dir)
+func refusePlaintextInto(w http.ResponseWriter, r *http.Request, store any, ask askMarker, storageID int64, dir string) bool {
+	_, enc, err := encryptedRootAt(r.Context(), store, ask, storageID, dir)
 	if err != nil {
 		refuseEncryptionUnknown(w, r, err)
 		return true
@@ -141,6 +150,63 @@ func refusePlaintextInto(w http.ResponseWriter, r *http.Request, store any, reso
 	}
 	writeError(w, r, http.StatusConflict, "plaintext_into_encrypted", nil, "code", "E2E_PLAINTEXT_REFUSED")
 	return true
+}
+
+// errUploadNotEncrypted: an upload would lie in an encrypted folder as it was
+// sent, readable.
+var errUploadNotEncrypted = errors.New("the folder is end-to-end encrypted and the file was not encrypted before it was sent")
+
+// uploadRefusal judges one uploaded file by where it goes and by its first
+// bytes. Ciphertext, the folder's key file and the file of a long name belong
+// there; those are told apart without asking anybody, so an upload the explorer
+// encrypted costs no question.
+//
+// ⚠ It is the shape that is looked at. The server has no key, so it cannot say
+// that what follows the magic opens with this folder's.
+func uploadRefusal(ctx context.Context, store any, ask askMarker, storageID int64, rel string, head []byte) error {
+	if belongsInEncrypted(rel, head) {
+		return nil
+	}
+	_, enc, err := encryptedRootAt(ctx, store, ask, storageID, path.Dir(rel))
+	if err != nil {
+		return err
+	}
+	if enc {
+		return apierr.New("upload_not_encrypted", nil, errUploadNotEncrypted)
+	}
+	return nil
+}
+
+// refuseUpload answers uploadRefusal's verdict: 409, or 503 when nobody could
+// tell. false for no refusal.
+func refuseUpload(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, errUploadNotEncrypted):
+		writeError(w, r, http.StatusConflict, "upload_not_encrypted", nil, "code", codeE2EPlaintextRefused)
+	default:
+		refuseEncryptionUnknown(w, r, err)
+	}
+	return true
+}
+
+// uploadAsk is askStorage for the upload doors: a folder the catalogue vouches
+// for is not looked at again on the storage, as the listing the explorer
+// decides by does not either (annotateE2e). A thousand small files into a
+// catalogued folder of an object store would otherwise ask it about each folder
+// on the way up, a thousand times over.
+func (h *Manager) uploadAsk(ctx context.Context, s *model.Storage) askMarker {
+	ask := askStorage(ctx, h.StorageResolver, s.ID)
+	if ask == nil {
+		return nil
+	}
+	return askMarker(func(rel string) (bool, error) {
+		if h.vouchesFor(s, rel) {
+			return false, nil
+		}
+		return ask(rel)
+	}).remembered()
 }
 
 // askStorages is askStorage for the two storages of a transfer; each folder is

@@ -210,6 +210,8 @@ const props = withDefaults(defineProps<{
    * needs an editor service this deployment has not got.
    */
   canNewDocument?: boolean;
+  /** Offer "Import from Nextcloud" in that menu (`capabilities.imports`). */
+  canImport?: boolean;
   /**
    * The storage line, as `lib/storageLine` decided it. Null (the default)
    * renders nothing at all.
@@ -245,6 +247,7 @@ const emit = defineEmits<{
   (e: 'upload'): void;
   (e: 'new-folder'): void;
   (e: 'new-document'): void;
+  (e: 'import-cloud'): void;
   (e: 'open-connections'): void;
   (e: 'open-tokens'): void;
   /**
@@ -489,6 +492,12 @@ const newActions = computed<ContextAction[]>(() => {
       disabled: !props.canRequestFiles,
     });
   }
+  // Never greyed: it asks where the files go, so the folder on screen does
+  // not have to be one the person may write to.
+  if (props.canImport) {
+    list.push({ divider: true, key: 'import-sep', label: '' });
+    list.push({ key: 'import-cloud', label: t('drive.new.import'), testid: 'new-import' });
+  }
   return list;
 });
 
@@ -506,6 +515,7 @@ function onNewSelect(a: ContextAction) {
   else if (a.key === 'new-document') emit('new-document');
   else if (a.key === 'new-folder') emit('new-folder');
   else if (a.key === 'request-files') emit('request-files');
+  else if (a.key === 'import-cloud') emit('import-cloud');
 }
 
 /* === surucu:d1 — the storage line ===================================

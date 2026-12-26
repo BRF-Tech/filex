@@ -2,7 +2,7 @@
 // included, is e2e/tests/580-upload-destination.spec.ts.
 import { describe, expect, it, vi } from 'vitest';
 
-import { bareWire, destinationIn, destinationOf } from '@brftech/filex-core/src/lib/uploadDestination';
+import { bareWire, createSeenEncrypted, destinationIn, destinationOf, treeReachesEncrypted } from '@brftech/filex-core/src/lib/uploadDestination';
 import type { ManagerResponse } from '@brftech/filex-core/src/composables/useFileApi';
 
 const listing = (dirs: string[], extra: Partial<ManagerResponse> = {}) =>
@@ -24,6 +24,13 @@ describe('a folder', () => {
     // An older server, or one whose proxy keeps only the fields it knows.
     expect(destinationOf({ files: [] } as unknown as ManagerResponse)).toMatchObject({ root: null, vault: false });
     expect(destinationOf({} as ManagerResponse)).toMatchObject({ root: null, vault: false });
+  });
+
+  it('says when this person may not write in it', () => {
+    for (const perm of ['viewer', 'none'] as const) expect(destinationOf(listing([], { perm })).readOnly).toBe(true);
+    expect(destinationOf(listing([], { perm: 'owner', read_only: true })).readOnly).toBe(true);
+    expect(destinationOf(listing([], { perm: 'viewer', e2e_root: 'docs://S' })).readOnly).toBe(true);
+    for (const perm of ['editor', 'owner', undefined] as const) expect(destinationOf(listing([], { perm })).readOnly).toBe(false);
   });
 
   it('nobody could tell about is not taken for a plain one', () => {
@@ -77,5 +84,57 @@ describe('a folder of the tree', () => {
 
   it.each([403, 500, 503])('nobody could answer for stops the upload: %i', async (status) => {
     await expect(destinationIn(plain, 'Secret', () => Promise.reject(refused(status)))).rejects.toThrow(String(status));
+  });
+});
+
+describe('the encrypted folders a tab was told of', () => {
+  it('are remembered themselves, with what lies in them, until a listing says otherwise', () => {
+    const seen = createSeenEncrypted();
+    expect(seen.holds('docs://Secret')).toBe(false);
+    seen.listed('docs://Secret/sub', 'docs://Secret/');
+    for (const p of ['docs://Secret', 'docs://Secret/', 'docs://Secret/sub/deep']) expect(seen.holds(p), p).toBe(true);
+    for (const p of ['docs://', 'docs://Secrets', 'other://Secret']) expect(seen.holds(p), p).toBe(false);
+    seen.listed('docs://', null);
+    expect(seen.holds('docs://Secret'), 'a plain folder above it says nothing of it').toBe(true);
+    seen.listed('docs://Secret/sub', null);
+    expect(seen.holds('docs://Secret')).toBe(false);
+  });
+
+  it('a whole storage may be one', () => {
+    const seen = createSeenEncrypted();
+    seen.listed('docs://', 'docs://');
+    expect(seen.holds('docs://a/b')).toBe(true);
+    expect(seen.holds('docs2://a')).toBe(false);
+  });
+});
+
+describe('a tree handed to a host as it is', () => {
+  const server: Record<string, ManagerResponse> = {
+    'docs://': listing(['Team']),
+    'docs://Team': listing(['Deep']),
+    'docs://Team/Deep': listing([], { e2e_root: 'docs://Team/Deep' }),
+  };
+  const index = (wire: string) => (server[wire] ? Promise.resolve(server[wire]) : Promise.reject(refused(500)));
+
+  it('reaches an encrypted folder two down that nobody opened', async () => {
+    expect(await treeReachesEncrypted('docs://', ['Team', 'Team/Deep'], index)).toBe(true);
+    expect(await treeReachesEncrypted('docs://', ['Team', 'Team/New', 'Other', 'Other/Deep'], index)).toBe(false);
+  });
+
+  it('asks about the folder itself when loose files are dropped', async () => {
+    const asked: string[] = [];
+    const say = (extra: Partial<ManagerResponse>) => async (wire: string) => {
+      asked.push(wire);
+      return listing([], extra);
+    };
+    expect(await treeReachesEncrypted('docs://Secret/sub', [], say({ e2e_root: 'docs://Secret' }))).toBe(true);
+    expect(await treeReachesEncrypted('docs://Team', [], say({}))).toBe(false);
+    expect(await treeReachesEncrypted('docs://Team', [], say({ e2e_unknown: true }))).toBe(true);
+    expect(await treeReachesEncrypted('docs://Team', [], say({ read_only: true })), 'the explorer says it is read only').toBe(true);
+    expect(asked).toEqual(['docs://Secret/sub', 'docs://Team', 'docs://Team', 'docs://Team']);
+  });
+
+  it('counts "not known" as yes', async () => {
+    expect(await treeReachesEncrypted('gone://', ['A'], index)).toBe(true);
   });
 });

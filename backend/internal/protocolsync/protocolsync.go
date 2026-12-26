@@ -290,6 +290,11 @@ func (s *Syncer) WriteRows(ctx context.Context, st *model.Storage, rel string, s
 	size, etag, mtime := s.landed(ctx, st.ID, rel, size)
 	node, ok := s.createFileRow(ctx, st, clean, size, mime, etag, mtime)
 	if !ok {
+		// Somebody's rename brought a row to the name since it was asked for:
+		// the bytes there now are that row's.
+		if there, _ := s.Store.GetNodeByPath(ctx, st.ID, hash); there != nil {
+			return s.WriteRows(ctx, st, rel, size, mime)
+		}
 		return nil, writehook.Created, false
 	}
 	s.IndexNode(ctx, node)

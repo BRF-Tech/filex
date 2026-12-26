@@ -40,6 +40,9 @@ export const SSO_REFUSAL_REASONS = [
   'email_unverified',
   'account_pending',
   'identity_mismatch',
+  // The account with this address got it from the person using it, and nobody
+  // confirmed it (docs/SSO.md, "An address nobody confirmed").
+  'address_unconfirmed',
   // Task #400: a sign-up whose owner has not opened the confirmation link yet.
   'email_unconfirmed',
 ] as const;

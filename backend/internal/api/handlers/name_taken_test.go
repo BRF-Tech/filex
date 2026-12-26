@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/storage"
@@ -24,7 +27,10 @@ import (
 type nameFakeDriver struct {
 	entries     map[string]storage.ObjectKind // storage-relative, no leading slash
 	insensitive bool
-	statErr     error
+	// asHeld: insensitive, and an entry is there only as it is spelled
+	// (storage.NotThere), as the local and SMB drivers answer.
+	asHeld  bool
+	statErr error
 }
 
 func (d *nameFakeDriver) Init(context.Context, map[string]any) error { return nil }
@@ -42,6 +48,9 @@ func (d *nameFakeDriver) Stat(_ context.Context, p string) (storage.Object, erro
 	for k, kind := range d.entries {
 		if k == p || (d.insensitive && strings.EqualFold(k, p)) {
 			return storage.Object{Path: p, Name: path.Base(p), Kind: kind}, nil
+		}
+		if d.asHeld && strings.EqualFold(k, p) {
+			return storage.Object{}, errors.Join(storage.ErrNotFound, storage.ErrHeldOtherwise)
 		}
 	}
 	return storage.Object{}, storage.ErrNotFound
@@ -149,4 +158,32 @@ func TestNameTakenError(t *testing.T) {
 	assert.Equal(t, 409, mapDriverErr(err))
 	assert.Equal(t, 409, aiStatus(err))
 	assert.Contains(t, err.Error(), "b.txt")
+}
+
+func TestDestinationTaken_HeldUnderAnotherSpelling(t *testing.T) {
+	ctx := context.Background()
+	drv := &nameFakeDriver{entries: nameFakeFiles("docs/May.txt", "docs/June.txt"), asHeld: true}
+	taken := func(src, dst string) bool {
+		t.Helper()
+		got, err := destinationTaken(ctx, nil, drv, 1, src, dst)
+		require.NoError(t, err)
+		return got
+	}
+	assert.True(t, taken("", "docs/may.txt"), "a new file")
+	assert.True(t, taken("docs/June.txt", "docs/may.txt"), "another file's name")
+	assert.False(t, taken("docs/May.txt", "docs/may.txt"), "the file itself, in another case")
+	assert.False(t, taken("docs/June.txt", "docs/July.txt"))
+}
+
+// A name another storage may hold is refused in words that say so.
+func TestWriteNameRefusal_SaysWhatTheDiskCannotHold(t *testing.T) {
+	said := func(err error) string {
+		rec := httptest.NewRecorder()
+		require.True(t, writeNameRefusal(rec, httptest.NewRequest(http.MethodPost, "/", nil), err))
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"NAME_NOT_ALLOWED"`)
+		return rec.Body.String()
+	}
+	assert.Contains(t, said(&leafname.Error{Name: "a.", Reason: leafname.Host}), "end in a dot or a space")
+	assert.NotContains(t, said(&leafname.Error{Name: "..", Reason: leafname.Dots}), "end in a dot or a space")
 }

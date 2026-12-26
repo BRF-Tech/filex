@@ -53,7 +53,7 @@
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { AssistantMe } from '../lib/assistant';
-import { Bell, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, UploadCloud, User as UserIcon, X } from 'lucide-vue-next';
+import { Bell, CloudDownload, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, UploadCloud, User as UserIcon, X } from 'lucide-vue-next';
 import ChoiceButtons, { type ChoiceOption } from './ChoiceButtons.vue';
 import ChoiceSelect, { type SelectOption } from './ChoiceSelect.vue';
 import { ONLYOFFICE_VIEWER, openHandlersFor, type OpenHandler } from '../lib/appViewer';
@@ -69,10 +69,12 @@ import TimeZonePicker from './TimeZonePicker.vue';
 import ShortcutSettings from './ShortcutSettings.vue';
 import DevicesPanel from './DevicesPanel.vue';
 import UploadersPanel from './UploadersPanel.vue';
+import ImportPanel from './ImportPanel.vue';
+import { importsClient } from '../lib/imports';
 import { formatInstant, localeTag, useLocale } from '../composables/useLocale';
 import { useSystemDark } from '../composables/useSystemDark';
 import { DEFAULT_BRAND_NAME } from '../composables/usePublicBranding';
-import { accountChecker, refusalField, refusalFor, type AccountCheckResult } from '../lib/accountRules';
+import { accountChecker, refusalFor, refusalOf, type AccountCheckResult } from '../lib/accountRules';
 import { foreignText } from '../lib/direction';
 import { availableLocales } from '../lib/uiLocales';
 import { gateOnService } from '../lib/serviceGate';
@@ -106,6 +108,7 @@ import { remoteImagesOn, setRemoteImages } from '../lib/remoteImages';
 import { currentPrefs, savePref } from '../lib/prefs';
 import { SPRING_SETTINGS, springSettingOf, type SpringSetting } from '../composables/useSpringLoad';
 import { downscaleImageToDataURL } from '../lib/imageDownscale';
+import type { PasswordChanged } from '../types/Devices';
 import { DIGEST_EVENT, WEBHOOK_EVENTS, userEventKey } from '../lib/webhookEvents';
 import type {
   BrowserNotifyPermission,
@@ -114,6 +117,7 @@ import type {
   SettingsThemeMode,
   UserSettingsHost,
 } from '../lib/userSettingsHost';
+import type { SettingsPane } from '../lib/notificationTarget';
 import type { WebPushDevice, WebPushState } from '../lib/webPush';
 
 const props = defineProps<{
@@ -121,7 +125,7 @@ const props = defineProps<{
   /** Everything this dialog cannot know by itself (lib/userSettingsHost). */
   host: UserSettingsHost;
   /** The pane to open on (the admin Notifications page opens `notifications`). */
-  initialSection?: 'profile' | 'preferences' | 'notifications' | 'security' | 'devices' | 'uploaders' | 'ai';
+  initialSection?: SettingsPane;
 }>();
 const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void }>();
 
@@ -131,7 +135,7 @@ const { t, formatSize } = useLocale(() => props.host.locale);
  *  nobody set one (#219). The install row and the push rows say it. */
 const appName = computed(() => props.host.brandName?.trim() || DEFAULT_BRAND_NAME);
 
-type Section = 'profile' | 'preferences' | 'notifications' | 'security' | 'devices' | 'uploaders' | 'ai';
+type Section = SettingsPane;
 
 const section = ref<Section>(props.initialSection ?? 'profile');
 /**
@@ -141,7 +145,7 @@ const section = ref<Section>(props.initialSection ?? 'profile');
  * why there is no button - and a server that says nothing about it reads as
  * off.
  */
-const sections: { key: Section; icon: typeof UserIcon }[] = [
+const sections = computed<{ key: Section; icon: typeof UserIcon }[]>(() => [
   { key: 'profile', icon: UserIcon },
   { key: 'preferences', icon: SlidersHorizontal },
   { key: 'notifications', icon: Bell },
@@ -152,8 +156,11 @@ const sections: { key: Section; icon: typeof UserIcon }[] = [
   // 0.60 - the person's uploaders (UploadersPanel): drawn where the host
   // gives their endpoints, which every front door does.
   ...(props.host.api.uploaders ? [{ key: 'uploaders' as Section, icon: UploadCloud }] : []),
+  // Import from another cloud (ImportPanel), while the server offers it.
+  ...(props.host.api.importsCall && props.host.capabilities?.imports ? [{ key: 'import' as Section, icon: CloudDownload }] : []),
   { key: 'ai', icon: Sparkles },
-];
+]);
+const importsApi = props.host.api.importsCall ? importsClient(props.host.api.importsCall) : null;
 
 /* ── the AI assistant (task #269) ───────────────────────────────────── */
 const assistantMe = ref<AssistantMe | null>(null);
@@ -337,11 +344,19 @@ const savingProfile = ref(false);
  * another account's address answered "saved" and changed nothing, and
  * "Ayşe Yılmaz!" as a username came back as raw English in a toast.
  */
+/** The account's password, asked for beside another address. */
+const emailPassword = ref('');
 const serverRefusal = ref<{ field: string; message: string } | null>(null);
 // The answer is kept with what it was asked about: a box typed since says
 // nothing until its own answer comes (lib/accountRules `refusalFor`, #311).
 const checked = ref<AccountCheckResult | null>(null);
 const checkAccount = accountChecker((q) => props.host.api.checkAccount?.(q) ?? Promise.resolve({}));
+watch(
+  () => emailPassword.value,
+  () => {
+    if (serverRefusal.value?.field === 'current_password') serverRefusal.value = null;
+  },
+);
 watch([email, username], ([e, u]) => {
   serverRefusal.value = null;
   const asked = { email: e, username: u };
@@ -381,6 +396,8 @@ function hydrateProfile() {
   username.value = u.username ?? '';
   displayName.value = u.display_name ?? '';
   avatarUrl.value = u.avatar_url ?? '';
+  emailPassword.value = '';
+  emailPasswordWanted.value = false;
 }
 
 async function onAvatarFile(e: Event) {
@@ -403,6 +420,81 @@ async function onAvatarFile(e: Event) {
   }
 }
 
+/*
+ * Another address is only ASKED for here (backend email_changes.go): the
+ * account keeps the one it has until the link mailed to the new one is opened
+ * by somebody signed in to this account, or an administrator confirms it. The
+ * account's password goes with the request, also with an administrator's, whose
+ * change is written at once.
+ */
+const emailBusy = ref(false);
+const emailPasswordError = computed(() =>
+  serverRefusal.value?.field === 'current_password' ? said(serverRefusal.value.message) : '',
+);
+const emailChanged = computed(() => {
+  const now = (props.host.user?.email ?? '').trim().toLowerCase();
+  const typed = email.value.trim().toLowerCase();
+  return typed !== '' && typed !== now;
+});
+/** The server asked although this side would not have. */
+const emailPasswordWanted = ref(false);
+const askEmailPassword = computed(() => emailChanged.value || emailPasswordWanted.value);
+/** The address waiting to be confirmed: another one, or the account's own. */
+const emailWaiting = computed(() => {
+  const u = props.host.user;
+  const c = u?.email_change;
+  if (c?.email && c.email !== u?.email) {
+    return { own: false, text: t(c.mailed ? 'profile.email.waitsForLink' : 'profile.email.waitsForAdmin', { email: c.email }) };
+  }
+  if (u?.email_unconfirmed && u.email) {
+    return { own: true, text: t(c?.mailed ? 'profile.email.ownLinkSent' : 'profile.email.ownUnconfirmed', { email: u.email }) };
+  }
+  return null;
+});
+/** The server mails and confirms only for a person signed in to it, not for
+ *  the key of a paired app: there the way on is the browser. */
+const confirmsInBrowser = computed(() => props.host.capabilities?.caller_session === false);
+/** A link can be mailed: not to a change an administrator decides about. */
+const canMailLink = computed(() => !!props.host.api.verifyEmail && (emailWaiting.value?.own || !!props.host.user?.email_change?.mailed));
+
+/** The server's own sentence when it refused, else what the host makes of it. */
+function sayFailure(e: unknown) {
+  const refusal = refusalOf(e);
+  props.host.toast('error', refusal ? said(refusal.message) : props.host.errorText(e, t('errors.generic')));
+}
+
+async function mailEmailLink() {
+  const send = props.host.api.verifyEmail;
+  const u = props.host.user;
+  if (!send || !u || emailBusy.value) return;
+  emailBusy.value = true;
+  try {
+    const { email_change } = await send();
+    props.host.setUser({ ...u, email_change });
+    props.host.toast('success', t('profile.email.linkSent', { email: email_change.email }));
+  } catch (e: unknown) {
+    sayFailure(e);
+  } finally {
+    emailBusy.value = false;
+  }
+}
+
+async function cancelEmailChange() {
+  const cancel = props.host.api.cancelEmail;
+  const u = props.host.user;
+  if (!cancel || !u || emailBusy.value) return;
+  emailBusy.value = true;
+  try {
+    await cancel();
+    props.host.setUser({ ...u, email_change: null });
+    props.host.toast('success', t('profile.email.cancelled'));
+  } catch (e: unknown) {
+    sayFailure(e);
+  } finally {
+    emailBusy.value = false;
+  }
+}
+
 async function saveProfile() {
   // Nothing goes to the server while a box says what is wrong with it.
   if (profileInvalid.value) return;
@@ -413,13 +505,34 @@ async function saveProfile() {
       username: username.value.trim().toLowerCase(),
       display_name: displayName.value.trim(),
       avatar_url: avatarUrl.value,
+      ...(askEmailPassword.value && emailPassword.value ? { current_password: emailPassword.value } : {}),
     });
-    props.host.setUser(u);
-    props.host.toast('success', t('profile.saved'));
+    const asked = emailChanged.value && !!u.email_change;
+    // What the answer leaves out is over: some hosts merge it into what they hold.
+    props.host.setUser({ email_change: null, email_unconfirmed: false, ...u });
+    emailPassword.value = '';
+    emailPasswordWanted.value = false;
+    // The box goes back to the address the account has: the one asked for
+    // stands below it until it is confirmed.
+    email.value = u.email ?? '';
+    props.host.toast(
+      'success',
+      asked && u.email_change
+        ? t(u.email_change.mailed ? 'profile.email.askedLink' : 'profile.email.askedAdmin', { email: u.email_change.email })
+        : t('profile.saved'),
+    );
   } catch (e: unknown) {
-    const refusal = refusalField(e);
-    if (refusal) serverRefusal.value = refusal;
-    else props.host.toast('error', props.host.errorText(e, t('errors.generic')));
+    const refusal = refusalOf(e);
+    // By the reason: the server names no field for it (email_changes.go).
+    const field = refusal?.reason === 'password_required' ? 'current_password' : refusal?.field;
+    if (field === 'current_password') emailPasswordWanted.value = true;
+    // ⚠ A field without a box here is said aloud, never kept: a newer server
+    // may refuse for one this version does not know.
+    if (refusal && (field === 'email' || field === 'username' || field === 'current_password')) {
+      serverRefusal.value = { field, message: refusal.message };
+    } else {
+      sayFailure(e);
+    }
   } finally {
     savingProfile.value = false;
   }
@@ -986,6 +1099,21 @@ const currentPassword = ref('');
 const newPassword = ref('');
 const newPasswordConfirm = ref('');
 const savingPassword = ref(false);
+/** Ticked until the person unticks it: a password is changed because somebody
+ *  may know the old one, and an app signed in with it would stay in. */
+const signOutDevices = ref(true);
+
+/** What the change did, in a few sentences: the devices that are out,
+ *  and the keys that are not. */
+function passwordChangedText(done: PasswordChanged | undefined): string {
+  const said = [t('profile.passwordChanged')];
+  if (done?.devices_signed_out) {
+    said.push(t('userSettings.security.devicesSignedOut', { count: done.devices_signed_out }));
+  }
+  if (done?.keys_left) said.push(t('userSettings.security.keysLeft', { count: done.keys_left }));
+  if (done?.ssh_keys_left) said.push(t('userSettings.security.sshKeysLeft', { count: done.ssh_keys_left }));
+  return said.join(' ');
+}
 
 async function changePassword() {
   if (newPassword.value !== newPasswordConfirm.value) {
@@ -994,11 +1122,20 @@ async function changePassword() {
   }
   savingPassword.value = true;
   try {
-    await props.host.api.changePassword(currentPassword.value, newPassword.value);
+    const asked = signOutDevices.value;
+    const done = (await props.host.api.changePassword(currentPassword.value, newPassword.value, asked)) as
+      | PasswordChanged
+      | undefined;
     currentPassword.value = '';
     newPassword.value = '';
     newPasswordConfirm.value = '';
-    props.host.toast('success', t('profile.passwordChanged'));
+    signOutDevices.value = true;
+    if (asked && done?.devices_signed_out === undefined) {
+      // A server from before this was asked for: it said yes and did half.
+      props.host.toast('warn', t('userSettings.security.devicesOldServer'));
+    } else {
+      props.host.toast('success', passwordChangedText(done));
+    }
   } catch (e: unknown) {
     props.host.toast('error', props.host.errorText(e, t('errors.generic')));
   } finally {
@@ -1278,6 +1415,58 @@ const profileSaveVisible = computed(() => section.value === 'profile' && !props.
                   {{ emailError }}
                 </span>
               </label>
+            </div>
+
+            <label v-if="askEmailPassword" class="fx-us__field">
+              <span class="fx-us__label">{{ t('common.currentPassword') }}</span>
+              <input
+                v-model="emailPassword"
+                type="password"
+                class="fx-us__input"
+                :class="{ 'is-invalid': emailPasswordError }"
+                autocomplete="current-password"
+                :aria-invalid="emailPasswordError ? 'true' : undefined"
+                :disabled="host.demoReadOnly"
+                data-testid="profile-email-password"
+              />
+              <span
+                v-if="emailPasswordError"
+                class="fx-us__hint fx-us__hint--bad"
+                role="alert"
+                data-testid="profile-email-password-error"
+              >
+                {{ emailPasswordError }}
+              </span>
+              <span v-else class="fx-us__hint">{{ t('profile.email.passwordHint') }}</span>
+            </label>
+
+            <div v-if="emailWaiting" class="fx-us__note" role="status" data-testid="profile-email-waiting">
+              <p class="fx-us__note-text">{{ emailWaiting.text }}</p>
+              <p v-if="canMailLink && confirmsInBrowser" class="fx-us__note-text" data-testid="profile-email-in-browser">
+                {{ t('profile.email.inBrowser') }}
+              </p>
+              <div v-if="!host.demoReadOnly && ((canMailLink && !confirmsInBrowser) || (host.api.cancelEmail && !emailWaiting.own))" class="fx-us__actions">
+                <button
+                  v-if="host.api.cancelEmail && !emailWaiting.own"
+                  type="button"
+                  class="fx-us__btn fx-us__btn--sm fx-us__btn--quiet"
+                  :disabled="emailBusy"
+                  data-testid="profile-email-cancel"
+                  @click="cancelEmailChange"
+                >
+                  {{ t('profile.email.cancel') }}
+                </button>
+                <button
+                  v-if="canMailLink && !confirmsInBrowser"
+                  type="button"
+                  class="fx-us__btn fx-us__btn--sm"
+                  :disabled="emailBusy"
+                  data-testid="profile-email-resend"
+                  @click="mailEmailLink"
+                >
+                  {{ t(emailWaiting.own && !host.user?.email_change ? 'profile.email.verify' : 'profile.email.resend') }}
+                </button>
+              </div>
             </div>
 
             <label class="fx-us__field">
@@ -2138,6 +2327,18 @@ const profileSaveVisible = computed(() => section.value === 'profile' && !props.
                   />
                 </label>
               </div>
+              <div class="fx-us__field">
+                <label class="fe-checkbox">
+                  <input
+                    v-model="signOutDevices"
+                    type="checkbox"
+                    aria-describedby="fx-us-signout-hint"
+                    data-testid="user-settings-signout-devices"
+                  />
+                  <span class="fx-us__label">{{ t('userSettings.security.signOutDevices') }}</span>
+                </label>
+                <span id="fx-us-signout-hint" class="fx-us__hint">{{ t('userSettings.security.signOutDevicesHint') }}</span>
+              </div>
               <div class="fx-us__actions">
                 <button type="submit" class="fx-us__btn fx-us__btn--primary" :disabled="savingPassword">
                   {{ savingPassword ? t('common.saving') : t('common.save') }}
@@ -2250,6 +2451,15 @@ const profileSaveVisible = computed(() => section.value === 'profile' && !props.
           </section>
           <section v-else-if="section === 'devices'" class="fx-us__pane" data-testid="user-settings-devices">
             <DevicesPanel :host="host" />
+          </section>
+
+          <section v-else-if="section === 'import' && importsApi" class="fx-us__pane" data-testid="user-settings-import">
+            <ImportPanel
+              :client="importsApi"
+              :locale="host.locale"
+              :theme="host.mode.get()"
+              :error-text="(err: unknown, fallback: string) => host.errorText(err, fallback)"
+            />
           </section>
 
           <section v-else class="fx-us__pane" data-testid="user-settings-ai">
@@ -2689,6 +2899,12 @@ const profileSaveVisible = computed(() => section.value === 'profile' && !props.
 }
 .fx-us__input.is-invalid {
   border-color: var(--fe-danger);
+}
+.fx-us__note-text {
+  margin: 0;
+}
+.fx-us__note-text + .fx-us__actions {
+  margin-top: var(--fe-gap-sm);
 }
 .fx-us__note {
   margin: 0;

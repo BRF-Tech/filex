@@ -468,3 +468,40 @@ func (d *Driver) Close() error {
 	d.dropConnLocked()
 	return nil
 }
+
+// IsLink implements storage.LinkTeller, from the listing of the folder above:
+// MLST, which Stat asks first, may describe what a link leads to.
+//
+// ⚠ "A link" is an answer, "a folder" is not one: MLSD has no portable word for
+// a link, and servers list one to a folder as `type=dir`. ErrUnsupported then.
+func (d *Driver) IsLink(ctx context.Context, p string) (bool, error) {
+	link, folder, found := false, false, false
+	err := d.run(ctx, true, func(c *goftp.ServerConn) error {
+		abs := d.join(p)
+		entries, err := c.List(path.Dir(abs))
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if e.Name == path.Base(abs) {
+				link, folder, found = e.Type == goftp.EntryTypeLink, e.Type == goftp.EntryTypeFolder, true
+			}
+		}
+		return nil
+	})
+	switch {
+	case err != nil:
+		return false, err
+	case !found:
+		return false, storage.ErrNotFound
+	case folder:
+		return false, storage.ErrUnsupported
+	}
+	return link, nil
+}
+
+// RemoveEmptyDir implements storage.EmptyDirRemover (RMD, which refuses a
+// folder that holds anything).
+func (d *Driver) RemoveEmptyDir(ctx context.Context, p string) error {
+	return d.run(ctx, false, func(c *goftp.ServerConn) error { return c.RemoveDir(d.join(p)) })
+}

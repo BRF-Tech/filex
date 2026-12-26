@@ -33,7 +33,7 @@ import { fileIconTile, isStorageRow, typeLabelFor } from '../lib/fileIcons';
 import { useLookVars } from '../lib/folderLook';
 import { actionIconSvg } from '../lib/actionIcons';
 import { appliesToNodes } from '../lib/pluginApplies';
-import { lockedRefusal, lockOf, lockWords } from '../lib/appLock';
+import { editingWords, lockedRefusal, lockOf, lockWords } from '../lib/appLock';
 import { linkWordsFor } from '../lib/symlink'; /* issue #34 */
 import { unavailableWordsFor } from '../lib/unavailable'; /* issue #104 */
 import { ALL_SHARING, type SharingHeld } from '../lib/sharingHeld';
@@ -229,6 +229,40 @@ const isMulti = computed(() => props.nodes.length > 1);
  * "Permission: viewer" line is TRUE and misleading on its own, because the
  * reason is not a permission the owner can change. */
 const lockLine = computed(() => lockWords(lockOf(single.value), { t, formatDate: formatDateOf, locale: props.locale }));
+/* Somebody has the file open for editing. The row says who; whether the reader
+ * may end that lock is asked only when a file that has one is shown. */
+const editingLine = computed(() =>
+  lockLine.value ? '' : editingWords(single.value?.editing, { t, formatDate: formatDateOf, locale: props.locale }),
+);
+const mayUnlock = ref(false);
+const unlockAsked = ref(false);
+const unlocking = ref(false);
+watch(
+  () => (editingLine.value && single.value ? single.value.path : ''),
+  async (path) => {
+    mayUnlock.value = false;
+    unlockAsked.value = false;
+    if (!path) return;
+    const may = await props.api.fileLock(path).then((l) => l?.may_break === true, () => false);
+    if (editingLine.value && single.value?.path === path) mayUnlock.value = may;
+  },
+  { immediate: true },
+);
+async function unlock(): Promise<void> {
+  const path = single.value?.path;
+  if (!path || unlocking.value) return;
+  unlocking.value = true;
+  try {
+    await props.api.breakFileLock(path);
+    emit('toast', t('filelock.removed'));
+    emit('changed');
+  } catch (err) {
+    emit('toast', (err as Error).message);
+  } finally {
+    unlocking.value = false;
+    unlockAsked.value = false;
+  }
+}
 /* issue #34 — a symlink the server will not follow. It goes in the SAME place
  * and for the same reason as the lock above: this panel's "Size: 0 bytes" and
  * "Type: file" are both true and both misleading on their own, and the reason
@@ -846,6 +880,35 @@ watch(
           <span aria-hidden="true">&#128274;</span>
           <span><strong>{{ t('applock.inspector') }}</strong><br />{{ lockLine }}</span>
         </p>
+
+        <!-- Somebody has the file open for editing. -->
+        <div v-if="editingLine" class="fe-inspector__lock" role="note" data-testid="inspector-editing">
+          <span aria-hidden="true">&#9998;</span>
+          <span>
+            <strong>{{ t('filelock.inspector') }}</strong><br />{{ editingLine }}
+            <template v-if="mayUnlock">
+              <span v-if="unlockAsked" class="fe-inspector__lock-ask">{{ t('filelock.remove_ask') }}</span>
+              <span class="fe-inspector__confirm-actions">
+                <button
+                  type="button"
+                  class="fe-btn fe-btn--sm"
+                  :class="{ 'fe-btn--primary': unlockAsked }"
+                  :disabled="unlocking"
+                  :aria-busy="unlocking"
+                  data-testid="inspector-unlock"
+                  @click="unlockAsked ? unlock() : (unlockAsked = true)"
+                >{{ t('filelock.remove') }}</button>
+                <button
+                  v-if="unlockAsked"
+                  type="button"
+                  class="fe-btn fe-btn--sm"
+                  :disabled="unlocking"
+                  @click="unlockAsked = false"
+                >{{ t('inspector.versions.cancel') }}</button>
+              </span>
+            </template>
+          </span>
+        </div>
 
         <!-- issue #34 — a link the server will not follow. -->
         <p

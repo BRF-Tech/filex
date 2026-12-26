@@ -109,6 +109,22 @@ func (p *Pipeline) openSource(ctx context.Context, drv storage.Driver, node *mod
 	}{io.MultiReader(bytes.NewReader(head[:n]), rc), rc}, nil
 }
 
+// readSource is the first limit bytes of node's file, which is closed again
+// when it returns.
+//
+// ⚠ Drawing comes after that, never with the file open: on Windows nobody can
+// rename or delete a file filex has open (storage/drivers/local/retry.go), and
+// the lines of a small .txt took longer to draw than a rename waits. Every
+// rename of a .txt just saved was refused.
+func (p *Pipeline) readSource(ctx context.Context, drv storage.Driver, node *model.Node, limit int64) ([]byte, error) {
+	rc, err := p.openSource(ctx, drv, node)
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	return io.ReadAll(io.LimitReader(rc, limit))
+}
+
 // errEncryptedContent: the source is end-to-end encrypted (see openSource).
 var errEncryptedContent = errors.New("thumb: end-to-end encrypted content")
 

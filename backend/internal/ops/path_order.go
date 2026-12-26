@@ -46,11 +46,14 @@ type queuedPaths struct {
 }
 
 // orderedKinds are the kinds whose paths are known from the row itself.
-const orderedKinds = `'` + OpCopy + `','` + OpMove + `','` + OpDelete + `','` + OpRename + `'`
+const orderedKinds = `'` + OpCopy + `','` + OpMove + `','` + OpDelete + `','` + OpRename + `','` + OpRenameBatch + `'`
 
 func touchesOf(kind string, storageID, destStorageID int64, sources []string, dest string) []pathTouch {
 	if destStorageID == 0 {
 		destStorageID = storageID
+	}
+	if kind == OpRenameBatch {
+		return renameBatchTouches(storageID, sources)
 	}
 	var out []pathTouch
 	for _, src := range sources {

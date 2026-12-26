@@ -5,6 +5,7 @@ package handlers_test
 // instead, rather than lower-casing the listing itself.
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +13,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/pathkey"
 )
 
 func dryRunBody(dir, name, typ string) map[string]any {
@@ -80,6 +84,40 @@ func TestNewFile_TheConflictOffersTheFreeName(t *testing.T) {
 	got := decodeNewFile(t, rec.Body.Bytes())
 	assert.Equal(t, "NAME_TAKEN", got["code"])
 	assert.Equal(t, "minutes (2).docx", got["suggested"])
+}
+
+// An upload on its way to the storage has only its row. A new document at its
+// name was written over by the upload; the name offered beside it is not
+// another upload's either.
+func TestNewFile_AnUploadOnItsWayHoldsItsName(t *testing.T) {
+	mh, store, _, st, dir := newMutateFixture(t)
+	ids := map[string]int64{}
+	for _, name := range []string{"minutes.docx", "minutes (2).docx"} {
+		n, err := store.CreateNode(context.Background(), &model.Node{
+			StorageID: st.ID, Name: name, Path: "/" + name, PathHash: pathkey.Hash(st.ID, name), StorageKey: "/" + name,
+			Type: model.NodeTypeFile, Size: 9, TransferState: model.TransferStateStaged,
+		})
+		require.NoError(t, err)
+		ids[name] = n.ID
+	}
+
+	dry := callMutate(t, mh, "newfile", dryRunBody("main://", "minutes.docx", "docx"))
+	require.Equal(t, http.StatusOK, dry.Code, dry.Body.String())
+	assert.Equal(t, true, decodeNewFile(t, dry.Body.Bytes())["taken"])
+
+	rec := callMutate(t, mh, "newfile", newFileBody("main://", "minutes", "docx"))
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	got := decodeNewFile(t, rec.Body.Bytes())
+	assert.Equal(t, "NAME_TAKEN", got["code"])
+	assert.Equal(t, "minutes (3).docx", got["suggested"])
+	_, err := os.Stat(filepath.Join(dir, "minutes.docx"))
+	assert.True(t, os.IsNotExist(err), "the document was written where the upload is going")
+	for name, id := range ids {
+		n, err := store.GetNodeByPath(context.Background(), st.ID, pathkey.Hash(st.ID, name))
+		require.NoError(t, err)
+		assert.Equal(t, id, n.ID)
+		assert.Equal(t, model.TransferStateStaged, n.TransferState)
+	}
 }
 
 // A dry run is held to every refusal the create makes - a name that is not

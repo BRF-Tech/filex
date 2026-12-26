@@ -23,8 +23,8 @@ SSO/LDAP, mandantenfähig, verschlüsselte Ordner, einbettbare Webkomponente, De
 <sub>Dies ist eine Übersetzung der [englischen README](README.md); wo die beiden voneinander abweichen, gilt der englische Text. Sie wurde maschinell übersetzt, eine Durchsicht durch Muttersprachler steht noch aus - Korrekturen sind willkommen. Die Dokumente, auf die sie verweist, sind auf Englisch.</sub>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://filex.sh/shots/explorer-grid-dark.ff7a02b49f27.png">
-  <img src="https://filex.sh/shots/explorer-grid-light.475b0b61faab.png" alt="filex-Explorer - Raster mit Vorschaubildern" width="900">
+  <source media="(prefers-color-scheme: dark)" srcset="https://filex.sh/shots/explorer-grid-dark.8dddcb062978.png">
+  <img src="https://filex.sh/shots/explorer-grid-light.098656cbc122.png" alt="filex-Explorer - Raster mit Vorschaubildern" width="900">
 </picture>
 
 </div>
@@ -200,7 +200,7 @@ ihren Grenzen und der Anleitung, die sie beschreibt, steht in [docs/FEATURES.md]
 
 Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](docs/FEATURES.md#the-explorer).
 
-<p align="center"><img src="https://filex.sh/shots/driveshell/driveshell-hero-1440.a4619bd462b3.png" alt="Die filex-Shell" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/driveshell/driveshell-hero-1440.ad7477ce5a5e.png" alt="Die filex-Shell" width="860"></p>
 
 <details>
 <summary><b>Screenshots des Explorers</b> - die Shell, die Suche, die Navigation, Tags, der Papierkorb, die Glocke, Designs, Symlinks, CSV in ONLYOFFICE</summary>
@@ -209,14 +209,14 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
 <tr>
 <td width="50%" valign="top">
 
-![Die filex-Shell](https://filex.sh/shots/driveshell/driveshell-hero-1440.a4619bd462b3.png)
+![Die filex-Shell](https://filex.sh/shots/driveshell/driveshell-hero-1440.ad7477ce5a5e.png)
 
 <sub>Die Shell - wo alle landen</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Einen Ordner durchsuchen](https://filex.sh/shots/driveshell/driveshell-search-1440.2536c373425f.png)
+![Einen Ordner durchsuchen](https://filex.sh/shots/driveshell/driveshell-search-1440.46d7ebc14cf7.png)
 
 <sub>Diesen Ordner durchsuchen; `⌘K` / `Ctrl K` übergibt die Suchanfrage an die Befehlspalette</sub>
 
@@ -225,7 +225,7 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
 <tr>
 <td width="50%" valign="top">
 
-![Navigationsbereich](https://filex.sh/shots/sidenav/sidenav-expanded-1440.e96ea7e98388.png)
+![Navigationsbereich](https://filex.sh/shots/sidenav/sidenav-expanded-1440.bb13987c6fab.png)
 
 <sub>Navigationsbereich - Start, Mit mir geteilt, Meine Freigaben, Zuletzt verwendet, Favoriten, Papierkorb und die Speicher, die Sie erreichen können</sub>
 
@@ -241,14 +241,14 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
 <tr>
 <td width="50%" valign="top">
 
-![Persönliche Tags und Team-Tags](https://filex.sh/shots/tags/tags-kinds-1440.a4504c43e5cb.png)
+![Persönliche Tags und Team-Tags](https://filex.sh/shots/tags/tags-kinds-1440.60808c86b8b0.png)
 
 <sub>Tags - Ihre eigenen oder die Ihres Teams; ein Tag öffnet alle Dateien, die es tragen, aus allen Ordnern, in denen sie liegen</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Die Ansicht „Papierkorb“](https://filex.sh/shots/sidenav/view-trash-1440.40f8904b147f.png)
+![Die Ansicht „Papierkorb“](https://filex.sh/shots/sidenav/view-trash-1440.85502b44ac24.png)
 
 <sub>Papierkorb - was gelöscht wurde, woher es kam und wie viel Zeit bleibt, bis es verschwindet</sub>
 
@@ -257,14 +257,14 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
 <tr>
 <td width="50%" valign="top">
 
-![Die Glocke mit ihrem Badge für Ungelesenes, geöffnet](https://filex.sh/shots/signing/bell-badge-1440.389d935ffdd1.png)
+![Die Glocke mit ihrem Badge für Ungelesenes, geöffnet](https://filex.sh/shots/signing/bell-badge-1440.f31221f19fe9.png)
 
 <sub>Die Glocke - darauf die Zahl der ungelesenen Benachrichtigungen, jede Zeile führt an den Ort, den sie nennt</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Die vollständige Liste der Benachrichtigungen über dem Explorer](https://filex.sh/shots/signing/notifications-list-1440.883f01b4ba0d.png)
+![Die vollständige Liste der Benachrichtigungen über dem Explorer](https://filex.sh/shots/signing/notifications-list-1440.f6df7574cc37.png)
 
 <sub>Alle Ihre Benachrichtigungen, im Explorer - für alle, nicht nur für Administratoren</sub>
 
@@ -273,14 +273,14 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
 <tr>
 <td width="50%" valign="top">
 
-![Der Design-Editor](https://filex.sh/shots/appearance/theme-editor-1440.867a94807e72.png)
+![Der Design-Editor](https://filex.sh/shots/appearance/theme-editor-1440.419f2214b784.png)
 
 <sub>Darstellung - stellen Sie ein Design in Ihren eigenen Farben zusammen, mit Vorschau, während Sie tippen</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Der Explorer trägt das Design des Betreibers](https://filex.sh/shots/appearance/themed-explorer-1440.abc278616daa.png)
+![Der Explorer trägt das Design des Betreibers](https://filex.sh/shots/appearance/themed-explorer-1440.e393c1ca900b.png)
 
 <sub>Ist es als Standard festgelegt, trägt es der Explorer bei allen…</sub>
 
@@ -289,14 +289,14 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
 <tr>
 <td width="50%" valign="top">
 
-![Die Anmeldeseite trägt das Design des Betreibers](https://filex.sh/shots/appearance/themed-signin-1440.ba8414f786b2.png)
+![Die Anmeldeseite trägt das Design des Betreibers](https://filex.sh/shots/appearance/themed-signin-1440.227f596af0ac.png)
 
 <sub>…und die Anmeldeseite, bevor sich irgendjemand angemeldet hat</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Ein Symlink, der den Speicher verlässt, gekennzeichnet](https://filex.sh/shots/symlinks/symlink-badge-1440.82a105d4239e.png)
+![Ein Symlink, der den Speicher verlässt, gekennzeichnet](https://filex.sh/shots/symlinks/symlink-badge-1440.0a5d59ef0b6a.png)
 
 <sub>Ein Symlink, dem filex nicht folgt, sagt das - in der Dateiliste und in Worten in seinen Details</sub>
 
@@ -350,7 +350,7 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
 
 Alle Funktionen zu Speicher und Protokollen im Detail: [docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols).
 
-<p align="center"><img src="https://filex.sh/shots/sidenav/connect-1440.70f5479ce74e.png" alt="So verbinden Sie sich" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/sidenav/connect-1440.8f57047b82c6.png" alt="So verbinden Sie sich" width="860"></p>
 
 <details>
 <summary><b>Screenshots zu Speicher und Protokollen</b> - die Verbindungsanleitungen, API-Schlüssel, ein Speicher-Plug-in und filex-watch</summary>
@@ -359,14 +359,14 @@ Alle Funktionen zu Speicher und Protokollen im Detail: [docs/FEATURES.md → Sto
 <tr>
 <td width="50%" valign="top">
 
-![So verbinden Sie sich](https://filex.sh/shots/sidenav/connect-1440.70f5479ce74e.png)
+![So verbinden Sie sich](https://filex.sh/shots/sidenav/connect-1440.8f57047b82c6.png)
 
 <sub>So verbinden Sie sich - die Anleitungen, aus *Ihrer* Installation erzeugt</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![API-Schlüssel](https://filex.sh/shots/sidenav/apikeys-minted-1440.c815e76cdb46.png)
+![API-Schlüssel](https://filex.sh/shots/sidenav/apikeys-minted-1440.be47a7d02127.png)
 
 <sub>API-Schlüssel - erstellen Sie Ihre eigenen, im Explorer oder in einer Einbettung (Sitzung oder Schlüssel einer Person; eine Einbettung, die über einen Proxy mit einem gemeinsamen *App*-Schlüssel läuft, bekommt diesen Eintrag nicht)</sub>
 
@@ -375,14 +375,14 @@ Alle Funktionen zu Speicher und Protokollen im Detail: [docs/FEATURES.md → Sto
 <tr>
 <td width="50%" valign="top">
 
-![Verbindungsanleitung](https://filex.sh/shots/connections-guide.3999cf32c3d9.png)
+![Verbindungsanleitung](https://filex.sh/shots/connections-guide.c1e1ebac0b3f.png)
 
 <sub>filex von allem aus erreichen - S3, SFTP, FTPS, NFS, WebDAV. Jeder Befehl wird aus *Ihrer* Installation erzeugt</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Plug-ins](https://filex.sh/shots/admin-plugins.6bd96bf65745.png)
+![Plug-ins](https://filex.sh/shots/admin-plugins.5cbcbc39bd8c.png)
 
 <sub>Ein Speicher, den filex nicht mitliefert - unter **Plug-ins → Speicher-Plug-ins** als Plug-in installiert, das sein eigenes Konfigurationsformular beschreibt</sub>
 
@@ -432,7 +432,7 @@ Alle Funktionen zu Speicher und Protokollen im Detail: [docs/FEATURES.md → Sto
 
 Alle Funktionen zu Freigaben und Schutz im Detail: [docs/FEATURES.md → Sharing and protection](docs/FEATURES.md#sharing-and-protection).
 
-<p align="center"><img src="https://filex.sh/shots/public-share.0e3ba07f7c88.png" alt="Ein öffentlicher Freigabelink, wie ihn der Empfänger sieht" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/public-share.10cfbdafd520.png" alt="Ein öffentlicher Freigabelink, wie ihn der Empfänger sieht" width="860"></p>
 
 <details>
 <summary><b>Screenshots zu Freigaben und Schutz</b> - der Dialog „Teilen“, was der Empfänger sieht, Meine Freigaben, wer verschlüsseln darf</summary>
@@ -441,7 +441,7 @@ Alle Funktionen zu Freigaben und Schutz im Detail: [docs/FEATURES.md → Sharing
 <tr>
 <td width="50%" valign="top">
 
-![Der Dialog „Teilen“](https://filex.sh/shots/share-modal.d5cc379442bd.png)
+![Der Dialog „Teilen“](https://filex.sh/shots/share-modal.9e5330030b6b.png)
 
 <sub>Freigaben - PIN, Ablaufdatum, Download-Limit, `curl`-Einzeiler</sub>
 
@@ -457,7 +457,7 @@ Alle Funktionen zu Freigaben und Schutz im Detail: [docs/FEATURES.md → Sharing
 <tr>
 <td width="50%" valign="top">
 
-![Ein öffentlicher Freigabelink, wie ihn der Empfänger sieht](https://filex.sh/shots/public-share.0e3ba07f7c88.png)
+![Ein öffentlicher Freigabelink, wie ihn der Empfänger sieht](https://filex.sh/shots/public-share.10cfbdafd520.png)
 
 <sub>…und was die Person am anderen Ende öffnet. filex hat EINEN Bildschirm nach außen - eine geteilte Datei, ein Ordner, eine Dateianforderung, die Unterschriftsseite einer App und die PIN vor jedem davon sind alle diese Seite, im Namen Ihrer Instanz</sub>
 
@@ -473,14 +473,14 @@ Alle Funktionen zu Freigaben und Schutz im Detail: [docs/FEATURES.md → Sharing
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Freigaben, das Menü „Aktionen“ einer Zeile geöffnet](https://filex.sh/shots/signing/admin-table-actions-1440.d4440f614252.png)
+![Admin → Freigaben, das Menü „Aktionen“ einer Zeile geöffnet](https://filex.sh/shots/signing/admin-table-actions-1440.ec1f3484ce89.png)
 
 <sub>Jede Tabelle im Adminbereich - ein angeheftetes Menü **Aktionen** pro Zeile, dasselbe Menü, das sich über das ⋮ des Explorers öffnet</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin → Verschlüsselung: die Genehmigungsrichtlinie und drei wartende Anfragen](https://filex.sh/shots/encryption/admin-encryption-1440.35606d99b816.png)
+![Admin → Verschlüsselung: die Genehmigungsrichtlinie und drei wartende Anfragen](https://filex.sh/shots/encryption/admin-encryption-1440.05d9aab27f49.png)
 
 <sub>Wer verschlüsseln darf - aus, nur Administratoren, alle, deren Rolle es erlaubt, oder nach Genehmigung durch einen Administrator; die wartenden Anfragen, jeweils mit der Angabe, wer gefragt hat und warum ([wer verschlüsseln darf](docs/E2E-ENCRYPTION.md#who-may-encrypt))</sub>
 
@@ -524,7 +524,7 @@ Alle Funktionen zu Freigaben und Schutz im Detail: [docs/FEATURES.md → Sharing
 
 Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People and access](docs/FEATURES.md#people-and-access).
 
-<p align="center"><img src="https://filex.sh/shots/roles/roles-list-1440.6bb0779b66e3.png" alt="Admin → Rollen: die integrierten Rollen und zwei benutzerdefinierte" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/roles/roles-list-1440.915c7afc5f69.png" alt="Admin → Rollen: die integrierten Rollen und zwei benutzerdefinierte" width="860"></p>
 
 <details>
 <summary><b>Screenshots zu Personen und Zugriff</b> - Rollen, Gruppen, Anmeldesicherheit, ein gesperrtes Konto, Bot-Schutz, der Adminbereich und sein Menü</summary>
@@ -533,14 +533,14 @@ Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People 
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Rollen: die integrierten Rollen und zwei benutzerdefinierte](https://filex.sh/shots/roles/roles-list-1440.6bb0779b66e3.png)
+![Admin → Rollen: die integrierten Rollen und zwei benutzerdefinierte](https://filex.sh/shots/roles/roles-list-1440.915c7afc5f69.png)
 
 <sub>Rollen - Administrator, Benutzer, Betrachter und eigene Rollen: wer sie jeweils hat, was sie erlauben, wo sie je nach Ordner abweichen, ihre Einschränkungen ([docs/PERMISSIONS.md](docs/PERMISSIONS.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin → Gruppen](https://filex.sh/shots/groups/groups-list-1440.22ff57b029f5.png)
+![Admin → Gruppen](https://filex.sh/shots/groups/groups-list-1440.8e0f1942b237.png)
 
 <sub>Gruppen - benannte Mengen von Personen mit Ordnerzugriff und einer Rolle; Mitglieder von Hand oder im Gleichschritt mit den Gruppen, die eine Anmeldung mitbringt ([docs/GROUPS.md](docs/GROUPS.md))</sub>
 
@@ -556,7 +556,7 @@ Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People 
 </td>
 <td width="50%" valign="top">
 
-![Admin → Anmeldesicherheit](https://filex.sh/shots/loginsecurity/login-security-1440.70f2a2a76257.png)
+![Admin → Anmeldesicherheit](https://filex.sh/shots/loginsecurity/login-security-1440.41a6ca41ee53.png)
 
 <sub>Anmeldesicherheit - die Begrenzung der Anmeldeversuche und die erlaubten Adressen, die nie mitgezählt werden; vertrauenswürdige Proxys, die Sperren und das Anmeldeprotokoll folgen auf derselben Seite ([Begrenzung der Anmeldeversuche](docs/CONFIGURATION.md#sign-in-attempt-limits))</sub>
 
@@ -565,14 +565,14 @@ Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People 
 <tr>
 <td width="50%" valign="top">
 
-![Das Anmeldeformular bei einem gesperrten Konto](https://filex.sh/shots/loginsecurity/login-locked-1440.7e6c904d539f.png)
+![Das Anmeldeformular bei einem gesperrten Konto](https://filex.sh/shots/loginsecurity/login-locked-1440.e5909c412713.png)
 
 <sub>…und was das Anmeldeformular eines gesperrten Kontos sagt, während es die Sperre auf seiner Schaltfläche herunterzählt</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Übersicht im Adminbereich](https://filex.sh/shots/admin-dashboard.33ad20f321b8.png)
+![Übersicht im Adminbereich](https://filex.sh/shots/admin-dashboard.931353a02c7c.png)
 
 <sub>Adminbereich</sub>
 
@@ -581,14 +581,14 @@ Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People 
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Bot-Schutz, im dunklen Design](https://filex.sh/shots/botprotection/bot-protection-dark-1440.74d7e67f1a88.png)
+![Admin → Bot-Schutz, im dunklen Design](https://filex.sh/shots/botprotection/bot-protection-dark-1440.6c9826826cee.png)
 
 <sub>Bot-Schutz - Cloudflare Turnstile oder Google reCAPTCHA, die Schlüssel und die Formulare, die er schützt; ist der Anbieter nicht erreichbar, rechnet der Browser stattdessen kurz einen Proof of Work ([docs/BOT-PROTECTION.md](docs/BOT-PROTECTION.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Das Anmeldeformular mit der Bot-Prüfung über der Schaltfläche](https://filex.sh/shots/botprotection/login-captcha-dark-1440.8da42dcb14c0.png)
+![Das Anmeldeformular mit der Bot-Prüfung über der Schaltfläche](https://filex.sh/shots/botprotection/login-captcha-dark-1440.5a66412377a2.png)
 
 <sub>…und das Anmeldeformular mit der Bot-Prüfung über der Schaltfläche</sub>
 
@@ -597,14 +597,14 @@ Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People 
 <tr>
 <td width="50%" valign="top">
 
-![Startseite der Demo](https://filex.sh/shots/demo-landing.2d43de12d159.png)
+![Startseite der Demo](https://filex.sh/shots/demo-landing.e57148df067c.png)
 
 <sub>Startseite der Demo</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Der Bereich „Einstellungen“ des Adminmenüs, geöffnet über der Seite Admin → Einstellungen → Allgemein](https://filex.sh/shots/megamenu/settings-panel-1440.c7c20eb23133.png)
+![Der Bereich „Einstellungen“ des Adminmenüs, geöffnet über der Seite Admin → Einstellungen → Allgemein](https://filex.sh/shots/megamenu/settings-panel-1440.e2ff1c07905c.png)
 
 <sub>Das Adminmenü - alle Seiten in vier Bereichen, **Dateien & Speicher**, **Personen**, **Einstellungen** (Allgemein, Sicherheit & Daten, Dateiverarbeitung & Integrationen) und **Wartung & Protokolle**, mit einer kurzen Zeile unter jeder Seite; ein Smartphone bekommt dieselben Seiten in einer ausfahrbaren Leiste ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md))</sub>
 
@@ -739,7 +739,7 @@ Pakete und Server auf derselben Version ([docs/API.md](docs/API.md)).
 <tr>
 <td width="50%" valign="top">
 
-![Mit mir geteilt](https://filex.sh/shots/sidenav/view-shared-1440.faf6f6668c20.png)
+![Mit mir geteilt](https://filex.sh/shots/sidenav/view-shared-1440.701985f25b9e.png)
 
 <sub>Mit mir geteilt - Ordner, für die Ihnen andere Zugriff erteilt haben, keine Anleitung zum Einbinden</sub>
 
@@ -834,14 +834,14 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Die PIN-Abfrage des externen Unterzeichners](https://filex.sh/shots/signing/sign-outside-pin-1440.2cd8ccb99483.png)
+![Die PIN-Abfrage des externen Unterzeichners](https://filex.sh/shots/signing/sign-outside-pin-1440.79823cf0f827.png)
 
 <sub>Der Link des Partners - der eine öffentliche Bildschirm von filex, im Namen Ihrer Instanz, hinter einer PIN</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Der externe Unterzeichner füllt seine Felder aus](https://filex.sh/shots/signing/sign-outside-fill-1440.9f50aeb7abef.png)
+![Der externe Unterzeichner füllt seine Felder aus](https://filex.sh/shots/signing/sign-outside-fill-1440.ab00273c647a.png)
 
 <sub>…und was sich dahinter öffnet: nur die eigenen Felder - hier ein Name, getippt in der Schrift, die die anfordernde Person gewählt hat (gezeichnet und hochgeladen sind die beiden anderen)</sub>
 
@@ -850,14 +850,14 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Das gesperrte Dokument mit geöffnetem Bereich „Unterschriften“](https://filex.sh/shots/signing/sign-status-1440.03e8f9125862.png)
+![Das gesperrte Dokument mit geöffnetem Bereich „Unterschriften“](https://filex.sh/shots/signing/sign-status-1440.a6558070f75d.png)
 
 <sub>Solange es im Umlauf ist - das Dokument ist für alle eingefroren, in seinen Details steht, wer unterschrieben hat</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Die Berechtigungsprüfung des Installationsassistenten](https://filex.sh/shots/apps/apps-install-review-1440.613dc297c7aa.png)
+![Die Berechtigungsprüfung des Installationsassistenten](https://filex.sh/shots/apps/apps-install-review-1440.d6a52b807244.png)
 
 <sub>Eine App installieren - jede Berechtigung, die sie verlangt, in klaren Worten, bevor irgendetwas läuft</sub>
 
@@ -866,7 +866,7 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Die Detailansicht einer installierten App](https://filex.sh/shots/apps/apps-detail-1440.b7f6ec845458.png)
+![Die Detailansicht einer installierten App](https://filex.sh/shots/apps/apps-detail-1440.cedd7b041b11.png)
 
 <sub>Eine installierte App - woher sie stammt, ihr Fingerabdruck und jede Berechtigung, die sie hat, in klaren Worten (ihre Einstellungen und ihre Aktionen folgen weiter unten auf der Seite)</sub>
 
@@ -882,7 +882,7 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Die Prüfung bei der Installation einer App mit eigener Oberfläche](https://filex.sh/shots/apps/app-interface-review-1440.877a89c82359.png)
+![Die Prüfung bei der Installation einer App mit eigener Oberfläche](https://filex.sh/shots/apps/app-interface-review-1440.91db6d54bd0c.png)
 
 <sub>Eine App, die ihre eigene Oberfläche mitbringt - die Prüfung zeigt den Fingerabdruck des Pakets, jede Adresse außerhalb davon (eine Live-Adresse ist eine Berechtigung, in Gelb) und was ein Browser nicht versprechen kann</sub>
 
@@ -914,14 +914,14 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Die Liste „Apps“, ein Sprachpaket unter den Apps](https://filex.sh/shots/langpack/apps-list-1440.dbbcf1c0679b.png)
+![Die Liste „Apps“, ein Sprachpaket unter den Apps](https://filex.sh/shots/langpack/apps-list-1440.04bd3eb536fb.png)
 
 <sub>Jede App auf der Instanz, darunter ein **Sprachpaket** - ein Manifest, in dem nichts läuft: Es sagt, wie viel von diesem filex es übersetzt, und mit ihm geht seine Sprache wieder</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Plug-ins → Standard-Apps](https://filex.sh/shots/defaultapps/default-apps-1440.0dd62b519f8f.png)
+![Plug-ins → Standard-Apps](https://filex.sh/shots/defaultapps/default-apps-1440.e2d12479bc23.png)
 
 <sub>Standard-Apps - jeder Dateityp, den außer filex noch etwas verarbeitet: wer ihn öffnet und wer sein Vorschaubild erzeugt, in der Reihenfolge, die Sie festlegen ([Standard-Apps](docs/APP-PLUGINS.md#default-apps-which-app-opens-a-file-and-which-draws-its-thumbnail))</sub>
 
@@ -930,14 +930,14 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Ordner, gezeichnet mit ihren neuesten Dateien](https://filex.sh/shots/thumbnails/folders-grid-1440.47b07144270d.png)
+![Ordner, gezeichnet mit ihren neuesten Dateien](https://filex.sh/shots/thumbnails/folders-grid-1440.72da5981bb84.png)
 
 <sub>Ordnervorschauen - jeder Ordner, gezeichnet mit den drei Dateien, die zuletzt hineingekommen sind; die SVGs zeichnet die integrierte Engine von filex ([docs/thumbnails.md](docs/thumbnails.md#folder-previews))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Die Installationsprüfung, geöffnet über den Link eines Stores](https://filex.sh/shots/store/store-review-1440.3f717d71fb42.png)
+![Die Installationsprüfung, geöffnet über den Link eines Stores](https://filex.sh/shots/store/store-review-1440.bae892877c81.png)
 
 <sub>Installation aus einem Store - dieselbe Prüfung, markiert mit **Aus dem Store …**; der Lizenzschlüssel der kostenpflichtigen App ist nur an seinen ersten Zeichen zu sehen ([Installation aus einem Store](docs/APP-PLUGINS.md#installing-from-a-store))</sub>
 
@@ -946,14 +946,14 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Der erste Link von einem Store: vertrauen?](https://filex.sh/shots/store/store-trust-1440.8fb07862db1a.png)
+![Der erste Link von einem Store: vertrauen?](https://filex.sh/shots/store/store-trust-1440.ab4b9e896eff.png)
 
 <sub>Der erste Link von einem Store - seine Adresse und die Fingerabdrücke seiner Schlüssel, zum Vergleichen, bevor Sie ihm vertrauen ([Vertrauenswürdige Stores](docs/APP-PLUGINS.md#trusted-stores))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Eine angehaltene kostenpflichtige App, das Hinweisband auf einer Seite des Adminbereichs](https://filex.sh/shots/store/store-license-held-1440.6fd145640e0f.png)
+![Eine angehaltene kostenpflichtige App, das Hinweisband auf einer Seite des Adminbereichs](https://filex.sh/shots/store/store-license-held-1440.feb1dcaa0495.png)
 
 <sub>Eine Lizenz, die der Store widerrufen hat - die App angehalten, *Nicht lizenziert*, nichts entfernt, und ein Hinweisband auf jeder Seite des Adminbereichs ([Kostenpflichtige Apps](docs/APP-PLUGINS.md#paid-apps))</sub>
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,11 +19,13 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/drafts"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/syspath"
 	"github.com/brf-tech/filex/backend/internal/testutil/gatetest"
 	"github.com/brf-tech/filex/backend/internal/trash"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // The row gate on the explorer's and the agent's own write paths (issue
@@ -243,4 +246,201 @@ func TestRowGate_TrashRestoreHoldsTheGateUntilTheRowIsLive(t *testing.T) {
 
 	rec = gateAnswer(t, done)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+}
+
+// Every change of a name in a request waits for everybody else's change of the
+// same name, and what puts something there for a file being written there
+// (writehook.Names, Onto): two of them that asked at once both found it free,
+// and the second one's bytes replaced the first one's.
+//
+// Break: take the turn out of any of them - it goes through while the name is
+// somebody else's.
+func TestNameTurn_EveryRequestThatChangesAName(t *testing.T) {
+	bg := context.Background()
+	item := func(rel string) []map[string]string { return []map[string]string{{"path": "main://" + rel}} }
+	manager := func(action string, body map[string]any) func(*testing.T, *gateRig) *httptest.ResponseRecorder {
+		body["path"] = "main://"
+		if action == "move" {
+			body["path"] = "main://Docs"
+		}
+		return func(t *testing.T, g *gateRig) *httptest.ResponseRecorder {
+			return gateAnswer(t, gateServe(t, bg, g.mh.Mutate, "/api/files/manager?action="+action, body))
+		}
+	}
+	rename := manager("rename", map[string]any{"item": "main://a.txt", "name": "b.txt"})
+	move := manager("move", map[string]any{"items": item("a.txt")})
+	aiMove := func(t *testing.T, g *gateRig) *httptest.ResponseRecorder {
+		return gateAnswer(t, gateServe(t, bg, handlers.NewAI(g.store, g.resolve, nil, "").Move,
+			"/api/ai/move", map[string]any{"src": "main://a.txt", "dst": "main://b.txt"}))
+	}
+	for _, c := range []struct {
+		name, rel string
+		// writer: what the change puts at rel waits for a file being written there.
+		writer bool
+		change func(*testing.T, *gateRig) *httptest.ResponseRecorder
+	}{
+		{"a rename, its new name", "b.txt", true, rename},
+		{"a rename, its old name", "a.txt", false, rename},
+		{"a move, where it goes", "Docs/a.txt", true, move},
+		{"a move, what it takes away", "a.txt", false, move},
+		{"a delete", "a.txt", false, manager("delete", map[string]any{"items": item("a.txt")})},
+		{"a new document", "yeni.txt", true, manager("newfile", map[string]any{"name": "yeni", "type": "txt"})},
+		{"the agent's move, where it goes", "b.txt", true, aiMove},
+		{"the agent's move, what it takes away", "a.txt", false, aiMove},
+		{"the agent's delete", "a.txt", false, func(t *testing.T, g *gateRig) *httptest.ResponseRecorder {
+			return gateAnswer(t, gateServe(t, bg, handlers.NewAI(g.store, g.resolve, nil, "").Delete,
+				"/api/ai/delete", map[string]any{"path": "main://a.txt"}))
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			run := func(wait func(*testing.T, int64, string, func())) {
+				g := newGateRig(t)
+				g.dir(t, "Docs")
+				g.file(t, "a.txt", "a")
+				var rec *httptest.ResponseRecorder
+				wait(t, g.st.ID, c.rel, func() { rec = c.change(t, g) })
+				require.NotNil(t, rec)
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			}
+			run(gatetest.WaitsForName)
+			if c.writer {
+				run(gatetest.WaitsForWriter)
+			}
+		})
+	}
+	t.Run("a draft's save", func(t *testing.T) {
+		g := newGateRig(t)
+		_, key, reqCtx := g.draftOf(t)
+		var rec *httptest.ResponseRecorder
+		gatetest.WaitsForName(t, g.st.ID, "Docs/doc.txt", func() {
+			rec = gateAnswer(t, gateServe(t, reqCtx, g.mh.SaveDraft, "/api/files/drafts/"+key+"/save", map[string]any{}))
+		})
+		require.NotNil(t, rec)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	})
+	t.Run("a restore", func(t *testing.T) {
+		g := newGateRig(t)
+		a := g.file(t, "a.txt", "a")
+		rec := callMutate(t, g.mh, "delete", map[string]any{"path": "main://", "items": item("a.txt")})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		th := handlers.NewTrash(trash.New(g.store, g.resolve, nil), g.store)
+		gatetest.WaitsForName(t, g.st.ID, "a.txt", func() {
+			rec = gateAnswer(t, gateServe(t, bg, th.Restore, "/api/files/manager/restore", map[string]any{"node_id": a.ID}))
+		})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.False(t, g.inTrash(a.ID))
+	})
+	t.Run("an app's output", func(t *testing.T) {
+		g := newGateRig(t)
+		apps := handlers.NewAppPlugins(nil, g.store, nil, nil, g.resolve, nil, nil)
+		var rel string
+		var err error
+		gatetest.WaitsForName(t, g.st.ID, "cikti.pdf", func() {
+			rel, err = apps.CommitSibling(bg, g.st.ID, "", "cikti.pdf", strings.NewReader("x"), 1, nil)
+		})
+		require.NoError(t, err)
+		require.Equal(t, "cikti.pdf", rel)
+	})
+}
+
+// Whoever waited asks again, and does not replace what took the name.
+func TestNameTurn_TheNameIsTakenMeanwhile(t *testing.T) {
+	bg := context.Background()
+	for _, c := range []struct {
+		name, rel string
+		code      int
+		action    string
+		body      map[string]any
+	}{
+		{"a rename is refused", "b.txt", http.StatusConflict, "rename", map[string]any{"path": "main://", "item": "main://a.txt", "name": "b.txt"}},
+		{"a new document is refused", "yeni.txt", http.StatusConflict, "newfile", map[string]any{"path": "main://", "name": "yeni", "type": "txt"}},
+		{"a move steps aside", "Docs/a.txt", http.StatusOK, "move", map[string]any{"path": "main://Docs", "items": []map[string]string{{"path": "main://a.txt"}}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := newGateRig(t)
+			g.dir(t, "Docs")
+			g.file(t, "a.txt", "mine")
+			held, err := writehook.Onto(bg, time.Second, g.st.ID, c.rel)
+			require.NoError(t, err)
+			defer held()
+			done := gateServe(t, bg, g.mh.Mutate, "/api/files/manager?action="+c.action, c.body)
+			time.Sleep(300 * time.Millisecond) // it has asked, and found the name free
+			g.file(t, c.rel, "theirs")
+			held()
+			rec := gateAnswer(t, done)
+			require.Equal(t, c.code, rec.Code, rec.Body.String())
+			require.Equal(t, "theirs", g.read(t, c.rel))
+			if c.action == "move" {
+				require.Equal(t, "mine", g.read(t, "Docs/a-copy.txt"))
+			} else {
+				require.Equal(t, "mine", g.read(t, "a.txt"))
+			}
+		})
+	}
+}
+
+// A name that is never let go is answered, not waited for without end: 503,
+// and the same request goes through later.
+func TestNameTurn_BusyIsAnswered(t *testing.T) {
+	was := writehook.NameWait
+	writehook.NameWait = 50 * time.Millisecond
+	t.Cleanup(func() { writehook.NameWait = was })
+	g := newGateRig(t)
+	g.file(t, "a.txt", "a")
+	held, err := writehook.Names(context.Background(), time.Second, g.st.ID, "a.txt")
+	require.NoError(t, err)
+	defer held()
+	rec := g.rename(t, "a.txt", "b.txt")
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+	require.Equal(t, "a", g.read(t, "a.txt"))
+	held()
+	rec = g.rename(t, "a.txt", "b.txt")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+}
+
+// A restore whose place somebody else is changing is told to try again, and the
+// entry stays in the trash.
+func TestNameTurn_ABusyRestoreIsAnswered(t *testing.T) {
+	was := writehook.NameWait
+	writehook.NameWait = 50 * time.Millisecond
+	t.Cleanup(func() { writehook.NameWait = was })
+	g := newGateRig(t)
+	a := g.file(t, "a.txt", "a")
+	rec := callMutate(t, g.mh, "delete", map[string]any{
+		"path": "main://", "items": []map[string]string{{"path": "main://a.txt"}},
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	th := handlers.NewTrash(trash.New(g.store, g.resolve, nil), g.store)
+	restore := func() *httptest.ResponseRecorder {
+		return gateAnswer(t, gateServe(t, context.Background(), th.Restore, "/api/files/manager/restore",
+			map[string]any{"node_id": a.ID}))
+	}
+	held, err := writehook.Names(context.Background(), time.Second, g.st.ID, "a.txt")
+	require.NoError(t, err)
+	defer held()
+	rec = restore()
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+	require.True(t, g.inTrash(a.ID), "the refused restore took the entry out of the trash")
+	held()
+	rec = restore()
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, "a", g.read(t, "a.txt"))
+}
+
+// A move passes over a name that stays somebody else's, and answers: it used to
+// choose that name again under the gate and go round.
+func TestNameTurn_AMovePassesOverANameThatStaysHeld(t *testing.T) {
+	was := ops.PickWait
+	ops.PickWait = 50 * time.Millisecond
+	t.Cleanup(func() { ops.PickWait = was })
+	g := newGateRig(t)
+	g.dir(t, "Docs")
+	g.file(t, "a.txt", "mine")
+	held, err := writehook.Onto(context.Background(), time.Second, g.st.ID, "Docs/a.txt")
+	require.NoError(t, err)
+	defer held()
+	rec := gateAnswer(t, gateServe(t, context.Background(), g.mh.Mutate, "/api/files/manager?action=move",
+		map[string]any{"path": "main://Docs", "items": []map[string]string{{"path": "main://a.txt"}}}))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, "mine", g.read(t, "Docs/a-copy.txt"))
 }

@@ -380,6 +380,9 @@ func (s *Service) dropped(ctx context.Context, node *model.Node, key string) boo
 	return b != nil && b.nodeID == node.ID && b.drop
 }
 
+// errStale is SaveStale as the refusal of a write.
+var errStale = errors.New("onlyoffice: the document changed while it was edited")
+
 // verdict is what becomes of the save of the session with this key. Read from
 // the database (a decision).
 func (s *Service) verdict(ctx context.Context, drv storage.Driver, node *model.Node, key string) SaveVerdict {

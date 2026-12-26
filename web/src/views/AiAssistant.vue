@@ -12,9 +12,10 @@
 import { computed, onMounted, ref } from 'vue';
 import { CheckCircle2, KeyRound, Save, Sparkles, TestTube2, XCircle } from 'lucide-vue-next';
 import { useI18n } from 'vue-i18n';
-import { ChoiceButtons, type ChoiceOption } from '@brftech/filex-core';
+import { ChoiceButtons } from '@brftech/filex-core';
 import { AssistantAdminApi, type AssistantSettings, type AssistantTestResult } from '@/api/assistant';
 import { extractError } from '@/api/client';
+import { useAiProviders } from '@/composables/useAiProviders';
 import { useToastStore } from '@/stores/toast';
 import Button from '@/components/ui/Button.vue';
 import Checkbox from '@/components/ui/Checkbox.vue';
@@ -34,16 +35,7 @@ const apiKey = ref('');
 const clearKey = ref(false);
 const result = ref<AssistantTestResult | null>(null);
 
-/* The provider's name as its maker writes it - a name, not a sentence. */
-const providerNames: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', ollama: 'Ollama' };
-const providerOptions = computed<ChoiceOption[]>(() =>
-  (settings.value?.providers ?? []).map((p) => ({
-    value: p.kind,
-    label: providerNames[p.kind] ?? p.kind,
-    help: t(`assistantAdmin.providerHelp.${p.kind}`),
-  })),
-);
-const current = computed(() => settings.value?.providers.find((p) => p.kind === settings.value?.provider) ?? null);
+const { providerOptions, current } = useAiProviders(settings, (kind) => t(`assistantAdmin.providerHelp.${kind}`));
 /** The models a person can pick with one click: the provider's own list once
  *  a test has fetched it, the suggested ones before. */
 const modelChoices = computed(() => {

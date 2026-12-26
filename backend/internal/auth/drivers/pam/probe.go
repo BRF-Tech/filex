@@ -216,7 +216,7 @@ func (d *Driver) testAccountCheck(ctx context.Context) auth.ProbeCheck {
 	o := classify(res, rerr)
 	switch o.V {
 	case verdictOK:
-		ta.Email = d.email(name, "")
+		ta.Email, ta.Provider, ta.Subject = d.email(name, ""), Name, subjectOf(chk.uid, name)
 		return auth.Check("test_account", auth.ProbeOK, "account", name)
 	case verdictDenied:
 		return d.fail(ctx, "test_account", "wrong_password", "test_account_wrong", o.Detail, "account", name)

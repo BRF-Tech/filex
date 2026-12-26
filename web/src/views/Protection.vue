@@ -23,7 +23,13 @@ import {
   FilePen,
 } from 'lucide-vue-next';
 
-import { ProtectionApi, type ProtectionAntivirus, type ProtectionPatch, type ProtectionSettings } from '@/api/protection';
+import {
+  ProtectionApi,
+  type ProtectionAntivirus,
+  type ProtectionFileCheck,
+  type ProtectionPatch,
+  type ProtectionSettings,
+} from '@/api/protection';
 import { extractError } from '@/api/client';
 import { useToastStore } from '@/stores/toast';
 
@@ -33,6 +39,7 @@ import Badge from '@/components/ui/Badge.vue';
 import Spinner from '@/components/ui/Spinner.vue';
 import Select from '@/components/ui/Select.vue';
 import Toggle from '@/components/ui/Toggle.vue';
+import FileCheckCard from '@/components/settings/FileCheckCard.vue';
 import InstanceSettingsCard from '@/components/settings/InstanceSettingsCard.vue';
 
 const DOCS_URL = 'https://github.com/BRF-Tech/filex/blob/main/docs/PROTECTION.md';
@@ -66,6 +73,8 @@ const draftsMax = ref<number>(1000);
 const savingDrafts = ref(false);
 const errDrafts = ref<string | null>(null);
 const antivirus = ref<ProtectionAntivirus | null>(null);
+// Null = a server from before the file check, and the card is not drawn.
+const fileCheck = ref<ProtectionFileCheck | null>(null);
 // Save-scan window (minutes). Bounds come from the server with the value, so
 // the form enforces exactly what the API enforces.
 const avSaveWindow = ref<number>(30);
@@ -131,6 +140,7 @@ async function load() {
     draftsLimit.value = typeof s.drafts_limit === 'number' ? s.drafts_limit : null;
     draftsMin.value = s.drafts_limit_min ?? 1;
     draftsMax.value = s.drafts_limit_max ?? 1000;
+    fileCheck.value = s.file_check ?? null;
     antivirus.value = s.antivirus ?? { enabled: false, binary: '' };
     avSaveWindow.value = s.antivirus?.save_scan_window_minutes ?? 30;
     avWindowMin.value = s.antivirus?.save_scan_window_min ?? 2;
@@ -452,6 +462,9 @@ function saveVersions() {
           </Button>
         </div>
       </form>
+
+      <!-- The file check: off by default. -->
+      <FileCheckCard v-if="fileCheck" v-model="fileCheck" />
 
       <!-- Antivirus -->
       <div class="card card-body space-y-3">

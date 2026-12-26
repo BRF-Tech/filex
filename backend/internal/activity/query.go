@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -207,4 +208,43 @@ func ptr(n sql.NullInt64) *int64 {
 	}
 	v := n.Int64
 	return &v
+}
+
+// How far back LastWriter looks: what it is asked about is a save somebody else
+// has just met. ⚠ The path has no index, so a file the log does not know would
+// be looked for in every row of its storage; lastWriterRows bounds that.
+const (
+	lastWriterFor  = 7 * 24 * time.Hour
+	lastWriterRows = 100_000
+)
+
+// LastWriter is the account that put the content there that the file at rel
+// has, on any surface: the last one that made, saved or restored it, or put it
+// under that name. 0 when the log does not say, or nobody signed in did it,
+// or what it says was written is not size bytes long: then the file was changed
+// behind filex's back since.
+// Renaming the file away afterwards, as Office does at every save, is nobody's
+// writing.
+func LastWriter(ctx context.Context, storageID int64, rel string, size int64) (int64, error) {
+	r := Default()
+	if r == nil || r.db == nil {
+		return 0, nil
+	}
+	r.Flush()
+	rel = strings.Trim(rel, "/")
+	// Surfaces write a path with and without its leading slash.
+	a, b := rel, "/"+rel
+	var user, wrote sql.NullInt64
+	err := r.db.QueryRowContext(ctx, r.q(`SELECT user_id, size_after FROM file_activity
+		WHERE storage_id = ? AND id > (SELECT COALESCE(MAX(id),0) FROM file_activity) - ? AND at >= ? AND result = ? AND (
+			(path IN (?,?) AND (action IN (?,?,?) OR (action = ? AND COALESCE(dest_path,'') = '')))
+			OR (dest_path IN (?,?) AND action IN (?,?,?)))
+		ORDER BY id DESC LIMIT 1`),
+		storageID, lastWriterRows, time.Now().Add(-lastWriterFor).UnixMilli(), ResultOK,
+		a, b, ActionCreate, ActionModify, ActionVersionRestore, ActionCopy,
+		a, b, ActionCopy, ActionMove, ActionRename).Scan(&user, &wrote)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && wrote.Valid && wrote.Int64 != size) {
+		return 0, nil
+	}
+	return user.Int64, err
 }

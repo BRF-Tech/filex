@@ -108,3 +108,21 @@ func TestResolveInStaysInTheTenant(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, u.ID)
 }
+
+// A person may write the address a realm derives for somebody else's name as
+// their own: until it is confirmed the name goes on meaning the account that
+// holds the username.
+func TestResolveInPassesOverAnAddressNobodyConfirmed(t *testing.T) {
+	const acme = 10
+	m := &memUsers{byID: map[int64]*model.User{
+		1: {ID: 1, Email: "alex@corp.example", Username: "alex", ProviderID: ptr(acme)},
+		2: {ID: 2, Email: "alex@acme.local", Username: "bob", ProviderID: ptr(acme), EmailUnconfirmed: true},
+	}}
+	in := &Tenant{ProviderID: acme, Realm: "acme"}
+	u, err := ResolveIn(context.Background(), m, in, "alex")
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, u.ID)
+	u, err = ResolveIn(context.Background(), m, in, "alex@acme.local")
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, u.ID, "typed in full it is still how that person signs in")
+}

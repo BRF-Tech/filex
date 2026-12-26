@@ -1182,7 +1182,7 @@ kept), and the tenant's administrators answer under Admin → Encryption.
 
 | | |
 |---|---|
-| ![Admin → Encryption: the approval policy and three requests waiting](https://filex.sh/shots/encryption/admin-encryption-1440.35606d99b816.png) | ![Approving a new-folder request](https://filex.sh/shots/encryption/approve-new-folder.2d58b972f592.png) |
+| ![Admin → Encryption: the approval policy and three requests waiting](https://filex.sh/shots/encryption/admin-encryption-1440.05d9aab27f49.png) | ![Approving a new-folder request](https://filex.sh/shots/encryption/approve-new-folder.2d58b972f592.png) |
 | Admin → Encryption under `approval`: the requests waiting, each with its kind, who asked and why. | The answer to a new-folder request says what it opens: one new encrypted folder there, once. |
 | ![The request for an encrypted folder New folder opens, with its reason](https://filex.sh/shots/encryption/request-new-folder.e74894fba30f.png) | |
 | The person's side: *Request an encrypted folder…* in the New folder dialog, a reason written. | |
@@ -1676,8 +1676,9 @@ read content is **off or limited** inside an encrypted folder:
 | **Desktop "keep local" / folder sync pinning** | **Off** - not offered for encrypted folders or their contents |
 | **Reads over DAV / CLI** | Return the raw ciphertext (magic and all). Those surfaces have no key and cannot decrypt |
 | **The AI surface (REST `/api/ai` + MCP)** | Says what it sees and refuses what it cannot do: every row of `file_list` / `file_info` / `file_search` carries `encrypted: true` and `e2e_root`, the key file is never listed, `file_read` and `/api/ai/download` answer `409 E2E_ENCRYPTED` instead of ciphertext, and the key file is never written, moved or deleted from there (`403 RESERVED_NAME`). See [MCP.md](MCP.md#encrypted-folders-and-fxe) |
-| **Writes over DAV / CLI** ⚠ | **Not encrypted.** See [below](#ways-plaintext-still-reaches-the-server) |
-| **Writes over the AI surface and uploaders** | **Refused** with `409 E2E_PLAINTEXT_REFUSED` (since v0.50): `file_write`, `/api/ai/upload`, upload tickets, the zip `file_zip` writes and the files `file_unzip` extracts, and the same for `archive_create` and `archive_extract`. An agent that means it passes `allow_plaintext` and the bytes are stored unencrypted; an [uploader](UPLOADERS.md) (and the deprecated ShareX endpoint) has no such flag |
+| **Writes over WebDAV, SFTP, FTP, NFS and S3** ⚠ | **Not encrypted.** See [below](#ways-plaintext-still-reaches-the-server) |
+| **Uploads through the file API** (your own client, the CLI, desktop sync) | **Refused** with `409 E2E_PLAINTEXT_REFUSED` when the file is not encrypted: the client has to encrypt first, as the explorer does. See [below](#ways-plaintext-still-reaches-the-server) |
+| **Writes over the AI surface and uploaders** | **Refused** with `409 E2E_PLAINTEXT_REFUSED` (since v0.50): `file_write`, `/api/ai/upload`, upload tickets, the zip `file_zip` writes and the files `file_unzip` extracts, and the same for `archive_create` and `archive_extract`. No parameter turns this off (`allow_plaintext` did up to 0.74.3). An [uploader](UPLOADERS.md) and the deprecated ShareX endpoint are refused the same way |
 | **Versioning** | **Works** - versions store ciphertext; a restored version decrypts with the same folder password |
 | **Trash / restore** | **Works** - the bytes are untouched |
 | **ClamAV** | Scans ciphertext, so it finds nothing. Harmless, but do not mistake a clean scan for a scanned file |
@@ -1896,8 +1897,8 @@ Encryption happens in the browser, in the filex web UI. Anything that puts bytes
 into the folder without going through that code path stores them **exactly as
 they arrive** - and the server cannot fix this, because it has no key.
 
-⚠ **A file written into an encrypted folder over WebDAV or the CLI stays
-plaintext** - its content *and* its name. It
+⚠ **A file written into an encrypted folder over WebDAV, SFTP, FTP, NFS or S3
+stays plaintext** - its content *and* its name. It
 sits in the encrypted folder, looks like it belongs there, and is readable by
 anyone with server access. In a level-2 folder the explorer at least notices
 the name: it is shown as written, and **Encryption settings → Fix N names**
@@ -1907,9 +1908,10 @@ renames it. Its content stays plaintext.
 (since v0.50): a write into an encrypted folder answers `409
 E2E_PLAINTEXT_REFUSED` - `file_write`, `/api/ai/upload`, an upload ticket (at
 mint and again at redeem), the archive `file_zip` writes and the files
-`file_unzip` extracts, each member judged before anything lands. An agent that
-means it says `allow_plaintext`, and then the file *is* stored unencrypted,
-exactly as over WebDAV. The rule is `plaintextRefusal` in
+`file_unzip` extracts, each member judged before anything lands. There is no
+way to ask for plaintext there: `allow_plaintext`, which earlier versions took,
+is ignored. The
+rule is `plaintextRefusal` in
 `backend/internal/api/handlers/ai_e2e.go`.
 
 ✅ **The files the server writes itself are refused there too**, with the same
@@ -1920,7 +1922,8 @@ made takes nothing more. An archive being created is judged again just before
 it is written. Extracting an archive leaves out the members that would land
 unencrypted and lists them; the encrypted files, the key file and the sidecars
 of an archived encrypted folder go back in ([Archives](ARCHIVES.md)), except a
-key file that would make an encrypted folder inside another one. Where the
+key file that would make an encrypted folder inside another one, or replace the
+one a folder already has. Where the
 catalogue has no key file for a folder, the storage is asked, for that folder
 and every one above it; when the database or the storage cannot say, nothing is
 written. The rule is in `backend/internal/api/handlers/plaintext_doors.go`.
@@ -1929,6 +1932,10 @@ written. The rule is in `backend/internal/api/handlers/plaintext_doors.go`.
 about that folder, whatever is on screen: a dropped folder that merges with an
 encrypted one, an upload tried again, a link into a folder nobody opened yet.
 Locked, or not answered for, nothing is sent.
+
+A listing believes "no key file there" for ten seconds before it asks the
+storage about that folder again, so opening one folder after another does not
+ask the same questions each time. Whatever writes asks for itself.
 
 ⚠ Three limits of asking the storage:
 
@@ -1943,10 +1950,21 @@ Locked, or not answered for, nothing is sent.
   there" and "not allowed", and filex reads it as "not there"; so does an FTP
   server that leaves dotfiles out of its listings.
 
-⚠ An upload through the ordinary file API is stored as it arrives. The server
-does not look at the bytes, so a client of your own has to encrypt first. The
-same goes for a document that is open in ONLYOFFICE while its folder becomes
-an encrypted one, and for a version kept from before that and restored.
+✅ **An upload through the ordinary file API is looked at.** In an encrypted
+folder a file that does not start as an encrypted file does (the magic of
+[the format](#format-reference)) answers `409 E2E_PLAINTEXT_REFUSED`; only the
+key file and the `.fxl.name` files are taken as they are. That is so for one
+request, for an upload in parts (at commit, and again when its turn comes) and
+for text saved by the editor. A request with several files is refused whole,
+before any of them is written.
+
+⚠ It is the shape that is looked at. The server has no key, so it cannot tell
+whether the file was encrypted with **this** folder's key; a client of your own
+has to see to that.
+
+⚠ Not looked at: a document that is open in ONLYOFFICE while its folder becomes
+an encrypted one, and a version or a trash entry kept from before that and
+restored.
 
 ✅ **Copy, move and paste are no longer one of them.** They used to be the worst
 case, because filex's own UI produced it: paste, drag-and-drop and duplicate are
@@ -1975,9 +1993,9 @@ remembers and another forgets. A zip of the encrypted folder itself is allowed
 and carries its key file, so `filex decrypt` can open it.
 
 **Rule: put files into an encrypted folder only by uploading them through the
-filex web UI, with the folder unlocked.** WebDAV and the CLI *write* surfaces
-are still unguarded (see [Not implemented](#not-implemented)); the AI surface
-refuses unless told `allow_plaintext`, and an uploader always refuses.
+filex web UI, with the folder unlocked.** WebDAV, SFTP, FTP, NFS and S3 *write*
+surfaces are still unguarded (see [Not implemented](#not-implemented)); the file
+API, the AI surface and an uploader refuse.
 
 One mitigation is already in place, and it is only a mitigation: a plaintext
 file that lands in an encrypted folder by one of these routes is **still not
@@ -2065,11 +2083,11 @@ entry with a readable (and meaningless) name, shown as such.
 
 | | |
 |---|---|
-| ![Creating an encrypted folder](https://filex.sh/shots/e2e-recovery/create-encrypted-folder.fbf82bbd84ff.png) | ![The recovery key, shown once](https://filex.sh/shots/e2e-recovery/recovery-key-shown-once.1c5be27e6e76.png) |
+| ![Creating an encrypted folder](https://filex.sh/shots/e2e-recovery/create-encrypted-folder.53bf8b7bace4.png) | ![The recovery key, shown once](https://filex.sh/shots/e2e-recovery/recovery-key-shown-once.cb6404f1e496.png) |
 | Creating the folder. The escrow notice appears only when the installation has escrow on. | The recovery key, shown once. The dialog will not close until you tick that you saved it. |
-| ![The lock screen](https://filex.sh/shots/e2e-recovery/locked-folder.8d3a6296a745.png) | ![Unlocking with a recovery key](https://filex.sh/shots/e2e-recovery/unlock-with-recovery-key.4a3d7fc91fdb.png) |
+| ![The lock screen](https://filex.sh/shots/e2e-recovery/locked-folder.49d9d48b5550.png) | ![Unlocking with a recovery key](https://filex.sh/shots/e2e-recovery/unlock-with-recovery-key.7144aacea4b1.png) |
 | A wrong password, and the way out underneath it. | The recovery-key dialog. The **Escrow key** tab appears only when both the installation and the folder have escrow. |
-| ![The escrow tab](https://filex.sh/shots/e2e-recovery/unlock-with-escrow-key.5c01761ee898.png) | ![The offer to a pre-v0.31 folder](https://filex.sh/shots/e2e-recovery/legacy-folder-upgrade-offer.de286c978ce9.png) |
+| ![The escrow tab](https://filex.sh/shots/e2e-recovery/unlock-with-escrow-key.441d9f46729b.png) | ![The offer to a pre-v0.31 folder](https://filex.sh/shots/e2e-recovery/legacy-folder-upgrade-offer.9881d11cc494.png) |
 | Escrow says up front that the owner will be told. | A folder from before v0.31, just opened by password: the offer is visible, and it discloses the escrow consequence. |
 
 Retake them with
@@ -2253,7 +2271,7 @@ stop doing pointless - and potentially leaky - work:
     `/api/ai` and the MCP tools mark every row `encrypted` / `e2e_root` (the
     same rules as 1, 5 and 10, from `e2eRoots.mark`), refuse to read
     ciphertext (`E2E_ENCRYPTED`), refuse plaintext writes into an encrypted
-    folder without `allow_plaintext` (`E2E_PLAINTEXT_REFUSED`) and copy no
+    folder (`E2E_PLAINTEXT_REFUSED`) and copy no
     encrypted file out of its folder into a zip (`E2E_BOUNDARY`, the guard of
     7). The key file is one name in `internal/syspath` (`E2EKeyFile`): every
     listing leaves it out (`syspath.Unlisted`), and a surface with no key may
@@ -2315,8 +2333,7 @@ limitation you can hit today:
 - **Searching a locked folder, or searching encrypted names from outside the
   folder.** The server cannot; the browser can only once it holds the key.
 - **Encrypting names written over DAV / CLI / AI.** They arrive in the clear
-  (over the AI surface: a folder made with `file_mkdir`, or a file written
-  with `allow_plaintext`); the explorer flags them and can rename them, but
+  (over the AI surface: a folder made with `file_mkdir`); the explorer flags them and can rename them, but
   only when someone opens the folder.
 - **Sharing an encrypted folder.** There is no way to hand a recipient a link
   that also carries the key, so sharing is simply off - and refused by the

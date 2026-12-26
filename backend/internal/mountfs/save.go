@@ -14,7 +14,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/brf-tech/filex/backend/internal/cliclient"
 	"github.com/brf-tech/filex/backend/internal/localname"
@@ -121,7 +123,7 @@ func (c *content) compare(ctx context.Context, remote string, now cliclient.File
 	// seconds - the storage keeps no finer one, or a server before 0.72 does not
 	// say it - two saves can share it.
 	same := there && base.Same(now)
-	if same && base.SameForSure(now) {
+	if (same && base.SameForSure(now)) || (there && base.SameBytes(now)) {
 		return theirsIsBase, nil
 	}
 	if now.Size <= compareMax && (now.Size == size || (baseSum != nil && now.Size == base.Size)) {
@@ -239,10 +241,18 @@ func (c *content) saveBeside(ctx context.Context, rp cliclient.RemotePath) error
 		c.mu.Unlock()
 		f.openMu.Unlock()
 		c.saved(f.uploaded(ctx, raw, rp.Dir().Join(name).String(), name, size))
+		f.tellOther(ctx, was, name, false)
 		f.notice(fmt.Sprintf("%s changed on the server while it was open here. Both are kept: the version saved here is %s", was, now))
 		return errStale
 	}
 	return errStale
+}
+
+// tellOther has the server tell the person whose save this one met. Their
+// program saw nothing of it, and nor did the window of their mount.
+func (f *FS) tellOther(ctx context.Context, p, name string, theirsIsCopy bool) {
+	remote, _ := f.remoteOf(p)
+	f.cfg.Client.ConflictKept(ctx, remote, name, theirsIsCopy)
 }
 
 // keep writes down what could not be uploaded, when the last program that held
@@ -278,9 +288,22 @@ func (c *content) keep() {
 	f.notice(fmt.Sprintf("%s could not be saved (%v). What was written is in %s", c.path, c.failed, dst))
 }
 
+// printable is msg without what a terminal would act on: names in it are other
+// people's (an account's, a file's), and could move the cursor, colour the
+// window or turn the text around.
+func printable(msg string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return -1
+		}
+		return r
+	}, msg)
+}
+
 // notice tells the person at this computer something no program will: Windows
 // throws the answer to a close away, and most programs do not read it.
 func (f *FS) notice(msg string) {
+	msg = printable(msg)
 	slog.Warn("mount: " + msg)
 	if f.cfg.Notice != nil {
 		f.cfg.Notice(msg)

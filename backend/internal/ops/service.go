@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,6 +32,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/trash"
 	"github.com/brf-tech/filex/backend/internal/writegate"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // Op kinds.
@@ -172,10 +174,16 @@ type Op struct {
 	tenant string
 	// An OpThumbRepair row's request and outcome (thumb_repair.go).
 	thumb thumbParams
+	// An OpRenameBatch row's pairs, and the items it has parked so far
+	// (rename_batch.go).
+	renames []RenamePair
+	parked  int
 	// resumed is a row claimed once before, by a process that stopped before
 	// it ended (claimWhere): a rename carries on what it had started
 	// (runRename).
 	resumed bool
+	// hold is the claim this run has on the row (lease.go).
+	hold *hold
 	// putBack: execute returned the row to the queue with the items it had
 	// not reached (putBackFrom), so its lane leaves the storage for the round.
 	putBack bool
@@ -198,6 +206,10 @@ func shape(op *Op) {
 		}
 		op.thumb, op.tenant = p, op.Dest
 		op.Sources, op.Dest = nil, ""
+		return
+	}
+	if op.Kind == OpRenameBatch {
+		shapeRenameBatch(op)
 		return
 	}
 	if op.Kind != OpTrashEmpty {
@@ -248,6 +260,13 @@ type Service struct {
 	// at every claim until it lands (owe), and unread the rows a lane claimed
 	// and could not read back (unreadable). Under claimMu.
 	owed map[int64]func(context.Context) error
+	// proc names this Service in the tokens of its claims (newToken, claims
+	// counts them); holds is the claims it has, by op id; lease is how long
+	// one lasts unheard of, 0: defaultLease (lease.go).
+	proc   string
+	claims atomic.Int64
+	holds  sync.Map
+	lease  time.Duration
 	// untold holds the jobs that ended without the upload committer or the
 	// app runner knowing (tellEnded). Under claimMu.
 	untold []int64
@@ -286,6 +305,9 @@ type Service struct {
 	thumbRepairer ThumbRepairer
 	thumbMu       sync.Mutex
 	thumbDone     sync.Map
+
+	// Imports from another cloud (import_run.go).
+	imports importLane
 
 	// restorer brings a trash entry back for an OpRestore (rename_restore.go).
 	restorer Restorer
@@ -327,6 +349,8 @@ type Job func(ctx context.Context, progress func(done int)) error
 type queuedJob struct {
 	run     Job
 	cleanup func()
+	// hold keeps the waiting row this server's (archiveLaneCond).
+	hold *hold
 }
 
 // DBSync mirrors a completed filesystem operation into the DB node index.
@@ -344,6 +368,9 @@ type DBSync interface {
 	// SyncSoftDelete flags the node deleted and retags it to the trash path
 	// (storage_key keeps the original path so Restore works).
 	SyncSoftDelete(ctx context.Context, storageID int64, src, trashRel string)
+	// SyncLeft lists in the trash what a failed delete left there
+	// (trash.Undo).
+	SyncLeft(ctx context.Context, storageID int64, left []trash.Stray)
 	// SyncHardDelete drops the node's rows (and everything below a folder)
 	// when its bytes are gone for good: the driver could not move it to the
 	// trash and deleted it outright, it was already missing, or a move across
@@ -358,6 +385,13 @@ type DBSync interface {
 	// the copy to the wrong depo — the listing would then show the file
 	// where it is not.
 	SyncCopyAcross(ctx context.Context, srcStorageID int64, src string, dstStorageID int64, dst string)
+}
+
+// SecondRowSync is a DBSync that knows an item catalogued twice: a delete of
+// the row the storage does not take the name of, which failed with cause, drops
+// that row and touches nothing else (protocolsync.SecondRow).
+type SecondRowSync interface {
+	SecondRow(ctx context.Context, storageID int64, drv storage.Driver, src string, cause error) bool
 }
 
 // SetSync wires the DB-sync hook. Call once at boot, before Run.
@@ -504,8 +538,14 @@ func (s *Service) SetDecorator(fn func(ctx context.Context, rows []*Op)) { s.dec
 // said "could not be cancelled" (#282). Now the cancel is noted (claimed), and
 // the lane ends the row instead of starting it (begin) or putting it back
 // (putBack). claimMu keeps the lane from slipping between the looks below.
+//
+// A job another server is working on ends there within seconds
+// (cancelElsewhere).
 func (s *Service) Cancel(ctx context.Context, id int64) (bool, error) {
 	defer s.tellEnded(ctx)
+	if on, err := s.puttingBack(ctx, id); on || err != nil {
+		return on, err
+	}
 	if ok, err := s.cancelQueued(ctx, id); ok || err != nil {
 		if ok {
 			s.tell(ctx, id)
@@ -527,15 +567,86 @@ func (s *Service) Cancel(ctx context.Context, id int64) (bool, error) {
 	if ok {
 		s.untold = append(s.untold, id)
 	}
-	return ok, err
+	if ok || err != nil {
+		return ok, err
+	}
+	return s.cancelElsewhere(ctx, id)
 }
 
+// puttingBack reports whether job id is a cancelled delete that is putting its
+// items back (cancelKey). It is being cancelled already and ends as soon as they
+// are back: ended here, while it waits for its next try (errPutBackLater), it
+// left the rest in the trash with no row to restore it by. One that was put on
+// hold goes on with it.
+func (s *Service) puttingBack(ctx context.Context, id int64) (bool, error) {
+	var status string
+	err := s.db.QueryRowContext(ctx, s.q(
+		`SELECT status FROM pending_ops WHERE id=? AND status IN (?,?,?) AND EXISTS (`+stepOf+`)`),
+		id, StatusPending, StatusRunning, StatusPaused, stepKey(cancelKey)).Scan(&status)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	if status == StatusPaused {
+		_, err = s.ResumeHeld(ctx, id)
+	}
+	return true, err
+}
+
+// putBackFirst is for a Cancel that would end job id's row, which held (SQL)
+// describes, without a run of it: a delete an earlier run was cut off in has
+// items partly in the trash, with no row to restore them by. It is noted as
+// cancelled (cancelKey) and waits for a run, which puts them back and ends it.
+// set and args are more to write on the row then. False: the row is not such a
+// one, and nothing was written. ⚠ Only once a Cancel has come: a delete that
+// waits already is noted too, whatever held says.
+//
+// ⚠ One transaction, the row first: a lane that claims the row, in this server
+// or another, has done so before the note, and then this finds nothing, or
+// reads the note when it runs.
+func (s *Service) putBackFirst(ctx context.Context, id int64, set string, args []any, held string, by ...any) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, s.q(`UPDATE pending_ops SET status='pending', error='', started_at=NULL`+progressed+released+set+` WHERE id=? AND kind='`+OpDelete+`' AND `+held),
+		slices.Concat(args, []any{id}, by)...); err != nil {
+		return false, err
+	}
+	// Asked, not counted (renew). An item's step holds its key in the trash until
+	// the item is there whole (trashItem, noteTrashed); the other steps of a
+	// delete are named here.
+	var half int
+	if err := tx.QueryRowContext(ctx, s.q(`SELECT COUNT(*) FROM op_transfer_steps WHERE op_id=? AND payload<>? AND step_key NOT IN (?,?,?) AND EXISTS (SELECT 1 FROM pending_ops WHERE id=? AND kind='`+OpDelete+`' AND status='pending')`),
+		id, trashedMark, stepKey(cancelKey), stepKey(baseKey), stepKey(failureKey), id).Scan(&half); err != nil || half == 0 {
+		return false, err
+	}
+	if err := (&journal{s: s, op: &Op{ID: id}}).putIn(ctx, tx, cancelKey, trashedMark); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	s.poke()
+	return true, nil
+}
+
+// stepOf finds a step (stepKey) of a row of pending_ops.
+const stepOf = `SELECT 1 FROM op_transfer_steps WHERE op_transfer_steps.op_id=pending_ops.id AND op_transfer_steps.step_key=?`
+
 // cancelQueued marks a pending row cancelled, and reports whether it was
-// pending.
+// pending. Never one that is putting its items back (puttingBack); a delete that
+// has items to put back waits on for that (putBackFirst).
 func (s *Service) cancelQueued(ctx context.Context, id int64) (bool, error) {
+	if waits, err := s.putBackFirst(ctx, id, "", nil, `status IN ('pending','paused')`); waits || err != nil {
+		return waits, err
+	}
 	res, err := s.db.ExecContext(ctx, s.q(
-		`UPDATE pending_ops SET status=?, finished_at=CURRENT_TIMESTAMP WHERE id=? AND status IN (?,?)`),
-		StatusCancelled, id, StatusPending, StatusPaused)
+		`UPDATE pending_ops SET status=?, finished_at=CURRENT_TIMESTAMP WHERE id=? AND status IN (?,?) AND NOT EXISTS (`+stepOf+`)`),
+		StatusCancelled, id, StatusPending, StatusPaused, stepKey(cancelKey))
 	if err != nil {
 		return false, err
 	}
@@ -572,6 +683,7 @@ func (s *Service) dropCancelled(id int64) {
 	queued := s.jobs[id]
 	delete(s.jobs, id)
 	s.jobsMu.Unlock()
+	s.quit(queued.hold)
 	if queued.cleanup != nil {
 		queued.cleanup()
 	}
@@ -590,14 +702,20 @@ func (s *Service) begin(op *Op, ch *cancelHandle) (cancelled bool) {
 	defer s.claimMu.Unlock()
 	cancelled = s.claimed[op.ID]
 	delete(s.claimed, op.ID)
-	if !cancelled && !finishesOnceStarted(op.Kind) {
-		s.cancels.Store(op.ID, ch)
+	if !cancelled {
+		op.hold.steer(ch)
+		if !finishesOnceStarted(op.Kind) {
+			s.cancels.Store(op.ID, ch)
+		}
 	}
 	return cancelled
 }
 
 type cancelHandle struct {
-	cancel    func()
+	cancel func()
+	// cut ends the job's context without it being a Cancel: the job's row may
+	// be another server's (lease.go).
+	cut       func()
 	cancelled atomic.Bool
 	pausing   atomic.Bool
 	// said is closed by the first Cancel. A job's context cannot say it once
@@ -609,6 +727,7 @@ type cancelHandle struct {
 // newCancelHandle is the handle of a job whose context end ends.
 func newCancelHandle(end context.CancelCauseFunc) *cancelHandle {
 	ch := &cancelHandle{said: make(chan struct{})}
+	ch.cut = func() { end(errLeaseLost) }
 	ch.cancel = func() {
 		ch.cancelled.Store(true)
 		ch.once.Do(func() { close(ch.said) })
@@ -642,6 +761,7 @@ func NewForDialect(database *sql.DB, dialect string, resolver func(int64) (stora
 		dialect = "sqlite"
 	}
 	return &Service{
+		proc:            newProc(),
 		db:              database,
 		dialect:         dialect,
 		storageResolver: resolver,
@@ -678,7 +798,7 @@ func (s *Service) q(query string) string {
 	return b.String()
 }
 
-// Migrate prepares the queue for this boot.
+// Migrate checks that the queue's table is there as this version needs it.
 //
 // ⚠ It no longer creates pending_ops. The table is a goose migration like
 // every other (db/migrations/*/00036_pending_ops.sql), because the hand-rolled
@@ -687,23 +807,17 @@ func (s *Service) q(query string) string {
 // PostgreSQL it failed on every boot, the table never existed, and every
 // copy, move and delete died on "relation pending_ops does not exist" while
 // the server reported itself healthy (issue #19).
+//
+// It changes no row. Up to 0.74.1 it put every row left `running` back in the
+// queue, and it is called by whatever opens the server's parts: another server
+// started beside this one, or `filex thumb backfill`, took over the jobs this
+// one was working on. A running queue takes up the jobs whose server is gone
+// (reclaim).
 func (s *Service) Migrate(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, `UPDATE pending_ops SET status='paused' WHERE status='pausing'`); err != nil {
-		return err
-	}
-
-	// Any row left in `running` is from a previous crash — re-queue it. A
-	// rename, a restore or a purge keeps its started_at: it says the job had
-	// begun, which is how a rename knows the half-moved folder holding its
-	// new name is its own (claimWhere, runRename).
-	if _, err := s.db.ExecContext(ctx, `UPDATE pending_ops SET status='pending', started_at=NULL WHERE status='running' AND kind NOT IN (`+finishingKinds+`)`); err != nil {
-		return fmt.Errorf("ops: requeue stale running rows: %w", err)
-	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE pending_ops SET status='pending' WHERE status='running' AND kind IN (`+finishingKinds+`)`); err != nil {
-		return fmt.Errorf("ops: requeue stale running rows: %w", err)
-	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE pending_ops SET status='cancelled', finished_at=CURRENT_TIMESTAMP WHERE status='cancelling'`); err != nil {
-		return fmt.Errorf("ops: finish stale cancelling rows: %w", err)
+	var id int64
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM pending_ops WHERE owner='' AND lease_until IS NULL AND crashes=0 AND furthest=0 LIMIT 1`).Scan(&id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("ops: read the queue: %w", err)
 	}
 	return nil
 }
@@ -749,13 +863,14 @@ func (s *Service) SubmitJobWithCleanup(ctx context.Context, kind string, storage
 
 	// Hold the same lock the worker uses to take the closure. That closes the
 	// small timer-driven race between INSERT and registering the in-memory job.
+	token, asked := s.newToken(), time.Now()
 	s.jobsMu.Lock()
-	id, err := s.insertOp(ctx, kind, storageID, storageID, string(srcJSON), dest, total)
+	id, err := s.insertOp(ctx, token, kind, storageID, storageID, string(srcJSON), dest, total)
 	if err == nil {
 		if s.jobs == nil {
 			s.jobs = make(map[int64]queuedJob)
 		}
-		s.jobs[id] = queuedJob{run: job, cleanup: cleanup}
+		s.jobs[id] = queuedJob{run: job, cleanup: cleanup, hold: s.take(id, kind, token, asked)}
 	}
 	s.jobsMu.Unlock()
 	if err != nil {
@@ -824,7 +939,7 @@ func (s *Service) SubmitTo(ctx context.Context, kind string, storageID, destStor
 		// what it was told under this lock, so it cannot reach the row first.
 		s.settledMu.Lock()
 	}
-	id, err := s.insertOp(ctx, kind, storageID, destStorageID, string(srcJSON), dest, len(sources))
+	id, err := s.insertOp(ctx, "", kind, storageID, destStorageID, string(srcJSON), dest, len(sources))
 	if told {
 		if err == nil {
 			if s.settled == nil {
@@ -847,13 +962,14 @@ func (s *Service) SubmitTo(ctx context.Context, kind string, storageID, destStor
 	return s.Get(ctx, id)
 }
 
-// insertOp writes the row and returns its id.
+// insertOp writes the row and returns its id. owner is the token of the claim
+// the row is born with, "" for a row any server may take (lease.go).
 //
 // ⚠ Two spellings, because there is no portable one: pgx's Result has no
 // LastInsertId at all (it returns an error), so PostgreSQL has to ask the
 // INSERT itself for the id with RETURNING, which in turn is not valid on
 // MySQL.
-func (s *Service) insertOp(ctx context.Context, kind string, storageID, destStorageID int64, srcJSON, dest string, total int) (int64, error) {
+func (s *Service) insertOp(ctx context.Context, owner, kind string, storageID, destStorageID int64, srcJSON, dest string, total int) (int64, error) {
 	// Read the acting identity HERE, where a request context still exists. By
 	// the time the worker picks the row up there is nobody to ask.
 	var actor *int64
@@ -870,15 +986,19 @@ func (s *Service) insertOp(ctx context.Context, kind string, storageID, destStor
 			source = string(b)
 		}
 	}
-	const cols = `INSERT INTO pending_ops (kind, storage_id, dest_storage_id, sources_json, dest, total, status, actor_id, source_json) VALUES (?,?,?,?,?,?,?,?,?)`
+	until := `NULL`
+	if owner != "" {
+		until = s.ahead(s.leaseTime())
+	}
+	cols := `INSERT INTO pending_ops (kind, storage_id, dest_storage_id, sources_json, dest, total, status, actor_id, source_json, owner, lease_until) VALUES (?,?,?,?,?,?,?,?,?,?,` + until + `)`
 	if s.dialect == "postgres" {
 		var id int64
 		err := s.db.QueryRowContext(ctx, s.q(cols+` RETURNING id`),
-			kind, storageID, destStorageID, srcJSON, dest, total, StatusPending, actor, source).Scan(&id)
+			kind, storageID, destStorageID, srcJSON, dest, total, StatusPending, actor, source, owner).Scan(&id)
 		return id, err
 	}
 	res, err := s.db.ExecContext(ctx, cols,
-		kind, storageID, destStorageID, srcJSON, dest, total, StatusPending, actor, source)
+		kind, storageID, destStorageID, srcJSON, dest, total, StatusPending, actor, source, owner)
 	if err != nil {
 		return 0, err
 	}
@@ -1052,10 +1172,20 @@ func (s *Service) Run(ctx context.Context) {
 	s.stopWg.Add(1)
 	go func() { defer s.stopWg.Done(); s.runPruner(ctx, stop) }()
 
+	// The jobs whose server is gone, now and every few seconds (lease.go).
+	began := time.Now()
+	_, err := s.reclaim(ctx, s.nobodys())
+	if err != nil && ctx.Err() == nil {
+		slog.Warn("ops: look for jobs whose server is gone; it is tried again", slog.String("err", err.Error()))
+	}
+	s.stopWg.Add(1)
+	go func() { defer s.stopWg.Done(); s.runReclaimer(ctx, stop, began, err != nil) }()
+
 	// A trash empty the previous process left behind carries on, and so
 	// does a thumbnail repair.
 	s.resumeTrashEmpties(ctx)
 	s.resumeThumbRepairs(ctx)
+	s.resumeImports(ctx)
 
 	// Archive jobs have their own lane beside this one (runArchiveLane), and
 	// so do renames, restores and purges (runFinishingLane) — which Stop does
@@ -1094,8 +1224,8 @@ func (s *Service) Run(ctx context.Context) {
 // it; and a step on a network share that has stopped answering does not end
 // with its context at all. Past the grace the job carries on in the background
 // for as long as the process does; its row stays `running` until the job
-// writes how it ended, and a row still `running` at the next boot is requeued
-// (Migrate) and carried on.
+// writes how it ended, and once the process has ended the next start, or
+// another server, takes the row up and carries on (reclaim).
 func (s *Service) Stop() {
 	s.stopMu.Lock()
 	stop := s.stop
@@ -1111,8 +1241,9 @@ func (s *Service) Stop() {
 	}
 	s.waitLanes()
 	// The last chance of a write that has not landed: past it the next start
-	// takes the row up (Migrate).
+	// takes the row up (reclaim).
 	s.retryOwed(context.Background())
+	s.stopHolds()
 }
 
 // defaultFinishGrace is how long Stop waits for the jobs in hand (see Stop).
@@ -1186,7 +1317,7 @@ func (s *Service) runArchiveLane(ctx context.Context, stop <-chan struct{}) {
 	defer t.Stop()
 	for {
 		for {
-			op, ok, err := s.claimWhere(ctx, `kind IN (`+archiveKinds+`)`)
+			op, ok, err := s.claimWhere(ctx, s.archiveLaneCond())
 			if err != nil {
 				slog.Warn("ops: claim next archive job", slog.String("err", err.Error()))
 				break
@@ -1238,6 +1369,9 @@ func (s *Service) drainLane(ctx context.Context, condition string, wake func()) 
 		if op.putBack && ctx.Err() != nil {
 			return // the server is stopping (returnStopped)
 		}
+		if op.hold.isLost() {
+			continue // not for a judgement: the lease was lost (lease.go)
+		}
 		if op.putBack {
 			s.announce(op, wake)
 			held = append(held, op.StorageID)
@@ -1246,15 +1380,12 @@ func (s *Service) drainLane(ctx context.Context, condition string, wake func()) 
 }
 
 // mainLaneCond selects the main worker's rows (claimNext says which).
-const mainLaneCond = `NOT (` + transferCond + `) AND kind <> 'trash-empty' AND kind <> 'thumb-repair' AND kind NOT IN (` + archiveKinds + `) AND kind NOT IN (` + finishingKinds + `)`
+const mainLaneCond = `NOT (` + transferCond + `) AND kind <> 'trash-empty' AND kind <> 'thumb-repair' AND kind <> 'import' AND kind NOT IN (` + archiveKinds + `) AND kind NOT IN (` + finishingKinds + `)`
 
 // claimNext atomically picks the oldest pending row and marks it running.
 //
-// We do an UPDATE-then-SELECT rather than SELECT FOR UPDATE because SQLite
-// doesn't support row-level locks. The single-writer constraint of SQLite
-// makes this race-free for the common case (one filex node) — for
-// MySQL/Postgres in HA setups this would need a SELECT FOR UPDATE SKIP
-// LOCKED.
+// SQLite has no row locks to take it with; the claim's own UPDATE decides
+// which of two servers has the row (claimRow).
 func (s *Service) claimNext(ctx context.Context) (*Op, bool, error) {
 	// A trash empty is never the worker's: it runs in its own goroutine
 	// (trash_empty.go) and would hold the whole queue for as long as it runs.
@@ -1270,24 +1401,22 @@ func (s *Service) claimNext(ctx context.Context) (*Op, bool, error) {
 func (s *Service) claimWhere(ctx context.Context, cond string) (*Op, bool, error) {
 	s.retryOwed(ctx)
 	for {
-		id, begun, ok, err := s.claimRow(ctx, cond)
+		id, h, begun, ok, err := s.claimRow(ctx, cond)
 		if err != nil || !ok {
 			return nil, false, err
 		}
 		op, err := s.Get(ctx, id)
 		if err != nil {
-			// ⚠ The row is `running` already and nobody will run it. Left so,
-			// it waited for the next boot (Migrate) and said "running" until
-			// then.
+			// ⚠ The row is `running` already and nobody will run it.
 			if ctx.Err() != nil {
-				s.putBack(ctx, &Op{ID: id, resumed: begun})
+				s.putBack(ctx, &Op{ID: id, resumed: begun, hold: h})
 				return nil, false, err
 			}
-			s.unreadable(ctx, &Op{ID: id, resumed: begun}, err)
+			s.unreadable(ctx, &Op{ID: id, resumed: begun, hold: h}, err)
 			cond += ` AND id <> ` + strconv.FormatInt(id, 10)
 			continue
 		}
-		op.resumed = begun
+		op.resumed, op.hold = begun, h
 		s.claimMu.Lock()
 		delete(s.unread, id)
 		s.claimMu.Unlock()
@@ -1306,37 +1435,42 @@ func (s *Service) claimWhere(ctx context.Context, cond string) (*Op, bool, error
 // and the row is taken under claimMu, together with what an earlier claim of
 // it still owed: a put-back that had landed although the database said it had
 // not must not be written again over the run that follows it.
-func (s *Service) claimRow(ctx context.Context, cond string) (id int64, begun, ok bool, err error) {
+func (s *Service) claimRow(ctx context.Context, cond string) (id int64, h *hold, begun, ok bool, err error) {
 	// Never past an earlier job of another lane on the same paths
 	// (path_order.go).
 	cond, ok, err = s.inPathOrder(ctx, cond)
 	if err != nil || !ok {
-		return 0, false, false, err
+		return 0, nil, false, false, err
 	}
 	s.claimMu.Lock()
 	defer s.claimMu.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, false, false, err
+		return 0, nil, false, false, err
 	}
 	defer tx.Rollback()
-	var started int64
-	row := tx.QueryRowContext(ctx, `SELECT id, CASE WHEN started_at IS NULL THEN 0 ELSE 1 END FROM pending_ops WHERE status='pending' AND `+cond+` ORDER BY id ASC LIMIT 1`)
-	if err := row.Scan(&id, &started); err != nil {
+	var (
+		started int64
+		kind    string
+	)
+	row := tx.QueryRowContext(ctx, `SELECT id, kind, CASE WHEN started_at IS NULL THEN 0 ELSE 1 END FROM pending_ops WHERE status='pending' AND `+cond+` ORDER BY id ASC LIMIT 1`)
+	if err := row.Scan(&id, &kind, &started); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return 0, false, false, nil
+			return 0, nil, false, false, nil
 		}
-		return 0, false, false, err
+		return 0, nil, false, false, err
 	}
-	res, err := tx.ExecContext(ctx, s.q(`UPDATE pending_ops SET status=?, started_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'`), StatusRunning, id)
+	token, asked := s.newToken(), time.Now()
+	res, err := tx.ExecContext(ctx, s.q(`UPDATE pending_ops SET status=?, started_at=CURRENT_TIMESTAMP, owner=?, lease_until=`+s.ahead(s.leaseTime())+` WHERE id=? AND status='pending'`), StatusRunning, token, id)
 	if err != nil {
-		return 0, false, false, err
+		return 0, nil, false, false, err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return 0, false, false, nil
+		return 0, nil, false, false, nil
 	}
 	err = tx.Commit()
 	delete(s.owed, id)
+	h = s.take(id, kind, token, asked)
 	if s.claimed == nil {
 		s.claimed = map[int64]bool{}
 	}
@@ -1344,10 +1478,10 @@ func (s *Service) claimRow(ctx context.Context, cond string) (id int64, begun, o
 	if err != nil {
 		// A commit that failed may have landed all the same: the row goes
 		// back if it did.
-		s.putBackLocked(ctx, &Op{ID: id, resumed: started == 1})
-		return 0, false, false, err
+		s.putBackLocked(ctx, &Op{ID: id, resumed: started == 1, hold: h})
+		return 0, nil, false, false, err
 	}
-	return id, started == 1, true, nil
+	return id, h, started == 1, true, nil
 }
 
 // claimHook, when set (SetClaimHook, tests only), runs once a lane has
@@ -1370,6 +1504,7 @@ func (s *Service) execute(ctx context.Context, op *Op) {
 	}
 	if op != nil {
 		ctx = s.withSource(ctx, op.ID)
+		defer s.letGo(op.hold)
 	}
 	if op.Kind == OpArchiveCreate || op.Kind == OpArchiveExtract {
 		ctx, cancelOp := context.WithCancelCause(ctx)
@@ -1429,7 +1564,7 @@ func (s *Service) execute(ctx context.Context, op *Op) {
 			case finishesOnceStarted(op.Kind):
 				op.putBack = s.putBack(parent, op)
 			case s.isCross(op) && s.leave(op.ID, ch):
-				// Migrate has it, and a pause that came for it.
+				// The next start has it, and a pause that came for it.
 			default:
 				s.returnStopped(parent, op, ch, nil)
 			}
@@ -1476,8 +1611,14 @@ func (s *Service) execute(ctx context.Context, op *Op) {
 		ctx = storage.WithTally(ctx, &lp.objects)
 	}
 
+	if op.Kind == OpRenameBatch {
+		// Its steps are its own, in an order of their own (rename_batch.go).
+		s.runRenameBatch(ctx, drv, op)
+		return
+	}
+
 	if s.isCross(op) {
-		op.transfer = &transferRun{handle: ch}
+		op.transfer = &transferRun{handle: ch, quota: s.quotaFor(op)}
 		if s.finishPause(ctx, op) {
 			return
 		}
@@ -1523,7 +1664,12 @@ func (s *Service) execute(ctx context.Context, op *Op) {
 		// job itself still runs in queue order, like every other.
 		var rest []string
 		rest, lastErr = s.runDeletes(ctx, drv, dstDrv, op, ch)
-		if len(rest) > 0 {
+		if errors.Is(lastErr, errPutBackLater) {
+			return // the row stays `running`
+		}
+		if len(rest) > 0 || (ch.cancelled.Load() && !errors.Is(context.Cause(ctx), ErrCancelled)) {
+			// Also when a Cancel came after the stop had ended the context: an
+			// item the stop cut off was not put back (putBackTrashed).
 			s.returnStopped(ctx, op, ch, rest)
 			return
 		}
@@ -1599,12 +1745,16 @@ func (s *Service) execute(ctx context.Context, op *Op) {
 			}
 			// Off the job's context: an item that is done is counted even
 			// when the server stops as it ends, or it would be run again.
-			_, _ = s.db.ExecContext(context.WithoutCancel(ctx), s.q(`UPDATE pending_ops SET done=?, failed=? WHERE id=?`), op.Done, op.Failed, op.ID)
+			set := `done=?, failed=?`
+			if op.transfer == nil && !finishesOnceStarted(op.Kind) {
+				set += progressed // the others count again from the first
+			}
+			s.note(context.WithoutCancel(ctx), op, set, op.Done, op.Failed)
 		}
 	}
 
 	if op.transfer != nil {
-		// A shutdown leaves a running row for Migrate; a pause drains in-flight writes.
+		// A shutdown leaves a running row for the next start; a pause drains in-flight writes.
 		if ctx.Err() != nil && s.leave(op.ID, ch) {
 			return
 		}
@@ -1656,9 +1806,8 @@ func (s *Service) execute(ctx context.Context, op *Op) {
 		// shutdown). The entry in hand was finished; the rest were not
 		// started. Not `cancelled`: that is terminal, and the entries not
 		// reached would silently stay where they were (a restore's in the
-		// trash). The row stays `running`, and the next boot requeues it.
-		_, _ = s.db.ExecContext(context.WithoutCancel(ctx), s.q(
-			`UPDATE pending_ops SET done=?, failed=? WHERE id=?`), op.Done, op.Failed, op.ID)
+		// trash). The row stays `running`, and the next start takes it up.
+		s.note(context.WithoutCancel(ctx), op, `done=?, failed=?`, op.Done, op.Failed)
 		return
 	}
 
@@ -1704,7 +1853,7 @@ func (s *Service) execute(ctx context.Context, op *Op) {
 		// that did not end ok keeps them: its Retry carries on from them.
 		then = func(ctx context.Context) { s.dropJournal(ctx, op.ID) }
 	}
-	s.settleThen(op.ID, then, `status=?, error=?, done=?, failed=?, finished_at=CURRENT_TIMESTAMP`, status, errMsg, op.Done, op.Failed)
+	s.settleThen(op, then, `status=?, error=?, done=?, failed=?, finished_at=CURRENT_TIMESTAMP`, status, errMsg, op.Done, op.Failed)
 	if status == StatusCancelled {
 		s.tell(ctx, op.ID)
 	}
@@ -1740,7 +1889,7 @@ func journaled(kind string) bool {
 // storage and counts them (storage.Tally).
 func countsObjects(kind string) bool {
 	switch kind {
-	case OpCopy, OpMove, OpDelete, OpRename, OpRestore, OpPurge:
+	case OpCopy, OpMove, OpDelete, OpRename, OpRenameBatch, OpRestore, OpPurge:
 		return true
 	}
 	return false
@@ -1775,9 +1924,9 @@ func (s *Service) executePlugin(ctx, parent context.Context, op *Op, ch *cancelH
 	}
 	switch {
 	case err == nil:
-		s.settle(op.ID, `status=?, done=total, error='', finished_at=CURRENT_TIMESTAMP`, StatusOK)
+		s.settle(op, `status=?, done=total, error='', finished_at=CURRENT_TIMESTAMP`, StatusOK)
 	case ch.cancelled.Load() && !over:
-		s.settle(op.ID, `status=?, error='', finished_at=CURRENT_TIMESTAMP`, StatusCancelled)
+		s.settle(op, `status=?, error='', finished_at=CURRENT_TIMESTAMP`, StatusCancelled)
 		s.tell(ctx, op.ID)
 	case ctx.Err() != nil && !over:
 		// The server is stopping: the app runs again at the next start, as it
@@ -1786,7 +1935,7 @@ func (s *Service) executePlugin(ctx, parent context.Context, op *Op, ch *cancelH
 		s.returnStopped(ctx, op, ch, nil)
 	default:
 		slog.Warn("ops: plugin action failed", slog.Int64("op", op.ID), slog.String("job", op.Dest), slog.String("err", err.Error()))
-		s.settle(op.ID, `status=?, error=?, failed=total, finished_at=CURRENT_TIMESTAMP`, StatusFailed, errMessage(err))
+		s.settle(op, `status=?, error=?, failed=total, finished_at=CURRENT_TIMESTAMP`, StatusFailed, errMessage(err))
 	}
 }
 
@@ -1814,7 +1963,7 @@ func (s *Service) executeJob(ctx context.Context, op *Op, ch *cancelHandle) {
 			done = op.Total
 		}
 		op.Done = done
-		_, _ = s.db.ExecContext(ctx, s.q(`UPDATE pending_ops SET done=? WHERE id=?`), done, op.ID)
+		s.note(ctx, op, `done=?`, done)
 	}
 	if err := queued.run(ctx, progress); err != nil {
 		if stopping(ctx, ch) {
@@ -1823,7 +1972,7 @@ func (s *Service) executeJob(ctx context.Context, op *Op, ch *cancelHandle) {
 			return
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
-			s.settle(op.ID, `status=?, error='', finished_at=CURRENT_TIMESTAMP`, StatusCancelled)
+			s.settle(op, `status=?, error='', finished_at=CURRENT_TIMESTAMP`, StatusCancelled)
 			return
 		}
 		// A job that finished and left some of its members out on purpose
@@ -1833,15 +1982,15 @@ func (s *Service) executeJob(ctx context.Context, op *Op, ch *cancelHandle) {
 		var partial interface{ Skips() int }
 		if errors.As(err, &partial) {
 			progress(op.Total)
-			s.settle(op.ID, `status=?, error=?, skipped=?, finished_at=CURRENT_TIMESTAMP`, StatusPartial, err.Error(), partial.Skips())
+			s.settle(op, `status=?, error=?, skipped=?, finished_at=CURRENT_TIMESTAMP`, StatusPartial, err.Error(), partial.Skips())
 			return
 		}
 		op.Failed = 1
-		s.settle(op.ID, `status=?, error=?, failed=?, finished_at=CURRENT_TIMESTAMP`, StatusFailed, err.Error(), op.Failed)
+		s.settle(op, `status=?, error=?, failed=?, finished_at=CURRENT_TIMESTAMP`, StatusFailed, err.Error(), op.Failed)
 		return
 	}
 	progress(op.Total)
-	s.settle(op.ID, `status=?, error='', finished_at=CURRENT_TIMESTAMP`, StatusOK)
+	s.settle(op, `status=?, error='', finished_at=CURRENT_TIMESTAMP`, StatusOK)
 }
 
 func (s *Service) runOne(ctx context.Context, drv, dstDrv storage.Driver, op *Op, src string) error {
@@ -1891,10 +2040,20 @@ func (s *Service) runOne(ctx context.Context, drv, dstDrv storage.Driver, op *Op
 		// whose bytes had left, confirm it gone and drop it, and the trash
 		// entry the person could restore from would be lost with it. A folder
 		// on an object store goes to the trash object by object: it fences
-		// its prefix instead (holdFor).
+		// its prefix instead (holdFor). Nobody renames, moves or brings
+		// back what has the name meanwhile (writehook.Names).
+		named, err := writehook.Names(ctx, writehook.TurnWait, op.StorageID, src)
+		if err != nil {
+			return err
+		}
+		defer named()
 		release, _ := s.holdFor(ctx, drv, op, src)
 		defer release()
 		out, terr := s.trashItem(ctx, drv, op, src)
+		if sr, ok := s.dbsync.(SecondRowSync); ok && terr != nil && !errors.Is(terr, errTrashedBefore) &&
+			sr.SecondRow(rows, op.StorageID, drv, src, terr) {
+			out, terr = trash.Outcome{Missing: true}, nil
+		}
 		switch {
 		case terr == nil && out.Trashed:
 			if s.dbsync != nil {
@@ -1931,6 +2090,7 @@ func (s *Service) runOne(ctx context.Context, drv, dstDrv storage.Driver, op *Op
 			return nil
 
 		default:
+			s.putBackTrashed(ctx, drv, op, src)
 			return terr
 		}
 	case OpMove:
@@ -1954,7 +2114,8 @@ func (s *Service) runOne(ctx context.Context, drv, dstDrv storage.Driver, op *Op
 		if s.isCross(op) {
 			return s.crossTransfer(ctx, drv, dstDrv, op, src, false)
 		}
-		dst, err := s.copyItem(ctx, drv, op, src)
+		dst, done, err := s.copyItem(ctx, drv, op, src)
+		defer done()
 		if err != nil {
 			return err
 		}
@@ -1979,40 +2140,71 @@ func (s *Service) moveItem(ctx context.Context, drv storage.Driver, op *Op, src 
 	}
 	// From the first byte that moves to the last row that follows, under
 	// the storage's row gate (internal/rowgate, issue #192): see runRename.
-	// The destination is picked once the gate is held, so a name taken
-	// while the job waited for it is skipped, not replaced (sec055).
-	// A folder on an object store fences its prefix, and its
-	// destination's once picked, instead of holding the storage's gate
-	// (holdFor, fenceToo).
-	release, fenced := s.holdFor(ctx, drv, op, src)
-	defer release()
-	pick := func() (string, error) {
-		dst, err := MoveDest(ctx, drv, src, joinIntoDir(op.Dest, src))
-		if err != nil || normOpPath(dst) == normOpPath(src) {
-			return dst, err
-		}
-		// Before the first byte: a run that carries this one on finds what
-		// had arrived there (resume.go).
-		return dst, s.putItemStep(ctx, op, itemKey(op.item), dst)
+	// The destination's name is held from the question whether it is free
+	// (PickName), so nobody else in filex is given it. Under the gate that one
+	// name is asked about once more, so that what another program put there
+	// while the job waited is stepped around, not replaced (sec055).
+	//
+	// ⚠⚠ The name chosen, not the choice again: a first name somebody holds for
+	// long is passed over (PickWait), and a choice made without knowing that
+	// answers it again. The two never agreed, and the job went round for as long
+	// as the name was held.
+	// A folder on an object store fences its prefix and its destination's
+	// instead of holding the storage's gate (holdFor).
+	rowAt := s.rowTaken(ctx, op.StorageID)
+	pick := func(taken Taken) (string, error) {
+		return MoveDest(ctx, drv, src, joinIntoDir(op.Dest, src), taken, rowAt)
 	}
-	dst := begun
+	dst, done, release := begun, func() {}, func() {}
+	letGo := func() {
+		release()
+		done()
+		release, done = func() {}, func() {}
+	}
+	defer func() { letGo() }()
+	// choose picks a place and holds it. It is written down before the first
+	// byte: a run that carries this one on finds what had arrived there
+	// (resume.go).
+	choose := func() (string, error) {
+		for {
+			letGo()
+			var err error
+			if dst, done, err = PickName(ctx, op.StorageID, src, pick); err != nil {
+				return "", err
+			}
+			if normOpPath(dst) == normOpPath(src) {
+				return dst, nil
+			}
+			release, _ = s.holdFor(ctx, drv, op, src, dst)
+			again, err := MoveDest(ctx, drv, src, dst, rowAt)
+			if err != nil {
+				return "", err
+			}
+			if again == dst {
+				return dst, s.putItemStep(ctx, op, itemKey(op.item), dst)
+			}
+		}
+	}
 	if begun == "" {
-		if dst, err = pick(); err != nil {
+		if dst, err = choose(); err != nil || normOpPath(dst) == normOpPath(src) {
 			return err
 		}
-		if normOpPath(dst) == normOpPath(src) {
-			return nil
-		}
-	}
-	releaseDst := fenceToo(fenced, op.StorageID, dst)
-	defer releaseDst()
-	if begun == "" {
 		err = m.Move(ctx, src, dst)
 	} else {
-		dst, err = joinRest(ctx, drv, src, dst, pick)
+		if done, err = writehook.Onto(ctx, writehook.TurnWait, op.StorageID, dst, src); err != nil {
+			return err
+		}
+		release, _ = s.holdFor(ctx, drv, op, src, dst)
+		if s.leftTo(ctx, drv, op.StorageID, dst) && storage.Exists(ctx, drv, src) {
+			if dst, err = choose(); err == nil && normOpPath(dst) != normOpPath(src) {
+				err = m.Move(ctx, src, dst)
+			}
+		} else {
+			dst, err = joinRest(ctx, drv, src, dst, choose)
+		}
 	}
 	if err != nil {
-		if !errors.Is(err, storage.ErrNotFound) {
+		if !storage.Gone(err) {
 			return err
 		}
 		// Source already gone: the move can't happen, but the stale cache
@@ -2232,7 +2424,7 @@ func caseOnlyFree(ctx context.Context, drv storage.Driver, src, dst string, take
 }
 
 func (s *Service) fail(ctx context.Context, op *Op, msg string) {
-	s.settle(op.ID, `status=?, error=?, finished_at=CURRENT_TIMESTAMP, failed=total`, StatusFailed, msg)
+	s.settle(op, `status=?, error=?, finished_at=CURRENT_TIMESTAMP, failed=total`, StatusFailed, msg)
 	s.tell(ctx, op.ID)
 }
 

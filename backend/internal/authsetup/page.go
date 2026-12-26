@@ -169,6 +169,8 @@ var Schema = map[string][]Field{
 	"proxy-header": {
 		{Key: "trusted_proxies", Kind: FieldText, Required: true},
 		{Key: "header_user", Kind: FieldText},
+		// The person's permanent identity at the proxy; empty: the user header.
+		{Key: "header_id", Kind: FieldText},
 		{Key: "header_email", Kind: FieldText},
 		{Key: "header_name", Kind: FieldText},
 		{Key: "header_roles", Kind: FieldText},

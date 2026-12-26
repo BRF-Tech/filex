@@ -29,8 +29,10 @@ import (
 //     SFTP keys stop too — their password already stopped at the directory.
 //     Sync switches them back on when the directory does.
 //
-// A directory with no permanent ids (none of those attributes readable) works
-// as before: by e-mail alone.
+// In a directory with no permanent ids (none of those attributes readable) a
+// person is the address it has for them (auth.AddressSubject): they may change
+// the address of their account here and stay its person, but an address
+// changed THERE is a new person, as before.
 
 // personAttrs are what a person's entry is read with, besides the e-mail and
 // group attributes: the permanent id and the switched-off flags.
@@ -99,8 +101,9 @@ var errNoAccount = errors.New("no account")
 // at a sign-in, where they are only logged.
 //
 // In order: by their permanent id (an e-mail changed in the directory is
-// followed); by their address (an account this directory may sign in, not
-// the previous owner's of a reused address); an account an older build
+// followed), or the address they were bound by without one; by their address (an account this directory may sign in, not
+// the previous owner's of a reused address, nor one whose address nobody
+// confirmed: auth.ClaimByAddress); an account an older build
 // opened under the bare name, adopted (auth.AdoptAccount); else a new one,
 // if the first sign-in rule opens it.
 func (d *Driver) account(ctx context.Context, e *ldap.Entry, name, em string, groups []string, create bool, rep *auth.DirectorySyncReport) (*model.User, bool, error) {
@@ -122,6 +125,24 @@ func (d *Driver) account(ctx context.Context, e *ldap.Entry, name, em string, gr
 			return u, false, nil
 		}
 	}
+	// The address the directory had for the person when they first signed in:
+	// their identity in a directory that sends no permanent id. One that sends
+	// it now takes the account over by its earlier bind.
+	bind := auth.SignInIdentity{Provider: "ldap:" + d.Directory(), Subject: auth.AddressSubject(em), Address: em}
+	known, err := auth.AccountByIdentity(ctx, d.store, bind)
+	if err != nil {
+		return nil, false, errLookup{err}
+	}
+	if known != nil && (id == "" || known.DirectoryID == "") {
+		if why := d.outOfReach(ctx, known, rep); why != "" {
+			return nil, false, errNotMine{why}
+		}
+		d.recordID(ctx, known, id, em, rep)
+		return known, false, nil
+	}
+	if id != "" {
+		bind.Subject = "" // the permanent id is the bind (users.directory_id)
+	}
 	u, err := d.store.GetUserByEmail(ctx, em)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, false, errLookup{err}
@@ -140,9 +161,23 @@ func (d *Driver) account(ctx context.Context, e *ldap.Entry, name, em string, gr
 			// its files and shares are the previous person's.
 			return nil, false, errNotMine{"the address now belongs to a different person in the directory; " +
 				"their account is the previous owner's - rename or delete it to let the new person in"}
-		default:
-			d.recordID(ctx, u, id, em, rep)
 		}
+		// Found by the address and not by their id: only when somebody
+		// vouched for the address.
+		if id == "" || u.DirectoryID != id {
+			if err := auth.ClaimByAddress(ctx, d.store, u, bind, auth.AddressMatch{Driver: "ldap", Identifier: name, Quiet: rep != nil}); err != nil {
+				if !errors.Is(err, auth.ErrFirstLoginRefused) {
+					return nil, false, errLookup{err}
+				}
+				if rep != nil {
+					return nil, false, errNotMine{"an account here has this address, but it is another person's, or the person using it wrote the address and nobody confirmed it; " +
+						"an administrator settles it on the account's page"}
+				}
+				// After the bind: the password was right.
+				return nil, false, auth.RefusedAfterPassword(d.tellRefusal, err)
+			}
+		}
+		d.recordID(ctx, u, id, em, rep)
 		return u, false, nil
 	}
 	if !create {
@@ -152,10 +187,14 @@ func (d *Driver) account(ctx context.Context, e *ldap.Entry, name, em string, gr
 		Driver: "ldap", LoginName: name, Email: em, Homing: d.homing,
 	})
 	if err != nil {
+		if errors.Is(err, auth.ErrFirstLoginRefused) {
+			return nil, false, auth.RefusedAfterPassword(d.tellRefusal, err)
+		}
 		return nil, false, err
 	}
 	if adopted != nil {
 		d.recordID(ctx, adopted, id, em, rep)
+		auth.BindNew(ctx, d.store, adopted, bind)
 		return adopted, false, nil
 	}
 	if rep != nil && d.firstLogin.Decide(groups) != "" {
@@ -201,6 +240,7 @@ func (d *Driver) account(ctx context.Context, e *ldap.Entry, name, em string, gr
 		rep.Created++
 	}
 	d.recordID(ctx, u, id, em, rep)
+	auth.BindNew(ctx, d.store, u, bind)
 	return u, true, nil
 }
 

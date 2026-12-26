@@ -180,7 +180,7 @@ describe('each rule catches what it names', () => {
   });
 
   it('passes the whole Turkish catalogue — a validator that flags our own translation is wrong', () => {
-    const tr: Record<string, string> = { ...src.adminTr, ...src.serverTr };
+    const tr: Record<string, string> = { ...src.adminTr, ...src.serverTr, ...src.mobileTr, ...src.desktopTr };
     for (const [k, v] of Object.entries(src.explorerTr)) if (!(k in tr)) tr[k] = v;
     const r = check(tr, 'tr');
     expect(r.errors).toEqual([]);

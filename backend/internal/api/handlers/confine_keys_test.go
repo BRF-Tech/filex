@@ -56,6 +56,10 @@ var notConfinedByTheMiddleware = map[string]string{
 	// storage + folder through aiOps.resolveStorage, which enforces a `root:`
 	// key's root itself (uploaders.go settle), before the folder is made.
 	"uploaderRequest.folder": "an uploader's folder, confined in the handler by aiOps.resolveStorage (uploaders.go settle), on a route the middleware does not wrap",
+	// POST /api/files/imports: the folder of the OTHER cloud. The destination
+	// is `dest`, which the middleware knows; a confined caller is refused on
+	// every import route besides.
+	"Imports.Create.req.source_folder": "a folder of the person's account on another cloud, not a path in a storage here (the destination is `dest`, confined)",
 }
 
 // decodedBody is one request body a handler decodes: its type (or the

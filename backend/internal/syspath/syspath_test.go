@@ -57,6 +57,22 @@ func TestInDirLeavesTheKeepMarkerAlone(t *testing.T) {
 	}
 }
 
+// A disk that does not tell letter case apart keeps the name of the first
+// writer, so a listing can show the folder in any.
+func TestAnInternalFolderInAnyLetterCase(t *testing.T) {
+	for _, d := range []string{".FILEX-TRASH", ".Versions", ".Thumbs", ".Filex-Drafts"} {
+		if !IsDirName(d) || !Hidden(d) || !InDir("a/"+d+"/x") || !Sealed(d+"/x") {
+			t.Errorf("%s is not taken for an internal folder", d)
+		}
+	}
+	if !IsDirName(".Filex-Open") || Sealed(".Filex-Open/x") {
+		t.Error("the open-with working area is internal and not sealed")
+	}
+	if IsDirName("Versions") || Sealed("versions/x") {
+		t.Error("a folder without the dot is the owner's")
+	}
+}
+
 func TestSealedExcludesTheOpenWithWorkingArea(t *testing.T) {
 	for _, rel := range []string{".filex-trash/x", ".versions/7/1", ".thumbs/a.jpg", ".filex-open/.versions/1"} {
 		if !Sealed(rel) {
@@ -121,6 +137,24 @@ func contains(s, sub string) bool {
 		}
 	}
 	return false
+}
+
+func TestImportPart(t *testing.T) {
+	for name, want := range map[string]bool{
+		ImportPart(12, 3):             true,
+		".filex-import-12-3-2.part":   true,
+		".filex-import-12.part":       false,
+		".filex-import-a-3.part":      false,
+		"x.filex-import-12-3.part":    false,
+		".filex-import-12-3.part.txt": false,
+	} {
+		if got := IsImportPart(name); got != want {
+			t.Errorf("IsImportPart(%q) = %v", name, got)
+		}
+		if Hidden(name) || InDir(name) {
+			t.Errorf("%q: it is a file about to have a name of its own, not filex's machinery", name)
+		}
+	}
 }
 
 func TestDirsIsACopy(t *testing.T) {

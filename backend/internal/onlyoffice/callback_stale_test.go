@@ -10,6 +10,7 @@ package onlyoffice
 // session_base_test.go.
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/notify"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 const docxMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -107,4 +109,27 @@ func TestStaleSave_ASessionOnTheCurrentVersionIsWrittenAsAlways(t *testing.T) {
 	assert.Equal(t, 0, resp["error"])
 	assert.Equal(t, docxBytes, h.disk(t))
 	assert.Empty(t, h.besideFiles(t), "no conflict copy when nothing changed")
+}
+
+// The file changes while the save waits for the write that is changing it:
+// the save goes beside it, as over any version the session did not see.
+func TestStaleSave_AChangeTheSaveWaitedForIsNotWrittenOver(t *testing.T) {
+	h := newDocHarness(t, "rapor.docx", docxMime, "V1")
+	ada := h.user(t, "ada@example.com", model.RoleUser)
+	h.open(t, ada)
+	done, err := writehook.Turn(context.Background(), h.node.StorageID, h.node.Path)
+	require.NoError(t, err)
+	defer done()
+	answered := make(chan map[string]any, 1)
+	go func() { answered <- h.save(t, docxBytes, "docx", idStrings(ada)...) }()
+	select {
+	case resp := <-answered:
+		t.Fatalf("it did not wait: %v", resp)
+	case <-time.After(300 * time.Millisecond):
+	}
+	outside(t, h, "V2 - somebody else's")
+	done()
+	assert.Equal(t, 0, (<-answered)["error"])
+	assert.Equal(t, "V2 - somebody else's", h.disk(t))
+	assert.Len(t, h.besideFiles(t), 1)
 }

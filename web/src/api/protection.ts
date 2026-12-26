@@ -106,6 +106,47 @@ export interface ProtectionSettings {
   drafts_limit_min?: number;
   drafts_limit_max?: number;
   antivirus: ProtectionAntivirus;
+  /** The file check. Absent on a server from before it. */
+  file_check?: ProtectionFileCheck;
+}
+
+/** The check that reads stored files again and compares them with their
+ *  recorded SHA-256: its settings, its latest pass and what it found. */
+export interface ProtectionFileCheck {
+  enabled: boolean;
+  mb_per_second: number;
+  mb_per_second_min: number;
+  mb_per_second_max: number;
+  every_days: number;
+  every_days_min: number;
+  every_days_max: number;
+  running: boolean;
+  started_at?: string;
+  finished_at?: string;
+  files: number;
+  bytes: number;
+  /** Files that had no SHA-256 and got one from this pass. */
+  recorded: number;
+  unread: number;
+  skipped: number;
+  /** Names of the storages the pass left out: they did not answer. */
+  left_out: string[];
+  /** Every finding; `damaged` is the newest of them. */
+  damaged_total: number;
+  damaged: ProtectionDamagedFile[];
+}
+
+export interface ProtectionDamagedFile {
+  id: number;
+  storage_id: number;
+  storage: string;
+  path: string;
+  name: string;
+  size: number;
+  expected: string;
+  found: string;
+  found_at: string;
+  checked_at: string;
 }
 
 export interface ProtectionPatch {
@@ -113,6 +154,9 @@ export interface ProtectionPatch {
   versions_keep_n?: number;
   share_max_ttl_days?: number;
   drafts_limit?: number;
+  file_check_enabled?: boolean;
+  file_check_mb_per_second?: number;
+  file_check_every_days?: number;
   av_save_scan_window_minutes?: number;
   av_max_scan_mb?: number;
   /** ⚠⚠ These three take effect at the NEXT RESTART, in both directions. */

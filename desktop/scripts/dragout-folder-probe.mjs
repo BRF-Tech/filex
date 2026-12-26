@@ -2,10 +2,9 @@
 //
 // The suite simulates a drop with `fs.mkdirSync` / `copyFileSync`, which is
 // what a program does — not what the shell does. Explorer copies through
-// `IShellFolder::CopyHere` (the Shell.Application COM object), and the
-// difference matters for a FOLDER: the shell recreates the directory with its
-// own attributes and timestamps, keeps a handle on it while the view refreshes,
-// and shows it in a window that may still own it when we try to replace it.
+// `IShellFolder::CopyHere` (the Shell.Application COM object): the shell gives
+// the copy its own attributes and timestamps and may keep a handle on it while
+// the view refreshes, when we try to replace it.
 //
 // This probe drags a folder the app has NOT prepared (so the placeholder route
 // runs), copies the stand-in with CopyHere, and reports exactly what ends up on
@@ -107,7 +106,8 @@ for (const [dir, name, body] of EXISTING ? [] : seedFiles) {
 }
 
 const accountId = await win.evaluate(async () => (await window.filexApp.getState()).accounts[0].id);
-const items = [{ path: SUB, basename: DRAG_NAME, type: 'dir' }];
+// Said to be large, so that the stand-in is what gets dragged.
+const items = [{ path: SUB, basename: DRAG_NAME, type: 'dir', size: 60_000_000 }];
 
 // ⚠⚠ The drag is started and NOT awaited, and the drop happens while it is
 // still in flight. That is the real sequence: on Windows `startDrag` hands
@@ -133,7 +133,7 @@ console.log('stand-in içeriği =', session ? fs.readdirSync(session) : '(yok)')
 const dropDir = fs.mkdtempSync(path.join(os.tmpdir(), 'filex-shelldrop-'));
 console.log('bırakma hedefi =', dropDir);
 
-const res = await shellCopy(path.join(session, DRAG_NAME), dropDir);
+const res = await shellCopy(path.join(session, `${DRAG_NAME}.zip`), dropDir);
 const mode = await modePromise;
 console.log('mode =', mode);
 console.log('CopyHere:', JSON.stringify(res));
@@ -142,7 +142,7 @@ console.log('kopyadan hemen sonra:', tree(dropDir));
 for (let i = 0; i < 30; i++) {
   await sleep(1000);
   const t = tree(dropDir);
-  if (t.length > 1) {
+  if (t.some((l) => /\.zip  [1-9]/.test(l))) {
     console.log(`${i + 1}. saniyede DOLDU:`);
     console.log(t.join('\n'));
     break;

@@ -1,6 +1,7 @@
 package filesync
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -232,5 +233,24 @@ func TestNextBaselineRoundTripsToNoWork(t *testing.T) {
 
 	if acts := Plan(local, remote, NextBaseline(local, remote), Options{}); len(acts) != 0 {
 		t.Fatalf("a baseline taken from these snapshots must produce no work, got %+v", acts)
+	}
+}
+
+func TestIsServerCopy(t *testing.T) {
+	at := time.Date(2026, 8, 7, 14, 5, 0, 0, time.UTC)
+	for _, doc := range []string{"report.xlsx", "Makefile", strings.Repeat("ü", 200) + ".xlsx", "report (server copy 2026-01-02 03-04) (3).xlsx"} {
+		for _, i := range []int{1, 2, 17} {
+			if name := sideName(conflictName(doc, SideRemote, at), i); !IsServerCopy(doc, name) {
+				t.Errorf("%q is a copy of %q", name, doc)
+			}
+		}
+	}
+	for _, name := range []string{
+		"report.xlsx", "report (server copy).xlsx", "report (server copy 2026-08-07 14-05).pdf", "other (server copy 2026-08-07 14-05).xlsx",
+		"report (server copy 2026-08-07 14-05) read this.xlsx", "report (local copy 2026-08-07 14-05).xlsx",
+	} {
+		if IsServerCopy("report.xlsx", name) {
+			t.Errorf("%q passed for a copy of report.xlsx", name)
+		}
 	}
 }

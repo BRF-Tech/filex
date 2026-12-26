@@ -218,8 +218,15 @@ test.describe('resumable upload', () => {
     fs.writeFileSync(filePath, data);
 
     await loginAs(page);
-    await page.goto(`/admin/explore?storage=${encodeURIComponent(STORAGE_NAME)}`);
-    await page.waitForLoadState('networkidle');
+    // ⚠ Not `networkidle`: the transfers other specs left running are followed
+    // on this page too, and the network never falls silent while they are.
+    const shown = async (go: () => Promise<unknown>) => {
+      const listed = page.waitForResponse((r) => new URL(r.url()).searchParams.get('action') === 'index', { timeout: 30_000 });
+      await go();
+      await listed;
+      await expect(page.getByTestId('sidenav-new').first()).toBeVisible({ timeout: 30_000 });
+    };
+    await shown(() => page.goto(`/admin/explore?storage=${encodeURIComponent(STORAGE_NAME)}`));
 
     // Watch the protocol rather than the DOM: what we care about is whether a
     // SECOND staged session gets opened and how many bytes are pushed, and both
@@ -353,8 +360,7 @@ test.describe('resumable upload', () => {
 
     // ── reload: everything in memory is gone; only the bookmark survives ──
     cutting = false;
-    await page.reload();
-    await page.waitForLoadState('networkidle');
+    await shown(() => page.reload());
 
     await recordToasts();
 

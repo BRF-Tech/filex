@@ -85,7 +85,7 @@ func TestCatalogEventsAreDotted(t *testing.T) {
 	dotted := []EventType{
 		EventFileUploaded, EventFileUpdated, EventFileUploadFailed,
 		EventFileDeleted, EventFileMoved, EventFileTrashed,
-		EventShareCreated, EventDropReceived, EventFileInfected,
+		EventShareCreated, EventShareDownloaded, EventDropReceived, EventFileInfected,
 		EventCommentAdded, EventE2EEscrowUsed, EventPluginNotice,
 		EventE2ERequestCreated, EventE2ERequestDecided,
 	}
@@ -100,7 +100,7 @@ func TestCatalogEventsAreDotted(t *testing.T) {
 	// web/tests/webhooks/eventCatalog.test.ts would demand UI checkboxes for
 	// them.
 	for _, e := range []EventType{
-		EventReplicaFail, EventQuotaFull, EventDiskFull,
+		EventReplicaFail, EventQuotaFull, EventDiskFull, EventFileDamaged,
 		EventQueueStuck, EventUpdateAvailable, EventUpdateApplied,
 		EventAppUpdated, EventAppUpdateAvailable, EventAppUpdateNeedsApproval, EventAppUpdateFailed,
 		EventPluginUpdateAvailable, EventPluginRequested,

@@ -202,7 +202,8 @@ if (!el.closeTopLayer()) {            // close a dialog or menu first
 A host that signs in with a key in a header downloads a file itself through
 `config.downloadFile`, and a host with a share sheet of its own (a phone app)
 takes a file's Share through `config.shareFile`, which also puts "Share by
-link…" on the menu for the explorer's dialog. See
+link…" on the menu for the explorer's dialog. A host that uploads in the
+background takes the explorer's uploads through `config.startUpload`. See
 [docs/API.md](https://github.com/BRF-Tech/filex/blob/main/docs/API.md#download-share-and-back-for-a-host).
 
 ## Build

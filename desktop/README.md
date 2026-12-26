@@ -88,12 +88,21 @@ bundled CLI also mounts a real drive letter (`filex mount Z:`, needs the free
 | `src/main.ts` | Electron main: windows, tray, `app://` protocol, IPC, updates, login item |
 | `src/accounts.ts` | Accounts + settings, `safeStorage`-encrypted at `<userData>/desktop-state.bin` |
 | `src/keychain.ts` | Whether that store may be written at all, and what the sign-in window advises when not. No Electron import |
-| `src/channel.ts` | Who installed this copy (Microsoft Store, snap, Flatpak, AUR, or a direct download) and everything that follows from it: who updates it, a snap's real home and engine state, the Linux desktop entry. No Electron import |
+| `src/mas-folders.ts` | The folders a Mac App Store copy may reach: their bookmarks, opened at start, let go when unused. No Electron import |
+| `src/channel.ts` | Who installed this copy (Microsoft Store, Mac App Store, snap, Flatpak, AUR, or a direct download) and everything that follows from it: who updates it, a snap's real home and engine state, the Linux desktop entry. No Electron import |
 | `src/browser-auth.ts` | Browser sign-in (PKCE) + deep-link/manual code exchange |
 | `src/tls-trust.ts` | An account's *Skip certificate verification* switch, for a server with a self-signed certificate: which hosts Chromium's stack accepts (`setCertificateVerifyProc`), the variable the sync engine gets, and when a switch turned off waits for a restart (Chromium keeps its first answer per host). Per host, not per port. No Electron import |
 | `src/sync.ts` | Supervises one `filex sync run --watch` per account; pairs, trash, status |
 | `src/openwith.ts` | "Open with filex", the parts that can lose a document: argv classification, local path → synced twin, scratch naming, the atomic write-back, the sweeps. No Electron import - that is what makes it testable |
 | `src/openwith-io.ts` | The six server calls that round trip does (list, stat, mkdir, upload, download, delete), and the two reads that say what a server opens (`readServerApps`) |
+| `src/send.ts` | "Send to filex": which command line asks to send (never one with a `filex://` link), many starts gathered into one batch, the walk of a picked folder. No Electron import |
+| `src/send-menu.ts` | The file managers' entries for it: who writes them on each package, the Linux files, the macOS Quick Action (the installer's are in `build/installer.nsh`). No Electron import |
+| `src/drag-policy.ts` | Dragging files out, the rules: how long a drag waits for the whole files, which copy may go out, the codes of what went wrong. No Electron import |
+| `src/drag-start.ts` | From the press to the hand-over to the OS: what is waited for, and a drag let go at any moment of it. No Electron import |
+| `src/drag-cache.ts` | The copies a drag hands out: fetched, kept, checked, swept; the stand-ins and filling in a drop. No Electron import |
+| `src/dragout.ts` | The server's side of it over Electron's network stack: may the person still have it, which version, its bytes |
+| `src/zipfile.ts` | A folder kept on this computer as one ZIP, and the names in a ZIP. No Electron import |
+| `src/dropwatch.ts` | Where a stand-in was dropped: a watch on Windows and macOS, a walk of the home and the mounted drives on Linux. No Electron import |
 | `src/app-kinds.ts` | The kinds of file "Open with filex" takes, gathered over every signed-in server's apps, and which server opens a given file (`candidatesFor`, `pickCandidate`); the record `openwith-apps.json`. No Electron import |
 | `src/os-assoc.ts` | Telling the OS those kinds: the Windows `.reg` document, the Linux media types, desktop entry and type package, the route per package. No Electron import |
 | `scripts/app-kinds.mjs` + `build/app-kinds.json` | The kinds the app store's apps open, for the packages that declare them at build time (macOS, Store, snap): `refresh` reads the signed catalog, `write` (run by `pnpm run build`) renders it into `electron-builder.yml` and `build/appx-extensions.xml` |
@@ -237,6 +246,7 @@ CLI's command.
 | `.deb` / `.rpm` (`filex-app`) | `dist:linux` | GitHub Release + feed | the app, through `pkexec` and dpkg / dnf / zypper (a password prompt) |
 | Snap `filex-app` | `dist:snap` | [Snap Store](https://snapcraft.io/filex-app) + GitHub Release | snapd |
 | AUR `filex-app-bin` | `packaging/aur` (from the Release `.deb`) | AUR | pacman / the AUR helper |
+| Mac App Store | `dist:mas` | not published yet (see *Mac App Store*) | the App Store |
 | macOS `.dmg` / `.zip` | `dist:mac` | GitHub Release + feed | nobody until signed (see *Signing*) |
 | Homebrew cask `filex-app` | `scripts/pkg-manifests.mjs` (from the Release `.dmg`) | [`BRF-Tech/homebrew-filex`](https://github.com/BRF-Tech/homebrew-filex) | `brew upgrade` |
 
@@ -289,7 +299,9 @@ the `snapcraft:` block of `electron-builder.yml`):
   ⚠ A terminal `filex sync` outside the snap therefore does not see the snap's
   pairings.
 - Two plugs do not connect by themselves (the Snap Store declined to
-  auto-connect them): `sudo snap connect filex-app:password-manager-service` (the
+  auto-connect them), and `camera` does not either (`sudo snap connect
+  filex-app:camera`; the camera dialog says no camera was found until then):
+  `sudo snap connect filex-app:password-manager-service` (the
   keyring) and `sudo snap connect filex-app:removable-media` (folders under
   `/media`, `/run/media`, `/mnt`). The app asks snapd (`snapctl is-connected`,
   `src/snap-plugs.ts`) and, when a plug is not connected, says what connecting
@@ -585,6 +597,48 @@ and hands each device the highest version it can run.
   Windows machine on a person's `--ack store-deferred`, and keeps them owed
   until `--ack store-checked` (docs/CONTRIBUTING.md, Release process, step 6).
 
+## Mac App Store
+
+`pnpm run dist:mas` builds the App Store package (`mas:` in
+`electron-builder.yml`): Electron's own `mas` build, in Apple's App Sandbox,
+universal, because the store takes one package per version for Apple silicon and
+Intel. The sync engine in it is universal too: `fetch-cli.mjs --arch universal`
+builds both and joins them (`scripts/lib/macho.mjs`). It is **not published
+yet**: there is no Apple developer account, so nothing here signs or uploads.
+Two builds need none:
+
+| Command | Makes |
+|---|---|
+| `dist:mas:unsigned` | the packed app, unsigned |
+| `dist:mas:adhoc` | the same with the real entitlements and an ad-hoc seal, to open on one's own Mac |
+
+Both need a Mac (joining the two halves uses `lipo`). ⚠ How the copy behaves in
+the sandbox has **not been measured on a Mac yet**. `bash packaging/mac/check.sh`
+is that measurement: it builds, checks the package, and asks for what a person
+has to do.
+
+- **What the app may do** is `build/entitlements.mas.plist`, each with its
+  reason. The helpers and the engine inherit (`entitlements.mas.inherit.plist`).
+- **Folders.** The sandbox opens a folder only when the person picks it, and
+  only until the app quits. The bookmark the dialog returns is stored with the
+  settings and opened again at the next start, before the engine starts; a
+  folder picked later restarts the watchers, since a running engine cannot reach
+  it (`src/mas-folders.ts`). A folder nothing syncs any more is let go.
+  ⚠ Whether the engine, a child process, reaches what the app has open is what
+  `check.sh` measures first (**A**). Where it does not, it builds the engine that
+  opens the bookmarks itself (**B**: `fetch-cli.mjs --bookmarks`, cgo, on a Mac
+  only; `backend/internal/macfolders`), measures again and says which of the two
+  the `dist:mas` scripts have to use. Also open for B: whether a process with
+  nothing but `inherit` may resolve the app's scoped bookmark.
+- **What this copy leaves out** (`src/channel.ts` → `masSandbox`): updating
+  itself, "Mount as a drive", "Open with filex" (`scripts/mas-plist.cjs` takes
+  the document types out of `Info.plist`), and the stand-in of a large drag.
+- **When the account exists:** the certificates (`CSC_LINK`,
+  `CSC_INSTALLER_LINK`), `mas.provisioningProfile`, the app's number in
+  `STORE_IDS.mas`, the export compliance answer, then `pnpm run dist:mas` and
+  Transporter. The bundle id is `sh.brf.filex.desktop`. The same account can
+  sign and notarize the `.dmg`, which then updates itself (see *Signing*).
+
 ## Security posture (do not loosen)
 
 `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`. The window
@@ -698,9 +752,11 @@ a server and credentials (`FILEX_SERVER`, `FILEX_EMAIL`, `FILEX_PASSWORD`), and
 | `lang-e2e.mjs` | The language setting writes the account on the server and moves the shell and the file list; it survives a restart; a signed-out account cannot choose |
 | `settings-layout-e2e.mjs` | Every segmented setting (bandwidth limits, when to sync, language, how a file opens) stays inside its card, in English and Turkish, at the window's narrowest (720 px) and at 1440: no button cut, none past the card's edge, the strip never over its description |
 | `shell-e2e.mjs` | The shell windows (settings, pickers) open and answer |
-| `dragout-e2e.mjs` | Dragging files OUT: what lands on this computer before an OS drag can start |
+| `dragout-e2e.mjs` | Dragging files OUT: what lands on this computer before an OS drag can start, that a copy goes out only on the server's word, and what still does without a server. `scripts/chain/job/desktop.sh` runs it after `keep-e2e.mjs`, so it holds every release on Linux; Windows and macOS runs of it are by hand |
+| `offline-e2e.mjs` | The window without a server, through a relay the script cuts: it opens on what this computer keeps, lists only the way to it above it, opens a file and never a script, a change made meanwhile goes up when the server is back, and the window comes back by itself. `FILEX_SHOTS_DIR` saves screenshots. `scripts/chain/job/desktop.sh` runs it after `dragout-e2e.mjs`, so it holds every release on Linux |
 | `search-e2e.mjs` | ⌘K "Everywhere" in the app window: the rows are exactly the server's answer; a hit downloads and drags out from its row; a drop on the palette is not an upload; with two accounts on the rail (one server, two people) one badge per account, the second person sees only what they may, another account's hit downloads and drags as THAT account, and opening it switches the rail. Needs an ADMIN (it creates its own storage, files and second user); `FILEX_SHOTS_DIR` saves two screenshots |
 | `docwin-e2e.mjs` | A document window's trail in the log, on the real Electron: a torn-down, a 503, a stalled request, a console burst, a cross-site frame whose renderer is killed, the renderer crashed, the window closed - and no piece of the secrets put in those URLs and messages in the log. Starts its own server (`FILEX_BIN`) behind a proxy of its own; no window comes on screen (`pnpm e2e:docwin`) |
+| `send-e2e.mjs` | "Send to filex": eight starts at once are one window with one question, Escape sends nothing, a `filex://` link never sends, a thousand long names are one selection, closing the window is a Cancel, a link in a folder brings nothing from outside it, a selection with a folder tree arrives byte for byte, two accounts are offered and the other one receives, a closed app starts with the question. Needs an ADMIN (it creates its own storage and second user); `FILEX_SHOTS_DIR` saves screenshots |
 | `openwith-e2e.mjs` | A document double-clicked from outside every synced folder: second instance → editor window → server-side save → the bytes on the ORIGINAL local path change → the copy is gone after the window closes. Plus the synced-twin route, which makes no copy at all |
 | `plumbing-smoke.mjs` | `app://`, preload injection and `safeStorage`, without a server |
 
@@ -727,16 +783,16 @@ server itself is a separate ~2 GB service that has to reach the filex instance
 over the network, and a local run has none; everything on this side of that one
 POST is the real product code.
 
-⚠ `dragout-e2e.mjs` measures the **preparation** - which bytes reach the disk, a
-folder's subtree, the cache making the second drag free, and that an unprepared
-selection is refused. It never calls `dragStart` on a valid selection: that
-opens the OS drag loop, which cannot be driven from a script and would leave a
-modal drag hanging off the machine's mouse. Letting go over the desktop is the
-one step a human has to do.
+⚠ `dragout-e2e.mjs` measures everything around the OS drag - which bytes reach the
+disk, a folder's ZIP, the cache making the second drag free, a small file handed
+over whole on its first drag, a stand-in filled in where it landed, a drag let go
+too early, a permission taken away, a sign-out, and a kept folder with no server. The OS drag loop itself is held back (`FILEX_TEST_NO_OS_DRAG`): it
+cannot be driven from a script and would leave a modal drag hanging off the
+machine's mouse. Letting go over the desktop is the one step a human has to do.
 
 `dragout-folder-probe.mjs` is a diagnostic, not a suite: it drags a folder the
 app has not prepared and then copies the stand-in with **Explorer's own copy
-engine** (`Shell.Application.CopyHere`) rather than `fs.mkdirSync`, printing
+engine** (`Shell.Application.CopyHere`) rather than `fs.copyFileSync`, printing
 every `[drag …]` / `[xfer …]` step. That difference is what caught the header
 bug in 0.27.2 - the suite's simulated drop could not see it.
 

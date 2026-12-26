@@ -118,6 +118,12 @@ func TestSignIn_ALanguageNotOfferedLeavesTheAccountWithoutOne(t *testing.T) {
 	if got := accountLocaleOf(t, store, id); got != "" {
 		t.Errorf("an unoffered language was stored as %q, want none", got)
 	}
+	// ⚠ Red on the code before: the browser's second language was kept as the
+	// account's, and a language pack installed later never reached the person.
+	signInSpeaking(t, srv.URL, "uzak@example.com", pw, "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7")
+	if got := accountLocaleOf(t, store, id); got != "" {
+		t.Errorf("a language the person wants less was stored as %q, want none", got)
+	}
 	// No header at all: the same.
 	signInSpeaking(t, srv.URL, "uzak@example.com", pw, "")
 	if got := accountLocaleOf(t, store, id); got != "" {

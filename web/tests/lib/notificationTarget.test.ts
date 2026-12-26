@@ -262,6 +262,27 @@ describe('an app page target', () => {
   });
 });
 
+describe('a notice about the account itself', () => {
+  it('opens the settings dialog on the pane it names', () => {
+    const dest = resolveNotificationTarget({ kind: 'settings', id: 'devices' });
+    expect(dest).toEqual({ kind: 'settings', pane: 'devices' });
+    expect(notificationHref(dest, '/drive/')).toBe('/drive/explore?settings=devices');
+    expect(notificationRoute(dest)).toEqual({ name: 'explore', query: { settings: 'devices' }, hash: '' });
+    expect(isNotificationClickable({ kind: 'settings', id: 'devices' })).toBe(true);
+  });
+
+  it('an app let into the account opens the API keys', () => {
+    const dest = resolveNotificationTarget({ kind: 'settings', id: 'api-keys' });
+    expect(dest).toEqual({ kind: 'settings', pane: 'api-keys' });
+    expect(notificationHref(dest, '/drive/')).toBe('/drive/explore?settings=api-keys');
+  });
+
+  it('a pane this build does not know is no address', () => {
+    expect(resolveNotificationTarget({ kind: 'settings', id: 'future' })).toEqual({ kind: 'none' });
+    expect(resolveNotificationTarget({ kind: 'settings' })).toEqual({ kind: 'none' });
+  });
+});
+
 // Task #238: a folder's name in the address a notification opens. The
 // explorer writes its hash one segment at a time (encodeHashPath) and reads it
 // back with one decode, so the link must be written the same way - and a

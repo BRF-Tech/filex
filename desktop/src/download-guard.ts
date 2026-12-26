@@ -16,6 +16,7 @@
  */
 
 import fs from 'node:fs';
+import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 /** The request header value every download sends. */
@@ -110,17 +111,25 @@ export const CANCELLED = 'cancelled';
 export async function landViaPart(
   source: NodeJS.ReadableStream,
   dest: string,
-  opts: { suffix: string; signal?: AbortSignal },
+  opts: { suffix: string; signal?: AbortSignal; onBytes?: (landed: number) => void },
 ): Promise<number> {
-  const { suffix, signal } = opts;
+  const { suffix, signal, onBytes } = opts;
   const tmp = `${dest}${suffix}`;
   if (signal?.aborted) {
     (source as NodeJS.ReadableStream & { destroy?: () => void }).destroy?.();
     throw new Error(CANCELLED);
   }
   const out = fs.createWriteStream(tmp);
+  let landed = 0;
+  const count = new Transform({
+    transform(chunk: Buffer, _enc, done) {
+      landed += chunk.length;
+      onBytes?.(landed);
+      done(null, chunk);
+    },
+  });
   try {
-    await pipeline(source, out, signal ? { signal } : {});
+    await pipeline(source, count, out, signal ? { signal } : {});
     if (signal?.aborted) throw new Error(CANCELLED);
     await fs.promises.rename(tmp, dest);
   } catch (e) {

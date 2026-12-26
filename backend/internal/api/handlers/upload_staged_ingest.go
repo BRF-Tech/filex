@@ -198,7 +198,8 @@ func (h *StagedUpload) IngestStaged(ctx context.Context, storageID int64, storag
 
 // ingestPreflight is what a staged ingest asks before it takes the bytes on:
 // a driver that writes, a file (not a folder) at the key, the per-file limit
-// and the account's ceiling, and the version of what it is about to replace.
+// and the account's ceiling. The version of what it replaces is taken once the
+// bytes are here (publishIngest).
 func (h *StagedUpload) ingestPreflight(ctx context.Context, storageID int64, storageKey string, size int64) error {
 	drv, err := h.Manager.StorageResolver(storageID)
 	if err != nil {
@@ -216,13 +217,7 @@ func (h *StagedUpload) ingestPreflight(ctx context.Context, storageID int64, sto
 	if err := h.ingestQuota(ctx, storageID, storageKey, size); err != nil {
 		return err
 	}
-	// The last moment at which the bytes we are about to replace still exist --
-	// see writehook/overwrite.go. This is the ONE guard call for the whole
-	// ingest-then-transfer sequence: the commit below publishes the node as
-	// transfer_state="staged", after which a snapshot would read the incoming
-	// bytes instead of the ones being replaced (same note as transfer() in
-	// upload_staged.go).
-	return writehook.BeforeOverwrite(ctx, storageID, storageKey)
+	return nil
 }
 
 // publishIngest is the second half of every staged ingest, once the bytes are
@@ -268,6 +263,18 @@ func (h *StagedUpload) publishIngest(
 		State:      model.StagedUploadStaging,
 		ExpiresAt:  time.Now().Add(h.TTL),
 	}
+	// The last moment at which the bytes we are about to replace still exist --
+	// see writehook/overwrite.go. This is the ONE guard call for the whole
+	// ingest-then-transfer sequence: below, the node is published as
+	// transfer_state="staged", after which a snapshot would read the incoming
+	// bytes instead of the ones being replaced (same note as transfer() in
+	// upload_staged.go). Here, and not before the body was read: another write
+	// could land while it came in, and its content would be in no version.
+	done, err := writehook.Accept(ctx, storageID, storageKey)
+	if err != nil {
+		return fail(err)
+	}
+	defer done()
 	if err := h.Store.CreateStagedUpload(ctx, row); err != nil {
 		return fail(fmt.Errorf("persist staged upload: %w", err))
 	}

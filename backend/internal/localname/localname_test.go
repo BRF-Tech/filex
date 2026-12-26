@@ -183,3 +183,24 @@ func TestConflict_IsANameEverywhere(t *testing.T) {
 		}
 	}
 }
+
+func TestIsConflict(t *testing.T) {
+	at := time.Date(2026, 12, 20, 15, 4, 0, 0, time.UTC)
+	long := strings.Repeat("ü", 200) + ".docx"
+	for _, doc := range []string{"plan.docx", "Makefile", ".env", long, "plan (conflict 2026-01-02 03.04).docx", "Dr. Smith notes"} {
+		for _, n := range []int{1, 2, 50} {
+			if name := Conflict(doc, at, n); !IsConflict(doc, name) {
+				t.Errorf("%q is a copy of %q", name, doc)
+			}
+		}
+	}
+	for _, name := range []string{
+		"plan.docx", "plan (conflict).docx", "plan (conflict 2026-13-20 15.04).docx", "plan (conflict 2026-12-20 15.04).pdf",
+		"pla (conflict 2026-12-20 15.04).docx", "plan (conflict 2026-12-20 15.04) call this number.docx",
+		"plan (conflict 2026-12-20 15.04) (1).docx", "plan (conflict 2026-12-20 15.04) (02).docx",
+	} {
+		if IsConflict("plan.docx", name) {
+			t.Errorf("%q passed for a copy of plan.docx", name)
+		}
+	}
+}

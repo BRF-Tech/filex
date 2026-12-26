@@ -394,7 +394,7 @@ func (f *fs) discard(name string, folder bool) error {
 			return storage.ErrUnsupported
 		}
 		return mapStorageErr(f.srv.syncer.Purge(f.ctx, t.Storage, t.Rel, func(ctx context.Context) error {
-			if derr := del.Delete(ctx, t.Rel); derr != nil && !errors.Is(derr, storage.ErrNotFound) {
+			if derr := del.Delete(ctx, t.Rel); derr != nil && !storage.Gone(derr) {
 				return derr
 			}
 			return nil

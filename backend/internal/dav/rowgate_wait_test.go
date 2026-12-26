@@ -8,7 +8,7 @@ package dav
 // every driver's) replaces what holds the name - a file that landed on the
 // destination meanwhile was overwritten.
 //
-// Break: drop the protocolsync.StillFree check from davFS.Rename's Relocate
+// Break: drop the StillFree check from davFS.Rename's Relocate
 // call - the late MOVE replaces the new file.
 
 import (

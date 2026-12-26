@@ -47,6 +47,6 @@ function functionSource(html: string, name: string): string {
  */
 export function appFunctions(lang: 'en' | 'tr', names: string[]): Record<string, (...a: unknown[]) => unknown> {
   const html = appHtml();
-  const src = ['T', ...names].map((n) => functionSource(html, n)).join('\n');
-  return new Function('STRINGS', 'LANG', `${src}\nreturn { ${names.join(', ')} };`)(appStrings(), lang);
+  const src = ['packText', 'T', ...names].map((n) => functionSource(html, n)).join('\n');
+  return new Function('STRINGS', 'LANG', `const PACK = {};\n${src}\nreturn { ${names.join(', ')} };`)(appStrings(), lang);
 }

@@ -89,6 +89,7 @@ const ROWS: Row[] = [
 
   row('headerProxy', 'trustedIPs', 'trusted_ips', 'FILEX_HEADER_TRUSTED_IPS'),
   row('headerProxy', 'emailHeader', 'email_header', 'FILEX_HEADER_EMAIL'),
+  row('headerProxy', 'idHeader', 'id_header', 'FILEX_HEADER_ID'),
   row('headerProxy', 'groupHeader', 'group_header', 'FILEX_HEADER_GROUP'),
   row('headerProxy', 'adminGroup', 'admin_group', 'FILEX_HEADER_ADMIN_GROUP'),
   row('headerProxy', 'provider', 'provider', 'FILEX_HEADER_PROVIDER'),

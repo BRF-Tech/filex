@@ -476,16 +476,16 @@ held to the router by a test ([BACKEND.md](BACKEND.md)).
 | GET | `/api/ai/search?path=&q=` | `read` | → `{entries:[…]}` - names and `tag:` filters, plus the [narrowing parameters](SEARCH.md#narrowing-a-search) (`type`, `min_size`, `modified_after`, `under`, `owner`…); content search is the MCP `file_search` tool |
 | GET | `/api/ai/tags?path=` | `read` | → `{path, tags:[{name, kind}], can_edit_team}` - the file's tags **as the token's user sees them** ([Tags](SEARCH.md#tags---personal-and-team)) |
 | POST | `/api/ai/tags` | `write` | `{path, tags:[{name, kind}]}` - the tags that user can see become exactly this list (`[]` clears them); every item names its `kind` |
-| POST | `/api/ai/upload` | `write` | `{path, content}` / `{path, content_base64}` / multipart `file`; `allow_plaintext` (JSON field or form field) to write into an encrypted folder |
-| POST | `/api/ai/upload/ticket` | `write` | `{path, expires_in_seconds?, max_bytes?, allow_plaintext?}` → `{url, ticket, path, max_bytes, expires_at, curl}` |
+| POST | `/api/ai/upload` | `write` | `{path, content}` / `{path, content_base64}` / multipart `file` |
+| POST | `/api/ai/upload/ticket` | `write` | `{path, expires_in_seconds?, max_bytes?}` → `{url, ticket, path, max_bytes, expires_at, curl}` |
 | PUT/POST | `/u/{ticket}` | *(none - see below)* | raw body (`curl -T`) or multipart `file` → `{entry:{…}}` |
 | POST | `/api/ai/mkdir` | `write` | `{path}` - `files.create` in the folder that gains it, as the explorer's New folder |
 | POST | `/api/ai/move` | `write` | `{src, dst}` - across storages too. **Never overwrites**: a `dst` that is already taken answers `200` with the item under a free name beside it (`b-copy.txt`), so read `entry.path`; the entry is read off the storage where the item landed, so its `size`, `mime` and `last_modified` are the moved item's (until 0.50 every file came back `size: 0`); `409` with `code: NO_FREE_NAME` only when every name beside it is taken too ([below](#moving-files-between-storages)); `409 E2E_BOUNDARY` across an encryption boundary. The rename/move permission is asked on both items and on the destination folder, as the explorer asks it |
 | POST | `/api/ai/delete` | `delete` | `{path}` → soft-delete to trash |
-| POST | `/api/ai/share` | `write` | `{path, pin?, expires_in_days?, max_downloads?}` → `{url, token, pin?, encrypted?}` - needs edit rights on the item and the account's `share.links`, exactly as the explorer's Share dialog; never for an encrypted folder or anything in it (`409 E2E_ENCRYPTED`) |
+| POST | `/api/ai/share` | `write` | `{path, pin?, expires_in_days?, max_downloads?, notify_download?}` → `{url, token, pin?, encrypted?}` - needs edit rights on the item and the account's `share.links`, exactly as the explorer's Share dialog; never for an encrypted folder or anything in it (`409 E2E_ENCRYPTED`) |
 | POST | `/api/ai/unshare` | `write` | `{token}` - your own link (any link for an admin), inside your tenant and your token's root, as `DELETE /api/files/share/{id}` asks; `404` otherwise |
-| POST | `/api/ai/zip` | `write` | `{sources:[…], dest, allow_plaintext?}` (server-side) - `files.download` on every source, as the explorer's archive/create |
-| POST | `/api/ai/unzip` | `write` | `{src, dest, allow_plaintext?}` (server-side) |
+| POST | `/api/ai/zip` | `write` | `{sources:[…], dest}` (server-side) - `files.download` on every source, as the explorer's archive/create |
+| POST | `/api/ai/unzip` | `write` | `{src, dest}` (server-side) |
 | POST | `/api/ai/copy` | `write` | `{src, dst}` → `202 {op}` - the explorer's paste, through the operations queue ([below](#copy-apps-operations-trash-versions-archives-links)) |
 | GET | `/api/ai/apps/actions?path=` | `read` | → `{path, actions:[…]}` - the app actions that apply to that file |
 | POST | `/api/ai/apps/run` | `write` | `{plugin, action, paths, params?}` → `202 {op, job_id}`, or the action's form (`{surface}`) when `params` is left out |
@@ -498,8 +498,8 @@ held to the router by a test ([BACKEND.md](BACKEND.md)).
 | GET | `/api/ai/versions?path=` | `read` | → `{versions, node_id, node}` |
 | POST | `/api/ai/versions/restore` | `write` | `{path, version_id, snapshot_current?}` |
 | POST | `/api/ai/versions/snapshot` | `write` | `{path}` |
-| POST | `/api/ai/archive/create` | `write` | `{sources, dest, format?, password?, encrypt_filenames?, compression?, allow_plaintext?}` → `202 {op}` |
-| POST | `/api/ai/archive/extract` | `write` | `{path, dest?, members?, password?, allow_plaintext?}` → `202 {op}` |
+| POST | `/api/ai/archive/create` | `write` | `{sources, dest, format?, password?, encrypt_filenames?, compression?}` → `202 {op}` |
+| POST | `/api/ai/archive/extract` | `write` | `{path, dest?, members?, password?}` → `202 {op}` |
 | GET | `/api/ai/shares?active=&limit=&offset=` | `read` | → your own links and file requests |
 | POST | `/api/ai/share/request` | `write` | `{path, max_uploads?, drop_settings?, expires_in_days?, pin?}` → a file request (upload link) into a folder |
 | GET | `/api/ai/notifications?unread=&limit=&offset=` | `read` | → your bell `{items, total, limit, offset}` ([below](#the-bell-stars-comments-permissions)) |
@@ -656,17 +656,17 @@ user's role + grants + confinement):
 | `file_list` | List a directory (`adapter://dir`; empty = first storage root). Entries say `encrypted` and `e2e_root` ([below](#encrypted-folders-and-fxe)); an encrypted folder's key file is never listed. Entries come in the server's one order - folders first, then by name (numbers as numbers) - the same order the explorer and the CLI get; `sort` picks another (`modified`, `size`, `type`, a leading `-` reverses it). |
 | `file_info` | Metadata (size, mime, type, modified time) for one path. |
 | `file_read` | Read a file. UTF-8 text when the bytes are valid UTF-8, else base64. **Rejects files > 8 MiB** - use the REST `download` stream for those. An end-to-end encrypted file is refused with `E2E_ENCRYPTED`. |
-| `file_write` | Create/overwrite a file (`content` text or `content_base64` binary). Content you generate - never a file off your disk. Into an encrypted folder only with `allow_plaintext` (else `E2E_PLAINTEXT_REFUSED`). |
+| `file_write` | Create/overwrite a file (`content` text or `content_base64` binary). Content you generate - never a file off your disk. Never into an encrypted folder (`E2E_PLAINTEXT_REFUSED`). |
 | `file_upload_ticket` | Get a short-lived, **credential-free** URL (plus the ready `curl -T` line) for a LOCAL file of any size. The bytes never enter the conversation; the URL takes one upload to a fixed path. |
 | `file_delete` | Soft-delete to filex trash (recoverable from the UI). |
 | `file_move` | Move or rename a file/folder. **Never overwrites**: a destination that is already taken gets a free name beside it (`rapor-copy.txt`), so read the returned `entry.path` rather than assuming the one you asked for; the entry's `size`, `mime` and `last_modified` are read off the storage where the item landed (until 0.50 every file came back `size: 0`). When every candidate name is taken too, nothing moves and the tool's error starts with `NO_FREE_NAME:`. Works across storages: the bytes are copied and verified, then the source is removed - unless something was left behind (`entry.source_kept`, [below](#links-that-cannot-travel)). |
 | `file_mkdir` | Create a directory (`files.create` in the folder that gains it). |
 | `file_search` | Search file/folder names **and** (by default) extracted file contents in a storage. Forgiving on separators and typos; words may be in any order and, with the search index, may be answered by a folder (`main code` finds `Code/main.go`; without the index, or with `content=false`, every word has to be in the file's own name); supports `tag:` / `-tag:` filters (your personal and your team's tag of that name both count); `content=false` restores name-only. Narrow with `type` (`file`, `dir`, `image`, `spreadsheet`…), `mime`, `modified_after` / `modified_before`, `min_size` / `max_size`, `under` / `not_under`, `owner` (`me`, `system`, an id) and `hidden` - applied before the result count is cut ([SEARCH.md → Narrowing a search](SEARCH.md#narrowing-a-search)). |
 | `file_tags` | Read a file's tags (`{path}`), or set them (`{path, set:[{name, kind}]}`). Every tag says its **kind**: `personal` (only the token's user sees it) or `team` (everyone in the tenant who can see the file; adding or removing one needs edit permission - `can_edit_team` says whether you have it). There is **no default kind** on this surface: an agent names the kind of every tag it writes. Other people's personal tags and other tenants' tags are never shown or touched. |
-| `file_share` | Public share link for a file/folder (folders → ZIP); optional PIN/expiry/max-downloads. Needs **edit** permission on the item and the account's `share.links` permission, as in the explorer - and the link answers only while the account keeps them ([PERMISSIONS.md](PERMISSIONS.md#public-links-follow-their-creator)). Use this to hand a file to someone instead of streaming it back. The answer carries `download_command` - the ready `curl` and `powershell` lines that fetch the link (PIN, folder ZIP and an S3 redirect already handled by the server); pass them on as they are. Never for an encrypted folder or anything in it (`E2E_ENCRYPTED`); a `.fxe` is shared as it is and the answer says `encrypted: true`. |
+| `file_share` | Public share link for a file/folder (folders → ZIP); optional PIN/expiry/max-downloads, and `notify_download` for one notification to the token's person at the first download. Needs **edit** permission on the item and the account's `share.links` permission, as in the explorer - and the link answers only while the account keeps them ([PERMISSIONS.md](PERMISSIONS.md#public-links-follow-their-creator)). Use this to hand a file to someone instead of streaming it back. The answer carries `download_command` - the ready `curl` and `powershell` lines that fetch the link (PIN, folder ZIP and an S3 redirect already handled by the server); pass them on as they are. Never for an encrypted folder or anything in it (`E2E_ENCRYPTED`); a `.fxe` is shared as it is and the answer says `encrypted: true`. |
 | `file_unshare` | Revoke a public link or a file request by its token: your own (any for an admin), inside your tenant and your token's root. |
 | `file_zip` | Pack files/folders into a `.zip` **on the server** (dest lands in storage; share it to download). Needs `files.download` on every source, as a download does. |
-| `file_unzip` | Extract a stored `.zip` into a directory **on the server** (zip-slip protected, stays within your root). Into an encrypted folder only with `allow_plaintext`. |
+| `file_unzip` | Extract a stored `.zip` into a directory **on the server** (zip-slip protected, stays within your root). Never into an encrypted folder. |
 
 ### Copy, apps, operations, trash, versions, archives, links
 
@@ -712,7 +712,7 @@ answers `404`, as an id that never existed.
 | `file_versions` | `GET /api/ai/versions?path=` | A file's version history. |
 | `file_version_restore` | `POST /api/ai/versions/restore` | Replace the file's content with a version (`files.modify`); the content it replaces is kept as a version first. |
 | `file_snapshot` | `POST /api/ai/versions/snapshot` | Keep the current content as a version now (`files.modify`). |
-| `archive_create` | `POST /api/ai/archive/create` | Pack files and folders into a **new** archive on the server: `zip`, `7z`, `tar`, `tar.gz`, `tar.bz2`, `tar.xz` (the administrator may allow fewer, [archive settings](CONFIGURATION.md)), optionally with a `password` (zip, 7z). An existing `dest` is refused (`TARGET_EXISTS`). `files.download` on every source. Into an encrypted folder only with `allow_plaintext`. Queued. |
+| `archive_create` | `POST /api/ai/archive/create` | Pack files and folders into a **new** archive on the server: `zip`, `7z`, `tar`, `tar.gz`, `tar.bz2`, `tar.xz` (the administrator may allow fewer, [archive settings](CONFIGURATION.md)), optionally with a `password` (zip, 7z). An existing `dest` is refused (`TARGET_EXISTS`). `files.download` on every source. Never into an encrypted folder. Queued. |
 | `archive_extract` | `POST /api/ai/archive/extract` | Extract an archive already in storage - zip, 7z, rar, the TAR family - into its own folder or `dest`, with `password` for a protected one (`PASSWORD_REQUIRED` without it); `members` picks entries. Queued. `file_unzip` stays the synchronous ZIP-only tool. |
 | `share_list` | `GET /api/ai/shares` | The public links and file requests **you** made, with the `token` `file_unshare` revokes. Only links inside your root. |
 | `file_request_create` | `POST /api/ai/share/request` | A **file request**: a public upload link into a folder ([SHARING.md](SHARING.md)), with `max_uploads`, `drop_settings`, `expires_in_days`, `pin`. Edit rights on the folder and the account's `share.upload_links`; never into an encrypted folder (`E2E_ENCRYPTED`). |
@@ -758,7 +758,7 @@ apply:
 
 | Field | Meaning |
 |---|---|
-| `encrypted: true` | The content is ciphertext filex cannot read: a file or folder inside an encrypted folder, the encrypted folder itself, or a `.fxe`. It is decided by where the item is, not by reading it, so a file written there with `allow_plaintext` is listed as encrypted too. |
+| `encrypted: true` | The content is ciphertext filex cannot read: a file or folder inside an encrypted folder, the encrypted folder itself, or a `.fxe`. It is decided by where the item is, not by reading it, so a readable file that was put there over WebDAV is listed as encrypted too. |
 | `e2e_root` | The encrypted folder the entry sits in (or is), as `adapter://path`. Absent for a `.fxe` outside any folder: such a file carries its own key slots. |
 
 The folder's key file, `.filex-e2e.json`, is never listed or found by search.
@@ -783,14 +783,14 @@ answers `isError` with the code as the first word of its text
 | Code | When | What to do |
 |---|---|---|
 | `E2E_ENCRYPTED` | `file_read` / `GET /api/ai/download` of an encrypted file; `file_unzip` / `archive_extract` of an encrypted archive; `app_actions` / `app_run` / `file_convert` on an encrypted file (an app cannot read it); `file_share` / `POST /api/ai/share` and `file_request_create` of an encrypted folder or anything in it (the explorer's Share answers the same) | Tell the person: they open it in the filex web UI with the folder unlocked, or download it there and run [`filex decrypt`](CLI.md#filex-decrypt---an-encrypted-folder-offline). There is no way to get the plaintext through this surface. |
-| `E2E_PLAINTEXT_REFUSED` | `file_write`, `POST /api/ai/upload`, `file_upload_ticket` (at mint and at redeem), `file_zip`'s and `archive_create`'s `dest`, and `file_unzip`'s and `archive_extract`'s destination inside an encrypted folder; also an [uploader](UPLOADERS.md)'s upload (and the deprecated ShareX endpoint), which has no flag | The bytes would be stored there **unencrypted**. Upload through the web UI with the folder unlocked; or, when the person wants plaintext there, repeat with `allow_plaintext: true` (a form field `allow_plaintext=true` on a multipart upload). |
-| `E2E_BOUNDARY` | `file_move`, `file_copy`, or `file_zip` / `archive_create` packing to another folder, would take an encrypted file out of its folder, a plaintext one into it, or cross two encrypted folders | The [transfer guard](E2E-ENCRYPTION.md#ways-plaintext-still-reaches-the-server) the explorer's paste and move obey. The encrypted folder itself may be moved or zipped whole; its key file travels with it. `allow_plaintext` lets a zip land in an encrypted folder; nothing lets ciphertext out. |
+| `E2E_PLAINTEXT_REFUSED` | `file_write`, `POST /api/ai/upload`, `file_upload_ticket` (at mint and at redeem), `file_zip`'s and `archive_create`'s `dest`, and `file_unzip`'s and `archive_extract`'s destination inside an encrypted folder; also an [uploader](UPLOADERS.md)'s upload (and the deprecated ShareX endpoint) | The bytes would be stored there **unencrypted**. Upload through the web UI with the folder unlocked, or write to a folder that is not encrypted. No parameter allows it: `allow_plaintext`, which earlier versions took, is ignored, on REST and MCP alike. |
+| `E2E_BOUNDARY` | `file_move`, `file_copy`, or `file_zip` / `archive_create` packing to another folder, would take an encrypted file out of its folder, a plaintext one into it, or cross two encrypted folders | The [transfer guard](E2E-ENCRYPTION.md#ways-plaintext-still-reaches-the-server) the explorer's paste and move obey. The encrypted folder itself may be moved or zipped whole; its key file travels with it. |
 | `E2E_UNKNOWN` | A write into, or a copy or move from or to, a folder nobody could ask about: the database or the storage did not answer whether it is encrypted (`503`, not `409`) | Nothing was written. Retry the same call in a minute |
 
 The key file is not yours to change from here: writing, renaming, moving or
 deleting `.filex-e2e.json` (or creating one where there was none, which would
-make an ordinary folder look encrypted) answers `403 RESERVED_NAME`, with or
-without `allow_plaintext`. An archive member with that name is skipped.
+make an ordinary folder look encrypted) answers `403 RESERVED_NAME`.
+An archive member with that name is skipped.
 
 A `.fxe` **can** be shared: the link hands it out as it is, the answer says
 `encrypted: true`, and its recipient needs the file's password.
@@ -925,6 +925,11 @@ and the operator's addresses as the panel does.
   two ways out: the items put back where the storage has them, or the folder
   moved to the trash the ordinary way
   ([TRASH-VERSIONING.md](TRASH-VERSIONING.md#deleted-folders-the-trash-cannot-empty)).
+  `admin_trash_strays_list` looks on one storage for files in the trash that no
+  entry stands for, left by a delete that was cut short, and
+  `admin_trash_strays_restore` / `admin_trash_strays_delete` put them into a
+  folder or delete them for good
+  ([TRASH-VERSIONING.md](TRASH-VERSIONING.md#files-in-the-trash-without-an-entry)).
 - **Replica** (0.50): `admin_replica_failures_count`, `admin_replica_fix`
   (every unresolved failure) and `admin_replica_fix_one`
   (`{storage_id, path, op}`; 0.53 names the storage, a failure's path is
@@ -953,6 +958,12 @@ and the operator's addresses as the panel does.
   and never answered back (`has_key` says whether one is stored).
   `admin_ai_assistant_test` lists the provider's models and asks the model for
   a reply with a tool on offer ([AI-ASSISTANT.md](AI-ASSISTANT.md)).
+- **AI search**: `admin_ai_search_get` / `_update` read and change the AI search
+  page's settings (search by meaning, tag suggestions, provider, address, models,
+  limits) through the page's handler and its bounds; `api_key` is never answered
+  back. `admin_ai_search_test` tries the provider and `admin_ai_search_rebuild`
+  makes the index again, sending every readable file's text once more
+  ([AI-SEARCH.md](AI-SEARCH.md)).
 - **App locks** (0.50): `admin_app_locks_list` lists the files apps have
   frozen (a document out for signature) and `admin_app_unlock`
   (`{storage_id, path}`) lifts one by force; the unlock is ONE audit row,
@@ -980,8 +991,12 @@ to its previous version, the signing certificate authority and the links apps
 opened stay in the panel too. Examples:
 `admin_users_create`, `admin_storages_create`, `admin_settings_set`,
 `admin_grant_set`, `admin_trash_restore`, `admin_queue_retry`.
-`admin_users_update` also switches an account on - approving one an SSO
-sign-in opened waiting for approval - and removes an account's SSO bind
+`admin_users_update` also confirms an address the person wrote themselves or
+asked to change to (`confirm_email`,
+[SSO.md](SSO.md#changing-an-email-address)) or refuses it (`decline_email`),
+switches an
+account on - approving one an SSO sign-in opened waiting for approval - and
+removes an account's SSO bind
 (`sso_unlink: true`); `admin_tenants_create` / `_update` take
 `allowed_email_domains` ([the email domains a tenant
 accepts](TENANT-ADMIN.md#allowed-email-domains), which `admin_users_create`
@@ -1139,7 +1154,7 @@ may do. No scope changes that.
 - **An administrator's credential** - `admin_users_create` with the `admin`
   role, `admin_users_update` promoting an account to administrator, changing
   an administrator's role or password, removing an administrator's SSO bind
-  (`sso_unlink`) or switching an administrator's account on or off
+  (`sso_unlink`), confirming an administrator's address (`confirm_email`) or switching an administrator's account on or off
   (`enabled`, the key's own account included), `admin_users_reset_password`
   on an administrator. Managing accounts that are not administrators works with a
   key ([RBAC.md](RBAC.md#administration-and-plugins-need-a-session)).
@@ -1263,6 +1278,12 @@ the source removed.
 free the first one. A read-only destination, or a folder you have no editor
 right on, is refused before a byte moves. Same-storage moves are a plain
 rename.
+
+Somebody else's file counts toward your quota where it lands, and a move past
+it is refused (`QUOTA_EXCEEDED`, `TENANT_QUOTA_EXCEEDED`); your own files move
+for nothing. A folder is asked file by file: after a refusal the source is
+whole, and the files carried until then are at the destination, so look there
+before you try again.
 
 ### A move never overwrites
 

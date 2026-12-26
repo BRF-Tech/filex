@@ -23,8 +23,8 @@ SSO/LDAP, multilocataire, dossiers chiffrés, composant web intégrable, applica
 <sub>Cette page est une traduction du [README anglais](README.md), dans son état de la v0.56.0. En cas de divergence, le texte anglais fait foi. Traduite automatiquement, elle attend la relecture d’un locuteur natif - les corrections sont les bienvenues. Les documents vers lesquels elle renvoie sont en anglais.</sub>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://filex.sh/shots/explorer-grid-dark.ff7a02b49f27.png">
-  <img src="https://filex.sh/shots/explorer-grid-light.475b0b61faab.png" alt="Explorateur filex - grille de miniatures" width="900">
+  <source media="(prefers-color-scheme: dark)" srcset="https://filex.sh/shots/explorer-grid-dark.8dddcb062978.png">
+  <img src="https://filex.sh/shots/explorer-grid-light.098656cbc122.png" alt="Explorateur filex - grille de miniatures" width="900">
 </picture>
 
 </div>
@@ -200,7 +200,7 @@ en entier, avec ses limites et le guide qui la documente, se trouve dans
 
 Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md → The explorer](docs/FEATURES.md#the-explorer).
 
-<p align="center"><img src="https://filex.sh/shots/driveshell/driveshell-hero-1440.a4619bd462b3.png" alt="L’interface commune de filex" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/driveshell/driveshell-hero-1440.ad7477ce5a5e.png" alt="L’interface commune de filex" width="860"></p>
 
 <details>
 <summary><b>Captures d’écran de l’explorateur</b> - l’interface commune, la recherche, la navigation, les étiquettes, la corbeille, la cloche, les thèmes, les liens symboliques, le CSV dans ONLYOFFICE</summary>
@@ -209,14 +209,14 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![L’interface commune de filex](https://filex.sh/shots/driveshell/driveshell-hero-1440.a4619bd462b3.png)
+![L’interface commune de filex](https://filex.sh/shots/driveshell/driveshell-hero-1440.ad7477ce5a5e.png)
 
 <sub>L’interface commune - là où tout le monde arrive</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Recherche dans un dossier](https://filex.sh/shots/driveshell/driveshell-search-1440.2536c373425f.png)
+![Recherche dans un dossier](https://filex.sh/shots/driveshell/driveshell-search-1440.46d7ebc14cf7.png)
 
 <sub>Recherche dans ce dossier ; `⌘K` / `Ctrl K` transmet la requête à la palette</sub>
 
@@ -225,7 +225,7 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![Panneau de navigation](https://filex.sh/shots/sidenav/sidenav-expanded-1440.e96ea7e98388.png)
+![Panneau de navigation](https://filex.sh/shots/sidenav/sidenav-expanded-1440.bb13987c6fab.png)
 
 <sub>Panneau de navigation - Accueil, Partagés avec moi, Mes partages, Récents, Favoris, Corbeille, et les stockages auxquels vous avez accès</sub>
 
@@ -241,14 +241,14 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![Étiquettes personnelles et d’équipe](https://filex.sh/shots/tags/tags-kinds-1440.a4504c43e5cb.png)
+![Étiquettes personnelles et d’équipe](https://filex.sh/shots/tags/tags-kinds-1440.60808c86b8b0.png)
 
 <sub>Étiquettes - les vôtres, ou celles de votre équipe ; une étiquette ouvre tous les fichiers qui la portent, quel que soit le dossier où ils se trouvent</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![La vue Corbeille](https://filex.sh/shots/sidenav/view-trash-1440.40f8904b147f.png)
+![La vue Corbeille](https://filex.sh/shots/sidenav/view-trash-1440.85502b44ac24.png)
 
 <sub>Corbeille - ce qui a été supprimé, d’où cela venait, et combien de temps il reste avant que cela ne disparaisse</sub>
 
@@ -257,14 +257,14 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![La cloche ouverte, avec son badge de notifications non lues](https://filex.sh/shots/signing/bell-badge-1440.389d935ffdd1.png)
+![La cloche ouverte, avec son badge de notifications non lues](https://filex.sh/shots/signing/bell-badge-1440.f31221f19fe9.png)
 
 <sub>La cloche - le nombre de notifications non lues affiché dessus, chaque ligne menant là où elle le dit</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![La liste complète des notifications par-dessus l’explorateur](https://filex.sh/shots/signing/notifications-list-1440.883f01b4ba0d.png)
+![La liste complète des notifications par-dessus l’explorateur](https://filex.sh/shots/signing/notifications-list-1440.f6df7574cc37.png)
 
 <sub>Toutes vos notifications, dans l’explorateur - pour tout le monde, pas seulement pour les administrateurs</sub>
 
@@ -273,14 +273,14 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![L’éditeur de thèmes](https://filex.sh/shots/appearance/theme-editor-1440.867a94807e72.png)
+![L’éditeur de thèmes](https://filex.sh/shots/appearance/theme-editor-1440.419f2214b784.png)
 
 <sub>Apparence - composez un thème à vos couleurs, prévisualisé au fil de la saisie</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![L’explorateur portant le thème de l’opérateur](https://filex.sh/shots/appearance/themed-explorer-1440.abc278616daa.png)
+![L’explorateur portant le thème de l’opérateur](https://filex.sh/shots/appearance/themed-explorer-1440.e393c1ca900b.png)
 
 <sub>Défini comme thème par défaut, c’est ce que porte l’explorateur de tout le monde…</sub>
 
@@ -289,14 +289,14 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![La page de connexion portant le thème de l’opérateur](https://filex.sh/shots/appearance/themed-signin-1440.ba8414f786b2.png)
+![La page de connexion portant le thème de l’opérateur](https://filex.sh/shots/appearance/themed-signin-1440.227f596af0ac.png)
 
 <sub>…et la page de connexion, avant que quiconque ne se soit connecté</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Un lien symbolique qui sort du stockage, signalé par un badge](https://filex.sh/shots/symlinks/symlink-badge-1440.82a105d4239e.png)
+![Un lien symbolique qui sort du stockage, signalé par un badge](https://filex.sh/shots/symlinks/symlink-badge-1440.0a5d59ef0b6a.png)
 
 <sub>Un lien symbolique que filex ne suit pas le dit - dans la liste, et en toutes lettres dans ses détails</sub>
 
@@ -350,7 +350,7 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 
 Toutes les fonctionnalités de stockage et de protocoles en détail : [docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols).
 
-<p align="center"><img src="https://filex.sh/shots/sidenav/connect-1440.70f5479ce74e.png" alt="Guide de connexion" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/sidenav/connect-1440.8f57047b82c6.png" alt="Guide de connexion" width="860"></p>
 
 <details>
 <summary><b>Captures d’écran du stockage et des protocoles</b> - les guides de connexion, les clés d’API, une extension de stockage et filex-watch</summary>
@@ -359,14 +359,14 @@ Toutes les fonctionnalités de stockage et de protocoles en détail : [docs/FEA
 <tr>
 <td width="50%" valign="top">
 
-![Guide de connexion](https://filex.sh/shots/sidenav/connect-1440.70f5479ce74e.png)
+![Guide de connexion](https://filex.sh/shots/sidenav/connect-1440.8f57047b82c6.png)
 
 <sub>Guide de connexion - les guides, construits à partir de *votre* déploiement</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Clés d’API](https://filex.sh/shots/sidenav/apikeys-minted-1440.c815e76cdb46.png)
+![Clés d’API](https://filex.sh/shots/sidenav/apikeys-minted-1440.be47a7d02127.png)
 
 <sub>Clés d’API - créez les vôtres, dans l’explorateur ou dans une intégration (la session ou la clé d’une personne ; une intégration relayée par un proxy avec une seule clé partagée de type *app* n’a pas cette entrée)</sub>
 
@@ -375,14 +375,14 @@ Toutes les fonctionnalités de stockage et de protocoles en détail : [docs/FEA
 <tr>
 <td width="50%" valign="top">
 
-![Guide de connexion](https://filex.sh/shots/connections-guide.3999cf32c3d9.png)
+![Guide de connexion](https://filex.sh/shots/connections-guide.c1e1ebac0b3f.png)
 
 <sub>Accéder à filex depuis n’importe quoi - S3, SFTP, FTPS, NFS, WebDAV. Chaque commande est construite à partir de *votre* déploiement</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Extensions](https://filex.sh/shots/admin-plugins.6bd96bf65745.png)
+![Extensions](https://filex.sh/shots/admin-plugins.5cbcbc39bd8c.png)
 
 <sub>Un stockage qui n’est pas livré avec filex - installé comme extension dans **Extensions → Extensions de stockage**, il décrit son propre formulaire de configuration</sub>
 
@@ -431,7 +431,7 @@ Toutes les fonctionnalités de stockage et de protocoles en détail : [docs/FEA
 
 Toutes les fonctionnalités de partage et de protection en détail : [docs/FEATURES.md → Sharing and protection](docs/FEATURES.md#sharing-and-protection).
 
-<p align="center"><img src="https://filex.sh/shots/public-share.0e3ba07f7c88.png" alt="Un lien de partage public, tel que le voit son destinataire" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/public-share.10cfbdafd520.png" alt="Un lien de partage public, tel que le voit son destinataire" width="860"></p>
 
 <details>
 <summary><b>Captures d’écran du partage et de la protection</b> - la boîte de dialogue de partage, ce que voit le destinataire, Mes partages, qui peut chiffrer</summary>
@@ -440,7 +440,7 @@ Toutes les fonctionnalités de partage et de protection en détail : [docs/FEAT
 <tr>
 <td width="50%" valign="top">
 
-![Boîte de dialogue de partage](https://filex.sh/shots/share-modal.d5cc379442bd.png)
+![Boîte de dialogue de partage](https://filex.sh/shots/share-modal.9e5330030b6b.png)
 
 <sub>Partage - PIN, expiration, limite de téléchargements, `curl` en une ligne</sub>
 
@@ -456,7 +456,7 @@ Toutes les fonctionnalités de partage et de protection en détail : [docs/FEAT
 <tr>
 <td width="50%" valign="top">
 
-![Un lien de partage public, tel que le voit son destinataire](https://filex.sh/shots/public-share.0e3ba07f7c88.png)
+![Un lien de partage public, tel que le voit son destinataire](https://filex.sh/shots/public-share.10cfbdafd520.png)
 
 <sub>…et ce qu’ouvre la personne à l’autre bout. filex n’a qu’UN écran tourné vers l’extérieur - un fichier partagé, un dossier, une demande de fichiers, la page de signature d’une application et le PIN placé devant n’importe lequel d’entre eux sont tous cette même page, au nom de votre instance</sub>
 
@@ -472,14 +472,14 @@ Toutes les fonctionnalités de partage et de protection en détail : [docs/FEAT
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Partages, le menu Actions d’une ligne ouvert](https://filex.sh/shots/signing/admin-table-actions-1440.d4440f614252.png)
+![Admin → Partages, le menu Actions d’une ligne ouvert](https://filex.sh/shots/signing/admin-table-actions-1440.ec1f3484ce89.png)
 
 <sub>Chaque tableau d’administration - un menu **Actions** épinglé par ligne, le même menu qu’ouvre le ⋮ de l’explorateur</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin → Chiffrement : la politique d’approbation et trois demandes en attente](https://filex.sh/shots/encryption/admin-encryption-1440.35606d99b816.png)
+![Admin → Chiffrement : la politique d’approbation et trois demandes en attente](https://filex.sh/shots/encryption/admin-encryption-1440.05d9aab27f49.png)
 
 <sub>Qui peut chiffrer - désactivé, administrateurs uniquement, toutes les personnes dont le rôle le permet, ou après l’approbation d’un administrateur ; les demandes en attente, avec leur auteur et leur motif ([qui peut chiffrer](docs/E2E-ENCRYPTION.md#who-may-encrypt))</sub>
 
@@ -524,7 +524,7 @@ Toutes les fonctionnalités de partage et de protection en détail : [docs/FEAT
 
 Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs/FEATURES.md → People and access](docs/FEATURES.md#people-and-access).
 
-<p align="center"><img src="https://filex.sh/shots/roles/roles-list-1440.6bb0779b66e3.png" alt="Admin → Rôles : les rôles intégrés et deux rôles personnalisés" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/roles/roles-list-1440.915c7afc5f69.png" alt="Admin → Rôles : les rôles intégrés et deux rôles personnalisés" width="860"></p>
 
 <details>
 <summary><b>Captures d’écran des personnes et de l’accès</b> - les rôles, les groupes, la sécurité de connexion, un compte verrouillé, la protection anti-robot, le panneau d’administration et son menu</summary>
@@ -533,14 +533,14 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Rôles : les rôles intégrés et deux rôles personnalisés](https://filex.sh/shots/roles/roles-list-1440.6bb0779b66e3.png)
+![Admin → Rôles : les rôles intégrés et deux rôles personnalisés](https://filex.sh/shots/roles/roles-list-1440.915c7afc5f69.png)
 
 <sub>Rôles - Administrateur, Utilisateur, Lecteur et vos propres rôles : qui détient chacun d’eux, ce qu’il autorise, où il diffère selon le dossier, ses limites ([docs/PERMISSIONS.md](docs/PERMISSIONS.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin → Groupes](https://filex.sh/shots/groups/groups-list-1440.22ff57b029f5.png)
+![Admin → Groupes](https://filex.sh/shots/groups/groups-list-1440.8e0f1942b237.png)
 
 <sub>Groupes - des ensembles nommés de personnes, dotés d’un accès aux dossiers et d’un rôle ; des membres gérés à la main ou gardés synchronisés avec les groupes que transmet une connexion ([docs/GROUPS.md](docs/GROUPS.md))</sub>
 
@@ -556,7 +556,7 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 </td>
 <td width="50%" valign="top">
 
-![Admin → Sécurité de connexion](https://filex.sh/shots/loginsecurity/login-security-1440.70f2a2a76257.png)
+![Admin → Sécurité de connexion](https://filex.sh/shots/loginsecurity/login-security-1440.41a6ca41ee53.png)
 
 <sub>Sécurité de connexion - la limite de tentatives et les adresses autorisées, jamais comptées ; les proxys de confiance, les verrouillages et le journal des connexions suivent sur la même page ([limites de tentatives de connexion](docs/CONFIGURATION.md#sign-in-attempt-limits))</sub>
 
@@ -565,14 +565,14 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 <tr>
 <td width="50%" valign="top">
 
-![Le formulaire de connexion d’un compte verrouillé](https://filex.sh/shots/loginsecurity/login-locked-1440.7e6c904d539f.png)
+![Le formulaire de connexion d’un compte verrouillé](https://filex.sh/shots/loginsecurity/login-locked-1440.e5909c412713.png)
 
 <sub>…et ce que dit le formulaire de connexion d’un compte verrouillé, avec le compte à rebours du verrouillage sur son bouton</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Tableau de bord d’administration](https://filex.sh/shots/admin-dashboard.33ad20f321b8.png)
+![Tableau de bord d’administration](https://filex.sh/shots/admin-dashboard.931353a02c7c.png)
 
 <sub>Panneau d’administration</sub>
 
@@ -581,14 +581,14 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Protection anti-robot, en thème sombre](https://filex.sh/shots/botprotection/bot-protection-dark-1440.74d7e67f1a88.png)
+![Admin → Protection anti-robot, en thème sombre](https://filex.sh/shots/botprotection/bot-protection-dark-1440.6c9826826cee.png)
 
 <sub>Protection anti-robot - Cloudflare Turnstile ou Google reCAPTCHA, ses clés et les formulaires qu’elle protège ; quand le fournisseur ne répond pas, le navigateur fait à la place une courte preuve de travail ([docs/BOT-PROTECTION.md](docs/BOT-PROTECTION.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Le formulaire de connexion avec la vérification au-dessus de son bouton](https://filex.sh/shots/botprotection/login-captcha-dark-1440.8da42dcb14c0.png)
+![Le formulaire de connexion avec la vérification au-dessus de son bouton](https://filex.sh/shots/botprotection/login-captcha-dark-1440.5a66412377a2.png)
 
 <sub>…et le formulaire de connexion, la vérification au-dessus de son bouton</sub>
 
@@ -597,14 +597,14 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 <tr>
 <td width="50%" valign="top">
 
-![Page d’accueil de la démo](https://filex.sh/shots/demo-landing.2d43de12d159.png)
+![Page d’accueil de la démo](https://filex.sh/shots/demo-landing.e57148df067c.png)
 
 <sub>Page d’accueil de la démo</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Le panneau Paramètres du menu d’administration, ouvert par-dessus Admin → Paramètres → Général](https://filex.sh/shots/megamenu/settings-panel-1440.c7c20eb23133.png)
+![Le panneau Paramètres du menu d’administration, ouvert par-dessus Admin → Paramètres → Général](https://filex.sh/shots/megamenu/settings-panel-1440.e2ff1c07905c.png)
 
 <sub>Le menu d’administration - toutes les pages en quatre panneaux, **Fichiers et stockage**, **Utilisateurs**, **Paramètres** (Général, Sécurité et données, Traitement des fichiers et intégrations) et **Maintenance et journaux**, avec une courte ligne sous chacune ; un téléphone affiche les mêmes pages dans un tiroir ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md))</sub>
 
@@ -744,7 +744,7 @@ serveur à la même version ([docs/API.md](docs/API.md)).
 <tr>
 <td width="50%" valign="top">
 
-![Partagés avec moi](https://filex.sh/shots/sidenav/view-shared-1440.faf6f6668c20.png)
+![Partagés avec moi](https://filex.sh/shots/sidenav/view-shared-1440.701985f25b9e.png)
 
 <sub>Partagés avec moi - les dossiers auxquels d’autres personnes vous ont accordé l’accès, sans instructions de montage</sub>
 
@@ -842,14 +842,14 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![L’écran de saisie du PIN du signataire externe](https://filex.sh/shots/signing/sign-outside-pin-1440.2cd8ccb99483.png)
+![L’écran de saisie du PIN du signataire externe](https://filex.sh/shots/signing/sign-outside-pin-1440.79823cf0f827.png)
 
 <sub>Le lien du partenaire - le seul écran public de filex, au nom de votre instance, protégé par un PIN</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Le signataire externe remplissant ses zones](https://filex.sh/shots/signing/sign-outside-fill-1440.9f50aeb7abef.png)
+![Le signataire externe remplissant ses zones](https://filex.sh/shots/signing/sign-outside-fill-1440.ab00273c647a.png)
 
 <sub>…et ce qu’il ouvre : uniquement ses propres zones - ici un nom saisi au clavier dans la police choisie par le demandeur (dessiné et téléversé sont les deux autres possibilités)</sub>
 
@@ -858,14 +858,14 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![Le document verrouillé, son panneau Signatures ouvert](https://filex.sh/shots/signing/sign-status-1440.03e8f9125862.png)
+![Le document verrouillé, son panneau Signatures ouvert](https://filex.sh/shots/signing/sign-status-1440.a6558070f75d.png)
 
 <sub>Tant que la demande est en cours - le document gelé pour tout le monde et, dans ses détails, qui a signé</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![La vérification des autorisations dans l’assistant d’installation](https://filex.sh/shots/apps/apps-install-review-1440.613dc297c7aa.png)
+![La vérification des autorisations dans l’assistant d’installation](https://filex.sh/shots/apps/apps-install-review-1440.d6a52b807244.png)
 
 <sub>Installation d’une application - chaque autorisation qu’elle demande, en termes simples, avant que rien ne s’exécute</sub>
 
@@ -874,7 +874,7 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![Le détail d’une application installée](https://filex.sh/shots/apps/apps-detail-1440.b7f6ec845458.png)
+![Le détail d’une application installée](https://filex.sh/shots/apps/apps-detail-1440.cedd7b041b11.png)
 
 <sub>Une application installée - d’où elle vient, son empreinte, et chaque autorisation qu’elle détient, en termes simples (ses paramètres et ses actions suivent, plus bas dans la page)</sub>
 
@@ -890,7 +890,7 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![La vérification à l’installation d’une application dotée de sa propre interface](https://filex.sh/shots/apps/app-interface-review-1440.877a89c82359.png)
+![La vérification à l’installation d’une application dotée de sa propre interface](https://filex.sh/shots/apps/app-interface-review-1440.91db6d54bd0c.png)
 
 <sub>Une application qui apporte sa propre interface - la vérification montre l’empreinte du paquet, chaque adresse hors du paquet (une adresse en direct est une autorisation, en jaune) et ce qu’un navigateur ne peut pas promettre</sub>
 
@@ -922,14 +922,14 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![La liste Applications, un pack de langue parmi les applications](https://filex.sh/shots/langpack/apps-list-1440.dbbcf1c0679b.png)
+![La liste Applications, un pack de langue parmi les applications](https://filex.sh/shots/langpack/apps-list-1440.04bd3eb536fb.png)
 
 <sub>Toutes les applications de l’instance, et parmi elles un **pack de langue** - un manifeste qui n’exécute rien, qui dit quelle part de ce filex il traduit et dont la langue s’en va avec lui</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Extensions → Applications par défaut](https://filex.sh/shots/defaultapps/default-apps-1440.0dd62b519f8f.png)
+![Extensions → Applications par défaut](https://filex.sh/shots/defaultapps/default-apps-1440.e2d12479bc23.png)
 
 <sub>Applications par défaut - chaque type de fichier pris en charge par autre chose que filex : qui l’ouvre et qui génère sa miniature, dans l’ordre que vous définissez ([Applications par défaut](docs/APP-PLUGINS.md#default-apps-which-app-opens-a-file-and-which-draws-its-thumbnail))</sub>
 
@@ -938,14 +938,14 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![Dossiers illustrés par leurs fichiers les plus récents](https://filex.sh/shots/thumbnails/folders-grid-1440.47b07144270d.png)
+![Dossiers illustrés par leurs fichiers les plus récents](https://filex.sh/shots/thumbnails/folders-grid-1440.72da5981bb84.png)
 
 <sub>Aperçus de dossiers - chaque dossier illustré par les trois derniers fichiers qui y sont arrivés ; les SVG sont rendus par le moteur intégré de filex ([docs/thumbnails.md](docs/thumbnails.md#folder-previews))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![La vérification à l’installation ouverte depuis le lien d’une boutique](https://filex.sh/shots/store/store-review-1440.3f717d71fb42.png)
+![La vérification à l’installation ouverte depuis le lien d’une boutique](https://filex.sh/shots/store/store-review-1440.bae892877c81.png)
 
 <sub>Installation depuis une boutique - la même vérification, marquée **De la boutique**, la clé de licence de l’application payante montrée par ses premiers caractères ([Installing from a store](docs/APP-PLUGINS.md#installing-from-a-store))</sub>
 
@@ -954,14 +954,14 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![Le premier lien d’une boutique : lui faire confiance ?](https://filex.sh/shots/store/store-trust-1440.8fb07862db1a.png)
+![Le premier lien d’une boutique : lui faire confiance ?](https://filex.sh/shots/store/store-trust-1440.ab4b9e896eff.png)
 
 <sub>Le premier lien d’une boutique - son adresse et les empreintes de ses clés, à comparer avant de lui faire confiance ([Boutiques de confiance](docs/APP-PLUGINS.md#trusted-stores))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Une application payante retenue, le bandeau sur une page d’administration](https://filex.sh/shots/store/store-license-held-1440.6fd145640e0f.png)
+![Une application payante retenue, le bandeau sur une page d’administration](https://filex.sh/shots/store/store-license-held-1440.feb1dcaa0495.png)
 
 <sub>Une licence révoquée par la boutique - l’application retenue, *Sans licence*, rien de supprimé, et un bandeau sur chaque page d’administration ([Applications payantes](docs/APP-PLUGINS.md#paid-apps))</sub>
 

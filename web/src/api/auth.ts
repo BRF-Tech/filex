@@ -1,11 +1,11 @@
 import { api } from './client';
 import { getApiBaseUrl } from './runtimeConfig';
-import type { AccountCheckAnswer, AccountCheckQuery } from '@brftech/filex-core';
+import type { AccountCheckAnswer, AccountCheckQuery, PasswordChanged } from '@brftech/filex-core';
 
-import type { LoginMethods, LoginRequest, LoginResponse, MeResponse, RegisterRequest, RegisterStatus, User } from './types';
+import type { EmailChange, LoginMethods, LoginRequest, LoginResponse, MeResponse, RegisterRequest, RegisterStatus, User } from './types';
 
-/** The request options that say which language is on screen, or none. */
-function screenLanguage(lang?: string): { headers: Record<string, string> } | undefined {
+/** The request options that name the language picked in this browser; none leaves the browser's own list. */
+function pickedLanguage(lang?: string): { headers: Record<string, string> } | undefined {
   const code = (lang ?? '').trim();
   return code ? { headers: { 'Accept-Language': code } } : undefined;
 }
@@ -17,13 +17,14 @@ export const AuthApi = {
   },
 
   /**
-   * `lang` is the language on screen. It travels as Accept-Language: an
-   * account that holds no language yet is given it by the server at this
+   * `lang` is the language picked in this browser (i18n signInLanguage). It
+   * travels as Accept-Language, else the browser's own list does: an account
+   * that holds no language yet is given the first by the server at this
    * sign-in (handlers/auth.go adoptSignInLanguage) - the panel writes no
    * language afterwards (0.54).
    */
   async login(payload: LoginRequest, lang?: string): Promise<LoginResponse> {
-    const { data } = await api.post<LoginResponse>('/auth/login', payload, screenLanguage(lang));
+    const { data } = await api.post<LoginResponse>('/auth/login', payload, pickedLanguage(lang));
     return data;
   },
 
@@ -31,7 +32,7 @@ export const AuthApi = {
    *  LoginHandoff): the session is opened on THIS address. `lang` as for
    *  `login`. */
   async handoff(code: string, lang?: string): Promise<LoginResponse> {
-    const { data } = await api.post<LoginResponse>('/auth/handoff', { code }, screenLanguage(lang));
+    const { data } = await api.post<LoginResponse>('/auth/handoff', { code }, pickedLanguage(lang));
     return data;
   },
 
@@ -89,17 +90,40 @@ export const AuthApi = {
    * `lang` as for `login`: the confirmation mail is written in it.
    */
   async register(payload: RegisterRequest, lang?: string): Promise<{ status: RegisterStatus; email: string }> {
-    const { data } = await api.post<{ status: RegisterStatus; email: string }>('/auth/register', payload, screenLanguage(lang));
+    const { data } = await api.post<{ status: RegisterStatus; email: string }>('/auth/register', payload, pickedLanguage(lang));
     return data;
   },
 
-  /** The link in the confirmation mail: confirms the address of a sign-up. */
-  async verifyRegistration(token: string): Promise<{ status: Exclude<RegisterStatus, 'verify_email'> }> {
-    const { data } = await api.post<{ status: Exclude<RegisterStatus, 'verify_email'> }>('/auth/register/verify', { token });
+  /** The link in the confirmation mail, with the password of the sign-up:
+   *  confirms its address. */
+  async verifyRegistration(token: string, password: string, lang?: string): Promise<{ status: Exclude<RegisterStatus, 'verify_email'> }> {
+    const { data } = await api.post<{ status: Exclude<RegisterStatus, 'verify_email'> }>(
+      '/auth/register/verify',
+      { token, password },
+      pickedLanguage(lang),
+    );
     return data;
   },
 
-  async updateProfile(patch: Partial<User> & { password?: string }): Promise<User> {
+  /** Mails the link that confirms the address the account is changing to, or
+   *  the one it has when nobody confirmed it (docs/SSO.md). */
+  async verifyEmail(): Promise<{ email_change: EmailChange }> {
+    const { data } = await api.post<{ email_change: EmailChange }>('/auth/profile/email/verify', {});
+    return data;
+  },
+
+  /** The mailed link, in a session of the account that asked. */
+  async confirmEmail(token: string): Promise<{ email: string }> {
+    const { data } = await api.post<{ email: string }>('/auth/profile/email/confirm', { token });
+    return data;
+  },
+
+  /** The account keeps its address. */
+  async cancelEmail(): Promise<void> {
+    await api.delete('/auth/profile/email');
+  },
+
+  async updateProfile(patch: Partial<User> & { current_password?: string }): Promise<User> {
     const { data } = await api.patch<User>('/auth/profile', patch);
     return data;
   },
@@ -111,8 +135,13 @@ export const AuthApi = {
     return data ?? {};
   },
 
-  async changePassword(current: string, next: string): Promise<void> {
-    await api.post('/auth/password', { current_password: current, new_password: next });
+  async changePassword(current: string, next: string, signOutDevices: boolean): Promise<PasswordChanged> {
+    const { data } = await api.post<PasswordChanged>('/auth/password', {
+      current_password: current,
+      new_password: next,
+      sign_out_devices: signOutDevices,
+    });
+    return data;
   },
 
   // ⚠ `recovery_codes` is part of the response and must stay part of the type.

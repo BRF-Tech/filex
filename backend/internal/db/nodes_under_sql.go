@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path"
 	"sort"
 	"strings"
@@ -112,6 +113,11 @@ func (o *NodesUnderSQL) path() string {
 // them equal, so a path inside lo…hi has a key inside Key(lo)…Key(hi).
 func (o *NodesUnderSQL) below(storageID int64, p string) (string, []any) {
 	lo, hi := subtreeRange(p)
+	return o.between(storageID, lo, hi)
+}
+
+// between is "this storage's rows with lo <= path < hi".
+func (o *NodesUnderSQL) between(storageID int64, lo, hi string) (string, []any) {
 	if o.Key == nil {
 		return `storage_id=? AND ` + o.path() + `>=? AND ` + o.path() + `<?`, []any{storageID, lo, hi}
 	}
@@ -157,6 +163,19 @@ func (o *NodesUnderSQL) listStatement(storageID int64, dir string, includeDelete
 	// cost more than the scan this replaced. ListNodesUnder sorts the rows.
 	return o.statement(from+self+live+` UNION ALL `+from+a+live+` UNION ALL `+from+b+live,
 		selfArgs, aArgs, bArgs), true
+}
+
+// startStatement is the paths that begin with start, in both spellings. Not
+// ok for one whose last byte has no next one in ASCII.
+func (o *NodesUnderSQL) startStatement(storageID int64, start string) (subtreeStatement, bool) {
+	start = strings.TrimLeft(start, "/")
+	if start == "" || start[len(start)-1] >= 0x7f {
+		return subtreeStatement{}, false
+	}
+	next := start[:len(start)-1] + string(rune(start[len(start)-1]+1))
+	a, aArgs := o.between(storageID, "/"+start, "/"+next)
+	b, bArgs := o.between(storageID, start, next)
+	return o.statement(`SELECT path FROM nodes WHERE `+a+` UNION ALL SELECT path FROM nodes WHERE `+b, aArgs, bArgs), true
 }
 
 func (o *NodesUnderSQL) staleStatement(storageID int64, dir string, before time.Time) (subtreeStatement, bool) {
@@ -241,6 +260,28 @@ func (o *NodesUnderSQL) ListNodesUnder(ctx context.Context, storageID int64, dir
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
+}
+
+// ListPathsFrom implements Store.ListPathsFrom.
+func (o *NodesUnderSQL) ListPathsFrom(ctx context.Context, storageID int64, start string) ([]string, error) {
+	st, ok := o.startStatement(storageID, start)
+	if !ok {
+		return nil, fmt.Errorf("db: paths from %q: not a start that can be asked for", start)
+	}
+	rows, err := Conn(ctx, o.Pool).QueryContext(ctx, st.query, st.args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // ListStaleNodesUnder implements Store.ListStaleNodesUnder.

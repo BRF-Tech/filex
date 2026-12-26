@@ -516,3 +516,22 @@ func (d *Driver) Close() error {
 	}
 	return nil
 }
+
+// IsLink implements storage.LinkTeller: Stat follows a link on the server.
+func (d *Driver) IsLink(ctx context.Context, p string) (bool, error) {
+	var link bool
+	err := d.run(ctx, readWork, func(cl *sftp.Client) error {
+		info, err := cl.Lstat(d.join(p))
+		if err == nil {
+			link = info.Mode()&fs.ModeSymlink != 0
+		}
+		return err
+	})
+	return link, err
+}
+
+// RemoveEmptyDir implements storage.EmptyDirRemover (SSH_FXP_RMDIR, which
+// refuses a folder that holds anything).
+func (d *Driver) RemoveEmptyDir(ctx context.Context, p string) error {
+	return d.run(ctx, changeWork, func(cl *sftp.Client) error { return cl.RemoveDirectory(d.join(p)) })
+}

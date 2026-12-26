@@ -202,10 +202,22 @@ func (r *Resolver) Issue(ctx context.Context, req IssueRequest) (*IssuedKey, err
 // has authenticated nobody — which is why the S3 layer's signature check and
 // this lookup live next to each other and are tested together.
 func (r *Resolver) AccessKey(ctx context.Context, accessKeyID string) (*Principal, string, error) {
+	var more string
+	p, err := r.judge(ctx, func(ctx context.Context) (p *Principal, err error) {
+		p, more, err = r.accessKey(ctx, accessKeyID)
+		return p, err
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	return p, more, nil
+}
+
+func (r *Resolver) accessKey(ctx context.Context, accessKeyID string) (*Principal, string, error) {
 	if strings.TrimSpace(accessKeyID) == "" {
 		return nil, "", ErrUnauthorized
 	}
-	k, err := r.Store.GetS3AccessKey(ctx, accessKeyID)
+	k, err := r.store(ctx).GetS3AccessKey(ctx, accessKeyID)
 	if err != nil || k == nil {
 		return nil, "", ErrUnauthorized
 	}
@@ -223,7 +235,7 @@ func (r *Resolver) AccessKey(ctx context.Context, accessKeyID string) (*Principa
 		return nil, "", ErrUnauthorized
 	}
 
-	u, err := r.Store.GetUser(ctx, k.UserID)
+	u, err := r.store(ctx).GetUser(ctx, k.UserID)
 	if err != nil || u == nil {
 		return nil, "", ErrUnauthorized
 	}
@@ -232,7 +244,7 @@ func (r *Resolver) AccessKey(ctx context.Context, accessKeyID string) (*Principa
 	// deletion, but not expiry, so check it here rather than trusting the row.
 	var tok *model.APIToken
 	if k.APITokenID != nil {
-		tok, err = r.Store.GetAPITokenByID(ctx, *k.APITokenID)
+		tok, err = r.store(ctx).GetAPITokenByID(ctx, *k.APITokenID)
 		if err != nil || tok == nil {
 			return nil, "", ErrUnauthorized
 		}

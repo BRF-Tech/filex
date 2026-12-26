@@ -250,7 +250,7 @@ test('Linux: the entry names the types, hidden, with the launcher and filex\'s i
   assert.equal(OPENWITH_DESKTOP_ENTRY, 'filex-app-openwith.desktop');
 });
 
-test('removing the .deb or .rpm takes the two files out of every home, by name, and nothing else', () => {
+test('removing the .deb or .rpm takes the files the app wrote out of every home, by name, and nothing else', () => {
   const tpl = read('build/linux/after-remove.tpl');
   assert.ok(tpl.includes(`entry="$share/applications/${OPENWITH_DESKTOP_ENTRY}"`));
   assert.ok(tpl.includes(`types="$share/mime/packages/${OPENWITH_DESKTOP_ENTRY.replace(/\.desktop$/, '.xml')}"`));
@@ -258,7 +258,8 @@ test('removing the .deb or .rpm takes the two files out of every home, by name, 
   assert.match(tpl, /runuser -u "\$name" -- update-desktop-database "\$share\/applications"/);
   // Only exact files: no wildcard, no directory removed.
   const rms = tpl.split('\n').filter((l) => /\brm\b/.test(l) && !l.trim().startsWith('#'));
-  assert.deepEqual(rms.map((l) => l.trim()), ["rm -f '/usr/bin/${executable}'", 'rm -f "$entry"', 'rm -f "$types"']);
+  assert.deepEqual(rms.map((l) => l.trim()), ["rm -f '/usr/bin/${executable}'", 'rm -f "$entry"',
+    'if [ -f "$share/$menu" ]; then rm -f "$share/$menu"; fi', 'rm -f "$types"']);
   // A home that is not an absolute path is skipped before anything is removed.
   assert.match(tpl, /case "\$home" in \/\?\*\) ;; \*\) continue ;; esac/);
   // ⚠ The template's dollar-brace variables are build-time macros: none new.

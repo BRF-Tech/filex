@@ -11,7 +11,8 @@
  *                                 Copy it to translations/<lang>.json and
  *                                 translate the values.
  *   filex-catalogue-context.json  per key: which table it belongs to (`in`:
- *                                 explorer · admin · both · server) and so which
+ *                                 explorer · admin · both · server · mobile ·
+ *                                 desktop) and so which
  *                                 grammar its translation must follow
  *                                 (`syntax`), the Turkish reference (`tr`), the
  *                                 source files that use it (`where`) — or, for

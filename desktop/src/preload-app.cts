@@ -46,6 +46,11 @@ contextBridge.exposeInMainWorld('filexApp', {
   openDoc: (accountId: string, remote: string) =>
     ipcRenderer.invoke('doc:open', accountId, remote),
   storages: (accountId: string) => ipcRenderer.invoke('remote:storages', accountId),
+  /** Without a server: the storages to open on (null: nothing is kept here),
+   *  a folder as this computer has it, and a file in its own program. */
+  offlineStorages: (accountId: string) => ipcRenderer.invoke('offline:storages', accountId),
+  offlineList: (accountId: string, remote: string) => ipcRenderer.invoke('offline:list', accountId, remote),
+  offlineOpen: (accountId: string, remote: string) => ipcRenderer.invoke('offline:open', accountId, remote),
   /** The server's own logo + name (Branding settings), for the account rail. */
   branding: (accountId: string) => ipcRenderer.invoke('remote:branding', accountId),
   /** #47 — ⌘K across accounts: search / download on ANOTHER account's server,
@@ -121,13 +126,15 @@ contextBridge.exposeInMainWorld('filexApp', {
   notifyRefresh: () => ipcRenderer.invoke('notify:refresh'),
 
   // drag-out — handing real files to the OS. Two calls on purpose: the bytes
-  // must be on disk before the drag can start (see src/dragout.ts), so the
+  // must be on disk before the drag can start (see src/drag-cache.ts), so the
   // explorer prepares first and only switches to the native drag once this
   // side says ready.
   dragPrepare: (accountId: string, items: unknown) => ipcRenderer.invoke('drag:prepare', accountId, items),
   dragStart: (accountId: string, items: unknown) => ipcRenderer.invoke('drag:start', accountId, items),
   /** The drag ended inside the window — stop waiting for a drop out there. */
   dragCancel: () => ipcRenderer.invoke('drag:cancel'),
+  /** The button came up before the drag began. */
+  dragRelease: () => ipcRenderer.invoke('drag:release'),
   dragStop: () => ipcRenderer.invoke('drag:stop'),
   // "Open with filex" — which document types this app can be a handler for,
   // whether the installer registered them, and the one action that can move the
@@ -140,6 +147,19 @@ contextBridge.exposeInMainWorld('filexApp', {
   // than one does. Both answer the same state as openWith.
   openWithRefresh: () => ipcRenderer.invoke('openwith:refresh'),
   openWithForgetChoices: () => ipcRenderer.invoke('openwith:forgetChoices'),
+
+  // "Send to filex" — what the system's menu handed over, waiting for a
+  // folder (src/send.ts). By id: this page never sees a path and cannot name
+  // one. sendFiles puts the next part into this page's own #send-files input.
+  onSendOffer: (fn: () => void) => ipcRenderer.on('send:offer', () => fn()),
+  onSendWithdraw: (fn: () => void) => ipcRenderer.on('send:withdraw', () => fn()),
+  sendPending: () => ipcRenderer.invoke('send:pending'),
+  sendTake: (id: string) => ipcRenderer.invoke('send:take', id),
+  sendFiles: (id: string, from: number) => ipcRenderer.invoke('send:files', id, from),
+  sendEnd: (id: string) => ipcRenderer.invoke('send:end', id),
+  /** Where the entry stands on this computer, and (macOS) its switch. */
+  sendMenu: () => ipcRenderer.invoke('send:menu'),
+  sendSetMenu: (on: boolean) => ipcRenderer.invoke('send:setMenu', on),
 
   // "Mount as a drive" (WebDAV) — attach this account's server (or one storage)
   // as an OS drive, and detach it. The token never crosses this bridge: the main

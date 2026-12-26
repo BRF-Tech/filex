@@ -123,7 +123,7 @@ var permRouteTable = map[string]permRoute{
 	"POST /api/auth/login":                  exemptBecause(whySecurity),
 	"POST /api/auth/handoff":                exemptBecause("the tenant's-address half of a sign-in typed on the platform's address: a one-use ticket bound to one account and this host becomes the session (multi-tenant realms)"),
 	"POST /api/auth/register":               exemptBecause("open registration (task #400): there is no account yet to hold a permission; the administrator's switch, the network limit and the bot check decide"),
-	"POST /api/auth/register/verify":        exemptBecause("the link a sign-up mails (task #400): a signed one-use token, before the account may sign in"),
+	"POST /api/auth/register/verify":        exemptBecause("the link a sign-up mails (task #400): a signed one-use token and the password of the sign-up, before the account may sign in"),
 	"POST /api/auth/logout":                 exemptBecause(whySecurity),
 	"POST /api/auth/totp/enroll":            exemptBecause(whySecurity),
 	"POST /api/auth/totp/verify":            exemptBecause(whySecurity),
@@ -141,6 +141,9 @@ var permRouteTable = map[string]permRoute{
 	"POST /api/auth/connect/complete":       inHandler("access.api for a grant delivered by redirect, access.desktop for one by deep link (handlers/desktop_auth.go)"),
 	"POST /api/auth/connect/check":          inHandler("access.api: the consent step of an app connected by redirect; parks and mints nothing (handlers/desktop_auth.go)"),
 	"PATCH /api/auth/profile":               gated(perm.AccountEdit),
+	"POST /api/auth/profile/email/verify":   gated(perm.AccountEdit),
+	"POST /api/auth/profile/email/confirm":  gated(perm.AccountEdit),
+	"DELETE /api/auth/profile/email":        gated(perm.AccountEdit),
 	"POST /api/auth/account/check":          exemptBecause("writes nothing: says whether an address or a username would be accepted, in the save's words; whether one is taken is told only where the save would tell it (handlers/account_check.go)"),
 	"POST /api/auth/password":               gated(perm.AccountEdit),
 	"POST /api/auth/s3-keys":                gated(perm.AccessS3),
@@ -205,6 +208,7 @@ var permRouteTable = map[string]permRoute{
 	// own rule (trashListKeep); nothing changes, nothing of an entry returns.
 	"POST /api/files/manager/trash/same":    exemptBecause(whyRead),
 	"POST /api/files/manager/tags/":         gated(perm.FilesTag),
+	"POST /api/files/manager/tags/suggest":  gated(perm.FilesTag),
 	"POST /api/files/manager/star/":         exemptBecause(whyOwnState),
 	"POST /api/files/manager/recent/":       exemptBecause(whyOwnState),
 	"PUT /api/files/manager/view-prefs/":    exemptBecause(whyOwnState),
@@ -234,6 +238,11 @@ var permRouteTable = map[string]permRoute{
 	// Permissions and tenancy): a write session can add, change and remove
 	// anything inside, and the server cannot tell which.
 	"POST /api/files/e2e/vault/create":       inHandler("files.create at the parent, and the encryption rule there (files.encrypt, an approval under the approval policy)"),
+	"POST /api/files/conflict-copy":          inHandler("files.create on the copy, which the caller has just made"),
+	"POST /api/files/locks":                  inHandler("files.modify on the file, files.create where there is none yet"),
+	"POST /api/files/locks/renew":            inHandler("what taking the lock asked, again; without it the lock ends"),
+	"POST /api/files/locks/release":          exemptBecause(whyWithdraw),
+	"POST /api/files/locks/break":            inHandler("the lock's holder, the file's or the folder's owner, or an administrator of its tenant"),
 	"POST /api/files/e2e/vault/lock":         inHandler("files.create, files.modify and files.delete at the vault folder"),
 	"POST /api/files/e2e/vault/lock/renew":   inHandler("files.create, files.modify and files.delete at the vault folder"),
 	"POST /api/files/e2e/vault/lock/release": exemptBecause(whyWithdraw),
@@ -270,6 +279,15 @@ var permRouteTable = map[string]permRoute{
 	"POST /api/files/plugins/ui/{plugin}/{view}/coedit/{sid}/ticket":     gated(perm.PluginsRun),
 	"POST /api/files/plugins/ui/{plugin}/{view}/coedit/{sid}/leave":      gated(perm.PluginsRun),
 	"PUT /api/files/plugins/ui/{plugin}/{view}/coedit/{sid}/blob/{name}": gated(perm.PluginsRun),
+
+	// ── import from another cloud (handlers/imports.go) ──
+	"POST /api/files/imports":                         inHandler("files.create at the destination, asked again for every file (files.modify for one it replaces)"),
+	"POST /api/files/imports/{id}/run":                inHandler("files.create at the destination, asked again for every file (files.modify for one it replaces)"),
+	"POST /api/files/imports/connect":                 exemptBecause("signs the caller in at their own account on another server - no stored file is touched"),
+	"POST /api/files/imports/connect/{key}":           exemptBecause("signs the caller in at their own account on another server - no stored file is touched"),
+	"POST /api/files/imports/sources":                 exemptBecause("signs the caller in at their own account on another server - no stored file is touched"),
+	"POST /api/files/imports/sources/{id}/disconnect": exemptBecause(whyWithdraw),
+	"DELETE /api/files/imports/{id}":                  exemptBecause("removes one of the caller's own imports from their list - the files it brought stay"),
 
 	// ── the AI assistant (handlers/assistant.go, task #269) ──
 	// ai.assistant is asked inside, after the assistant is found on (off

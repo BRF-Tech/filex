@@ -308,7 +308,8 @@ func (h *AITokens) Update(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// Delete revokes a token by id.
+// Delete revokes a token by id. A phone's or computer's sign-in takes the keys
+// that app made for itself with it (auth.EndKey).
 func (h *AITokens) Delete(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
@@ -318,12 +319,20 @@ func (h *AITokens) Delete(w http.ResponseWriter, r *http.Request) {
 	if !h.ownsToken(w, r, id) {
 		return
 	}
-	if err := h.store.DeleteAPIToken(r.Context(), id); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	tok, err := h.store.GetAPITokenByID(r.Context(), id)
+	if err != nil {
+		writeInternal(w, r, "Delete", err)
+		return
+	}
+	ended, err := auth.EndKey(r.Context(), h.store, tok)
+	if err != nil {
+		writeInternal(w, r, "Delete", err)
 		return
 	}
 	// See the note on the self-service delete: the row is only half of it.
-	protocolauth.KickCredential(h.auth, protocolauth.KickToken, id)
+	for _, id := range ended {
+		protocolauth.KickCredential(h.auth, protocolauth.KickToken, id)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

@@ -21,11 +21,15 @@ import type { FileNode } from '../types/FileNode';
 import type { LocaleCode, ThemeMode } from '../types/ExplorerConfig';
 import { useLocale } from '../composables/useLocale';
 import { inlineStartX } from '../lib/direction';
-import { lockOf, lockWords } from '../lib/appLock';
+import { rowMark, type RowMark } from '../lib/appLock';
 import { linkWordsFor } from '../lib/symlink'; /* issue #34 — a link that will not open */
 import { unavailableWordsFor } from '../lib/unavailable'; /* issue #104 - an entry the storage could not answer for */
 import { thumbNoteWords } from '../lib/thumbNote'; /* 0.50 - why a file has no thumbnail */
 import { checkMod, clickMod, useRowTouch, type ClickMod } from '../composables/useRowTouch';
+import { useRowSwipe } from '../composables/useRowSwipe';
+import { swipeHintDue, swipeHintSeen } from '../lib/swipeHint';
+import { actionIconSvg } from '../lib/actionIcons';
+import type { ContextAction } from './ContextMenu.vue';
 import {
   arrivedFromOutside,
   deletedByViewer,
@@ -163,9 +167,18 @@ const props = defineProps<{
    * shows, in the explorer's own table.
    */
   trash?: boolean;
+  /**
+   * What a row swiped sideways uncovers, on a phone's stacked rows
+   * (composables/useRowSwipe). The caller answers with entries of the row's
+   * own menu, so the strip offers nothing the menu does not. Absent: rows do
+   * not swipe.
+   */
+  swipeActions?: (n: FileNode) => ContextAction[];
 }>();
 
 const emit = defineEmits<{
+  /** An action of a swiped row's strip was tapped. */
+  (e: 'swipe-action', node: FileNode, key: string): void;
   (e: 'click-row', node: FileNode, mod: ClickMod): void;
   (e: 'dbl-row', node: FileNode): void;
   (e: 'context-row', node: FileNode, ev: MouseEvent): void;
@@ -209,8 +222,8 @@ const {
    locks"). The listing already caps `perm` at viewer, so the write verbs are
    gone without this; the badge is what stops that reading as a bug. ⚠ One
    source of words for every view and the details panel (lib/appLock). */
-function lockTitleOf(n: FileNode): string {
-  return lockWords(lockOf(n), { t, formatDate, locale: props.locale });
+function markOf(n: FileNode): RowMark | null {
+  return rowMark(n, { t, formatDate, locale: props.locale });
 }
 
 /* issue #34 — a symlink the server will not follow. Same shape as the lock
@@ -310,13 +323,77 @@ const dropTargetPath = drop.dropTargetPath;
 
 /* Long press → the row's menu; a tap is reported as a tap (issue #26). */
 const touch = useRowTouch<FileNode>(
-  (n, at) =>
-    emit('context-row', n, { ...at, preventDefault: () => {}, stopPropagation: () => {} } as unknown as MouseEvent),
+  (n, at) => {
+    // The finger that opened the menu does not uncover the strip behind it.
+    swipe.onTouchCancel();
+    emit('context-row', n, { ...at, preventDefault: () => {}, stopPropagation: () => {} } as unknown as MouseEvent);
+  },
   {
     // A finger lifted on the item, off its controls, opens at touchend — see useRowTouch.
     onTap: (n) => emit('click-row', n, { ctrl: false, shift: false, touch: true }),
   },
 );
+
+/** The table, for `revealPath` and the swipe. Typed by what it is asked for:
+ *  `InstanceType<typeof DataTable>` would carry DataTable's private `Group`
+ *  into this component's declaration (TS4082 in the dts build). */
+const tableRef = ref<{ revealKey: (key: string | number) => Promise<void>; stacked: boolean } | null>(null);
+
+/* A row swiped sideways, on stacked rows only: on a table a sideways drag
+ * scrolls the columns. */
+const swipe = useRowSwipe<FileNode, ContextAction>({
+  actionsOf: (n) => props.swipeActions?.(n) ?? [],
+  dir: () => dir.value,
+  onAction: (n, key) => emit('swipe-action', n, key),
+  onOpen: endSwipeHint,
+});
+const swipes = computed(() => !!props.swipeActions && tableRef.value?.stacked === true);
+const swiped = (n: FileNode) => swipe.row.value !== null && rowKeyOf(swipe.row.value.item) === rowKeyOf(n);
+watch(
+  () => props.files,
+  (files) => swipe.redrawn((n) => files.some((f) => rowKeyOf(f) === rowKeyOf(n))),
+  { flush: 'post' },
+);
+watch(swipes, (on) => {
+  if (!on) swipe.forget(); // a table again
+});
+
+function onRowTouchStart(n: FileNode, ev: TouchEvent) {
+  if (swipes.value && swipe.onTouchStart(n, ev)) return;
+  touch.onTouchStart(n, ev);
+}
+function onRowTouchMove(ev: TouchEvent) {
+  touch.onTouchMove(ev);
+  if (swipes.value) swipe.onTouchMove(ev);
+}
+function onRowTouchEnd(ev: TouchEvent) {
+  if (swipe.onTouchEnd(ev)) return;
+  touch.onTouchEnd(ev);
+}
+function onSwipeAction(n: FileNode, key: string) {
+  swipe.close();
+  emit('swipe-action', n, key);
+}
+
+/* Said once above the rows; the first strip opened, or the line's own close
+ * button, ends it for good (lib/swipeHint). */
+const hintDue = ref(swipeHintDue());
+/** How many rows are asked for the hint. ⚠ A row's actions may ask the server
+ *  what the account holds on it; a folder of thousands in which nothing can be
+ *  done would ask about every one of them, for one line of text. */
+const HINT_ROWS = 50;
+const swipeHint = computed(
+  () =>
+    hintDue.value &&
+    swipes.value &&
+    !props.loading &&
+    props.files.slice(0, HINT_ROWS).some((n) => (props.swipeActions?.(n) ?? []).length > 0),
+);
+function endSwipeHint() {
+  if (!hintDue.value) return;
+  hintDue.value = false;
+  swipeHintSeen();
+}
 
 function keepGlyph(b: 'kept' | 'syncing' | 'cloud' | 'partial'): string {
   if (b === 'kept') return '\u2713';
@@ -647,6 +724,8 @@ function rowClass(n: FileNode) {
     'is-clipped': !!props.clipped?.has(rowKeyOf(n)),
     'is-droptarget': dropTargetPath.value === n.path /* wiring:c4 */,
     'is-springing': drop.springing(n) /* #230 */,
+    'is-swipeable': swipes.value,
+    'is-swiped': swiped(n),
   };
 }
 
@@ -793,11 +872,6 @@ const tableGroups = computed(() =>
   segments.value.map((s) => ({ id: s.id, label: s.label ?? undefined, items: s.items })),
 );
 
-/** The table, for `revealPath`. Typed by the one method it is asked for:
- *  `InstanceType<typeof DataTable>` would carry DataTable's private `Group`
- *  into this component's declaration (TS4082 in the dts build). */
-const tableRef = ref<{ revealKey: (key: string | number) => Promise<void> } | null>(null);
-
 /** Bring a file's row into view and into the DOM (DataTable.revealKey: a
  *  big folder draws only the rows near the viewport). Rows are keyed by path. */
 async function revealPath(path: string): Promise<void> {
@@ -845,10 +919,37 @@ defineExpose({ revealPath });
     @row-dragover="drop.onDragOver"
     @row-dragleave="drop.onDragLeave"
     @row-drop="drop.onDrop"
-    @row-touchstart="(n: FileNode, ev: TouchEvent) => touch.onTouchStart(n, ev)"
-    @row-touchend="(ev: TouchEvent) => touch.onTouchEnd(ev)"
-    @row-touchmove="(ev: TouchEvent) => touch.onTouchMove(ev)"
+    @row-touchstart="onRowTouchStart"
+    @row-touchend="onRowTouchEnd"
+    @row-touchmove="onRowTouchMove"
+    @row-touchcancel="swipe.onTouchCancel()"
   >
+    <template v-if="swipeHint" #toolbar>
+      <p class="fe-swipehint" data-testid="swipe-hint">{{ t('swipe.hint') }}</p>
+      <button type="button" class="fe-list__menu" :aria-label="t('common.close')" @click="endSwipeHint">
+        <span aria-hidden="true" v-html="actionIconSvg('close')"></span>
+      </button>
+    </template>
+    <!-- What a swipe uncovers. ⚠ Out of the reading and the tab order: the
+         same entries are in the row's ⋮ menu, where a keyboard and a screen
+         reader find them; here they are a finger's shortcut to those. -->
+    <template #row-aside="{ row }">
+      <div v-if="swiped(row)" class="fe-list__swipe" aria-hidden="true" data-fe-control @click.stop @dblclick.stop @contextmenu.stop.prevent>
+        <button
+          v-for="a in swipe.row.value?.actions ?? []"
+          :key="a.key"
+          type="button"
+          tabindex="-1"
+          class="fe-list__swipe-btn"
+          :class="{ 'is-danger': a.danger }"
+          :data-swipe="a.key"
+          @click.stop="onSwipeAction(row, a.key)"
+        >
+          <span class="fe-list__swipe-icon" v-html="actionIconSvg(a.icon || a.key)"></span>
+          <span>{{ a.label }}</span>
+        </button>
+      </div>
+    </template>
     <template #cell-name="{ row }">
       <!-- ikon:emoji — an encrypted folder is still a FOLDER: it keeps the
            folder's shape and colour with the padlock cut out of it. One
@@ -934,13 +1035,14 @@ defineExpose({ revealPath });
            cell (base.css) - in a Name column too narrow for it the word ends
            in an ellipsis inside the chip, after the name has given way. -->
       <span
-        v-if="lockTitleOf(row)"
+        v-if="markOf(row)"
         class="fe-applock tbl-pill"
         role="img"
-        :title="lockTitleOf(row)"
-        :aria-label="lockTitleOf(row)"
+        :title="markOf(row)!.title"
+        :aria-label="markOf(row)!.title"
         data-testid="lock-badge"
-      ><span class="fe-applock__glyph" aria-hidden="true">&#128274;</span><span class="tbl-pill__text">{{ t('applock.badge') }}</span></span>
+        :data-kind="markOf(row)!.kind"
+      ><span class="fe-applock__glyph" aria-hidden="true">{{ markOf(row)!.glyph }}</span><span class="tbl-pill__text">{{ markOf(row)!.badge }}</span></span>
       <!-- issue #34 — a symlink the server will not follow; `aria-label`
            carries the SENTENCE, because "Outside storage" read aloud is a
            second riddle. -->

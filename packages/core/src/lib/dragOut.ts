@@ -29,10 +29,10 @@
  * reading the dataTransfer directly. An OS drag we started is still an internal
  * drag when it lands inside our own window.
  *
- * Because the bytes must exist first, the shell is asked to prepare them on
- * `mousedown` — before the gesture becomes a drag — and the native path is only
- * taken when it answered "ready". Anything else keeps the ordinary HTML5 drag,
- * so an internal move never waits on a download it does not need.
+ * Because the bytes must exist first, the shell prepares a small selection
+ * when it is ticked, and waits a moment for one that was not. What takes
+ * longer leaves as an empty stand-in the shell fills in where it was dropped,
+ * and can be dragged again, whole, once it is ready.
  */
 
 import { rowInEncryptedFolder, type EncryptedRowLike } from './encryptedRow';
@@ -41,6 +41,10 @@ export interface DragItem {
   path: string;
   basename: string;
   type: 'file' | 'dir';
+  /** Bytes and last-modified time as listed: the desktop shell waits for a
+   *  small file, and never hands over a copy of an older version. */
+  size?: number;
+  modified?: number;
 }
 
 export const FE_DND_MIME = 'application/x-brf-files';
@@ -526,10 +530,14 @@ export function mayDragOut(row: DragLinkRow | null | undefined): boolean {
   );
 }
 
-/** The item a drag hands on - path, name, kind and nothing else - for the
- *  shell's hook and the in-app payload. */
-export function dragItemOf(row: DragItem): DragItem {
-  return { path: row.path, basename: row.basename, type: row.type };
+/** The item a drag hands on - path, name, kind, size and time, and nothing
+ *  else - for the shell's hook and the in-app payload. */
+export function dragItemOf(row: DragItem & { last_modified?: number }): DragItem {
+  const item: DragItem = { path: row.path, basename: row.basename, type: row.type };
+  if (typeof row.size === 'number') item.size = row.size;
+  const modified = row.modified ?? row.last_modified;
+  if (typeof modified === 'number') item.modified = modified;
+  return item;
 }
 
 /**
@@ -574,12 +582,49 @@ export interface DragProgressLike {
   error?: string;
   /** Files written into the drop so far (inside folders too). */
   files?: number;
+  /** Bytes that have arrived, and how many there will be when that is known. */
+  bytes?: number;
+  size?: number;
+  /** All of it is on this computer: the next drag hands over whole files. */
+  ready?: boolean;
+  /** Something of a dragged folder is not in its ZIP. */
+  incomplete?: boolean;
+  /** A folder inside it is encrypted, and left as it is. */
+  locked?: boolean;
+  /** The server gave no answer: the copy kept on this computer went out. */
+  offline?: boolean;
+}
+
+/** The reasons a shell gives by code (`error`), each with words of its own
+ *  (`dragout.error.<code>`). Anything else it says is shown as it is. */
+export const DRAG_ERRORS = [
+  'too_large',
+  'too_many_files',
+  'unreachable',
+  'no_access',
+  'gone',
+  'busy',
+  'disk_full',
+  'not_written',
+  'failed',
+] as const;
+
+type Words = (key: string, vars?: Record<string, string | number>) => string;
+
+/** What went wrong, in the reader's language. */
+export function dragErrorText(error: string, t: Words): string {
+  if (error === 'drop_not_found') return t('dragout.not_found');
+  // Not only too large to be kept ready: this shell has no other way either.
+  if (error === 'too_large_to_drag') return t('dragout.error.too_large');
+  return (DRAG_ERRORS as readonly string[]).includes(error) ? t(`dragout.error.${error}`) : error;
 }
 
 export type DragProgressSay =
   | { kind: 'flash'; message: string }
   /** A line held on screen until the next report: the work is still going. */
   | { kind: 'hold'; message: string; stoppable: boolean }
+  /** The work the held line was about is over, with nothing to say. */
+  | { kind: 'clear' }
   | null;
 
 /**
@@ -594,13 +639,25 @@ export type DragProgressSay =
  */
 export function sayDragProgress(
   p: DragProgressLike,
-  opts: { quiet: boolean; stoppable: boolean; t: (key: string, vars?: Record<string, string | number>) => string },
+  opts: { quiet: boolean; stoppable: boolean; t: Words },
 ): DragProgressSay {
   const { t } = opts;
   const afterDrop = !!p.dropped;
   if (p.error === 'drop_not_found') return { kind: 'flash', message: t('dragout.not_found') };
-  if (p.error === 'cancelled') return { kind: 'flash', message: t('dragout.stopped') };
-  if (p.error) return afterDrop || !opts.quiet ? { kind: 'flash', message: p.error } : null;
+  if (p.error === 'cancelled') return { kind: 'flash', message: t(afterDrop ? 'dragout.stopped' : 'dragout.prepare_stopped') };
+  // What went out and is not all the person may take it for: never "finished".
+  const remarks = [
+    p.incomplete ? t('dragout.incomplete') : '',
+    p.locked ? t('dragout.locked') : '',
+    p.offline ? t('dragout.offline') : '',
+  ].filter(Boolean);
+  if (p.ready) return { kind: 'flash', message: [t('dragout.ready'), ...remarks].join(' ') };
+  // Too large to be kept ready here. A drop into a folder is filled in all the
+  // same, and one that was not found says so itself.
+  if (p.error === 'too_large' && !afterDrop) return { kind: 'clear' };
+  // A line of an earlier drag may be on screen, whoever ended it.
+  if (p.error) return afterDrop || !opts.quiet ? { kind: 'flash', message: dragErrorText(p.error, t) } : p.finished ? { kind: 'clear' } : null;
+  if (p.finished && remarks.length > 0 && !(opts.quiet && !afterDrop)) return { kind: 'flash', message: remarks.join(' ') };
   if (afterDrop) {
     if (p.finished) return { kind: 'flash', message: t('dragout.done') };
     return {
@@ -609,7 +666,12 @@ export function sayDragProgress(
       stoppable: opts.stoppable,
     };
   }
+  if (p.finished) return { kind: 'clear' };
   if (opts.quiet) return null;
-  if (!p.finished && p.done === 0) return { kind: 'flash', message: t('dragout.preparing') };
-  return null;
+  const pct = p.size && p.bytes ? Math.min(99, Math.floor((p.bytes / p.size) * 100)) : 0;
+  return {
+    kind: 'hold',
+    message: pct ? t('dragout.preparing_pct', { pct }) : t('dragout.preparing'),
+    stoppable: opts.stoppable,
+  };
 }

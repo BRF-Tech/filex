@@ -179,6 +179,10 @@ func (a odRemote) Remove(ctx context.Context, remote string) error {
 	return odErr(err)
 }
 
+func (a odRemote) ConflictKept(ctx context.Context, remote, name string, theirsIsCopy bool) {
+	a.c.ConflictKept(ctx, remote, name, theirsIsCopy)
+}
+
 // odRootID is the Explorer registration id of an on-demand pair.
 func odRootID(p filesync.Pair) (string, error) {
 	sid, err := cloudfiles.UserSID()

@@ -21,14 +21,17 @@ import (
 // list of storages). The test helpers (put, get, has, del, setRO) take
 // paths under prefix, the storage the rig shows.
 type memRemote struct {
-	prefix  string
-	mu      sync.Mutex
-	nodes   map[string]*memNode
-	ro      map[string]bool // read-only folders
-	clock   int64
-	trash   []string
-	calls   map[string]int
-	failAll error // every call fails with it when set
+	prefix string
+	mu     sync.Mutex
+	nodes  map[string]*memNode
+	ro     map[string]bool // read-only folders
+	clock  int64
+	trash  []string
+	calls  map[string]int
+	kept   []string // every ConflictKept
+	// keptHook, when set, runs at every ConflictKept, outside the lock.
+	keptHook func()
+	failAll  error // every call fails with it when set
 	// readHook, when set, runs at the start of every ReadRange, outside
 	// the lock (a test holds reads open with it).
 	readHook func()
@@ -255,6 +258,15 @@ func (r *memRemote) Mkdir(ctx context.Context, remote string) error {
 	}
 	r.nodes[rel] = &memNode{dir: true, mtime: r.tick()}
 	return nil
+}
+
+func (r *memRemote) ConflictKept(_ context.Context, remote, name string, theirsIsCopy bool) {
+	if r.keptHook != nil {
+		r.keptHook()
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.kept = append(r.kept, fmt.Sprintf("%s|%s|%t", remote, name, theirsIsCopy))
 }
 
 func (r *memRemote) Move(ctx context.Context, from, to string) error {

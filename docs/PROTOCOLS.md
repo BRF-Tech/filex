@@ -335,6 +335,9 @@ never "not there", which a sync client reads as deleted: `503` on WebDAV,
 `NFS3ERR_IO` on NFS (a listing answers `NFS3ERR_ACCES`, because the NFS library filex
 uses can say no other failure there), `500 InternalError` on S3. The list of storages
 fails too, instead of leaving one out.
+A **sign-in** it does not answer is a failure as well, never "wrong password": `503` on
+WebDAV, `500 InternalError` on S3, `MNT3ERR_SERVERFAULT` on an NFS mount, and SFTP and FTPS
+end the connection. It does not count towards the sign-in limit or the SFTP address ban.
 An entry the disk names and cannot describe (a dead mount, a disk error) is listed with a
 size of 0 bytes over SFTP, FTPS and NFS, and opening it is an error.
 ⚠ On NFS one window is left: when the database stops answering between the two lookups
@@ -692,9 +695,10 @@ reflects the final state.
 map natively.
 
 - Class-2 locking, which those clients require before they will write. **The locks are
-  durable**: they are written to `<data>/dav/dav-locks.json` and read back at boot with
-  their tokens intact, so a restart or a deploy does not silently drop a lock a client
-  still believes it holds. A lock ends with the file or folder it is on: deleting or
+  durable**: they are in filex's database, so a restart or a deploy does not silently
+  drop a lock a client still believes it holds, and several filex processes on one
+  database know each other's. A lock lasts an hour at most without a renewal, whatever
+  the client asks for. A lock ends with the file or folder it is on: deleting or
   moving that over WebDAV ends it ([WEBDAV.md](WEBDAV.md)).
 - Quota enforced with a proper **507 Insufficient Storage** before the upload starts,
   and at the end of a `PUT` that declared no `Content-Length`.
@@ -710,9 +714,14 @@ map natively.
   ([free space](#free-space)). They are answered when a client asks for them by name,
   never in an `allprop` listing.
 
-> ⚠ Locks are per-process, not distributed. One filex process per deployment is the
-> assumption; two processes serving the same storage would each grant locks the other does
-> not know about.
+### Locks
+
+WebDAV and the [file lock API](API.md#file-locks) share one table: a document somebody has
+open through one is taken for the other, and the explorer shows who is editing it.
+
+> ⚠ A lock **warns**, it does not guard. The web page, the API's file operations, SFTP, FTPS,
+> NFS and S3 write a locked file as ever. What keeps two people's saves apart is the file's
+> [version history](TRASH-VERSIONING.md).
 
 ## `filex mount`
 

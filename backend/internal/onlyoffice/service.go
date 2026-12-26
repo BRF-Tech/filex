@@ -650,6 +650,10 @@ const (
 	StatusForceSaveError = 7
 )
 
+// maxSavedBytes bounds what filex downloads as one saved document. It is far
+// above what ONLYOFFICE saves; a variable for the tests.
+var maxSavedBytes int64 = 2 << 30
+
 // HandleCallback validates the JWT, downloads the saved version, and writes
 // it back to storage.
 //
@@ -812,6 +816,12 @@ func (s *Service) HandleCallback(r *http.Request, nodeID int64) (map[string]any,
 	// only ever written as CSV text in the file's own dialect, and a save in
 	// another format than the file's (callback_format.go), which is written
 	// beside the file and never over it.
+	if resp.ContentLength > maxSavedBytes {
+		s.refuseSave(r.Context(), node, s.sessionEditors(keyOf(p), p.Users), strings.ToLower(strings.TrimSpace(p.FileType)), savedTooLarge())
+		return map[string]any{"error": 1, "message": "the saved document is too large"}, nil
+	}
+	// One that does not say how long it is stops there.
+	resp.Body = http.MaxBytesReader(nil, resp.Body, maxSavedBytes)
 	var saved io.Reader = resp.Body
 	savedSize := resp.ContentLength
 	want, got := officesave.DocExt(node.Name), strings.ToLower(strings.TrimSpace(p.FileType))
@@ -845,7 +855,7 @@ func (s *Service) HandleCallback(r *http.Request, nodeID int64) (map[string]any,
 	// agent): the save goes BESIDE it as a conflict copy and the editors are
 	// told (session_base.go). Asked here, right before the write, with the
 	// bytes in hand.
-	if s.verdict(r.Context(), drv, node, keyOf(p)) == SaveStale {
+	conflict := func() (map[string]any, error) {
 		answer, err := s.saveConflict(r.Context(), drv, writer, node, saved, savedSize, keyOf(p), p.Users)
 		if nw, ok := asNotWritten(err); ok {
 			s.refuseSave(r.Context(), node, s.sessionEditors(keyOf(p), p.Users), got, nw)
@@ -853,6 +863,9 @@ func (s *Service) HandleCallback(r *http.Request, nodeID int64) (map[string]any,
 		}
 		s.sessionOver(r.Context(), p, answer)
 		return answer, nil
+	}
+	if s.verdict(r.Context(), drv, node, keyOf(p)) == SaveStale {
+		return conflict()
 	}
 
 	// ⚠⚠ The save is written over the document only while one of its editors
@@ -880,7 +893,20 @@ func (s *Service) HandleCallback(r *http.Request, nodeID int64) (map[string]any,
 	// fragments back out of every tenant's storage. The detail still has to
 	// reach an operator, so it goes to the log, the same shape every other
 	// guarded site uses.
-	if err := writehook.BeforeOverwrite(r.Context(), node.StorageID, node.Path); err != nil {
+	//
+	// And the verdict once more: another write of the file may have been
+	// running when it was asked above.
+	done, err := writehook.Overwrite(r.Context(), node.StorageID, node.Path, func(ctx context.Context) error {
+		if s.verdict(ctx, drv, node, keyOf(p)) == SaveStale {
+			return errStale
+		}
+		return nil
+	})
+	defer done()
+	if errors.Is(err, errStale) {
+		return conflict()
+	}
+	if err != nil {
 		slog.Warn("onlyoffice callback refused: snapshot",
 			slog.Int64("storage", node.StorageID),
 			slog.String("path", node.Path),
@@ -888,6 +914,10 @@ func (s *Service) HandleCallback(r *http.Request, nodeID int64) (map[string]any,
 		return map[string]any{"error": 1, "message": "could not preserve the existing file"}, nil
 	}
 	if err := writer.Write(r.Context(), node.Path, saved, savedSize); err != nil {
+		var over *http.MaxBytesError
+		if errors.As(err, &over) {
+			s.refuseSave(r.Context(), node, s.sessionEditors(keyOf(p), p.Users), got, savedTooLarge())
+		}
 		return map[string]any{"error": 1, "message": "write back: " + err.Error()}, nil
 	}
 

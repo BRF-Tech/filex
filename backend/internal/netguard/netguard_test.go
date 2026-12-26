@@ -240,3 +240,51 @@ func TestAPIClient_FollowsNoRedirect(t *testing.T) {
 		t.Fatalf("zero policy, loopback server: err = %v, want ErrPrivateTarget", err)
 	}
 }
+
+// Private opens the networks behind the server and nothing else: not this
+// machine, not a cloud provider's metadata address, not a private address
+// written inside an IPv6 one.
+func TestPolicy_PrivateOpensTheInternalNetworkOnly(t *testing.T) {
+	p := Policy{Private: true}
+	for _, s := range []string{"10.1.2.3", "172.16.0.9", "192.168.1.1", "100.64.0.7", "fd00::1", "93.184.216.34"} {
+		if p.Refused(net.ParseIP(s)) {
+			t.Errorf("%s is refused with Private on", s)
+		}
+	}
+	for _, s := range []string{"127.0.0.1", "::1", "0.0.0.0", "::", "169.254.169.254", "fd00:ec2::254", "100.100.100.200", "fe80::1", "224.0.0.1", "64:ff9b::a00:1", "2002:a00:1::"} {
+		if !p.Refused(net.ParseIP(s)) {
+			t.Errorf("%s is let through with Private on", s)
+		}
+	}
+	for _, s := range []string{"10.1.2.3", "100.64.0.7", "fd00::1"} {
+		if !(Policy{}).Refused(net.ParseIP(s)) {
+			t.Errorf("%s is let through by default", s)
+		}
+	}
+}
+
+// PrivateNetwork is an administrator's word that an address is on their own
+// network: it opens this machine and the private ranges, and nothing else -
+// above all not where a cloud hands out its credentials.
+func TestPolicyPrivateNetwork(t *testing.T) {
+	own := Policy{PrivateNetwork: true}
+	for _, s := range []string{"127.0.0.1", "::1", "10.1.2.3", "192.168.1.199", "172.16.0.1", "fd12:3456::1", "100.64.0.7", "8.8.8.8"} {
+		if own.Refused(net.ParseIP(s)) {
+			t.Errorf("PrivateNetwork refuses %s", s)
+		}
+		if ip := net.ParseIP(s); s != "8.8.8.8" && !(Policy{}).Refused(ip) {
+			t.Errorf("without the word %s is open", s)
+		}
+	}
+	for _, s := range []string{
+		"169.254.169.254", "fe80::1", "fd00:ec2::254", "100.100.100.200", "::ffff:100.100.100.200",
+		"0.0.0.0", "::", "224.0.0.1", "255.255.255.255", "198.18.0.1", "64:ff9b::a00:1", "2002:7f00:1::",
+	} {
+		if !own.Refused(net.ParseIP(s)) {
+			t.Errorf("PrivateNetwork opens %s", s)
+		}
+	}
+	if !own.Refused(nil) {
+		t.Error("PrivateNetwork opens an address that is none")
+	}
+}

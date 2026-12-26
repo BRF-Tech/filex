@@ -43,6 +43,8 @@ type Providers struct {
 	// but the admin MCP tools call this handler in-process and never pass that
 	// middleware, so the handler holds its own lock.
 	DemoMode bool
+	// Imports lets go of what deleted accounts had at other servers.
+	Imports *Imports
 }
 
 // NewProviders constructs the handler.
@@ -588,11 +590,13 @@ func (h *Providers) Delete(w http.ResponseWriter, r *http.Request) {
 	// audit row says how many were still open.
 	var linksClosed int64
 	for _, u := range users {
+		gone := h.Imports.AccountGoes(r.Context(), u.ID)
 		closed, err := h.Store.DeleteUserWithLinks(r.Context(), u.ID)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		gone()
 		linksClosed += closed
 	}
 	auth.AddAuditDetail(r.Context(), "links_closed", linksClosed)

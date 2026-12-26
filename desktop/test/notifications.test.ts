@@ -272,6 +272,7 @@ test('the window carries out folders, the Trash view and an app home view — no
   // (FileExplorer revealNotification → the app's home view), so the toast
   // lands where the in-window row does.
   assert.equal(opensInWindow({ kind: 'app', plugin: 'sign', view: 'envelopes' }), true);
+  assert.equal(opensInWindow({ kind: 'settings', pane: 'devices' }), true);
   assert.equal(opensInWindow({ kind: 'none' }), false);
 });
 

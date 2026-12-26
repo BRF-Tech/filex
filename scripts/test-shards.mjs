@@ -260,7 +260,8 @@ function cmdGo() {
     };
     process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
   } else if (format === 'chain') {
-    process.stdout.write(`${chainLines({ shards }).join('\n')}\n`);
+    // The last line counts the jobs: the chain refuses a list cut on its way.
+    process.stdout.write(`${chainLines({ shards }).join('\n')}\n# end: ${shards.length} jobs\n`);
   } else if (format === 'matrix') {
     process.stdout.write(`${JSON.stringify({ include: shards.map((s) => ({ shard: s.name })) })}\n`);
   } else if (format === 'args') {
@@ -611,4 +612,6 @@ try {
   console.error(`test-shards ${command}: ${err.message}`);
   code = 1;
 }
-process.exit(code);
+// ⚠ Not process.exit(code): it ends the process before a pipe has taken all of
+// stdout, and the reader gets the first 64 KB of a list with exit code 0.
+process.exitCode = code;

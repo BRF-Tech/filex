@@ -2,7 +2,7 @@
  * i18n-catalogue — filex's strings as ONE flat catalogue: the shape a
  * language pack's `ui_locales[<lang>]` takes.
  *
- * filex draws its words from three tables:
+ * filex draws its words from five tables:
  *
  *   explorer  packages/core/src/locales/en.ts   flat keys, rendered by the
  *             package's own `t()`: `{name}` is replaced verbatim, a plural is
@@ -18,14 +18,25 @@
  *             (`server.notify.*`, which the server says on every channel -
  *             backend internal/notify say.go - since 2026-10-08).
  *             `{name}` and `<key>_<category>` plurals, nothing else.
+ *   mobile    web/src/locales/mobile.json - every key under `mobile.`: the
+ *             phone app's own screens (the file view in it is the
+ *             explorer's) and, under `mobile.android.` and `mobile.ios.`,
+ *             what the phone itself shows: notifications, prompts. Written
+ *             by the app's repository (its scripts/i18n-source.mjs), never
+ *             by hand; the explorer's grammar.
+ *   desktop   web/src/locales/desktop.json - `desktop.<area>.<key>`: the
+ *             desktop app's window, tray menu, dialogs and notifications.
+ *             Written from its own tables by scripts/desktop-texts.mjs, never
+ *             by hand; the explorer's grammar.
  *
- * A pack addresses all three with one flat dotted namespace. That works because
+ * A pack addresses all of them with one flat dotted namespace. That works because
  * (a) no key of one table is a dotted PREFIX of a key of another, and (b)
  * the keys explorer and admin SHARE (55 today: `storages.driver.*`,
  * `storages.fields.*`, `storages.fieldHelp.*`, `home.title`) have identical
  * English — one translation serves both screens, and must be written in the
  * syntax both accept (no `@`, `|` or `{'…'}` at all). The server table is
- * alone under `server.`. web/tests/i18n/langPackCatalogue.test.ts fails the
+ * alone under `server.`, the phone app's under `mobile.`; the desktop app's
+ * areas under `desktop.` are its own, beside the admin table's sign-in page. web/tests/i18n/langPackCatalogue.test.ts fails the
  * build when any of it stops being true.
  *
  * Plurals are CLDR's (`Intl.PluralRules`): zero, one, two, few, many, other.
@@ -111,11 +122,23 @@ export function serverTable(file) {
   return out;
 }
 
-/** All three tables of a filex checkout, English and Turkish. */
+/** The phone app's texts: { en, tr, notes }, each by its key in the catalogue. */
+export function loadMobileTable(root) {
+  return JSON.parse(fs.readFileSync(path.join(root, 'web', 'src', 'locales', 'mobile.json'), 'utf8'));
+}
+
+/** The desktop app's texts, the same shape (scripts/desktop-texts.mjs). */
+export function loadDesktopTable(root) {
+  return JSON.parse(fs.readFileSync(path.join(root, 'web', 'src', 'locales', 'desktop.json'), 'utf8'));
+}
+
+/** Every table of a filex checkout, English and Turkish. */
 export function loadCatalogue(root) {
   const core = path.join(root, 'packages', 'core', 'src', 'locales');
   const web = path.join(root, 'web', 'src', 'locales');
   const srv = path.join(root, 'backend', 'internal', 'srvtext', 'locales');
+  const mobile = loadMobileTable(root);
+  const desktop = loadDesktopTable(root);
   return {
     explorer: loadCoreTable(path.join(core, 'en.ts')),
     explorerTr: loadCoreTable(path.join(core, 'tr.ts')),
@@ -123,6 +146,11 @@ export function loadCatalogue(root) {
     adminTr: loadAdminTable(path.join(web, 'tr.json')),
     server: serverTable(path.join(srv, 'en.json')),
     serverTr: serverTable(path.join(srv, 'tr.json')),
+    mobile: mobile.en,
+    mobileTr: mobile.tr,
+    mobileNotes: mobile.notes,
+    desktop: desktop.en,
+    desktopTr: desktop.tr,
   };
 }
 
@@ -155,8 +183,38 @@ export function serverNote(notes, key, english, isKey = () => false) {
   return { about, vars };
 }
 
-/** Which table a key lives in: `explorer`, `admin`, `both` or `server`. */
+/** Where in the phone app a text appears: its part of the app, then the text's own note. */
+export function mobileNote(cat, key) {
+  const part = key.startsWith('mobile.android.')
+    ? "The Android app's notifications, their names in Android's settings, and its prompts."
+    : key.startsWith('mobile.ios.')
+      ? "The iPhone app's prompts and progress, and its share sheet."
+      : "The phone app's own screens, around the file view.";
+  const own = cat.mobileNotes?.[key];
+  return own ? `${part} ${own}` : part;
+}
+
+/** Where in the desktop app a text appears, by its area. */
+const DESKTOP_AREAS = {
+  window: "The desktop app's own window, around the file list: its settings, accounts, folder sync and messages.",
+  signin: "The desktop app's window for connecting to a server.",
+  tray: "The desktop app's tray (menu bar) menu.",
+  dialog: 'A question, a message or a notification of the desktop app, most about folder sync.',
+  open: 'What the desktop app says while a file of this computer is open in filex ("Open with filex").',
+  download: "The desktop app's notification after a download; the file's name is under it.",
+  drag: "Why files dragged out of the desktop app could not be put where they were dropped; it goes into the app's notification about it.",
+  store: "The title of the desktop app's window with the App store.",
+  certificate: "The desktop app's switch for a server whose certificate is not checked.",
+};
+
+export function desktopNote(key) {
+  return DESKTOP_AREAS[key.split('.')[1]] ?? '';
+}
+
+/** Which table a key lives in: `explorer`, `admin`, `both`, `server`, `mobile` or `desktop`. */
 export function tableOf(cat, key) {
+  if (cat.mobile && key in cat.mobile) return 'mobile';
+  if (cat.desktop && key in cat.desktop) return 'desktop';
   if (cat.server && key in cat.server) return 'server';
   const e = key in cat.explorer;
   const a = key in cat.admin;
@@ -164,7 +222,7 @@ export function tableOf(cat, key) {
 }
 
 /** The grammar a translation of the key must follow. */
-export const SYNTAX_OF = { explorer: 'plain', admin: 'vue-i18n', both: 'shared', server: 'server' };
+export const SYNTAX_OF = { explorer: 'plain', admin: 'vue-i18n', both: 'shared', server: 'server', mobile: 'plain', desktop: 'plain' };
 
 /* ── plurals (CLDR) ────────────────────────────────────────────────────── */
 
@@ -216,7 +274,7 @@ export function pluralCategories(lang) {
 export function isPluralKey(cat, key) {
   const t = tableOf(cat, key);
   if (t === 'admin' || t === 'both') return /\|/.test(String(cat.admin[key]).replace(/\{'[^']*'\}/g, ''));
-  const table = t === 'server' ? cat.server : cat.explorer;
+  const table = t === 'server' ? cat.server : t === 'mobile' ? cat.mobile : t === 'desktop' ? cat.desktop : cat.explorer;
   if (!table || !(key in table) || pluralBaseOf(key, (k) => k in table)) return false;
   if (`${key}_one` in table) return true;
   const tokens = plainTokens(table[key]);
@@ -331,20 +389,24 @@ export function buildVersion(root) {
 export function buildCatalogue(root, { where = true, langs = [] } = {}) {
   const cat = loadCatalogue(root);
   const notes = loadServerNotes(root);
-  const keys = [...new Set([...Object.keys(cat.admin), ...Object.keys(cat.explorer), ...Object.keys(cat.server)])].sort();
-  const places = where ? whereKeysAppear(root, keys.filter((k) => !(k in cat.server))) : new Map();
+  const keys = [...new Set([...Object.keys(cat.admin), ...Object.keys(cat.explorer), ...Object.keys(cat.server), ...Object.keys(cat.mobile), ...Object.keys(cat.desktop)])].sort();
+  const places = where ? whereKeysAppear(root, keys.filter((k) => !(k in cat.server) && !(k in cat.mobile) && !(k in cat.desktop))) : new Map();
   const strings = {};
   const ctx = {};
   for (const k of keys) {
     const t = tableOf(cat, k);
-    strings[k] = t === 'server' ? cat.server[k] : t === 'explorer' ? cat.explorer[k] : cat.admin[k];
+    strings[k] = t === 'mobile' ? cat.mobile[k] : t === 'desktop' ? cat.desktop[k] : t === 'server' ? cat.server[k] : t === 'explorer' ? cat.explorer[k] : cat.admin[k];
     const row = { in: t, syntax: SYNTAX_OF[t] };
-    const tr = t === 'server' ? cat.serverTr[k] : t === 'explorer' ? cat.explorerTr[k] : cat.adminTr[k];
+    const tr = t === 'mobile' ? cat.mobileTr[k] : t === 'desktop' ? cat.desktopTr[k] : t === 'server' ? cat.serverTr[k] : t === 'explorer' ? cat.explorerTr[k] : cat.adminTr[k];
     if (tr !== undefined) row.tr = tr;
     if (t === 'server') {
       const { about, vars } = serverNote(notes, k, strings[k], (x) => x in cat.server);
       if (about) row.about = about;
       if (Object.keys(vars).length) row.vars = vars;
+    } else if (t === 'mobile') {
+      row.about = mobileNote(cat, k);
+    } else if (t === 'desktop') {
+      row.about = desktopNote(k);
     } else {
       const w = places.get(k);
       if (w?.size) row.where = [...w].sort();
@@ -361,7 +423,7 @@ export function buildCatalogue(root, { where = true, langs = [] } = {}) {
     context: {
       filex: buildVersion(root),
       about:
-        "Every key filex has - the interface and the text the server writes. `in`: explorer (plain {name} placeholders, @ | literal) · admin (vue-i18n: write {'@'} for @) · both (no @, | or {'…'} at all) · server (emails, public pages, notifications: {name} only, and exactly the placeholders of the English). `plural`: the key takes plural forms - explorer/server: extra keys <key>_zero|_one|_two|_few|_many for the categories your language has (the plain key is `other`); admin: `|`-separated forms, one per category, in CLDR order. `plural_categories`: which categories a language has. `tr`: the Turkish reference. docs: https://docs.filex.sh/PLUGIN-KIT#writing-a-language-pack",
+        "Every key filex has - the interface, the text the server writes and the phone and desktop apps' own. `in`: explorer (plain {name} placeholders, @ | literal) · admin (vue-i18n: write {'@'} for @) · both (no @, | or {'…'} at all) · server (emails, public pages, notifications: {name} only, and exactly the placeholders of the English) · mobile · desktop (the phone and the desktop app: written as explorer). `plural`: the key takes plural forms - explorer/server/mobile/desktop: extra keys <key>_zero|_one|_two|_few|_many for the categories your language has (the plain key is `other`); admin: `|`-separated forms, one per category, in CLDR order. `plural_categories`: which categories a language has. `tr`: the Turkish reference. docs: https://docs.filex.sh/PLUGIN-KIT#writing-a-language-pack",
       plural_categories: plural,
       keys: ctx,
     },

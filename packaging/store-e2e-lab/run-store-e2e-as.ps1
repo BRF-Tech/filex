@@ -20,11 +20,16 @@
 #      FreeRDP - so `e2e` has an interactive desktop, with Explorer and the
 #      notification service, as a person signed in would;
 #   4. store-e2e.mjs started IN that session by a scheduled task that runs as
-#      `e2e` interactively (`schtasks /ru e2e /it`), with neither CI nor
-#      GITHUB_ACTIONS in its environment: every check is strict, as it is on
-#      a developer's desktop - none is only a warning;
+#      `e2e` interactively, with neither CI nor GITHUB_ACTIONS in its
+#      environment: every check is strict, as it is on a developer's desktop -
+#      none is only a warning. The task leaves a mark when it starts: a task
+#      Windows did not start is tried again and then fails here, at once, and
+#      is not waited for;
 #   5. waits for it (StoreE2eMinutes, 25), copies its log to -Out and exits
 #      with its exit code.
+#
+# -Probe starts a few commands that say whose session it is in place of
+# store-e2e.mjs: whether a process starts there at all, without a build.
 #
 # The checkout and the CLI must be readable by `e2e` (it is given -Desktop's
 # repository, -Cli and -Out). Nothing here is kept: the runner is thrown away.
@@ -33,7 +38,9 @@ param(
   [Parameter(Mandatory = $true)][string]$Cli,
   [Parameter(Mandatory = $true)][string]$Out,
   [int]$StoreE2eMinutes = 25,
-  [int]$SessionSeconds = 120
+  [int]$SessionSeconds = 120,
+  [int]$StartTries = 6,
+  [switch]$Probe
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -89,21 +96,41 @@ Start-Sleep -Seconds 15
 $node = (Get-Command node.exe).Source
 $log = Join-Path $Out 'store-e2e.log'
 $exit = Join-Path $Out 'store-e2e.exit'
-Remove-Item -Force -ErrorAction SilentlyContinue $log, $exit
+$started = Join-Path $Out 'store-e2e.started'
+Remove-Item -Force -ErrorAction SilentlyContinue $log, $exit, $started
 $runner = Join-Path $Out 'run.cmd'
+$what = if ($Probe) { "(whoami & whoami /groups & query session & tasklist /fi `"imagename eq explorer.exe`" /v) > `"$log`" 2>&1" } else { "`"$node`" scripts\store-e2e.mjs > `"$log`" 2>&1" }
 @(
   '@echo off',
+  "echo started > `"$started`"",
   'set CI=',
   'set GITHUB_ACTIONS=',
   "set FILEX_CLI_BIN=$Cli",
   "cd /d `"$Desktop`"",
-  "`"$node`" scripts\store-e2e.mjs > `"$log`" 2>&1",
+  $what,
   "echo %ERRORLEVEL% > `"$exit`""
 ) | Set-Content -Path $runner -Encoding ASCII
-# Not elevated (no HIGHEST run level): the filtered token UAC gives an administrator,
-# as on a person's desktop - a per-user package registers without elevation.
-schtasks /create /tn filex-store-e2e /tr "`"$runner`"" /sc once /st 23:59 /ru e2e /rp $plain /it /f | Out-Null
-schtasks /run /tn filex-store-e2e | Out-Null
+# Interactive: the task takes the token of e2e's own session and holds no
+# password. Limited: the filtered token UAC gives an administrator, as on a
+# person's desktop - a per-user package registers without elevation.
+$task = 'filex-store-e2e'
+$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/d /c `"$runner`""
+$principal = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\e2e" -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName $task -Action $action -Principal $principal -Force | Out-Null
+for ($try = 1; $try -le $StartTries -and -not (Test-Path $started); $try++) {
+  $why = ''
+  try { Start-ScheduledTask -TaskName $task } catch { $why = $_.Exception.Message }
+  for ($i = 0; $i -lt 10 -and -not $why -and -not (Test-Path $started); $i++) { Start-Sleep -Seconds 1 }
+  if (Test-Path $started) { break }
+  $info = Get-ScheduledTaskInfo -TaskName $task
+  Say ("start {0} of {1}: not started (last result 0x{2:X8}) {3}" -f $try, $StartTries, $info.LastTaskResult, $why)
+  quser 2>&1 | Out-Host
+  Start-Sleep -Seconds 10
+}
+if (-not (Test-Path $started)) {
+  Say 'Windows never started the task in the session of e2e: store-e2e did not run, so this says nothing about the package'
+  exit 1
+}
 Say "store-e2e started in e2e's session; waiting at most $StoreE2eMinutes min"
 
 # 5. Its result.
@@ -112,7 +139,7 @@ while (-not (Test-Path $exit) -and $clock.Elapsed.TotalMinutes -lt $StoreE2eMinu
 if (Test-Path $log) { Get-Content $log }
 if (-not (Test-Path $exit)) {
   Say "store-e2e did not finish in $StoreE2eMinutes min"
-  schtasks /end /tn filex-store-e2e | Out-Null
+  Stop-ScheduledTask -TaskName $task
   exit 1
 }
 $code = [int]((Get-Content $exit -Raw).Trim())

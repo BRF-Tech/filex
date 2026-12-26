@@ -24,6 +24,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/identity"
 	"github.com/brf-tech/filex/backend/internal/identitystore"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
@@ -449,12 +450,13 @@ func TestIsSystemEntry(t *testing.T) {
 		"a:x:0:0:root:/root:/bin/bash":               true,
 		"a:x:65534:65534:nobody:/nonexistent:/bin/x": false,
 	} {
-		got, err := isSystemEntry(line)
+		got, uid, err := isSystemEntry(line)
 		require.NoError(t, err, line)
 		assert.Equal(t, want, got, line)
+		assert.Equal(t, strings.Split(line, ":")[2], uid, line)
 	}
 	for _, bad := range []string{"", "junk", "a:x:notanumber:1:::/bin/sh"} {
-		_, err := isSystemEntry(bad)
+		_, _, err := isSystemEntry(bad)
 		assert.Error(t, err, bad)
 	}
 }
@@ -583,8 +585,11 @@ func TestGrantTestAccount(t *testing.T) {
 	ctx := context.Background()
 	r := newRig(t, nil)
 	cfg := map[string]any{}
+	tested := func(name, uid string) *auth.TestAccount {
+		return &auth.TestAccount{Username: name, Email: identity.Normalize(name) + "@local", Provider: Name, Subject: subjectOf(uid, identity.Normalize(name))}
+	}
 
-	require.NoError(t, r.d.GrantTestAccount(ctx, r.store, cfg, "Alice"))
+	require.NoError(t, r.d.GrantTestAccount(ctx, r.store, cfg, tested("Alice", "1001")))
 	u, err := r.store.GetUserByEmail(ctx, "alice@local")
 	require.NoError(t, err)
 	assert.Equal(t, model.RoleAdmin, u.Role)
@@ -596,7 +601,7 @@ func TestGrantTestAccount(t *testing.T) {
 	// An existing ordinary account is raised, not duplicated.
 	bob := addUser(t, r.store, "carol@local")
 	require.Equal(t, model.RoleUser, bob.Role)
-	require.NoError(t, r.d.GrantTestAccount(ctx, r.store, cfg, "carol"))
+	require.NoError(t, r.d.GrantTestAccount(ctx, r.store, cfg, tested("carol", "1003")))
 	c2, err := r.store.GetUserByEmail(ctx, "carol@local")
 	require.NoError(t, err)
 	assert.Equal(t, bob.ID, c2.ID)
@@ -604,7 +609,7 @@ func TestGrantTestAccount(t *testing.T) {
 
 	// Nobody else is touched.
 	other := addUser(t, r.store, "dave@local")
-	require.NoError(t, r.d.GrantTestAccount(ctx, r.store, cfg, "alice"))
+	require.NoError(t, r.d.GrantTestAccount(ctx, r.store, cfg, tested("alice", "1001")))
 	o, _ := r.store.GetUserByEmail(ctx, "dave@local")
 	assert.Equal(t, other.Role, o.Role)
 
@@ -618,7 +623,15 @@ func TestGrantTestAccount(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 3, n)
-	assert.Error(t, r.d.GrantTestAccount(ctx, "not a store", cfg, "alice"))
+	assert.Error(t, r.d.GrantTestAccount(ctx, "not a store", cfg, tested("alice", "1001")))
+	assert.Error(t, r.d.GrantTestAccount(ctx, r.store, cfg, &auth.TestAccount{Username: "alice"}), "nobody signed in")
+
+	// The machine's alice was deleted and made again: another person.
+	require.NoError(t, r.store.UpdateUserRole(ctx, u.ID, model.RoleUser))
+	assert.ErrorIs(t, r.d.GrantTestAccount(ctx, r.store, cfg, tested("alice", "1044")), auth.ErrOtherIdentity)
+	u, err = r.store.GetUser(ctx, u.ID)
+	require.NoError(t, err)
+	assert.Equal(t, model.RoleUser, u.Role)
 }
 
 func toJSON(m map[string]any) string {

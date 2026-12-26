@@ -134,7 +134,7 @@ func FirstRun(ctx context.Context, store db.Store, dataDir, adminEmail, adminPas
 	if err != nil {
 		return FirstRunCredentials{}, err
 	}
-	admin, err := store.CreateUser(ctx, email, hash, model.RoleAdmin, "en", model.TimezoneUnset)
+	admin, err := store.CreateUser(ctx, email, hash, model.RoleAdmin, model.LocaleUnset, model.TimezoneUnset)
 	if err != nil {
 		return FirstRunCredentials{}, fmt.Errorf("firstrun: create user: %w", err)
 	}

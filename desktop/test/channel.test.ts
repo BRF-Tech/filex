@@ -75,7 +75,7 @@ test('variables from another platform do not leak across', () => {
 });
 
 test('the store page: product page once the Store ID is known, the updates page until then', () => {
-  const ids = { msstore: '', flatpak: 'sh.filex.Filex', snap: 'filex-app', aur: 'filex-app-bin' };
+  const ids = { msstore: '', mas: '', flatpak: 'sh.filex.Filex', snap: 'filex-app', aur: 'filex-app-bin' };
   assert.equal(storePageUrl('msstore', ids), 'ms-windows-store://downloadsandupdates');
   assert.equal(storePageUrl('msstore', { ...ids, msstore: '9ABCDEF12345' }), 'ms-windows-store://pdp/?ProductId=9ABCDEF12345');
   assert.equal(storePageUrl('flatpak', ids), 'appstream://sh.filex.Filex');

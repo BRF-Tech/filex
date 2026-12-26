@@ -5,7 +5,8 @@
 # It maps a drive with `net use` (the WebClient service), does to it what
 # programs do - with the same Win32 calls - and prints, for each step, the
 # WebDAV requests Windows made (davlog: method, answer, If, Lock-Token) and
-# the locks the server still holds afterwards (dav-locks.json).
+# the locks the server still holds afterwards (GET /api/files/locks; releases up
+# to 0.74.3 have no such address and kept them in dav-locks.json).
 #
 # Every account and password is made up here and ends with the runner.
 param(
@@ -117,7 +118,20 @@ function Requests([int]$From) {
   try { $text = [IO.StreamReader]::new($fs).ReadToEnd() } finally { $fs.Dispose() }
   @($text -split "`n" | Where-Object { $_.StartsWith('{') } | Select-Object -Skip $From | ForEach-Object { $_ | ConvertFrom-Json })
 }
+# The locks the server holds in the drive, asked past the logging proxy. A
+# question that fails is said in the answer: it must not end the run.
 function Locks {
+  try {
+    $a = Invoke-RestMethod "http://127.0.0.1:18080/api/files/locks?path=$([uri]::EscapeDataString('docs://'))" -WebSession $s -TimeoutSec 30 -SkipHttpErrorCheck -StatusCodeVariable code
+  } catch { return "(not known: $($_.Exception.GetBaseException().Message))" }
+  if ($code -eq 404) { return LocksInFile }
+  if ($code -ne 200) { return "(not known: $code $($a.error))" }
+  $l = @(@($a.lock) + @($a.inside) | Where-Object { $_ })
+  if (-not $l.Count) { return '(none)' }
+  ($l | ForEach-Object { "$(if ($_.path) { $_.path } else { 'docs://' }) [$($_.client), since $(([datetime]$_.since).ToUniversalTime().ToString('HH:mm:ss')) UTC]" }) -join '; '
+}
+# The same from a release up to 0.74.3, whose locks are in a file.
+function LocksInFile {
   $f = Join-Path $data 'dav\dav-locks.json'
   if (-not (Test-Path $f)) { return '(no lock file)' }
   $l = @(Get-Content -Raw $f | ConvertFrom-Json)
@@ -146,8 +160,9 @@ function Step([string]$Name, [scriptblock]$Body, [switch]$Info) {
     if ($_.granted) { $x += "granted=$($_.granted)" }
     "    {0} {1,-9} {2} {3}  {4}" -f $_.at, $_.method, $_.status, $_.path, ($x -join ' ')
   }
-  "    locks left: $(Locks)"
-  $results.Add([pscustomobject]@{ name = $Name; result = $word; error = $err; requests = @($rq | ForEach-Object { "$($_.method) $($_.status)$(if ($_.if) { ' If' })" }); locks = (Locks) })
+  $left = Locks
+  "    locks left: $left"
+  $results.Add([pscustomobject]@{ name = $Name; result = $word; error = $err; requests = @($rq | ForEach-Object { "$($_.method) $($_.status)$(if ($_.if) { ' If' })" }); locks = $left })
 }
 function Reads([string]$Path, [string]$Want) {
   $got = [IO.File]::ReadAllText((Join-Path $store $Path))

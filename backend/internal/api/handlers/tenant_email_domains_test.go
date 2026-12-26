@@ -259,17 +259,18 @@ func TestTenantEmailDomains_EveryDoorOfTheTenantAsksTheRule(t *testing.T) {
 	})
 
 	t.Run("their own profile", func(t *testing.T) {
-		status, body := sessionJSON(t, f.AdminA, http.MethodPatch, f.URL+"/api/auth/profile", map[string]any{"email": "admin@elsewhere.test"})
+		status, body := sessionJSON(t, f.AdminA, http.MethodPatch, f.URL+"/api/auth/profile", map[string]any{"email": "admin@elsewhere.test", "current_password": "TenantAdmin!1"})
 		refused(t, "the administrator's own profile", status, body)
 		// Everybody of the tenant, or an administrator would make an account
 		// with an accepted address and have it changed to another.
-		status, body = sessionJSON(t, f.A, http.MethodPatch, f.URL+"/api/auth/profile", map[string]any{"email": "member@elsewhere.test"})
+		status, body = sessionJSON(t, f.A, http.MethodPatch, f.URL+"/api/auth/profile", map[string]any{"email": "member@elsewhere.test", "current_password": mtUserPass})
 		refused(t, "a member's own profile", status, body)
-		status, body = sessionJSON(t, f.A, http.MethodPatch, f.URL+"/api/auth/profile", map[string]any{"email": "member@alpha.co.uk"})
+		status, body = sessionJSON(t, f.A, http.MethodPatch, f.URL+"/api/auth/profile", map[string]any{"email": "member@alpha.co.uk", "current_password": mtUserPass})
 		require.Equal(t, http.StatusOK, status, body)
-		got, gerr := f.Store.GetUser(ctx, f.UserA)
+		waiting, gerr := f.Store.GetEmailChange(ctx, f.UserA)
 		require.NoError(t, gerr)
-		assert.Equal(t, "member@alpha.co.uk", got.Email)
+		require.NotNil(t, waiting)
+		assert.Equal(t, "member@alpha.co.uk", waiting.Email, "asked for; it is written once it is confirmed")
 	})
 
 	t.Run("moving an account between tenants", func(t *testing.T) {
@@ -421,7 +422,7 @@ func TestTenantEmailDomains_ASingleTenantInstallIsUntouched(t *testing.T) {
 	require.NoError(t, f.Store.SetProviderAllowedEmailDomains(context.Background(), f.ProvA, []string{"only.test"}))
 	status, body := sessionJSON(t, f.AdminA, http.MethodPost, f.URL+"/api/admin/users", map[string]any{"email": "any@where.test", "role": "user"})
 	require.Equal(t, http.StatusOK, status, body)
-	status, body = sessionJSON(t, f.A, http.MethodPatch, f.URL+"/api/auth/profile", map[string]any{"email": "member@where.test"})
+	status, body = sessionJSON(t, f.A, http.MethodPatch, f.URL+"/api/auth/profile", map[string]any{"email": "member@where.test", "current_password": mtUserPass})
 	require.Equal(t, http.StatusOK, status, body)
 }
 

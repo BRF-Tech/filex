@@ -104,3 +104,18 @@ func TestFTP_AHiddenStorageIsNoOtherThanAMissingOne(t *testing.T) {
 	_, err = cold.List("/")
 	unanswered(t, err, "the list of storages")
 }
+
+// A login the database does not answer about ends the connection: 530 is what
+// a client reads as a wrong password.
+func TestFTP_ALoginTheDatabaseDoesNotAnswerIsNoWrongPassword(t *testing.T) {
+	hz, bs := broken(t)
+	hz.user(t, "ftp@example.com")
+	bs.BreakAll("GetUserByEmail", "GetAPITokenByHash")
+	_, err := hz.login(t, "ftp@example.com", testPassword)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "530")
+	bs.Break(nil)
+	hz.mustLogin(t, "ftp@example.com", testPassword)
+	_, err = hz.login(t, "ftp@example.com", "wrong")
+	assert.ErrorContains(t, err, "530")
+}

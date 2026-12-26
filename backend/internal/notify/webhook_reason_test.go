@@ -18,7 +18,7 @@ import (
 
 func TestWebhookReason_EachSkipIsSaidForWhatItWas(t *testing.T) {
 	said := map[string]string{}
-	for _, code := range []string{notify.SkipNoDestination, notify.SkipDigestUnnamed, notify.SkipSibling, notify.SkipStopped} {
+	for _, code := range []string{notify.SkipNoDestination, notify.SkipDigestUnnamed, notify.SkipUnnamed, notify.SkipSibling, notify.SkipStopped} {
 		row := &model.Notification{WebhookStatus: string(notify.WebhookStatusSkipped), WebhookError: code}
 		got := notify.WebhookReason("tr", row)
 		assert.Equal(t, srvtext.Text("tr", "server.webhooks.skipped."+code, nil), got, code)
@@ -26,7 +26,7 @@ func TestWebhookReason_EachSkipIsSaidForWhatItWas(t *testing.T) {
 		assert.NotContains(t, got, code, "the code is not the sentence")
 		said[got] = code
 	}
-	assert.Len(t, said, 4, "four reasons, four sentences - not one for all")
+	assert.Len(t, said, 5, "five reasons, five sentences - not one for all")
 }
 
 // A row written before 0.54 keeps the English sentence it was given; it reads

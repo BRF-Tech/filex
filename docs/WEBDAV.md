@@ -41,9 +41,8 @@ FILEX_DAV=0
 (or `dav.enabled: false` in `config.yaml`). The whole `/dav` subtree then
 answers 404. Class-2 locking (`LOCK`/`UNLOCK`) is always on when the server is
 enabled - Windows refuses to mount a read-write drive without it - and the
-locks are **durable**: they are written to `<data>/dav/dav-locks.json` and read
-back at boot, so a deploy no longer silently forgets every lock it was
-holding.
+locks are **durable**: they are in filex's database, so a deploy does not
+silently forget the locks clients are holding.
 
 ## Authentication
 
@@ -228,7 +227,9 @@ WebDAV enforces exactly the same authorization model as the web UI:
   have no grant on answers **404** to a write as well.
 - When the database does not answer the question about a storage, the request
   is a **503**, whether that storage exists or not: try again later. When it
-  does not answer while you sign in, the answer is still **401**.
+  does not answer while you sign in, the answer is a **503** too, never the
+  **401** of a wrong password, and the attempt does not count towards the
+  sign-in limit.
 - **Read-only storages** and grant levels below editor make every mutation
   (`PUT`, `DELETE`, `MKCOL`, `MOVE`, `COPY`, `LOCK`) return **403**.
 - Admin accounts see and write everything (subject only to the storage
@@ -337,24 +338,49 @@ NFS**, [PROTOCOLS.md → NFSv3](PROTOCOLS.md#nfsv3)).
   the middle is a `207` whose XML is not valid: take it for the failure it is.
   A folder that holds a dead mount (a crashed rclone or sshfs) fails so too;
   the explorer lists it, with a warning on the mount.
-  ⚠ **One exception:** inside the folder asked for, a file or folder the
-  server's own system account may not read (`EACCES`) is left out, and such a
-  folder asked for itself answers as an empty one. filex cannot tell a
-  client about it, so check the permissions on the disk before you mirror such
-  a folder with a client that deletes.
+  A folder the server's own system account may not read (`EACCES`) answers a
+  `PROPFIND` for its contents with a `403`.
+  ⚠ **One exception:** inside the folder asked for, a folder that account may
+  not read is listed like any other, and a `Depth: infinity` listing shows it
+  without its contents. filex cannot tell a client about it there, so check
+  the permissions on the disk before you mirror such a folder with a client
+  that deletes.
+- **A `MOVE` or a `COPY` onto a file that is being written** waits for that
+  write. After two minutes it answers `503`, and both files are as they were.
 - **Cross-storage MOVE is not supported** (drivers can't rename across
   backends) - the server answers `502`; do COPY + DELETE instead. COPY
   across storages works (it streams through the server).
 - Uploads are **spooled server-side** and written to the backing driver as a
   whole object on close - very large files need matching temp-dir space on
   the filex host.
-- Locks are **persisted to disk** (`<data>/dav/dav-locks.json`) and survive a
-  restart. ⚠ They are still **per node**: the file lives under that instance's
-  data directory, so replicas do not share them. If the directory cannot be
-  written, filex logs `dav: locks are memory-only` and falls back to the old
-  in-memory behaviour rather than refusing to serve `/dav`. They exist to
-  satisfy class-2 clients (Windows, Office); filex itself does not arbitrate
-  concurrent edits beyond them.
+- Locks are kept in filex's **database**: they survive a restart, and filex
+  processes that share a database share them. The storage's name and its uid
+  lead to the same lock. They are the same locks the
+  [file lock API](API.md#file-locks) gives out. filex does not arbitrate
+  concurrent edits beyond them: the web page, S3 and SFTP do not ask a lock.
+- A lock lasts **one hour at most** without a renewal. A client that asks for
+  more, or for a lock without an end (`Timeout: Infinite`, or no `Timeout`),
+  gets one hour and is told so in the answer; RFC 4918 leaves the time to the
+  server, and a client renews its lock before that. Until v0.74.3 a lock
+  without an end stayed until `UNLOCK`, for good when its program crashed.
+- A folder **with somebody else's lock in it** cannot be deleted, moved or
+  replaced over WebDAV: `423`, and nothing is changed. Your own locks in it do
+  not stop you. The folder's owner and an administrator can end the lock:
+  `POST /api/files/locks/break` ([API.md](API.md#file-locks)).
+- When the database cannot say who holds a lock, a save **without** a lock token
+  goes on; a `LOCK`, an `UNLOCK` and a request that presents a token are `503`,
+  and so is a `DELETE` or a `MOVE`. The client tries again.
+- One account holds **500 locks** at most at a time
+  ([`FILEX_FILE_LOCKS_PER_USER`](CONFIGURATION.md)); the next `LOCK` is `423`.
+- **Upgrading from v0.74.3 or older:** locks used to be in
+  `<data>/dav/dav-locks.json`. The first start carries the live ones over with
+  their tokens, so a document that is open during the upgrade can still be
+  saved. The file is left where it is, with `dav-locks.json.imported` beside
+  it. **Going back to an older version:** that version reads the file as it was
+  on the day of the upgrade and knows nothing of the locks taken since: an open
+  document may then answer its next save with `412`, and has to be opened
+  again. Delete the file before starting the older version if old locks turn up
+  on files nobody has open.
 - A lock **ends with what it is on**: a `DELETE` ends the locks on what it
   deleted and on everything below it, a `MOVE` those on what it moved (a lock
   never travels to the new name). A lock on a folder above stays, a delete

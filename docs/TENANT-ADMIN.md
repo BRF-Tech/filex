@@ -586,7 +586,7 @@ pages they already use for people; there is no second form for it.
   - a custom role of its own from another tenant stops applying: it holds no
     role's permissions until it is given a role in the new tenant;
   - its SSO bind is removed, so its next SSO sign-in is matched by its email
-    address, as a first sign-in is;
+    address, as a first sign-in is (a Windows or Linux person's bind goes along);
   - its open sessions are not ended: from then on they reach only the new
     tenant's storages;
   - when it was the tenant's only administrator, the dialog says that tenant
@@ -604,7 +604,7 @@ install: their Users and Groups pages have no Tenant column, filter or field,
 and every account and group they add is their own tenant's (the server decides
 it, `resolveProvider`).
 
-![Admin → Groups as the platform operator sees it: a Tenant column, the tenant filter, and the whole installation's group among the tenants'](https://filex.sh/shots/tenants/groups-by-tenant-1440.559a2cbc59d2.png)
+![Admin → Groups as the platform operator sees it: a Tenant column, the tenant filter, and the whole installation's group among the tenants'](https://filex.sh/shots/tenants/groups-by-tenant-1440.3a5ddc442969.png)
 
 ### Allowed email domains
 
@@ -613,7 +613,7 @@ domains the tenant accepts, such as `acme.com` and `acme.co.uk`. It keeps a
 tenant's administrator from opening an account at the wrong address. Leave it
 empty, as every tenant is after the upgrade, and every address is accepted.
 
-![A tenant's page: who administers it, its name, slug and realm, and the email domains it accepts](https://filex.sh/shots/tenants/tenant-page-1440.adacd088be80.png)
+![A tenant's page: who administers it, its name, slug and realm, and the email domains it accepts](https://filex.sh/shots/tenants/tenant-page-1440.631a44c41b5e.png)
 
 | Who | With a list |
 |---|---|

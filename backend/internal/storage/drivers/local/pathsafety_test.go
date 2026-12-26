@@ -2,14 +2,19 @@ package local
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/brf-tech/filex/backend/internal/leafname"
+	"github.com/brf-tech/filex/backend/internal/storage"
 )
 
 // Containment tests for the LEXICAL layer — the one that decides before
@@ -58,17 +63,9 @@ func TestResolve_BackslashPayloadStaysInsideTheRoot(t *testing.T) {
 	for _, p := range []string{`..\storage10`, `..\storage10\tenant.txt`, `sub\..\..\storage10`, `/..\storage10`} {
 		abs, err := d.resolve(p)
 		if runtime.GOOS == "windows" {
-			// ⚠ On the host where a backslash IS a separator the payload must
-			// be NEUTRALISED, not merely refused. Asserting only "it did not
-			// escape" leaves this test green with the separator fold deleted,
-			// because the boundary test below would refuse the escaped path
-			// anyway — two layers, and a test that cannot tell which one is
-			// doing the work protects neither. Verified by deleting the fold:
-			// with this assertion the Windows run goes red, without it the
-			// whole suite stayed green.
-			require.NoError(t, err,
-				"resolve(%q) was refused outright; the payload should have been cleaned to a path INSIDE the root", p)
-			require.True(t, within(root, abs), "resolve(%q) = %q escaped %q", p, abs, root)
+			// Refused by name, before the boundary test below is asked: a test
+			// that takes either layer's refusal protects neither.
+			require.ErrorIs(t, err, leafname.ErrRefused, "resolve(%q)", p)
 		}
 		if err == nil {
 			assert.True(t, within(root, abs),
@@ -144,19 +141,53 @@ func TestWithin_CaseSensitivityFollowsTheHost(t *testing.T) {
 	}
 }
 
-// toSlash must fold the host's separators and nothing else. A Linux file
-// really can be called `weird\name.txt`, and folding it would make an entry
-// List returns impossible to open — the exact shape of the bug being fixed.
-func TestToSlash_FoldsOnlyTheHostsSeparators(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		assert.Equal(t, "a/b/c", toSlash(`a\b\c`))
-		assert.Equal(t, "a/b/c", toSlash("a/b\\c"))
-		return
-	}
-	assert.Equal(t, `weird\name.txt`, toSlash(`weird\name.txt`),
-		"a backslash is a legal filename character on this host")
+// Where a backslash separates, a path with one names nothing: no verb takes it
+// for the file `/` names. Asked on every host, by the driver's own field.
+func TestOnePathToAFile(t *testing.T) {
+	d := newDriver(t)
+	ctx := context.Background()
+	require.NoError(t, d.Write(ctx, "a/b.txt", strings.NewReader("payload"), 7))
+	d.backslash = true
 
-	// And end to end: a file whose NAME contains a backslash must survive a
+	_, err := d.Stat(ctx, `a\b.txt`)
+	assert.ErrorIs(t, err, storage.ErrNotFound)
+	assert.False(t, storage.Exists(ctx, d, `a\b.txt`))
+	_, err = d.List(ctx, `.\a`)
+	assert.ErrorIs(t, err, storage.ErrNotFound)
+	_, err = d.Read(ctx, `a\b.txt`)
+	assert.ErrorIs(t, err, storage.ErrNotFound)
+	_, err = d.ReadRange(ctx, `a\b.txt`, 0, 1)
+	assert.ErrorIs(t, err, storage.ErrNotFound)
+	for name, err := range map[string]error{
+		"write":     d.Write(ctx, `a\b.txt`, strings.NewReader("x"), 1),
+		"move from": d.Move(ctx, `a\b.txt`, "c.txt"),
+		"move to":   d.Move(ctx, "a/b.txt", `a\c.txt`),
+		"copy from": d.Copy(ctx, `a\b.txt`, "c.txt"),
+		"copy to":   d.Copy(ctx, "a/b.txt", `a\c.txt`),
+		"delete":    d.Delete(ctx, `a\b.txt`),
+		"mkdir":     d.Mkdir(ctx, `a\sub`),
+		"mtime":     d.SetMtime(ctx, `a\b.txt`, time.Now()),
+	} {
+		assert.ErrorIs(t, err, leafname.ErrRefused, name)
+	}
+	rc, err := d.Read(ctx, "a/b.txt")
+	require.NoError(t, err)
+	defer rc.Close()
+	got, err := io.ReadAll(rc)
+	require.NoError(t, err)
+	assert.Equal(t, "payload", string(got))
+	objs, err := d.List(ctx, "a")
+	require.NoError(t, err)
+	assert.Len(t, objs, 1)
+}
+
+// A Linux file really can be called `weird\name.txt`, and refusing it there
+// would make an entry List returns impossible to open.
+func TestBackslashIsANameWhereItDoesNotSeparate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no file can have a backslash in its name on this host")
+	}
+	// End to end: a file whose NAME contains a backslash must survive a
 	// round trip through the driver.
 	d := newDriver(t)
 	ctx := context.Background()

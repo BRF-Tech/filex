@@ -81,12 +81,13 @@ export interface AppBridge {
   destroy(): void;
 }
 
-/** A value that may cross postMessage as the result's transfer list. */
-function transferables(v: unknown): Transferable[] {
+/** A value that may cross postMessage as the result's transfer list; `deep`: also what the objects of a list hold (`ui.camera`'s photos). */
+function transferables(v: unknown, deep = true): Transferable[] {
   if (!v || typeof v !== 'object') return [];
   const out: Transferable[] = [];
   for (const x of Object.values(v as Record<string, unknown>)) {
     if (x instanceof ArrayBuffer) out.push(x);
+    else if (deep && Array.isArray(x)) for (const y of x) out.push(...transferables(y, false));
     else if (typeof ReadableStream !== 'undefined' && x instanceof ReadableStream) out.push(x as unknown as Transferable);
   }
   return out;

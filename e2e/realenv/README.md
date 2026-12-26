@@ -11,6 +11,7 @@ thing, each in a Docker container:
 | `tls` | Caddy (on-demand TLS from the same Pebble) | `FILEX_TLS_MODE=proxy`: Caddy's `ask` gets yes only for names filex serves, `get_certificate http` hands Caddy a tenant's own certificate, and the hooks answer nobody but the proxy itself (`clientip.ProxyItself`): a request Caddy forwards and one straight to filex both get 404 | `tests/proxy.spec.ts` |
 | `sso` | Keycloak (dev mode, realms from `stack/keycloak`), OpenLDAP (ldaps with the run's own CA) | the SSO buttons on the sign-in page in a browser, a realm-less sign-in (the platform's tenant), a sign-in with a realm, a tenant's own OIDC with no address of its own (`/api/auth/oidc/start?instance=&realm=`), the first sign-in rule, group links and the admin group, a tenant's own LDAP through the guarded client and the guard's refusals | `tests/sso.spec.ts` |
 | `office` | ONLYOFFICE Document Server | issue #80's S2 (JWT off on the document server) and S5 (a secret that does not match): the "Test now" answer, the admin page, the editor, the document server's own log | `tests/office.spec.ts` |
+| `import` | [Nextcloud](https://github.com/nextcloud/docker) | "Move from Nextcloud" (docs/IMPORT-NEXTCLOUD.md): a user signs in at their own Nextcloud in a browser (Login Flow v2) and imports an account of 3,000 small files, names in several scripts and with every awkward character, a 200 MB file, empty folders and a file Nextcloud cannot give; filex is killed half way; every file is compared by checksum, size and time; the account there is unchanged; a second run downloads only what changed | `tests/import.spec.ts` |
 
 ## Run
 
@@ -46,7 +47,7 @@ outside `run.sh`.
 | `REALENV_LOCK` | none | a lock file held while a stage runs (a host shared with other heavy jobs) |
 | `REALENV_PREFIX` | `fxre` | container and network names |
 | `REALENV_PRIV_NET` / `REALENV_PUB_NET` | `172.30.50` / `203.0.113` | the first three octets of the two /24 networks |
-| `REALENV_PEBBLE_IMAGE`, `REALENV_CHALLTESTSRV_IMAGE`, `REALENV_CADDY_IMAGE`, `REALENV_KEYCLOAK_IMAGE`, `REALENV_LDAP_IMAGE`, `REALENV_OO_IMAGE`, `REALENV_BASE_IMAGE`, `REALENV_RUNNER_IMAGE` | see `run.sh` | another tag, or a registry mirror |
+| `REALENV_PEBBLE_IMAGE`, `REALENV_CHALLTESTSRV_IMAGE`, `REALENV_CADDY_IMAGE`, `REALENV_KEYCLOAK_IMAGE`, `REALENV_LDAP_IMAGE`, `REALENV_OO_IMAGE`, `REALENV_NC_IMAGE`, `REALENV_BASE_IMAGE`, `REALENV_RUNNER_IMAGE` | see `run.sh` | another tag, or a registry mirror |
 | `REALENV_OO_S5_URL`, `REALENV_OO_S5_NETWORK` | none | office S5: a document server that is already running with JWT on (any secret but filex's), and the Docker network it is reached on, instead of starting a second one (a host short of memory). S2 always starts its own, JWT off, and removes it as soon as S2 is measured |
 
 The runner image is `mcr.microsoft.com/playwright:v<version>-noble`, the

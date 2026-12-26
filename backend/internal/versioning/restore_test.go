@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -13,9 +14,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/activity"
+	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/versioning"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // fullHistory writes the file until its history is at the limit: the oldest
@@ -131,4 +134,51 @@ func (d *failingRestore) Copy(ctx context.Context, src, dst string) error {
 		return errDisk
 	}
 	return d.Driver.Copy(ctx, src, dst)
+}
+
+// A file that was moved while its restore waited for it is restored where it
+// is now, and nothing appears where it was.
+func TestRestore_FollowsAFileThatMovedWhileItWaited(t *testing.T) {
+	ctx := context.Background()
+	f := newWriteFixture(t)
+	f.write(t, writer(1, activity.Source{}), "after")
+	vs, err := f.svc.List(ctx, f.node.ID)
+	require.NoError(t, err)
+	require.Len(t, vs, 1)
+
+	done, err := writehook.Turn(ctx, f.st, "a.txt")
+	require.NoError(t, err)
+	defer done()
+	restored := make(chan error, 1)
+	go func() { restored <- f.svc.Restore(ctx, f.node.ID, vs[0].ID, true) }()
+	select {
+	case err := <-restored:
+		t.Fatalf("it did not wait: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	moved := filepath.Join(f.root, "b.txt")
+	require.NoError(t, os.Rename(f.live(), moved))
+	require.NoError(t, f.store.MoveNode(ctx, f.node.ID, f.node.ParentID, "b.txt", "/b.txt", pathkey.Hash(f.st, "/b.txt")))
+	done()
+	require.NoError(t, <-restored)
+	b, err := os.ReadFile(moved)
+	require.NoError(t, err)
+	assert.Equal(t, "before", string(b))
+	assert.NoFileExists(t, f.live(), "the file is back where it was moved away from")
+	assert.Equal(t, []string{"before", "after"}, f.bodies(t))
+}
+
+// CopyAsVersion leaves the bytes where they are, and keeps the same content
+// once.
+func TestCopyAsVersion(t *testing.T) {
+	ctx := context.Background()
+	f := newWriteFixture(t)
+	n, err := f.store.GetNode(ctx, f.node.ID)
+	require.NoError(t, err)
+	n.Etag = "e1"
+	for range 2 {
+		require.NoError(t, f.svc.CopyAsVersion(ctx, f.st, n, "a.txt"))
+	}
+	assert.Equal(t, "before", f.liveBody(t))
+	assert.Equal(t, []string{"before"}, f.bodies(t))
 }

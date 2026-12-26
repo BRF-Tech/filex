@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/ops"
+	"github.com/brf-tech/filex/backend/internal/storage"
 )
 
 // UniqueDestNumbered is where a draft is saved beside a file that already has
@@ -77,4 +78,25 @@ func TestUniqueDest_StillSpellsACopy(t *testing.T) {
 		require.Equal(t, want, got)
 		f.seedFile(t, got, fmt.Sprint(i))
 	}
+}
+
+// otherCase answers Stat for one path as a disk does that holds the file in
+// another letter case.
+type otherCase struct {
+	storage.Driver
+	path string
+}
+
+func (d otherCase) Stat(ctx context.Context, p string) (storage.Object, error) {
+	if strings.Trim(p, "/") == d.path {
+		return storage.Object{}, errors.Join(storage.ErrNotFound, storage.ErrHeldOtherwise)
+	}
+	return d.Driver.Stat(ctx, p)
+}
+
+func TestUniqueDest_AnotherSpellingHoldsTheName(t *testing.T) {
+	f := newOpsFixture(t)
+	got, err := ops.UniqueDest(context.Background(), otherCase{f.drv, "a.txt"}, "a.txt")
+	require.NoError(t, err)
+	require.Equal(t, "a-copy.txt", got)
 }

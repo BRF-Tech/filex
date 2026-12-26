@@ -58,6 +58,9 @@ type steppedStore struct {
 	half    bool
 	entered chan struct{}
 	once    sync.Once
+	// refuse, when set, is asked before each file and its error is the
+	// storage's.
+	refuse func(src, dst string) error
 }
 
 // objectStore is one behaving like an object store: a folder is its objects,
@@ -132,12 +135,18 @@ func (d *steppedStore) each(ctx context.Context, src, dst string, one func(ctx c
 		d.mu.Lock()
 		marker := path.Base(k) == storage.EmptyMarker
 		stop, half, entered := d.after == i && !marker, d.half, d.entered
+		refuse := d.refuse
 		if d.at != "" {
 			stop = path.Join(src, k) == d.at
 		}
 		d.mu.Unlock()
 		if !marker {
 			i++
+		}
+		if refuse != nil {
+			if err := refuse(path.Join(src, k), path.Join(dst, k)); err != nil {
+				return err
+			}
 		}
 		if stop {
 			if half {
@@ -428,6 +437,61 @@ func TestStop_ACopiedFileNeverReplacesAnothers(t *testing.T) {
 	})
 }
 
+// replicated makes the storage a bucket linked to a replication target, as the
+// server hands it out.
+func (f *restartFixture) replicated(t *testing.T) {
+	t.Helper()
+	f.as = storage.NewReplicated(&objectStore{f.drv}, nil, storage.DefaultRules(), nil, nil).Shaped()
+	f.boot(t)
+}
+
+// An object store never leaves half a file, so one that only begins as its
+// source does is somebody else's. A replicated one is no different: taken for
+// a disk, the other file was the job's own half, and was written over.
+func TestStop_AReplicatedBucketKeepsAnothersFile(t *testing.T) {
+	for _, kind := range []string{ops.OpCopy, ops.OpMove} {
+		t.Run(kind, func(t *testing.T) {
+			onRestart(t, func(t *testing.T, f *restartFixture) {
+				f.replicated(t)
+				f.seedFolder(t, "src", abcd)
+				f.seedFolder(t, "to", nil)
+				f.drv.arm(1, false) // the first file is there, the second not
+				id := f.submit(t, kind, []string{"src"}, "to/")
+				f.stopInside(t)
+				require.NoError(t, os.WriteFile(filepath.Join(f.drv.root, "to", "src", "b.txt"), []byte("bbb"), 0o644))
+
+				end := f.restart(t, id)
+				require.Equal(t, ops.StatusOK, end.Status, end.Error)
+				got := f.tree(t, false)
+				assert.Equal(t, "bbb", got["to/src/b.txt"], "somebody else's file was written over")
+				assert.Equal(t, "dddd-4", got["to/src/d.txt"])
+				if kind == ops.OpMove {
+					assert.Equal(t, "bbbb-2", got["to/src/b-copy.txt"])
+				}
+			})
+		})
+	}
+}
+
+// The marker of a moved folder goes with it on a replicated bucket too: left
+// behind, the folder came back empty with the next scan.
+func TestStop_AReplicatedBucketLeavesNoEmptyFolder(t *testing.T) {
+	onRestart(t, func(t *testing.T, f *restartFixture) {
+		f.replicated(t)
+		f.seedFolder(t, "src", abcd)
+		f.seedFolder(t, "to", nil)
+		// Between the marker's copy and the removal of its source.
+		f.drv.armAt(-1, "src/"+storage.EmptyMarker, true)
+		id := f.submit(t, ops.OpMove, []string{"src"}, "to/")
+		f.stopInside(t)
+
+		end := f.restart(t, id)
+		require.Equal(t, ops.StatusOK, end.Status, end.Error)
+		assert.Len(t, f.tree(t, false), 4)
+		assert.Empty(t, f.drv.keys("src"), "the old folder is still there, empty")
+	})
+}
+
 func TestStop_AHalfMovedFolderArrivesWhole(t *testing.T) {
 	onRestart(t, func(t *testing.T, f *restartFixture) {
 		f.onDisk(t)
@@ -476,6 +540,32 @@ func TestStop_AMoveKilledBeforeItsRowsKeepsThem(t *testing.T) {
 		require.NotNil(t, after, "the row of a file that had moved was dropped")
 		assert.Equal(t, before.ID, after.ID)
 	})
+}
+
+// The name a job had chosen is not kept while the server is down. An upload that
+// was given it since has only its row there, and the job that carries on goes
+// beside it.
+func TestStop_ANameGivenToAnUploadSinceIsNotTaken(t *testing.T) {
+	for _, kind := range []string{ops.OpMove, ops.OpCopy} {
+		t.Run(kind, func(t *testing.T) {
+			onRestart(t, func(t *testing.T, f *restartFixture) {
+				f.seed(t, "a.txt", "hello")
+				f.seedFolder(t, "to", nil)
+				id := f.submit(t, kind, []string{"a.txt"}, "to/")
+				f.step(t, id, "item:0", "to/a.txt")
+				_, err := f.db.ExecContext(context.Background(), `UPDATE pending_ops SET status='running', started_at=CURRENT_TIMESTAMP`)
+				require.NoError(t, err)
+				kept := stagedRow(t, f.store, f.st, "to/a.txt")
+
+				end := f.restart(t, id)
+				require.Equal(t, ops.StatusOK, end.Status, end.Error)
+				kept()
+				got := f.tree(t, false)
+				assert.Equal(t, "hello", got["to/a-copy.txt"])
+				assert.NotContains(t, got, "to/a.txt")
+			})
+		})
+	}
 }
 
 func (f *restartFixture) step(t *testing.T, id int64, key, value string) {

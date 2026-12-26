@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/aisearch"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/db"
@@ -25,6 +26,9 @@ type Search struct {
 	Index *search.Index
 	Store db.Store
 	ACL   *acl.Resolver
+	// AI answers `scope=meaning` (search_meaning.go). Nil or switched off:
+	// that scope is refused, and nothing else changes.
+	AI *aisearch.Service
 }
 
 // NewSearch constructs a Search handler.
@@ -181,7 +185,8 @@ type searchResult struct {
 	// Snippet is a short plain-text fragment around a content match with
 	// the matched terms wrapped in « » ("" for name-only hits, never HTML).
 	Snippet string `json:"snippet"`
-	// Matched reports which side(s) hit: "name" | "content" | "both".
+	// Matched reports which side(s) hit: "name" | "content" | "both" | "meaning"
+	// (the AI search, ScopeMeaning).
 	Matched string `json:"matched"`
 	// OwnerSelf says the CALLER owns this row.
 	//
@@ -449,6 +454,20 @@ func (h *Search) Search(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
+	case sc == search.ScopeMeaning:
+		// The AI search. It judges every file by the caller's own eyes before
+		// it compares one, so what comes back is already theirs to see; the
+		// tenant and ACL gates below are asked again all the same.
+		var ok bool
+		if results, truncated, ok = h.byMeaning(w, r, meaningQuestion{
+			text: parsed.Text, storage: req.StorageID, limit: req.Limit,
+			accepts: func(n *model.Node) bool {
+				return withinRoot(n.StorageID, n.Path) && tagFilterAccepts(tagFilter, n.ID) && narrow.accepts(n)
+			},
+		}); !ok {
+			return
+		}
+		matched = len(results)
 	case h.Index != nil:
 		hits, more, serr := h.Index.SearchPage(r.Context(), parsed.Text, req.Limit, sc, indexFilter)
 		if serr != nil {
@@ -493,7 +512,7 @@ func (h *Search) Search(w http.ResponseWriter, r *http.Request) {
 	// whole window is ranked here before `limit` rows are kept. This loop used
 	// to stop at `limit` rows in `ORDER BY name` and rank only those, so with
 	// a small limit the exact match was never among them.
-	if len(results) == 0 && req.StorageID != 0 && parsed.Text != "" && sc != search.ScopeContent {
+	if len(results) == 0 && req.StorageID != 0 && parsed.Text != "" && sc != search.ScopeContent && sc != search.ScopeMeaning {
 		plan := search.PlanFallback(parsed.Text)
 		truncated = false
 		window := narrowedWindow(narrow, req.Limit*search.FallbackOverFetch)

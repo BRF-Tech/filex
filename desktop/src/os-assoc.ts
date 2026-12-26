@@ -67,7 +67,8 @@ export function assocRouteFor(o: {
   appImage?: string | null;
 }): AssocRoute {
   if (o.testRun || !o.packaged) return 'none';
-  if (o.platform === 'darwin') return 'build';
+  // The Mac App Store package declares none (channel.ts → masSandbox).
+  if (o.platform === 'darwin') return o.channel === 'mas' ? 'none' : 'build';
   if (o.platform === 'win32') {
     if (o.channel === 'msstore') return 'build';
     return o.portable ? 'none' : 'windows';

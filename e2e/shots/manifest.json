@@ -5,49 +5,49 @@
   "environment": "chain",
   "pictures": {
     "admin-dashboard.png": {
-      "sha256": "33ad20f321b81f87220d52ff7a0d5290b3967a0ee4b331ab4531203bf1c2e2da",
+      "sha256": "931353a02c7c9d21c25555613441b94a9b6e02a0b6736035c010a40784e3fd0c",
       "width": 3200,
       "height": 1880,
-      "bytes": 230601,
+      "bytes": 230492,
       "scene": "capture.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "admin-plugins.png": {
-      "sha256": "6bd96bf65745441f8b76b325a6d65698b45decc6aa55c2d8b8c5174a0b104895",
+      "sha256": "5cbcbc39bd8c715ff5bb57f1346f569e8eb62ec4ffc6ffea1b2e664cb8baf64d",
       "width": 3200,
       "height": 1880,
-      "bytes": 259534,
+      "bytes": 259415,
       "scene": "capture.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "appearance/theme-editor-1440.png": {
-      "sha256": "867a94807e72aeda56b72af22c17c6ef54e867ffa4948ca35d19180ff07e5f93",
+      "sha256": "419f2214b784184bff4f92a933dd23c0502f8a38d9c178ccccc318ec59f45505",
       "width": 2880,
       "height": 1988,
-      "bytes": 288946,
+      "bytes": 288702,
       "scene": "appearance.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "appearance/themed-explorer-1440.png": {
-      "sha256": "abc278616daaebcfa16cb4c2290e97a122769b248995c222ef52ed632b322d3b",
+      "sha256": "e393c1ca900b323aed3818020c3b4394c69eb20ae9d4d9ee4a918c47a50682d2",
       "width": 2880,
       "height": 1800,
-      "bytes": 303933,
+      "bytes": 304240,
       "scene": "appearance.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "appearance/themed-signin-1440.png": {
-      "sha256": "ba8414f786b2d9af9db535c39608d7e50077513901a86fdfbfe04824cc1e72f5",
+      "sha256": "227f596af0ac25a728a8b326a6bddf2b33b0f30368ce5a610c444daa28d19ffc",
       "width": 2880,
       "height": 1800,
-      "bytes": 99912,
+      "bytes": 99839,
       "scene": "appearance.mjs",
-      "taken": "2026-12-23T21:04:11.178Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "apppermissions/person-delegated.png": {
       "sha256": "dbc7104cf194f4b3d70f04b8d761a080ed2110d51337333cdec533833fa8b1aa",
@@ -56,7 +56,7 @@
       "bytes": 200579,
       "scene": "apppermissions.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "apppermissions/person-exceptions.png": {
       "sha256": "6d132fcacdb019f6af2c2d0e2b829cf617f6443b254cd72148f32a47008571c6",
@@ -65,7 +65,7 @@
       "bytes": 198698,
       "scene": "apppermissions.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "apppermissions/role-custom.png": {
       "sha256": "b146e8d04758da0330f3d94e6e2e7c3825d018b81eb41b259131d6857d6ca7e7",
@@ -74,7 +74,7 @@
       "bytes": 105327,
       "scene": "apppermissions.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "apppermissions/role-user.png": {
       "sha256": "d6760b3bb4daf90b389c5a4e6b0a0f24a527157a6ef9a4afc22689184fdf4df5",
@@ -83,7 +83,7 @@
       "bytes": 127675,
       "scene": "apppermissions.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "appprint/print-consent-1280.png": {
       "sha256": "454c0567b284ed19d078052f321150496e7ef3e7271c2e6b90a9e290e3d279a0",
@@ -92,7 +92,7 @@
       "bytes": 77169,
       "scene": "appprint.mjs",
       "taken": "2026-10-10T00:12:33.406Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "appprint/print-consent-390.png": {
       "sha256": "d372f0664c9fafad804fb4c4814af9ae936bea6082511e3876ef3843783c44fd",
@@ -101,7 +101,7 @@
       "bytes": 58995,
       "scene": "appprint.mjs",
       "taken": "2026-10-10T00:12:33.406Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "appprint/print-consent-dark-tr-1280.png": {
       "sha256": "0c2f5bd7a7d6fd84fa3a2b3d506879d5247e72ce33bc2e910e4a49cdf2b763db",
@@ -110,7 +110,7 @@
       "bytes": 80450,
       "scene": "appprint.mjs",
       "taken": "2026-10-10T00:12:33.406Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "appprint/print-consent-dark-tr-390.png": {
       "sha256": "a9436934c13b8c53713e8e5c7ac453addfd551de906001a6fd04efeff1f3c287",
@@ -119,16 +119,16 @@
       "bytes": 63630,
       "scene": "appprint.mjs",
       "taken": "2026-10-10T00:12:33.406Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "apps/app-interface-review-1440.png": {
-      "sha256": "877a89c823599b4fc40bb17bf3279262970f808d0d3cac6e9f735074179919f0",
+      "sha256": "91db6d54bd0c50e6f7752d44397335663992288352467ef79c687315e4e655f7",
       "width": 1344,
       "height": 2986,
-      "bytes": 407209,
+      "bytes": 407095,
       "scene": "apps.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "apps/app-interface-viewer-1440.png": {
       "sha256": "519b2361815628f54002e3548dc953a06f28c57028c4144a4e3e3bde43aabfb8",
@@ -137,7 +137,7 @@
       "bytes": 148840,
       "scene": "apps.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "apps/app-new-document-1440.png": {
       "sha256": "ce889271cba2ae13c144645b2dadfc8e68895bdd052fb6693d8ffe8b5b6a22c7",
@@ -146,25 +146,25 @@
       "bytes": 147652,
       "scene": "apps.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "apps/apps-detail-1440.png": {
-      "sha256": "b7f6ec84545897604326839f074d650bcc6cbb90823a12f9c74c6d3066626a5e",
+      "sha256": "cedd7b041b11763992658bb22d6cc35da61879cf2b60923a83bc775a9ba7f0a4",
       "width": 2880,
       "height": 2000,
-      "bytes": 611743,
+      "bytes": 613058,
       "scene": "apps.mjs",
-      "taken": "2026-12-04T18:46:26.077Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "apps/apps-install-review-1440.png": {
-      "sha256": "613dc297c7aa609f1289446ca028f8cbb634baa80232c35ea796755aefecfff5",
+      "sha256": "d6a52b80724432cf1ff825aa713da2069cddd91822d2e9fa19fbd6b7ab80e53b",
       "width": 1344,
       "height": 3406,
-      "bytes": 663228,
+      "bytes": 662995,
       "scene": "apps.mjs",
-      "taken": "2026-12-04T18:46:26.077Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "apps/convert-wizard-1440.png": {
       "sha256": "231ada006fd6bc7375e3e335725e6559991bd3c78ce4fec22bee21e84e138781",
@@ -173,7 +173,7 @@
       "bytes": 134940,
       "scene": "apps.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "assistant/approval-1440.png": {
       "sha256": "b154026fc149c36f29b334fe46c37bd74f4b1cd3c324df68a24ab9b3c8d602a0",
@@ -182,25 +182,25 @@
       "bytes": 113786,
       "scene": "assistant.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "assistant/panel-1440.png": {
-      "sha256": "ab167021d62a3c57499b90c746a9107cfdc22308574ed860f014904853e54418",
+      "sha256": "d12f3a1c2c6392d13d60b96d8b56dac475bb3c236fb0de514a047e752d64d234",
       "width": 2880,
       "height": 1800,
-      "bytes": 261477,
+      "bytes": 261412,
       "scene": "assistant.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "assistant/settings-1440.png": {
-      "sha256": "81a92370b71f97162b2b212e4b8a794f0db49334a98544c2d4cea13e3cae8689",
+      "sha256": "1acbba447aa39a60e6a4f4d0710eee3909953a28c3faae5693291a363f275d56",
       "width": 1536,
       "height": 2872,
-      "bytes": 362415,
+      "bytes": 361771,
       "scene": "assistant.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "authproviders/auth-provider-pam-1440.png": {
       "sha256": "385a36ac65f332387c39abc9b00717d23cb3c0b093977586a8918128bb3c0306",
@@ -209,7 +209,7 @@
       "bytes": 416597,
       "scene": "authproviders.mjs",
       "taken": "2026-11-06T19:30:30.292Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "authproviders/auth-provider-windows-1440.png": {
       "sha256": "60247d07bdcf674742e4e37077322bb936314cc80b5fbeea5771d1974f41e294",
@@ -218,52 +218,52 @@
       "bytes": 249309,
       "scene": "authproviders.mjs",
       "taken": "2026-11-06T19:30:30.292Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "authproviders/auth-providers-1440.png": {
-      "sha256": "971d7ceeaf2e087c7aa2a964656fdba041ff20f2b420ad30ada1528efd2418c0",
+      "sha256": "c19d42994066befd451a839c161adad3dd6f395a95e0178267619da2d19f6a97",
       "width": 2880,
       "height": 1926,
-      "bytes": 333628,
+      "bytes": 333547,
       "scene": "authproviders.mjs",
-      "taken": "2026-12-08T15:57:35.351Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "authproviders/auth-providers-958.png": {
-      "sha256": "2bc3ad6124e5d80af75756155ab105a95483c8347936e4cc60f9a957a928d06f",
+      "sha256": "65c4e744be18f012b91155d1e3ccd0ff492dd6792b81be588761afc7932a0545",
       "width": 1916,
       "height": 1926,
-      "bytes": 302204,
+      "bytes": 302178,
       "scene": "authproviders.mjs",
-      "taken": "2026-12-08T15:57:35.351Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "botprotection/bot-protection-dark-1440.png": {
-      "sha256": "74d7e67f1a88752ba4d1cb86021c960c801a401a05e9cc80f5aa8fc12400a705",
+      "sha256": "6c9826826cee62fa7c1e39dff6fb8322b5e5ed350dfe5701b99768d7f077eca1",
       "width": 2880,
       "height": 3000,
-      "bytes": 413431,
+      "bytes": 413344,
       "scene": "botprotection.mjs",
-      "taken": "2026-12-04T18:46:26.077Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "botprotection/login-captcha-dark-1440.png": {
-      "sha256": "8da42dcb14c0c14639d0c0e4be97003db31644dea34a28eff1b30ef76ad3c3c3",
+      "sha256": "5a66412377a222356bb506fc98a3c241ca26b2dc089ca449372168cf67f1cb44",
       "width": 2880,
       "height": 1800,
-      "bytes": 120768,
+      "bytes": 120529,
       "scene": "botprotection.mjs",
-      "taken": "2026-12-23T21:04:11.178Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "connections-guide.png": {
-      "sha256": "3999cf32c3d95f586b991b020aafcee600547755175b0d1a0f41c9256dacb1fb",
+      "sha256": "c1e1ebac0b3f631349c78308e348346d27a721e75d3da692dbd69d9859ed4ab9",
       "width": 3200,
       "height": 3278,
-      "bytes": 541357,
+      "bytes": 541240,
       "scene": "capture.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "csvoffice/csv-choose-app.png": {
       "sha256": "57b1ed93440f56e98d06f2430261ff62e11c7c8a9f716b9130ca4e74695cef6d",
@@ -272,7 +272,7 @@
       "bytes": 58296,
       "scene": "csvoffice.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "csvoffice/csv-edit-1440.png": {
       "sha256": "4efc379a293dafd4e1ff51005d68de8265165a25d688ff87c1ed2eb9ed7812cc",
@@ -281,25 +281,25 @@
       "bytes": 199664,
       "scene": "csvoffice.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "csvoffice/csv-menu-no-onlyoffice.png": {
-      "sha256": "5c04628c016ae3ba2e27625fe981c17063055e08f299e1f8936e0143a2c98c96",
+      "sha256": "42fe3539a369a25f2e3e11c79ae3e766e91a3516869ba10ba9dbde16bee18e35",
       "width": 2880,
       "height": 1800,
-      "bytes": 261022,
+      "bytes": 260931,
       "scene": "csvoffice.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "csvoffice/csv-open-with-menu.png": {
-      "sha256": "a1541e22b5fd7f9c1be46b475354fa2f23a36a5f6a233a9c5376382b671c0b33",
+      "sha256": "7d5ee5ae8350f06ea3832759153f8d72c0215b2ad8ba6e081997fa7b8a05c24a",
       "width": 2880,
       "height": 1800,
-      "bytes": 267358,
+      "bytes": 267269,
       "scene": "csvoffice.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "csvoffice/csv-view-1440.png": {
       "sha256": "83237ba55d3dd643c2e07edfc553d06b93f2437dbafce2552c6d0a9f901dc936",
@@ -308,16 +308,16 @@
       "bytes": 170215,
       "scene": "csvoffice.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "csvoffice/default-apps-csv-1440.png": {
-      "sha256": "2f19cd58693f1127f7481fa198594adbb38cde14fc5b69e9d3cbb3b0e4088edd",
+      "sha256": "ab6009c0d460085421f4bf60aef54902305c5a93152124973a94c74cfb8fab64",
       "width": 2880,
       "height": 1800,
-      "bytes": 270473,
+      "bytes": 270357,
       "scene": "csvoffice.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "defaultapps/app-thumbnails.png": {
       "sha256": "61e41ec0ea0a1f7e755d9163e29cdd9eeba5bb7b3afce4bcd5242170fa08afd4",
@@ -326,25 +326,25 @@
       "bytes": 95777,
       "scene": "defaultapps.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "defaultapps/default-apps-1440.png": {
-      "sha256": "0dd62b519f8f292da6828514ea5de103b2444f0b3401ed291305f9de72d7004f",
+      "sha256": "e2d12479bc233fe337c7aa60e9d2d1a48fe287c617d2aa4120c986aea3f55859",
       "width": 2880,
       "height": 1800,
-      "bytes": 380202,
+      "bytes": 380085,
       "scene": "defaultapps.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "defaultapps/explorer-app-thumbnails-1440.png": {
-      "sha256": "3371e9e30aecb1105a873053cda0b1b4ab5da9a187294467fd82982d60b19f33",
+      "sha256": "a62319b73ce4cc3cc967cea05f3131033755721c38644a7d612a93e5a57c4890",
       "width": 2880,
       "height": 1800,
-      "bytes": 230627,
+      "bytes": 230536,
       "scene": "defaultapps.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "defaultapps/file-type-editor.png": {
       "sha256": "4c829bf6f9a8931814243a7c39cf02f127b02a2113dd0ada5e1b9ea461e5743e",
@@ -353,16 +353,16 @@
       "bytes": 68160,
       "scene": "defaultapps.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "defaultapps/install-file-types-1440.png": {
-      "sha256": "cd4265fa2493ab6d30e2ebdf3ad1d6e8eeb686292cd58d640463aa37bfbc27d2",
+      "sha256": "68a8ff6b9078f2a6a8dcff4f2126d981abdb3012ee120adcec5f230be7d636cd",
       "width": 1344,
       "height": 3498,
-      "bytes": 423245,
+      "bytes": 422870,
       "scene": "defaultapps.mjs",
-      "taken": "2026-12-23T21:04:11.178Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "defaultapps/open-with-dialog.png": {
       "sha256": "ea9b92e6cc2f9bfc161b2742ee3d9a18ea3356aa8f4883416e38136a800dc9a6",
@@ -371,52 +371,52 @@
       "bytes": 51242,
       "scene": "defaultapps.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "defaultapps/open-with-menu.png": {
-      "sha256": "725757be0400d94a33035efc4a17d1cf44c571a903c30dec2a8d7e4a4548d1f9",
+      "sha256": "8ab56ac12f04cdf50016fac31e04cb2d0535b18aec03ffb05f95a9b0efcd65c2",
       "width": 2880,
       "height": 1800,
-      "bytes": 233533,
+      "bytes": 233446,
       "scene": "defaultapps.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "defaultapps/settings-default-apps.png": {
-      "sha256": "866fb5c05be6a55158c36af52e6ed8eab4c4c9200b727e2d43f99252845977a3",
+      "sha256": "a724ca6960066f2830aaac4bb4b548a1ed0466f4829004a7999349796b9e9283",
       "width": 1600,
       "height": 1240,
-      "bytes": 188005,
+      "bytes": 193451,
       "scene": "defaultapps.mjs",
-      "taken": "2026-12-23T21:04:11.178Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "defaultapps/thumb-repair-handlers-1440.png": {
-      "sha256": "2da164361c6ee2eef874f380d89c296c46e0efd3b896508b702e6233d0223e95",
+      "sha256": "4fc396908675df10be913f788a133844fc3b07c2c32d9672f83463cd9dc0939e",
       "width": 2880,
       "height": 1800,
-      "bytes": 283810,
+      "bytes": 283710,
       "scene": "defaultapps.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "demo-landing.png": {
-      "sha256": "2d43de12d15946216da6492fdb42dcf988e6f27767484c817dc3bc9d303aa0d6",
+      "sha256": "e57148df067c4badfb318e1b9072cdba490c4e6ef2876674d480b5764150245a",
       "width": 3200,
-      "height": 2568,
-      "bytes": 595415,
+      "height": 2608,
+      "bytes": 612134,
       "scene": "capture.mjs",
-      "taken": "2026-12-23T21:04:11.178Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/admin-shell-1440.png": {
-      "sha256": "4a0f25dec19766a6fb96d4d3c3fab8b74ebf600892c1145a008cde9ecb9b8457",
+      "sha256": "e5decf4a1620bb751beed09ffebb1cfad7ff05498b37acd2fced964328b48224",
       "width": 2880,
       "height": 1800,
-      "bytes": 346320,
+      "bytes": 346232,
       "scene": "driveshell.mjs",
-      "taken": "2026-12-17T16:09:38.608Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-390-dark.png": {
       "sha256": "cc42efac834a00151d7683bf99827cd3cd6fcebf7c44b0907e2eda15e2248894",
@@ -425,7 +425,7 @@
       "bytes": 122028,
       "scene": "driveshell.mjs",
       "taken": "2026-12-17T16:09:38.608Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-390.png": {
       "sha256": "254626da1c8ec10457dfc73eed6c5d966aa3a9947f055be5cfd934fc16867acb",
@@ -434,25 +434,25 @@
       "bytes": 119363,
       "scene": "driveshell.mjs",
       "taken": "2026-12-17T16:09:38.608Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-dark-1440.png": {
-      "sha256": "dab567305e89b5ec3cfa7b02211f197d92416177784533fa20f8d8ebf84cfab4",
+      "sha256": "35bbeae5e80d02d0f7da3ccd05d165576e0662a85e97b99815840e693955012b",
       "width": 2880,
       "height": 1800,
-      "bytes": 288406,
+      "bytes": 288342,
       "scene": "driveshell.mjs",
-      "taken": "2026-12-17T16:09:38.608Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-dark-info-1440.png": {
-      "sha256": "9955d12a4f7d91e3958c485e1a00cdf4e007d3f0e843b4fb0184f4f98f0da76e",
+      "sha256": "9c32712cf5baad1e9a03fc25c40d1399b34001647c61ba368b7bb90ccb1d2699",
       "width": 2880,
       "height": 1800,
-      "bytes": 325108,
+      "bytes": 325051,
       "scene": "driveshell.mjs",
-      "taken": "2026-12-17T16:09:38.608Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-drawer-390.png": {
       "sha256": "5466027bcdd3780c9f3c82ee2c58c21dc98c4f11d54b5acd8ae79123e04d36fa",
@@ -461,106 +461,106 @@
       "bytes": 105729,
       "scene": "driveshell.mjs",
       "taken": "2026-12-17T16:09:38.608Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-filter-1440.png": {
-      "sha256": "f9160df0c9984776c84cf38fad3b3d9f48051b7455bc1b0eea4a21595175f119",
+      "sha256": "51e39c61849d89970c3c408ab3fb143016520ff291fadbb7e38c3f32224ee7a6",
       "width": 2880,
       "height": 1800,
-      "bytes": 172889,
+      "bytes": 172791,
       "scene": "driveshell.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-filter-empty-1440.png": {
-      "sha256": "446c6d13d223fa6232b6c5b1c5dc8cc7a06b66d6488b1566d5a56c23194d4a1f",
+      "sha256": "a88b483ea42451d30891a21af1c0990fbd8bab98c89822814ca8cceb532db190",
       "width": 2880,
       "height": 1800,
-      "bytes": 170252,
+      "bytes": 170181,
       "scene": "driveshell.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-grid-1440.png": {
-      "sha256": "1ddc500f4eb666dbcacc9025a8b8df6835d837aee1193c540d62f32a2cbeef95",
+      "sha256": "3f166c55bafd7f1e5b600b1d4ac9f69378d71a211bdcb45e98edfbf33424870b",
       "width": 2880,
       "height": 1800,
-      "bytes": 291255,
+      "bytes": 291183,
       "scene": "driveshell.mjs",
-      "taken": "2026-12-17T16:09:38.608Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-hero-1440.png": {
-      "sha256": "a4619bd462b3869fded91d05ddc6a9f44301d18a840f455940a1fccabcfb8d0f",
+      "sha256": "ad7477ce5a5e3f0da81d09419f3689ff8650fcf9acf3b5a36db3ce6631bdf9c1",
       "width": 2880,
       "height": 1800,
-      "bytes": 307840,
+      "bytes": 307748,
       "scene": "driveshell.mjs",
-      "taken": "2026-12-04T18:46:26.077Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-info-activity-1440.png": {
-      "sha256": "bfaafa35a3e3914e7d1f7b728e2a9e395bd04b502d48854a3dc94fc6cee9bc57",
+      "sha256": "23b4203e7a77aee30e49a23d467529cb3a64e90cd8bffd0fb0adec0fde3ba12d",
       "width": 2880,
       "height": 1800,
-      "bytes": 341173,
+      "bytes": 341077,
       "scene": "driveshell.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-info-details-1440.png": {
-      "sha256": "f51b90b3ee6dc0363d30e234ffcc00a856786dcb83180a709e0caa26cacc9b73",
+      "sha256": "c470b1b9913b395d0562914d68479bcefd09913ae1f6b2a6111c3a2b9f1cc3d7",
       "width": 2880,
       "height": 1800,
-      "bytes": 381567,
+      "bytes": 381467,
       "scene": "driveshell.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-info-link-1440.png": {
-      "sha256": "dcfa1cba46b5244a956c9a114b8420a757e2657ccfef39f3dcdffc836bd970a4",
+      "sha256": "4777748a221664a6b1bf86762681fddcc6387b2b0769e074c9c84d3e934c6cb9",
       "width": 2880,
       "height": 1800,
-      "bytes": 408756,
+      "bytes": 409411,
       "scene": "driveshell.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-info-people-1440.png": {
-      "sha256": "874fdc609f29dde72ebf9bce0f76e3b6ab4e05de150214e9f108f2ba13ace11e",
+      "sha256": "3c33469984507405cc48b9eba3f5821b9668253f3927d8fb61b8a689842d8f68",
       "width": 2880,
       "height": 1800,
-      "bytes": 242045,
+      "bytes": 241885,
       "scene": "driveshell.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-list-1440.png": {
-      "sha256": "e25ad8b2d0e553118f3fa7d64f698c4ffeec34b7733369ba91484af7599f9e6a",
+      "sha256": "3370ad5a417c495f5000ca066b121da15d591823803fb01dd665c3379468e281",
       "width": 2880,
       "height": 1800,
-      "bytes": 303320,
+      "bytes": 303200,
       "scene": "driveshell.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-new-menu-1440.png": {
-      "sha256": "ccff918b36a687fde6d4836f14517f2f3d18007bcf062eec3887898fdbfcfb49",
+      "sha256": "ffdaecacd62c62371b88242e7cd1b7c4514dc9c1d829dcb12a6bc7313dd1dbb9",
       "width": 2880,
       "height": 1800,
-      "bytes": 299100,
+      "bytes": 300126,
       "scene": "driveshell.mjs",
-      "taken": "2026-12-17T16:09:38.608Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-palette-1440.png": {
-      "sha256": "dfb951b9738d478f0c81af43969a5c5675525f5a488dd08289e9bec235d48fbc",
+      "sha256": "5cbe5a070271992046014b73626a3e7c42b98ddb0374a2e13ad04dbdec04e490",
       "width": 2880,
       "height": 1800,
-      "bytes": 208738,
+      "bytes": 208568,
       "scene": "driveshell.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-rail-1440.png": {
       "sha256": "cae2be5e27f1a8921878cfa069f14269aff0ae3c5abb8fab046736589d2ee120",
@@ -569,16 +569,16 @@
       "bytes": 237046,
       "scene": "driveshell.mjs",
       "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/driveshell-search-1440.png": {
-      "sha256": "2536c373425fea91eedc48c9d2d2d241e67becb0513d02c6709d5313a61be799",
+      "sha256": "46d7ebc14cf7f81a4fc159cec582f02d6d42e0e5e6fdffb9b794096811c29640",
       "width": 2880,
       "height": 1800,
-      "bytes": 184602,
+      "bytes": 184436,
       "scene": "driveshell.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "driveshell/embed-no-panel-1440.png": {
       "sha256": "804fa82dc024f0f157e6b7f78fd987edd196669784fe9fd14a3dcdd63e9e9471",
@@ -587,97 +587,97 @@
       "bytes": 135034,
       "scene": "driveshell.mjs",
       "taken": "2026-12-17T16:09:38.608Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "e2e-recovery/create-encrypted-folder.png": {
-      "sha256": "fbf82bbd84ffeb22b30e8fd718ae279e4ebfa0792c5efd62666dbfa5e819b091",
+      "sha256": "53bf8b7bace4cf5481e33a9ece0225c9c96f2dba5d5be3c0d7b85c80e657ab0e",
       "width": 2560,
       "height": 1720,
-      "bytes": 339010,
+      "bytes": 338922,
       "scene": "e2e-recovery.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "e2e-recovery/escrow-used-notification.png": {
-      "sha256": "047a0f11c442fb4ed8dfe9f96bd084c860a4620b2e895aadda8c1b9fa43c60e9",
+      "sha256": "4a005aa439da9263605e55e9577c46b7322e59b94d2b9e4b48de3fd517ad6b2d",
       "width": 2560,
       "height": 1720,
-      "bytes": 234933,
+      "bytes": 234864,
       "scene": "e2e-recovery.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "e2e-recovery/legacy-folder-no-recovery.png": {
-      "sha256": "a060ef138ad1e3c812b7c1d88118100a394ba367f5b06693ac8859bea8e747d4",
+      "sha256": "7a63eba295d87537dc2edaee5ca71a2a1efae478a3f65ebccdab6dc02ebd29c0",
       "width": 2560,
       "height": 1720,
-      "bytes": 272678,
+      "bytes": 272559,
       "scene": "e2e-recovery.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "e2e-recovery/legacy-folder-recovery-key.png": {
-      "sha256": "b4f7b8e18787a8818cff3258232b7aed22a2980270279688eb355d709637f14e",
+      "sha256": "37be381c64b60f04bab454ef93a15b2dbb9d674be53e5cdc68d0155e2abf72f2",
       "width": 2560,
       "height": 1720,
-      "bytes": 297366,
+      "bytes": 297388,
       "scene": "e2e-recovery.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "e2e-recovery/legacy-folder-upgrade-offer.png": {
-      "sha256": "de286c978ce9f523f1052a7ebeffd1feb8a0b957f8fd885f70d43c3130d69b44",
+      "sha256": "9881d11cc49499bc09b91d20df0f954e80a422a986d031d934b31fe10597ed04",
       "width": 2560,
       "height": 1720,
-      "bytes": 228523,
+      "bytes": 228455,
       "scene": "e2e-recovery.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "e2e-recovery/locked-folder.png": {
-      "sha256": "8d3a6296a7450666ebb0d51adec0cdb87e299b425458f982ac7c09f745b3a7ec",
+      "sha256": "49d9d48b5550491ad53c4fd0acbade1feeaa2ed7338ea20c6894ac29a0a19b70",
       "width": 2560,
       "height": 1720,
-      "bytes": 167134,
+      "bytes": 167054,
       "scene": "e2e-recovery.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "e2e-recovery/recovery-key-shown-once.png": {
-      "sha256": "1c5be27e6e76372af7dec7a66fc224b02bfb014d7fe976b65f425976025fe2ba",
+      "sha256": "cb6404f1e496b310780fe886a618128ecc2114117892b90ec0e2a78344fc5ee1",
       "width": 2560,
       "height": 1720,
-      "bytes": 281349,
+      "bytes": 282669,
       "scene": "e2e-recovery.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "e2e-recovery/unlock-with-escrow-key.png": {
-      "sha256": "5c01761ee898b57dd2b6560bf02e3f95fae48246e9285b7043e9f71d66312b5d",
+      "sha256": "441d9f46729b39bc25ba73379432864253b625f197cae39be26ae264af8ce902",
       "width": 2560,
       "height": 1720,
-      "bytes": 207930,
+      "bytes": 208394,
       "scene": "e2e-recovery.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "e2e-recovery/unlock-with-recovery-key.png": {
-      "sha256": "4a3d7fc91fdb22b02882c02689099c9f752d1639818ef4c9b97fbcd168ffc52c",
+      "sha256": "7144aacea4b100fb58dbcea00c4f3c649c58ceb70f44777bf97ea5b5100d9131",
       "width": 2560,
       "height": 1720,
-      "bytes": 188018,
+      "bytes": 187893,
       "scene": "e2e-recovery.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "e2e-recovery/unlocked-with-recovery-key.png": {
-      "sha256": "6d8e7d40902a4221dd87938a06bfdf6766ee93fa6d640c8933dc62e4db553bbc",
+      "sha256": "64404108445b1353fad0c3ad6fc5e3b987812943b019f10f05cb46e2c796a4c7",
       "width": 2560,
       "height": 1720,
-      "bytes": 307465,
+      "bytes": 307345,
       "scene": "e2e-recovery.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "e2eapp/app-encrypted-folder-1280.png": {
       "sha256": "856d3586a9e22f3b467118e0e891751c169ffb2bad374306cebaa7da1339561c",
@@ -686,7 +686,7 @@
       "bytes": 144513,
       "scene": "e2eapp.mjs",
       "taken": "2026-10-10T00:12:33.406Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "e2eapp/open-with-encrypted-1280.png": {
       "sha256": "aa5c86c8c9bb51a6d6b0bdd71cc433baf2a21021b4799b12368786ab75199ae5",
@@ -695,7 +695,7 @@
       "bytes": 33840,
       "scene": "e2eapp.mjs",
       "taken": "2026-10-10T00:12:33.406Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "e2eapp/vault-lock-soon-1280.png": {
       "sha256": "df4684a99783d54ba55fb1d524e2263e4e061701f49bcb06a023a1aa1963036b",
@@ -704,16 +704,16 @@
       "bytes": 150271,
       "scene": "e2eapp.mjs",
       "taken": "2026-10-10T00:12:33.406Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "encryption/admin-encryption-1440.png": {
-      "sha256": "35606d99b816278ee20bcc33a6d461ab22f3ba9e24cbbff19e8a39518784eeeb",
+      "sha256": "05d9aab27f499dfcaa0cba87bbe7ebb50807978c795baa3863e817be3280bfb6",
       "width": 2880,
       "height": 1800,
-      "bytes": 315154,
+      "bytes": 315023,
       "scene": "encryption.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "encryption/approve-new-folder.png": {
       "sha256": "2d58b972f592002f38b268d7e04189d7e35091567e27f8b0006edb49a89bd898",
@@ -722,7 +722,7 @@
       "bytes": 72399,
       "scene": "encryption.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "encryption/request-new-folder.png": {
       "sha256": "e74894fba30f96d8f9991bf4fad8d3182519dabe7156f862a51979eb4b5e22ed",
@@ -731,43 +731,43 @@
       "bytes": 67318,
       "scene": "encryption.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "explorer-grid-dark.png": {
-      "sha256": "ff7a02b49f2753b85e4769afa659936dba96073ec3456e853943e5dea95e1ed3",
+      "sha256": "8dddcb06297892abd4395246fbe81129bfb843322986b4fa94ac6e6bb32ec24f",
       "width": 3200,
       "height": 1384,
-      "bytes": 287099,
+      "bytes": 287462,
       "scene": "capture.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "explorer-grid-light.png": {
-      "sha256": "475b0b61faab5051a5fd9473d88813ed308a667afab82ffd1b0e8612fa36e273",
+      "sha256": "098656cbc1227ffe520df23ba204297914ea0224794ae5daf34e1426c9d14e49",
       "width": 3200,
       "height": 1384,
-      "bytes": 289384,
+      "bytes": 289732,
       "scene": "capture.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "fileactivity/file-activity-1440.png": {
-      "sha256": "a0064c74885e7404267a439d49a5ff2a9fbf7fba79532e8f124402807da4e2cc",
+      "sha256": "9c95eb2bbb41264f10a431dc5338ebcd9535d4d1c328d399eb2548b5c9b4864f",
       "width": 2880,
       "height": 1520,
-      "bytes": 317626,
+      "bytes": 317506,
       "scene": "fileactivity.mjs",
-      "taken": "2026-12-20T00:04:05.220Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "fileactivity/file-activity-dark-tr-1440.png": {
-      "sha256": "20527074a79c2427e44d2c27f95ed018a6d615cf317c2f6f263624b8c15eec2a",
+      "sha256": "a2e0cb04b7c6c378f4b8cca0a72e57305d8a1e3994dfabd179ed6fbac4c5c7a4",
       "width": 2880,
       "height": 1520,
-      "bytes": 308391,
+      "bytes": 308249,
       "scene": "fileactivity.mjs",
-      "taken": "2026-12-20T00:04:05.220Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "fileactivity/file-activity-detail-1440.png": {
       "sha256": "46b05ef08eecb49125874b69ec98c43ade9846effd60bcde00f5fb8fb1b02cfb",
@@ -776,7 +776,7 @@
       "bytes": 52660,
       "scene": "fileactivity.mjs",
       "taken": "2026-12-20T00:04:05.220Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "filexwatch/filex-watch-1440.png": {
       "sha256": "7e366ab5405bf1fe397ee2a1834c103b0bf14b386a5f538b9eb8a53e1f6c02f5",
@@ -785,7 +785,7 @@
       "bytes": 312860,
       "scene": "filexwatch.mjs",
       "taken": "2026-11-15T03:16:17.718Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "filexwatch/filex-watch-key-1440.png": {
       "sha256": "64f0c29c10da5d0436ba47d45b3f940350b794816a956f8eacd12b121198edfb",
@@ -794,7 +794,7 @@
       "bytes": 344492,
       "scene": "filexwatch.mjs",
       "taken": "2026-11-15T03:16:17.718Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "folderlooks/look-dialog-1440.png": {
       "sha256": "126e64eb27c78444d8456e7e51b50350843b14295b2f478db08d37caa9688dc8",
@@ -803,61 +803,61 @@
       "bytes": 82180,
       "scene": "folderlooks.mjs",
       "taken": "2026-12-08T15:57:35.351Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "folderlooks/looks-gallery-1440.png": {
-      "sha256": "72277829cb7ca582a666cff0b5aae051e51eac111c552455f34746a376a81276",
+      "sha256": "41933868bf889a860e8c8c3bd55749c4aa5a69db3befa37debad6aab36f707df",
       "width": 2880,
       "height": 1800,
-      "bytes": 298794,
+      "bytes": 298717,
       "scene": "folderlooks.mjs",
-      "taken": "2026-12-20T23:00:04.372Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "folderlooks/looks-gallery-dark-1440.png": {
-      "sha256": "b968ff22fff5fb8c01680c7aefe71520343722bafeb0b0f195687a915587b7dd",
+      "sha256": "235b5fd34ca6221392538851bae3faa49589e97cc61db3b9570acd3caa60942a",
       "width": 2880,
       "height": 1800,
-      "bytes": 294847,
+      "bytes": 294808,
       "scene": "folderlooks.mjs",
-      "taken": "2026-12-20T23:00:04.372Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "folderlooks/looks-grid-1440.png": {
-      "sha256": "2f990143b3176d93c04f8496ab1b42de68380e26bcdc7cf9b9381cee772fc411",
+      "sha256": "0a842037fa0bedb0876ae2e4697f921bc776b7f866e0e1d2f9c2f770fd728b68",
       "width": 2880,
       "height": 1800,
-      "bytes": 237635,
+      "bytes": 237560,
       "scene": "folderlooks.mjs",
-      "taken": "2026-12-20T23:00:04.372Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "folderlooks/looks-grid-dark-1440.png": {
-      "sha256": "612234ce08d7088e4ace3fbf9ce92b1be0ca52d2945ef42f3c32d2aac49d3713",
+      "sha256": "57dedc52067669bee846898ae46913a810cd19816440ea3d280da5e090ec2167",
       "width": 2880,
       "height": 1800,
-      "bytes": 233717,
+      "bytes": 233661,
       "scene": "folderlooks.mjs",
-      "taken": "2026-12-20T23:00:04.372Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "folderlooks/looks-list-1440.png": {
-      "sha256": "63f2457a07218791ecca110de242bf7b57607bb1e0e1a13052d1708309f20ccb",
+      "sha256": "f6bef49ae7a8cdbfca239f2aac947c82931ef9080bd83a07222f0a75052856ae",
       "width": 2880,
       "height": 1800,
-      "bytes": 264216,
+      "bytes": 264133,
       "scene": "folderlooks.mjs",
-      "taken": "2026-12-20T23:00:04.372Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "folderlooks/looks-list-dark-1440.png": {
-      "sha256": "28989c88e2672227e6a01919dde04f2d0cb3d37339c4e2a7a100c2fa224c64d9",
+      "sha256": "29064c5425bc0a7fa89445809ba6d9101fec0446bf1de2b088fd5d16ed6bf467",
       "width": 2880,
       "height": 1800,
-      "bytes": 259882,
+      "bytes": 259819,
       "scene": "folderlooks.mjs",
-      "taken": "2026-12-20T23:00:04.372Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "folderlooks/looks-picker-1440.png": {
       "sha256": "cfb1129593cc57259c319d599845a1d0ac88cf70210944a7786a61bbdb9723a5",
@@ -866,34 +866,34 @@
       "bytes": 42057,
       "scene": "folderlooks.mjs",
       "taken": "2026-12-09T12:53:11.574Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "groups/group-no-roles-1440.png": {
-      "sha256": "d8cc13bd3c7654ef8c4e71173caa1893c7e049b5619a39d5c28139a3fb7756a9",
+      "sha256": "f9bf97d4da8e7749b9d158b0a8a970f57be667462c549f2b42de2574f15e1c19",
       "width": 2880,
       "height": 1800,
-      "bytes": 215001,
+      "bytes": 214878,
       "scene": "groups.mjs",
-      "taken": "2026-12-08T15:57:35.351Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "groups/group-page-1440.png": {
-      "sha256": "e3e98c4b2c4c58c88b825b9c06782ee33412e9724b4b8839ab4dc29f92cb7088",
+      "sha256": "615e15a70c5ff7ee54f85e98f53f98a2c99ccbd989c7664f6ced8764054152ae",
       "width": 2880,
       "height": 2500,
-      "bytes": 303069,
+      "bytes": 302957,
       "scene": "groups.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "groups/groups-list-1440.png": {
-      "sha256": "22ff57b029f553b9e47f08aca708023bf004735b596df23566daacc7e05150af",
+      "sha256": "8e0f1942b237fe6ffa4012e8528da298e763fedee244f660743b173c6ec9f99b",
       "width": 2880,
       "height": 1800,
-      "bytes": 216229,
+      "bytes": 216081,
       "scene": "groups.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "groups/share-group-1440.png": {
       "sha256": "31c2a81e1eeb1096c73db8d67c0e8e72d629357201e45f5f690fe3c402267f0b",
@@ -902,70 +902,70 @@
       "bytes": 102594,
       "scene": "groups.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "groups/user-groups-1440.png": {
-      "sha256": "cc83e46d0fb4869c87bbcca12793f387a41983ec07ac6e7d8d6c3aa55bbdd817",
+      "sha256": "57636bb30208350ee30d2a57ad844f046056056a94f9fa64fe52c0863ec5041b",
       "width": 2880,
       "height": 2200,
-      "bytes": 330639,
+      "bytes": 330525,
       "scene": "groups.mjs",
-      "taken": "2026-12-08T15:57:35.351Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "langpack/apps-list-1440.png": {
-      "sha256": "dbbcf1c0679b5c3acb1fed03f9e2adebbf4bb05a48870bedc0fc86b2ad27409e",
+      "sha256": "04bd3eb536fb87befa73fc0d7fe0cabf28c8eff635ac98d45ea7d0fa0f1d970e",
       "width": 2880,
       "height": 2000,
-      "bytes": 460797,
+      "bytes": 460765,
       "scene": "langpack.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "loginsecurity/login-locked-1440.png": {
-      "sha256": "7e6c904d539f4d018706aac26c69b4d85d5ad841740c10c0ac4fddf7d89defca",
+      "sha256": "e5909c412713c0bd5295cd058d8cf0e8256e7af122fd571c8d5874f4b0f00b8e",
       "width": 2880,
       "height": 1800,
-      "bytes": 117394,
+      "bytes": 116714,
       "scene": "loginsecurity.mjs",
-      "taken": "2026-12-23T21:04:11.178Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "loginsecurity/login-remaining-1440.png": {
-      "sha256": "d8a65ee48275c423755815d8fb4e7951d2cf6f3058411750c66eeb622dd32905",
+      "sha256": "493d578fad0e827080589e6a641b0fccb20b8cc020bd2bbff488225705aadc76",
       "width": 2880,
       "height": 1800,
-      "bytes": 115593,
+      "bytes": 115535,
       "scene": "loginsecurity.mjs",
-      "taken": "2026-12-23T21:04:11.178Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "loginsecurity/login-security-1440.png": {
-      "sha256": "70f2a2a762571b74bda4aa654230b7bcdb745e2dd162de55ac20c4ac92a04ea3",
+      "sha256": "41a6ca41ee53139197f72e30aa170dbb67ca1e08569adf09a20d9dcbccce2112",
       "width": 2880,
       "height": 1908,
-      "bytes": 286234,
+      "bytes": 286138,
       "scene": "loginsecurity.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "loginsecurity/login-security-958.png": {
-      "sha256": "b0dbe57ad15d4250206bff06b0a7cea253120afa99395677fdc1203a11d56ca1",
+      "sha256": "f3cc593ea7cecf5c29237b95a8d6a21c30d964e1d3e016fbf3b25f64dbfb08be",
       "width": 1916,
       "height": 6336,
-      "bytes": 1284154,
+      "bytes": 1284104,
       "scene": "loginsecurity.mjs",
-      "taken": "2026-12-23T21:04:11.178Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "loginsecurity/login-security-page-1440.png": {
-      "sha256": "3837d761021efd5fcb7f82f19ace022c5e1326ecd07a11faea08be9fec0e5942",
+      "sha256": "9fc91bc4549b3a96b475641a2e7aec2c9e7a82297acc652a446c843c3bdba8e1",
       "width": 2880,
       "height": 6232,
-      "bytes": 1348085,
+      "bytes": 1347884,
       "scene": "loginsecurity.mjs",
-      "taken": "2026-12-23T21:04:11.178Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "mcpoauth/consent-800.png": {
       "sha256": "97678a0220553f5535cff56c31a2da4ccda1e21e06937b96b909d3d14ea0b672",
@@ -974,34 +974,34 @@
       "bytes": 120275,
       "scene": "mcpoauth.mjs",
       "taken": "2026-11-27T01:13:20.733Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "megamenu/drawer-390.png": {
-      "sha256": "7201a5e9217ef712b8e67e97a302fb568da76420f0e4e9be4887356774915b3c",
+      "sha256": "87578e6d31015e6eff79143dc1b6aa2acfe06f2c32e5e2a10d0ef251e6c20b29",
       "width": 780,
       "height": 1688,
-      "bytes": 146219,
+      "bytes": 146217,
       "scene": "megamenu.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "megamenu/people-panel-1440.png": {
-      "sha256": "94d63a370f500e54cf678d3533b7880c475b91b32737a35f3c13b4efa4829694",
+      "sha256": "e9bc2d975ef5ce108d5e3dce3f41cdba7ce7e835e4633b0cbec8aed03ea2f097",
       "width": 2880,
       "height": 1520,
-      "bytes": 247349,
+      "bytes": 247255,
       "scene": "megamenu.mjs",
-      "taken": "2026-11-03T17:35:01.318Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "megamenu/search-ldap-1440.png": {
-      "sha256": "9530b71d0dbae0cfd4fb2719943656b0dd0236ef2f9b97e7189a6f49bd1811fd",
+      "sha256": "a9126b9f8b8390a729b0323154cf9257c8439c44aa0150a9698dd30eccdf4139",
       "width": 2880,
       "height": 1520,
-      "bytes": 248061,
+      "bytes": 247963,
       "scene": "megamenu.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "megamenu/search-tr-390.png": {
       "sha256": "50610d264908835bdb8f89a03d47b77291d9bb80a9d26035c74854ef33b558e9",
@@ -1010,25 +1010,25 @@
       "bytes": 54176,
       "scene": "megamenu.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "megamenu/settings-dark-tr-1440.png": {
-      "sha256": "d71f2a9f79e86d39a498c4ad93fef677e3cc6b7adbc1f6e2dff111307dbd5dd3",
+      "sha256": "d5403b579a883bf11a3c38dd60283c1bac1e96c71440d68e7d012f77726e181e",
       "width": 2880,
       "height": 1800,
-      "bytes": 369556,
+      "bytes": 386147,
       "scene": "megamenu.mjs",
-      "taken": "2026-12-20T00:04:05.220Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "megamenu/settings-panel-1440.png": {
-      "sha256": "c7c20eb231337581f46c4a7e6a0a20557103b5a71d9d8002eb8fa46f385265ca",
+      "sha256": "e2ff1c07905cb29d72a2d2d91416b4c467996920457e773a0098b4f604e5b134",
       "width": 2880,
       "height": 1520,
-      "bytes": 332937,
+      "bytes": 336450,
       "scene": "megamenu.mjs",
-      "taken": "2026-12-04T18:46:26.077Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "mermaid/mermaid-edit-1280.png": {
       "sha256": "cab051b8dfb0390ab1976752cfbc3f0fd0adc61c2233c44786cfef3e0131f89b",
@@ -1037,7 +1037,7 @@
       "bytes": 76200,
       "scene": "mermaid.mjs",
       "taken": "2026-10-10T00:12:33.406Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "mermaid/mermaid-view-1280.png": {
       "sha256": "cb1ef3b761eedad831cd74235a1646d3eb59f715bbf53338a5d2f6d6ab906024",
@@ -1046,7 +1046,7 @@
       "bytes": 91859,
       "scene": "mermaid.mjs",
       "taken": "2026-10-10T00:12:33.406Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "newaccounts/new-accounts-1440.png": {
       "sha256": "3ffa26296c5b7a9b4ee9b7c5b7c52fdd278d20d0758db167adb5799c2fa950c3",
@@ -1055,7 +1055,7 @@
       "bytes": 480862,
       "scene": "newaccounts.mjs",
       "taken": "2026-12-08T15:57:35.351Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "newaccounts/new-accounts-warn-1440.png": {
       "sha256": "ff70cc0e6756e49f0c1aea40c27d958da52ad9d2d8006d6f96a0d348717aa180",
@@ -1064,7 +1064,7 @@
       "bytes": 443412,
       "scene": "newaccounts.mjs",
       "taken": "2026-12-08T15:57:35.351Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "newaccounts/no-storage-1440.png": {
       "sha256": "59a530b5f8c6733c91c0ab9fafc982948fcb4b2bdd81acd00317d83a13a49d77",
@@ -1073,25 +1073,25 @@
       "bytes": 49391,
       "scene": "newaccounts.mjs",
       "taken": "2026-12-04T18:46:26.077Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "newaccounts/register-1440.png": {
-      "sha256": "aaadffa6ed9144f3a2487d5fd88a5f86df4370b1b4ab6b9e0d62caa148a23a22",
+      "sha256": "dbe7a74f167ed40e77361445727787a79ba7d057c078928dde8ec0a29785cb64",
       "width": 2880,
       "height": 1800,
-      "bytes": 117407,
+      "bytes": 117206,
       "scene": "newaccounts.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "newaccounts/register-pending-1440.png": {
-      "sha256": "e2998aec6537134716769831a547cfcd968c70723ad47f212df485a2334d43d2",
+      "sha256": "ea02fbf62b7ded30952ffbe1d51d56e072d62acdf36b362dc60529dd920777a4",
       "width": 2880,
       "height": 1800,
-      "bytes": 96341,
+      "bytes": 96121,
       "scene": "newaccounts.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "newaccounts/users-add-quota-1440.png": {
       "sha256": "28fc52f74d3ee9b00afc3cfdf09c16d4393dab6e3e15b7cf74997714b5190a51",
@@ -1100,7 +1100,7 @@
       "bytes": 151694,
       "scene": "newaccounts.mjs",
       "taken": "2026-12-08T15:57:35.351Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "newdoc/drafts-close-1280.png": {
       "sha256": "d49e1e1267da70d8f113f5eb725ece138c77309e5c85dd85e7a0a66695699ab7",
@@ -1109,7 +1109,7 @@
       "bytes": 104273,
       "scene": "newdoc.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "newdoc/drafts-close-390-dark.png": {
       "sha256": "8db30db8b31e6e14961a7b76f5b863ddc10aaa7c637a8bd2ac8122eb52b2ea4c",
@@ -1118,7 +1118,7 @@
       "bytes": 79448,
       "scene": "newdoc.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "newdoc/drafts-taken-1280.png": {
       "sha256": "c0d6502f34769a58d2aa05b6197b229cdd8a3dd8114ea9c9dc2d34a5ed055aac",
@@ -1127,25 +1127,25 @@
       "bytes": 98859,
       "scene": "newdoc.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "newdoc/drafts-view-1280.png": {
-      "sha256": "c3e1734bf7e2df0fb4e4e2aff5c4ae3ea8091f257127c2c78260f7f31d4aff64",
+      "sha256": "dc00714d1c31618ab7ad8ddbd35f843c58ace32117a83d8328e7bc616876f799",
       "width": 2560,
       "height": 1720,
-      "bytes": 184291,
+      "bytes": 184202,
       "scene": "newdoc.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "newdoc/newdoc-any-name-1280.png": {
-      "sha256": "e62db0a423f9aa4472d4a8991597b012b9d98f3b7e14476301daed32d3a43f97",
+      "sha256": "2d5754c8bdcae31f0d95a2ac94c7c13ed36882d2f8eade0c6196a424174dde96",
       "width": 2560,
       "height": 1720,
-      "bytes": 252736,
+      "bytes": 252648,
       "scene": "newdoc.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "newdoc/newdoc-any-name-390-dark.png": {
       "sha256": "91da65445a83262d8f674f963830c1dc7d4cf4f3585c383087a0e6c9fe5211a4",
@@ -1154,7 +1154,7 @@
       "bytes": 105733,
       "scene": "newdoc.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "newdoc/newdoc-license-editor-1280.png": {
       "sha256": "7c6b9a266ab5e55c3694fb664c25153f94a31e59238cde007bf8bec07f292236",
@@ -1163,7 +1163,7 @@
       "bytes": 56438,
       "scene": "newdoc.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "officeapp/coedit-editor-1280.png": {
       "sha256": "92d45b0674952aaa51f3b461563be28e7bfc1c297382884bdf50acaf475c154c",
@@ -1172,7 +1172,7 @@
       "bytes": 159685,
       "scene": "officeapp.mjs",
       "taken": "2026-10-10T00:12:33.406Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "officeapp/coedit-watcher-1280.png": {
       "sha256": "904b31e20f365669a9883ab7360d6ce129f12c72c86e5c5ed0a5954f9a85148b",
@@ -1181,7 +1181,7 @@
       "bytes": 178296,
       "scene": "officeapp.mjs",
       "taken": "2026-10-10T00:12:33.406Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "officeapp/newdoc-office-app-1280.png": {
       "sha256": "5346ee2d09b22854ba31a86a4fd7680cf7003c8e72821f57889a2e652d146727",
@@ -1190,7 +1190,7 @@
       "bytes": 142231,
       "scene": "officeapp.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "officeapp/newdoc-office-app-dark-tr-1280.png": {
       "sha256": "de4906405641f4ef707bd28610786f55457cff56d732e4c9c3d295c2fbabdc07",
@@ -1199,7 +1199,7 @@
       "bytes": 145687,
       "scene": "officeapp.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "officeapp/office-app-phone-390.png": {
       "sha256": "b56888356934bee84539791e8bf7a8f0b7a14426a98f96b19b0b032db15928c4",
@@ -1208,79 +1208,79 @@
       "bytes": 103058,
       "scene": "officeapp.mjs",
       "taken": "2026-10-10T00:12:33.406Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "officeapp/office-app-review-1440.png": {
-      "sha256": "9ad60d04a53e5ac8c35c76b8cb6a2e46205ca519d85158e8ad5af1c612f2b871",
+      "sha256": "fa0e54f931b62b258ce18d06331233ac2332d51488cb6436fe2fa589cdf16c93",
       "width": 1344,
       "height": 3914,
-      "bytes": 564499,
+      "bytes": 563782,
       "scene": "officeapp.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "pluginrequests/requests-1440.png": {
-      "sha256": "23557ac583e16b5baa890d0b3f9b2d9b6ec2db608a704447e845157a25368582",
+      "sha256": "4844e5c01c70c34a6088e2867d183ce2b0ba97b92c7b179d80e99c151864a3e7",
       "width": 2560,
       "height": 518,
-      "bytes": 162819,
+      "bytes": 163638,
       "scene": "pluginrequests.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "pluginrequests/review.png": {
-      "sha256": "6931e1213621c64d47c2bb2b6271f56085f5e00c6bb1ec337bdad1403ab12f62",
+      "sha256": "1ec3850ec47cce5f544f5846391c2badb142fe436c48dab4ded92d59fe8c8817",
       "width": 1344,
       "height": 3532,
-      "bytes": 639313,
+      "bytes": 640458,
       "scene": "pluginrequests.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "public-share.png": {
-      "sha256": "0e3ba07f7c88a23053064afeb621d005d5c47c6a1a376fc7d3cf8cebf6158034",
+      "sha256": "10cfbdafd52003d125537d8628a170aa45fbc004a0e31f8af1bda3e3f7cf128d",
       "width": 3200,
       "height": 1800,
-      "bytes": 664139,
+      "bytes": 663907,
       "scene": "capture.mjs",
-      "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "realm/login-realm-1440.png": {
-      "sha256": "e6e145447c372716ab1e6492df532d4dc8c3137c3fd3cfd053d03ae16bc00626",
+      "sha256": "94dcbe7f94ab41bbed418ba3231ca879300415693767de2b17fe707741b6ff3d",
       "width": 2880,
       "height": 1800,
-      "bytes": 120094,
+      "bytes": 119898,
       "scene": "realm.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "realm/login-realm-958.png": {
-      "sha256": "b55f43642ff32ed30785f9ef8a80909b8685fc95cbe9f889dc6319d4e03b0ff6",
+      "sha256": "dc8e4704b5a336b6eaeb7b5e27080bd310b7fe12f5983e76cbf3b7a52a802814",
       "width": 1916,
       "height": 1800,
-      "bytes": 108936,
+      "bytes": 108754,
       "scene": "realm.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "realm/login-realm-locked-1440.png": {
-      "sha256": "793e5b13d615962ab774edc65a8927984ab535cbf44c9c751c320d2b1372bf67",
+      "sha256": "b2a7f8894c1aae4b4aaf08adc6039bc79c369bba0931e56852797e87194fa877",
       "width": 2880,
       "height": 1800,
-      "bytes": 108950,
+      "bytes": 108743,
       "scene": "realm.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "roles/folder-access-1440.png": {
-      "sha256": "dec921e0eed086dc2fdc676770b9ee423d8df8e5ba4c03ef00e41156b4203216",
+      "sha256": "f3c2ad99244b333312767560cc33dc1a3b7d10aff0e7579064b95c6d3c5c936d",
       "width": 2880,
       "height": 1800,
-      "bytes": 198620,
+      "bytes": 198507,
       "scene": "roles.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "roles/role-editor-1440.png": {
       "sha256": "3524f24e0347c38d61b6e6472d70405ae0b2b5001aa9a2cf232b2084b57438a7",
@@ -1289,25 +1289,25 @@
       "bytes": 612968,
       "scene": "roles.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "roles/roles-gaps-1280.png": {
-      "sha256": "5b3074ba17954984f799d50063e811c55e659ce263f62a8578a249a9c637ede4",
+      "sha256": "daec960e77812702eaea0ecb3eb2e567b47bd5cc601a44bfd5b19ed4a4d367f5",
       "width": 2560,
       "height": 1800,
-      "bytes": 325911,
+      "bytes": 325808,
       "scene": "roles.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "roles/roles-list-1440.png": {
-      "sha256": "6bb0779b66e37f06c55de6c668a51e30675f2b37ef97eb17d65a1acf223dfb82",
+      "sha256": "915c7afc5f69ffb8ef5eb853b79e32cb7450a492fb915764c4bc8db78e5042e3",
       "width": 2880,
       "height": 1800,
-      "bytes": 219566,
+      "bytes": 219449,
       "scene": "roles.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "s3keys/s3-key-root-1440.png": {
       "sha256": "795ce460e475e92b7451f807d78b4c0a7d55e6e62bc7d0fd7eb42216c25e1fd6",
@@ -1316,7 +1316,7 @@
       "bytes": 134863,
       "scene": "s3keys.mjs",
       "taken": "2026-12-09T12:53:11.574Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "s3keys/s3-key-virtual-1440.png": {
       "sha256": "af47275cb96b1aade9274336a041c92b5fbd770d47d8c1ebbcf9a2b00e679465",
@@ -1325,16 +1325,16 @@
       "bytes": 149315,
       "scene": "s3keys.mjs",
       "taken": "2026-12-09T12:53:11.574Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "share-modal.png": {
-      "sha256": "d5cc379442bd9a57833fe05ad5b01dcda1492245901eee5e84b05f6c442fd8e7",
+      "sha256": "9e5330030b6ba84208461ffdb04005b51911883f725924d4566f299160fdc439",
       "width": 880,
       "height": 1620,
-      "bytes": 156709,
+      "bytes": 154404,
       "scene": "capture.mjs",
-      "taken": "2026-12-23T21:04:11.178Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "shortlinks/reconfigure-1440.png": {
       "sha256": "104ce0326db89963bdcd65669c72c6e988f1e46ac0ff53be96c65ae480757263",
@@ -1343,7 +1343,7 @@
       "bytes": 85211,
       "scene": "shortlinks.mjs",
       "taken": "2026-11-11T17:19:37.912Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "shortlinks/setup-addresses-1440.png": {
       "sha256": "39c565a62d2a043dd680813977f6286f57f3d4a34337deec44c414683387aab1",
@@ -1352,7 +1352,7 @@
       "bytes": 134093,
       "scene": "shortlinks.mjs",
       "taken": "2026-11-11T17:19:37.912Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "shortlinks/setup-app-1440.png": {
       "sha256": "d32272c4d2526cc404db73a4748f0e2ccdb20dcccbc78827432e003be2135300",
@@ -1361,7 +1361,7 @@
       "bytes": 75345,
       "scene": "shortlinks.mjs",
       "taken": "2026-11-11T17:19:37.912Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "shortlinks/setup-people-1440.png": {
       "sha256": "fb9f9377f9115d8deca3ceeba71d728cffd3d07b4c16a2d16dbb002ac5646a2f",
@@ -1370,25 +1370,25 @@
       "bytes": 132739,
       "scene": "shortlinks.mjs",
       "taken": "2026-11-11T17:19:37.912Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "shortlinks/share-short-dark-1440.png": {
-      "sha256": "58e0aa9f27d8f280334085d6e67d039d880ed75f95879ceb43580a245433e593",
+      "sha256": "3d7a4692a6f9ed2f864e18b51bba6c7be54f63a1d2b3fbe40fca237356a221cb",
       "width": 880,
       "height": 956,
-      "bytes": 87906,
+      "bytes": 87938,
       "scene": "shortlinks.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "shortlinks/uploader-short-1440.png": {
-      "sha256": "2ca80eaa77cb5bc8d69fd337062004719107630bffab55e5db28df971d5caad4",
+      "sha256": "99088f5b86dc21410107891210621bf7bd653fad4fc812762b69a01fd9461816",
       "width": 1600,
       "height": 1240,
-      "bytes": 153537,
+      "bytes": 158648,
       "scene": "shortlinks.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "sidenav/admin-rail-1440.png": {
       "sha256": "502bedd44cfc747bcbd8aa26a475f0757a8f7d423bca7a4323b010ab884a0d6f",
@@ -1397,43 +1397,43 @@
       "bytes": 134556,
       "scene": "sidenav.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "sidenav/admin-storages-order-1440.png": {
-      "sha256": "6bbbd338333718c3f0c46fd067441eff81b7fc4d6002588b0ea57541924c5958",
+      "sha256": "c1a00a08f627cdaef30fcd58b4ee6affa41e5954d9891e3675d111ef0a3cf6a2",
       "width": 2880,
       "height": 1800,
-      "bytes": 166367,
+      "bytes": 166236,
       "scene": "sidenav.mjs",
-      "taken": "2026-11-15T03:16:17.718Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "sidenav/apikeys-1440.png": {
-      "sha256": "29e49a88ea1b997642f152984df0db7f28d2b8ababe2200a9777863234bd3596",
+      "sha256": "da9fa9dd7ac57ee7d5b4f098f9beffe3433906f6a75524421aeaf446d9c3fe79",
       "width": 2880,
       "height": 1800,
-      "bytes": 334001,
+      "bytes": 333897,
       "scene": "sidenav.mjs",
-      "taken": "2026-12-06T15:30:09.446Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "sidenav/apikeys-minted-1440.png": {
-      "sha256": "c815e76cdb46e477781708f9e62f2ce2bccc947f10bdec14ccf5b9e65531b0b7",
+      "sha256": "be47a7d021273f5014deed84c3f8f2799589c3c524f66b29b4a77433605059ea",
       "width": 2880,
       "height": 1800,
-      "bytes": 376288,
+      "bytes": 374145,
       "scene": "sidenav.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "sidenav/connect-1440.png": {
-      "sha256": "70f5479ce74e8436b95c3a44a0a5032e080e8d3eafb1876d706c3654369dab21",
+      "sha256": "8f57047b82c654364fc82ece0a2f04668970a94d29fbbfa436873e683c37d7bb",
       "width": 2880,
       "height": 3108,
-      "bytes": 698860,
+      "bytes": 708223,
       "scene": "sidenav.mjs",
-      "taken": "2026-12-10T22:43:32.403Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "sidenav/embed-apikeys-1440.png": {
       "sha256": "7ac3217ca0b4825e2ef173366c1d3f84a9a0df203ec737757d0fa215f3d913b9",
@@ -1442,7 +1442,7 @@
       "bytes": 327495,
       "scene": "sidenav.mjs",
       "taken": "2026-12-06T15:30:09.446Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "sidenav/embed-webcomponent-1440.png": {
       "sha256": "b802d5b6ab5606fe2ed88579764f4209e19ae2db829c0c75fb1b0165bc14f10b",
@@ -1451,7 +1451,7 @@
       "bytes": 182480,
       "scene": "sidenav.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "sidenav/sidenav-closed-390.png": {
       "sha256": "645875e319b02c181779c64df063c4a97579b3ce6b0f01690b4e509f0b21cb5c",
@@ -1460,7 +1460,7 @@
       "bytes": 116861,
       "scene": "sidenav.mjs",
       "taken": "2026-12-17T16:09:38.608Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "sidenav/sidenav-drawer-390.png": {
       "sha256": "c6e0d6effa566e4443e6aade1350326f49689e923c9a9a5fb2e9152e1c9cad2e",
@@ -1469,16 +1469,16 @@
       "bytes": 93902,
       "scene": "sidenav.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "sidenav/sidenav-expanded-1440.png": {
-      "sha256": "e96ea7e9838861a69d83d905c90c7cc3cf1203b98348e55769efa90a6c4c54a0",
+      "sha256": "bb13987c6fabfca4e94955c09c53dafd9cdd05aa3fb8c07d6d26e89f3a196544",
       "width": 2880,
       "height": 1800,
-      "bytes": 310833,
+      "bytes": 311040,
       "scene": "sidenav.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "sidenav/sidenav-rail-1440.png": {
       "sha256": "9269e026d29a80a4bda3d3a3421d7a48fa678654c65e69f6121fd5faebf79e8a",
@@ -1487,70 +1487,70 @@
       "bytes": 258278,
       "scene": "sidenav.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "sidenav/storage-order-menu-1440.png": {
-      "sha256": "cb8c28254ec6f6c89374944bd82cf2daa8e4515dbd697e4e3649ef507aa1f628",
+      "sha256": "e7435ec4f1dffb35af565414a44de68f019223527df396f9f382716b8ae096f7",
       "width": 2880,
       "height": 1800,
-      "bytes": 208495,
+      "bytes": 208432,
       "scene": "sidenav.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "sidenav/view-recent-1440.png": {
-      "sha256": "39b96d0660312c8157025c4acd13b7620d972160ed34a6c4bf4565025fc36591",
+      "sha256": "c1a4455fe28c7d21297480d10c7cc78c8556685b538571dbf69d0c9ff069ccfd",
       "width": 2880,
       "height": 1800,
-      "bytes": 275003,
+      "bytes": 274886,
       "scene": "sidenav.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "sidenav/view-shared-1440.png": {
-      "sha256": "faf6f6668c206a0bd5d3de4e5fedcc28506c7b3d0a6d7b16f6a2d4ad806f5ef1",
+      "sha256": "701985f25b9e7805f40046c4c88ba7e11f23837ce68290c9b9e7a675281f0500",
       "width": 2880,
       "height": 1800,
-      "bytes": 183302,
+      "bytes": 183224,
       "scene": "sidenav.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "sidenav/view-starred-1440.png": {
-      "sha256": "89f5b63c3573c3761d2f03cb48bdeb68e9e05dbe422acab96917bea6b2e26837",
+      "sha256": "30950cfbdf014d256f6eb3cef6cc50171ec77fdfc9071fbbce11316677d1d705",
       "width": 2880,
       "height": 1800,
-      "bytes": 235433,
+      "bytes": 235339,
       "scene": "sidenav.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "sidenav/view-trash-1440.png": {
-      "sha256": "40f8904b147f8ebecb6d362a19165ffdcb76f4a7479e654e975fcf4585f81713",
+      "sha256": "85502b44ac24fc807635c84715419dd7cd08c7b88c698e1c37729557f34e5f52",
       "width": 2880,
       "height": 1800,
-      "bytes": 201451,
+      "bytes": 201355,
       "scene": "sidenav.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "signing/admin-table-actions-1440.png": {
-      "sha256": "d4440f61425261c5dfe362b0842685ca1990840c3d88f44e42f4abc9629ff887",
+      "sha256": "ec1f3484ce8939529cc9e58c0812c0ebe253d9e5a77239c78bb83113aba9d086",
       "width": 2880,
       "height": 1800,
-      "bytes": 221365,
+      "bytes": 222263,
       "scene": "signing.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "signing/bell-badge-1440.png": {
-      "sha256": "389d935ffdd152711b62f798734b40dac68c302e1f260b7217ae1336e6f0b039",
+      "sha256": "f31221f19fe99311bdd096fcfdd812ce9df7e900035c1f55b25171e4cd8c8c54",
       "width": 2880,
       "height": 1800,
-      "bytes": 328094,
+      "bytes": 328010,
       "scene": "signing.mjs",
-      "taken": "2026-12-16T02:30:39.604Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "signing/my-shares-1440.png": {
       "sha256": "6f8676cbb5552fcf24a4a5add57ac7d469e65d45a5407ea5f0d81ec6cc9cb25b",
@@ -1559,16 +1559,16 @@
       "bytes": 120736,
       "scene": "signing.mjs",
       "taken": "2026-10-08T12:37:48.854Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "signing/notifications-list-1440.png": {
-      "sha256": "883f01b4ba0dc171b5a9328d9872dc6edbc84f7891145674f46fa2621bd9c63d",
+      "sha256": "f6df7574cc37ec581ec04ba34694bf99646f40c3f27d26e4a8e24529ad00d5a2",
       "width": 2880,
       "height": 1800,
-      "bytes": 322844,
+      "bytes": 322752,
       "scene": "signing.mjs",
-      "taken": "2026-12-16T02:30:39.604Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "signing/sign-define-1440.png": {
       "sha256": "63ea72b1372493b5402b01ecd9aeb36b3e44faa3abc3214949982c1ffc00aae3",
@@ -1577,25 +1577,25 @@
       "bytes": 357918,
       "scene": "signing.mjs",
       "taken": "2026-10-08T12:37:48.854Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "signing/sign-outside-fill-1440.png": {
-      "sha256": "9f50aeb7abef8727ca75ad1d5f1d59186e57eb6373b5a410cc289c8394c6c1bd",
+      "sha256": "ab00273c647adfe6ff7433b3c434ad64dad27a263614fdaec3651fee29d6cfd5",
       "width": 2880,
       "height": 1800,
-      "bytes": 512878,
+      "bytes": 512713,
       "scene": "signing.mjs",
-      "taken": "2026-10-08T12:37:48.854Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "signing/sign-outside-pin-1440.png": {
-      "sha256": "2cd8ccb99483fbb3f5ad03ec42b9ff2b32a83c2d07d9eb20223d4291d5f39db1",
+      "sha256": "79823cf0f827c592a1c5a50096e25bb9934ad32700599c339711faa4ef7da116",
       "width": 2880,
       "height": 1800,
-      "bytes": 559918,
+      "bytes": 559738,
       "scene": "signing.mjs",
-      "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "signing/sign-pins-1440.png": {
       "sha256": "9baa89dac7da191c4b7a05a294b3762b058f772550015660c86f0caab39a7921",
@@ -1604,7 +1604,7 @@
       "bytes": 105208,
       "scene": "signing.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "signing/sign-place-1440.png": {
       "sha256": "696a10b65be840cdb02db426624b3e1addad4427fe5b2712f0a04eb020685c06",
@@ -1613,115 +1613,115 @@
       "bytes": 226097,
       "scene": "signing.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "signing/sign-status-1440.png": {
-      "sha256": "03e8f9125862dccab7c433b73b7b332bccc84b08d03e467e33237b6fa04c207b",
+      "sha256": "a6558070f75d496ce1094a07c4c709225ab6026bd1903f899ceec8fe3df1178f",
       "width": 2880,
       "height": 2140,
-      "bytes": 439031,
+      "bytes": 440368,
       "scene": "signing.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/reload-tag.png": {
-      "sha256": "16e1de82a3eea1484e80fe0f1827713a14e09c6e509e75d2abe4362125130560",
+      "sha256": "f97b12eb3d9e877111ad31d04c31bd43aa7e10701985b8c6a14531cb852fd298",
       "width": 2880,
       "height": 1800,
-      "bytes": 215911,
+      "bytes": 215784,
       "scene": "starstags.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/reload-trash.png": {
-      "sha256": "fa98f9034c4005913bafbf921e9193f5bcbd220e412b01f2554ddb1be22cc60d",
+      "sha256": "decaa3cb2d3df1287fc657bff22b5b5120a284d3c7683db015c15bf7a15bb4de",
       "width": 2880,
       "height": 1800,
-      "bytes": 170759,
+      "bytes": 170690,
       "scene": "starstags.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/star-gallery-starred.png": {
-      "sha256": "6b6aa9f004dae4933ab31e779d13c8239c7d6a07dd5116c51a0a128b6a3584f0",
+      "sha256": "0e4c1fa0f2718c34c14e5a83017e74a11ef20bc1c1d3fe0f166ee61acb3b2904",
       "width": 2880,
       "height": 1800,
-      "bytes": 368343,
+      "bytes": 368854,
       "scene": "starstags.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/star-grid-hover.png": {
-      "sha256": "ee1593cf5d281d420c31c1bc37b7504f2008b87b78a2f9f30c7db439ed204662",
+      "sha256": "509e5180f9ebc9363c4b8dd3979ba68c00d9b146fbd7bc090a4278a3b4464284",
       "width": 2880,
       "height": 1800,
-      "bytes": 311046,
+      "bytes": 311356,
       "scene": "starstags.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/star-grid-starred.png": {
-      "sha256": "2bb80aa6d4ef4117a3cfa5d68d110367f0437a6952e9b97d48c603a58c729482",
+      "sha256": "1428600d3a9d2228463c289027c0392ffa924da4ce596090e6a2e708f0ba0152",
       "width": 2880,
       "height": 1800,
-      "bytes": 304918,
+      "bytes": 305314,
       "scene": "starstags.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/star-menu-gallery.png": {
-      "sha256": "2f33c754c8e78ca7703ffe177834024ce17e0ac986d8f975cd6c1f77de80865c",
+      "sha256": "9f34121c777b8910a7f82cc031e9d3e232924aba58664c668f54771e6e0c0041",
       "width": 2880,
       "height": 1800,
-      "bytes": 420776,
+      "bytes": 421478,
       "scene": "starstags.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/star-menu-grid.png": {
-      "sha256": "f1cb0213542f208d1b5e55908e5b12eb57e84ccdaaa19434b58b80c053544858",
+      "sha256": "b589542c21d57c84a4f8b6757f2a3f6a414621300245359ef7bdeec4179c56d1",
       "width": 2880,
       "height": 1800,
-      "bytes": 350026,
+      "bytes": 350322,
       "scene": "starstags.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/star-menu-list.png": {
-      "sha256": "766a9b230598640a52c570f5dfef199416664e0462810c87caaf8bd5d54b3990",
+      "sha256": "e0fe0ec55968eef8b933abc8dd974cc280d629f4953aacd9eb83c3b75131af3c",
       "width": 2880,
       "height": 1800,
-      "bytes": 333042,
+      "bytes": 332918,
       "scene": "starstags.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/star-menu-unstar.png": {
-      "sha256": "7c9703818ce6c1b47280d9ecb63ab5144dd5d5d2306b74ad99a7f9958000b62a",
+      "sha256": "3442778e9ae01ff5237115c934194bc88543004780472c765d345e9be0b94d2f",
       "width": 2880,
       "height": 1800,
-      "bytes": 334058,
+      "bytes": 333913,
       "scene": "starstags.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/starred-view.png": {
-      "sha256": "4890006bb79be1eaddc5e5d5331e50326b66d5a8359aa73bf2e3a0ce6875ad5d",
+      "sha256": "64f2ba954c371ee66a7946268f15b968657c1cabb8abf3edb778b258502068b2",
       "width": 2880,
       "height": 1800,
-      "bytes": 209217,
+      "bytes": 209109,
       "scene": "starstags.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/tag-empty.png": {
-      "sha256": "be9d4ca27c67742568422dbd499c0ec773161ce79415c659990f4f78a0ceae02",
+      "sha256": "ccd930d50ff9d8e01ccae87efee434147c83f5398deeed828e2c6315b4c6fcf2",
       "width": 2880,
       "height": 1800,
-      "bytes": 161669,
+      "bytes": 161591,
       "scene": "starstags.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/tag-view-390.png": {
       "sha256": "ff626c3890a72d8250c272c8c1f96db9b0194091a63b7d2b9d15126ea535edf8",
@@ -1730,16 +1730,16 @@
       "bytes": 140012,
       "scene": "starstags.mjs",
       "taken": "2026-12-17T16:09:38.608Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/tag-view.png": {
-      "sha256": "344d7b51fe91caf0946b9cac9855cf4d5e4208f886e2a6e3209b1af6ca4437b5",
+      "sha256": "4d8c8d491e9cb0ab6820a392a26f2c0a7e1fe1721eb10175fd2bb0ebc06430bc",
       "width": 2880,
       "height": 1800,
-      "bytes": 219992,
+      "bytes": 219895,
       "scene": "starstags.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/tags-drawer-390.png": {
       "sha256": "09599975d1807b9e6194a78144350d91fa8fc614668260ca5956be2ac956c676",
@@ -1748,34 +1748,34 @@
       "bytes": 100985,
       "scene": "starstags.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/tags-panel-all.png": {
-      "sha256": "fa0ef22c5ad5cedeffda39a363e01db74b713db9f787fde627ec28575137bc81",
+      "sha256": "caf947eac5f0a2dab7b5eb13960a4a2a94f59f6e6f5fe09345f911449d80ee70",
       "width": 2880,
       "height": 1800,
-      "bytes": 214447,
+      "bytes": 214367,
       "scene": "starstags.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/tags-panel-empty.png": {
-      "sha256": "99370d945359f6b48d2db2a1c7e4b3d2b33a20e92305432b0b31edd16ba48814",
+      "sha256": "d274317d4ef2bebd8f955786141b7a4d902da9a86458f59c2ad65b79c8fdc8bd",
       "width": 2880,
       "height": 1800,
-      "bytes": 184418,
+      "bytes": 184338,
       "scene": "starstags.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/tags-panel.png": {
-      "sha256": "f342e12cdeeb0890a15f876885ed7b8e1b633152ce053ea1f12017885f20c4eb",
+      "sha256": "34bab7ef1b0f281690257dd6c9e0367708fbf07f74b49213e0a5bb563ef12933",
       "width": 2880,
       "height": 1800,
-      "bytes": 214659,
+      "bytes": 214561,
       "scene": "starstags.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "starstags/tags-rail.png": {
       "sha256": "e6ea52472f9f7158d5998adea98a5b34da56719ba6aac2aa6450957d115bffaa",
@@ -1784,16 +1784,16 @@
       "bytes": 157907,
       "scene": "starstags.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "storageaccess/folder-access-whole-1440.png": {
-      "sha256": "89be15336a69beda3c53aeafa0756be8bdc3e2ec39afb2e7897961502107f5e3",
+      "sha256": "3b8978f2607f9fe500d4c74a57f92a47d8cc7a384800bfd2b07d60251edfdd73",
       "width": 2880,
       "height": 1800,
-      "bytes": 179062,
+      "bytes": 178949,
       "scene": "storageaccess.mjs",
-      "taken": "2026-12-04T18:46:26.077Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "storageaccess/storage-access-1440.png": {
       "sha256": "c3a292fe253fa7e3dd0ebd2164c0729c10f02c78327d833b372b051cc89deff2",
@@ -1802,7 +1802,7 @@
       "bytes": 128022,
       "scene": "storageaccess.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "storageaccess/storage-access-off-1440.png": {
       "sha256": "6c15ea9d2f5654fc0bf7c1939ce7d908dcd37c78e2bbd5a745e4653f8e3f5f05",
@@ -1811,7 +1811,7 @@
       "bytes": 101162,
       "scene": "storageaccess.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "storageaccess/storage-access-turn-on-1440.png": {
       "sha256": "ce2ac42b892b204af154d8cfc201d46578e0106f58202a420ce240424eee4f7b",
@@ -1820,7 +1820,7 @@
       "bytes": 65242,
       "scene": "storageaccess.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "storageaccess/storage-root-dialog-1440.png": {
       "sha256": "82451b79ed680b26446e75bec34654ac542639ba950f2f93cdd6923a7b9b7ac8",
@@ -1829,16 +1829,16 @@
       "bytes": 106579,
       "scene": "storageaccess.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "storageaccess/storage-row-access-1440.png": {
-      "sha256": "47bf006b8e09123eb967e3a685cd90d5887bc1500cbd3e567c5ef9813eb1a1c8",
+      "sha256": "4443aa1cce296553fb9ffe0e3385d07d505e2046f9344114c4494f92651684ce",
       "width": 2880,
       "height": 1800,
-      "bytes": 145832,
+      "bytes": 145744,
       "scene": "storageaccess.mjs",
-      "taken": "2026-12-20T00:04:05.220Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/storage-store-review-1280.png": {
       "sha256": "335ba665cf51a7b74115fb6f5cb3a8837007878c06b617c13b1cb19480e8972f",
@@ -1847,7 +1847,7 @@
       "bytes": 258053,
       "scene": "store.mjs",
       "taken": "2026-10-09T09:10:41.300Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/storage-store-review-390.png": {
       "sha256": "63f5bd0f0642e91bc507203ceee0f7fdd7d4677533433c0120b4ec4d978d6311",
@@ -1856,7 +1856,7 @@
       "bytes": 278041,
       "scene": "store.mjs",
       "taken": "2026-10-09T09:10:41.300Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/storage-store-review-dark-tr-1280.png": {
       "sha256": "3ab6dd14f4e816d999b0c6854da6899ad0f4bda2724ca5e2eb746b663583bde9",
@@ -1865,7 +1865,7 @@
       "bytes": 263201,
       "scene": "store.mjs",
       "taken": "2026-10-09T09:10:41.300Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/storage-store-review-dark-tr-390.png": {
       "sha256": "5050a3df55647ea5388400d290ccba2f2fd9a03f2c904707076e8769f1e27e99",
@@ -1874,52 +1874,52 @@
       "bytes": 287805,
       "scene": "store.mjs",
       "taken": "2026-10-09T09:10:41.300Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/store-connected-1440.png": {
-      "sha256": "9caee9cb46a32c0296e8a5f32a4014c421e1609532fdada640ecd25d28248117",
+      "sha256": "758cf140b524e258459384bc429707b432db1dd792787f5bdda35c71c67a15a1",
       "width": 2880,
       "height": 1800,
-      "bytes": 364308,
+      "bytes": 364355,
       "scene": "store.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/store-license-1440.png": {
-      "sha256": "04e822850a623df1112227a75cf5fd2d0b763a801fe3f4f182b8c8240553b6e3",
+      "sha256": "99503e11412a892ff0537797e3ed4887b0d86d150397fe7f3b4721dd13e9e502",
       "width": 2880,
       "height": 1800,
-      "bytes": 369754,
+      "bytes": 369903,
       "scene": "store.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/store-license-held-1440.png": {
-      "sha256": "6fd145640e0f9d3809995a6d285d66e3848f058ca21474d6dfb0585f5cd77627",
+      "sha256": "feb1dcaa04959a4ad900e4d6efadeab68e54d6e77a077c99922f0e8af11d1abd",
       "width": 2880,
       "height": 1800,
-      "bytes": 365900,
+      "bytes": 365814,
       "scene": "store.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/store-request-review-1440.png": {
-      "sha256": "85fcea0c021ca8da2529da6dc60117eb2aeac59d71399515da5bab28857589f9",
+      "sha256": "dddc8b8974c7b844a52346de5d660396e3034e28e69dcd0692e6053e817f9b49",
       "width": 1344,
       "height": 1622,
-      "bytes": 214822,
+      "bytes": 214400,
       "scene": "store.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/store-review-1440.png": {
-      "sha256": "3f717d71fb426f59532d334bf4c87bdd1d72517533c0763634d920d96432bea1",
+      "sha256": "bae892877c816cc924ce9b845423f6dff686f0c739369a42f5a9cf376226d969",
       "width": 1344,
       "height": 3428,
-      "bytes": 485953,
+      "bytes": 486018,
       "scene": "store.mjs",
-      "taken": "2026-11-11T17:19:37.912Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/store-screen-1440.png": {
       "sha256": "ea70abf83dfc08bac2762eefbec5464dbe30c68d3d18ae58f7c20f8e0e021421",
@@ -1928,7 +1928,7 @@
       "bytes": 136983,
       "scene": "store.mjs",
       "taken": "2026-10-09T09:10:41.300Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/store-screen-request-1440.png": {
       "sha256": "264281b5b76df1c3bc8a8ea014aeb2b22fc51681fbd5170e8f7117734fd17c8a",
@@ -1937,7 +1937,7 @@
       "bytes": 126028,
       "scene": "store.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/store-screen-storage-tab-1280.png": {
       "sha256": "29d3996ec13796d24e0ee669f881ebeb04901aec7e537413cdf8656578cddda4",
@@ -1946,7 +1946,7 @@
       "bytes": 201720,
       "scene": "store.mjs",
       "taken": "2026-10-09T09:10:41.300Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/store-screen-storage-tab-390.png": {
       "sha256": "80357eb25406fdfa8c2921e6c7af504d82d6b3e21170da3d278e6857a8b2c161",
@@ -1955,7 +1955,7 @@
       "bytes": 219773,
       "scene": "store.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/store-screen-storage-tab-dark-tr-1280.png": {
       "sha256": "24245542796ea51d0bc5c1568489b18a97d80352c2eb8743af77952d781650b4",
@@ -1964,7 +1964,7 @@
       "bytes": 201269,
       "scene": "store.mjs",
       "taken": "2026-10-09T09:10:41.300Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/store-screen-storage-tab-dark-tr-390.png": {
       "sha256": "33af42334dc89e356b2e3351bf1236bc6e5f3002a24f591ea94b268e14d15131",
@@ -1973,16 +1973,16 @@
       "bytes": 222654,
       "scene": "store.mjs",
       "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/store-trust-1440.png": {
-      "sha256": "8fb07862db1a60d80731dcbf20dddfd5f92a70ec0e89d6f8e25796973e03bb09",
+      "sha256": "ab4b9e896eff03adf43669b86e28b1db10ceca3e97dd1b47983c8d8146118797",
       "width": 2880,
       "height": 1800,
-      "bytes": 217044,
+      "bytes": 216934,
       "scene": "store.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "store/store-trusted-1440.png": {
       "sha256": "4a97448baeaf91654872eb236bea8fd8ea18498009f29c2f4b3bbd9309393c8f",
@@ -1991,34 +1991,34 @@
       "bytes": 87312,
       "scene": "store.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "symlinks/symlink-badge-1440.png": {
-      "sha256": "82a105d4239ecf80d3c40fadfc486e2d975277c4a32d4d53fdab1dd48612441e",
+      "sha256": "0a5d59ef0b6ad91dd83db1f673b6c2f85bb3594183e185d83ea32926ef825f0a",
       "width": 2880,
       "height": 1800,
-      "bytes": 337414,
+      "bytes": 337339,
       "scene": "symlinks.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "tags/tags-kinds-1440.png": {
-      "sha256": "a4504c43e5cb016f9a50fdc9d627bd4a112d3c796175abf3968e61d98e5a326d",
+      "sha256": "60808c86b8b0ed5dc49f3504f569099037222ef8c5e780bfd6be4d8767e03b33",
       "width": 2880,
       "height": 2000,
-      "bytes": 238826,
+      "bytes": 238706,
       "scene": "tags.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "templates/templates-editor-dark-1440.png": {
-      "sha256": "7979b7fe8dbbdf22e57726b1472525704675e26e1ecd19569f26c43c8f31fb65",
+      "sha256": "2406b310bff8b1ed762b909210dfd464ed47a0aa9359e7d0ab223acb5cbab76e",
       "width": 2880,
       "height": 3414,
-      "bytes": 697641,
+      "bytes": 713004,
       "scene": "templates.mjs",
-      "taken": "2026-12-04T18:46:26.077Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "templates/templates-error-dark-1440.png": {
       "sha256": "957929a9072d4e4c59b8922cb7c47e3c369dfbdacb4f7114e28c94785b9270c2",
@@ -2027,16 +2027,16 @@
       "bytes": 443564,
       "scene": "templates.mjs",
       "taken": "2026-11-11T17:19:37.912Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "templates/templates-link-page-1440.png": {
-      "sha256": "fb8b605394fb596a8bfd0cabfbbedae898cb72b6c345a6c24d97392a5c64391f",
+      "sha256": "71986482a3559e8fca2238ce9a2c03e591d6b8d7c5bd37e5f1850c166ae0ea95",
       "width": 2880,
       "height": 1800,
-      "bytes": 597063,
+      "bytes": 596864,
       "scene": "templates.mjs",
-      "taken": "2026-11-11T17:19:37.912Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "tenancy/confirm-1440.png": {
       "sha256": "c9b56a713e35b612411d39d45bf5d422aa78b93074d2c267b247bb11c13323b1",
@@ -2045,7 +2045,7 @@
       "bytes": 100501,
       "scene": "tenancy.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "tenancy/confirm-dark-tr-1440.png": {
       "sha256": "37cf27bea961e0660c11996a3382b7b125457a6906d158c284f88c0751a0eaea",
@@ -2054,34 +2054,34 @@
       "bytes": 107042,
       "scene": "tenancy.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "tenancy/locked-1440.png": {
-      "sha256": "a4165eb5dad021c5cfab70f36ac19e0697be849355a5183beaea40cec0032e91",
+      "sha256": "54ed4dcf8116d9069b8720ce38ecbc463b781c313470a6f66c602ab2ff873f5e",
       "width": 2880,
       "height": 1520,
-      "bytes": 180919,
+      "bytes": 180755,
       "scene": "tenancy.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "tenancy/page-390.png": {
-      "sha256": "b071e440e5d59712032ffb16de6e340bcf60bc91cc0657996d50b11775f11ae7",
+      "sha256": "e259d06ba473be22a74cad7fa2cd020307cff135c076ee03d7fb15b9a2968f96",
       "width": 780,
       "height": 1688,
-      "bytes": 173424,
+      "bytes": 173398,
       "scene": "tenancy.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "tenancy/restart-1440.png": {
-      "sha256": "ab26b1432c7f3fec09585fb9478b7b49154444f98077c0bc8b72444bffb3b477",
+      "sha256": "d1efd637666642c63ac20a9805b5c8d3d9fdd5870532fa2b500d2cc9744416b3",
       "width": 2880,
       "height": 1520,
-      "bytes": 190017,
+      "bytes": 189913,
       "scene": "tenancy.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "tenantapps/app-tenants-1440.png": {
       "sha256": "0e3ea6dba0b0f093e779ccba86665f997b9b1ff952d266e5dce5aa9dd5c7c6b0",
@@ -2090,7 +2090,7 @@
       "bytes": 140081,
       "scene": "tenantapps.mjs",
       "taken": "2026-12-23T21:04:11.178Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "tenantapps/tenant-apps-1440.png": {
       "sha256": "c982fd01413ec725326298e2269b0c2e536bd2e0c68945f3abbab54d8b6fb4cc",
@@ -2099,7 +2099,7 @@
       "bytes": 186687,
       "scene": "tenantapps.mjs",
       "taken": "2026-12-23T21:04:11.178Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "tenants/add-user-refused-1440.png": {
       "sha256": "dc742631356594ef2dff28a98180507602c84e47b7d0591c764c13309d973b32",
@@ -2108,160 +2108,160 @@
       "bytes": 325852,
       "scene": "tenants.mjs",
       "taken": "2026-12-20T23:00:04.372Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "tenants/groups-by-tenant-1440.png": {
-      "sha256": "559a2cbc59d2d78d92800cf8ada44e6fbb3634ebf1e40d27421f43354ad23d90",
+      "sha256": "3a5ddc44296914be76803f4034305a7797bedeba3404b686ba7aa00fd205db0c",
       "width": 2880,
       "height": 1240,
-      "bytes": 208544,
+      "bytes": 208416,
       "scene": "tenants.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "tenants/tenant-page-1440.png": {
-      "sha256": "adacd088be8014932dc9653dbe8d937be3ab4a498fe8211bbbd340ab34f0cd85",
+      "sha256": "631a44c41b5ec78c4bea6994c2cddc013814d99c4ac20dddfbabc14efc0574a0",
       "width": 2880,
       "height": 1800,
-      "bytes": 237410,
+      "bytes": 237282,
       "scene": "tenants.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "thumbnails/folder-peek-1440.png": {
-      "sha256": "ae44291c7c964c205d98f61f14160be39402000a436b4fa34e6310991427a69b",
+      "sha256": "c74d4c41f841ddeda0d1a11a907a327d87f8c00b59b4ae548a5b2d8e21a36715",
       "width": 2880,
       "height": 1800,
-      "bytes": 276702,
+      "bytes": 276629,
       "scene": "thumbnails.mjs",
-      "taken": "2026-12-20T23:00:04.372Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "thumbnails/folders-gallery-1440.png": {
-      "sha256": "72dd68de0c7a1a02bfe997a01ad42d1f24343bedaf3fe1ade0851dbda25be466",
+      "sha256": "ab74416007167fcdcb2b68fcc00b52e9a6a37b67bd400d8e0f3ba147ca11f93a",
       "width": 2880,
       "height": 1800,
-      "bytes": 263421,
+      "bytes": 263339,
       "scene": "thumbnails.mjs",
-      "taken": "2026-12-20T23:00:04.372Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "thumbnails/folders-grid-1440.png": {
-      "sha256": "47b07144270d3573b15ce9fbb6599375c39d500e1964026d9979c2eef2148544",
+      "sha256": "72da5981bb84e831dd2147362ace43b32b99c1bef57dae36f58681604da90c85",
       "width": 2880,
       "height": 1800,
-      "bytes": 222593,
+      "bytes": 222523,
       "scene": "thumbnails.mjs",
-      "taken": "2026-12-20T23:00:04.372Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "thumbnails/folders-grid-dark-1440.png": {
-      "sha256": "66e23d32d59686e80e349938ca4e306925994fda61c40d51e0b55517b62631e3",
+      "sha256": "fee8fe5a215debf1389344a16695ec6db7d5a0a82ca5bd2910cdb4b4dd8463c2",
       "width": 2880,
       "height": 1800,
-      "bytes": 219739,
+      "bytes": 219691,
       "scene": "thumbnails.mjs",
-      "taken": "2026-12-20T23:00:04.372Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "thumbnails/folders-list-1440.png": {
-      "sha256": "affc3dd8f5c1fb5e8e8e4b983d8a6fd8a6f1a92ec2dafabb8492d375cd10962e",
+      "sha256": "962fdec29cbcec9eb970344d4e6042231abad159a1ae1a722a18edc5fbe900c9",
       "width": 2880,
       "height": 1800,
-      "bytes": 230084,
+      "bytes": 230008,
       "scene": "thumbnails.mjs",
-      "taken": "2026-12-20T23:00:04.372Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "thumbnails/thumbnail-repair-1440.png": {
-      "sha256": "20d89532c44565b79d2e22644db64174c0348f7245fb9790346f3cc194e1faac",
+      "sha256": "86d3de24b0913090678e74a3b2f0d994e1553f088073fa9fa3a9d8d91693a9c5",
       "width": 2880,
       "height": 2600,
-      "bytes": 314549,
+      "bytes": 314407,
       "scene": "thumbnails.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T23:00:04.372Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "uploaders/uploader-delete-1440.png": {
-      "sha256": "e08e298834e33d012909ff6f730c9e5f4ca6944e3141c975b3bbd8280d76a19b",
+      "sha256": "30267e2132be5e133a3290dbf8576e0a7441875a963b92eb3289263a18e98b80",
       "width": 2880,
       "height": 1800,
-      "bytes": 558024,
+      "bytes": 558093,
       "scene": "uploaders.mjs",
-      "taken": "2026-11-11T17:19:37.912Z",
-      "checked": "2026-12-25T08:16:49.012Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "uploaders/uploaders-1440.png": {
-      "sha256": "4da6c8e7e0bdd4449871bd487cb9b71363196e53b9abc7acaa123e6f0ef2a577",
+      "sha256": "1db2501a96ea2c63192d28f08ff7fdf89ed1cb0353720cd761d55850207409e1",
       "width": 1600,
       "height": 1240,
-      "bytes": 163706,
+      "bytes": 166373,
       "scene": "uploaders.mjs",
-      "taken": "2026-12-25T08:16:49.012Z",
-      "checked": "2026-12-25T08:16:49.012Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "uploaders/uploaders-form-1440.png": {
-      "sha256": "fa5c10807edf9c2dafd3097208fdd61d1cff0aaa697fb8408b813c0b9b8340a9",
+      "sha256": "fbbb4c8c474b33a287b175fee8e61c098e6aed53a05e2cdf781ecf182e3d108b",
       "width": 1600,
       "height": 1240,
-      "bytes": 143055,
+      "bytes": 145668,
       "scene": "uploaders.mjs",
-      "taken": "2026-12-25T08:16:49.012Z",
-      "checked": "2026-12-25T08:16:49.012Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "uploaders/uploaders-key-dark-1440.png": {
-      "sha256": "abdd881595f84d3bb37ae8c4141b6cbfa0dea5cfb367183a7377ba0036879daf",
+      "sha256": "1e0c60abb8dfe08be9e4bbf46e655aba6062ea8c98ba6e3c034c08084001355b",
       "width": 1600,
       "height": 1240,
-      "bytes": 186656,
+      "bytes": 189311,
       "scene": "uploaders.mjs",
-      "taken": "2026-12-25T08:16:49.012Z",
-      "checked": "2026-12-25T08:16:49.012Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "usersettings/notifications-tr-dark-1440.png": {
-      "sha256": "c067e96d0bd8a5881e876a0b924b14c7c8a3eda7d40cb95bb32c24efe5527435",
+      "sha256": "d009ce99e9d08571ef535d0d3ff7a68f3efe3c26fe40d0cc4fef6cc5cf60df13",
       "width": 1600,
       "height": 1240,
-      "bytes": 193618,
+      "bytes": 202489,
       "scene": "usersettings.mjs",
-      "taken": "2026-12-25T08:16:49.012Z",
-      "checked": "2026-12-25T08:16:49.012Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "usersettings/preferences-account-1440.png": {
-      "sha256": "4c37a21835d59fb49b300cb14affa1b097edc622b1c304c0b586ffcc236b2a4d",
+      "sha256": "d1df35ce1964985e25e7795e53a15d8f9011a33e552a851e07d87b12373fc6d1",
       "width": 1600,
       "height": 1240,
-      "bytes": 164005,
+      "bytes": 166838,
       "scene": "usersettings.mjs",
-      "taken": "2026-12-25T08:16:49.012Z",
-      "checked": "2026-12-25T08:16:49.012Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "usersettings/preferences-device-1440.png": {
-      "sha256": "26764fd9bd50be758607576d1a476a57d21347b45b6fd2388fc14fd962d2ff28",
+      "sha256": "6efefdf64d2cb917c153be840fb5826c2567d58c300bfcd70bf5938ed1428f04",
       "width": 1600,
       "height": 1240,
-      "bytes": 182931,
+      "bytes": 185320,
       "scene": "usersettings.mjs",
-      "taken": "2026-12-25T08:16:49.012Z",
-      "checked": "2026-12-25T08:16:49.012Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "usersettings/preferences-remote-images-1440.png": {
-      "sha256": "9fe6f5f056f4a9a7a84300c28f684d739f632d732a14d447e52470c92228a7e0",
+      "sha256": "458dc64b94e782cd986ada3d5740ca9509eaa6435b9ddc9dc3e3389cd4b5f5ed",
       "width": 1600,
       "height": 1240,
-      "bytes": 208185,
+      "bytes": 210693,
       "scene": "usersettings.mjs",
-      "taken": "2026-12-25T08:16:49.012Z",
-      "checked": "2026-12-25T08:16:49.012Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "usersettings/shortcuts-over-dialog-1440.png": {
-      "sha256": "0ba99dba39dd8c5231dd657b3953d51d1884bf6e889d43839c48efba6ff1890f",
+      "sha256": "114b67288671e722638aaa75ea4033b9d4080fbd5fc46acdf7114a575b01f2c8",
       "width": 2880,
       "height": 2000,
-      "bytes": 304419,
+      "bytes": 304301,
       "scene": "usersettings.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-25T08:16:49.012Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "vault/level-picker-vault.png": {
       "sha256": "5aee0b137538f3d28c31c65fc9c71f4f3869d163f390026b5fdf15b847015bc0",
@@ -2270,43 +2270,43 @@
       "bytes": 202921,
       "scene": "vault.mjs",
       "taken": "2026-10-08T12:37:48.854Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "vault/vault-strip-held-1280.png": {
-      "sha256": "a98221602911b25ea1e00078b460956230920bdeb27780d571116ecd0bb522cf",
+      "sha256": "39c3cf2507a976942d6577d5cf38a89a24084939ffff48d8cf528eaf97963108",
       "width": 2560,
       "height": 1800,
-      "bytes": 245323,
+      "bytes": 245229,
       "scene": "vault.mjs",
-      "taken": "2026-12-20T22:34:36.804Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "vault/vault-strip-held-390-dark.png": {
-      "sha256": "a76d3acd2473dff41f4c5086ae572d04f8086dfeddbd33d46732c956014f307f",
+      "sha256": "5c57126fde02fe12cba94865e687d471907b7cc290d1ea4aa5569b8b5bd4c9c7",
       "width": 780,
       "height": 1688,
-      "bytes": 181663,
+      "bytes": 181899,
       "scene": "vault.mjs",
-      "taken": "2026-12-17T16:09:38.608Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "vault/vault-strip-read-1280.png": {
-      "sha256": "fa1541be7356913c64b5180bd1e5ac86702a90b98ec328944931e03536138359",
+      "sha256": "5416d8b26527edcde6ffbf0fc232abb614f122ba31f864194b49e01d9dc7c32a",
       "width": 2560,
       "height": 1800,
-      "bytes": 186877,
+      "bytes": 186787,
       "scene": "vault.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "vault/vault-strip-write-1280.png": {
-      "sha256": "1a2525cbc983a5bb7972db2a7f31e5582e4d11efff0bab71783eb22c762a2047",
+      "sha256": "1c0ad72e79bab891f27f902539565278401db5eb08f7508cc70e7c166e0e7e21",
       "width": 2560,
       "height": 1800,
-      "bytes": 216857,
+      "bytes": 216862,
       "scene": "vault.mjs",
-      "taken": "2026-10-16T23:32:53.970Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "taken": "2026-12-26T15:16:48.217Z",
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "viewer-markdown.png": {
       "sha256": "1789ecdcfbc51bb9bda3320d12d31e459c3f97e40da0ab3342e9cb8e948878cd",
@@ -2315,7 +2315,7 @@
       "bytes": 222145,
       "scene": "capture.mjs",
       "taken": "2026-10-07T01:02:26.153Z",
-      "checked": "2026-12-23T21:04:11.178Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     },
     "viewer/image-fit-width-1280.png": {
       "sha256": "0cfd1217d7aeae50e5237343821c7cf592a6bc6e577f215821294ae5cee0504a",
@@ -2324,153 +2324,153 @@
       "bytes": 62312,
       "scene": "viewer.mjs",
       "taken": "2026-10-30T17:29:09.839Z",
-      "checked": "2026-12-20T22:34:36.804Z"
+      "checked": "2026-12-26T15:16:48.217Z"
     }
   },
   "scenes": {
     "appearance.mjs": {
-      "digest": "781955a0d262ce29120a12970c5fbc44c7d577351dd8a308da5eff6c96c67357"
+      "digest": "e99a98153f9ebf14f9ca9371a789757866b3551e7524e229d7531a9365d786e9"
     },
     "apppermissions.mjs": {
-      "digest": "641f80524b3093aad2e1771c2b3f8a696eb52d18fbdffb094c5c4ec27ccbd3a5"
+      "digest": "468b5bf5fcd4706f168114fdd2a644c512f5a2d54a4f31eaff497bb1cea97313"
     },
     "appprint.mjs": {
-      "digest": "27c1f0a7a6472b5858ea9a67642c387bf1a21b4e9fbf7468316f3516247e6c44"
+      "digest": "f930557f3a99739ca5d60a587e978c46d438181bcad1c097ae96ae99329ddb3b"
     },
     "apps.mjs": {
-      "digest": "4e1ceed6def4bd097bfe7a050a6f7410f3cef411c822c690c0db9d57c48f011d"
+      "digest": "1f0c3ee53ac385d2c3a738029147d9a1c2cd806d2ade5bc4b1872259f758031f"
     },
     "assistant.mjs": {
-      "digest": "414806eabebeaf82fdf344fd25f6d8db485cedbb0991456fc4eaabc83a5a60be"
+      "digest": "983c1ba14557927eb398483aee0759109d77a9c47d482f2dc875e4aad745e98a"
     },
     "authproviders.mjs": {
-      "digest": "b23d0dc01ffb019499ac460bd47981e962407e27117a859b9aae0f6273526ecd"
+      "digest": "5e267b1d943920a30101f1cd7732a9a82de7648e00beb07c084034b5f0bf9a15"
     },
     "botprotection.mjs": {
-      "digest": "533b91df4bde98e9585c8296ef321f542068416a6d6ca585dbdc246b9cbe5102"
+      "digest": "798edd7b97a2de46f3e8ed5cd4e02b78da8ef7839c8762ca82e1194e2330b991"
     },
     "capture.mjs": {
-      "digest": "3702a291aca01c121e2ee011fe8fc4bf7d24da7244d66500a14616bd46d044b5"
+      "digest": "5bdd59af5904dfa2b0d771def195a5a18b518f09d87fc7110f969eddd230cf4e"
     },
     "csvoffice.mjs": {
-      "digest": "e9e9cc485771aefd5ea6a1deae9199cc194fded96c85e0514116f9c13ef1d440"
+      "digest": "a6506470d0d4ea0551e46182a65cd57a86d581c640c415ad1db3b4157d8fdfab"
     },
     "defaultapps.mjs": {
-      "digest": "eb88f905f565d39c44844f94c05c09d21088a1e52238773b2621111240cc100a"
+      "digest": "eb3210eceaf4412f3152bf7597ec28ed6aec4d9f8c4c6e9f930825a915326622"
     },
     "driveshell.mjs": {
-      "digest": "f3912489f083ea4ece9983de08c6c89ace978b77510b836db02d07503dec2311"
+      "digest": "cd7fd1b8623280eaa17396b30c3eb0ccf2f079a4d13713f30798f5a210fdcac8"
     },
     "e2e-recovery.mjs": {
-      "digest": "0dd9421427744bd09cb9b252547b72ee87cac79e9ffcf2b514fd137a05d8e5f9"
+      "digest": "e8ddf054ace827b13e56abe65d29cc9b6734928fd434475f57fbe53d69ffa060"
     },
     "e2eapp.mjs": {
-      "digest": "e87ddfea9fcac219936e5854a1eb7f5d4e19ded958313dda57acd28b9ee2f4e7"
+      "digest": "0e1f57e40095623870ac222af5368187269f3ea8c5310191d9d33a1b914dd8be"
     },
     "encryption.mjs": {
-      "digest": "4dba7013a9869af725e2eaea96afc320e2f90d8a932db403dac2604a8a90d25a"
+      "digest": "a8808cec6a1230e633a568cd0f3dc0b4777edebd982a1afc6caeff4f5d3bf5cd"
     },
     "fileactivity.mjs": {
-      "digest": "7be8fcc55409f9a53e1a4458bc27e75d2fa696b4b0935afa32ab4e3453b40a02"
+      "digest": "981c65c4b2c79937bb846048ae7952f3e90be98d33972efbbfe0e99e45ab2fd3"
     },
     "filexwatch.mjs": {
-      "digest": "999d2b5e32ea6ca350aaa2124b9b7066e73ae47809f05bdb7a567f5b7648422f"
+      "digest": "75c95248378c82fa01a86da8bd6e7e82e7305cf18420aad918f3f66038105d7a"
     },
     "folderlooks.mjs": {
-      "digest": "cab791ce87b0fb3bd263f29c6bbbc8837795afd2c4a1d28e60da87638b69e0f4"
+      "digest": "657c9d925244ba7180ec822fdf5c64a2d0f10ea12504265a14c31153a9a23b3e"
     },
     "groups.mjs": {
-      "digest": "c6ab6ff0cd32567440948960ee3bf76910d849a483de256d13224d8cf8f547c8"
+      "digest": "6f0c7850225a1e4c3d0b60caba694a60fdc3b038370fb1a370ac4fad882abd73"
     },
     "langpack.mjs": {
-      "digest": "671671fac65a0ef9bf988e6458cf73e1acf05e295cd3f6a25d4bd1b7797b6d3f"
+      "digest": "7796302f67b14a9a2fca0f1ac32707ef0682c139293c1322237767cb1bae1e5b"
     },
     "loginsecurity.mjs": {
-      "digest": "9dbc4a1cd3d8d893037c46a10d6b07a8295124090080b10fba9cce583fb30e34"
+      "digest": "b7ae06c8aebfb19e49bf0313f84ae1ce8397580da8d17a89c195a08b8ba34743"
     },
     "mcpoauth.mjs": {
-      "digest": "fe2807b9affdadff9032b474e0dd51f6e0dad65a177fd3b49aecd8b5c91691b9"
+      "digest": "5c69a4f2744ad482fa8aff1bf767cd72a68de23f4588d66d92480af50c57dbfe"
     },
     "megamenu.mjs": {
-      "digest": "24d306cab6bd09b35e2112a40328da0d9399016565cd57518a36ef2fb8f68e50"
+      "digest": "b6e7c0fe1ee29bbe8b521e641ba40e900dace5cefea86126e28bb512fab4c415"
     },
     "mermaid.mjs": {
-      "digest": "10516ba4b10b2c50a8b0ec5274051f349a11092102edb4cf78d4fd5a5c5fb01a"
+      "digest": "951c02ef8e94ce6e414ccd310bd1f9a978c737f9837c695d32030b6a022224cb"
     },
     "newaccounts.mjs": {
-      "digest": "6736beb7c91ae36e509fb471515609501ab23e3900d38054d3f3b16d7c4d8dca"
+      "digest": "9e9a18f74e794aca6d471f8848081ce3c18fa845eb0479ae003b80f007c947d6"
     },
     "newdoc.mjs": {
-      "digest": "b7700f56b02ae01aa332e5b80ca60e234f498088ff43e02444cb5059de02eb00"
+      "digest": "b3dce97a81edd704c23efcb2ddd2cab921d870e6aa19f6837d30fe3c7e202035"
     },
     "notifications.mjs": {
-      "digest": "64a23acb080ac12ab22ae1266872cd580ca7401c6c4e9f5716b9938d6de60e30"
+      "digest": "c2e2521ae53cdb135fb5ed9affeffc90edfeefaa8b45854f122b7a1156bc4b96"
     },
     "officeapp.mjs": {
-      "digest": "7f42ada9ee9328c6a52eff3919d6b495ff5c47d80f4c9d07ca061cfbcf01acc1"
+      "digest": "93bdeb5d4c5a1be672ac029b4a28e272fd02e86d03bcdb921ad8b946daf854be"
     },
     "pluginrequests.mjs": {
-      "digest": "34c5d5fca139e55031144e1f5665a079b5e94bb13928426a00a7a30230accd72"
+      "digest": "db57fdb162d2cc7760ca48fadefc752bd24455a681c15d95e3005ee58e9af3ec"
     },
     "realm.mjs": {
-      "digest": "eb2684f9aea1eac316fb42dc6f3486dadcce7684ca2e4efa949145e059676431"
+      "digest": "df5123b58941fe2fdd3df6de642ee342dbedd7b5ce91963b1621c4a49cb3ec41"
     },
     "roles.mjs": {
-      "digest": "4393a93cd899cc9b2bd201775fdf294979890adf61d2dabdd6a33525e39a8063"
+      "digest": "48c00dc70d5aa039f6c7cc6f8dd2b47d482ed5d696400e05e4581518374ea8f6"
     },
     "s3keys.mjs": {
-      "digest": "b41cb3ba982741cbf523f3a73e4093a01250d01158e25bfb23c3e0dd7bb56b91"
+      "digest": "96e5f1a22f8462f04ffe3899038063b797db36484881f9180704670bdc5f6c85"
     },
     "shortlinks.mjs": {
-      "digest": "08d568f2c975af08b9ee93743e5299035efd69414e7faa08ac5bce74d16534c5"
+      "digest": "026ea83e1decc91563ca30dad53680672e3d12c5560c7593f74f741efc5e3ff3"
     },
     "sidenav.mjs": {
-      "digest": "c02cbea98813bcc9305003ac7894f62832e692fc524538c29b74a69956c58807"
+      "digest": "f0a69bd924955575f3451107a60f4fffc5151326e43176c2a7bd6c9a77161285"
     },
     "signing.mjs": {
-      "digest": "b920d5b4f25ccdc2ce07704637d1e110b35ae7edd8c13c63c12a08badc4aeed4"
+      "digest": "dc9ab395d69ff5879dc0761a044635941e6428252634482873f18bdb7bdc6464"
     },
     "starstags.mjs": {
-      "digest": "7b925c0834b513f41462b9433430d7df8439d20630cca97b244ca5e8112098a2"
+      "digest": "e43e9a15a699b5ee07c47854d4d43a46b5f4514c90f064c89beca7638e2e08fe"
     },
     "storageaccess.mjs": {
-      "digest": "51c132015c1a6ee732894dcdbe6e2e268cdab545553043df7788c4745126377e"
+      "digest": "f653f2a9b2101ce361bf229dc206e2c47ac4d5a7ae28ea8d73d93d03599955e7"
     },
     "store.mjs": {
-      "digest": "59c0e9d5cec7de12756ee0b2872c9cba0210973b7476d7ef8d93e47d0c838684"
+      "digest": "a4c6212325d7076e40f93e934e40521b886bfa48bc872da15b7b6de6b81755d1"
     },
     "symlinks.mjs": {
-      "digest": "794d6691098b7ef96bec4b8c218a05458607bd3e6d23099cee234a89daa14cdf"
+      "digest": "a8353367c381517ab786b13fdf3de90d255c250405a11cf0068d6ef46bb4633d"
     },
     "tags.mjs": {
-      "digest": "b80f5d41cdbe7133b0c3812262a1e52fed48112df27492ad35640de40f0009ec"
+      "digest": "078c3b82efa701305288b142bbc9af3bc5e19334c1a9a4c1f33b6160facbd478"
     },
     "templates.mjs": {
-      "digest": "8a301b092b2a5ced868b86d3fb6e1808abf5426731060135f92f904d37ed4639"
+      "digest": "ae05fc57b2b28302339b35bbc1c6e360075e4975e00cd8c415910c4335585ab3"
     },
     "tenancy.mjs": {
-      "digest": "4f344646cffe06b49e4771dcc799d73b30fa3208b68ff44ef884ef4f9299a3e3"
+      "digest": "92ce501a5cabdd66b612124c31b5a9cc3b75a8da8c3914dab875d786cafee5a3"
     },
     "tenantapps.mjs": {
-      "digest": "b106e4cdac0b3e633b5763fe3ff39464d285f7cfcd6e84e0e5e07a6079917445"
+      "digest": "fb9d1893161424c045913856c4c6338b974b1382277fdc13db01f5d8b9322f18"
     },
     "tenants.mjs": {
-      "digest": "85276d67dd3c71d26b094c8cfb03b5878153a21072eb33b9945e74cef1ef883f"
+      "digest": "9d74cb69350ae63da4fbdd4a4261beab131c9524c0a8464093fbb2aca9d8a99d"
     },
     "thumbnails.mjs": {
-      "digest": "2cee0fc6d00d3aca088ccd37014adb90c9ead8ebdafad0dda59bb1b32e1846ab"
+      "digest": "b88c712b7c0fb6b11b3201f348e2c8b2bbd331ce32332800a7b20abe308052a3"
     },
     "uploaders.mjs": {
-      "digest": "3aa2a159097b6f53b62f50f0d17f88ba3b3f5a375b3d6a5ea996781470933a9c"
+      "digest": "9ce3213dbb06284a03827e1ccb5c510ef05de5390ece561aafb7e45ef626c6c4"
     },
     "usersettings.mjs": {
-      "digest": "8b50d5121e388139c4bd3ae6db787aac881f0eec389664a6514bbc0836618c3d"
+      "digest": "44eafc39c22e45fbd403875f1a56fe47716ba061dd6c31d4f0637a3f4604d5b7"
     },
     "vault.mjs": {
-      "digest": "3de3151d2f359c37e5fb09a187fa45880fe23700fb019efa7e328f7a71a82fa4"
+      "digest": "f5bcf2137373e1eb8ee2a75e4159b7b586331009668502c404f58c89674fa1a3"
     },
     "viewer.mjs": {
-      "digest": "317778111a422de18936ab17b84bb9e6a204959a46a503154da84a0e1b10b39c"
+      "digest": "47b5663393716077796b4f0afaa3c32f97d9dc7cd169d3b8e56e2001229550cf"
     }
   }
 }

@@ -26,6 +26,7 @@ export const WEBHOOK_EVENTS = [
   'archive.created',
   'archive.extracted',
   'share.created',
+  'share.downloaded',
   'drop.received',
   'comment.added',
   'e2e.escrow_used',
@@ -42,6 +43,14 @@ export const WEBHOOK_EVENTS = [
 /** The digest's own event: it is what tells the held ones, so it is never held
  *  itself, and the settings pane offers it no "urgent" switch. */
 export const DIGEST_EVENT = 'notification.digest';
+
+/** What a webhook can also ask for by name and nobody can mute: a notice about
+ *  a person's own account (backend notify `namedOnly`). Without a switch in the
+ *  settings dialog, so it is not in WEBHOOK_EVENTS. */
+export const ACCOUNT_EVENTS = ['device_connected'] as const;
+
+/** The checkboxes of the admin webhook form. */
+export const WEBHOOK_CHOICES = [...WEBHOOK_EVENTS, ...ACCOUNT_EVENTS] as const;
 
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 

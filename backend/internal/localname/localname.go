@@ -26,6 +26,8 @@ package localname
 import (
 	"fmt"
 	"path"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -234,4 +236,22 @@ func reservedOnWindows(name string) bool {
 		stem = stem[:i]
 	}
 	return windowsReserved[strings.ToUpper(strings.TrimRight(stem, " "))]
+}
+
+var conflictTail = regexp.MustCompile(` \(conflict (\d{4}-\d\d-\d\d \d\d\.\d\d)\)(?: \((\d+)\))?(?:\.[^/]*)?$`)
+
+// IsConflict reports whether name is what Conflict calls a second copy of the
+// file doc, at some moment and of some number.
+func IsConflict(doc, name string) bool {
+	for _, m := range conflictTail.FindAllStringSubmatch(name, -1) {
+		at, err := time.Parse("2006-01-02 15.04", m[1])
+		n := 1
+		if m[2] != "" {
+			n, _ = strconv.Atoi(m[2])
+		}
+		if err == nil && n > 0 && Conflict(doc, at, n) == name {
+			return true
+		}
+	}
+	return false
 }

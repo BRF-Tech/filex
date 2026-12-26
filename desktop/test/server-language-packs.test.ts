@@ -59,7 +59,9 @@ test('pack language changes update both components even when native chrome stays
   assert.equal(explorer.config.locale, 'zh');
   state.accountLocale = '';
   vm.runInContext("applyLang('tr')", context);
-  assert.equal(explorer.config.locale, 'tr');
+  // ⚠ Red on the code before: 'tr' or 'en', the window's own two, although the
+  // server may have the computer's language.
+  assert.equal(explorer.config.locale, '');
 });
 
 test('the settings bridge accepts pack language tags as well as built-in languages', () => {

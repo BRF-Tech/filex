@@ -89,6 +89,11 @@ const (
 	// opens for this app - the app's stream address, and nothing else, in
 	// the page's media-src (`ui.media_stream`, filex 0.63).
 	PermUIMediaStream Permission = "ui:media-stream"
+	// PermUICamera: the interface asks filex for pictures, and filex takes
+	// them with the person's camera in a dialog of its own (`ui.camera`,
+	// filex 0.75): the interface gets the pictures the person took and kept,
+	// never the camera.
+	PermUICamera Permission = "ui:camera"
 )
 
 // Parameterised prefixes.
@@ -153,6 +158,7 @@ var bare = map[Permission]bool{
 	PermData: true, PermPublicRoutes: true, PermLinkShortener: true, PermMediaStream: true, PermFoldersLook: true,
 	PermUI: true, PermUIEval: true, PermUIWasmEval: true, PermUIPackageFetch: true, PermUIDownload: true,
 	PermUIFramePackage: true, PermUIConnectBlob: true, PermUIPrint: true, PermUIMediaStream: true,
+	PermUICamera: true,
 	// Derived from `encrypted_folders` (e2eplain.go); parsed here so a stored
 	// grant and an approval naming it read back.
 	PermFilesE2EPlaintext: true,
@@ -383,6 +389,8 @@ func (p Permission) Label(lang string) string {
 		return permText(lang, "ui_print", nil)
 	case p == PermUIMediaStream:
 		return permText(lang, "ui_media_stream", nil)
+	case p == PermUICamera:
+		return permText(lang, "ui_camera", nil)
 	case strings.HasPrefix(s, permPrefixUINet):
 		as, u, _ := parseUINet(strings.TrimPrefix(s, permPrefixUINet))
 		return permText(lang, "ui_net_"+as, srvtext.Vars{"url": u})

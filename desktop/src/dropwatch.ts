@@ -31,10 +31,17 @@
 // a folder, nothing is written to disk, so there is nothing to find. The caller
 // keeps the prepared-copy path for small selections for exactly that reason.
 //
-// ⚠ `recursive: true` is supported on Windows and macOS. On Linux it is not, so
-// callers there stay on prepared copies.
+// ⚠ On Linux nothing is watched. The kernel has no recursive watch, so Node
+// makes one by walking the tree and watching every directory AND file in it:
+// asked for `/`, as this module did, it throws at the first place it may not
+// watch (measured on Node 22: EACCES in /dev for a user, EPERM in /proc for root), so
+// no dropped stand-in was ever found on Linux; and a home folder of 3,000
+// folders costs 3,000 watches. There the worker looks instead: it goes through the folders a person
+// drops into (their home, the drives they mounted) and asks each one whether
+// the stand-in is in it, resting longer than it works, until it is found.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 
@@ -49,19 +56,38 @@ export interface DropLocation {
   ms: number;
 }
 
-/** Local drive roots worth watching: `C:\`, `D:\`, … Cheap — no process spawn. */
-export function localDriveRoots(): string[] {
-  if (process.platform !== 'win32') return [path.parse(process.cwd()).root];
-  const out: string[] = [];
-  for (let c = 'A'.charCodeAt(0); c <= 'Z'.charCodeAt(0); c++) {
-    const root = `${String.fromCharCode(c)}:\\`;
-    try {
-      if (fs.existsSync(root)) out.push(root);
-    } catch {
-      /* an unreadable drive letter is not a drop target */
+/**
+ * Where a drop is looked for: every local drive on Windows; elsewhere the
+ * person's home and the drives they mounted, never the root of the disk.
+ */
+export function dropRoots(platform: NodeJS.Platform = process.platform, home = os.homedir()): string[] {
+  if (platform === 'win32') {
+    const out: string[] = [];
+    for (let c = 'A'.charCodeAt(0); c <= 'Z'.charCodeAt(0); c++) {
+      const root = `${String.fromCharCode(c)}:\\`;
+      try {
+        if (fs.existsSync(root)) out.push(root);
+      } catch {
+        /* an unreadable drive letter is not a drop target */
+      }
     }
+    return out;
   }
-  return out;
+  const user = path.posix.basename(home);
+  const mounts = platform === 'darwin' ? ['/Volumes'] : [`/media/${user}`, `/run/media/${user}`, '/mnt'];
+  return [home, ...mounts.flatMap(foldersIn)];
+}
+
+/** The folders in `dir`, links left out (`/Volumes/Macintosh HD` is one, to `/`). */
+function foldersIn(dir: string): string[] {
+  try {
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => path.join(dir, e.name));
+  } catch {
+    return [];
+  }
 }
 
 export interface WatchOptions {
@@ -71,9 +97,25 @@ export interface WatchOptions {
   ignoreDirs: string[];
   /** Give up after this long. */
   timeoutMs?: number;
-  /** Roots to watch; defaults to every local drive. */
+  /** Where to look; defaults to dropRoots(). */
   roots?: string[];
+  /** Go through the folders instead of watching them; defaults to true where
+   *  the system has no recursive watch (Linux). */
+  walk?: boolean;
 }
+
+/**
+ * When a file came into being, as well as the disk can tell. A file system
+ * with no birth time (NFS, some FUSE and FAT drives) says 0, and a file of any
+ * age then passed for the stand-in just dropped. Its last change of any kind
+ * is no earlier than its making.
+ */
+export function bornMs(st: { birthtimeMs: number; ctimeMs: number }): number {
+  return st.birthtimeMs || st.ctimeMs;
+}
+
+/** A home with more folders than this is looked through no further. */
+const WALK_MAX_DIRS = 40_000;
 
 /**
  * The worker's whole program, as source.
@@ -85,13 +127,14 @@ export interface WatchOptions {
  * of code.
  *
  * The guard lives here, with the watching: what we handed the shell is known
- * exactly — an EMPTY file (or an empty directory), created inside this drag's
+ * exactly — an EMPTY file, created inside this drag's
  * window — so anything with content of its own belongs to somebody else and is
  * ignored. Without that, a file that merely shares the name (a backup job,
  * another download) would be treated as the drop and the user's file written
  * into that folder.
  */
 const WORKER_SOURCE = `
+const bornMs = ${bornMs.toString()};
 const fs = require('node:fs');
 const path = require('node:path');
 const { parentPort, workerData } = require('node:worker_threads');
@@ -109,41 +152,60 @@ function finish(loc) {
   parentPort.postMessage(loc);
 }
 
-for (const root of workerData.roots) {
-  try {
-    const w = fs.watch(root, { recursive: true }, (_event, file) => {
-      if (!file || done) return;
-      const rel = String(file);
-      if (!names.has(path.basename(rel).toLowerCase())) return;
-      const full = path.join(root, rel);
-      const lower = path.resolve(full).toLowerCase();
-      if (ignore.some((d) => lower.startsWith(d))) return;
-      let st;
-      try { st = fs.statSync(full); } catch (e) { return; }
-      if (st.isDirectory()) {
-        try { if (fs.readdirSync(full).length !== 0) return; } catch (e) { return; }
-      } else if (st.size !== 0) {
-        return;
-      }
-      if (st.birthtimeMs && st.birthtimeMs + 1000 < started) return;
-      finish({ dir: path.dirname(full), droppedPath: full, name: path.basename(full), ms: Date.now() - started });
-    });
-    w.on('error', () => { try { w.close(); } catch (e) {} });
-    watchers.push(w);
-  } catch (e) { /* a drive that refuses a recursive watch is skipped */ }
+function look(full) {
+  const lower = path.resolve(full).toLowerCase();
+  if (ignore.some((d) => lower.startsWith(d))) return;
+  let st;
+  try { st = fs.lstatSync(full); } catch (e) { return; }
+  if (!st.isFile() || st.size !== 0) return;
+  if (bornMs(st) + 1000 < started) return;
+  finish({ dir: path.dirname(full), droppedPath: full, name: path.basename(full), ms: Date.now() - started });
 }
 
 // ⚠ Readiness is ANNOUNCED, not assumed. Spawning a worker and arming five
 // recursive volume watchers takes a moment; a drag that starts before that is
 // a drag whose drop nobody is listening for. The main thread waits for this
 // line before it hands control to the OS.
-parentPort.postMessage({ ready: true, watching: watchers.length });
-if (watchers.length === 0) finish(null);
+if (workerData.walk) {
+  parentPort.postMessage({ ready: true, watching: 0 });
+  // Shallow folders first: a drop is on the desktop far more often than ten
+  // levels down. Hidden folders and package trees are not drop targets.
+  const rest = new Int32Array(new SharedArrayBuffer(4));
+  while (!done) {
+    const t = Date.now();
+    const queue = workerData.roots.slice();
+    for (let at = 0; at < queue.length && at < ${WALK_MAX_DIRS} && !done; at++) {
+      const dir = queue[at];
+      for (const n of workerData.names) look(path.join(dir, n));
+      if (done) break;
+      let entries;
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { continue; }
+      for (const e of entries) {
+        if (e.isDirectory() && e.name[0] !== '.' && e.name !== 'node_modules') queue.push(path.join(dir, e.name));
+      }
+    }
+    if (!done) Atomics.wait(rest, 0, 0, Math.max(250, 2 * (Date.now() - t)));
+  }
+} else {
+  for (const root of workerData.roots) {
+    try {
+      const w = fs.watch(root, { recursive: true }, (_event, file) => {
+        if (!file || done) return;
+        const rel = String(file);
+        if (names.has(path.basename(rel).toLowerCase())) look(path.join(root, rel));
+      });
+      w.on('error', () => { try { w.close(); } catch (e) {} });
+      watchers.push(w);
+    } catch (e) { /* a drive that refuses a recursive watch is skipped */ }
+  }
+  parentPort.postMessage({ ready: true, watching: watchers.length });
+  if (watchers.length === 0) finish(null);
+}
 parentPort.on('message', (m) => { if (m === 'cancel') finish(null); });
 `;
 
 /**
- * Watches for one of `names` to appear anywhere on the local drives.
+ * Waits for one of `names` to appear in one of the roots.
  *
  * Resolves with the location, or `null` on timeout/cancel. The worker is always
  * terminated — a recursive volume watcher left running is a stream of every
@@ -157,7 +219,7 @@ export function watchForDrop(opts: WatchOptions): {
   cancel: () => void;
 } {
   const started = Date.now();
-  const roots = opts.roots ?? localDriveRoots();
+  const roots = opts.roots ?? dropRoots();
   let settled = false;
   let worker: Worker | null = null;
   let timer: NodeJS.Timeout | undefined;
@@ -182,7 +244,13 @@ export function watchForDrop(opts: WatchOptions): {
     try {
       worker = new Worker(WORKER_SOURCE, {
         eval: true,
-        workerData: { names: opts.names, ignoreDirs: opts.ignoreDirs, roots, started },
+        workerData: {
+          names: opts.names,
+          ignoreDirs: opts.ignoreDirs,
+          roots,
+          started,
+          walk: opts.walk ?? (process.platform !== 'win32' && process.platform !== 'darwin'),
+        },
       });
     } catch {
       markReady();

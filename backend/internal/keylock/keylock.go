@@ -4,7 +4,10 @@
 // name ever locked.
 package keylock
 
-import "sync"
+import (
+	"context"
+	"sync"
+)
 
 // Map is a set of locks by key. The zero value is ready to use.
 type Map struct {
@@ -13,37 +16,52 @@ type Map struct {
 }
 
 type entry struct {
-	mu   sync.Mutex
+	held chan struct{} // holds one value while the key is held
 	refs int
 }
 
 // Lock waits until key is free, takes it, and answers the function that
 // gives it back (call it exactly once).
 func (m *Map) Lock(key string) (unlock func()) {
+	unlock, _ = m.LockCtx(context.Background(), key)
+	return unlock
+}
+
+// LockCtx is Lock for a caller that waits no longer than ctx lives. When ctx
+// ends first, its error is the answer and nothing is held (unlock is nil).
+func (m *Map) LockCtx(ctx context.Context, key string) (unlock func(), err error) {
 	m.mu.Lock()
 	if m.locks == nil {
 		m.locks = map[string]*entry{}
 	}
 	e := m.locks[key]
 	if e == nil {
-		e = &entry{}
+		e = &entry{held: make(chan struct{}, 1)}
 		m.locks[key] = e
 	}
 	e.refs++
 	m.mu.Unlock()
-	e.mu.Lock()
+	leave := func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		e.refs--
+		if e.refs == 0 {
+			delete(m.locks, key)
+		}
+	}
+	select {
+	case e.held <- struct{}{}:
+	case <-ctx.Done():
+		leave()
+		return nil, ctx.Err()
+	}
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			e.mu.Unlock()
-			m.mu.Lock()
-			e.refs--
-			if e.refs == 0 {
-				delete(m.locks, key)
-			}
-			m.mu.Unlock()
+			<-e.held
+			leave()
 		})
-	}
+	}, nil
 }
 
 // Len is the number of keys held or waited for (tests).

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/api"
 	"github.com/brf-tech/filex/backend/internal/api/handlers"
+	"github.com/brf-tech/filex/backend/internal/e2e"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/search"
@@ -48,7 +50,7 @@ func md5Of(b []byte) string {
 }
 
 func (d etagLocal) Stat(ctx context.Context, p string) (storage.Object, error) {
-	if d.failStat != nil && d.failStat.Load() {
+	if d.failStat != nil && d.failStat.Load() && path.Base(p) != e2e.MarkerName {
 		return storage.Object{}, storage.ErrUnsupported
 	}
 	o, err := d.Driver.Stat(ctx, p)
@@ -66,7 +68,8 @@ func (d etagLocal) Stat(ctx context.Context, p string) (storage.Object, error) {
 }
 
 // withEtagDriver wraps the fixture's resolver. The returned flag makes every
-// Stat fail from the moment it is set.
+// Stat fail from the moment it is set, but the one for an encrypted folder's
+// key file: while that is not known nothing is written at all.
 func withEtagDriver(fail *atomic.Bool) func(*api.Deps) {
 	return func(d *api.Deps) {
 		inner := d.StorageResolver
@@ -140,10 +143,10 @@ func TestOverwrite_SaveText_RecordsTheNewEtag(t *testing.T) {
 	assert.NotEqual(t, search.ContentFingerprint(before), search.ContentFingerprint(after))
 }
 
-// "New document" never overwrites a file — it refuses — but it does meet a
-// catalogue row whose file is gone, and it used to keep that row's etag for
-// bytes that no longer exist.
-func TestOverwrite_NewFile_OverAStaleRow_RecordsWhatLanded(t *testing.T) {
+// "New document" never overwrites a file, and a row whose file is not there
+// holds its name too: it may be an upload whose bytes are still on their way.
+// The row keeps what it says, and nothing is written.
+func TestOverwrite_NewFile_OverARowWithoutItsFile_IsRefused(t *testing.T) {
 	f := newStagedFixtureWith(t, withEtagDriver(nil))
 	stale, err := f.store.CreateNode(context.Background(), &model.Node{
 		StorageID: f.storage.ID, Name: "minutes.md", Path: "/minutes.md", StorageKey: "/minutes.md",
@@ -152,16 +155,16 @@ func TestOverwrite_NewFile_OverAStaleRow_RecordsWhatLanded(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	require.Equal(t, http.StatusOK, f.mutate(t, "newfile", map[string]any{
+	require.Equal(t, http.StatusConflict, f.mutate(t, "newfile", map[string]any{
 		"path": "main://", "name": "minutes", "type": "md",
 	}))
 
-	onDisk, err := os.ReadFile(filepath.Join(f.rootDir, "minutes.md"))
-	require.NoError(t, err)
+	_, err = os.Stat(filepath.Join(f.rootDir, "minutes.md"))
+	require.ErrorIs(t, err, os.ErrNotExist)
 	after := f.rowAt(t, "/minutes.md")
 	assert.Equal(t, stale.ID, after.ID)
-	assert.Equal(t, md5Of(onDisk), after.Etag)
-	assert.EqualValues(t, len(onDisk), after.Size)
+	assert.Equal(t, stale.Etag, after.Etag)
+	assert.EqualValues(t, stale.Size, after.Size)
 }
 
 // The public file-drop link writes through IngestFile.

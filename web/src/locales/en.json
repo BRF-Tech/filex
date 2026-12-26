@@ -208,7 +208,7 @@
       "authProviders": "Who can sign in, and how",
       "loginSecurity": "Wrong-password limits and lockouts",
       "encryption": "End-to-end encryption rules and approvals",
-      "protection": "Trash, versions, link life, drafts, antivirus",
+      "protection": "Trash, versions, link life, drafts, damaged files, antivirus",
       "apiMcp": "API keys for AI agents, and MCP",
       "plugins": "Storage plugins, apps and default apps",
       "external": "Editors and preview services filex connects to",
@@ -225,11 +225,13 @@
       "updates": "New releases and the update policy",
       "about": "Version and build",
       "aiAssistant": "The assistant in the explorer: provider, model, limits",
+      "aiSearch": "Search by meaning and tag suggestions: provider, model, index",
       "botProtection": "A captcha on sign-in, PINs and drop boxes",
       "templates": "The HTML of every mail and public page",
       "doctor": "Check server and storage health"
     },
     "aiAssistant": "AI assistant",
+    "aiSearch": "AI search",
     "botProtection": "Bot protection",
     "templates": "Templates",
     "doctor": "Diagnostics"
@@ -279,6 +281,7 @@
       "email_unverified": "Your identity provider did not confirm that your email address is verified, so your account is not opened by the address alone. Contact your administrator.",
       "account_pending": "Your account was opened and is waiting for your administrator's approval. Sign in again once it is approved.",
       "identity_mismatch": "This account is bound to another SSO identity. Contact your administrator.",
+      "address_unconfirmed": "There is an account with your email address, but nobody has confirmed that the address belongs to the person using it, so it is not opened for you. Ask your administrator to confirm it.",
       "email_unconfirmed": "Your email address is not confirmed yet. Open the link in the confirmation mail sent when you signed up, then sign in again."
     },
     "popup": {
@@ -303,7 +306,11 @@
       "signIn": "Sign in",
       "closed": "Sign-up is closed on this server. Ask whoever runs it for an account.",
       "errGeneric": "The account could not be created. Try again.",
-      "verifying": "Confirming your email address…",
+      "confirm": {
+        "title": "Confirm your email address",
+        "body": "Enter the password you chose when you signed up. If you did not sign up here, close this page: the link does nothing by itself.",
+        "submit": "Confirm"
+      },
       "again": "Sign up again",
       "done": {
         "verify_email": {
@@ -325,6 +332,20 @@
         "invalidBody": "The confirmation link is wrong, already used or too old. Sign up again to get a new one."
       }
     }
+  },
+  "confirmEmail": {
+    "title": "Confirm your email address",
+    "askBody": "You are signed in as {account}. Confirm the address only if this is your account and you asked for it.",
+    "notYou": "If you did not ask for this, close the page. Nothing changes.",
+    "signInBody": "Sign in to the account that asked for this address, then confirm it. The link works only in that account.",
+    "signIn": "Sign in",
+    "confirm": "Confirm the address",
+    "otherAccount": "Sign in to another account",
+    "doneTitle": "Your email address is confirmed",
+    "doneBody": "The address of your account is {email}.",
+    "continue": "Continue to filex",
+    "deadTitle": "This link does not work",
+    "deadBody": "The confirmation link is wrong, already used, replaced or too old. You can ask for a new one in your user settings, under Profile."
   },
   "newAccounts": {
     "title": "New accounts",
@@ -734,7 +755,7 @@
     "resetPasswordSubtitle": "Copy this password - it will not be shown again.",
     "resetPasswordOk": "Password reset",
     "resetPassword": "Reset password",
-    "resetPasswordConfirm": "Give \"{email}\" a new password? The current one stops working and every session of this account is signed out.",
+    "resetPasswordConfirm": "Give \"{email}\" a new password? The current one stops working, and every browser, phone and computer signed in to this account is signed out. API keys the person made keep working.",
     "passwordOptionalHint": "Optional - an account without a password signs in through SSO or with an API key",
     "createdOk": "User created",
     "createdRoleNotSet": "The account was created as a Viewer, but its role could not be set: {error}",
@@ -747,6 +768,11 @@
       "pendingSignUpTitle": "Signed up on the sign-in page and waits for an administrator. Switch the account on to approve it.",
       "unconfirmed": "Email not confirmed",
       "unconfirmedTitle": "Signed up on the sign-in page and has not opened the confirmation link mailed to the address yet. Switching the account on approves it without the confirmation.",
+      "address": "Address to confirm",
+      "addressTitle": "Nobody confirmed that this email address belongs to the person using the account. Until they open the link mailed to it, or an administrator confirms it, a first sign-in through SSO or a directory with this address is refused.",
+      "newAddress": "New address asked for",
+      "newAddressTitle": "The person using this account asked to change its address to {email}, and no mail could be sent to it. An administrator has to confirm it; until then the account keeps its address.",
+      "newAddressMailedTitle": "The person using this account asked to change its address to {email}. A confirmation link was mailed to it.",
       "directory": "Disabled by LDAP",
       "directoryTitle": "Disabled or no longer listed in the LDAP directory. Directory sync enables the account again when the directory does."
     },
@@ -760,12 +786,30 @@
       "enabledOk": "Account switched on",
       "directoryAbout": "Disabled by LDAP directory sync: the person is disabled in the directory, or no longer listed there. Their sessions, API keys and SFTP keys do not work. Sync enables the account again when the directory does; enabling it here keeps it on until an administrator or the directory switches it off again."
     },
+    "address": {
+      "title": "Email address to confirm",
+      "about": "The person using this account wrote the address {email} themselves, or may have, and nobody confirmed that it is theirs. They can go on using the account, and can confirm the address from their user settings. Until they do, or you confirm it, a first sign-in through SSO, a directory or a sign-in proxy with this address is refused.",
+      "confirm": "Confirm the address",
+      "confirmAsk": "Confirm that {email} belongs to the person using this account? From then on, whoever your identity provider or directory names by this address signs in to this account, with everything in it, and the account's password, open sessions and keys keep working. Confirm it only if you know that this is the same person.",
+      "bulk": "Confirm addresses ({count})",
+      "bulkTitle": "Confirm these addresses",
+      "bulkAsk": "Confirm that each address belongs to the person using the account? From then on, whoever your identity provider or directory names by it signs in to that account, with everything in it. Confirm only the ones you know.",
+      "bulkOk": "{count} address confirmed | {count} addresses confirmed",
+      "confirmedOk": "Address confirmed"
+    },
+    "newAddress": {
+      "title": "New email address asked for",
+      "about": "The person using this account asked to change its address to {email}. This server could not mail a confirmation link, so you decide. Until then the account keeps its address.",
+      "aboutMailed": "The person using this account asked to change its address to {email}. A confirmation link was mailed to it; the address changes when they open it. You can also decide here.",
+      "decline": "Turn down",
+      "declinedOk": "The account keeps its address"
+    },
     "sso": {
-      "title": "SSO identity",
-      "linked": "This account is bound to the SSO identity it first signed in with. Another identity with the same email address is refused.",
-      "unlink": "Remove SSO bind",
-      "unlinkConfirm": "Remove the SSO bind of \"{email}\"? Its next SSO sign-in is matched by its email address again, as a first sign-in is.",
-      "unlinkedOk": "SSO bind removed"
+      "title": "Sign-in identity",
+      "linked": "This account is bound to the person it first signed in as, through SSO, a directory, a sign-in proxy or an operating system account. Somebody else with the same email address is refused.",
+      "unlink": "Remove the bind",
+      "unlinkConfirm": "Remove the sign-in bind of \"{email}\"? Its next sign-in from outside is matched by its email address again, as a first sign-in is.",
+      "unlinkedOk": "Bind removed"
     },
     "quota": {
       "title": "Storage quota",
@@ -880,12 +924,13 @@
       "GB": "GB",
       "people": "people",
       "seconds": "seconds",
-      "streams": "streams"
+      "streams": "streams",
+      "files": "files"
     },
     "groups": {
       "general": {
         "title": "Server defaults",
-        "desc": "How this server behaves where nobody chose otherwise: its language, how often storages are scanned, unfinished uploads, the file cache and the thumbnail cache's upkeep."
+        "desc": "How this server behaves where nobody chose otherwise: its language, how often storages are scanned, unfinished uploads, the file cache, the thumbnail cache's upkeep and the locks on documents being edited."
       },
       "protection": {
         "title": "Before a file is overwritten",
@@ -937,6 +982,14 @@
       "thumbs_sweep_interval_minutes": {
         "label": "Tidy the thumbnail cache every",
         "hint": "How often the thumbnail cache is checked while tidying is on."
+      },
+      "file_locks_enabled": {
+        "label": "Show who is editing a document",
+        "hint": "A program that opens a document for editing can lock it, and other people see who has it open. Off, documents open without asking; WebDAV keeps its own locks."
+      },
+      "file_locks_per_user": {
+        "label": "Documents one person may keep locked",
+        "hint": "Counts the locks taken over WebDAV too."
       },
       "versions_on_overwrite": {
         "label": "Keep a version before overwriting",
@@ -998,6 +1051,15 @@
         "label": "Language of the default webhook",
         "hint": "The language the default webhook's messages are written in.",
         "none": "The server's default language"
+      },
+      "import_enabled": {
+        "label": "Import from Nextcloud",
+        "hint": "People can bring the files of their own Nextcloud account into a folder they may write to, from the New menu or their settings. Off, nobody can start an import; one that is running stops."
+      },
+      "import_allow_private": {
+        "label": "Allow a Nextcloud on the internal network",
+        "hint": "Off, an import reaches public addresses over https only. On, it also reaches private ones, and plain http is accepted for every address, public ones too.",
+        "risk": "Anybody who may import can have this server open an address they choose on the internal network. The server's own address stays closed either way."
       },
       "ftps_allow_plain": {
         "label": "Allow plain FTP on the FTPS endpoint",
@@ -1214,6 +1276,7 @@
       "start_tls": "StartTLS",
       "trusted_proxies": "Trusted proxies (CIDR)",
       "header_user": "User header",
+      "header_id": "Permanent ID header (empty = the user header)",
       "header_email": "Email header",
       "header_name": "Name header",
       "header_roles": "Roles header",
@@ -1760,7 +1823,7 @@
       "authProviders": "LDAP, Active Directory, SSO, OIDC, Keycloak, single sign-on",
       "loginSecurity": "brute force, lockout, IP addresses, trusted proxies",
       "encryption": "end-to-end, E2E",
-      "protection": "retention, versions, antivirus, ClamAV",
+      "protection": "retention, versions, antivirus, ClamAV, bit rot, checksum, SHA-256, scrub",
       "apiMcp": "API keys, MCP, AI agents",
       "plugins": "apps, extensions, store",
       "external": "ONLYOFFICE, draw.io, document server, editors",
@@ -1878,6 +1941,34 @@
     "one_entry": "Showing one item of the trash.",
     "one_entry_gone": "That item is no longer in the trash.",
     "show_all": "Show all",
+    "strays": {
+      "title": "Files without an entry",
+      "body": "A delete that was cut short (the server or the storage stopped in the middle) can leave files in the trash folder of a storage that this page has no entry for. Nobody knows whose they were or where they lay, only their names are left, so nothing removes them on its own: put them into a folder, or delete them for good.",
+      "storage": "Storage",
+      "pick": "Choose a storage",
+      "look": "Look for them",
+      "looking": "Looking…",
+      "go_on": "Go on looking",
+      "none": "No files without an entry on this storage.",
+      "none_so_far": "None so far. This trash is large: go on looking.",
+      "more": "Not all of this trash has been looked at yet.",
+      "partial": "A folder here has more files than are shown. Look again when these are dealt with.",
+      "recent": "{count} delete that is too recent, or still at work, is left out. | {count} deletes that are too recent, or still at work, are left out.",
+      "links": "{count} item is left out: a link, a folder this storage cannot tell from a link, or a name with a backslash. | {count} items are left out: links, folders this storage cannot tell from links, or names with a backslash.",
+      "found": "{count} file, {size} | {count} files, {size}",
+      "selected": "{count} selected",
+      "select_all": "Select all",
+      "select_none": "Clear selection",
+      "restore": "Put into a folder…",
+      "restore_title": "Put into which folder?",
+      "delete": "Delete for good",
+      "delete_title": "Delete for good?",
+      "delete_body": "{count} file ({size}) will be deleted from the storage. This cannot be undone. | {count} files ({size}) will be deleted from the storage. This cannot be undone.",
+      "working": "{done} of {total}…",
+      "restored": "{count} file put into {folder}. | {count} files put into {folder}.",
+      "deleted": "{count} file deleted for good. | {count} files deleted for good.",
+      "failed": "{count} file was left as it was: {reason} | {count} files were left as they were: {reason}"
+    },
     "held": {
       "title": "Deleted folders the trash cannot empty",
       "body": "{count} folder was deleted, but items that are not deleted are still under it. An older version of filex deleted the folder alone: the files are still in the storage, and the file manager shows the folder empty. The daily cleanup leaves it alone until you choose. | {count} folders were deleted, but items that are not deleted are still under them. An older version of filex deleted the folders alone: the files are still in the storage, and the file manager shows the folders empty. The daily cleanup leaves them alone until you choose.",
@@ -2055,7 +2146,7 @@
     "creds": "Demo account: {email} · password: {password}",
     "sandbox": "Shared sandbox - everything resets nightly; storages, plugins and apps are switched off here.",
     "adminHint": "The admin panel is read-only here for every account - run your own filex to change what it shows.",
-    "alsoIncluded": "Also included: apps - sandboxed WebAssembly add-ons installed through a permission review, with e-Signature, Convert, an office editor, filextext, draw.io, a video player and folder colors shipping alongside · an app you allow editing a file together, or a file of an encrypted folder, decrypted in your browser · language packs, right-to-left layout included · instance themes on the Appearance screen · the links you made, under My shares · uploaders - a key for ShareX, curl or a script that answers each upload with a link · every mail and public page an editable template · personal and team tags · symlinked folders · a view and sort remembered per folder · roles, groups and per-person exceptions, per-file and per-folder access, and apps' own permissions · multi-tenancy, each tenant with its own sign-in realm and able to run itself - its own sign-in providers, domain and certificate · OIDC SSO, LDAP / Active Directory and sign-in with a Windows or Linux account · sign-in attempt limits with an IP allow-list · in-place viewers and editors, Office in the office editor app or through ONLYOFFICE · thumbnails of office documents, SVG, HEIC, text and archives, and folders drawn with the files that came into them last · Default apps: which app opens a kind of file · creating a document from + New - Markdown, text, CSV and code anywhere, Word, Excel, PowerPoint and OpenDocument wherever ONLYOFFICE is connected or the office editor app is installed · a whole selection downloaded as one streamed archive · trash and versioning · replication · quotas · audit log · webhooks and in-app notifications · storage plugins · local storages watched live, and filex-watch for a disk on another machine · a persistent operation queue · a usage and cost view built from your storage provider's own daily report.",
+    "alsoIncluded": "Also included: apps - sandboxed WebAssembly add-ons installed through a permission review, with e-Signature, Convert, an office editor, filextext, draw.io, a video player and folder colors shipping alongside · an app you allow editing a file together, or a file of an encrypted folder, decrypted in your browser · language packs, right-to-left layout included · instance themes on the Appearance screen · the links you made, under My shares · uploaders - a key for ShareX, curl or a script that answers each upload with a link · every mail and public page an editable template · personal and team tags · many items renamed with one rule · search by meaning and suggested tags, over a model you choose · files brought over from a Nextcloud · symlinked folders · a view and sort remembered per folder · roles, groups and per-person exceptions, per-file and per-folder access, and apps' own permissions · multi-tenancy, each tenant with its own sign-in realm and able to run itself - its own sign-in providers, domain and certificate · OIDC SSO, LDAP / Active Directory and sign-in with a Windows or Linux account · sign-in attempt limits with an IP allow-list · in-place viewers and editors, Office in the office editor app or through ONLYOFFICE · thumbnails of office documents, SVG, HEIC, text and archives, and folders drawn with the files that came into them last · Default apps: which app opens a kind of file · creating a document from + New - Markdown, text, CSV and code anywhere, Word, Excel, PowerPoint and OpenDocument wherever ONLYOFFICE is connected or the office editor app is installed · a whole selection downloaded as one streamed archive · trash and versioning · replication · quotas · audit log · webhooks and in-app notifications · storage plugins · local storages watched live, and filex-watch for a disk on another machine · a persistent operation queue · a usage and cost view built from your storage provider's own daily report.",
     "features": {
       "storageTitle": "6 storage drivers, both directions",
       "storageBody": "Mount local disks, S3, SFTP, WebDAV, FTP/FTPS and SMB/NAS side by side as one tree - then reach that same tree back as S3, SFTP, FTPS, NFSv3 or WebDAV.",
@@ -2107,6 +2198,8 @@
     "type": {
       "content_index": "Content indexing",
       "content_ocr": "Text recognition (OCR)",
+      "ai_index": "AI search: a file",
+      "ai_backfill": "AI search: every file",
       "antivirus_scan": "Virus scan",
       "thumb": "Thumbnail",
       "copy": "Copy",
@@ -2124,7 +2217,7 @@
     "prefs": {
       "title": "Your notifications",
       "inApp": "In-app bell",
-      "inAppHint": "Turning this off empties your bell. Nothing stops being recorded - an admin still sees every event.",
+      "inAppHint": "Turning this off empties your bell, except for the notice of a new device on your account. Nothing stops being recorded - an admin still sees every event.",
       "browser": "Browser notifications",
       "browserHint": "Raise a notification outside the tab when something new arrives. Clicking it opens the file, folder or share it is about.",
       "enableBrowser": "Allow notifications",
@@ -2186,6 +2279,7 @@
       "file_trashed": "Moved to trash",
       "file_moved": "File moved",
       "share_created": "Share link created",
+      "share_downloaded": "Link downloaded",
       "drop_received": "Files received",
       "comment_added": "New comment",
       "e2e_escrow_used": "Escrow key used",
@@ -2212,11 +2306,13 @@
       "auth_fail_spike": "Failed sign-ins rising",
       "auth_provider_down": "Sign-in provider down",
       "ldap_legacy_account_elsewhere": "Old directory account in another tenant",
+      "file_damaged": "Damaged files found",
       "disk_full": "Disk full",
       "admin_test": "Test notification",
       "webhook_test": "Webhook test",
       "tenant_domain_suspended": "Own domain stopped working",
       "tenant_domain_restored": "Own domain works again",
+      "device_connected": "New device connected",
       "permission_gaps": "Role may have lost a permission",
       "notification_digest": "Notification digest",
       "captcha_fallback": "Bot protection fell back to the local check",
@@ -2470,7 +2566,8 @@
       "archive": "Archive",
       "archiveCreate": "Creating archive",
       "archiveExtract": "Extracting archive",
-      "thumbs": "Repairing thumbnails"
+      "thumbs": "Repairing thumbnails",
+      "import": "Importing"
     },
     "progress": "{done} / {total} files · {percent}%",
     "progressPercent": "{percent}%",
@@ -2534,6 +2631,7 @@
       "archive_created": "Archive creation completed",
       "archive_extracted": "Archive extraction completed",
       "share_created": "Share link created",
+      "share_downloaded": "A share link was downloaded for the first time (only for links whose creator asked to be told)",
       "drop_received": "File received through a public request link",
       "comment_added": "Comment added to a file or folder",
       "e2e_escrow_used": "Encrypted folder opened with the escrow key instead of its password",
@@ -2541,7 +2639,8 @@
       "e2e_request_created": "Encryption request - someone asked to encrypt a folder or a file under the approval policy",
       "e2e_request_decided": "Encryption request approved or rejected by an administrator",
       "plugin_notice": "App notification - an installed app sent a message (signature request, finished job, …)",
-      "notification_digest": "Notification digest - one person's held notifications, told together at the end of their window (sent only to a target that ticks it)"
+      "notification_digest": "Notification digest - one person's held notifications, told together at the end of their window (sent only to a target that ticks it)",
+      "device_connected": "Device connected - a phone, a computer or an app was let into a person's account, with the address it came from (sent only to a target that ticks it)"
     },
     "secretSet": "Secret set",
     "secretUnset": "No secret",
@@ -2602,6 +2701,31 @@
       "desc": "A new document is a draft until its first save: it waits in the Drafts of the person who made it, where nobody else can see it, and nothing is created in its folder until it is saved. This is how many drafts one person may keep; at the limit, New document asks them to save or delete some first.",
       "label": "Drafts per person",
       "hint": "Between {min} and {max}. Default 50. Takes effect at once, with no restart."
+    },
+    "fileCheck": {
+      "title": "Damaged file check",
+      "desc": "Reads the stored files again, slowly and in the background, and compares each with the SHA-256 recorded for it. A file that no longer matches was damaged on its storage. Nothing is changed or deleted. A file without a recorded SHA-256 gets one the first time it is read.",
+      "enable": "Check stored files",
+      "enableHint": "Off by default: every stored byte is read, and some cloud storages charge for that. It starts within a minute.",
+      "rate": "Reads at most (MB per second)",
+      "every": "Days between checks",
+      "range": "Between {min} and {max}",
+      "never": "No check has run yet.",
+      "running": "Check started {when}. Files read so far: {files} ({size}).",
+      "paused": "Stopped part way. Turn it on to go on from the same place.",
+      "finished": "Last check finished {when}. Files read: {files} ({size}).",
+      "recorded": "Got a SHA-256: {n}",
+      "unread": "Could not be read: {n}",
+      "skipped": "Left out: {n} (changed on the storage, or the storage is turned off)",
+      "leftOut": "Storages that did not answer, so the rest of their files were left out: {names}",
+      "none": "No damaged file is known.",
+      "damaged": "{n} damaged file | {n} damaged files",
+      "damagedHint": "Open the file's versions and restore an earlier one, or put back a copy from a backup. The file leaves this list once it is replaced. A file whose program puts its old date back after a change, such as an encrypted container (VeraCrypt), is listed too and is not damaged.",
+      "shown": "The newest {n} are listed.",
+      "colFile": "File",
+      "colStorage": "Storage",
+      "colSize": "Size",
+      "colFound": "Found on"
     },
     "av": {
       "title": "Antivirus",
@@ -3851,6 +3975,7 @@
         "archive_created": "An archive finishes being created",
         "archive_extracted": "An archive finishes extracting",
         "share_created": "Someone creates a share link",
+        "share_downloaded": "A link you asked to be told about is first downloaded",
         "drop_received": "A file arrives through a request link",
         "comment_added": "Someone comments on a file",
         "e2e_escrow_used": "An encrypted folder is opened with the escrow key",
@@ -4955,6 +5080,55 @@
     "retentionHint": "Counted from a conversation's last use; then it is deleted. A person can delete theirs at any time.",
     "saved": "AI assistant settings saved"
   },
+  "aiSearchAdmin": {
+    "title": "AI search",
+    "subtitle": "Finding files by what they are about, and suggested tags, with a model you choose.",
+    "search": "Search by meaning",
+    "searchHint": "Off by default. On, the search can also find files by what they are about, in other words than the file's own. Turning it off removes the index.",
+    "tags": "Tag suggestions",
+    "tagsHint": "Off by default. On, a person can ask which tags fit a file. A suggestion is only that: a tag is added when the person accepts it.",
+    "noIndex": "This server runs without a search index or a job queue, so there is nothing to search by meaning. Tag suggestions need the index too.",
+    "noContent": "Search in file contents is off, so filex reads no text from files and there is nothing to index. Turn it on here:",
+    "sent": {
+      "title": "What is sent, and where",
+      "to": "Everything below goes to this address and to no other:",
+      "nowhere": "no provider chosen",
+      "search": "Search by meaning: the first {chars} characters of the text of every file filex can read, when it is new or changed; and the words of every search by meaning.",
+      "tags": "Tag suggestions: when a person asks for them, that file's name, the first {chars} characters of its text and the names of the tags that person can see.",
+      "never": "Never sent: encrypted folders and files, the vault, files in the trash, who asked, and where a file is."
+    },
+    "providerHelp": {
+      "ollama": "A local Ollama server: nothing leaves your network. If it is on this server or your own network, tick the box below.",
+      "openai": "OpenAI - or any server that speaks its API (OpenRouter, vLLM, LM Studio): set its address."
+    },
+    "allowPrivate": "The address is on my own network",
+    "allowPrivateHint": "Without this, filex refuses to connect to this server or a private address.",
+    "keyLost": "The stored key belongs to the previous address. It is removed when you save; type the key for this one.",
+    "confirmPlain": "I understand: send everything to this address unencrypted",
+    "embed_model": "Model for search by meaning",
+    "embed_model_hint": "An embedding model, such as nomic-embed-text or text-embedding-3-small. Another model means indexing every file again.",
+    "tag_model": "Model for tag suggestions",
+    "tag_model_hint": "A chat model. A small one is enough.",
+    "index": {
+      "title": "Index",
+      "indexed": "{count} file indexed | {count} files indexed",
+      "waiting": "{count} to be indexed again",
+      "refused": "{count} refused by the provider",
+      "full": "The index holds as many files as the limit below allows; other files are not found by meaning.",
+      "paused": "The provider failed, so indexing is paused. It tries again in about {minutes} min.",
+      "rebuild": "Index everything again",
+      "rebuildHint": "Files are indexed on their own when they change. Indexing everything again sends every file's text once more.",
+      "rebuilding": "Indexing started again"
+    },
+    "limits": "Limits",
+    "maxFileChars": "Characters indexed per file",
+    "maxFileCharsHint": "The start of the file is read up to here. A change indexes every file again.",
+    "tagChars": "Characters sent per tag suggestion",
+    "maxFiles": "Files in the index",
+    "maxFilesHint": "Every search compares with all of them: a larger index is a slower search.",
+    "indexPerMinute": "Indexing requests per minute",
+    "saved": "AI search settings saved"
+  },
   "botProtection": {
     "title": "Bot protection",
     "subtitle": "A check on the forms anybody can reach without an account: the sign-in, a link's PIN, a file request's drop box. When the server cannot reach the provider, the browser does a short check of its own instead.",
@@ -5097,6 +5271,8 @@
       "mail_smtp_test": "SMTP test",
       "mail_cloud_verify": "Cloud sign-up code",
       "mail_account_verify": "Sign-up confirmation",
+      "mail_email_change": "Email address confirmation",
+      "mail_email_changed": "Email address change, to the earlier address",
       "mail_app": "A mail an app sends",
       "page_layout": "Page layout (every page below)",
       "page_pin": "PIN gate",

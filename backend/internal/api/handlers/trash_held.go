@@ -157,6 +157,12 @@ func (h *Trash) reattach(w http.ResponseWriter, r *http.Request, n *model.Node) 
 	// at a time.
 	ctx, cancel := detachedMutation(r.Context())
 	defer cancel()
+	done, err := h.placeTurn(r.Context(), n.StorageID, n.ID)
+	if err != nil {
+		writeDriverErr(w, r, "restore", err)
+		return trash.ReattachResult{}, false
+	}
+	defer done()
 	release, err := rowgate.HoldCtx(r.Context(), n.StorageID, h.Service.RestoreFence(ctx, n.StorageID, n.ID)...)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})

@@ -777,10 +777,10 @@ export const CONCEPTS = [
     // cannot import out of the web app. `web/src/components/LogoMark.vue` is a
     // re-export and holds no path data.
     home: ['packages/core/src/components/LogoMark.vue'],
-    tell: /M7 11a2 2 0 0 1 2-2h5l2 2h7/,
+    tell: /M7\.11 9\.04h6\.22l2\.07 2/,
     roots: ['packages/core/src', 'web/src', 'backend/internal', 'desktop/ui', 'site'],
     ext: ['.ts', '.vue', '.go', '.html', '.svg'],
-    fix: 'generate the copy from LogoMark (the repo already syncs assets in scripts/sync-site-assets.mjs); do not re-type the path data',
+    fix: 'write the copy with scripts/sync-brand-mark.mjs (add the file to its list); do not re-type the path data',
   },
 ];
 

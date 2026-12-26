@@ -70,7 +70,7 @@ function mapStatus(op: PendingOp): OperationStatus {
 }
 
 const DRAWN_KINDS: ReadonlySet<string> = new Set([
-  'copy', 'move', 'delete', 'rename', 'restore', 'purge', 'plugin', 'archive-create', 'archive-extract',
+  'copy', 'move', 'delete', 'rename', 'restore', 'purge', 'plugin', 'archive-create', 'archive-extract', 'import',
 ]);
 
 /** A queue kind the center can draw. Anything it has no glyph for is shown as
@@ -79,6 +79,7 @@ function mapKind(op: PendingOp): OperationKind {
   if (isUploadCommit(op)) return 'upload';
   if (op.op_type === 'trash-empty') return 'trash';
   if (op.op_type === 'thumb-repair') return 'thumbs';
+  if (op.op_type === 'rename-batch') return 'rename';
   return (DRAWN_KINDS.has(op.op_type) ? op.op_type : 'plugin') as OperationKind;
 }
 
@@ -92,7 +93,7 @@ function isPluginJob(op: PendingOp): boolean {
 function mayCancel(op: PendingOp): boolean {
   if (op.transfer) return op.cancellable;
   if (op.status !== 'pending' && op.status !== 'running') return false;
-  if (op.op_type === 'archive-create' || op.op_type === 'archive-extract') return op.cancellable;
+  if (op.op_type === 'archive-create' || op.op_type === 'archive-extract' || op.op_type === 'import') return op.cancellable;
   if (isPluginJob(op)) return true;
   return (op.op_type === 'trash-empty' || op.op_type === 'thumb-repair') && props.callerAdmin === true;
 }
@@ -108,6 +109,8 @@ const percentOf = (op: PendingOp): number | null => opPercent(op);
  */
 function nameOf(op: PendingOp): string {
   if (op.op_type === 'trash-empty' || op.op_type === 'thumb-repair') return '';
+  // Many names at once: how many, not the first of them.
+  if (op.op_type === 'rename-batch') return t('opc.rename_items', { n: op.progress_total || op.source_count });
   const named = op.label || op.target_path || op.source_dir || '';
   if (named) return named;
   if (op.op_type === 'restore' || op.op_type === 'purge') {
@@ -170,7 +173,8 @@ function publish(op: PendingOp): Parameters<OperationsStore['restore']>[1][numbe
       pausable: op.can_pause === true,
       resumable: op.can_resume === true,
       pauseState: op.status === 'paused' || op.status === 'pausing' ? op.status : undefined,
-      message: op.message ?? null,
+      // Why a job on hold does not go on by itself (the server says it).
+      message: (op.status === 'paused' ? op.error_text : null) ?? op.message ?? null,
       ...savingOf(op),
       outputs: (op.outputs ?? []).map((o) => o.path),
       outputMode: (isPluginJob(op) ? props.outputModeOf?.(op) : undefined) ?? null,

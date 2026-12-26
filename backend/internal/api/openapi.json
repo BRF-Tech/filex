@@ -83,6 +83,9 @@
       "name": "Server"
     },
     {
+      "name": "Import"
+    },
+    {
       "name": "Assistant"
     },
     {
@@ -1039,9 +1042,6 @@
                   },
                   "compression": {
                     "type": "integer"
-                  },
-                  "allow_plaintext": {
-                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -1115,9 +1115,6 @@
                   },
                   "password": {
                     "type": "string"
-                  },
-                  "allow_plaintext": {
-                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -2188,6 +2185,10 @@
                   },
                   "max_downloads": {
                     "type": "integer"
+                  },
+                  "notify_download": {
+                    "type": "boolean",
+                    "description": "One notification to the link's creator when it is first downloaded (default false)."
                   }
                 },
                 "required": [
@@ -2440,9 +2441,6 @@
                     "type": "string",
                     "description": "A storage path, `<storage>://<path>` (the storage root is `<storage>://`).",
                     "example": "docs://reports/q3.xlsx"
-                  },
-                  "allow_plaintext": {
-                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -2507,10 +2505,6 @@
                   },
                   "content_base64": {
                     "type": "string"
-                  },
-                  "allow_plaintext": {
-                    "type": "boolean",
-                    "description": "Write plain bytes into an end-to-end encrypted folder on purpose."
                   }
                 },
                 "required": [
@@ -2584,9 +2578,6 @@
                   "max_bytes": {
                     "type": "integer",
                     "format": "int64"
-                  },
-                  "allow_plaintext": {
-                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -2652,9 +2643,6 @@
                     "type": "string",
                     "description": "A storage path, `<storage>://<path>` (the storage root is `<storage>://`).",
                     "example": "docs://reports/q3.xlsx"
-                  },
-                  "allow_plaintext": {
-                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -3119,6 +3107,61 @@
         },
         "x-filex-token-verb": "read",
         "x-filex-token-permission": "comments:write"
+      }
+    },
+    "/api/files/conflict-copy": {
+      "post": {
+        "operationId": "tellConflictCopy",
+        "summary": "Tell the other person that both versions were kept",
+        "description": "For a client that saves files itself: it met somebody else's save of `path` and kept both, one of them beside it as `<name> (conflict <date>).<ext>` or `<name> (server copy <date>).<ext>`. The person who saved the document before is told in the bell. `204` whether somebody was told or not; once per copy, which the caller has to have made in the last ten minutes.",
+        "tags": [
+          "Files"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "The document, `<storage>://<path>`."
+                  },
+                  "copy": {
+                    "type": "string",
+                    "description": "The name of the copy, in the same folder."
+                  },
+                  "theirs": {
+                    "type": "string",
+                    "enum": [
+                      "name",
+                      "copy"
+                    ],
+                    "description": "Which of the two is the other person's: the one under the document's name, or the copy."
+                  }
+                },
+                "required": [
+                  "path",
+                  "copy",
+                  "theirs"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Received."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/API.md#conflict-copies"
+        },
+        "x-filex-token-verb": "write"
       }
     },
     "/api/files/copy": {
@@ -4707,6 +4750,254 @@
         "x-filex-token-verb": "read"
       }
     },
+    "/api/files/locks": {
+      "get": {
+        "operationId": "getFileLock",
+        "summary": "Who is editing a file",
+        "description": "The lock on a file, and for a folder the locks on what is in it, as far as the caller may read it.",
+        "tags": [
+          "Files"
+        ],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{lock: null | {name, since, mine, may_break, message}, inside: [{path, name, since, mine}]}`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/API.md#file-locks"
+        },
+        "x-filex-token-verb": "read"
+      },
+      "post": {
+        "operationId": "lockFile",
+        "summary": "Take a lock on a file before editing it",
+        "description": "423 `file_locked` says who has it. 501 `file_locks_off` where the server has them switched off, 503 when the locks cannot be read: open the file without one.",
+        "tags": [
+          "Files"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "The file, `<storage>://<path>`."
+                  },
+                  "client": {
+                    "type": "string",
+                    "enum": [
+                      "mount"
+                    ]
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "The computer's name. Shown only to the holder."
+                  },
+                  "device": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "A random id this computer keeps, which tells two computers of one name apart. Shown only to the holder."
+                  }
+                },
+                "required": [
+                  "path",
+                  "client"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{token, lease_seconds, renew_seconds, expires_at}`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/API.md#file-locks"
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
+    "/api/files/locks/renew": {
+      "post": {
+        "operationId": "renewFileLocks",
+        "summary": "Keep locks",
+        "description": "One entry per token. A lock that is over says why: `expired`, `broken`, `taken` or `denied`.",
+        "tags": [
+          "Files"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tokens": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 500
+                  }
+                },
+                "required": [
+                  "tokens"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{locks: [{token, expires_at} | {token, lost, by, message}]}`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/API.md#file-locks"
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
+    "/api/files/locks/release": {
+      "post": {
+        "operationId": "releaseFileLocks",
+        "summary": "Let go of locks",
+        "description": "A token that names no lock is no error.",
+        "tags": [
+          "Files"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tokens": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 500
+                  }
+                },
+                "required": [
+                  "tokens"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Released."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/API.md#file-locks"
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
+    "/api/files/locks/break": {
+      "post": {
+        "operationId": "breakFileLock",
+        "summary": "End somebody's lock",
+        "description": "For the holder, the owner of the file or of the folder, and an administrator. On a folder, the locks on what is in it as well.",
+        "tags": [
+          "Files"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "The file, `<storage>://<path>`."
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{broken, refused}`: how many were ended, and how many are not the caller's to end.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/API.md#file-locks"
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
     "/api/files/manager": {
       "get": {
         "operationId": "managerGet",
@@ -4796,11 +5087,11 @@
       },
       "post": {
         "operationId": "managerPost",
-        "summary": "Change the files (`?action=`): newfolder, newfile, rename, move, delete, upload, allowed",
+        "summary": "Change the files (`?action=`): newfolder, newfile, rename, rename-preview, rename-batch, rename-undo, move, delete, upload, allowed",
         "tags": [
           "Files"
         ],
-        "description": "The body depends on the action: newfolder `{path, name}`; rename `{path, item, name}` (a taken name is `409 NAME_TAKEN`, never a replace; optional `expect`, `<size>:<mtime ms>`: `412 PRECONDITION_FAILED` when the file is no longer that version, else the answer's `X-Filex-Version` names the file as it is under its new name); move `{path, items:[{path}]}` (one storage; a taken name gets a free one); delete `{path, items:[{path}]}` (to the trash); upload is multipart (`path`, `file[]`, optional `expect`). A token needs `write` (`delete` for delete, `read` for allowed).",
+        "description": "The body depends on the action: newfolder `{path, name}`; rename `{path, item, name}` (a taken name is `409 NAME_TAKEN`, never a replace; optional `expect`, `<size>:<mtime ms>`: `412 PRECONDITION_FAILED` when the file is no longer that version, else the answer's `X-Filex-Version` names the file as it is under its new name); rename-preview `{items:[{path}], rule, tz}` names many items without renaming, rename-batch takes the same body with the preview's `plan` and is one job (`202 {op}`), rename-undo `{op}` puts a finished one back; move `{path, items:[{path}]}` (one storage; a taken name gets a free one); delete `{path, items:[{path}]}` (to the trash); upload is multipart (`path`, `file[]`, optional `expect`). A token needs `write` (`delete` for delete, `read` for allowed and rename-preview).",
         "parameters": [
           {
             "name": "action",
@@ -4811,6 +5102,9 @@
                 "newfolder",
                 "newfile",
                 "rename",
+                "rename-preview",
+                "rename-batch",
+                "rename-undo",
                 "move",
                 "delete",
                 "upload",
@@ -4852,7 +5146,7 @@
             }
           },
           "202": {
-            "description": "Queued (`queued=1`).",
+            "description": "Queued (`queued=1`, rename-batch, rename-undo).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4862,7 +5156,7 @@
             }
           },
           "409": {
-            "description": "rename: `NAME_TAKEN` - nothing moved.",
+            "description": "rename: `NAME_TAKEN` - nothing moved. rename-batch, rename-undo: a code of its own, and the names in `preview`; nothing was renamed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5420,6 +5714,82 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FileTags"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "read"
+      }
+    },
+    "/api/files/manager/tags/suggest": {
+      "post": {
+        "operationId": "suggestTags",
+        "summary": "Tags that would fit a file",
+        "tags": [
+          "Tags"
+        ],
+        "description": "Asks the AI provider the administrator set, with the file's name, the start of its text and the names of the tags the caller can see. Writes nothing: a suggestion the person accepts is set with `POST /api/files/manager/tags`. Where `capabilities.ai_search.tags` is true; 409 `aisearch_tags_off` elsewhere, `aisearch_encrypted` for an encrypted file, `aisearch_no_text` for one filex has no text of.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "node_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  }
+                },
+                "required": [
+                  "node_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The suggestions, none of them on the file yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "node_id": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "suggestions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "key": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string",
+                            "description": "similar (a tag on files like this one) or model."
+                          },
+                          "exists": {
+                            "type": "boolean",
+                            "description": "The caller already sees a tag of this name."
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -8511,7 +8881,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "name, content or all."
+            "description": "name, content, all, or meaning (search by meaning, where `capabilities.ai_search.meaning` is true; 409 `aisearch_off` elsewhere)."
           },
           {
             "name": "storage_id",
@@ -9705,6 +10075,1007 @@
         "x-filex-token-verb": "write"
       }
     },
+    "/api/files/imports": {
+      "get": {
+        "operationId": "importsList",
+        "summary": "The person's imports and connected accounts",
+        "description": "What the import dialog opens on. `can_store` is false while the server has no secret key (`FILEX_SECRET_KEY`) to seal a credential with. A credential is never in an answer: `connected` says whether the server has one. A person only: a session or the person's own API key without a `root:`, never an app's (`403`). Answers while imports are switched off, with `enabled` false.",
+        "tags": [
+          "Import"
+        ],
+        "responses": {
+          "200": {
+            "description": "The list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "can_store": {
+                      "type": "boolean"
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer"
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          },
+                          "login": {
+                            "type": "string"
+                          },
+                          "account": {
+                            "type": "string"
+                          },
+                          "keep": {
+                            "type": "boolean"
+                          },
+                          "connected": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "imports": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer"
+                          },
+                          "source_id": {
+                            "type": "integer"
+                          },
+                          "source_path": {
+                            "type": "string"
+                          },
+                          "dest": {
+                            "type": "string"
+                          },
+                          "conflict": {
+                            "type": "string",
+                            "enum": [
+                              "skip",
+                              "overwrite",
+                              "keep_both"
+                            ]
+                          },
+                          "op_id": {
+                            "type": "integer"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "running": {
+                            "type": "boolean"
+                          },
+                          "error_code": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "counts": {
+                            "type": "object",
+                            "properties": {
+                              "found": {
+                                "type": "integer"
+                              },
+                              "found_bytes": {
+                                "type": "integer"
+                              },
+                              "folders": {
+                                "type": "integer"
+                              },
+                              "copied": {
+                                "type": "integer"
+                              },
+                              "unchanged": {
+                                "type": "integer"
+                              },
+                              "skipped": {
+                                "type": "integer"
+                              },
+                              "failed": {
+                                "type": "integer"
+                              },
+                              "here_bytes": {
+                                "type": "integer"
+                              }
+                            }
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "finished_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "read",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/IMPORT-NEXTCLOUD.md#api"
+        }
+      },
+      "post": {
+        "operationId": "importsCreate",
+        "summary": "Start an import",
+        "description": "Copies `source_folder` of a connected account (`\"\"`: everything) into `dest` (`storage://folder`, made if it is not there) as an operation of the queue. `conflict` says what happens to a file whose name is taken: `skip`, `overwrite` or `keep_both`. `keep` keeps the credential after a complete run, so the import can run again. Needs `files.create` at the destination. One import runs at a time for a person: `409 import_running`. A person only: a session or the person's own API key without a `root:`, never an app's (`403`). Switched off by the administrator: `403 import_disabled`.",
+        "tags": [
+          "Import"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "source_id": {
+                    "type": "integer"
+                  },
+                  "source_folder": {
+                    "type": "string"
+                  },
+                  "dest": {
+                    "type": "string"
+                  },
+                  "conflict": {
+                    "type": "string",
+                    "enum": [
+                      "skip",
+                      "overwrite",
+                      "keep_both"
+                    ]
+                  },
+                  "keep": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "source_id",
+                  "dest"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The import and its operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "import": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "source_id": {
+                          "type": "integer"
+                        },
+                        "source_path": {
+                          "type": "string"
+                        },
+                        "dest": {
+                          "type": "string"
+                        },
+                        "conflict": {
+                          "type": "string",
+                          "enum": [
+                            "skip",
+                            "overwrite",
+                            "keep_both"
+                          ]
+                        },
+                        "op_id": {
+                          "type": "integer"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "running": {
+                          "type": "boolean"
+                        },
+                        "error_code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "counts": {
+                          "type": "object",
+                          "properties": {
+                            "found": {
+                              "type": "integer"
+                            },
+                            "found_bytes": {
+                              "type": "integer"
+                            },
+                            "folders": {
+                              "type": "integer"
+                            },
+                            "copied": {
+                              "type": "integer"
+                            },
+                            "unchanged": {
+                              "type": "integer"
+                            },
+                            "skipped": {
+                              "type": "integer"
+                            },
+                            "failed": {
+                              "type": "integer"
+                            },
+                            "here_bytes": {
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "finished_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "op": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/IMPORT-NEXTCLOUD.md#api"
+        }
+      }
+    },
+    "/api/files/imports/connect": {
+      "post": {
+        "operationId": "importsConnect",
+        "summary": "Begin a sign-in at a Nextcloud",
+        "description": "Starts Nextcloud's Login Flow v2. The person opens `login_url` in their browser and allows filex there; ask `POST /api/files/imports/connect/{key}` with `sign_in` until it answers. An address the server may not open is `400`. A person only: a session or the person's own API key without a `root:`, never an app's (`403`). Switched off by the administrator: `403 import_disabled`.",
+        "tags": [
+          "Import"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Where to sign in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sign_in": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "login_url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/IMPORT-NEXTCLOUD.md#api"
+        }
+      }
+    },
+    "/api/files/imports/connect/{key}": {
+      "post": {
+        "operationId": "importsConnectPoll",
+        "summary": "Whether the sign-in was allowed",
+        "description": "`pending` until the person has allowed it, then the connected account. One question at a time: Nextcloud hands the credential out once. A sign-in that ran out is `410`. A person only: a session or the person's own API key without a `root:`, never an app's (`403`). Switched off by the administrator: `403 import_disabled`.",
+        "tags": [
+          "Import"
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The state of the sign-in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "pending": {
+                      "type": "boolean"
+                    },
+                    "source": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "provider": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        },
+                        "login": {
+                          "type": "string"
+                        },
+                        "account": {
+                          "type": "string"
+                        },
+                        "keep": {
+                          "type": "boolean"
+                        },
+                        "connected": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/IMPORT-NEXTCLOUD.md#api"
+        }
+      }
+    },
+    "/api/files/imports/sources": {
+      "post": {
+        "operationId": "importsConnectPassword",
+        "summary": "Connect with an app password",
+        "description": "For a person who made an app password in their Nextcloud themselves. It is checked there before it is stored, sealed. A person only: a session or the person's own API key without a `root:`, never an app's (`403`). Switched off by the administrator: `403 import_disabled`.",
+        "tags": [
+          "Import"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "login": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url",
+                  "login",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The connected account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "provider": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        },
+                        "login": {
+                          "type": "string"
+                        },
+                        "account": {
+                          "type": "string"
+                        },
+                        "keep": {
+                          "type": "boolean"
+                        },
+                        "connected": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/IMPORT-NEXTCLOUD.md#api"
+        }
+      }
+    },
+    "/api/files/imports/sources/{id}/folders": {
+      "get": {
+        "operationId": "importsFolders",
+        "summary": "The folders in one folder of the account",
+        "description": "`files` and `bytes` are the files directly in it. Someone else's account is `404`. A person only: a session or the person's own API key without a `root:`, never an app's (`403`). Switched off by the administrator: `403 import_disabled`.",
+        "tags": [
+          "Import"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "in",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The folder, from the account's root. Empty: the root."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The folders.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "in": {
+                      "type": "string"
+                    },
+                    "folders": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "files": {
+                      "type": "integer"
+                    },
+                    "bytes": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "read",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/IMPORT-NEXTCLOUD.md#api"
+        }
+      }
+    },
+    "/api/files/imports/sources/{id}/disconnect": {
+      "post": {
+        "operationId": "importsDisconnect",
+        "summary": "Forget the credential of an account",
+        "description": "Deletes the stored credential, and asks the Nextcloud to withdraw the app password. Its imports stay in the list; to run one again the person signs in again. `409 import_running` while one runs. Works while imports are switched off.",
+        "tags": [
+          "Import"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account, no longer connected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "provider": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        },
+                        "login": {
+                          "type": "string"
+                        },
+                        "account": {
+                          "type": "string"
+                        },
+                        "keep": {
+                          "type": "boolean"
+                        },
+                        "connected": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/IMPORT-NEXTCLOUD.md#api"
+        }
+      }
+    },
+    "/api/files/imports/{id}": {
+      "get": {
+        "operationId": "importsGet",
+        "summary": "One import",
+        "description": "Someone else's is `404`. A person only: a session or the person's own API key without a `root:`, never an app's (`403`). Switched off by the administrator: `403 import_disabled`.",
+        "tags": [
+          "Import"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The import.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "import": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "source_id": {
+                          "type": "integer"
+                        },
+                        "source_path": {
+                          "type": "string"
+                        },
+                        "dest": {
+                          "type": "string"
+                        },
+                        "conflict": {
+                          "type": "string",
+                          "enum": [
+                            "skip",
+                            "overwrite",
+                            "keep_both"
+                          ]
+                        },
+                        "op_id": {
+                          "type": "integer"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "running": {
+                          "type": "boolean"
+                        },
+                        "error_code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "counts": {
+                          "type": "object",
+                          "properties": {
+                            "found": {
+                              "type": "integer"
+                            },
+                            "found_bytes": {
+                              "type": "integer"
+                            },
+                            "folders": {
+                              "type": "integer"
+                            },
+                            "copied": {
+                              "type": "integer"
+                            },
+                            "unchanged": {
+                              "type": "integer"
+                            },
+                            "skipped": {
+                              "type": "integer"
+                            },
+                            "failed": {
+                              "type": "integer"
+                            },
+                            "here_bytes": {
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "finished_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "read",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/IMPORT-NEXTCLOUD.md#api"
+        }
+      },
+      "delete": {
+        "operationId": "importsDelete",
+        "summary": "Remove an import from the list",
+        "description": "The files it brought stay. `409 import_running` while it runs.",
+        "tags": [
+          "Import"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/IMPORT-NEXTCLOUD.md#api"
+        }
+      }
+    },
+    "/api/files/imports/{id}/run": {
+      "post": {
+        "operationId": "importsRunAgain",
+        "summary": "Run an import again",
+        "description": "Copies what is new or changed there and what failed before; a file already brought and unchanged is not read again. `409 import_signed_out` when the credential is gone. A person only: a session or the person's own API key without a `root:`, never an app's (`403`). Switched off by the administrator: `403 import_disabled`.",
+        "tags": [
+          "Import"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The import and its new operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "import": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "source_id": {
+                          "type": "integer"
+                        },
+                        "source_path": {
+                          "type": "string"
+                        },
+                        "dest": {
+                          "type": "string"
+                        },
+                        "conflict": {
+                          "type": "string",
+                          "enum": [
+                            "skip",
+                            "overwrite",
+                            "keep_both"
+                          ]
+                        },
+                        "op_id": {
+                          "type": "integer"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "running": {
+                          "type": "boolean"
+                        },
+                        "error_code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "counts": {
+                          "type": "object",
+                          "properties": {
+                            "found": {
+                              "type": "integer"
+                            },
+                            "found_bytes": {
+                              "type": "integer"
+                            },
+                            "folders": {
+                              "type": "integer"
+                            },
+                            "copied": {
+                              "type": "integer"
+                            },
+                            "unchanged": {
+                              "type": "integer"
+                            },
+                            "skipped": {
+                              "type": "integer"
+                            },
+                            "failed": {
+                              "type": "integer"
+                            },
+                            "here_bytes": {
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "finished_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "op": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/IMPORT-NEXTCLOUD.md#api"
+        }
+      }
+    },
+    "/api/files/imports/{id}/problems": {
+      "get": {
+        "operationId": "importsProblems",
+        "summary": "The files an import did not bring",
+        "description": "With the reason for each, as a code and as a sentence in the reader's language. `next` is the `after` of the next page, 0 at the end. A person only: a session or the person's own API key without a `root:`, never an app's (`403`). Switched off by the administrator: `403 import_disabled`.",
+        "tags": [
+          "Import"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "failed",
+                "skipped"
+              ]
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "is_folder": {
+                            "type": "boolean"
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "next": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "read",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/IMPORT-NEXTCLOUD.md#api"
+        }
+      }
+    },
     "/api/files/assistant": {
       "get": {
         "operationId": "assistantMe",
@@ -10827,6 +12198,10 @@
           "max_downloads": {
             "type": "integer"
           },
+          "notify_download": {
+            "type": "boolean",
+            "description": "The creator asked to be told of the first download."
+          },
           "download_count": {
             "type": "integer"
           },
@@ -10867,6 +12242,10 @@
           },
           "max_downloads": {
             "type": "integer"
+          },
+          "notify_download": {
+            "type": "boolean",
+            "description": "One notification to the link's creator when it is first downloaded (default false). Ignored for a file request."
           },
           "kind": {
             "type": "string",

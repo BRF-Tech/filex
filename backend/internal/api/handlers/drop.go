@@ -571,7 +571,7 @@ func (h *Drop) openDropLink(w http.ResponseWriter, r *http.Request, tok, pin str
 			h.refuse(w, r, http.StatusNotFound, map[string]any{"error": "folder_missing"})
 		} else {
 			slog.Error("drop: encrypted folder lookup", slog.String("err", err.Error()))
-			h.refuse(w, r, http.StatusInternalServerError, map[string]any{"error": "storage_error"})
+			h.refuse(w, r, http.StatusServiceUnavailable, map[string]any{"error": "storage_error"})
 		}
 		return r, nil, false
 	}
@@ -776,6 +776,11 @@ func (h *Drop) deliverDrop(
 func (h *Drop) failWrite(w http.ResponseWriter, r *http.Request, err error, stage string, st *model.Storage, dest string, files int) {
 	code := "storage_unavailable"
 	status := http.StatusServiceUnavailable
+	if errors.Is(err, errUploadNotEncrypted) {
+		// Encrypted since the link was opened: what openDropLink says of it.
+		h.refuse(w, r, http.StatusNotFound, map[string]any{"error": "folder_missing"})
+		return
+	}
 	if errors.Is(err, quota.ErrQuotaExceeded) {
 		// Not an outage: the owner is out of room. Different message, and a
 		// 507 so a client can tell the two apart without parsing prose.

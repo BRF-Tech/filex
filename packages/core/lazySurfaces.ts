@@ -45,6 +45,9 @@ export const LAZY_SURFACES = [
   'components/UserSettingsDialog.vue',
   'components/TimeZoneDialog.vue',
   'components/TimeZonePicker.vue',
+  // The camera an app's interface asks for (`ui.camera`, 0.75): AppFrame
+  // loads it when the person opens it.
+  'modals/CameraModal.vue',
   // Sharing and permissions.
   'modals/PermissionsModal.vue',
   // Search, the command palette, new documents, archives.
@@ -52,6 +55,11 @@ export const LAZY_SURFACES = [
   'components/CommandPalette.vue',
   'modals/NewDocumentModal.vue',
   'modals/ArchiveCreateModal.vue',
+  // Import from another cloud: the dialog, and the panel it shares with the
+  // user settings.
+  'modals/ImportModal.vue',
+  'components/ImportPanel.vue',
+  'modals/BulkRenameModal.vue',
   // Help and preferences.
   'components/OnboardingTour.vue',
   'components/ShortcutSettings.vue',

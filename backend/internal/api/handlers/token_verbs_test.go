@@ -521,10 +521,12 @@ var readLevelMutations = map[string]bool{
 	// answer (mine / theirs) needs write, and the handler asks.
 	"POST /api/files/onlyoffice/session": true,
 	// Personal tags; changing a TEAM tag needs write (the handler asks).
-	"POST /api/files/manager/tags/":      true,
-	"POST /api/files/manager/star/":      true,
-	"POST /api/files/manager/recent/":    true,
-	"PUT /api/files/manager/view-prefs/": true,
+	"POST /api/files/manager/tags/": true,
+	// Tags that would fit a file: a question; it writes none.
+	"POST /api/files/manager/tags/suggest": true,
+	"POST /api/files/manager/star/":        true,
+	"POST /api/files/manager/recent/":      true,
+	"PUT /api/files/manager/view-prefs/":   true,
 	// Saved searches (0.69, search_saved.go): a person's own queries, kept
 	// like stars and view preferences - no file, share or account setting
 	// changes, and running one is a search, which `read` already allows. A

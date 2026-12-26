@@ -110,6 +110,30 @@ type archiveMember struct {
 	Name  string
 	Size  int64
 	Mtime time.Time
+	// Dir is a folder that holds nothing (archiveDownloadRequest.EmptyFolders).
+	Dir bool
+}
+
+// archiveWalk is what one walk of a selection was asked for and what it found
+// beside the members.
+type archiveWalk struct {
+	emptyFolders bool
+	// withheld counts the files the caller sees and may not download.
+	withheld int
+}
+
+// archiveSignature is sharezip.Signature of the members as they are named in
+// the archive; a folder that holds nothing is its name with a slash.
+func archiveSignature(members []archiveMember) string {
+	files := make([]sharezip.File, 0, len(members))
+	for _, m := range members {
+		f := sharezip.File{Rel: m.Name, Size: m.Size, Mtime: m.Mtime}
+		if m.Dir {
+			f = sharezip.File{Rel: m.Name + "/", Mtime: time.Unix(0, 0)}
+		}
+		files = append(files, f)
+	}
+	return sharezip.Signature(files)
 }
 
 // archiveTicket is one minted, not-yet-redeemed archive.
@@ -231,6 +255,10 @@ type archiveDownloadRequest struct {
 	// ExpiresInSeconds shortens a "file" link's life. It can only shorten it:
 	// the ceiling is fileLinkTTL.
 	ExpiresInSeconds int `json:"expires_in_seconds,omitempty"`
+	// EmptyFolders (mode "zip") puts a folder that holds nothing into the
+	// archive as an entry of its own. A selection of empty folders is then an
+	// archive and not a 409: the caller asked for the folders themselves.
+	EmptyFolders bool `json:"empty_folders,omitempty"`
 }
 
 // archiveDownloadInfo is what a successful mint returns.
@@ -248,6 +276,12 @@ type archiveDownloadInfo struct {
 	// TTLSeconds is the link's life from now, so a client can keep one without
 	// trusting its own clock against expires_at.
 	TTLSeconds int `json:"ttl_seconds"`
+	// Signature names what a "zip" holds (archiveSignature): a client that has
+	// a copy of the folder compares instead of downloading it again.
+	Signature string `json:"signature,omitempty"`
+	// Withheld is how many files a "zip" leaves out because the caller sees
+	// them and may not download them.
+	Withheld int `json:"withheld,omitempty"`
 }
 
 // DownloadTicket resolves a selection into an archive and returns the URL that
@@ -292,13 +326,18 @@ func (a *Archive) DownloadTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	members := a.archiveSelection(w, r, req.Paths, nil)
+	walk := &archiveWalk{emptyFolders: req.EmptyFolders}
+	members := a.archiveSelection(w, r, req.Paths, nil, walk)
 	if members == nil {
 		return
 	}
 	var total int64
+	files := 0
 	for _, m := range members {
 		total += m.Size
+		if !m.Dir {
+			files++
+		}
 	}
 	name := ArchiveName(req.Paths, req.Name)
 	var tokenID int64
@@ -321,8 +360,10 @@ func (a *Archive) DownloadTicket(w http.ResponseWriter, r *http.Request) {
 		URL:        "/z/" + tok,
 		Ticket:     tok,
 		Name:       name,
-		Files:      len(members),
+		Files:      files,
 		Bytes:      total,
+		Signature:  archiveSignature(members),
+		Withheld:   walk.withheld,
 		ExpiresAt:  time.Now().Add(archiveTicketTTL).UTC().Format(time.RFC3339),
 		Mode:       "zip",
 		TTLSeconds: int(archiveTicketTTL / time.Second),
@@ -361,7 +402,7 @@ func (a *Archive) allowArchiveSource(w http.ResponseWriter, r *http.Request, sto
 }
 
 // archiveSelection is the one walk for both an explicit download and a drop.
-func (a *Archive) archiveSelection(w http.ResponseWriter, r *http.Request, paths []string, drag *dragArchive) []archiveMember {
+func (a *Archive) archiveSelection(w http.ResponseWriter, r *http.Request, paths []string, drag *dragArchive, walk *archiveWalk) []archiveMember {
 	ctx := r.Context()
 	var members []archiveMember
 
@@ -399,7 +440,7 @@ func (a *Archive) archiveSelection(w http.ResponseWriter, r *http.Request, paths
 			continue
 		}
 		if st.Kind == storage.KindDirectory {
-			found, err := a.expandDir(ctx, drv, storageID, rel, rule)
+			found, err := a.expandDir(ctx, drv, storageID, rel, rule, walk)
 			if err != nil {
 				writeServerFault(w, r, http.StatusBadGateway, "internal_error", "", "archive download: list a folder", err,
 					slog.Int64("storage", storageID), slog.String("path", rel))
@@ -440,8 +481,8 @@ func (a *Archive) archiveSelection(w http.ResponseWriter, r *http.Request, paths
 // for those paths by name and an endpoint that trusted the list would have
 // served them. memberRule asks each file what a download of that one file
 // asks - not only "may they see it".
-func (a *Archive) expandDir(ctx context.Context, drv storage.Driver, storageID int64, rel string, rule *memberRule) ([]archiveMember, error) {
-	files, err := sharezip.CollectFiles(ctx, drv, rel)
+func (a *Archive) expandDir(ctx context.Context, drv storage.Driver, storageID int64, rel string, rule *memberRule, walk *archiveWalk) ([]archiveMember, error) {
+	files, empty, err := sharezip.CollectTree(ctx, drv, rel)
 	if err != nil {
 		return nil, err
 	}
@@ -452,6 +493,9 @@ func (a *Archive) expandDir(ctx context.Context, drv storage.Driver, storageID i
 	out := make([]archiveMember, 0, len(files))
 	for _, f := range files {
 		if !rule.allows(ctx, storageID, f.Path) {
+			if rule.withholds(ctx, storageID, f.Path) {
+				walk.withheld++
+			}
 			continue
 		}
 		name := f.Rel
@@ -462,6 +506,15 @@ func (a *Archive) expandDir(ctx context.Context, drv storage.Driver, storageID i
 			StorageID: storageID, Path: f.Path, Name: name,
 			Size: f.Size, Mtime: f.Mtime,
 		})
+	}
+	if !walk.emptyFolders {
+		return out, nil
+	}
+	for _, d := range empty {
+		name := strings.Trim(base+"/"+d.Rel, "/")
+		if name != "" && rule.allows(ctx, storageID, d.Path) {
+			out = append(out, archiveMember{StorageID: storageID, Path: d.Path, Name: name, Dir: true})
+		}
 	}
 	return out, nil
 }
@@ -507,7 +560,7 @@ func (a *Archive) DownloadArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if t.Drag != nil {
-		t.Members = a.archiveSelection(w, r, t.Drag.paths, t.Drag)
+		t.Members = a.archiveSelection(w, r, t.Drag.paths, t.Drag, &archiveWalk{})
 		if t.Members == nil {
 			return
 		}
@@ -533,6 +586,7 @@ func (a *Archive) DownloadArchive(w http.ResponseWriter, r *http.Request) {
 			Name:  m.Name,
 			Size:  m.Size,
 			Mtime: m.Mtime,
+			Dir:   m.Dir,
 			Open: func(c context.Context) (io.ReadCloser, error) {
 				// Refused now: left out, and named in the archive's
 				// incomplete note - a name its owner could see at the mint.

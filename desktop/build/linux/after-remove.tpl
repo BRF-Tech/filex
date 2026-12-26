@@ -35,7 +35,7 @@ fi
 # by the RUNNING app, in that person's own data folder (src/os-assoc.ts): a
 # hidden desktop entry and, for the extensions the system had no type for, a
 # type package of filex's own. A package cannot see anyone's $XDG_DATA_HOME,
-# so the default place is cleaned, in every home: exactly those two files,
+# so the default place is cleaned, in every home: exactly the files named below,
 # by name, and the caches rebuilt as their owner. (The entry carries TryExec,
 # so a desktop ignores one left anywhere else once the app is gone.)
 if type getent >/dev/null 2>&1; then
@@ -53,6 +53,12 @@ if type getent >/dev/null 2>&1; then
         runuser -u "$name" -- update-desktop-database "$share/applications" >/dev/null 2>&1 || true
       fi
     fi
+    # "Send to filex" in the file managers (src/send-menu.ts linuxMenuPaths).
+    for menu in "nautilus/scripts/Send to filex" "nautilus/scripts/filex'e gönder" \
+      nemo/actions/filex-send.nemo_action Thunar/sendto/filex-send.desktop \
+      kio/servicemenus/filex-send.desktop file-manager/actions/filex-send.desktop; do
+      if [ -f "$share/$menu" ]; then rm -f "$share/$menu"; fi
+    done
     if [ -f "$types" ]; then
       rm -f "$types"
       if type runuser >/dev/null 2>&1 && type update-mime-database >/dev/null 2>&1; then

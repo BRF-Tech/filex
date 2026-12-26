@@ -248,6 +248,7 @@ func (h *AppPlugins) uiSaveAside(w http.ResponseWriter, r *http.Request, p *wasm
 		writeSaveFailure(w, r, err)
 		return
 	}
+	target = res.Target
 	how := "beside"
 	if conflict {
 		how = "conflict"

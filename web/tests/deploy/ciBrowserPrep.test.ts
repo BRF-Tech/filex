@@ -21,7 +21,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { APP_LOCATIONS, locateApp } from '../../../e2e/helpers/app-locations.mjs';
 import { FONTS_CONF } from '../../../scripts/chain/run.mjs';
-import { appPlan, envAssignments, fetchApps, writeFontsConf } from '../../../scripts/ci/browser-prep.mjs';
+import { appPlan, envAssignments, fetchApps, RETRY_WAITS, writeFontsConf } from '../../../scripts/ci/browser-prep.mjs';
 
 const REPO = path.resolve(__dirname, '..', '..', '..');
 const SCRIPT = path.join(REPO, 'scripts', 'ci', 'browser-prep.mjs');
@@ -120,8 +120,26 @@ describe('browser-prep apps: the table is the list', () => {
     ];
     for (const [answer, said] of cases) {
       const { impl } = fakeFetch(answer);
-      await expect(fetchApps(tmp(), { fetchImpl: impl, log: () => undefined, tries: 1 }), name).rejects.toThrow(said);
+      await expect(fetchApps(tmp(), { fetchImpl: impl, log: () => undefined, waits: [] }), name).rejects.toThrow(said);
     }
+  }, 30_000);
+
+  it('asks again when the host is out for a moment, and not when the file is not there', async () => {
+    expect(RETRY_WAITS.reduce((a: number, b: number) => a + b, 0)).toBeLessThanOrEqual(60_000);
+    const first = appPlan(tmp())[0].files[0].url;
+    const asked = async (bad: Array<number | Error>) => {
+      const left = [...bad];
+      const { urls, impl } = fakeFetch((u) => {
+        const next = u === first ? left.shift() : undefined;
+        if (next instanceof Error) throw next;
+        return next === undefined ? good(u) : { status: next, body: 'x' };
+      });
+      const error = await fetchApps(tmp(), { fetchImpl: impl, log: () => undefined, waits: [1, 1, 1] }).then(() => '', (e: Error) => e.message);
+      return { times: urls.filter((u) => u === first).length, error };
+    };
+    expect(await asked([503, 429, new TypeError('fetch failed')])).toEqual({ times: 4, error: '' });
+    expect(await asked([404])).toMatchObject({ times: 1, error: expect.stringContaining('HTTP 404') });
+    expect(await asked([503, 503, 503, 503])).toMatchObject({ times: 4, error: expect.stringContaining('HTTP 503') });
   }, 30_000);
 });
 

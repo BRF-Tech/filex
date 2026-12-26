@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/require"
 
+	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
@@ -166,4 +167,60 @@ func TestOpsHTTP_TransferRefusedOverQuotaAtSubmit(t *testing.T) {
 	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
 	rec = post("move", "alpha://big.bin")
 	require.Equal(t, http.StatusAccepted, rec.Code, "a move is asked file by file, as it runs: %s", rec.Body.String())
+}
+
+// A job the queue does not start by itself any more (the server kept dying
+// under it) is resumed by whoever queued it or by an administrator, whatever
+// its kind; nobody else, and not with a read-only key.
+func TestOpsHTTP_AJobOnHoldIsResumedByItsOwnerOrAnAdministrator(t *testing.T) {
+	f := newCrossHTTPFixture(t, false)
+	ctx := context.Background()
+	as := func(email, role string) context.Context {
+		u, err := f.oh.Store.CreateUser(ctx, email, "x", role, "en", "UTC")
+		require.NoError(t, err)
+		return auth.WithUser(ctx, u)
+	}
+	asOwner, asAdmin, asOther := as("owner@example.test", model.RoleUser), as("admin@example.test", model.RoleAdmin), as("other@example.test", model.RoleUser)
+	readOnly := auth.WithToken(asOwner, &model.APIToken{Scopes: "read"})
+	router := chi.NewRouter()
+	router.Get("/{id}", f.oh.Status)
+	router.Post("/{id}/resume", f.oh.Resume)
+	call := func(ctx context.Context, method string, id int64, action string) (int, opFlags) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, method, "/"+strconv.FormatInt(id, 10)+action, nil))
+		var v opFlags
+		_ = json.Unmarshal(rec.Body.Bytes(), &v)
+		return rec.Code, v
+	}
+	for name, destID := range map[string]int64{"within a storage": f.stA.ID, "between storages": f.stB.ID} {
+		for who, caller := range map[string]context.Context{"owner": asOwner, "administrator": asAdmin} {
+			t.Run(name+", "+who, func(t *testing.T) {
+				op, err := f.svc.SubmitTo(asOwner, ops.OpCopy, f.stA.ID, destID, []string{"missing"}, "elsewhere/")
+				require.NoError(t, err)
+				_, err = f.db.ExecContext(ctx, `UPDATE pending_ops SET status='paused', error=? WHERE id=?`,
+					apierr.Encode(ops.HeldCode, apierr.Params{"count": "5"}, "held"), op.ID)
+				require.NoError(t, err)
+
+				code, _ := call(asOther, http.MethodPost, op.ID, "/resume")
+				require.Equal(t, http.StatusNotFound, code)
+				code, _ = call(readOnly, http.MethodPost, op.ID, "/resume")
+				require.Equal(t, http.StatusForbidden, code)
+				_, seen := call(readOnly, http.MethodGet, op.ID, "")
+				require.False(t, seen.CanResume)
+
+				_, seen = call(caller, http.MethodGet, op.ID, "")
+				require.True(t, seen.CanResume)
+				require.False(t, seen.CanPause || seen.CanRetry)
+				code, _ = call(caller, http.MethodPost, op.ID, "/resume")
+				require.Equal(t, http.StatusOK, code)
+				now, err := f.svc.Get(ctx, op.ID)
+				require.NoError(t, err)
+				require.Equal(t, ops.StatusPending, now.Status)
+				require.Empty(t, now.Error)
+				code, _ = call(caller, http.MethodPost, op.ID, "/resume")
+				require.Equal(t, http.StatusConflict, code)
+			})
+		}
+	}
 }

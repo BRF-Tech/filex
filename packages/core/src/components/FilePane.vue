@@ -70,6 +70,7 @@ import E2eLockScreen from './E2eLockScreen.vue';
 
 import type { FileApi } from '../composables/useFileApi';
 import type { ClickMod } from '../composables/useRowTouch';
+import type { ContextAction } from './ContextMenu.vue';
 import type { FileNode, ViewMode } from '../types/FileNode';
 import type { LocaleCode, ThemeMode } from '../types/ExplorerConfig';
 import { useLocale } from '../composables/useLocale';
@@ -240,6 +241,8 @@ const props = withDefaults(
 
     // ── forwarded to the view components ──────────────────────────────
     thumbSrc?: (n: FileNode) => string | null;
+    /** What a swiped row uncovers on a phone's list (ListView). */
+    swipeActions?: (n: FileNode) => ContextAction[];
     /** Folder previews are on (capabilities `folder_previews`): the peek on
      *  a resting pointer. Absent: on. The cards follow the listing, which
      *  sends no `preview` while they are off. */
@@ -290,6 +293,7 @@ const emit = defineEmits<{
   /** Right-click. `null` = empty space (nothing selected → "Paste" only). */
   (e: 'context', node: FileNode | null, ev: MouseEvent): void;
   (e: 'clear-selection'): void;
+  (e: 'swipe-action', node: FileNode, key: string): void;
   (e: 'display-order', nodes: FileNode[]): void;
   (e: 'item-drag-start', node: FileNode, ev: DragEvent): void;
   (e: 'item-drop-into', target: FileNode, ev: DragEvent): void;
@@ -1160,7 +1164,9 @@ watch(panePath, () => {
         :auth-credentials="authCredentials"
         @click-row="onViewClick"
         @display-order="(nodes: FileNode[]) => emit('display-order', nodes)"
+        :swipe-actions="swipeActions"
         @dbl-row="onViewDbl"
+        @swipe-action="(n: FileNode, key: string) => emit('swipe-action', n, key)"
         @context-row="onViewContext"
         @item-drag-start="onRowDragStart"
         @item-drop-into="onViewDropInto"

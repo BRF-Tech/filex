@@ -180,8 +180,10 @@ func layRenames(t *testing.T, f *mtFix, tok, dir string, inPlace bool) {
 		{mjson, "c.fxe", fxeBody},
 		{dir, "a.fxe", fxeBody},
 		{dir + "/Dosyalar", "not.txt", "plain"},
-		{dir + "/Kasa", e2eKeyFile, kfOne},
+		// Before the key file: a plain file there from before the folder was
+		// encrypted. Afterwards the server refuses one (E2E_PLAINTEXT_REFUSED).
 		{ek, "ek.bin", "plain"},
+		{dir + "/Kasa", e2eKeyFile, kfOne},
 		{dir, "eski.fxe", fxeBody},
 		{dir, "yedek.bin", "plain"},
 	} {

@@ -166,3 +166,47 @@ func TestFileActivityOnEveryEngine(t *testing.T) {
 		})
 	}
 }
+
+// Who put the content there that a file has (activity.LastWriter), on every
+// engine: a save, a restore, a copy or a rename onto the name - and never a
+// rename away from it, a delete, or a row of another storage.
+func TestLastWriterOnEveryEngine(t *testing.T) {
+	for _, e := range engines() {
+		t.Run(e.name, func(t *testing.T) {
+			sqlDB, _ := openMigrated(t, e)
+			ctx := context.Background()
+			rec := activity.Start(sqlDB, e.driver)
+			t.Cleanup(rec.Close)
+			did := func(uid, storage int64, action, from, to string, size int64) {
+				entry := activity.Entry{StorageID: activity.Int64(storage), UserID: activity.Int64(uid), Action: action, Path: from, DestPath: to}
+				if size >= 0 {
+					entry.SizeAfter = activity.Int64(size)
+				}
+				activity.Record(ctx, entry)
+			}
+			is := func(want int64, rel string, size int64) {
+				t.Helper()
+				got, err := activity.LastWriter(ctx, 1, rel, size)
+				require.NoError(t, err, e.name)
+				require.Equal(t, want, got, "%s: %s", e.name, rel)
+			}
+			is(0, "a/plan.docx", 5)
+			did(11, 1, activity.ActionCreate, "/a/plan.docx", "", 5)
+			is(11, "a/plan.docx", 5)
+			is(11, "/a/plan.docx", 5)
+			is(0, "a/plan.docx", 6) // changed behind filex's back
+			did(12, 1, activity.ActionModify, "a/plan.docx", "", 7)
+			did(13, 2, activity.ActionModify, "/a/plan.docx", "", 7)
+			did(13, 1, activity.ActionRename, "/a/plan.docx", "/a/~WRL.tmp", -1)
+			did(13, 1, activity.ActionTrash, "/a/plan.docx", "", -1)
+			did(13, 1, activity.ActionDownload, "/a/plan.docx", "", 7)
+			did(13, 1, activity.ActionCopy, "/a/plan.docx", "/a/other.docx", 7)
+			is(12, "a/plan.docx", 7)
+			is(13, "a/other.docx", 7)
+			did(14, 1, activity.ActionRename, "/a/~WRD.tmp", "/a/plan.docx", -1)
+			is(14, "a/plan.docx", 9)
+			did(15, 1, activity.ActionVersionRestore, "/a/plan.docx", "", 5)
+			is(15, "a/plan.docx", 5)
+		})
+	}
+}

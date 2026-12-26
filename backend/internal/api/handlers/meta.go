@@ -20,8 +20,10 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/aisearch"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/filelock"
 	"github.com/brf-tech/filex/backend/internal/listorder"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/nodefilter"
@@ -37,6 +39,8 @@ const (
 // Meta hosts the tags / star / recent endpoints.
 type Meta struct {
 	Store db.Store
+	// FileLocks: as Manager.FileLocks.
+	FileLocks *filelock.Service
 	// ACL is the RBAC resolver the folder listing consults for its per-row
 	// `perm`. Optional — nil means no enforcement and no `perm` on the wire,
 	// exactly as the folder listing behaves with the resolver unwired.
@@ -47,6 +51,9 @@ type Meta struct {
 	// ThumbRefresh draws in the background what these rows found missing or
 	// stale (hydrateThumbs).
 	ThumbRefresh ThumbRefresher
+	// AI suggests tags (tags_suggest.go). Nil or switched off: the route
+	// refuses.
+	AI *aisearch.Service
 }
 
 // NewMeta constructs the handler.
@@ -93,6 +100,9 @@ type metaRow struct {
 	Locked   bool           `json:"locked,omitempty"`
 	Lock     map[string]any `json:"lock,omitempty"`
 	AppState []string       `json:"app_state,omitempty"`
+	// Editing: somebody has the file open for editing (file_locks.go), as on
+	// a folder listing.
+	Editing map[string]any `json:"editing,omitempty"`
 	// Look is how the folder is drawn for the caller (GitHub #157), as on
 	// the folder listing's rows (annotateFolderLooks).
 	Look *model.FolderLook `json:"look,omitempty"`
@@ -219,6 +229,10 @@ func (h *Meta) rows(ctx context.Context, nodes []*model.Node) []metaRow {
 		rels := make([]string, len(idx))
 		for j, i := range idx {
 			rels[j] = strings.Trim(out[i].Path, "/")
+		}
+		editing := editingOf(ctx, h.FileLocks, sid, rels, h.ACL, sets[sid])
+		for j, i := range idx {
+			out[i].Editing = editing[rels[j]]
 		}
 		badges := appBadgesFor(ctx, h.Store, sid, rels)
 		for j, i := range idx {

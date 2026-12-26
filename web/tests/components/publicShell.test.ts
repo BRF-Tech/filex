@@ -170,6 +170,25 @@ describe('the public shell — one frame for every link', () => {
     expect(folder.find('[data-testid="public-share-browse"]').attributes('href')).toBe('/s/tok123?nojs=1');
   });
 
+  it('shows a shared picture with a preview address, never the download one', async () => {
+    // A link can tell its creator of its FIRST download, and the page loading
+    // the picture to show it is not one: only the button asks for a download.
+    fetchMock.mockImplementation(
+      router({
+        '/api/public/s/tok123': {
+          kind: 'file',
+          needs_pin: false,
+          unlocked: true,
+          node: { name: 'photo.png', size: 2048, mime: 'image/png' },
+        },
+      }),
+    );
+    const w = open('share');
+    await vi.waitFor(() => expect(w.find('.fe-ppage__shot').exists()).toBe(true));
+    expect(w.find('.fe-ppage__shot').attributes('src')).toBe('/s/tok123?inline=1');
+    expect(w.find('[data-testid="public-share-download"]').attributes('href')).toBe('/s/tok123?download=1');
+  });
+
   it('draws a folder listing the moment the server sends one', async () => {
     fetchMock.mockImplementation(
       router({

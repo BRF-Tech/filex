@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"strings"
+	"sync/atomic"
 
 	"golang.org/x/crypto/ssh"
 
@@ -97,10 +99,10 @@ func (s *Server) passwordCallback(conn ssh.ConnMetadata, password []byte) (*ssh.
 	ctx := protocolauth.WithSource(context.Background(), loginguard.ProtoSFTP, clientip.PeerOf(conn.RemoteAddr().String()))
 	p, err := s.cfg.Auth.AnyFor(ctx, protocolauth.ConfineHonor, login, string(password))
 	if err != nil {
-		return nil, errAuth
+		return nil, loginRefusal(err)
 	}
 	if p, err = s.cfg.Auth.Admit(context.Background(), p, perm.AccessSFTP, "sftp"); err != nil {
-		return nil, errAuth
+		return nil, loginRefusal(err)
 	}
 	return s.grant(conn, p, login)
 }
@@ -120,10 +122,10 @@ func (s *Server) publicKeyCallback(conn ssh.ConnMetadata, key ssh.PublicKey) (*s
 	fp := Fingerprint(key)
 	p, err := s.cfg.Auth.PublicKey(context.Background(), login, fp)
 	if err != nil {
-		return nil, errAuth
+		return nil, loginRefusal(err)
 	}
 	if p, err = s.cfg.Auth.Admit(context.Background(), p, perm.AccessSFTP, "sftp"); err != nil {
-		return nil, errAuth
+		return nil, loginRefusal(err)
 	}
 	return s.grant(conn, p, login)
 }
@@ -134,6 +136,40 @@ func (s *Server) publicKeyCallback(conn ssh.ConnMetadata, key ssh.PublicKey) (*s
 // account" and "that key is not registered" must be indistinguishable, or the
 // endpoint becomes an account-enumeration oracle for anyone who can connect.
 var errAuth = errors.New("permission denied")
+
+// loginRefusal is errAuth for every failure but one: a login the database left
+// unjudged stays protocolauth.ErrUnavailable, for judging to close the
+// connection on.
+func loginRefusal(err error) error {
+	if errors.Is(err, protocolauth.ErrUnavailable) {
+		return protocolauth.ErrUnavailable
+	}
+	return errAuth
+}
+
+// judging is the server's SSH configuration for one connection, and whether
+// the database failed to answer about a login on it. SSH has one word for a
+// login that did not work, "permission denied", and clients read a wrong
+// password or a removed key in it. So the connection is closed instead, which
+// is what they try again after.
+func (s *Server) judging(nc net.Conn) (*ssh.ServerConfig, *atomic.Bool) {
+	conf, unjudged := *s.ssh, &atomic.Bool{}
+	watch := func(perms *ssh.Permissions, err error) (*ssh.Permissions, error) {
+		if errors.Is(err, protocolauth.ErrUnavailable) {
+			unjudged.Store(true)
+			_ = nc.Close()
+			return nil, errAuth
+		}
+		return perms, err
+	}
+	conf.PasswordCallback = func(c ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
+		return watch(s.passwordCallback(c, password))
+	}
+	conf.PublicKeyCallback = func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		return watch(s.publicKeyCallback(c, key))
+	}
+	return &conf, unjudged
+}
 
 // grant records the resolved caller for the connection handler.
 func (s *Server) grant(conn ssh.ConnMetadata, p *protocolauth.Principal, login string) (*ssh.Permissions, error) {

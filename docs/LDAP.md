@@ -398,7 +398,9 @@ e-mail, recorded on the account at its first sign-in or sync:
   rename or delete the old account, and the newcomer gets their own at their
   next sign-in or sync.
 
-A directory that offers neither attribute works by e-mail alone, as before. The report is kept, so the schedule
+A directory that offers neither attribute knows a person by the e-mail it has for
+them: an e-mail changed there is a new person, one changed on the account here
+is not ([How a person is recognised](SSO.md#how-a-person-is-recognised)). The report is kept, so the schedule
 carries on across a restart. Starting a run is audited as
 `auth_provider.sync`; each run is logged as `auth: directory sync`.
 
@@ -548,7 +550,14 @@ of truth on each request.
    otherwise as **user**. That is decided once, when the account is created:
    afterwards its role is its own, changed on its page, and the header neither
    promotes nor demotes it.
-4. **Provision.** The user is looked up by email. A first-seen user gets an
+4. **Provision.** The user is looked up by who the proxy says they are: the
+   `id_header`, else the user header. The first time, by email, and the account
+   is bound to that identity ([How a person is
+   recognised](SSO.md#how-a-person-is-recognised)). An account that got the
+   address from the person using it is not opened until the address is
+   confirmed ([SSO.md](SSO.md#an-address-nobody-confirmed)), and on a
+   multi-tenant install a tenant's own address opens only that tenant's
+   accounts and the platform's own. A first-seen user gets an
    account unless `auto_create` is off, and with `allowed_groups` set only when
    the roles header names one of those groups
    ([the first sign-in rule](#the-first-sign-in-rule-who-gets-an-account)).
@@ -627,6 +636,7 @@ camelCase key under `auth.headerProxy` (`trusted_ips` is
 |---|---|---|---|
 | `trusted_ips` | **yes** | - | CIDR list (bare IPs allowed → treated as `/32` or `/128`) of proxies whose identity headers filex will trust. **Empty ⇒ the driver refuses to start.** |
 | `email_header` | no | `X-Auth-Email` | Header carrying the user's email. |
+| `id_header` | no | - | Header carrying an id that never changes for a person (`FILEX_HEADER_ID`), such as the identity provider's `sub`. With it, somebody whose user name or email changes keeps their account; without it the user header is who they are. Configure it later and every account moves to it at its person's next request, as long as their user name is still the same. ⚠ That goes by the user name: if a name has been given to somebody else at the proxy since the account was last used, the account moves to **them**. Before you set it on an install in use, look for names that changed hands and [remove the bind](SSO.md#removing-an-accounts-sso-bind) of those accounts, or switch them off. ⚠ Like the others, it must be set or cleared by the proxy, never passed on from the client. |
 | `group_header` | no | `X-Auth-Roles` | Header carrying comma-separated roles/groups - the person's groups, recorded whenever the header is there ([Groups from the roles header](#groups-from-the-roles-header)). |
 | `admin_group` | no | `admin` | The value within `group_header` that creates a new account as admin. |
 | `auto_create` | no | `true` | Open an account for a first-seen user (`FILEX_HEADER_AUTO_CREATE`). See [the first sign-in rule](#the-first-sign-in-rule-who-gets-an-account). |
@@ -643,6 +653,7 @@ auth:
   drivers: [proxy-header]       # or FILEX_AUTH_DRIVERS=proxy-header
   header_proxy:                 # or the FILEX_HEADER_* env vars
     email_header: X-Auth-Email
+    # id_header: X-Auth-Id        # a permanent id, when your proxy sends one
     group_header: X-Auth-Roles
     admin_group: filex-admins
     trusted_ips:
@@ -764,14 +775,17 @@ groups. `allowed_groups` is only a door.
 
 The operator gets the reason either way: a log line and an audit row
 `auth.first_login_refused` with `provider`, `reason` (`auto_create_off`,
-`group_not_allowed`, and - for the operating-system providers -
-`forbidden_account`, `invalid_name`), the identifier the person gave and the
+`group_not_allowed`, `address_unconfirmed` - the account with the person's
+address got it from whoever uses it, see
+[SSO.md](SSO.md#an-address-nobody-confirmed) - and, for the operating-system
+providers, `forbidden_account`, `invalid_name`), the identifier the person gave and the
 host. Never a password, a token or the group list.
 
 ### E-mail address for an account that has only a login name
 
-A filex account is keyed by its e-mail address, and for a directory account that
-address is **always** `name@domain`:
+The e-mail address is what finds a person's account at their first sign-in; from
+then on the account is tied to their permanent id in the directory. For a
+directory account the address is **always** `name@domain`:
 
 | The entry | The person types | The account's e-mail |
 |---|---|---|

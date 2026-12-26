@@ -216,7 +216,7 @@ func (d *Driver) verify(ctx context.Context, identifier, password string) (*mode
 	// The realm the account's address is made in (multi-tenant): the tenant
 	// the sign-in named, else the one the pin homes it in.
 	realm, home, viaPin := d.homing.DirectoryRealm(ctx, d.store)
-	a, ok := parseAccount(identifier, d.domain, realm, d.emailToken)
+	a, ok := parseAccount(auth.ProviderLogin(ctx, d.store, DriverName, identifier), d.domain, realm, d.emailToken)
 	if !ok {
 		return nil, auth.ErrUnauthorized
 	}
@@ -241,34 +241,18 @@ func (d *Driver) verify(ctx context.Context, identifier, password string) (*mode
 			auth.RefuseFirstLogin(ctx, d.store, DriverName, identifier, identity.RefuseForbidden))
 	}
 
-	created := false
-	user, gerr := d.store.GetUserByEmail(ctx, a.Email)
-	if gerr == nil && user != nil {
-		// ⚠ A domain account's address (`alex@corp`) is the same in every
-		// realm, so it can be another tenant's account: never signed in to —
-		// or written to — through this realm.
-		auth.NoteHome(ctx, home, viaPin)
-		if !auth.LoginRealmAdmits(ctx, user) {
-			slog.Warn("windows: the account is in another tenant than the sign-in's realm; refused",
-				slog.Int64("user_id", user.ID))
-			return nil, auth.ErrUnauthorized
+	user, created, err := auth.SignInPerson(ctx, d.store, auth.PersonSignIn{
+		SignInIdentity: auth.SignInIdentity{
+			Provider: DriverName, Tenant: auth.IdentityTenant(home), Subject: res.SID, Address: a.Email,
+		},
+		Driver: DriverName, Identifier: identifier, Groups: res.Groups,
+		Policy: d.firstLogin, Homing: d.homing, Home: home, ViaPin: viaPin,
+	})
+	if err != nil {
+		if errors.Is(err, auth.ErrFirstLoginRefused) {
+			return nil, auth.RefusedAfterPassword(d.tellRefusal, err)
 		}
-	}
-	if gerr != nil || user == nil {
-		var perr error
-		user, perr = auth.ProvisionFirstLogin(ctx, d.store, auth.FirstLogin{
-			Driver: DriverName, Identifier: identifier, Email: a.Email, Role: model.RoleUser,
-			Groups: res.Groups, Policy: d.firstLogin, Homing: d.homing,
-		})
-		if perr != nil {
-			if errors.Is(perr, auth.ErrFirstLoginRefused) {
-				return nil, auth.RefusedAfterPassword(d.tellRefusal, perr)
-			}
-			return nil, perr
-		}
-		created = true
-		slog.Info("windows: provisioned an account", slog.String("email", a.Email))
-		auth.NoteHome(ctx, home, viaPin)
+		return nil, err
 	}
 	// The token is the authority on membership, recorded at every sign-in and
 	// REPLACED (as for LDAP and OIDC), with the starting role of a new account

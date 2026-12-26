@@ -81,6 +81,10 @@ type CreateOpts struct {
 	MaxDownloads *int       // optional
 	CreatedBy    *int64     // user ID
 	CreatedVia   string     // token username of the creating API call (display-only)
+	// NotifyDownload asks for one notification to CreatedBy when the link is
+	// first downloaded. Off unless asked for; a file request and a link with
+	// no creator have nothing to tell, or nobody to tell it to.
+	NotifyDownload bool
 
 	// Drop-link options (Kind == model.ShareKindDrop). Ignored/zero for a
 	// normal download share.
@@ -248,6 +252,9 @@ func (s *Service) Create(ctx context.Context, opts CreateOpts) (*model.Share, er
 		PurposeJSON:  opts.PurposeJSON,
 		AppRoot:      opts.AppRoot,
 	}
+	if opts.NotifyDownload && kind == model.ShareKindDownload && opts.CreatedBy != nil {
+		sh.DownloadNotice = model.DownloadNoticeWaiting
+	}
 	return s.store.CreateShare(ctx, sh)
 }
 
@@ -339,6 +346,16 @@ func (s *Service) ReserveDownload(ctx context.Context, id int64) (bool, error) {
 // before any byte reached the client — a partial download is still a download.
 func (s *Service) ReleaseDownload(ctx context.Context, id int64) error {
 	return s.store.ReleaseShareDownload(context.WithoutCancel(ctx), id)
+}
+
+// ClaimDownloadNotice reports whether THIS download is the one sh's creator is
+// told about. It asks the database only for a link that still owes the notice,
+// so an ordinary link's download costs no query.
+func (s *Service) ClaimDownloadNotice(ctx context.Context, sh *model.Share) (bool, error) {
+	if sh == nil || sh.CreatedBy == nil || sh.DownloadNotice != model.DownloadNoticeWaiting {
+		return false, nil
+	}
+	return s.store.ClaimShareDownloadNotice(context.WithoutCancel(ctx), sh.ID)
 }
 
 // ReserveUpload claims n files against a drop link's total cap (MaxUploads)

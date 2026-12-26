@@ -15,6 +15,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/acl"
 	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/protocolauth"
 )
 
 // UsersAdmin holds admin-only user actions.
@@ -24,6 +25,9 @@ type UsersAdmin struct {
 	// takeover line (refuseTakeover). Unset, a delegated administrator is
 	// refused; a full administrator never needs it.
 	ACL *acl.Resolver
+	// Protocols is where an ended key's open SFTP/FTPS connections are cut;
+	// nil without those listeners.
+	Protocols *protocolauth.Resolver
 }
 
 // NewUsersAdmin constructs the handler.
@@ -33,6 +37,9 @@ func NewUsersAdmin(store db.Store) *UsersAdmin {
 
 // ResetPassword generates a fresh random password for the user, persists the
 // hash, returns the cleartext password ONCE in the response (admin must save).
+// The account is signed out everywhere: every browser, and every connected
+// phone and computer. The keys the person made themselves keep working, and the
+// answer says how many (`keys_left`, and SSH public keys: `ssh_keys_left`).
 func (h *UsersAdmin) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
@@ -84,16 +91,18 @@ func (h *UsersAdmin) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := h.Store.UpdateUserPassword(r.Context(), id, hash); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	done, err := setPassword(r, h.Store, h.Protocols, id, hash, false)
+	if err != nil {
+		writeInternal(w, r, "ResetPassword", err)
 		return
 	}
-	// Revoke ALL sessions for this user — they have to re-login.
-	_ = h.Store.DeleteSessionsForUser(r.Context(), id, "")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":           true,
-		"new_password": pw,
-		"warning":      "this password is shown ONCE - copy it now",
+		"ok":                 true,
+		"new_password":       pw,
+		"warning":            "this password is shown ONCE - copy it now",
+		"devices_signed_out": done.Devices,
+		"keys_left":          done.KeysLeft,
+		"ssh_keys_left":      done.SSHKeysLeft,
 	})
 }
 

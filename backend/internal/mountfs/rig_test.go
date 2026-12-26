@@ -3,7 +3,9 @@ package mountfs
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -27,7 +29,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/storage"
-	_ "github.com/brf-tech/filex/backend/internal/storage/drivers/local"
+	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
 	_ "github.com/brf-tech/filex/backend/internal/storage/drivers/s3"
 	"github.com/brf-tech/filex/backend/internal/testutil"
 	"github.com/brf-tech/filex/backend/internal/testutil/lives3"
@@ -47,6 +49,7 @@ type rig struct {
 	root  string
 	store db.Store
 	st    *model.Storage
+	sql   *sql.DB // the server's own
 
 	mu  sync.Mutex
 	log []string
@@ -62,7 +65,74 @@ const s3Env = "FILEX_MOUNT_TEST_S3"
 func newRig(t *testing.T) *rig { return newRigWith(t, true) }
 
 // newRigWith: versions is whether the server keeps what an overwrite replaces.
-func newRigWith(t *testing.T, versions bool) *rig {
+func newRigWith(t *testing.T, versions bool) *rig { return newRigOn(t, versions, nil) }
+
+// objects is this machine's disk with an object store's manners: dates have
+// whole seconds, a renamed file gets a new one, and the bytes have a name.
+type objects struct{ *local.Driver }
+
+func (d objects) Stat(ctx context.Context, p string) (storage.Object, error) {
+	o, err := d.Driver.Stat(ctx, p)
+	if err != nil || o.Kind == storage.KindDirectory {
+		return o, err
+	}
+	rc, err := d.Driver.Read(ctx, p)
+	if err != nil {
+		return o, err
+	}
+	defer rc.Close()
+	sum := md5.New()
+	if _, err := io.Copy(sum, rc); err != nil {
+		return o, err
+	}
+	o.Mtime, o.Etag = o.Mtime.Truncate(time.Second), hex.EncodeToString(sum.Sum(nil))
+	return o, nil
+}
+
+func (d objects) List(ctx context.Context, p string) ([]storage.Object, error) {
+	all, err := d.Driver.List(ctx, p)
+	for i := range all {
+		all[i].Mtime = all[i].Mtime.Truncate(time.Second)
+	}
+	return all, err
+}
+
+func (d objects) Move(ctx context.Context, src, dst string) error {
+	if err := d.Driver.Move(ctx, src, dst); err != nil {
+		return err
+	}
+	now := time.Now()
+	return os.Chtimes(filepath.Join(d.Root(), filepath.FromSlash(dst)), now, now)
+}
+
+func (d objects) WalkTree(ctx context.Context, p string, fn func(storage.Object) error) error {
+	all, err := d.List(ctx, p)
+	if err != nil {
+		return err
+	}
+	for _, o := range all {
+		if err := fn(o); err != nil {
+			return err
+		}
+		if o.Kind == storage.KindDirectory {
+			if err := d.WalkTree(ctx, o.Path, fn); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// newObjectRig is newRig on such a store, whatever docs:// is kept on.
+func newObjectRig(t *testing.T) *rig {
+	t.Helper()
+	if os.Getenv(s3Env) == "1" {
+		return newRig(t)
+	}
+	return newRigOn(t, true, func(d storage.Driver) storage.Driver { return objects{d.(*local.Driver)} })
+}
+
+func newRigOn(t *testing.T, versions bool, as func(storage.Driver) storage.Driver) *rig {
 	t.Helper()
 	r := &rig{t: t}
 	kind, settings := "local", map[string]any{}
@@ -80,6 +150,9 @@ func newRigWith(t *testing.T, versions bool) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if as != nil {
+		drv = as(drv)
+	}
 	r.drv = drv
 	srv, _, store := testutil.NewTestServerWith(t, func(c *config.Config) { c.VersionsOnOverwrite = versions }, func(d *api.Deps) {
 		d.StorageResolver = func(int64) (storage.Driver, error) { return drv, nil }
@@ -92,7 +165,7 @@ func newRigWith(t *testing.T, versions bool) *rig {
 		go d.Ops.Run(ctx)
 		t.Cleanup(func() { stop(); d.Ops.Stop() })
 	})
-	r.store = store
+	r.store, r.sql = store, testutil.SQLDB(srv)
 	config, _ := json.Marshal(settings)
 	if r.st, err = store.CreateStorage(context.Background(), &model.Storage{
 		Name: "docs", Driver: kind, MountPath: "/data", Enabled: true, ConfigJSON: config,

@@ -324,7 +324,7 @@ func (a *anthropic) chat(ctx context.Context, req Request, onText func(string), 
 			if ev.Error != nil && ev.Error.Message != "" {
 				msg = ev.Error.Message
 			}
-			return &ProviderError{Provider: KindAnthropic, Message: a.t.redact(msg)}
+			return &ProviderError{Provider: KindAnthropic, Message: a.t.said(msg)}
 		}
 		return nil
 	})

@@ -283,7 +283,7 @@ func (a *Archive) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The archive is a new plaintext file where it lands.
-	if refusePlaintextInto(w, r, a.Store, a.StorageResolver, destStorageID, path.Dir(destRel)) {
+	if refusePlaintextInto(w, r, a.Store, askStorage(r.Context(), a.StorageResolver, destStorageID), destStorageID, path.Dir(destRel)) {
 		return
 	}
 	destDriver, err := a.StorageResolver(destStorageID)
@@ -343,7 +343,7 @@ func (a *Archive) Create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if st.Kind == storage.KindDirectory {
-			found, err := a.expandDir(r.Context(), drv, storageID, rel, rule)
+			found, err := a.expandDir(r.Context(), drv, storageID, rel, rule, &archiveWalk{})
 			if err != nil {
 				writeServerFault(w, r, http.StatusBadGateway, "internal_error", "", "archive: list a folder", err,
 					slog.Int64("storage", storageID), slog.String("path", rel))
@@ -386,7 +386,6 @@ func (a *Archive) Create(w http.ResponseWriter, r *http.Request) {
 	if a.Ops != nil {
 		jobReq := req
 		jobMembers := append([]archiveMember(nil), members...)
-		consent := plaintextConsented(r.Context())
 		var actor *model.User
 		if current := auth.UserFrom(r.Context()); current != nil {
 			copy := *current
@@ -397,7 +396,6 @@ func (a *Archive) Create(w http.ResponseWriter, r *http.Request) {
 				if actor != nil {
 					ctx = auth.WithUser(ctx, actor)
 				}
-				ctx = withPlaintextConsent(ctx, consent)
 				_, err := a.createArchive(ctx, jobReq, format, destStorageID, destRel, jobMembers, progress)
 				return err
 			})
@@ -538,9 +536,11 @@ func (a *Archive) createArchive(ctx context.Context, req archiveCreateRequest, f
 			a.sync().Mkdir(ctx, st, parent)
 		}
 	}
-	if err := writehook.BeforeOverwrite(ctx, destStorageID, destRel); err != nil {
+	done, err := writehook.Overwrite(ctx, destStorageID, destRel)
+	if err != nil {
 		return nil, fmt.Errorf("could not preserve the existing file: %w", err)
 	}
+	defer done()
 	if storage.Exists(ctx, destDriver, destRel) {
 		return nil, fmt.Errorf("an item named %s already exists; choose another name or remove it first", path.Base(destRel))
 	}

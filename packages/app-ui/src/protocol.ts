@@ -55,6 +55,8 @@ export type Method =
   | 'license.get'
   /** 0.55.0: filex prints a PDF the app hands it (`PrintParams`, grant `ui:print`). */
   | 'ui.print'
+  /** 0.75.0: pictures the person takes in filex's own camera dialog (`CameraParams`, grant `ui:camera`). */
+  | 'ui.camera'
   /**
    * Editing together (`coedit.*`, task #189): the session's log the host
    * seals, orders through filex's relay and opens again. Defined in filex
@@ -88,6 +90,7 @@ export const METHODS: readonly Method[] = [
   'state.set',
   'license.get',
   'ui.print',
+  'ui.camera',
   'coedit.join',
   'coedit.subscribe',
   'coedit.append',
@@ -468,6 +471,34 @@ export interface PrintResult {
   size: number;
 }
 
+/**
+ * `ui.camera` (filex 0.75.0): pictures from the person's camera. The app's
+ * frame may not open a camera, so filex opens it in a dialog of its own, with
+ * the app's `ui:camera` grant: on a gesture in the frame, or after asking.
+ * The person takes the pictures there, and the app is handed the ones they
+ * kept - never the camera, never a picture they did not take. `cancelled`
+ * when they close the dialog, `unavailable` where there is no camera or the
+ * browser refused it (offer a file instead). filex before 0.75 answers
+ * `unknown_method`.
+ */
+export interface CameraParams {
+  /** How many pictures at most: 1 to LIMITS.maxPhotos (the default). */
+  max?: number;
+}
+
+export interface CameraPhoto {
+  /** A JPEG, transferred. */
+  data: ArrayBuffer;
+  mime: 'image/jpeg';
+  width: number;
+  height: number;
+}
+
+export interface CameraResult {
+  /** In the order they were taken; at least one. */
+  photos: CameraPhoto[];
+}
+
 /* ── editing together (coedit.*: filex 0.55 defined, 0.56 offers) ──────── */
 
 /** What a member appends: the editor's changes, a lock request, a release. */
@@ -702,6 +733,8 @@ export const LIMITS = {
    * for a file of this size.
    */
   maxEncryptedBytes: 200 << 20,
+  /** The most pictures one `ui.camera` hands over (filex 0.75). */
+  maxPhotos: 30,
 } as const;
 
 /* ── guards ────────────────────────────────────────────────────────────── */

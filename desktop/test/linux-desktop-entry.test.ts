@@ -165,10 +165,10 @@ test('the snap is strict, keeps its plugs, and never publishes by itself', () =>
   // `default` keeps electron-builder's core24 list (home, network, desktop,
   // x11, wayland, …), which has NO browser-support: Chromium does not start
   // in a strict snap without it, so the plain one is named (0.55). Exactly
-  // these four: a plug added here is a Store decision (0.50's
+  // these five: a plug added here is a Store decision (0.50's
   // browser-sandbox, `allow-sandbox: true`, held every revision in manual
   // review), so it changes this line too.
-  assert.deepEqual(plugs, ['default', 'browser-support', 'password-manager-service', 'removable-media']);
+  assert.deepEqual(plugs, ['default', 'browser-support', 'password-manager-service', 'removable-media', 'camera']);
   // Not a GitHub download target: `dist:snap` builds it on its own.
   assert.ok(!list(yamlBlock('linux'), 'target').includes('snap'));
   assert.ok(list(yamlBlock('linux'), 'target').includes('rpm'));

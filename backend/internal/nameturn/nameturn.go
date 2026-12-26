@@ -8,7 +8,9 @@
 //   - Renames: a rename asks whether its new name is free and then moves the
 //     bytes. Two onto one name both found it free, and the second one's bytes
 //     replaced the first one's without a word. On an object store, where a move
-//     is a copy and a delete, that takes no luck.
+//     is a copy and a delete, that takes no luck. Every change of names has
+//     this turn now, whichever door it comes in by (GitHub #203): renames,
+//     moves, copies, deletes and restores, over writehook.Names and Onto.
 //   - Rows: the delete that ends a save by replacement gives the document's row
 //     its name back (protocolsync), while a rename takes the file away from
 //     that very name. The row then stood on a name with nothing behind it, and
@@ -26,8 +28,10 @@ import (
 	"sync"
 )
 
-// Renames is held by a rename from asking whether the name is free until its
-// rows have followed.
+// Renames is held by a change of names from asking whether the name is free
+// until its rows have followed. ⚠ Taken through writehook.Names and Onto, which
+// keep its place in the order: a file's write turn, then this, then the
+// storage's row gate.
 var Renames Turns
 
 // Rows is held while a file's row is moved to a name or from it. It is taken

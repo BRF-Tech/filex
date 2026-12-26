@@ -135,6 +135,22 @@ func TestArchive_ASubfolderTheRuleNamesStaysOut(t *testing.T) {
 	assert.Equal(t, "gizli", members["docs/gizli.txt"], "the rule names one subfolder, not the rest")
 }
 
+// The mint says how many files it leaves out that the caller sees in the folder,
+// and nothing about the ones the caller does not see.
+func TestArchive_TheMintCountsWhatItWithholds(t *testing.T) {
+	f, tok := memberRuleFixture(t)
+	mint := func() map[string]any {
+		code, raw := f.call(t, nil, tok, http.MethodPost, "/api/files/archive/download", `{"paths":["rbac://docs"]}`)
+		require.Equal(t, http.StatusOK, code, raw)
+		var out map[string]any
+		require.NoError(t, json.Unmarshal([]byte(raw), &out))
+		return out
+	}
+	assert.NotContains(t, mint(), "withheld")
+	f.denyDownloadOn(t, "docs/gizli.txt")
+	assert.EqualValues(t, 1, mint()["withheld"])
+}
+
 // The ticket is redeemed without a credential, minutes after the mint: the
 // redeem asks every member again, as the account that minted it.
 func TestArchive_ATicketAsksTheRuleAgainWhenRedeemed(t *testing.T) {

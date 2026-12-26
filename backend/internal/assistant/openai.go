@@ -190,7 +190,7 @@ func (o *openAI) Chat(ctx context.Context, req Request, onText func(string)) (*T
 			return &ProviderError{Provider: KindOpenAI, Message: "a stream chunk is not JSON"}
 		}
 		if len(c.Error) > 0 && string(c.Error) != "null" {
-			return &ProviderError{Provider: KindOpenAI, Message: o.t.redact(errorWords([]byte(`{"error":` + string(c.Error) + `}`)))}
+			return &ProviderError{Provider: KindOpenAI, Message: o.t.said(errorWords([]byte(`{"error":` + string(c.Error) + `}`)))}
 		}
 		if c.Model != "" {
 			turn.Model = c.Model

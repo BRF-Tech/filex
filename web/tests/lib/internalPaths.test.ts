@@ -70,6 +70,7 @@ describe('isInternalPath', () => {
     ['docs://Projects/.versions/7/1', true],
     ['docs://Photos/.keepdir', true],
     ['/.thumbs/a.jpg', true],
+    ['docs://.Filex-Trash/a.jpg', true], // any letter case, as the server
     // A person's own names that merely CONTAIN one. The old filter was
     // `path.includes('.thumbs')` / `path.includes('.versions')` and hid the
     // first two from their owner.

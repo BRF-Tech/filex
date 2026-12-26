@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/brf-tech/filex/backend/internal/identity"
 	"github.com/brf-tech/filex/backend/internal/model"
 )
 
 // OIDCIdentitySQL implements the account lookups and writes an OIDC sign-in
-// makes (migration 00079, docs/SSO.md "Which account an SSO sign-in opens"),
+// makes (migration 00079, docs/SSO.md "Which account an SSO sign-in opens")
+// and whether an account's address is confirmed (migration 00163),
 // written ONCE for every engine. Each driver embeds a *OIDCIdentitySQL in its
 // Store, so the methods are promoted and there is no per-driver copy to drift.
 //
@@ -55,8 +57,12 @@ func (o *OIDCIdentitySQL) GetUserByOIDCIdentity(ctx context.Context, t UserTenan
 		return nil, nil
 	}
 	cond, args := t.where()
-	return o.one(ctx, `SELECT id FROM users WHERE oidc_issuer=? AND oidc_subject=? AND `+cond,
+	u, err := o.one(ctx, `SELECT id FROM users WHERE oidc_issuer=? AND oidc_subject=? AND `+cond,
 		append([]any{issuer, subject}, args...)...)
+	if err != nil || u == nil || u.OIDCIssuer != issuer || u.OIDCSubject != subject {
+		return nil, err
+	}
+	return u, nil
 }
 
 // GetUserInTenantByEmail is the account of the tenant with this e-mail
@@ -67,7 +73,26 @@ func (o *OIDCIdentitySQL) GetUserInTenantByEmail(ctx context.Context, t UserTena
 		return nil, nil
 	}
 	cond, args := t.where()
-	return o.one(ctx, `SELECT id FROM users WHERE email=? AND `+cond, append([]any{email}, args...)...)
+	u, err := AtAddress(email)(o.one(ctx, `SELECT id FROM users WHERE email=? AND `+cond, append([]any{email}, args...)...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return u, err
+}
+
+// AtAddress is the check every lookup of an account by its address ends with:
+// the row is the account's only when its address is the one asked for, as
+// people read it (identity.NormalizeAddress); otherwise sql.ErrNoRows.
+//
+// ⚠⚠ An engine compares by its own collation, and MySQL's (utf8mb4_0900_ai_ci)
+// also reads past accents: asked for álice@, it returns alice@'s account.
+func AtAddress(email string) func(*model.User, error) (*model.User, error) {
+	return func(u *model.User, err error) (*model.User, error) {
+		if err == nil && u != nil && identity.NormalizeAddress(u.Email) != identity.NormalizeAddress(email) {
+			return nil, sql.ErrNoRows
+		}
+		return u, err
+	}
 }
 
 func (o *OIDCIdentitySQL) one(ctx context.Context, query string, args ...any) (*model.User, error) {
@@ -134,5 +159,64 @@ func (o *OIDCIdentitySQL) SetUserDisabledReason(ctx context.Context, userID int6
 	// is what their `enabled` column holds); a bound Go bool is not.
 	_, err := Conn(ctx, o.Pool).ExecContext(ctx, o.q(
 		`UPDATE users SET enabled=FALSE, disabled_reason=? WHERE id=?`), reason, userID)
+	if err != nil {
+		return err
+	}
+	return o.DropEmailChange(ctx, userID)
+}
+
+// SetUserEmailUnconfirmed implements Store.
+func (o *OIDCIdentitySQL) SetUserEmailUnconfirmed(ctx context.Context, userID int64) error {
+	_, err := Conn(ctx, o.Pool).ExecContext(ctx, o.q(
+		`UPDATE users SET email_unconfirmed=TRUE WHERE id=?`), userID)
 	return err
+}
+
+// ConfirmUserEmail implements Store. The address is part of the condition:
+// whoever confirms has read one address, and the person may have written
+// another one since.
+func (o *OIDCIdentitySQL) ConfirmUserEmail(ctx context.Context, userID int64, email string) (bool, error) {
+	if email == "" {
+		return false, nil
+	}
+	// The address as it is written, compared here: the engine's collation may
+	// read two addresses as one (AtAddress).
+	at := func() (*model.User, error) {
+		u, err := o.one(ctx, `SELECT id FROM users WHERE id=?`, userID)
+		if err != nil || u == nil || identity.NormalizeAddress(u.Email) != identity.NormalizeAddress(email) {
+			return nil, err
+		}
+		return u, nil
+	}
+	u, err := at()
+	if err != nil || u == nil {
+		return false, err
+	}
+	if _, err := Conn(ctx, o.Pool).ExecContext(ctx, o.q(
+		`UPDATE users SET email_unconfirmed=FALSE WHERE id=? AND email=?`), userID, u.Email); err != nil {
+		return false, err
+	}
+	// Read back rather than counted: MySQL counts only the rows an UPDATE
+	// changed, and confirming a confirmed address changes none.
+	u, err = at()
+	return u != nil && !u.EmailUnconfirmed, err
+}
+
+// FirstAuditRows implements Store.
+func (o *OIDCIdentitySQL) FirstAuditRows(ctx context.Context, action string) (map[int64]int64, error) {
+	rows, err := Conn(ctx, o.Pool).QueryContext(ctx, o.q(
+		`SELECT user_id, MIN(id) FROM audit_log WHERE action=? AND user_id IS NOT NULL GROUP BY user_id`), action)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int64{}
+	for rows.Next() {
+		var user, row int64
+		if err := rows.Scan(&user, &row); err != nil {
+			return nil, err
+		}
+		out[user] = row
+	}
+	return out, rows.Err()
 }

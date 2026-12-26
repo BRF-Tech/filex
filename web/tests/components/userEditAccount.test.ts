@@ -143,6 +143,71 @@ describe('a user’s page', () => {
     expect(w.find('[data-testid="user-sso"]').exists(), 'bound to nothing now').toBe(false);
   });
 
+  // docs/SSO.md, "An address nobody confirmed": the page says the person wrote
+  // the address, asks before it is confirmed, and confirms the address that is
+  // on the screen - not whatever the account has by then.
+  it('confirms an address the person wrote only after the question, by its name', async () => {
+    const w = await open({ enabled: true, disabled_reason: undefined, sso_linked: false, email_unconfirmed: true });
+    expect(w.get('[data-testid="user-address"]').text()).toContain('ada@corp.example');
+    await w.get('[data-testid="user-address-confirm"]').trigger('click');
+    expect(usersApi.update, 'asked first').not.toHaveBeenCalled();
+    expect(w.get('[data-testid="modal"]').text()).toContain(en.users.address.confirmAsk.replace('{email}', 'ada@corp.example'));
+    usersApi.get.mockImplementation(async () => ({ ...structuredClone(account), enabled: true, sso_linked: false }));
+    await w.get('[data-testid="user-address-confirm-yes"]').trigger('click');
+    await flushPromises();
+    expect(usersApi.update).toHaveBeenCalledWith(7, { confirm_email: 'ada@corp.example' });
+    expect(w.find('[data-testid="user-address"]').exists(), 'nothing left to confirm').toBe(false);
+  });
+
+  it('shows the new address when it changed while the page was open', async () => {
+    const w = await open({ enabled: true, disabled_reason: undefined, email_unconfirmed: true }, 'tr');
+    usersApi.update.mockRejectedValueOnce(new Error('409'));
+    usersApi.get.mockImplementation(async () => ({
+      ...structuredClone(account), enabled: true, email: 'other@corp.example', email_unconfirmed: true,
+    }));
+    await w.get('[data-testid="user-address-confirm"]').trigger('click');
+    await w.get('[data-testid="user-address-confirm-yes"]').trigger('click');
+    await flushPromises();
+    expect(w.get('[data-testid="user-address"]').text()).toContain('other@corp.example');
+  });
+
+  // docs/SSO.md, "Changing an email address": the person asked for another
+  // address. Confirmed or turned down here, by the address on the screen.
+  it('confirms the address a person asked to change to only after the question', async () => {
+    const w = await open({
+      enabled: true, disabled_reason: undefined, sso_linked: false,
+      email_change: { email: 'ada@new.example', mailed: false },
+    });
+    expect(w.get('[data-testid="user-new-address"]').text()).toContain(en.users.newAddress.about.replace('{email}', 'ada@new.example'));
+    expect(w.find('[data-testid="user-address"]').exists(), 'the address it has is confirmed').toBe(false);
+    await w.get('[data-testid="user-new-address-confirm"]').trigger('click');
+    expect(usersApi.update, 'asked first').not.toHaveBeenCalled();
+    expect(w.get('[data-testid="modal"]').text()).toContain('ada@new.example');
+    usersApi.get.mockImplementation(async () => ({ ...structuredClone(account), enabled: true, email: 'ada@new.example' }));
+    await w.get('[data-testid="user-new-address-confirm-yes"]').trigger('click');
+    await flushPromises();
+    expect(usersApi.update).toHaveBeenCalledWith(7, { confirm_email: 'ada@new.example' });
+    expect(w.find('[data-testid="user-new-address"]').exists()).toBe(false);
+  });
+
+  it('turns the asked-for address down, in Turkish too', async () => {
+    const w = await open({ enabled: true, disabled_reason: undefined, email_change: { email: 'ada@new.example', mailed: true } }, 'tr');
+    expect(w.get('[data-testid="user-new-address"]').text()).toContain(tr.users.newAddress.aboutMailed.replace('{email}', 'ada@new.example'));
+    await w.get('[data-testid="user-new-address-decline"]').trigger('click');
+    await flushPromises();
+    expect(usersApi.update).toHaveBeenCalledWith(7, { decline_email: true });
+  });
+
+  it('offers to remove the bind of an account recognised without SSO', async () => {
+    const w = await open({ enabled: true, disabled_reason: undefined, sso_linked: false, linked_by: ['windows'] });
+    expect(w.find('[data-testid="user-sso-unlink"]').exists()).toBe(true);
+  });
+
+  it('an address somebody vouched for asks nothing', async () => {
+    const w = await open({ enabled: true, disabled_reason: undefined });
+    expect(w.find('[data-testid="user-address"]').exists()).toBe(false);
+  });
+
   it('an account bound to nothing offers nothing to remove', async () => {
     const w = await open({ enabled: true, sso_linked: false });
     expect(w.find('[data-testid="user-sso"]').exists()).toBe(false);
@@ -200,6 +265,63 @@ describe('the users list', () => {
     expect(w.find('[data-testid="user-pending-7"]').exists()).toBe(true);
     expect(w.find('[data-testid="user-unconfirmed-8"]').exists()).toBe(true);
     expect(w.text()).not.toContain('on@corp.example');
+  });
+
+  it('marks an address to confirm and lists it among the accounts waiting', async () => {
+    const rows = [
+      { ...structuredClone(account), id: 7, enabled: true, disabled_reason: undefined, email_unconfirmed: true },
+      { ...structuredClone(account), id: 8, email: 'new@corp.example', auth_source: 'local', disabled_reason: 'email_unconfirmed', email_unconfirmed: true },
+      { ...structuredClone(account), id: 9, email: 'on@corp.example', enabled: true, disabled_reason: undefined },
+    ];
+    usersApi.list.mockImplementation(async () => ({ items: rows, total: rows.length, page: 1, page_size: 25 }));
+    const i18n = createI18n({ legacy: false, locale: 'tr', fallbackLocale: 'en', messages: { en, tr } });
+    const w = mount(Users, { global: { plugins: [i18n], stubs: { Modal: ModalStub, ResetPasswordModal: true } } });
+    await flushPromises();
+    const mark = w.get('[data-testid="user-address-7"]');
+    expect(mark.text()).toBe(tr.users.status.address);
+    expect(mark.attributes('title')).toBe(tr.users.status.addressTitle);
+    expect(w.find('[data-testid="user-address-8"]').exists(), 'a sign-up has its own mark, one is enough').toBe(false);
+    expect(w.find('[data-testid="user-address-9"]').exists()).toBe(false);
+    const filter = w.get('[data-testid="users-state-filter"]');
+    expect(await optionLabels(filter)).toContain(tr.users.filter.waiting.replace('{count}', '2'));
+  });
+
+  it('confirms the ticked addresses together, each by its name, after the question', async () => {
+    const rows = [
+      { ...structuredClone(account), id: 7, enabled: true, disabled_reason: undefined, email_unconfirmed: true },
+      {
+        ...structuredClone(account), id: 8, email: 'bob@corp.example', display_name: 'Bob', enabled: true, disabled_reason: undefined,
+        email_change: { email: 'bob@new.example', mailed: false },
+      },
+      { ...structuredClone(account), id: 9, email: 'cem@corp.example', enabled: true, disabled_reason: undefined, email_change: { email: 'cem@new.example', mailed: true } },
+    ];
+    usersApi.list.mockImplementation(async () => ({ items: rows, total: rows.length, page: 1, page_size: 25 }));
+    const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en, tr } });
+    const w = mount(Users, { global: { plugins: [i18n], stubs: { Modal: ModalStub, ResetPasswordModal: true } } });
+    await flushPromises();
+    expect(w.find('[data-testid="users-confirm-addresses"]').exists(), 'only beside the waiting ones').toBe(false);
+    expect(w.find('[data-testid="user-new-address-8"]').exists()).toBe(true);
+    const filter = w.get('[data-testid="users-state-filter"]');
+    expect(await optionLabels(filter), 'a mailed link waits for its person, not for an administrator').toContain(
+      en.users.filter.waiting.replace('{count}', '2'),
+    );
+    await pickOption(filter, 'waiting');
+    await flushPromises();
+    const table = w.getComponent({ name: 'DataTable' });
+    table.vm.$emit('check-click', rows[0]);
+    table.vm.$emit('check-click', rows[1]);
+    await flushPromises();
+    await w.get('[data-testid="users-confirm-addresses"]').trigger('click');
+    expect(usersApi.update, 'asked first').not.toHaveBeenCalled();
+    const list = w.get('[data-testid="users-confirm-addresses-list"]').text();
+    expect(list).toContain('ada@corp.example');
+    expect(list).toContain('bob@new.example');
+    await w.get('[data-testid="users-confirm-addresses-yes"]').trigger('click');
+    await flushPromises();
+    expect(usersApi.update.mock.calls).toEqual([
+      [7, { confirm_email: 'ada@corp.example' }],
+      [8, { confirm_email: 'bob@new.example' }],
+    ]);
   });
 
   it('offers no waiting filter when nobody waits', async () => {

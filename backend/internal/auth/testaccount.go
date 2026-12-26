@@ -32,6 +32,17 @@ type TestAccount struct {
 	// provider's own rules: the address the account has (or would get) in
 	// filex. Empty means the test did not get that far.
 	Email string
+	// Provider and Subject are who signed in, as a sign-in names them
+	// (SignInIdentity), set with Email. ⚠ An address is not enough to give a
+	// role by: the machine's name may be somebody else's by now, and one
+	// address can be a person's in two tenants.
+	Provider, Subject string
+}
+
+// Person is the account that signed in, in the tenant the test was for.
+func (t TestAccount) Person(tenant *model.Provider) SignInIdentity {
+	return SignInIdentity{Provider: t.Provider, Tenant: IdentityTenant(tenant), Subject: t.Subject,
+		Address: strings.ToLower(strings.TrimSpace(t.Email))}
 }
 
 // String never shows the password (a %v in a log line would otherwise print it).
@@ -100,10 +111,10 @@ type StrictProber interface {
 // TestAccountGranter is a provider that makes the account its test signed in
 // with a super administrator itself (created, or raised) — for one whose
 // account addresses or homing are its own business. Providers without it get
-// the generic GrantSuperAdmin on TestAccount.Email. The handler calls it once
-// the provider is saved and running.
+// the generic GrantSuperAdmin on TestAccount.Person. The handler calls it once
+// the provider is saved and running, with the account Probe filled in.
 type TestAccountGranter interface {
-	GrantTestAccount(ctx context.Context, store any, cfg map[string]any, username string) error
+	GrantTestAccount(ctx context.Context, store any, cfg map[string]any, ta *TestAccount) error
 }
 
 // ErrBusy is returned when a sign-in cannot even be tried because the provider
@@ -129,7 +140,7 @@ var (
 
 // superAdminStore is the slice of db.Store GrantSuperAdmin needs.
 type superAdminStore interface {
-	GetUserByEmail(ctx context.Context, email string) (*model.User, error)
+	loginStore
 	CreateUser(ctx context.Context, email, passwordHash, role, locale, tz string) (*model.User, error)
 	UpdateUserRole(ctx context.Context, id int64, role string) error
 	GetProvider(ctx context.Context, id int64) (*model.Provider, error)
@@ -137,11 +148,15 @@ type superAdminStore interface {
 
 // CheckSuperAdminCandidate says, without changing anything, whether
 // GrantSuperAdmin would accept the account: nil when it does not exist yet or
-// is a usable platform account, ErrAccountDisabled / ErrNotSupertenant when it
-// exists and cannot be promoted.
-func CheckSuperAdminCandidate(ctx context.Context, store superAdminStore, email string) error {
-	u, err := store.GetUserByEmail(ctx, email)
-	if err != nil || u == nil {
+// is a usable platform account, ErrAccountDisabled / ErrNotSupertenant /
+// ErrAddressUnconfirmed / ErrOtherIdentity when it exists and cannot be
+// promoted.
+func CheckSuperAdminCandidate(ctx context.Context, store superAdminStore, id SignInIdentity) error {
+	u, err := AccountOfLogin(ctx, store, id)
+	if err != nil {
+		return err
+	}
+	if u == nil {
 		return nil
 	}
 	if !u.Enabled {
@@ -151,6 +166,25 @@ func CheckSuperAdminCandidate(ctx context.Context, store superAdminStore, email 
 		if p, perr := store.GetProvider(ctx, *u.ProviderID); perr == nil && p != nil && !p.IsSupertenant {
 			return ErrNotSupertenant
 		}
+	}
+	return addressVouched(ctx, store, u, id)
+}
+
+// addressVouched refuses to make an account an administrator on the strength
+// of an address nobody confirmed (AccountByAddress's rule, said to the
+// administrator who is switching the provider on). An account bound to the
+// person is theirs whatever its address is.
+func addressVouched(ctx context.Context, store superAdminStore, u *model.User, id SignInIdentity) error {
+	bound, err := boundTo(ctx, store, u, id.Provider)
+	if err != nil || bound != nil {
+		return err
+	}
+	waiting, err := AddressesUnsettled(ctx, store)
+	if err != nil {
+		return err
+	}
+	if waiting || u.EmailUnconfirmed {
+		return ErrAddressUnconfirmed
 	}
 	return nil
 }
@@ -170,14 +204,18 @@ type tenantAdminStore interface {
 // CheckAdminCandidate is CheckSuperAdminCandidate for the scope a test account
 // signed in in (docs/TENANT-ADMIN.md): the platform's own tenant (nil, or the
 // supertenant) asks CheckSuperAdminCandidate; a tenant accepts an account that
-// does not exist yet or is its own and enabled (ErrAccountDisabled,
-// ErrOtherTenant otherwise).
-func CheckAdminCandidate(ctx context.Context, store superAdminStore, email string, tenant *model.Provider) error {
+// does not exist yet or is its own, enabled and at an address somebody vouched
+// for (ErrAccountDisabled, ErrOtherTenant, ErrAddressUnconfirmed,
+// ErrOtherIdentity otherwise).
+func CheckAdminCandidate(ctx context.Context, store superAdminStore, id SignInIdentity, tenant *model.Provider) error {
 	if tenant == nil || tenant.IsSupertenant {
-		return CheckSuperAdminCandidate(ctx, store, email)
+		return CheckSuperAdminCandidate(ctx, store, id)
 	}
-	u, err := store.GetUserByEmail(ctx, strings.ToLower(strings.TrimSpace(email)))
-	if err != nil || u == nil {
+	u, err := AccountOfLogin(ctx, store, id)
+	if err != nil {
+		return err
+	}
+	if u == nil {
 		return nil
 	}
 	if !u.Enabled {
@@ -186,12 +224,12 @@ func CheckAdminCandidate(ctx context.Context, store superAdminStore, email strin
 	if u.ProviderID == nil || *u.ProviderID != tenant.ID {
 		return ErrOtherTenant
 	}
-	return nil
+	return addressVouched(ctx, store, u, id)
 }
 
-// GrantTenantAdmin makes email an administrator of a tenant: the account is
-// created in the tenant (no password - it signs in through the provider) or,
-// when it is the tenant's already, given the admin role. It reports whether
+// GrantTenantAdmin makes the person an administrator of a tenant: the account
+// is created in the tenant (no password - it signs in through the provider)
+// or, when it is the tenant's already, given the admin role. It reports whether
 // anything changed. The tenant counterpart of GrantSuperAdmin, for an
 // operating-system provider switched on in a tenant for the first time
 // (the owner's decision, 2026-10-01).
@@ -199,66 +237,73 @@ func CheckAdminCandidate(ctx context.Context, store superAdminStore, email strin
 // The three beats of every creation that homes an account (auth.provision):
 // create, home, and on a failure to home delete the row rather than leave a
 // half-made account in the platform's own tenant.
-func GrantTenantAdmin(ctx context.Context, store tenantAdminStore, email string, tenant *model.Provider) (bool, error) {
+func GrantTenantAdmin(ctx context.Context, store tenantAdminStore, id SignInIdentity, tenant *model.Provider) (bool, error) {
 	if tenant == nil || tenant.IsSupertenant {
-		return GrantSuperAdmin(ctx, store, email)
+		return GrantSuperAdmin(ctx, store, id)
 	}
-	email = strings.ToLower(strings.TrimSpace(email))
-	if email == "" {
-		return false, errors.New("auth: no account to promote")
-	}
-	if err := CheckAdminCandidate(ctx, store, email, tenant); err != nil {
-		return false, err
-	}
-	u, gerr := store.GetUserByEmail(ctx, email)
-	if gerr != nil || u == nil {
-		created, err := store.CreateUser(ctx, email, "", model.RoleAdmin, "en", model.TimezoneUnset)
-		if err != nil {
-			return false, err
+	return grantAdmin(ctx, store, id, CheckAdminCandidate(ctx, store, id, tenant), func(u *model.User) error {
+		if err := store.SetUserProvider(ctx, u.ID, tenant.ID, ""); err != nil {
+			_ = store.DeleteUser(ctx, u.ID)
+			return err
 		}
-		if err := store.SetUserProvider(ctx, created.ID, tenant.ID, ""); err != nil {
-			_ = store.DeleteUser(ctx, created.ID)
-			return false, err
-		}
-		return true, nil
-	}
-	if u.Role == model.RoleAdmin {
-		return false, nil
-	}
-	if err := store.UpdateUserRole(ctx, u.ID, model.RoleAdmin); err != nil {
-		return false, err
-	}
-	return true, nil
+		return nil
+	})
 }
 
-// GrantSuperAdmin makes email a platform administrator: the account is created
-// (in the supertenant, no password — it signs in through the provider) or, when
-// it exists, given the admin role. It reports whether anything changed.
+// GrantSuperAdmin makes the person a platform administrator: the account is
+// created (in the supertenant, no password — it signs in through the provider)
+// or, when it exists, given the admin role. It reports whether anything
+// changed.
 //
 // It is the ONE deliberate exception to "auto_create is off" and to the
 // first-login rule: an operating-system provider that has just proved it works
 // for a person must not leave that person locked out of the instance they are
 // setting up. The caller has verified the account really signed in.
-func GrantSuperAdmin(ctx context.Context, store superAdminStore, email string) (changed bool, err error) {
-	email = strings.ToLower(strings.TrimSpace(email))
-	if email == "" {
+func GrantSuperAdmin(ctx context.Context, store superAdminStore, id SignInIdentity) (changed bool, err error) {
+	return grantAdmin(ctx, store, id, CheckSuperAdminCandidate(ctx, store, id), nil)
+}
+
+// grantAdmin is both grants once the candidate was checked (refused): home
+// puts a new account in its tenant.
+//
+// ⚠⚠ The account is bound to the person BEFORE it gets the role: whoever
+// signs in with the address next is asked who they are, and a person who was
+// first in another request keeps the account without the role.
+func grantAdmin(ctx context.Context, store superAdminStore, id SignInIdentity, refused error, home func(*model.User) error) (bool, error) {
+	if id.Address == "" {
 		return false, errors.New("auth: no account to promote")
 	}
-	if err := CheckSuperAdminCandidate(ctx, store, email); err != nil {
+	if refused != nil {
+		return false, refused
+	}
+	u, err := AccountOfLogin(ctx, store, id)
+	if err != nil {
 		return false, err
 	}
-	u, gerr := store.GetUserByEmail(ctx, email)
-	if gerr != nil || u == nil {
-		if _, err := store.CreateUser(ctx, email, "", model.RoleAdmin, "en", model.TimezoneUnset); err != nil {
+	if u == nil {
+		if u, err = store.CreateUser(ctx, id.Address, "", model.RoleUser, model.LocaleUnset, model.TimezoneUnset); err != nil {
 			return false, err
 		}
-		return true, nil
+		if home != nil {
+			if err := home(u); err != nil {
+				return false, err
+			}
+		}
+	}
+	if id.Subject != "" {
+		if ok, err := store.BindUserIdentity(ctx, id.row(u.ID)); err != nil || !ok {
+			return false, errors.Join(err, otherIdentity(ok))
+		}
 	}
 	if u.Role == model.RoleAdmin {
 		return false, nil
 	}
-	if err := store.UpdateUserRole(ctx, u.ID, model.RoleAdmin); err != nil {
-		return false, err
+	return true, store.UpdateUserRole(ctx, u.ID, model.RoleAdmin)
+}
+
+func otherIdentity(bound bool) error {
+	if bound {
+		return nil
 	}
-	return true, nil
+	return ErrOtherIdentity
 }

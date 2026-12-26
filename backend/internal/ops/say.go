@@ -169,6 +169,8 @@ func sayRow(lang string, op *Op) string {
 	switch op.Kind {
 	case OpTrashEmpty:
 		return SayTrashEmpty(lang, op)
+	case OpImport:
+		return SayImport(lang, op)
 	case OpRestore, OpPurge:
 	default:
 		return ""
@@ -256,7 +258,7 @@ func sayRows(ctx context.Context, rows []*Op) {
 		if op.WaitReason != "" {
 			op.WaitText = SayWait(say(), op.WaitReason)
 		}
-		if op.Kind != OpTrashEmpty && op.Kind != OpRestore && op.Kind != OpPurge {
+		if op.Kind != OpTrashEmpty && op.Kind != OpRestore && op.Kind != OpPurge && op.Kind != OpImport {
 			continue
 		}
 		op.Summary = sayRow(say(), op)

@@ -141,7 +141,7 @@ func (o *ollama) Chat(ctx context.Context, req Request, onText func(string)) (*T
 			return &ProviderError{Provider: KindOllama, Message: "a stream line is not JSON"}
 		}
 		if c.Error != "" {
-			return &ProviderError{Provider: KindOllama, Message: o.t.redact(c.Error)}
+			return &ProviderError{Provider: KindOllama, Message: o.t.said(c.Error)}
 		}
 		if c.Model != "" {
 			turn.Model = c.Model

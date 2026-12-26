@@ -145,8 +145,7 @@ func Render(ctx context.Context, svg []byte, maxW, maxH int) (image.Image, error
 		ctx, cancel = context.WithTimeout(ctx, DefaultTimeout)
 		defer cancel()
 	}
-	// Anonymous (""), so any number of instances can exist side by side.
-	mod, err := wrt.InstantiateModule(ctx, compiled, wazero.NewModuleConfig().WithName(""))
+	mod, err := wrt.InstantiateModule(ctx, compiled, wasmguest.Config())
 	if err != nil {
 		return nil, fmt.Errorf("svg engine: %w", err)
 	}

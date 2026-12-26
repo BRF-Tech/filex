@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -246,13 +247,54 @@ func TestReplace_Costs(t *testing.T) {
 	for _, q := range asked {
 		if strings.HasSuffix(q, "bytes=-1") {
 			versions++
-		} else if strings.Contains(q, "bytes=") && r.root != "" { // S3's dates have whole seconds: the bytes are asked
+		} else if strings.Contains(q, "bytes=") {
 			t.Errorf("the document was read: %s", q)
 		}
 	}
 	if versions > 4 {
 		t.Errorf("%d questions about versions", versions)
 	}
+}
+
+// An object store dates a renamed file anew, in whole seconds. It names the
+// bytes as well, so the document is not read again to know them: a save of a
+// large one cost a download of it.
+func TestReplace_CostsOnAnObjectStore(t *testing.T) {
+	r := newObjectRig(t)
+	r.save("plan.docx", v1)
+	f := r.fs(nil)
+	w := runs(t, f, word)
+	w.looks("plan.docx")
+	if v, err := r.client().Version(bg, "docs://plan.docx"); err != nil || v.Content == "" {
+		t.Fatalf("the server does not name the bytes: %+v, %v", v, err)
+	}
+	reads := func(what string, fn func()) {
+		t.Helper()
+		for _, q := range r.asked(fn) {
+			if strings.Contains(q, "bytes=") && !strings.HasSuffix(q, "bytes=-1") {
+				t.Errorf("%s: the document was read: %s", what, q)
+			}
+		}
+	}
+	reads("the first save", func() { w.saves("plan.docx", v2) })
+	reads("the next one", func() { w.saves("plan.docx", v3) })
+	r.kept("plan.docx", v3, "")
+	// Renamed there and back by somebody else: another date, the same bytes.
+	c := r.client()
+	w.looks("plan.docx")
+	for _, name := range [][2]string{{"plan.docx", "aside.docx"}, {"aside.docx", "plan.docx"}} {
+		if _, err := c.Move(bg, "docs://"+name[0], "docs://"+name[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads("after it was dated anew", func() { w.saves("plan.docx", v1) })
+	r.kept("plan.docx", v1, "")
+	// And somebody else's save of the same length, in the same second, is one.
+	w.looks("plan.docx")
+	theirs := pattern("ONE", len(v1))
+	r.save("plan.docx", theirs)
+	w.saves("plan.docx", v2)
+	r.kept("plan.docx", v2, theirs)
 }
 
 // Somebody saves between the question and the rename.
@@ -317,6 +359,30 @@ func once(c *FS, of func(*http.Request) bool, after bool, fn func()) (done *bool
 	}).on(c.cfg.Client)
 	return done
 }
+
+// slowly makes the next upload take that long to arrive, as over a slow line:
+// the server has its beginning at once. began is told then.
+func slowly(c *FS, long time.Duration, began func()) {
+	first := true
+	faults(func(req *http.Request, next http.RoundTripper) (*http.Response, error) {
+		if first && isUpload(req) {
+			first = false
+			body := req.Body
+			req = req.Clone(req.Context())
+			// More than the transport keeps back before it sends (4 KiB).
+			req.Body = struct {
+				io.Reader
+				io.Closer
+			}{io.MultiReader(io.LimitReader(body, 5000), pause(func() { began(); time.Sleep(long) }), body), body}
+		}
+		return next.RoundTrip(req)
+	}).on(c.cfg.Client)
+}
+
+// pause is an empty reader that takes its time.
+type pause func()
+
+func (p pause) Read([]byte) (int, error) { p(); return 0, io.EOF }
 
 func isRename(req *http.Request) bool { return req.URL.Query().Get("action") == "rename" }
 
@@ -413,9 +479,11 @@ func TestReplace_ASlowUpload(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		// open: the new file is still open when the document leaves its name.
-		open, joined bool
+		// flushed: a flush uploads it and the close finds nothing left to do.
+		open, flushed bool
 	}{
-		{"closed before the document leaves", false, true},
+		{"closed before the document leaves", false, false},
+		{"flushed before the document leaves, as WinFsp does", false, true},
 		{"closed after it", true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -428,7 +496,7 @@ func TestReplace_ASlowUpload(t *testing.T) {
 			later()
 			r.save("plan.docx", v2)
 			began := make(chan struct{})
-			once(f, isUpload, false, func() { close(began); time.Sleep(3 * window) })
+			slowly(f, 3*window, func() { close(began) })
 			h, err := f.CreateFile(w.ctx, "/new.tmp", os.O_RDWR)
 			w.must(err)
 			write(t, h, v3, 0)
@@ -439,9 +507,19 @@ func TestReplace_ASlowUpload(t *testing.T) {
 				<-began
 			} else {
 				// As on Windows: the program goes on before the close is done.
-				go func() { closed <- h.Close(bg) }()
+				go func() {
+					var err error
+					if c.flushed {
+						err = h.Save(bg)
+					}
+					closed <- errors.Join(err, h.Close(bg))
+				}()
 				<-began
 				w.must(f.Rename(bg, "/plan.docx", "/old.tmp"))
+				// The document leaves its name only when what takes it is there.
+				if n := r.names(); !slices.Contains(n, "new.tmp") {
+					t.Errorf("the document left its name before the new file had arrived: %v", n)
+				}
 			}
 			w.must(f.Rename(bg, "/new.tmp", "/plan.docx"))
 			w.must(f.Remove(bg, "/old.tmp"))
@@ -449,13 +527,13 @@ func TestReplace_ASlowUpload(t *testing.T) {
 				w.must(<-closed)
 			}
 			r.kept("plan.docx", v3, v2)
-			// The server counts the upload in: past its window the document is
-			// a new one, and the old one is in the trash with its history.
-			if joined := r.node("plan.docx").ID == id; joined != c.joined {
-				t.Errorf("the document kept its record: %v, want %v", joined, c.joined)
+			// The server leaves the upload's time out as well: it is the same
+			// document, with its history, and nothing is in the trash.
+			if r.node("plan.docx").ID != id {
+				t.Error("the document lost its record")
 			}
-			if !c.joined && !slices.Contains(r.trashed(), v2) {
-				t.Error("the version that was replaced is not in the trash")
+			if in := r.trashed(); len(in) != 0 {
+				t.Errorf("in the trash: %q", in)
 			}
 		})
 	}

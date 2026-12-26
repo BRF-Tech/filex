@@ -122,6 +122,30 @@ var Defs = []Def{
 				"verify":  map[string]any{"days": 7, "approval": true},
 			}
 		}},
+	// The link that confirms the address a person asked for in their profile,
+	// or the one their account has that nobody confirmed (change.same;
+	// handlers/email_changes.go). ⚠ It may reach somebody who has nothing to do
+	// with the account.
+	{Key: "mail.email_change", Kind: KindMail, Layout: "mail.layout", Subject: true, Text: true,
+		Vars: []string{"account.email", "change.email", "change.same", "change.hours", "link.url"},
+		sample: func() map[string]any {
+			return map[string]any{
+				"account": map[string]any{"email": "alice@example.com"},
+				"change":  map[string]any{"email": "alice@example.org", "same": false, "hours": 24},
+				"link":    map[string]any{"url": "https://files.example.com/drive/confirm-email#confirm=12.5f3a.q8w2e4"},
+			}
+		}},
+	// Told to the address an account has: another one was asked for, or
+	// (change.done) written.
+	{Key: "mail.email_changed", Kind: KindMail, Layout: "mail.layout", Subject: true, Text: true,
+		Vars: []string{"account.email", "change.done", "link.url"},
+		sample: func() map[string]any {
+			return map[string]any{
+				"account": map[string]any{"email": "alice@example.com"},
+				"change":  map[string]any{"done": true},
+				"link":    map[string]any{"url": "https://files.example.com/drive/"},
+			}
+		}},
 	{Key: "mail.notification", Kind: KindMail, Layout: "mail.layout", Subject: true, Text: true,
 		Vars: []string{"notice.event", "notice.title", "notice.lines", "link.url"},
 		sample: func() map[string]any {

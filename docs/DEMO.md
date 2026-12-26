@@ -70,7 +70,7 @@ makes that safe.
 | `/api/ai/admin/…` | **the same surface behind an admin-scoped API token.** Guard one and the other is the bypass |
 | the `admin_*` MCP tools | the same surface a third time: they run the admin handlers **in-process**, past every route, so the prefix guard never sees them. The tool invoker refuses their writes on a demo itself, with the same answer (`handlers.DemoRefusal`); their reads mask what the routes mask |
 | `/api/auth/password` | changes the *published* password - one visitor locks out every other reader |
-| `/api/auth/profile` | changes the email those credentials sign in with |
+| `/api/auth/profile` | changes the email and the name those credentials sign in with |
 | `/api/auth/totp/…` | puts a second factor on the shared account |
 | `/metrics` | the Prometheus exposition, mounted inside the admin group with `r.Handle`, so chi registers it for **every** method. The exposition is read-only and answers the same bytes to any verb, so nothing here was ever exploitable - it is guarded so that "a demo refuses every state-changing method on every operator surface" holds with no exceptions. `GET`/`HEAD`/`OPTIONS` still pass: scrape jobs are untouched (`METRICS.md`) |
 

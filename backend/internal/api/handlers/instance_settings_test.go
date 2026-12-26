@@ -34,7 +34,7 @@ func TestInstanceSettings_AGroupIsReadWithItsBoundsAndItsVariable(t *testing.T) 
 	status, body := doJSON(t, client, http.MethodGet, srv.URL+"/api/admin/instance-settings?group=general", nil)
 	require.Equal(t, http.StatusOK, status, "%v", body)
 	items := instanceItems(t, body)
-	for _, key := range []string{"instance.default_locale", "sync.default_interval_minutes", "upload.staging_ttl_hours", "cache.max_gb", "thumbs.sweep", "thumbs.sweep_interval_minutes"} {
+	for _, key := range []string{"instance.default_locale", "sync.default_interval_minutes", "upload.staging_ttl_hours", "cache.max_gb", "thumbs.sweep", "thumbs.sweep_interval_minutes", "file_locks.enabled", "file_locks.per_user"} {
 		require.Contains(t, items, key)
 		assert.Equal(t, "general", items[key]["group"], key)
 	}

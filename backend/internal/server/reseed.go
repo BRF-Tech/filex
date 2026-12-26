@@ -12,6 +12,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/dbsetting"
 	"github.com/brf-tech/filex/backend/internal/drafts"
+	"github.com/brf-tech/filex/backend/internal/filecheck"
 	"github.com/brf-tech/filex/backend/internal/instancesettings"
 	"github.com/brf-tech/filex/backend/internal/loginguard"
 	"github.com/brf-tech/filex/backend/internal/search"
@@ -29,6 +30,7 @@ func dbSeeders() []dbsetting.Seeder {
 	out := append([]dbsetting.Seeder{}, antivirus.Settings()...)
 	out = append(out, usage.SettingSpecs()...)
 	out = append(out, search.Settings()...)
+	out = append(out, filecheck.Settings()...)
 	out = append(out,
 		drafts.LimitSetting,
 		// The thumbnail settings (thumb/svglimits.go, thumb/office.go),

@@ -42,6 +42,8 @@ func TestStorageID_EveryHandlerThatTakesOneAsksWhoseItIs(t *testing.T) {
 		"(*Providers).LinkStorage":   "(*Providers).mayWrite",
 		"(*Providers).UnlinkStorage": "(*Providers).mayWrite",
 		"(*Trash).List":              "(*Trash).trashListKeep",
+		"(*Trash).StraysList":        "(*Trash).strayStorage",
+		"(*Trash).strayRequest":      "(*Trash).strayStorage",
 	}
 	elsewhere := map[string]string{
 		"(*AI).TrashList":       "aiOps.TrashList runs Trash.List",

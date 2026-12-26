@@ -385,3 +385,37 @@ func TestCopy_TreeDoesNotPullOutsideBytesInThroughALink(t *testing.T) {
 		"outside bytes were copied into the storage through a link inside the tree")
 	assert.NoFileExists(t, filepath.Join(f.root, "copy", "sneakydir"))
 }
+
+// IsLink looks at the entry, never behind it: what deletes by path asks it
+// because Stat describes a followed link as the folder it leads to.
+func TestIsLink_IsAboutTheEntryItself(t *testing.T) {
+	f := newLinkFixture(t)
+	ctx := context.Background()
+	for p, want := range map[string]bool{
+		"rel": true, "abs": true, "escape": true, "escapefile": true, "broken": true,
+		"real": false, "real/inside.txt": false,
+	} {
+		got, err := storage.IsLink(ctx, f.d, p)
+		require.NoError(t, err, p)
+		assert.Equal(t, want, got, p)
+	}
+	_, err := storage.IsLink(ctx, f.d, "nothing")
+	assert.ErrorIs(t, err, storage.ErrNotFound)
+	require.Error(t, storage.RemoveEmptyDir(ctx, f.d, "abs"), "a link is no empty folder")
+	_, err = os.Lstat(filepath.Join(f.root, "abs"))
+	require.NoError(t, err)
+}
+
+func TestRemoveEmptyDir_NeverTakesAFile(t *testing.T) {
+	root := t.TempDir()
+	d := rootedAt(t, root)
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "full"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "empty"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "full", "a.txt"), []byte("a"), 0o644))
+	ctx := context.Background()
+	require.Error(t, storage.RemoveEmptyDir(ctx, d, "full"))
+	require.Error(t, storage.RemoveEmptyDir(ctx, d, "full/a.txt"))
+	require.FileExists(t, filepath.Join(root, "full", "a.txt"))
+	require.NoError(t, storage.RemoveEmptyDir(ctx, d, "empty"))
+	require.NoDirExists(t, filepath.Join(root, "empty"))
+}

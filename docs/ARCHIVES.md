@@ -144,7 +144,8 @@ How the limits hold while an archive is unpacked depends on who reads it:
   left out the same way (`encrypted_folder`, or `not_extracted` for somebody
   who may not see that folder); the encrypted files of an
   archived encrypted folder go back into it. The key file of an encrypted
-  folder inside another one is left out too: encrypted folders do not nest. A
+  folder inside another one is left out too: encrypted folders do not nest. Nor
+  does a key file replace the one a folder already has. A
   member name starting with two dots (`..notes`) or a digit and a colon
   (`1:1 notes.txt`) is a name, not a traversal or a drive. 7-Zip is asked for
   members by their literal names: `*` and `?` in a name are not special.

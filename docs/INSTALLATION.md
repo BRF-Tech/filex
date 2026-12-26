@@ -202,10 +202,11 @@ counts.
 
 `--set updateStrategy.type=RollingUpdate` keeps the old pod serving until the
 new one passes its readiness probe (`maxUnavailable: 0`, `maxSurge: 1`, under
-`updateStrategy.rollingUpdate`). A copy, move or delete that is running at that
-moment may be worked on by both pods
-([BACKEND.md → When the server stops](BACKEND.md#when-the-server-stops)), so
-update when none is. Two pods then run at once, so the chart
+`updateStrategy.rollingUpdate`). A copy, move or delete the old pod is working on
+goes on in the new one when the old one stops
+([BACKEND.md → When the server stops](BACKEND.md#when-the-server-stops)). Only
+when the version you update from is 0.74.3 or older may both pods work on it:
+update when none is running then. Two pods then run at once, so the chart
 takes it only when they can, and stops `helm install` or `helm upgrade` with
 the reason otherwise:
 
@@ -418,6 +419,7 @@ column. What each one does:
 | `auth.ldap.emailDomains` | `auth.ldap.email_domains` | `FILEX_LDAP_EMAIL_DOMAINS` |
 | `auth.headerProxy.trustedIPs` | `auth.header_proxy.trusted_ips` | `FILEX_HEADER_TRUSTED_IPS` |
 | `auth.headerProxy.emailHeader` | `auth.header_proxy.email_header` | `FILEX_HEADER_EMAIL` |
+| `auth.headerProxy.idHeader` | `auth.header_proxy.id_header` | `FILEX_HEADER_ID` |
 | `auth.headerProxy.groupHeader` | `auth.header_proxy.group_header` | `FILEX_HEADER_GROUP` |
 | `auth.headerProxy.adminGroup` | `auth.header_proxy.admin_group` | `FILEX_HEADER_ADMIN_GROUP` |
 | `auth.headerProxy.provider` | `auth.header_proxy.provider` | `FILEX_HEADER_PROVIDER` |
@@ -1037,6 +1039,11 @@ filex admin random-password --email admin@local
 # in Docker:      docker exec filex filex admin random-password --email admin@local
 # in Kubernetes (release "filex"):  kubectl exec deploy/filex-filex -- filex admin random-password --email admin@local
 ```
+
+The account is signed out of every browser, phone and computer; API keys and SSH
+keys made by hand keep working, and the command says how many there are. So does
+a computer the desktop app was connected on before 0.49: it is one of the API keys
+counted.
 
 ⚠ **`FILEX_ADMIN_EMAIL` and `FILEX_ADMIN_PASSWORD` (the Helm chart's
 `admin.email` / `admin.password`) are a first-boot seed:** used only when the

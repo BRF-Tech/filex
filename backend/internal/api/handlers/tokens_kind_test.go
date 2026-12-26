@@ -212,6 +212,34 @@ func TestCapabilities_CallerKind(t *testing.T) {
 	assert.Equal(t, model.TokenKindUser, kindOf(string(raw2)), "anonymous")
 }
 
+// TestCapabilities_CallerSession: what the profile reads to offer what only a
+// signed-in person may do, or to send them to the browser for it. Nobody is
+// neither: the admin app asks before anybody signs in and keeps the answer.
+func TestCapabilities_CallerSession(t *testing.T) {
+	srv, client, store := testutil.NewTestServer(t)
+	email, pw := testutil.SeedAdmin(t, store)
+	testutil.LoginAs(t, srv, client, email, pw)
+	uid, _ := testutil.SeedAdminUser(t, store)
+	said := func(body []byte) any {
+		var out map[string]any
+		require.NoError(t, json.Unmarshal(body, &out))
+		return out["caller_session"]
+	}
+	_, body := callWithToken(t, http.MethodGet, srv.URL+"/api/files/capabilities", seedKindToken(t, store, uid, model.TokenKindUser), "")
+	assert.Equal(t, false, said([]byte(body)), "a person's own key, as a paired app has")
+	for who, c := range map[string]*http.Client{"session": client, "nobody": {}} {
+		resp, err := c.Get(srv.URL + "/api/files/capabilities")
+		require.NoError(t, err)
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if who == "session" {
+			assert.Equal(t, true, said(raw))
+		} else {
+			assert.Nil(t, said(raw))
+		}
+	}
+}
+
 // TestAPIToken_ExistingRowsAreApps — migration 00030's behaviour for data that
 // was already there. A row written without a kind (every row that existed
 // before the split, and any caller that forgets the field) reads back as an

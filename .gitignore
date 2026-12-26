@@ -138,5 +138,8 @@ e2e/realenv/.work/
 # Python bytecode (scripts/ tests import gen-update-manifest.py)
 __pycache__/
 
+# What packaging/mac/check.sh writes on a Mac
+packaging/mac/check-*.txt
+
 # The Windows version resource, made for each build (scripts/lib/winres.mjs, #259)
 backend/cmd/filex/rsrc_windows_*.syso

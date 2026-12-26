@@ -14,7 +14,7 @@ import (
 var ErrNoAnswer = errors.New("database is locked (dbtest)")
 
 // BrokenStore is a store that does not answer some of the questions about
-// storages and grants, as a database does that is restarting or locked.
+// storages, grants and credentials, as a database does that is restarting or locked.
 type BrokenStore struct {
 	db.Store
 
@@ -89,4 +89,67 @@ func (s *BrokenStore) ListFileGrantsByStorageUser(ctx context.Context, storageID
 		return nil, err
 	}
 	return s.Store.ListFileGrantsByStorageUser(ctx, storageID, userID)
+}
+
+func (s *BrokenStore) GetUser(ctx context.Context, id int64) (*model.User, error) {
+	if err := s.ask("GetUser"); err != nil {
+		return nil, err
+	}
+	return s.Store.GetUser(ctx, id)
+}
+
+func (s *BrokenStore) GetUserByEmail(ctx context.Context, email string) (*model.User, error) {
+	if err := s.ask("GetUserByEmail"); err != nil {
+		return nil, err
+	}
+	return s.Store.GetUserByEmail(ctx, email)
+}
+
+func (s *BrokenStore) GetUserByUsername(ctx context.Context, name string) (*model.User, error) {
+	if err := s.ask("GetUserByUsername"); err != nil {
+		return nil, err
+	}
+	return s.Store.GetUserByUsername(ctx, name)
+}
+
+func (s *BrokenStore) GetAPITokenByHash(ctx context.Context, hash string) (*model.APIToken, error) {
+	if err := s.ask("GetAPITokenByHash"); err != nil {
+		return nil, err
+	}
+	return s.Store.GetAPITokenByHash(ctx, hash)
+}
+
+func (s *BrokenStore) GetSSHPublicKey(ctx context.Context, fingerprint string) (*model.SSHPublicKey, error) {
+	if err := s.ask("GetSSHPublicKey"); err != nil {
+		return nil, err
+	}
+	return s.Store.GetSSHPublicKey(ctx, fingerprint)
+}
+
+func (s *BrokenStore) GetS3AccessKey(ctx context.Context, id string) (*model.S3AccessKey, error) {
+	if err := s.ask("GetS3AccessKey"); err != nil {
+		return nil, err
+	}
+	return s.Store.GetS3AccessKey(ctx, id)
+}
+
+func (s *BrokenStore) GetNFSExport(ctx context.Context, hash string) (*model.NFSExport, error) {
+	if err := s.ask("GetNFSExport"); err != nil {
+		return nil, err
+	}
+	return s.Store.GetNFSExport(ctx, hash)
+}
+
+func (s *BrokenStore) GetUserPermissionOverrides(ctx context.Context, userID int64) (map[string]string, error) {
+	if err := s.ask("GetUserPermissionOverrides"); err != nil {
+		return nil, err
+	}
+	return s.Store.GetUserPermissionOverrides(ctx, userID)
+}
+
+func (s *BrokenStore) GetProvider(ctx context.Context, id int64) (*model.Provider, error) {
+	if err := s.ask("GetProvider"); err != nil {
+		return nil, err
+	}
+	return s.Store.GetProvider(ctx, id)
 }

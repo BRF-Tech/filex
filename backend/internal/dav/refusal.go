@@ -5,12 +5,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync/atomic"
 
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/storage"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // Some refusals are the client's to act on, and it has to be told which one
@@ -32,6 +34,10 @@ import (
 //   - a PUT with no Content-Length past the owner's quota, which only Close
 //     can see: 507 Insufficient Storage, what preGate answers when it can
 //     tell from the Content-Length (RFC 4331 §5);
+//   - a file whose content could not be kept as a version before the PUT
+//     replaces it: 503, and the file is as it was;
+//   - a MOVE or a COPY onto a file another write kept busy for the whole wait
+//     (writehook.ErrBusy): 503, and both files are as they were;
 //   - a question the catalogue did not answer: 503 Service Unavailable. It
 //     was a 404, and the client took the storage and everything in it for
 //     deleted. The answer is the same for every name, so it tells nobody
@@ -47,19 +53,24 @@ const (
 	refusedTenantQuota
 	refusedQuota
 	refusedUnavailable
+	refusedNotKept
+	refusedBusy
 )
 
 type refusalNoteKey struct{}
 
 // refusalNote is one request's record of what was refused.
-type refusalNote struct{ refused atomic.Int32 }
+type refusalNote struct {
+	refused atomic.Int32
+	id      string // the request's, for a refusal whose cause is only in the log
+}
 
 func (n *refusalNote) set(r refusal) { n.refused.Store(int32(r)) }
 func (n *refusalNote) get() refusal  { return refusal(n.refused.Load()) }
 
-// withRefusalNote gives a request its note.
-func withRefusalNote(ctx context.Context) (context.Context, *refusalNote) {
-	n := &refusalNote{}
+// withRefusalNote gives a request its note. id is failureID's.
+func withRefusalNote(ctx context.Context, id string) (context.Context, *refusalNote) {
+	n := &refusalNote{id: id}
 	return context.WithValue(ctx, refusalNoteKey{}, n), n
 }
 
@@ -68,6 +79,21 @@ func note(ctx context.Context, r refusal) {
 	if n, ok := ctx.Value(refusalNoteKey{}).(*refusalNote); ok {
 		n.set(r)
 	}
+}
+
+// noteNotKept notes that the file was not replaced because its content could
+// not be kept, logs why, and hands err back. The guard's words name the
+// server's disk (task #425): they go to the log under the id the client is
+// given.
+func noteNotKept(ctx context.Context, storageID int64, rel string, err error) error {
+	note(ctx, refusedNotKept)
+	id := ""
+	if n, ok := ctx.Value(refusalNoteKey{}).(*refusalNote); ok {
+		id = n.id
+	}
+	slog.Warn("dav: put refused: snapshot", slog.String("request_id", id),
+		slog.Int64("storage", storageID), slog.String("path", rel), slog.String("err", err.Error()))
+	return err
 }
 
 // noteMapErr is mapErr with the client's refusals noted on the request first:
@@ -80,6 +106,8 @@ func noteMapErr(ctx context.Context, err error) error {
 		note(ctx, refusedNameTooLong)
 	case storage.IsTooLarge(err):
 		note(ctx, refusedTooLarge)
+	case errors.Is(err, writehook.ErrBusy):
+		note(ctx, refusedBusy)
 	}
 	return mapErr(err)
 }
@@ -108,11 +136,15 @@ const (
 	tooLargeText = "the file is larger than this storage takes\n"
 	quotaText    = "quota exceeded\n"
 	unavailText  = "filex cannot look this up at the moment, try again"
+	busyText     = "another write to the destination is still running, try again\n"
+	// The folder a PROPFIND asked for, and the server's own account may not
+	// list it (davFS.unreadable).
+	unreadableText = "the server's own account may not read this folder"
 )
 
 // answer is the status and the words a refusal goes out with.
-func (r refusal) answer() (int, string) {
-	switch r {
+func (n *refusalNote) answer() (int, string) {
+	switch n.get() {
 	case refusedNameTooLong:
 		return http.StatusBadRequest, tooLongText
 	case refusedTooLarge:
@@ -123,13 +155,17 @@ func (r refusal) answer() (int, string) {
 		return http.StatusInsufficientStorage, quotaText
 	case refusedUnavailable:
 		return http.StatusServiceUnavailable, unavailText + "\n"
+	case refusedBusy:
+		return http.StatusServiceUnavailable, busyText
+	case refusedNotKept:
+		return http.StatusServiceUnavailable, "could not preserve the existing file, so it was not replaced; try again (request id " + n.id + ")\n"
 	}
 	return 0, ""
 }
 
 // refusalWriter is the ResponseWriter the library writes to: an error status
 // on a request with a refusal noted goes out as that refusal's status and
-// words (refusal.answer), and the library's own text after it is dropped.
+// words (refusalNote.answer), and the library's own text after it is dropped.
 // Every other response passes through untouched.
 type refusalWriter struct {
 	http.ResponseWriter
@@ -139,7 +175,7 @@ type refusalWriter struct {
 
 func (t *refusalWriter) WriteHeader(code int) {
 	if code >= http.StatusBadRequest {
-		if status, text := t.note.get().answer(); status != 0 {
+		if status, text := t.note.answer(); status != 0 {
 			t.swapped = true
 			h := t.ResponseWriter.Header()
 			h.Del("Content-Length")

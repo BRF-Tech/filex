@@ -39,6 +39,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/brf-tech/filex/backend/internal/aisearch"
 	"github.com/brf-tech/filex/backend/internal/api"
 	"github.com/brf-tech/filex/backend/internal/api/handlers"
 	"github.com/brf-tech/filex/backend/internal/auth"
@@ -51,8 +52,11 @@ import (
 	"github.com/brf-tech/filex/backend/internal/notify"
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
+	"github.com/brf-tech/filex/backend/internal/queue"
+	_ "github.com/brf-tech/filex/backend/internal/queue/drivers/sqlite"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
 	"github.com/brf-tech/filex/backend/internal/search"
+	"github.com/brf-tech/filex/backend/internal/secretbox"
 	"github.com/brf-tech/filex/backend/internal/share"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
@@ -72,6 +76,9 @@ type mtFix struct {
 	Ops   *ops.Service
 	Index *search.Index
 	Notif notify.Service
+	// AI is the AI search over the same index and a queue on the same
+	// database: off, as on every installation. No worker runs; a test walks.
+	AI *aisearch.Service
 
 	ProvA, ProvB int64
 	StA, StB     *model.Storage
@@ -235,8 +242,15 @@ func newMTFix(t *testing.T, multiTenant bool, opts ...func(*notify.Config)) *mtF
 	notifSvc := notify.New(store, notifCfg)
 	t.Cleanup(notifSvc.Stop)
 
+	aiQueue := queue.MustGet("sqlite")
+	require.NoError(t, aiQueue.Init(ctx, map[string]any{"db": sqlDB}))
+	aiBox, err := secretbox.New("a-secret-key-for-the-tests")
+	require.NoError(t, err)
+	aiSvc := aisearch.New(&aisearch.Config{Store: store, Box: aiBox}, store, idx, aiQueue)
+
 	srv := httptest.NewServer(api.BuildRouter(&api.Deps{
-		Cfg: cfg,
+		AISearch: aiSvc,
+		Cfg:      cfg,
 		// ⚠ The SCOPED store, as internal/server.New hands it to the router.
 		Store:           tenantstore.New(store),
 		Quota:           accounting.Quota(),
@@ -253,7 +267,7 @@ func newMTFix(t *testing.T, multiTenant bool, opts ...func(*notify.Config)) *mtF
 	t.Cleanup(srv.Close)
 
 	f := &mtFix{
-		URL: srv.URL, Srv: srv, Store: store, SQL: sqlDB, Ops: opsSvc, Index: idx, Notif: notifSvc,
+		URL: srv.URL, Srv: srv, Store: store, SQL: sqlDB, Ops: opsSvc, Index: idx, Notif: notifSvc, AI: aiSvc,
 		ProvA: provA, ProvB: provB, StA: stA, StB: stB, RootA: rootA, RootB: rootB,
 		StA2: stA2, RootA2: rootA2,
 		UserA: userA, UserB: userB,

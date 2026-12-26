@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"sync"
@@ -181,7 +182,9 @@ func (d *writerDriver) List(context.Context, string) ([]storage.Object, error) {
 func (d *writerDriver) Stat(_ context.Context, p string) (storage.Object, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.object == nil {
+	// One object, whatever it is asked for by - but no key file: the storage is
+	// asked for one before a file is written (uploadRefusal).
+	if d.object == nil || path.Base(p) == e2eKeyFile {
 		return storage.Object{}, storage.ErrNotFound
 	}
 	return storage.Object{Path: p, Name: p, Size: int64(len(d.object)), Kind: storage.KindFile, Mtime: time.Now()}, nil

@@ -106,7 +106,72 @@ export interface HeldReattach {
   from_trash?: boolean;
 }
 
+/**
+ * A file in a storage's trash that no entry stands for (`GET
+ * /admin/trash/strays`): a delete that was cut short left it. Nobody knows
+ * whose it was or where it lay.
+ */
+export interface TrashStray {
+  /** How the server names it: its place under the trash. */
+  key: string;
+  /** Its name, with the way to it from the folder that was deleted. */
+  path: string;
+  name: string;
+  size: number;
+  deleted_at?: string;
+}
+
+export interface TrashStrayList {
+  entries: TrashStray[];
+  /** Where to go on; absent when the whole trash was looked at. */
+  next?: string;
+  /** A folder in `entries` has more files than are shown. */
+  partial?: boolean;
+  /** Deletes left out because they may still be at work. */
+  recent?: number;
+  /** Links left out, and folders the storage cannot tell from a link. */
+  links?: number;
+}
+
+/** What a restore or a delete of such files did, file by file. */
+export interface TrashStrayResult {
+  done: number;
+  failed: number;
+  /** `message` is the server's sentence in the reader's language. */
+  failures: Array<{ key: string; error: string; message: string }>;
+}
+
 export const trashApi = {
+  /** One look at a storage's trash. The server answers within 40 s with what
+   *  it found until then and where to go on. */
+  async strays(storageId: number, after?: string): Promise<TrashStrayList> {
+    const res = await api.get<TrashStrayList>('/admin/trash/strays', {
+      params: { storage_id: storageId, ...(after ? { after } : {}) },
+      timeout: 60_000,
+    });
+    return { ...res.data, entries: res.data?.entries ?? [] };
+  },
+
+  /** Put such files into `dest` (`storage://folder`), at most 200 a call. */
+  async restoreStrays(storageId: number, keys: string[], dest: string): Promise<TrashStrayResult> {
+    const res = await api.post<TrashStrayResult>(
+      '/admin/trash/strays/restore',
+      { storage_id: storageId, keys, dest },
+      { timeout: 120_000 },
+    );
+    return res.data;
+  },
+
+  /** Delete such files for good, at most 200 a call. */
+  async deleteStrays(storageId: number, keys: string[]): Promise<TrashStrayResult> {
+    const res = await api.post<TrashStrayResult>(
+      '/admin/trash/strays/delete',
+      { storage_id: storageId, keys },
+      { timeout: 120_000 },
+    );
+    return res.data;
+  },
+
   /** Deleted folders the purge keeps (issue #383); [] on a server without
    *  the endpoint, which has none to show. */
   async held(): Promise<HeldFolder[]> {

@@ -110,3 +110,39 @@ describe('a .csv through the SDK (filex 0.57)', () => {
     }
   });
 });
+
+describe('fx.camera()', () => {
+  it('asks for at most `max` pictures and hands over the list; without one it says nothing of it', async () => {
+    const parent = { postMessage: vi.fn() };
+    const restore = asFrame(parent);
+    try {
+      const { connect } = await freshSdk();
+      const p = connect({ applyTheme: false, saveShortcut: false });
+      const ch = new MessageChannel();
+      const host = ch.port1;
+      const asked: unknown[] = [];
+      const photo = { data: new Uint8Array([0xff, 0xd8]).buffer, mime: 'image/jpeg', width: 4, height: 3 };
+      host.onmessage = (ev) => {
+        const m = ev.data;
+        if (m.method === 'session.get') {
+          host.postMessage({ id: m.id, result: { v: 1, app: { name: 'x', version: '1' }, files: [], grants: [] } });
+        } else if (m.method === 'ui.camera') {
+          asked.push(m.params);
+          host.postMessage(asked.length < 3 ? { id: m.id, result: { photos: [photo] } } : { id: m.id, error: { code: 'unknown_method' } });
+        }
+      };
+      window.dispatchEvent(new MessageEvent('message', { data: { type: PORT, v: 1 }, source: parent as unknown as Window, ports: [ch.port2] }));
+      const fx = await p;
+      const taken = await fx.camera({ max: 2 });
+      expect(taken).toHaveLength(1);
+      expect(taken[0]).toMatchObject({ mime: 'image/jpeg', width: 4, height: 3 });
+      expect(new Uint8Array(taken[0].data)[0]).toBe(0xff);
+      await fx.camera();
+      expect(asked).toEqual([{ max: 2 }, {}]);
+      // An older filex: the app offers a file instead.
+      await expect(fx.camera()).rejects.toMatchObject({ code: 'unknown_method' });
+    } finally {
+      restore();
+    }
+  });
+});

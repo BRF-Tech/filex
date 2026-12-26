@@ -391,7 +391,7 @@ a tag cannot be used to learn that a file exists.
 opening one lists every file carrying it - from every folder and every storage
 the person can reach:
 
-![Personal and team tags, with a team tag opened](https://filex.sh/shots/tags/tags-kinds-1440.a4504c43e5cb.png)
+![Personal and team tags, with a team tag opened](https://filex.sh/shots/tags/tags-kinds-1440.60808c86b8b0.png)
 
 Rules that follow from it:
 
@@ -450,6 +450,7 @@ at most **64 characters**, and may not contain control characters.
 | GET | `/tags?storage_id=` | `{storage_id, tags, items}` - the tags you can see in use in one storage |
 | GET | `/tags/all` | `{tags, items}` - every tag you can see, both kinds, alphabetical (personal before team for one name) |
 | POST | `/tags` | `{node_id, items:[{name, kind}]}` - the tags you can see on the file become exactly this list. `403` if a team tag would be added or removed without edit permission; `400` for a bad kind or name |
+| POST | `/tags/suggest` | `{node_id}` → `{node_id, suggestions:[{name, kind, source, exists}]}` - tags that would fit, where an administrator has turned it on; nothing is written ([AI search](AI-SEARCH.md#suggested-tags)) |
 | GET | `/tagged?tag=&kind=` | `{nodes, tag, kind}` - live files carrying the tag, newest first. `kind` = `personal` or `team`; absent = both |
 
 `tags` (plain names) is still in every answer, one entry per name, for clients
@@ -820,7 +821,7 @@ curl -X POST https://files.example.com/api/files/search \
 | `query` | string | - | The search text. May carry `tag:` / `-tag:` filters - see [Query syntax](#query-syntax). |
 | `storage_id` | int | `0` (all) | Restrict to one storage. **Required to enable the LIKE fallback** (see below). |
 | `limit` | int | `50` | Max results. |
-| `scope` | string | `all` | `name` \| `content` \| `all` - which fields to consult (see [Content search](#content-search)). |
+| `scope` | string | `all` | `name` \| `content` \| `all` - which fields to consult (see [Content search](#content-search)) - or `meaning`: files that are about the query, where an administrator has turned it on ([AI search](AI-SEARCH.md); `409 aisearch_off` elsewhere). |
 
 The [narrowing parameters](#narrowing-a-search) (`type`, `mime`,
 `modified_after`, `modified_before`, `min_size`, `max_size`, `under`,
@@ -936,6 +937,7 @@ of two routes:
 |---|---|---|---|
 | The header field (*Search in …*) and Advanced search's **Name** scope | `GET /api/files/manager?action=search&filter=…` | name + path (`scope=name`) | the drive you are in; every drive at the root |
 | Advanced search's **Content** / **All** scopes | `GET /api/files/search?scope=content` (or `all`) `&limit=250` | name, path, content | every drive you can reach |
+| Advanced search's **By meaning** scope (only where it is on) | `GET /api/files/search?scope=meaning&limit=250` | what the text is about ([AI search](AI-SEARCH.md)) | every drive you can reach |
 | **⌘K → Everywhere** | `GET /api/files/search?scope=all&limit=8` | name, path, content | every drive you can reach - and, in the desktop app, every account on the rail, each searched with its own sign-in |
 | Admin → **Search** (index test page) | `GET /api/files/search` | as asked | every drive the administrator can reach |
 | Admin → **Files** (version history) | `GET /api/files/search?scope=name&type=file&limit=50` | name + path, files only | every drive the administrator can reach |
@@ -1308,6 +1310,7 @@ Pass a `storage_id`, or rebuild the index so Bleve can answer it directly.
 
 ## See also
 
+- [AI-SEARCH.md](AI-SEARCH.md) - search by meaning and suggested tags
 - [STORAGE.md](STORAGE.md) - storages and the sync worker that feeds the index
 - [RBAC.md](RBAC.md) - the per-storage/per-file grants that filter results
 - [CONFIGURATION.md](CONFIGURATION.md) - full config/env reference

@@ -2,6 +2,8 @@ package ops
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -44,6 +46,21 @@ func (s *Service) PruneFinished(ctx context.Context, age time.Duration) (int64, 
 		return n, err
 	}
 	return n, nil
+}
+
+// DeletesSince answers when the oldest delete that is not over on storageID was
+// asked for, false when none is waiting or running. Every trash key a delete
+// makes is younger than its row, also when a restart carries it on
+// (trash.Service.DeletesSince).
+func (s *Service) DeletesSince(ctx context.Context, storageID int64) (time.Time, bool, error) {
+	var at time.Time
+	err := s.db.QueryRowContext(ctx, s.q(`SELECT created_at FROM pending_ops
+	 WHERE kind=? AND storage_id=? AND status NOT IN (`+finishedStatuses+`) ORDER BY created_at, id LIMIT 1`),
+		OpDelete, storageID).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	return at.UTC(), err == nil, err
 }
 
 // cutoff is "age ago" in the engine's own spelling, compared with what

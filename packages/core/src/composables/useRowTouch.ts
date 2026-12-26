@@ -48,7 +48,7 @@ export const LONG_PRESS_MS = 500;
 /** A click this soon after a touchend is the tap that touchend ended. */
 const TAP_WINDOW_MS = 800;
 /** A finger that travels further than this is scrolling, not pressing. */
-const MOVE_TOLERANCE_PX = 10;
+export const MOVE_TOLERANCE_PX = 10;
 
 /**
  * What on an item is a control of its own: a press there is the control's,

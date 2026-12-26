@@ -414,6 +414,9 @@ function loadServerTable(src) {
   return out;
 }
 
+/** The tables that write a plural form as a key of its own (`<key>_few`). */
+const FORMS_AS_KEYS = new Set(['explorer', 'server', 'mobile', 'desktop']);
+
 /** Is `key` of `table` a sentence about a count? (i18n-catalogue.mjs isPluralKey) */
 function pluralOf(strings, table, key) {
   const t = table[key];
@@ -425,7 +428,7 @@ function pluralOf(strings, table, key) {
 }
 
 /**
- * `{ strings: {key: English}, table: {key: 'explorer'|'admin'|'both'|'server'},
+ * `{ strings: {key: English}, table: {key: 'explorer'|'admin'|'both'|'server'|'mobile'|'desktop'},
  * plural: {key: true}, source }` from an exported catalogue directory or a
  * filex checkout.
  */
@@ -436,7 +439,7 @@ export function loadCatalogue({ catalogue, src }) {
     const table = {};
     const plural = {};
     for (const k of Object.keys(strings)) {
-      table[k] = ctx.keys?.[k]?.in || (k.startsWith('server.') ? 'server' : 'explorer');
+      table[k] = ctx.keys?.[k]?.in || (k.startsWith('server.') ? 'server' : (/^(mobile|desktop)\./.exec(k)?.[1] ?? 'explorer'));
     }
     for (const k of Object.keys(strings)) {
       // An older catalogue has no `plural` flags: decide from the strings.
@@ -460,6 +463,14 @@ export function loadCatalogue({ catalogue, src }) {
   for (const [k, v] of Object.entries(server)) {
     strings[k] = v;
     table[k] = 'server';
+  }
+  // The apps' own; a checkout from before they had any has no such file.
+  for (const app of ['mobile', 'desktop']) {
+    const file = path.join(src, 'web', 'src', 'locales', `${app}.json`);
+    for (const [k, v] of Object.entries(fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).en : {})) {
+      strings[k] = v;
+      table[k] = app;
+    }
   }
   const plural = {};
   for (const k of Object.keys(strings)) plural[k] = pluralOf(strings, table, k);
@@ -492,7 +503,7 @@ export function checkLanguage(lang, pack, cat, { complete = false } = {}) {
   // required nor coverage.
   const unusedForm = (key) => {
     const f = formOf(key);
-    return !!f && cat.plural[f.base] && (cat.table[f.base] === 'explorer' || cat.table[f.base] === 'server') && !cats.includes(f.cat);
+    return !!f && cat.plural[f.base] && FORMS_AS_KEYS.has(cat.table[f.base]) && !cats.includes(f.cat);
   };
 
   let bytes = 0;
@@ -513,10 +524,10 @@ export function checkLanguage(lang, pack, cat, { complete = false } = {}) {
       err(key, 'SIZE', `${Buffer.byteLength(value)} bytes, the server takes at most ${LIMITS.MaxUILocaleValueBytes}`);
     }
     // What the key IS: a catalogue key, or a plural form of one — `<key>_few`
-    // for a key that counts, in the explorer or the server table (the admin
+    // for a key that counts, in the explorer, the server or an app's table (the admin
     // panel writes its forms inside one string, with |).
     const f = formOf(key);
-    const formBase = f && f.base in cat.strings && cat.plural[f.base] && (cat.table[f.base] === 'explorer' || cat.table[f.base] === 'server') ? f.base : '';
+    const formBase = f && f.base in cat.strings && cat.plural[f.base] && FORMS_AS_KEYS.has(cat.table[f.base]) ? f.base : '';
     const inCatalogue = key in cat.strings;
     if (!inCatalogue && !formBase) {
       warn(key, 'UNKNOWN', 'not in this catalogue — a typo, or a string filex no longer has; it is ignored');
@@ -565,7 +576,7 @@ export function checkLanguage(lang, pack, cat, { complete = false } = {}) {
         if (gone.length) warn(key, 'PLACEHOLDER', `leaves out ${gone.join(' ')} — that value will not appear`);
       }
     }
-    if (table === 'explorer' || table === 'both' || table === 'server') {
+    if (table === 'both' || FORMS_AS_KEYS.has(table)) {
       // A form is checked against its plain key's English (and the English
       // form when there is one): every value of the sentence is handed to it.
       // The count may be left out where the category holds a single number
@@ -597,7 +608,7 @@ export function checkLanguage(lang, pack, cat, { complete = false } = {}) {
         if (bad.length) err(key, 'PLACEHOLDER', `uses {${bad.join('} {')}}, which the English does not — it would print as written`);
         if (gone.length) warn(key, 'PLACEHOLDER', `leaves out {${gone.join('} {')}}${why} — that value will not appear`);
         if (/\{\s*'/.test(value)) {
-          err(key, 'LITERAL', `the explorer prints {'…'} as written — write a bare @ | { here${table === 'both' ? ' (and this key is shared with the admin panel, so write none of them: rephrase)' : ''}`);
+          err(key, 'LITERAL', `${table === 'mobile' || table === 'desktop' ? 'the app' : 'the explorer'} prints {'…'} as written — write a bare @ | { here${table === 'both' ? ' (and this key is shared with the admin panel, so write none of them: rephrase)' : ''}`);
         }
       }
     }
@@ -741,7 +752,7 @@ function main(argv) {
     if (c) {
       console.log(`[${lang}] ${c.percent}% translated — ${c.translated} of ${c.total} strings; the other ${c.missing.length} show in English`);
       if (c.identical) console.log(`  ${c.identical} value(s) are identical to the English (fine for names and codes; otherwise still to translate)`);
-      console.log(`  plural categories: ${c.plural.categories.join(', ')} — explorer/server keys take <key>_${c.plural.categories.filter((x) => x !== 'other').join(' / <key>_') || '…'} beside the plain key (other); admin strings take ${c.plural.categories.length} | forms in that order`);
+      console.log(`  plural categories: ${c.plural.categories.join(', ')} — explorer/server/mobile/desktop keys take <key>_${c.plural.categories.filter((x) => x !== 'other').join(' / <key>_') || '…'} beside the plain key (other); admin strings take ${c.plural.categories.length} | forms in that order`);
       if (c.plural.gaps.length) console.log(`  ${c.plural.gaps.length} plural key(s) lack a form for one of those categories and show the plain form for it${flag('--plurals') ? '' : ' (--plurals lists them)'}`);
     }
     const group = (list) => {

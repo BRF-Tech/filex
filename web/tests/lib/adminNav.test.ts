@@ -96,6 +96,7 @@ describe('every admin page has one place in the menu', () => {
       protection: '/protection',
       'api-mcp': '/api-mcp',
       'ai-assistant': '/ai-assistant',
+      'ai-search': '/ai-search',
       plugins: '/plugins',
       external: '/external',
       webhooks: '/webhooks',
@@ -140,7 +141,7 @@ describe('the owner’s grouping', () => {
         [
           ['general', ['settings', 'branding', 'templates', 'appearance', 'tenancy', 'tenant-self']],
           ['security', ['auth-providers', 'login-security', 'bot-protection', 'encryption', 'protection']],
-          ['integrations', ['archives', 'plugins', 'external', 'webhooks', 'notifications', 'api-mcp', 'ai-assistant']],
+          ['integrations', ['archives', 'plugins', 'external', 'webhooks', 'notifications', 'api-mcp', 'ai-assistant', 'ai-search']],
         ],
       ],
       ['maintenance', [['maintenance', ['queue', 'tools', 'audit', 'file-activity', 'doctor', 'updates', 'about']]]],
@@ -231,6 +232,8 @@ const PLATFORM_PAGES = [
   'auth-providers', 'login-security', 'protection', 'archives', 'plugins', 'external', 'webhooks',
   // The AI assistant (task #269): the instance's provider and key.
   'ai-assistant',
+  // The AI search: the instance's provider, key and index.
+  'ai-search',
   // Bot protection (#294): the instance's captcha provider and keys.
   'bot-protection',
 ];
@@ -244,7 +247,7 @@ describe('who sees what - the router guard’s rule, per page', () => {
     expect(all).toContain('tenancy');
     expect(all).not.toContain('tenants');
     expect(all).not.toContain('tenant-self');
-    expect(all).toHaveLength(1 + 42 - 2); // dashboard link + 42 pages (the AI assistant's since #269, Bot protection since #294, Templates since #314, File activity since #519) - the two tenant pages
+    expect(all).toHaveLength(1 + 43 - 2); // dashboard link + 43 pages (the AI assistant's since #269, the AI search's since #222, Bot protection since #294, Templates since #314, File activity since #519) - the two tenant pages
   });
 
   it('Multi-tenant mode to whoever may configure the instance (#167), under Settings → General', () => {

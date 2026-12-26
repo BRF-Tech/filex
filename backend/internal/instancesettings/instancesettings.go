@@ -273,6 +273,20 @@ var all = []Setting{
 			}
 		},
 	}, dbsetting.IntSpec{Key: "thumbs.sweep_interval_minutes", EnvVar: "FILEX_THUMBS_SWEEP_INTERVAL", Default: 360, Min: 10, Max: 10080, Unit: "minutes"}),
+	// Who is editing a document (internal/filelock). WebDAV's own locks are
+	// part of its protocol: the switch leaves them, the limit counts them.
+	boolSetting(Setting{
+		Key: "file_locks.enabled", Group: GroupGeneral, EnvVar: "FILEX_FILE_LOCKS", ConfigKey: "file_locks", Restart: true,
+		fromConfig: func(c *config.Config) (any, bool) { return c.FileLocks, !c.FileLocks },
+		toConfig:   func(c *config.Config, v any) { c.FileLocks = v.(bool) },
+	}, dbsetting.BoolSpec{Key: "file_locks.enabled", EnvVar: "FILEX_FILE_LOCKS", Default: true}),
+	intSetting(Setting{
+		Key: "file_locks.per_user", Group: GroupGeneral, EnvVar: "FILEX_FILE_LOCKS_PER_USER", ConfigKey: "file_locks_per_user", Unit: "files", Restart: true,
+		fromConfig: func(c *config.Config) (any, bool) {
+			return c.FileLocksPerUser, c.FileLocksPerUser > 0 && c.FileLocksPerUser != 500
+		},
+		toConfig: func(c *config.Config, v any) { c.FileLocksPerUser = v.(int) },
+	}, dbsetting.IntSpec{Key: "file_locks.per_user", EnvVar: "FILEX_FILE_LOCKS_PER_USER", Default: 500, Min: 10, Max: 10000, Unit: "files"}),
 
 	// ── Identity providers ─────────────────────────────────────────────
 	// The trusted return addresses (internal/returnto): where an SSO start's
@@ -298,6 +312,19 @@ var all = []Setting{
 		fromConfig: func(c *config.Config) (any, bool) { return c.VersionsOnOverwrite, !c.VersionsOnOverwrite },
 		toConfig:   func(c *config.Config, v any) { c.VersionsOnOverwrite = v.(bool) },
 	}, dbsetting.BoolSpec{Key: "versions.on_overwrite", Default: true}),
+
+	// ── Import ─────────────────────────────────────────────────────────
+	// Both live: importer.Switches (SetLive in server.go).
+	boolSetting(Setting{
+		Key: "import.enabled", Group: GroupGeneral, EnvVar: "FILEX_IMPORT_ENABLED", ConfigKey: "import.enabled", Restart: true,
+		fromConfig: func(c *config.Config) (any, bool) { return c.Import.Enabled, !c.Import.Enabled },
+		toConfig:   func(c *config.Config, v any) { c.Import.Enabled = v.(bool) },
+	}, dbsetting.BoolSpec{Key: "import.enabled", Default: true}),
+	boolSetting(Setting{
+		Key: "import.allow_private", Group: GroupGeneral, EnvVar: "FILEX_IMPORT_ALLOW_PRIVATE", ConfigKey: "import.allow_private", Restart: true, SecurityOff: true,
+		fromConfig: func(c *config.Config) (any, bool) { return c.Import.AllowPrivate, c.Import.AllowPrivate },
+		toConfig:   func(c *config.Config, v any) { c.Import.AllowPrivate = v.(bool) },
+	}, dbsetting.BoolSpec{Key: "import.allow_private", Default: false}),
 
 	// ── Connections ────────────────────────────────────────────────────
 	// The owner's words for filex's own endpoints: TLS goes off only when the

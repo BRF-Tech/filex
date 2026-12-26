@@ -151,6 +151,7 @@ func TestSeedAndAuthEnv(t *testing.T) {
 	t.Setenv("FILEX_DEFAULT_STORAGE_PATH", "/srv/files")
 	t.Setenv("FILEX_LDAP_URL", "ldaps://ldap.example.com")
 	t.Setenv("FILEX_HEADER_EMAIL", "X-Auth-Email")
+	t.Setenv("FILEX_HEADER_ID", "X-Auth-Id")
 	cfg, err := Load("")
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +170,9 @@ func TestSeedAndAuthEnv(t *testing.T) {
 	}
 	if cfg.Auth.Header.EmailHeader != "X-Auth-Email" {
 		t.Fatalf("header email: %q", cfg.Auth.Header.EmailHeader)
+	}
+	if cfg.Auth.Header.IDHeader != "X-Auth-Id" {
+		t.Fatalf("header id: %q", cfg.Auth.Header.IDHeader)
 	}
 }
 

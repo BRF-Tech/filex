@@ -314,8 +314,8 @@ func TestAIE2E_TheKeyFileIsNeverWrittenFromHere(t *testing.T) {
 
 	code, _, raw = f.rest(t, http.MethodPost, "/api/ai/move", map[string]any{"src": key, "dst": "depo://docs/anahtar.json"})
 	assert.Equal(t, http.StatusForbidden, code, "moving it out: %s", raw)
-	code, _, raw = f.rest(t, http.MethodPost, "/api/ai/upload", map[string]any{"path": key, "content": "{}", "allow_plaintext": true})
-	assert.Equal(t, http.StatusForbidden, code, "overwriting it, allow_plaintext or not: %s", raw)
+	code, _, raw = f.rest(t, http.MethodPost, "/api/ai/upload", map[string]any{"path": key, "content": "{}"})
+	assert.Equal(t, http.StatusForbidden, code, "overwriting it: %s", raw)
 	assert.True(t, f.onDisk("kasa/.filex-e2e.json"))
 
 	// Planting one turns an ordinary folder into a "locked" one.
@@ -346,92 +346,78 @@ func TestAIE2E_TheKeyFileIsNeverWrittenFromHere(t *testing.T) {
 	assert.False(t, f.onDisk("docs/acilan/.filex-e2e.json"), "an archive cannot plant a key file")
 }
 
-// TestAIE2E_PlaintextIntoAnEncryptedFolderNeedsConsent - every write door of
-// the surface refuses E2E_PLAINTEXT_REFUSED by default and takes
-// allow_plaintext as the caller's deliberate choice.
-func TestAIE2E_PlaintextIntoAnEncryptedFolderNeedsConsent(t *testing.T) {
+// TestAIE2E_PlaintextIntoAnEncryptedFolder - every write door of the surface
+// refuses it, and no field of the request changes that: allow_plaintext, which
+// earlier versions took, is no longer one.
+func TestAIE2E_PlaintextIntoAnEncryptedFolder(t *testing.T) {
 	f := newE2eAIFixture(t)
+	const gone = "allow_plaintext"
 
-	// REST upload, JSON.
-	code, body, raw := f.rest(t, http.MethodPost, "/api/ai/upload", map[string]any{"path": "depo://kasa/duz-metin.txt", "content": "gizli degil"})
-	assert.Equal(t, http.StatusConflict, code, raw)
-	assert.Equal(t, "E2E_PLAINTEXT_REFUSED", body["code"], raw)
-	assert.Contains(t, raw, "allow_plaintext", "the refusal names the way through: %s", raw)
-	assert.False(t, f.onDisk("kasa/duz-metin.txt"))
+	refused := func(what string, code int, raw string) {
+		t.Helper()
+		assert.Equal(t, http.StatusConflict, code, "%s: %s", what, raw)
+		assert.Contains(t, raw, `"code":"E2E_PLAINTEXT_REFUSED"`, what)
+		assert.NotContains(t, raw, gone, what)
+	}
+	for _, body := range []map[string]any{{}, {gone: true}} {
+		with := func(more map[string]any) map[string]any {
+			for k, v := range body {
+				more[k] = v
+			}
+			return more
+		}
+		// REST: JSON upload, ticket, zip.
+		code, _, raw := f.rest(t, http.MethodPost, "/api/ai/upload", with(map[string]any{"path": "depo://kasa/alt/duz-metin.txt", "content": "gizli degil"}))
+		refused("upload", code, raw)
+		assert.False(t, f.onDisk("kasa/alt/duz-metin.txt"))
+		code, _, raw = f.rest(t, http.MethodPost, "/api/ai/upload/ticket", with(map[string]any{"path": "depo://kasa/buyuk.bin"}))
+		refused("ticket", code, raw)
+		code, _, raw = f.rest(t, http.MethodPost, "/api/ai/zip", with(map[string]any{"sources": []string{"depo://docs/a.txt"}, "dest": "depo://kasa/arsiv.zip"}))
+		refused("zip", code, raw)
+		assert.False(t, f.onDisk("kasa/arsiv.zip"))
 
-	code, body, raw = f.rest(t, http.MethodPost, "/api/ai/upload", map[string]any{"path": "depo://kasa/alt/duz-metin.txt", "content": "bilerek", "allow_plaintext": true})
-	require.Equal(t, http.StatusOK, code, raw)
-	entry, _ := body["entry"].(map[string]any)
-	assert.Equal(t, "depo://kasa", entry["e2e_root"], raw)
-	assert.True(t, f.onDisk("kasa/alt/duz-metin.txt"))
-
-	// REST upload, multipart: the flag is a form field.
-	multi := func(allow bool) (int, string) {
+		// REST upload, multipart: the field is a form field there.
 		var buf bytes.Buffer
 		mw := multipart.NewWriter(&buf)
 		require.NoError(t, mw.WriteField("path", "depo://kasa/coklu.txt"))
-		if allow {
-			require.NoError(t, mw.WriteField("allow_plaintext", "true"))
+		if len(body) > 0 {
+			require.NoError(t, mw.WriteField(gone, "true"))
 		}
 		fw, err := mw.CreateFormFile("file", "coklu.txt")
 		require.NoError(t, err)
 		_, _ = fw.Write([]byte("x"))
 		require.NoError(t, mw.Close())
-		return fxReq(t, http.MethodPost, f.srv.URL+"/api/ai/upload", f.tok, &buf, mw.FormDataContentType())
+		code, raw = fxReq(t, http.MethodPost, f.srv.URL+"/api/ai/upload", f.tok, &buf, mw.FormDataContentType())
+		refused("multipart", code, raw)
+		assert.False(t, f.onDisk("kasa/coklu.txt"))
 	}
-	code, raw = multi(false)
-	assert.Equal(t, http.StatusConflict, code, raw)
-	assert.Contains(t, raw, "E2E_PLAINTEXT_REFUSED", raw)
-	code, raw = multi(true)
-	assert.Equal(t, http.StatusOK, code, raw)
 
-	// MCP file_write.
-	res := f.tool(t, "file_write", map[string]any{"path": "depo://kasa/mcp.txt", "content": "x"})
-	assert.True(t, res.IsError, res.Raw)
-	assert.True(t, strings.HasPrefix(res.Text, "E2E_PLAINTEXT_REFUSED: "), "%q", res.Text)
+	// MCP: a tool that is sent it answers as one that is not.
+	for name, args := range map[string]map[string]any{
+		"file_write":         {"path": "depo://kasa/mcp.txt", "content": "x"},
+		"file_upload_ticket": {"path": "depo://kasa/buyuk.bin"},
+		"file_zip":           {"sources": []string{"depo://docs/a.txt"}, "dest": "depo://kasa/mcp.zip"},
+		"archive_create":     {"sources": []string{"depo://docs/a.txt"}, "dest": "depo://kasa/mcp.zip"},
+	} {
+		for range 2 {
+			res := f.tool(t, name, args)
+			assert.True(t, res.IsError, "%s: %s", name, res.Raw)
+			assert.True(t, strings.HasPrefix(res.Text, "E2E_PLAINTEXT_REFUSED: "), "%s: %q", name, res.Text)
+			assert.NotContains(t, res.Text, gone, name)
+			args[gone] = true
+		}
+	}
 	assert.False(t, f.onDisk("kasa/mcp.txt"))
-	res = f.tool(t, "file_write", map[string]any{"path": "depo://kasa/mcp.txt", "content": "x", "allow_plaintext": true})
-	require.False(t, res.IsError, res.Raw)
-	var wrote struct {
-		Entry e2eAIEntry `json:"entry"`
-	}
-	require.NoError(t, json.Unmarshal(res.Structured, &wrote), res.Raw)
-	assert.Equal(t, "depo://kasa", wrote.Entry.E2eRoot, res.Raw)
-	assert.True(t, f.onDisk("kasa/mcp.txt"))
-
-	// Upload ticket: refused at mint, and the consent travels to the redeem.
-	code, body, raw = f.rest(t, http.MethodPost, "/api/ai/upload/ticket", map[string]any{"path": "depo://kasa/buyuk.bin"})
-	assert.Equal(t, http.StatusConflict, code, raw)
-	assert.Equal(t, "E2E_PLAINTEXT_REFUSED", body["code"], raw)
-	res = f.tool(t, "file_upload_ticket", map[string]any{"path": "depo://kasa/buyuk.bin"})
-	assert.True(t, strings.HasPrefix(res.Text, "E2E_PLAINTEXT_REFUSED: "), "%q", res.Text)
-	code, body, raw = f.rest(t, http.MethodPost, "/api/ai/upload/ticket", map[string]any{"path": "depo://kasa/buyuk.bin", "allow_plaintext": true})
-	require.Equal(t, http.StatusOK, code, raw)
-	ticket, _ := body["ticket"].(string)
-	require.NotEmpty(t, ticket, raw)
-	req, err := http.NewRequest(http.MethodPut, f.srv.URL+"/u/"+ticket, strings.NewReader("buyuk"))
-	require.NoError(t, err)
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	_ = resp.Body.Close()
-	assert.Equal(t, http.StatusOK, resp.StatusCode, "the redeem carries the minter's consent")
-	assert.True(t, f.onDisk("kasa/buyuk.bin"))
-
-	// Zip into it, unzip into it.
-	code, body, raw = f.rest(t, http.MethodPost, "/api/ai/zip", map[string]any{"sources": []string{"depo://docs/a.txt"}, "dest": "depo://kasa/arsiv.zip"})
-	assert.Equal(t, http.StatusConflict, code, raw)
-	assert.Equal(t, "E2E_PLAINTEXT_REFUSED", body["code"], raw)
-	assert.False(t, f.onDisk("kasa/arsiv.zip"))
-	code, body, raw = f.rest(t, http.MethodPost, "/api/ai/zip", map[string]any{"sources": []string{"depo://docs/a.txt"}, "dest": "depo://kasa/arsiv.zip", "allow_plaintext": true})
-	require.Equal(t, http.StatusOK, code, raw)
-	entry, _ = body["entry"].(map[string]any)
-	assert.Equal(t, "depo://kasa", entry["e2e_root"], raw)
+	assert.False(t, f.onDisk("kasa/mcp.zip"))
+	res := f.tool(t, "file_write", map[string]any{"path": "depo://docs/mcp.txt", "content": "x", gone: true})
+	assert.False(t, res.IsError, "an ordinary folder takes it: %s", res.Raw)
+	assert.True(t, f.onDisk("docs/mcp.txt"))
 
 	// A folder and a move inside the encrypted folder write no content: they
 	// are not refused, and their answers say where they are.
-	code, body, raw = f.rest(t, http.MethodPost, "/api/ai/mkdir", map[string]any{"path": "depo://kasa/yeni"})
+	code, body, raw := f.rest(t, http.MethodPost, "/api/ai/mkdir", map[string]any{"path": "depo://kasa/yeni"})
 	require.Equal(t, http.StatusOK, code, raw)
-	entry, _ = body["entry"].(map[string]any)
+	entry, _ := body["entry"].(map[string]any)
 	assert.Equal(t, true, entry["encrypted"], raw)
 	assert.Equal(t, "depo://kasa", entry["e2e_root"], raw)
 	code, body, raw = f.rest(t, http.MethodPost, "/api/ai/move", map[string]any{"src": "depo://kasa/rapor.pdf", "dst": "depo://kasa/alt/rapor.pdf"})
@@ -447,13 +433,9 @@ func TestAIE2E_PlaintextIntoAnEncryptedFolderNeedsConsent(t *testing.T) {
 	assert.False(t, f.onDisk("kasa/acilan/a.txt"))
 	res = f.tool(t, "file_unzip", map[string]any{"src": "depo://docs/plain.zip", "dest_dir": "depo://kasa/acilan"})
 	assert.True(t, strings.HasPrefix(res.Text, "E2E_PLAINTEXT_REFUSED: "), "%q", res.Text)
-	res = f.tool(t, "file_unzip", map[string]any{"src": "depo://docs/plain.zip", "dest_dir": "depo://kasa/acilan", "allow_plaintext": true})
-	require.False(t, res.IsError, res.Raw)
-	var unz struct {
-		Extracted int `json:"extracted"`
-	}
-	require.NoError(t, json.Unmarshal(res.Structured, &unz), res.Raw)
-	assert.Equal(t, 2, unz.Extracted, res.Raw)
+	res = f.tool(t, "file_unzip", map[string]any{"src": "depo://docs/plain.zip", "dest_dir": "depo://kasa/acilan", gone: true})
+	assert.True(t, strings.HasPrefix(res.Text, "E2E_PLAINTEXT_REFUSED: "), "%q", res.Text)
+	assert.False(t, f.onDisk("kasa/acilan/a.txt"))
 
 	// A ticket minted for an ordinary folder that is encrypted before the
 	// upload arrives: the redeem asks again, and says so.
@@ -468,16 +450,17 @@ func TestAIE2E_PlaintextIntoAnEncryptedFolderNeedsConsent(t *testing.T) {
 		Type: model.NodeTypeFile, Size: 7, Etag: "m", PathHash: pathkey.Hash(f.depo.ID, "/docs/.filex-e2e.json"), SeenAt: time.Now(),
 	})
 	require.NoError(t, err)
-	req, err = http.NewRequest(http.MethodPut, f.srv.URL+"/u/"+later, strings.NewReader("sonra"))
+	req, err := http.NewRequest(http.MethodPut, f.srv.URL+"/u/"+later, strings.NewReader("sonra"))
 	require.NoError(t, err)
-	resp, err = http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	var refused map[string]any
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&refused))
+	var answer map[string]any
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&answer))
 	_ = resp.Body.Close()
-	assert.Equal(t, http.StatusConflict, resp.StatusCode, "%v", refused)
-	assert.Equal(t, "e2e_plaintext_refused", refused["error"], "%v", refused)
-	assert.Contains(t, refused["hint"], "allow_plaintext", "%v", refused)
+	assert.Equal(t, http.StatusConflict, resp.StatusCode, "%v", answer)
+	assert.Equal(t, "e2e_plaintext_refused", answer["error"], "%v", answer)
+	assert.Contains(t, answer["hint"], "unlocked", "%v", answer)
+	assert.NotContains(t, answer["hint"], gone, "%v", answer)
 	assert.False(t, f.onDisk("docs/sonra.bin"))
 }
 

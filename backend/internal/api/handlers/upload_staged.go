@@ -58,6 +58,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
 	"github.com/brf-tech/filex/backend/internal/realtime"
@@ -101,6 +102,11 @@ type StagedUpload struct {
 	// TTL is how long an idle staging directory survives the sweeper.
 	TTL time.Duration
 
+	// copyAsVersion keeps a copy of what is at key as a version of node
+	// (versioning CopyAsVersion). nil: this instance keeps no versions of what
+	// a write replaces.
+	copyAsVersion writehook.KeepAsVersionFunc
+
 	// tenants are the other holders of staging directories this handler did
 	// not open and has no row for: a file request's chunked upload
 	// (drop_chunked.go). The sweeper asks them before it takes a directory
@@ -130,6 +136,10 @@ func (h *StagedUpload) AttachTenant(t StagingTenant) {
 	defer h.tenantsMu.Unlock()
 	h.tenants = append(h.tenants, t)
 }
+
+// AttachVersions wires the keeper of content written while an upload waited
+// for its transfer (keepWrittenSince).
+func (h *StagedUpload) AttachVersions(keep writehook.KeepAsVersionFunc) { h.copyAsVersion = keep }
 
 func (h *StagedUpload) stagingTenants() []StagingTenant {
 	h.tenantsMu.Lock()
@@ -700,16 +710,9 @@ func (h *StagedUpload) commitRow(w http.ResponseWriter, r *http.Request, row *mo
 		writeDriverErr(w, r, "", err)
 		return nil, false
 	}
-	// The same overwrite precondition as the multipart path (upload_expect.go),
-	// taken at COMMIT: that is the moment the file is replaced, and on a large
-	// upload it can be minutes after the client last looked. A failed row stays
-	// committable, so a refusal here costs no bytes.
-	var resolve func(int64) (storage.Driver, error)
-	if h.Manager != nil {
-		resolve = h.Manager.StorageResolver
-	}
-	if !uploadExpectHolds(r.Context(), h.Store, resolve, row.StorageID, row.StorageKey, r.URL.Query().Get("expect")) {
-		writePreconditionFailed(w)
+	// Not at begin, where there are no bytes to look at. Refused here, the
+	// session and its bytes stay as after any refused commit.
+	if refuseUpload(w, r, h.uploadRefusal(r.Context(), st, row)) {
 		return nil, false
 	}
 
@@ -737,7 +740,18 @@ func (h *StagedUpload) commitRow(w http.ResponseWriter, r *http.Request, row *mo
 	if r.URL.Query().Get("e2e_convert") == "1" {
 		guardCtx = e2eConversionContext(guardCtx, h.Store, h.ACL, drv, row.StorageID, row.StorageKey, true, h.stagedHead(row))
 	}
-	if err := writehook.BeforeOverwrite(guardCtx, row.StorageID, row.StorageKey); err != nil {
+	// The same overwrite precondition as the multipart path (upload_expect.go),
+	// taken at COMMIT: that is the moment the file is replaced, and on a large
+	// upload it can be minutes after the client last looked. A failed row stays
+	// committable, so a refusal here costs no bytes.
+	done, err := writehook.Accept(guardCtx, row.StorageID, row.StorageKey,
+		expectStill(h.Store, h.Manager.StorageResolver, row.StorageID, row.StorageKey, r.URL.Query().Get("expect")))
+	defer done()
+	if errors.Is(err, errChanged) {
+		writePreconditionFailed(w)
+		return nil, false
+	}
+	if err != nil {
 		writeSnapshotFailed(w, r, "staged commit: snapshot", err,
 			slog.String("id", row.ID), slog.Int64("storage", row.StorageID),
 			slog.String("path", row.StorageKey))
@@ -995,6 +1009,11 @@ func logStagedWriteFailure(row *model.StagedUpload, err error) {
 		slog.String("reason", err.Error()))
 }
 
+// uploadRefusal is the package's uploadRefusal for a staged upload.
+func (h *StagedUpload) uploadRefusal(ctx context.Context, st *model.Storage, row *model.StagedUpload) error {
+	return uploadRefusal(ctx, h.Store, h.Manager.uploadAsk(ctx, st), st.ID, row.StorageKey, h.stagedHead(row))
+}
+
 func (h *StagedUpload) transfer(ctx context.Context, row *model.StagedUpload, progress func(done, total int64)) error {
 	drv, err := h.Manager.StorageResolver(row.StorageID)
 	if err != nil {
@@ -1026,6 +1045,22 @@ func (h *StagedUpload) transfer(ctx context.Context, row *model.StagedUpload, pr
 		return err
 	}
 
+	landed, err := writehook.Land(ctx, row.StorageID, row.StorageKey)
+	if err != nil {
+		return err
+	}
+	defer landed()
+
+	// Asked again, of every staged upload (a commit, an agent's, a visitor's):
+	// a job can wait in the queue, and the folder be encrypted meanwhile.
+	st, err := h.Store.GetStorage(ctx, row.StorageID)
+	if err != nil {
+		return fmt.Errorf("storage row: %w", err)
+	}
+	if err := h.uploadRefusal(ctx, st, row); err != nil {
+		return err
+	}
+
 	// Created vs replaced, asked of the DRIVER and asked HERE.
 	//
 	// ⚠ Every other surface answers this from its node-row lookup, and this
@@ -1045,6 +1080,9 @@ func (h *StagedUpload) transfer(ctx context.Context, row *model.StagedUpload, pr
 	writeKind := writehook.Created
 	if obj, serr := drv.Stat(ctx, row.StorageKey); serr == nil && obj.Kind != storage.KindDirectory {
 		writeKind = writehook.Replaced
+	}
+	if err := h.keepWrittenSince(ctx, drv, row, stagedETag); err != nil {
+		return err
 	}
 
 	// ⚠ Deliberately NOT writehook.BeforeOverwrite here, even though this is
@@ -1189,7 +1227,7 @@ func (h *StagedUpload) transfer(ctx context.Context, row *model.StagedUpload, pr
 		h.Manager.indexNode(bctx, node)
 		h.Manager.dispatchThumb(node)
 		/* bag:b3 event + koru:k2 av — single post-write gate */
-		writehook.OnFileWritten(bctx, row.StorageID, node, writehook.OriginManager, writeKind,
+		writehook.OnFileWritten(protocolsync.UploadBegan(bctx, row.CreatedAt), row.StorageID, node, writehook.OriginManager, writeKind,
 			map[string]any{"staged": true})
 		emitFolderChange(row.StorageID, storageRelDir(node.Path), realtime.ChangeEvent{Action: "upload"})
 	}
@@ -1223,6 +1261,37 @@ func (h *StagedUpload) transfer(ctx context.Context, row *model.StagedUpload, pr
 		slog.String("id", row.ID),
 		slog.String("path", row.StorageKey),
 		slog.Int64("size", size))
+	return nil
+}
+
+// keepWrittenSince keeps, as a version, what another surface wrote over the
+// file after this upload was accepted and before its bytes arrive. That write
+// kept the upload's content (it is what the file was by then), and the version
+// taken at the commit holds the content before both; without this, its own
+// content was replaced here and was nowhere.
+//
+// The row tells: it describes the bytes on the storage, not a staged upload.
+// The bytes are copied and stay where they are: a transfer that fails after
+// this leaves the file as it was.
+func (h *StagedUpload) keepWrittenSince(ctx context.Context, drv storage.Driver, row *model.StagedUpload, stagedETag string) error {
+	if row.NodeID == nil || h.copyAsVersion == nil {
+		return nil
+	}
+	node, err := h.Store.GetNode(ctx, *row.NodeID)
+	if err != nil || node == nil || node.Etag == stagedETag {
+		return nil
+	}
+	obj, err := drv.Stat(ctx, row.StorageKey)
+	if err != nil || obj.Kind == storage.KindDirectory || obj.Size != node.Size || obj.Etag != node.Etag {
+		return nil
+	}
+	if err := h.copyAsVersion(ctx, row.StorageID, node, row.StorageKey); err != nil {
+		if writehook.OverwriteGuarded() {
+			return fmt.Errorf("the file was written to while this upload waited, and that content could not be kept: %w", err)
+		}
+		slog.Warn("staged upload: content written meanwhile was not kept",
+			slog.String("path", row.StorageKey), slog.String("err", err.Error()))
+	}
 	return nil
 }
 

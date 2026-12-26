@@ -170,6 +170,7 @@ var auditWireResource = map[string][]string{
 	"public_address":      {"public_address", "public-address"},
 	"ai_file":             {"ai.file"},
 	"ai_share":            {"ai.share"},
+	"ai_search":           {"ai-search"},
 	"ai_tokens":           {"ai-tokens"},
 	"replication_targets": {"replication-targets"},
 	"auth_providers":      {"auth-providers"},

@@ -343,7 +343,7 @@ func (d *Driver) VerifyPassword(ctx context.Context, identifier, password string
 	// The realm the account's address is made in (multi-tenant): the tenant
 	// the sign-in named, else the one the pin homes it in.
 	realm, home, viaPin := d.homing.DirectoryRealm(ctx, d.store)
-	name, ok := d.osName(identifier, realm)
+	name, ok := d.osName(auth.ProviderLogin(ctx, d.store, Name, identifier), realm)
 	if !ok {
 		return nil, auth.ErrUnauthorized
 	}
@@ -408,35 +408,20 @@ func (d *Driver) VerifyPassword(ctx context.Context, identifier, password string
 		return nil, fmt.Errorf("%w: pam: groups", auth.ErrUndecided)
 	}
 
-	em := d.email(name, realm)
-	created := false
-	user, gerr := d.store.GetUserByEmail(ctx, em)
-	if gerr == nil && user != nil {
-		// ⚠ An address with email_domain is the same in every realm, so it can
-		// be another tenant's account: never signed in to — or written to —
-		// through this realm.
-		auth.NoteHome(ctx, home, viaPin)
-		if !auth.LoginRealmAdmits(ctx, user) {
-			slog.Warn("pam: the account is in another tenant than the sign-in's realm; refused", slog.Int64("user_id", user.ID))
-			return nil, auth.ErrUnauthorized
+	user, created, err := auth.SignInPerson(ctx, d.store, auth.PersonSignIn{
+		SignInIdentity: auth.SignInIdentity{
+			Provider: Name, Tenant: auth.IdentityTenant(home), Subject: subjectOf(chk.uid, name), Address: d.email(name, realm),
+		},
+		Driver: Name, Identifier: name, Groups: groups,
+		Policy: d.firstLogin, Homing: d.homing, Home: home, ViaPin: viaPin,
+	})
+	if err != nil {
+		if errors.Is(err, auth.ErrFirstLoginRefused) {
+			// PAM said yes: the password was right. The wrong-password
+			// answer, unless the operator chose to tell why.
+			return nil, auth.RefusedAfterPassword(d.tellRefusal, err)
 		}
-	}
-	if gerr != nil || user == nil {
-		user, err = auth.ProvisionFirstLogin(ctx, d.store, auth.FirstLogin{
-			Driver: Name, Identifier: name, Email: em, Role: model.RoleUser,
-			Groups: groups, Policy: d.firstLogin, Homing: d.homing,
-		})
-		if err != nil {
-			if errors.Is(err, auth.ErrFirstLoginRefused) {
-				// PAM said yes: the password was right. The wrong-password
-				// answer, unless the operator chose to tell why.
-				return nil, auth.RefusedAfterPassword(d.tellRefusal, err)
-			}
-			return nil, err
-		}
-		created = true
-		slog.Info("pam: provisioned an operating-system account", slog.String("email", em))
-		auth.NoteHome(ctx, home, viaPin)
+		return nil, err
 	}
 	// The machine is the authority on membership: recorded and REPLACED at
 	// every sign-in, with the starting role of a new account and the filex
@@ -466,6 +451,9 @@ func (d *Driver) groupsOf(ctx context.Context, name string) ([]string, error) {
 // getent also sees sssd, LDAP and every other source the machine uses.
 type systemChecker struct {
 	d *Driver
+	// uid is the account's user number, once asked; "" when the account
+	// database has no entry for the name.
+	uid string
 	// err is the last failure to ask (not a "yes, it is a service account").
 	err error
 }
@@ -495,28 +483,43 @@ func (c *systemChecker) ask(ctx context.Context, name string) (bool, error) {
 	default:
 		return false, fmt.Errorf("getent exited %d", res.ExitCode)
 	}
-	return isSystemEntry(res.Stdout)
+	sys, uid, err := isSystemEntry(res.Stdout)
+	c.uid = uid
+	return sys, err
+}
+
+// subjectOf is the permanent identity of an operating-system account: its
+// user number together with its login name. ⚠ Neither alone will do: a
+// deleted account's number is given to the next one made, and a deleted
+// account's name can be given to somebody else, who then has another number.
+// The machine is not part of it: a server that is moved or restored on other
+// hardware keeps its accounts.
+func subjectOf(uid, name string) string {
+	if uid == "" {
+		return ""
+	}
+	return "uid:" + uid + ":" + name
 }
 
 // isSystemEntry judges one passwd line: name:x:uid:gid:gecos:home:shell.
-func isSystemEntry(line string) (bool, error) {
+func isSystemEntry(line string) (system bool, uid string, err error) {
 	line = strings.TrimSpace(firstLine(line))
 	f := strings.Split(line, ":")
 	if len(f) < 7 {
-		return false, fmt.Errorf("unreadable passwd entry")
+		return false, "", fmt.Errorf("unreadable passwd entry")
 	}
-	uid, err := strconv.Atoi(f[2])
+	n, err := strconv.Atoi(f[2])
 	if err != nil {
-		return false, fmt.Errorf("unreadable passwd entry")
+		return false, "", fmt.Errorf("unreadable passwd entry")
 	}
-	if uid < 1000 {
-		return true, nil
+	if n < 1000 {
+		return true, f[2], nil
 	}
 	switch path.Base(strings.TrimSpace(f[6])) {
 	case "nologin", "false":
-		return true, nil
+		return true, f[2], nil
 	}
-	return false, nil
+	return false, f[2], nil
 }
 
 // GrantTestAccount implements auth.TestAccountGranter: the account the setup
@@ -524,31 +527,27 @@ func isSystemEntry(line string) (bool, error) {
 // when it has no account, raised when it has one. It is the ONE place this
 // provider makes an administrator, and it does so only for the account whose
 // password just passed a real PAM sign-in in the same request.
-func (d *Driver) GrantTestAccount(ctx context.Context, store any, cfg map[string]any, username string) error {
+func (d *Driver) GrantTestAccount(ctx context.Context, store any, _ map[string]any, ta *auth.TestAccount) error {
 	st, ok := store.(db.Store)
 	if !ok || st == nil {
 		return errors.New("pam: no store")
 	}
-	p := &Driver{}
-	if err := p.load(cfg); err != nil {
-		return err
+	if ta == nil || ta.Subject == "" {
+		return errors.New("pam: the test signed nobody in")
 	}
-	name := identity.Normalize(username)
 	// The platform's own tenant: the test account becomes ITS administrator.
-	em := p.email(name, "")
-	created := false
-	u, err := st.GetUserByEmail(ctx, em)
+	person := ta.Person(nil)
+	before, err := auth.AccountOfLogin(ctx, st, person)
+	if err != nil {
+		return fmt.Errorf("pam: look the account up: %w", err)
+	}
+	created := before == nil
+	if _, err := auth.GrantSuperAdmin(ctx, st, person); err != nil {
+		return fmt.Errorf("pam: make the account an administrator: %w", err)
+	}
+	u, err := auth.AccountOfLogin(ctx, st, person)
 	if err != nil || u == nil {
-		// CreateUser homes the account in the default (super) tenant.
-		u, err = st.CreateUser(ctx, em, "", model.RoleAdmin, "en", model.TimezoneUnset)
-		if err != nil {
-			return fmt.Errorf("pam: create the administrator account: %w", err)
-		}
-		created = true
-	} else if u.Role != model.RoleAdmin {
-		if err := st.UpdateUserRole(ctx, u.ID, model.RoleAdmin); err != nil {
-			return fmt.Errorf("pam: raise the account to administrator: %w", err)
-		}
+		return fmt.Errorf("pam: read the administrator account: %w", err)
 	}
 	if super, serr := st.GetSupertenant(ctx); serr == nil && super != nil && (u.ProviderID == nil || *u.ProviderID != super.ID) {
 		if err := st.SetUserProvider(ctx, u.ID, super.ID, u.OIDCSubject); err != nil {
@@ -557,7 +556,7 @@ func (d *Driver) GrantTestAccount(ctx context.Context, store any, cfg map[string
 	}
 	if err := st.InsertAuditEntry(ctx, &model.AuditEntry{
 		Action: AuditOSAdminGranted, TargetType: "user", TargetID: strconv.FormatInt(u.ID, 10),
-		Metadata: map[string]any{"provider": Name, "account": name, "created": created},
+		Metadata: map[string]any{"provider": Name, "account": identity.Normalize(ta.Username), "created": created},
 	}); err != nil {
 		slog.Warn("pam: could not write the audit row of the administrator grant", slog.String("err", err.Error()))
 	}

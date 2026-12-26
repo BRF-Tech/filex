@@ -27,6 +27,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/rowgate"
 	"github.com/brf-tech/filex/backend/internal/storage"
@@ -104,7 +106,7 @@ func TestRelocate_ALateMoveDoesNotReplaceAFileThatLandedMeanwhile(t *testing.T) 
 	go func() {
 		done <- f.sy.Relocate(ctx, f.st, "Leon/a.txt", "Leon/b.txt", func(ctx context.Context) error {
 			return f.drv.Move(ctx, "Leon/a.txt", "Leon/b.txt")
-		}, protocolsync.StillFree(f.drv, "Leon/b.txt", "Leon/a.txt"))
+		}, f.sy.StillFree(f.st, f.drv, "Leon/b.txt", "Leon/a.txt"))
 	}()
 	time.Sleep(waitingFor)
 	// Someone else's file lands on the name while the MOVE waits.
@@ -123,6 +125,31 @@ func TestRelocate_ALateMoveDoesNotReplaceAFileThatLandedMeanwhile(t *testing.T) 
 	n := f.live("Leon/a.txt")
 	require.NotNil(t, n)
 	require.Equal(t, f.row.ID, n.ID, "the refused MOVE moved the rows")
+}
+
+// An upload whose bytes are still on their way has only its row at its name:
+// the storage calls the name free, and the move's rows used to drop that one.
+func TestRelocate_AnUploadOnItsWayHoldsItsName(t *testing.T) {
+	f := newGatedFixture(t)
+	f.drv.Arm(false)
+	ctx := context.Background()
+	up, err := f.store.CreateNode(ctx, &model.Node{
+		StorageID: f.st.ID, Name: "b.txt", Path: "/Leon/b.txt", StorageKey: "/Leon/b.txt",
+		PathHash: pathkey.Hash(f.st.ID, "Leon/b.txt"), Type: model.NodeTypeFile, Size: 7,
+		TransferState: model.TransferStateStaged,
+	})
+	require.NoError(t, err)
+	move := func(to string) error {
+		return f.sy.Relocate(ctx, f.st, "Leon/a.txt", to, func(ctx context.Context) error {
+			return f.drv.Move(ctx, "Leon/a.txt", to)
+		}, f.sy.StillFree(f.st, f.drv, to, "Leon/a.txt"))
+	}
+	require.ErrorIs(t, move("Leon/b.txt"), storage.ErrTakenMeanwhile)
+	require.Equal(t, "a", f.content(t, "Leon/a.txt"), "the refused move moved its source")
+	n := f.live("Leon/b.txt")
+	require.NotNil(t, n, "the upload lost its row")
+	require.Equal(t, up.ID, n.ID)
+	require.NoError(t, move("Leon/c.txt"), "a name nobody has was refused")
 }
 
 func TestDiscard_ALateDeleteLeavesAFileThatReplacedTheOneSeen(t *testing.T) {

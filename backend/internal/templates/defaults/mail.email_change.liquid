@@ -1,0 +1,10 @@
+<p>{{ 'mail.greeting' | t }}</p>
+{%- if change.same %}
+<p>{{ 'mail.email_change.intro_same' | t: email: change.email }}</p>
+{%- else %}
+<p>{{ 'mail.email_change.intro' | t: email: change.email }}</p>
+{%- endif %}
+<p>{{ 'mail.email_change.how' | t }}<br>
+<a class="btn" href="{{ link.url }}" data-text="href">{{ 'mail.email_change.button' | t }}</a></p>
+<p class="link" data-text="skip">{{ link.url | link_to: link.url }}</p>
+<p class="note">{{ 'mail.email_change.valid' | t: count: change.hours }} {{ 'mail.email_change.ignore' | t }}</p>

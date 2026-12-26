@@ -66,9 +66,11 @@ func oauthNetwork(r *http.Request) string {
 	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
-func (l *oauthLimiter) allow(r *http.Request) bool {
+func (l *oauthLimiter) allow(r *http.Request) bool { return l.allowKey(oauthNetwork(r)) }
+
+// allowKey is allow for a bucket of the caller's choosing (an account).
+func (l *oauthLimiter) allowKey(key string) bool {
 	now := time.Now()
-	key := oauthNetwork(r)
 	burst, refill := l.size()
 	filled := func(b oauthBucket) float64 { return b.tokens + float64(now.Sub(b.at))/float64(refill) }
 	l.mu.Lock()

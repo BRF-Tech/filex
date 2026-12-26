@@ -854,19 +854,20 @@ async function run(tokens) {
     await page.locator('[data-testid="sidenav-new"]').click();
     await sleep(400);
     const newItems = await page.locator('.fe-ctx__item .fe-ctx__label').allInnerTexts();
-    // ⚠ FOUR entries since 2026-09-13, not three: "New document" joined the
-    // menu with the `newdoc_types` capability (docx/xlsx/pptx/odt/md/txt/csv —
+    // ⚠ FIVE entries since 0.75 (Import from Nextcloud), four since 2026-09-13:
+    // "New document" joined the menu with the `newdoc_types` capability (docx/xlsx/pptx/odt/md/txt/csv —
     // /api/files/capabilities lists them, and the Office ones say which
     // integration they need). Counting three here failed on the build that
     // shipped the feature, which is the check working — the fix is to name the
     // entry, not to stop counting, so a row that vanishes is still caught.
     check(
-      'the New menu offers upload, new folder, a new document and a file request',
-      newItems.length === 4 &&
+      'the New menu offers upload, new folder, a new document, a file request and an import',
+      newItems.length === 5 &&
         /upload/i.test(newItems[0]) &&
         /folder/i.test(newItems[1]) &&
         /document/i.test(newItems[2]) &&
-        /request/i.test(newItems[3]),
+        /request/i.test(newItems[3]) &&
+        /nextcloud/i.test(newItems[4]),
       `[${newItems.join(' · ')}]`,
     );
     await shot(page, 'driveshell-new-menu-1440.png');

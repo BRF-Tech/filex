@@ -13,12 +13,14 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
+	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/protoperm"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/syspath"
@@ -97,8 +99,7 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, p *protocola
 	// framing inside the file — silent corruption. See chunked.go.
 	body, size, cerr := h.requestBody(r)
 	if cerr != nil {
-		status, code := chunkedError(cerr)
-		WriteError(w, r, status, code, cerr.Error())
+		writeBodyError(w, r, cerr)
 		return
 	}
 
@@ -114,6 +115,7 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, p *protocola
 	// The digest is computed as the bytes go past, so the ETag this returns is
 	// the real MD5 and the read path never has to re-read the object to learn
 	// it (see etag.go for why a synthesised value is not an option).
+	began := time.Now()
 	digest := md5.New()
 	sums := newChecksumSet(r.Header)
 	hashed := sums.Wrap(io.TeeReader(body, digest))
@@ -122,7 +124,9 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, p *protocola
 	// exist -- see writehook/overwrite.go. Single-part only: anything above a
 	// client's multipart threshold lands in completeMultipartUpload instead,
 	// which carries its own guard.
-	if err := writehook.BeforeOverwrite(ctx, st.ID, key); err != nil {
+	done, err := writehook.Overwrite(ctx, st.ID, key)
+	defer done()
+	if err != nil {
 		logInternal(r, "preserve the existing object", err)
 		WriteError(w, r, http.StatusServiceUnavailable, "ServiceUnavailable", preserveMessage)
 		return
@@ -136,8 +140,7 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, p *protocola
 			if del, ok := drv.(storage.Deleter); ok {
 				_ = del.Delete(context.WithoutCancel(ctx), key)
 			}
-			status, code := chunkedError(ErrDecodedLength)
-			WriteError(w, r, status, code, ErrDecodedLength.Error())
+			writeBodyError(w, r, ErrDecodedLength)
 			return
 		}
 		h.storageFailed(w, r, true, err)
@@ -151,8 +154,7 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, p *protocola
 		if del, ok := drv.(storage.Deleter); ok {
 			_ = del.Delete(context.WithoutCancel(ctx), key)
 		}
-		status, code := chunkedError(err)
-		WriteError(w, r, status, code, err.Error())
+		writeBodyError(w, r, err)
 		return
 	}
 	sum := hex.EncodeToString(digest.Sum(nil))
@@ -177,7 +179,7 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, p *protocola
 	// driver, so a client that hangs up now must not leave the node row
 	// missing — the file would be invisible in the UI until the next sync run.
 	sctx := context.WithoutCancel(ctx)
-	h.sync().Write(sctx, st, key, size, mimeType)
+	h.sync().Write(protocolsync.UploadBegan(sctx, began), st, key, size, mimeType)
 	// The client's own timestamp, if it sent one — applied AFTER the write, or
 	// the write would stamp it back to now. See meta.go for why this decides
 	// whether a sync ever settles.
@@ -323,7 +325,7 @@ func (h *Handler) deleteObject(w http.ResponseWriter, r *http.Request, p *protoc
 		// The bytes are gone for good, so the rows go too rather than sitting
 		// in the trash behind a Restore that could never work.
 		if derr := h.sync().Purge(ctx, st, key, func(ctx context.Context) error {
-			if derr := del.Delete(ctx, key); derr != nil && !errors.Is(derr, storage.ErrNotFound) {
+			if derr := del.Delete(ctx, key); derr != nil && !storage.Gone(derr) {
 				return derr
 			}
 			return nil
@@ -604,6 +606,8 @@ func (h *Handler) requestBody(r *http.Request) (io.Reader, int64, error) {
 		// authentication.
 		if _, s, lerr := h.cfg.Auth.AccessKey(r.Context(), sr.AccessKeyID); lerr == nil {
 			secret = s
+		} else if errors.Is(lerr, protocolauth.ErrUnavailable) {
+			return nil, 0, lerr
 		} else {
 			return nil, 0, ErrChunkSignature
 		}
@@ -647,9 +651,29 @@ var (
 	errUnsupportedStreaming = errors.New("this streaming payload variant is not supported")
 )
 
+// writeBodyError answers a body that could not be read, in the words of the
+// failure's kind: what it wraps is for the log.
+func writeBodyError(w http.ResponseWriter, r *http.Request, err error) {
+	status, code := chunkedError(err)
+	message := "the request body could not be read"
+	for _, kind := range []error{errNoContentLength, errUnsupportedStreaming, ErrChunkSignature, ErrDecodedLength, ErrChunkFraming} {
+		if errors.Is(err, kind) {
+			message = kind.Error()
+			break
+		}
+	}
+	if status >= http.StatusInternalServerError && status != http.StatusNotImplemented {
+		message = internalMessage
+		logInternal(r, "read the request body", err)
+	}
+	WriteError(w, r, status, code, message)
+}
+
 // chunkedError maps a body-decoding failure onto an S3 code.
 func chunkedError(err error) (int, string) {
 	switch {
+	case errors.Is(err, protocolauth.ErrUnavailable):
+		return http.StatusInternalServerError, "InternalError"
 	case errors.Is(err, errNoContentLength):
 		return http.StatusLengthRequired, "MissingContentLength"
 	case errors.Is(err, errUnsupportedStreaming):

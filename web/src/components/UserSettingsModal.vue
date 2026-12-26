@@ -31,6 +31,7 @@ import {
   type DevicePairing,
   type DevicePairingStart,
   type PluginActionsResponse,
+  type SettingsPane,
   type SettingsUser,
   type UploaderMade,
   type UploaderSaved,
@@ -82,7 +83,7 @@ import type { WebPushController } from '@brftech/filex-core';
 const props = defineProps<{
   modelValue: boolean;
   /** The pane to open on (the admin Notifications page opens `notifications`). */
-  initialSection?: 'profile' | 'preferences' | 'notifications' | 'security' | 'devices' | 'ai';
+  initialSection?: SettingsPane;
 }>();
 const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void }>();
 
@@ -122,9 +123,11 @@ const host: UserSettingsHost = {
     return caps.data;
   },
   api: {
-    updateProfile: (patch) => AuthApi.updateProfile(patch as Partial<User>),
+    updateProfile: (patch) => AuthApi.updateProfile(patch as Partial<User> & { current_password?: string }),
+    verifyEmail: () => AuthApi.verifyEmail(),
+    cancelEmail: () => AuthApi.cancelEmail(),
     checkAccount: (q) => AuthApi.checkAccount(q),
-    changePassword: (current, next) => AuthApi.changePassword(current, next),
+    changePassword: (current, next, signOutDevices) => AuthApi.changePassword(current, next, signOutDevices),
     enrollTotp: () => AuthApi.enrollTotp(),
     verifyTotp: (code) => AuthApi.verifyTotp(code),
     disableTotp: (code) => AuthApi.disableTotp(code),
@@ -159,6 +162,8 @@ const host: UserSettingsHost = {
     deleteUploader: async (id) => {
       await api.delete(`/auth/uploaders/${id}`);
     },
+    // Import from another cloud (core ImportPanel).
+    importsCall: async (method, path, body) => (await api.request({ method, url: `/files${path}`, data: body })).data,
     // The person's connected apps, and "Connect a phone" (core DevicesPanel):
     // this app holds the person's session, the one credential that may.
     devices: async () => connectedApps((await api.get<{ tokens: ApiToken[] }>('/tokens')).data.tokens),

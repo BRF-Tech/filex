@@ -180,10 +180,12 @@ means draw a moving indicator, not 0%.
 
 An app that wraps the explorer (a phone app, a desktop shell) has, since 0.70,
 what a browser tab does not need: `uploadFiles(files, path?)`,
-`closeTopLayer()`, `canGoUp()` and `goUp()` on the component's ref, and two
+`closeTopLayer()`, `canGoUp()` and `goUp()` on the component's ref, and
 config hooks, `downloadFile` and `shareFile` (types `DownloadFileHook`,
 `ShareFileHook`), that let it save a file or open the system's share sheet with
-its own key. Given no `storages`, the explorer asks the server for them itself
+its own key. A third, `startUpload` (`StartUploadHook`), lets it take the
+explorer's uploads, in the background of a phone app for one, and report their
+progress back. Given no `storages`, the explorer asks the server for them itself
 ([API.md → Download, Share and Back for a host](https://github.com/BRF-Tech/filex/blob/main/docs/API.md#download-share-and-back-for-a-host)).
 
 ### Navigation panel

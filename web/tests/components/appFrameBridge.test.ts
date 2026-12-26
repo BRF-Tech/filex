@@ -326,7 +326,7 @@ describe('on a share link (filex 0.63)', () => {
 
     let id = 10;
     for (const method of [
-      'file.save', 'file.saveAs', 'ui.toast', 'ui.confirm', 'clipboard.write', 'ui.download', 'ui.print',
+      'file.save', 'file.saveAs', 'ui.toast', 'ui.confirm', 'clipboard.write', 'ui.download', 'ui.print', 'ui.camera',
       'job.submit', 'state.get', 'state.set', 'license.get', 'coedit.join',
     ]) {
       expect((await ask(port, id++, method, {})).error.code, method).toBe('unavailable');

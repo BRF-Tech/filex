@@ -35,6 +35,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Bounds for a username. 32 is also the width of the MySQL column, so the
@@ -62,6 +64,16 @@ var reserved = map[string]bool{
 // A stricter parse would only add ways for a valid address to be misread.
 func LooksLikeEmail(identifier string) bool {
 	return strings.Contains(identifier, "@")
+}
+
+// NormalizeAddress is the one spelling of an e-mail address filex gives out:
+// trimmed, lower-case, and composed (NFKC), so an address typed with another
+// Unicode form of the same letters, or in full-width ones, is the same
+// address. ⚠ For an address somebody asks for (a profile, a sign-up, an
+// administrator adding an account). A sign-in keeps Normalize: accounts from
+// before this rule are found the way they were written.
+func NormalizeAddress(address string) string {
+	return strings.ToLower(strings.TrimSpace(norm.NFKC.String(address)))
 }
 
 // Normalize folds an identifier to its canonical form for lookup: trimmed and

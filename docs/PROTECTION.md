@@ -9,6 +9,7 @@ a share link**. Trash and versioning themselves are documented in
 - [Protection settings API](#protection-settings-api)
 - [Share-link life (`share.max_ttl_days`)](#share-link-life-sharemax_ttl_days)
 - [Drafts](#drafts)
+- [Damaged file check](#damaged-file-check)
 - [Antivirus (ClamAV)](#antivirus-clamav)
 - [Version retention (`versions.keep_n`)](#version-retention-versionskeep_n)
 - [The `file.infected` event](#the-fileinfected-event)
@@ -21,11 +22,11 @@ Admin-only:
 
 | Method & path | Body | Notes |
 |---|---|---|
-| `GET /api/admin/protection` | - | Returns the four retention/share values plus an `antivirus` block (below). `shares_over_max_ttl` is a read-only count (below). `drafts_limit` with its bounds `drafts_limit_min`/`drafts_limit_max` ([Drafts](#drafts)). Every number comes with the bounds PATCH enforces: `trash_retention_days_min`/`_max`, `versions_keep_n_min`/`_max`, `share_max_ttl_days_min`/`_max` (and the antivirus block's own). |
-| `PATCH /api/admin/protection` | `{"trash_retention_days"?: n, "versions_keep_n"?: n, "share_max_ttl_days"?: n, "av_enabled"?: bool, "av_mode"?: "binary"\|"daemon", "av_clamd_addr"?: s, "av_max_scan_mb"?: n, "av_save_scan_window_minutes"?: n, "drafts_limit"?: n}` | Partial update; echoes the fresh GET shape. Validation: retention **1-3650** days, keep_n **0-1000** (`0` = unlimited, retention job off), share TTL **0-3650** days (`0` = no ceiling), drafts **1-1000**. Out-of-range → **400** `{error, field, message}`: `error` the English a script reads, `field` the setting, `message` the sentence in the reader's language ("Enter a whole number from 1 to 3650."). An empty value or a fraction → **400** with `message` too. The page shows `message` under the field and has no range rule of its own. |
+| `GET /api/admin/protection` | - | Returns the four retention/share values plus an `antivirus` block (below). `shares_over_max_ttl` is a read-only count (below). `drafts_limit` with its bounds `drafts_limit_min`/`drafts_limit_max` ([Drafts](#drafts)). Every number comes with the bounds PATCH enforces: `trash_retention_days_min`/`_max`, `versions_keep_n_min`/`_max`, `share_max_ttl_days_min`/`_max` (and the antivirus block's own). `file_check`: the [damaged file check](#damaged-file-check). |
+| `PATCH /api/admin/protection` | `{"trash_retention_days"?: n, "versions_keep_n"?: n, "share_max_ttl_days"?: n, "av_enabled"?: bool, "av_mode"?: "binary"\|"daemon", "av_clamd_addr"?: s, "av_max_scan_mb"?: n, "av_save_scan_window_minutes"?: n, "drafts_limit"?: n, "file_check_enabled"?: bool, "file_check_mb_per_second"?: n, "file_check_every_days"?: n}` | Partial update; echoes the fresh GET shape. Validation: retention **1-3650** days, keep_n **0-1000** (`0` = unlimited, retention job off), share TTL **0-3650** days (`0` = no ceiling), drafts **1-1000**, file check rate **1-1000** and days **1-365**. Out-of-range → **400** `{error, field, message}`: `error` the English a script reads, `field` the setting, `message` the sentence in the reader's language ("Enter a whole number from 1 to 3650."). An empty value or a fraction → **400** with `message` too. The page shows `message` under the field and has no range rule of its own. |
 
 The values live in the `settings` table (`trash.retention_days`,
-`versions.keep_n`, `share.max_ttl_days`, `drafts.limit`, `antivirus.*`) - no migration, and the
+`versions.keep_n`, `share.max_ttl_days`, `drafts.limit`, `file_check.*`, `antivirus.*`) - no migration, and the
 generic `/api/admin/settings` endpoints see the same rows.
 
 ### The `antivirus` block
@@ -94,6 +95,75 @@ server allows and offers to open Drafts, where the person can save or delete
 some. ⚠ It never falls back to creating the file in the folder - that would be
 the empty file #71 was about. Lowering the limit below what somebody already
 keeps deletes nothing; they just cannot start another until they are under it.
+
+## Damaged file check
+
+A disk or an object store can lose bits without saying so. filex records a
+SHA-256 for files ([Staged uploads](UPLOADS.md#commit)); this check reads the
+stored files again and compares. **Off by default**, because it reads every
+stored byte and some cloud storages charge for reads. *Admin → Protection →
+Damaged file check*:
+
+| Setting | Key | Env seed | Default |
+|---|---|---|---|
+| On or off | `file_check.enabled` | `FILEX_FILE_CHECK` | off |
+| The most it reads, MB per second (1-1000) | `file_check.mb_per_second` | `FILEX_FILE_CHECK_MB_PER_SECOND` | 10 |
+| Days from the end of one pass to the next (1-365) | `file_check.every_days` | `FILEX_FILE_CHECK_EVERY_DAYS` | 30 |
+
+The variables seed the setting once, like the others on the page. A change
+takes effect without a restart, also in a pass that is running. Switched off
+part way, or when the server restarts, the pass keeps its place and goes on
+from there.
+
+What it does with a file:
+
+- **It has a SHA-256** and the bytes match: nothing to say.
+- **It has one and they do not match**, twice in a row, while the storage still
+  describes the file exactly as it did when the SHA-256 was recorded: the file
+  is **damaged**. It is listed on the page and administrators get one
+  [`file_damaged`](NOTIFICATIONS.md) notice with the number of new findings,
+  at most one an hour and one at the end of the pass.
+- **It has none**: the SHA-256 of this read is recorded, and later passes
+  compare with it. ⚠ That says what the file is now, not that it was whole
+  before.
+- **The storage describes it differently** (another size, time or ETag): it was
+  changed there, which is the storage sync's to pick up. It is left out.
+- **It cannot be read**: counted as unread. After five in a row in one folder
+  the rest of the pass leaves that folder out. After five in a row on one
+  storage filex asks the storage for its root: when that fails too, the rest of
+  the pass leaves the storage out, and the page names it.
+
+⚠ **A file that is changed and keeps its size and date looks damaged.** On a
+disk filex can only tell a change by those two. Encrypted containers do this on
+purpose (VeraCrypt puts the old date back unless told otherwise), and so do some
+disk images. Such a file is listed, but nothing is wrong with it. Have the
+program keep the real date, or ignore the entry.
+
+**What it costs on an object store.** Every file is one `HEAD` and one `GET`
+request, plus its bytes as outgoing traffic; a file that gets its first SHA-256
+takes one more `HEAD`. A million files are about two million requests per pass.
+The check makes at most 20 requests per second, whatever the rate in MB, so a
+pass over a million small files takes about 28 hours. Raise the days between
+passes to pay less.
+
+Nothing is repaired, moved or deleted. To put a damaged file right, restore an
+earlier [version](TRASH-VERSIONING.md) or upload a good copy; it leaves the
+list when its content is replaced, or when a later pass reads it right. ⚠ A
+storage whose own copy went bad may have passed the damage on to copies made
+since; compare the SHA-256.
+
+Not covered: the trash, earlier versions, drafts, and files that are still on
+their way to the storage. In an end-to-end encrypted folder the encrypted bytes
+are what is compared.
+
+`file_check` in `GET /api/admin/protection`: `enabled`, `mb_per_second` and
+`every_days` with their `_min`/`_max`; the latest pass in `running`,
+`started_at`, `finished_at`, `files`, `bytes`, `recorded`, `unread`, `skipped`,
+`left_out` (names of the storages left out);
+and `damaged_total` with the newest 200 findings in `damaged`
+(`id`, `storage_id`, `storage`, `path`, `name`, `size`, `expected`, `found`,
+`found_at`, `checked_at`). The same answer is `admin_protection_get` over
+[MCP](MCP.md).
 
 ## Antivirus (ClamAV)
 

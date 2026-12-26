@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -138,10 +139,6 @@ type archiveRequest struct {
 	// holds no encryption key - landing.target skips an encrypted folder's
 	// key file then. Set from the request's context, never from the body.
 	keyless bool
-	// plaintextOK: the caller said plaintext may land in an encrypted folder
-	// (withPlaintextConsent). Carried here because the queue's worker runs on
-	// a context of its own.
-	plaintextOK bool
 }
 
 // addEntry is one source for /archive/add.
@@ -291,7 +288,6 @@ func (a *Archive) Extract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.keyless = keylessDoor(r.Context())
-	req.plaintextOK = plaintextConsented(r.Context())
 	storageID, rel, err := a.resolveStorage(r.Context(), req.StorageID, req.Path)
 	if err != nil {
 		writeArchiveStorageRefusal(w, err)
@@ -674,11 +670,8 @@ func (l *landing) target(name string) (string, bool) {
 }
 
 // inEncrypted is the encrypted folder what lands at target lands in, "" and
-// false when it is none or the caller said plaintext is wanted there.
+// false when it is none.
 func (l *landing) inEncrypted(target string) (string, bool, error) {
-	if l.req.plaintextOK {
-		return "", false, nil
-	}
 	return encryptedRootAt(l.ctx, l.a.Store, l.ask, l.req.StorageID, path.Dir(target))
 }
 
@@ -704,10 +697,7 @@ func (l *landing) skipEncrypted(name, root string) {
 // whose names are encrypted a readable one is left out and said. A vault's
 // folders are made for the files in them (file, below), never on their own.
 func (l *landing) dirBelongs(name, target string) bool {
-	if l.req.plaintextOK {
-		return true
-	}
-	root, enc, err := encryptedRootAt(l.ctx, l.a.Store, l.ask, l.req.StorageID, path.Dir(target))
+	root, enc, err := l.inEncrypted(target)
 	if err != nil {
 		l.unknown(err)
 		return false
@@ -771,7 +761,10 @@ func (l *landing) file(name string, size int64, open func() (io.ReadCloser, erro
 	// An archive carrying both `X` and `X/y` would recreate the collision
 	// this guard exists to stop — skip the member, extract the rest.
 	if kerr := storage.EnsureFileTarget(l.ctx, l.drv, target); kerr != nil {
-		slog.Warn("archive: skipped member colliding with a folder",
+		if reason := reasonOfWrite(kerr); reason != "" {
+			l.skips.add(name, reason)
+		}
+		slog.Warn("archive: skipped member colliding with what is there",
 			slog.String("target", target), slog.String("err", kerr.Error()))
 		return nil
 	}
@@ -786,6 +779,10 @@ func (l *landing) file(name string, size int64, open func() (io.ReadCloser, erro
 		if !isE2EUndecided(eerr) {
 			slog.Warn("archive: skipped a member the encryption rule refused", slog.String("why", eerr.Error()))
 		}
+		return nil
+	}
+	if existed && path.Base(target) == e2e.MarkerName {
+		l.keyFileThere(name, target, open)
 		return nil
 	}
 	// ⚠ Where the MEMBER lands, not only the folder unpacked into: an archive
@@ -828,7 +825,9 @@ func (l *landing) file(name string, size int64, open func() (io.ReadCloser, erro
 	// The last moment at which the bytes this member is about to replace
 	// still exist -- see writehook/overwrite.go. Counted in `refused`, not
 	// folded into the permanent skips above.
-	if kerr := writehook.BeforeOverwrite(l.ctx, l.req.StorageID, target); kerr != nil {
+	done, kerr := writehook.Overwrite(l.ctx, l.req.StorageID, target)
+	defer done()
+	if kerr != nil {
 		slog.Warn("archive: skipped member refused: snapshot",
 			slog.String("target", target), slog.String("err", kerr.Error()))
 		l.refused++
@@ -858,6 +857,23 @@ func (l *landing) file(name string, size int64, open func() (io.ReadCloser, erro
 	l.keys = append(l.keys, target)
 	l.progress(len(l.keys))
 	return nil
+}
+
+// keyFileThere is a member that is the key file of a folder that has one. It
+// never replaces it: the folder may have been made anew since the archive, and
+// with the old key file back nothing in it would open again. The same bytes
+// are not worth a word; others are said.
+func (l *landing) keyFileThere(name, target string, open func() (io.ReadCloser, error)) {
+	const most = 1 << 20 // readSmall's
+	if rc, err := open(); err == nil {
+		theirs, rerr := io.ReadAll(io.LimitReader(rc, most+1))
+		_ = rc.Close()
+		ours := readSmall(l.ctx, l.drv, target)
+		if rerr == nil && len(ours) > 0 && bytes.Equal(theirs, ours) {
+			return
+		}
+	}
+	l.skipEncrypted(name, strings.Trim(path.Dir("/"+strings.Trim(target, "/")), "/"))
 }
 
 func (l *landing) result() map[string]any {
@@ -1024,7 +1040,7 @@ func (a *Archive) Add(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The archive is rebuilt here, in plaintext.
-	if refusePlaintextInto(w, r, a.Store, a.StorageResolver, req.StorageID, path.Dir(req.Path)) {
+	if refusePlaintextInto(w, r, a.Store, askStorage(r.Context(), a.StorageResolver, req.StorageID), req.StorageID, path.Dir(req.Path)) {
 		return
 	}
 
@@ -1107,13 +1123,15 @@ func (a *Archive) Add(w http.ResponseWriter, r *http.Request) {
 	}
 	// The last moment at which the bytes this archive is about to replace
 	// still exist -- see writehook/overwrite.go.
-	if err := writehook.BeforeOverwrite(r.Context(), req.StorageID, req.Path); err != nil {
+	done, err := writehook.Overwrite(r.Context(), req.StorageID, req.Path)
+	defer done()
+	if err != nil {
 		writeSnapshotFailed(w, r, "archive add: snapshot", err,
 			slog.Int64("storage", req.StorageID), slog.String("path", req.Path))
 		return
 	}
 	// Asked again: packing took its time, and the folder may be encrypted by now.
-	if refusePlaintextInto(w, r, a.Store, a.StorageResolver, req.StorageID, path.Dir(req.Path)) {
+	if refusePlaintextInto(w, r, a.Store, askStorage(r.Context(), a.StorageResolver, req.StorageID), req.StorageID, path.Dir(req.Path)) {
 		return
 	}
 	if err := writer.Write(r.Context(), req.Path, tmp, stat.Size()); err != nil {

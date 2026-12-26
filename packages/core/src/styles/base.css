@@ -3669,6 +3669,13 @@ filex-explorer {
   align-items: flex-end;
   gap: 10px;
   max-width: calc(100% - 32px);
+  /* The box is wider than what it draws (the whole width on a phone, beside a
+     badge of 60px): the listing under the empty part keeps its taps, its
+     swipes and its scrolling. */
+  pointer-events: none;
+}
+.fe-opc > * {
+  pointer-events: auto;
 }
 
 .fe-opc__badge {
@@ -3844,6 +3851,9 @@ filex-explorer {
 .fe-opc__sub--detail {
   font-family: var(--fe-font-mono, ui-monospace, monospace);
   font-size: 10.5px;
+  white-space: pre-line;
+  max-height: 160px;
+  overflow-y: auto;
   overflow-wrap: anywhere;
 }
 /* An app job's output mode ("new file" / "new version") — the one fact a
@@ -4148,6 +4158,9 @@ filex-explorer {
   pointer-events: none;
 }
 .fe-tour__card {
+  /* The width set on it (OnboardingTour) is the whole card's: with the padding
+     outside, it ran past the edge of a 320 px phone. */
+  box-sizing: border-box;
   position: fixed;
   display: flex;
   flex-direction: column;
@@ -11922,6 +11935,58 @@ filex-explorer {
   gap: var(--fe-gap-sm);
 }
 
+/* Whose folders these are, when a host's files may go to more than one account. */
+.fe-destpick__accounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fe-gap-sm);
+  max-height: 132px;
+  overflow: auto;
+}
+.fe-destpick__account {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--fe-border);
+  border-radius: var(--fe-radius);
+  background: var(--fe-bg);
+  color: var(--fe-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.fe-destpick__account:hover:not(:disabled) {
+  background: var(--fe-bg-hover);
+}
+.fe-destpick__account:focus-visible {
+  outline: 2px solid var(--fe-primary);
+  outline-offset: 1px;
+}
+.fe-destpick__account.is-current {
+  border-color: var(--fe-primary);
+  box-shadow: inset 0 0 0 1px var(--fe-primary);
+}
+.fe-destpick__accountdot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.fe-destpick__accounttext {
+  display: grid;
+  min-width: 0;
+}
+.fe-destpick__accounttext > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fe-destpick__accounttext small {
+  color: var(--fe-text-muted);
+}
 .fe-destpick__bar {
   display: flex;
   align-items: center;
@@ -13321,6 +13386,58 @@ filex-explorer {
   margin: 0;
 }
 /* === /agent-fix2 === */
+
+/* === Bulk rename (modals/BulkRenameModal.vue) ===
+ * The form wraps; the preview is the product's table in a box of its own
+ * height, so the buttons stay on screen under a thousand rows. */
+.fe-bulkname__fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.fe-bulkname__fields > .fe-field {
+  flex: 0 1 7rem;
+  min-width: 0;
+}
+.fe-bulkname__fields > .fe-bulkname__wide {
+  flex: 1 1 14rem;
+}
+.fe-bulkname__summary {
+  margin: 0;
+  min-height: 1.5em;
+  font-size: var(--fe-text-sm);
+  color: var(--fe-text-muted);
+}
+.fe-bulkname__summary.is-problem {
+  color: var(--fe-danger);
+}
+.fe-bulkname__table {
+  display: flex;
+  flex-direction: column;
+  height: min(46vh, 420px);
+  min-height: 160px;
+}
+.fe-bulkname__new {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.fe-bulkname__new > bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fe-bulkname__new > bdi.is-same {
+  color: var(--fe-text-muted);
+}
+.fe-bulkname__problem {
+  font-size: var(--fe-text-xs);
+  line-height: 1.35;
+  white-space: normal;
+  color: var(--fe-danger);
+}
+/* === /Bulk rename === */
 
 /* === App plugins — a plugin's declarative screen (components/plugin/) ===
  * Drawn from data with our own elements; the classes here are the whole
@@ -15717,6 +15834,13 @@ filex-explorer {
   font-size: var(--fe-text-sm);
   overflow-wrap: anywhere;
 }
+.fe-inspector__lock-ask {
+  display: block;
+  margin-top: 6px;
+}
+.fe-inspector__lock .fe-inspector__confirm-actions {
+  margin-top: 8px;
+}
 
 /* The face picker a typed signature and a pdf text field share. */
 .fe-signfonts {
@@ -16874,3 +16998,70 @@ filex-explorer {
   margin-inline-start: 6px;
 }
 /* === /CodeEditor === */
+
+/* === A row swiped sideways (composables/useRowSwipe, ListView) ===
+ * Stacked rows only. The strip hangs past the row's end and comes in with
+ * it, so nothing of it is on screen until the row moves; logical properties
+ * put it on the left in a right-to-left list. */
+.fe-list.is-stacked .fe-list__row.is-swipeable {
+  touch-action: pan-y pinch-zoom;
+}
+.fe-list.is-stacked .fe-list__row.is-swiped {
+  position: relative;
+  transition: transform 180ms ease-out;
+}
+.fe-list.is-stacked:has(.fe-list__swipe) {
+  overflow-x: clip;
+}
+.fe-list__swipe {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 100%;
+  display: flex;
+}
+.fe-list__swipe-btn {
+  flex: 0 0 72px;
+  width: 72px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 4px;
+  border: 0;
+  border-inline-start: 1px solid var(--fe-border-soft);
+  background: var(--fe-bg-hover);
+  color: var(--fe-text);
+  font: inherit;
+  font-size: var(--fe-text-xs);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.fe-list__swipe-btn.is-danger {
+  background: var(--fe-danger);
+  color: var(--fe-text-on-primary);
+}
+.fe-list__swipe-icon {
+  display: inline-flex;
+}
+.fe-list__swipe-icon .fe-aicon {
+  color: inherit;
+}
+.fe-list__swipe-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.fe-swipehint {
+  flex: 1 1 0%;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fe-text-sm);
+  color: var(--fe-text-muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fe-list.is-stacked .fe-list__row.is-swiped {
+    transition: none;
+  }
+}
+/* === /A row swiped sideways === */

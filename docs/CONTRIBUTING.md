@@ -351,7 +351,7 @@ node scripts/test-shards.mjs e2e-check --shards 4 --browsers chromium,firefox,we
 **Go** has one list, `scripts/test-shards.json`:
 
 - `internal/api/handlers` and `internal/wasmplugin` each outlast every other
-  package (under `-race` on GitHub's runner at 0.55: about 215 and 78
+  package (under `-race` on GitHub's runner at 0.74: about 320 and 110
   minutes). They are cut into units by **test file**, and a unit runs
   `go test -run '^(TestA|TestB|…)$'` with the exact names its files declare.
   The unit marked `rest` also runs every test file no unit lists: a new file
@@ -360,10 +360,11 @@ node scripts/test-shards.mjs e2e-check --shards 4 --browsers chromium,firefox,we
   every package `go list ./...` knows that no unit names. The package units
   are cut by subject and weighed: `db`, `io` (storage and the WebDAV and S3
   servers), `auth` (the auth packages, and the SFTP, FTP and NFS servers with
-  the sign-in they share) and the rest (`internal/sync` among it since #401,
-  below).
-- A profile groups the units into jobs: `go` (plain `go test`, three of the
-  nine handlers units a job, `io` + `auth` + rest in one) and `race`
+  the sign-in they share; `internal/notify` and `internal/onlyoffice` too since
+  #601, to balance it with the rest) and the rest (`internal/sync` among it
+  since #401, below).
+- A profile groups the units into jobs: `go` (plain `go test`, four of the
+  twelve handlers units a job, two of the four wasmplugin units, `io` + `auth` + rest in one) and `race`
   (`go test -race`, one unit a job, `db` + `io` in one). A profile runs every
   unit exactly once.
 
@@ -414,7 +415,9 @@ what GitHub's `-race` jobs measured - per test file of a cut package and per
 other package, the median seconds over the runs its `source` names, and what
 each job of those runs took (`jobs`) - and how those seconds become a job's
 minutes on that runner (`model`). A cut shard's tests run one after another:
-its minutes are `setup_min` plus their sum. A package shard's packages run
+its minutes are `setup_min` plus their sum times `cut_factor` (what runs
+between two tests is in no test's time, so the longer the job, the more it
+runs over its tests: #601). A package shard's packages run
 `package_slots` at a time (`go test -p`, the runner's 4 CPUs) in the order
 the shard passes them, each to the slot that frees first, so the job ends
 with the slot that drew the last long package, not at its sum over a fixed
@@ -452,19 +455,32 @@ it to 28.3. Keep the packages that write the most in the jobs the chain runs
 as disk-heavy (`scripts/chain/plan.mjs` `IO_HEAVY_JOBS`): sync went to the
 rest, not to auth.
 
-Keep the number of Go jobs GitHub runs, the `go` and `race` profiles' shards
-together (22): a job more is a runner fewer for the rest of the run, so a
-`-race` shard more is paid for with a plain one fewer. When `rebalance`
-cannot fit a cut package any more because every unit of it is full, add a
-unit: to the package's units (the new last one takes `rest`, the lightest
-part, which new test files land in), to the `race` profile, and to a `go`
-job, and take a `go` job away to keep the count. The handlers went from eight
-units to nine that way when the eight were all estimated at 35 minutes with
-0.64's tests still to land (#401): three units a plain job instead of two,
-so CircleCI runs one copy of the `go` job fewer as well.
+A job more is a runner fewer for the rest of the run (GitHub runs 20 of the
+organisation's jobs at once), so the number of Go jobs, 19 `race` shards and
+7 `go` ones, grows only when the times ask for it. When `rebalance` cannot
+fit a cut package any more because every unit of it is full, add a unit: to
+the package's units (the new last one takes `rest`, the lightest part, which
+new test files land in), to the `race` profile, and to a `go` job that is
+there already (CircleCI runs one copy per `go` shard). #401 went from eight
+handlers units to nine that way and dropped a plain job for it. #601 measured
+0.74's suite, found nine of the fifteen `-race` shards past the budget (the
+longest at 43.8 minutes), and cut the handlers into twelve and wasmplugin
+into four: no shard is past 32.5 minutes, at a cost of four jobs and about 14
+runner minutes on a full run of 885. A run's end moves by two minutes at
+most, because the browser jobs that queue behind the `-race` ones decide it;
+the last `-race` job ends about ten minutes sooner.
 `web/tests/deploy/testShards.test.ts` holds the count.
 
-Re-measure when a release's `-race` shard ends far from its estimate. Each
+After any change here, and after a merge of branches that each added tests,
+run `rebalance --write` once on the merged tree (two branches' lists merged
+line by line pass `check` and can still leave a unit over the budget), then
+`estimate`, then `web/tests/deploy/chainSchedule.test.ts`, which replays the
+build host's chain with the new minutes.
+
+Re-measure when a release's `-race` shard ends far from its estimate, and set
+`HOST_SPEED` and `HOST_SPEED_PACKAGES` in `scripts/chain/plan.mjs` with it:
+they are the build host's speed relative to GitHub's runner, so when the same
+tests take GitHub longer than they did, both go down by that ratio. Each
 `-race` job keeps its `-v` log as the artifact `race-<shard>` for 7 days,
 and the run's job list says how long each job took; `times` reads the list
 saved as `jobs.json` beside the run's logs, and refuses `--write` without it:
@@ -491,10 +507,10 @@ Both suites stub or fake the servers filex talks to. A third one,
 `e2e/realenv/`, runs filex against the real ones in Docker: an ACME authority
 (Pebble) for `FILEX_TLS_MODE=acme`, Caddy for `FILEX_TLS_MODE=proxy`, Keycloak
 and OpenLDAP for sign-in, the ONLYOFFICE Document Server for issue #80's S2
-and S5:
+and S5, Nextcloud for the import:
 
 ```bash
-e2e/realenv/run.sh            # every stage; or: tls, sso, office
+e2e/realenv/run.sh            # every stage; or: tls, sso, office, import
 ```
 
 Linux with Docker only. A stage whose images are not on the machine is skipped
@@ -539,8 +555,9 @@ by side:
   `internal/wasmplugin` is built once and every shard of it runs it;
 - **the desktop app on the real Electron** (the `desktop` job,
   `scripts/chain/job/desktop.sh`, #483): `desktop/scripts/keep-e2e.mjs`
-  under Xvfb, once for each answer to the unkeep question, against a
-  `filex serve` of the binary the build made, started fresh for each answer
+  under Xvfb, once for each answer to the unkeep question, then
+  `desktop/scripts/dragout-e2e.mjs` (dragging files out), each against a
+  `filex serve` of the binary the build made, started fresh for each run
   with a storage of its own. Electron keeps its secrets in a real
   gnome-keyring there (unlocked with a throwaway password), so the job runs
   a copy of `playwright-core` whose Electron loader leaves out
@@ -553,7 +570,7 @@ by side:
 The Go and `-race` jobs are the shards of `scripts/test-shards.json` (Shards,
 above): the chain asks `node scripts/test-shards.mjs go --profile go|race
 --format chain` for them, so it splits the Go suite exactly the way every
-other runner does. Each job is named after its shard (`go-handlers-1-3`,
+other runner does. Each job is named after its shard (`go-handlers-1-4`,
 `race-handlers-3`, `race-rest`), and its expected minutes come from the
 list's weights - GitHub's seconds, scaled to the host (`SHARD_TIMING` in
 `scripts/chain/plan.mjs`: 0.8 for a cut shard, 0.67 for a package one). A
@@ -982,6 +999,7 @@ showed it. A row leaves the list with the commit that removes its cause.
 |---|---|---|---|
 | `158-sidebar-storage-order`: "sort by name writes a name order", then on the retry "the administrator drags a storage to the top of the Storages table" | `Playwright (webkit 2/4)` | red in 37613557303 | WebKit's network process crashed (see below): the page's loads failed at once with "WebKit encountered an internal error", the panel's row never came, and on the retry `GET /api/admin/storages` answered 401 - the session cookie lives in the network process and went with it. Since #199 WebKit runs without the service worker; the night runs measure whether this goes. |
 | `109-notifications-non-admin`: "paging reaches rows the bell never showed" | `Playwright (webkit 1/4)` | red in 37624094959, green on its re-run | WebKit's network process crashed (see below): ten loads of `/drive/explore` failed within two milliseconds, the explorer's chunk with them, and the page stayed blank under "The server could not be reached"; the retry's `page.goto` timed out. Since #199 WebKit runs without the service worker; the night runs measure whether this goes. |
+| `109-notifications-non-admin`: "the admin page is still theirs to be refused - it just is not where they are sent" | `Playwright (webkit 1/4)` | red in 51817175628 (the v0.74.3 gate, export 020ec40d), green on its re-run (attempt 2) | On both tries the sign-in helper's `page.goto('/drive/explore')` (line 80) failed with "WebKit encountered an internal error", the network process fault below; `100-viewer-audit` met the same error in the same run and passed on its retry. The service worker was blocked, so the worker is not what starts it. |
 | `139-table-scrollbar-loop`: "the table as shipped settles in a pane its rows just fit" | `Playwright (webkit 4/4)` | red in 37606303144 | WebKit's network process crashed: the trace says so ("WebSocket network error: Network process crashed"), `page.goto` failed with "WebKit encountered an internal error", and the retry's `page.goto` timed out. Since #199 WebKit runs without the service worker; the night runs measure whether this goes. |
 | `cmd/filex` `TestLiveFilePairListensToItsFolderOnly` | `Go -race (rest)` | red in 46087543784 (the v0.62.1 gate, export 33da87c1), 52/52 on its re-run (attempt 2); green in 46086442862 an hour before, on export 1fb3a8c1 with the same Go code | The live-sync loop's test (`synclive_test.go`) waits by the clock - `r.none(100ms)`, then `r.next(time.Second)` - and failed in 0.00 s under `-race` with the handlers shards beside it. The part keeps only the `--- FAIL` line, so what it saw is not known; the code it drives (`synclive.go`, `filesync`, `cliclient`) did not change in that release. Go retries nothing: a part red on this test alone is re-run. |
 | `159-queued-rename-restore`: "a restore from the trash is one request, answered with its job" | `Playwright (webkit 2/4)` | red in 49768016557 (the v0.69.1 gate, export 0e10a4e4); green in 49783440122, the next gate, whose export changed `e2e/tests/425-big-folder-window.spec.ts` alone | On the first try the side navigation's "Trash" was not there 10 s after `page.reload()` (line 144); on the retry `page.reload` itself failed with "WebKit encountered an internal error" - the network process fault described below. |
@@ -1745,9 +1763,9 @@ commands, link targets, image paths. And an interface label is written as the
 interface shows it in that language (the Turkish catalogue, a language pack's
 `translations/`), not as a translator would word it, so the page names what
 is on screen. A window that does not speak that language keeps its English
-label, glossed once: the desktop app's own windows (*App settings → Accounts*,
-*App settings → Synced folders*) are English and Turkish only, whatever language
-pack the explorer inside them wears. `scripts/check-links.mjs` and `scripts/check-doc-anchors.mjs`
+label, glossed once: a pack translates the desktop app's own windows (*App
+settings → Accounts*, *App settings → Synced folders*) only once it has their
+`desktop.*` strings. `scripts/check-links.mjs` and `scripts/check-doc-anchors.mjs`
 read every `README.*.md` at the root; the long-dash test reads every tracked
 markdown file, these included.
 
@@ -2440,12 +2458,28 @@ when every failed scene of its run was one of those.)
 
 ---
 
+## The mark
+
+The filex mark is drawn once, in `packages/core/src/components/LogoMark.vue`.
+What cannot import a component (the server's pages, the desktop window, the
+site, the favicon) carries a copy that `node scripts/sync-brand-mark.mjs`
+writes; `web/tests/quality/brandMark.test.ts` fails while one differs. The app
+icon (`web/public/icons/icon.svg`) is the same drawing on a full tile, and
+`docs/logo.png` and `site/assets/social-preview.png` are pictures of it.
+
 ## Translations and language packs
 
 filex itself speaks English and Turkish: `packages/core/src/locales/{en,tr}.ts`
 (the explorer), `web/src/locales/{en,tr}.json` (the admin panel) and
 `backend/internal/srvtext/locales/{en,tr}.json` (the text the server writes). A
 new or reworded string changes the English and the Turkish in the same change.
+The phone app's texts are written in its own repository; `web/src/locales/mobile.json`
+is its copy for the catalogue. Refresh it from a checkout of the app
+(`node scripts/i18n-source.mjs > <filex>/web/src/locales/mobile.json` there) before
+the packs are brought up to date, never by hand.
+The desktop app's own texts are the tables in `desktop/src` and `desktop/ui`; after a
+change there, `node scripts/desktop-texts.mjs` writes their copy,
+`web/src/locales/desktop.json`, and a test fails until it is written.
 Every other language is a **language pack**: a repository of its own, made from
 [filex-lang-template](https://github.com/BRF-Tech/filex-lang-template), with its
 translation, the catalogue it follows, a glossary and its own validators
@@ -3130,8 +3164,8 @@ waits for it (`scripts/train/when-done.mjs`) instead of being watched.
    x64)`, `(Windows x64)`, `(Windows arm64)`; a pull request runs the
    Linux one), read at the gate stage like every suite (step 7) - nobody
    starts it by hand. Linux runs the chain's own job script
-   (`scripts/chain/job/desktop.sh`), Windows `packaging/windows-lab/keep.ps1`,
-   both answers each. Until 2026-12-19 it was a pretag gate here; a `full`
+   (`scripts/chain/job/desktop.sh`, which runs `dragout-e2e.mjs` as well),
+   Windows `packaging/windows-lab/keep.ps1`, both answers each. Until 2026-12-19 it was a pretag gate here; a `full`
    release still runs it here: on Linux
    `node scripts/release/gates/desktop-keep.mjs bin/filex-release-e2e` (the
    job script in the chain's Playwright image, a container of its own:
@@ -4155,6 +4189,13 @@ ones not yet published apply on top of one another in this order:
     when `TestReplaceBinaryOverARunningProgram` did not pass, so it cannot be
     skipped unseen. `ciFullMatrix.test.ts` holds it; its guard runs in the
     export gate and on a public `ci.yml` that has the step.
+31. `ci-go-windows.patch`, on top of 30: the `go-windows` job of `ci.yml`,
+    `Go on Windows (storage)`: `go test -v` of `backend/internal/storage/...`
+    and `backend/internal/leafname` on windows-latest, because a Windows
+    disk's own spelling rules exist nowhere else. The tests named in its
+    `MUST_PASS` have to be seen passing by name: a skipped or renamed one is
+    red. `scripts/ci-parts.mjs` names the job (`FIXED`), and the release's Go
+    gate and the verdict job wait for it.
 
 Apply them in the public checkout **after** the first preflight of
 `pnpm release X.Y.Z` passed (it wants that checkout in step with GitHub) and
@@ -4677,7 +4718,7 @@ repository, so the trial changes nothing in this release:
 `e2e` with a random password (masked, kept nowhere), opens a Remote Desktop
 session for it from the runner to itself with FreeRDP (`127.0.0.2`: the client
 refuses `127.0.0.1`), and starts `store-e2e.mjs` in that session as `e2e`, not
-elevated (`schtasks /ru e2e /it`), with neither `CI` nor `GITHUB_ACTIONS` set -
+elevated (a scheduled task with an interactive logon), with neither `CI` nor `GITHUB_ACTIONS` set -
 every check strict, none only a warning. `store-e2e.yml` checks a released tag
 of `BRF-Tech/filex` out and builds what the release tool's check builds (the
 UI, the Windows binary, the desktop app and its CLI) first. Set it up once and
@@ -4688,7 +4729,12 @@ gh repo create BRF-Tech/store-e2e-lab --public --description "filex: the Store p
 # in a clone of it: packaging/store-e2e-lab/store-e2e.yml -> .github/workflows/store-e2e.yml,
 # packaging/store-e2e-lab/run-store-e2e-as.ps1 -> run-store-e2e-as.ps1; commit, push
 gh workflow run store-e2e.yml -R BRF-Tech/store-e2e-lab -f tag=v0.56.3
+gh repo archive BRF-Tech/store-e2e-lab    # when the check is done; `gh repo unarchive` before the next one
 ```
+
+A red run says whether the check ran at all. "Windows never started the task"
+is the lab's own failure and says nothing about the package: run it with
+`-f probe=true`, which builds nothing and tries only that step.
 
 Green in every run - the Store copy's own checks printed PASS, the window
 checks too - and the release's Store job takes the same steps: `release.yml`'s

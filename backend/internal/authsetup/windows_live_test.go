@@ -8,6 +8,8 @@ package authsetup_test
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"hash/crc32"
 	"sync"
 	"testing"
 	"time"
@@ -22,12 +24,15 @@ import (
 	"github.com/brf-tech/filex/backend/internal/testutil"
 )
 
-const sidOfAPerson = "S-1-5-21-1000-2000-3000-1105"
+// sidOf is the account's own SID: what a person is known by.
+func sidOf(user, domain string) string {
+	return fmt.Sprintf("S-1-5-21-1000-2000-3000-%d", 1100+crc32.ChecksumIEEE([]byte(user+"|"+domain))%100000)
+}
 
 func fakeWindows(accounts map[string]string) func(user, domain, password string) (*authwindows.Logon, error) {
 	return func(user, domain, password string) (*authwindows.Logon, error) {
 		if pw, ok := accounts[user+"|"+domain]; ok && pw == password {
-			return &authwindows.Logon{SID: sidOfAPerson, Groups: []string{"Users"}}, nil
+			return &authwindows.Logon{SID: sidOf(user, domain), Groups: []string{"Users"}}, nil
 		}
 		return nil, &authwindows.LogonError{Code: 1326}
 	}

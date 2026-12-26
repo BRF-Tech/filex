@@ -52,6 +52,29 @@ func TestFileVersion_Same(t *testing.T) {
 	}
 }
 
+// The bytes' own name says that a file is the same one under another date, and
+// says nothing where one of the two has none.
+func TestFileVersion_SameBytes(t *testing.T) {
+	v := FileVersion{Size: 5, Content: "9e107d9d372bb6826bd81d3542a419d6"}
+	for _, c := range []struct {
+		name string
+		now  FileVersion
+		same bool
+	}{
+		{"dated anew", FileVersion{Size: 5, ModTime: time.Unix(9, 0), Content: v.Content}, true},
+		{"other bytes", FileVersion{Size: 5, Content: "e4d909c290d0fb1ca068ffaddf22cbd0"}, false},
+		{"another size", FileVersion{Size: 6, Content: v.Content}, false},
+		{"not known now", FileVersion{Size: 5}, false},
+	} {
+		if got := v.SameBytes(c.now); got != c.same {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+	if (FileVersion{Size: 5}).SameBytes(FileVersion{Size: 5}) {
+		t.Error("two versions nobody named the bytes of are not known to be the same")
+	}
+}
+
 // serveFile answers downloads of one file the way the server does.
 func serveFile(t *testing.T, body string, version string) (*Client, *[]string) {
 	t.Helper()

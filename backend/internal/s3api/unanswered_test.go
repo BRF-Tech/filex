@@ -105,3 +105,20 @@ func TestS3_ABucketWhoseGrantsDoNotAnswerIsNotLeftOut(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, rec.Code)
 	assert.NotContains(t, rec.Body.String(), "main")
 }
+
+// The key of a signed chunked body is looked up a second time.
+func TestS3_AChunkedBodyWhoseKeyIsNotAnsweredSaysNothingOfTheServer(t *testing.T) {
+	hz, bs := broken(t)
+	u := hz.user(t, "s3@example.com", model.RoleUser)
+	hz.storage(t, "main")
+	key := hz.key(t, u, protocolauth.IssueRequest{Label: "rclone"})
+	bs.Break(func(m string, n int) bool { return m == "GetS3AccessKey" && n > 1 })
+	req := signedBodyHash(t, key, http.MethodPut, s3Host+"/main/a.bin", []byte("0;chunk-signature=0\r\n\r\n"), "STREAMING-AWS4-HMAC-SHA256-PAYLOAD", hz.at)
+	req.Header.Set("X-Amz-Decoded-Content-Length", "0")
+	rec := recorderFor(hz, req)
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	assert.Equal(t, "InternalError", errorCode(t, rec.Body.Bytes()))
+	for _, said := range []string{"database", "protocolauth", "s3api"} {
+		assert.NotContains(t, rec.Body.String(), said)
+	}
+}

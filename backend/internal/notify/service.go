@@ -461,6 +461,11 @@ func (s *service) resolveTarget(ctx context.Context, e Event) *Target {
 			return &Target{Kind: TargetNone}
 		}
 		return &Target{Kind: TargetShare, ID: t.ID}
+	case TargetSettings:
+		if strings.TrimSpace(t.ID) == "" {
+			return &Target{Kind: TargetNone}
+		}
+		return &Target{Kind: TargetSettings, ID: t.ID}
 	case TargetApp:
 		// An app's home page: no storage to resolve, and nothing else to
 		// carry. Half of one (no plugin, no view) is no address at all.
@@ -573,7 +578,8 @@ func (s *service) dispatch(id int64, e Event) {
 		// sums up went to the webhooks on its own already, so the legacy
 		// webhook and a target with an empty list (everything) would receive
 		// each event twice over (EventNotificationDigest).
-		named := e.Event == EventNotificationDigest
+		// So does a person's own sign-in (EventDeviceConnected).
+		named := namedOnly(e.Event)
 		dests := make([]destination, 0, 4)
 		if legacyURL != "" && !named {
 			dests = append(dests, destination{url: legacyURL, bearer: token, lang: legacyLang})
@@ -597,8 +603,11 @@ func (s *service) dispatch(id int64, e Event) {
 			// No webhook configured — still record the skip for the audit,
 			// as a code the admin page says in words (webhook_reason.go).
 			why := SkipNoDestination
-			if named {
+			switch {
+			case e.Event == EventNotificationDigest:
 				why = SkipDigestUnnamed
+			case named:
+				why = SkipUnnamed
 			}
 			_ = s.store.UpdateWebhookStatus(context.Background(), id, string(WebhookStatusSkipped), why)
 			return
@@ -790,6 +799,10 @@ func (s *service) TargetStatuses() map[int64]TargetDeliveryStatus {
 // bellPrefs resolves the per-user display preferences that gate the in-app
 // bell: silenced is in_app_enabled=false, muted is the muted_events list.
 //
+// ⚠ A silenced bell is not an empty one: it still tells what nobody can switch
+// off (unmutable). Whoever got into an account could otherwise turn the bell
+// off and hide the notice that says so.
+//
 // ⚠ userID nil is the admin/global view and is NEVER filtered. It is an audit
 // of everything the system recorded, and one admin's personal mute list must
 // not delete rows from it.
@@ -816,7 +829,7 @@ func (s *service) bellPrefs(ctx context.Context, userID *int64, bell Bell) (mute
 	if st == nil {
 		return muted, false
 	}
-	return append(muted, st.MutedList()...), !st.InAppEnabled
+	return append(muted, mutable(st.MutedList())...), !st.InAppEnabled
 }
 
 // List returns the user's bell history with their preferences applied.
@@ -838,7 +851,7 @@ func (s *service) List(ctx context.Context, userID *int64, bell Bell, onlyUnread
 	f.Digest = s.quietFilter(ctx, *userID, View{Bell: bell}, true)
 	muted, silenced := s.bellPrefs(ctx, userID, bell)
 	if silenced {
-		return nil, 0, nil
+		f.Events = eventIDs(unmutable)
 	}
 	return s.read(ctx, userID, onlyUnread, muted, f, limit, offset)
 }
@@ -883,7 +896,7 @@ func (s *service) ListVisible(ctx context.Context, userID int64, bell Bell, only
 	f.Digest = s.quietFilter(ctx, uid, View{Bell: bell, Keep: keep}, keepOwn == nil)
 	muted, silenced := s.bellPrefs(ctx, &uid, bell)
 	if silenced {
-		return nil, 0, nil
+		f.Events = eventIDs(unmutable)
 	}
 
 	// The broadcasts, walked and judged.
@@ -1065,7 +1078,7 @@ func (s *service) UnreadCount(ctx context.Context, userID *int64, bell Bell) (in
 	}
 	muted, silenced := s.bellPrefs(ctx, userID, bell)
 	if silenced {
-		return 0, nil
+		f.Events = eventIDs(unmutable)
 	}
 	return s.store.UnreadNotificationCount(ctx, userID, muted, hiddenBodies(), f)
 }

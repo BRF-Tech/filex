@@ -69,6 +69,26 @@ describe('shared transfer center', () => {
     panel.unmount(); tray.unmount();
   });
 
+  // A job the server kept dying under is not started by itself any more: the
+  // row says why, in the server's sentence, beside its Resume.
+  it('says why a job on hold waits, and offers Resume for any kind', async () => {
+    const center = useOperations();
+    const why = 'The server stopped unexpectedly 5 times in a row while this was running.';
+    const held = normalizeOp({
+      id: 9, kind: 'delete', storage_id: 1, sources: ['a'], status: 'paused', cancellable: true,
+      can_resume: true, error_code: 'job_on_hold', error_text: why,
+    });
+    const tray = mount(PendingOpsTray, { props: { center, locale: 'en', ops: [held], recent: [] } });
+    const panel = mount(OperationsCenter, { props: { center, locale: 'en' } });
+    await panel.get('.fe-opc__badge').trigger('click');
+    expect(panel.get('[data-testid="opc-on-hold"]').text()).toBe(why);
+    await panel.get('[data-testid="opc-pause"]').trigger('click');
+    expect(tray.emitted('control')).toEqual([[9, 'resume']]);
+    await tray.setProps({ ops: [transfer('paused')] });
+    expect(panel.find('[data-testid="opc-on-hold"]').exists(), 'a person paused this one').toBe(false);
+    panel.unmount(); tray.unmount();
+  });
+
   it('reads no transfer, and no control, into a row an older server sends without them', () => {
     const op = normalizeOp({ id: 3, kind: 'copy', storage_id: 1, dest_storage_id: 2, status: 'paused' });
     expect(op.transfer).toBe(false);
@@ -123,6 +143,18 @@ describe('shared transfer center', () => {
     expect(drag.cancellable).toBe(false);
     center.cancel(sync.key); center.retry(drag.key);
     expect(cancel).toHaveBeenCalledTimes(1); expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('says whether a drag-out row is running, so that whoever ends it can close it', () => {
+    const center = useOperations();
+    const pub = createTransferPublisher(center);
+    expect(pub.dragging()).toBe(false);
+    pub.drag({ name: 'a.pdf', done: 0, total: 1 });
+    expect(pub.dragging()).toBe(true);
+    pub.drag({ name: 'a.pdf', done: 1, total: 1, finished: true });
+    expect(pub.dragging()).toBe(false);
+    // The row says so for a moment before it is history, as every ended row.
+    expect(center.active.value.map((o) => o.status)).toEqual(['done']);
   });
 
   // #236 e — the desktop engine's error from before this page opened is not

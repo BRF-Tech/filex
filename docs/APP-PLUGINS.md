@@ -117,7 +117,7 @@ opens this machine (and nothing else) to the downloads -
 5. The wizard ends on *"The app is installed and running."* The app's rows are
    in the file menu from the next time it is opened.
 
-![The install wizard stopped at the permission review](https://filex.sh/shots/apps/apps-install-review-1440.613dc297c7aa.png)
+![The install wizard stopped at the permission review](https://filex.sh/shots/apps/apps-install-review-1440.d6a52b807244.png)
 
 ### The permission review
 
@@ -224,7 +224,7 @@ license.
 4. **Install**, or close the dialog. Either way the store is told how the link
    ended (`installed` or `cancelled`), and the link is used up on this filex.
 
-![The install review opened from a store's link, marked From store](https://filex.sh/shots/store/store-review-1440.3f717d71fb42.png)
+![The install review opened from a store's link, marked From store](https://filex.sh/shots/store/store-review-1440.bae892877c81.png)
 
 The rest of the store side is reference, under [Stores in detail](#stores-in-detail):
 what filex checks before the review opens, what a store link is held to,
@@ -246,7 +246,7 @@ the apps' sources were last checked for updates; **Check for updates** beside
 **Refresh** asks them now. A **language pack** sits in the same list - its row
 says what it is and, per language, how much of this filex it translates.
 
-![The Apps tab, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.dbbcf1c0679b.png)
+![The Apps tab, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.04bd3eb536fb.png)
 
 - **Enabled.** Switching an app off removes it from every menu at once; its
   data (settings, per-file state, the links it opened) stays - **including any
@@ -274,7 +274,7 @@ says what it is and, per language, how much of this filex it translates.
 **Details** opens the app's own page - `/admin/plugins/apps/<name>`, one
 section per card, **Back** returns to the Apps tab:
 
-![An installed app's details](https://filex.sh/shots/apps/apps-detail-1440.b7f6ec845458.png)
+![An installed app's details](https://filex.sh/shots/apps/apps-detail-1440.cedd7b041b11.png)
 
 - **The facts** - name, version, the version kept to go back to, source (for
   a GitHub install, `https://github.com/<repo>@<tag>`), signed or unsigned,
@@ -719,7 +719,8 @@ On top of the permission list, an app with an interface gets an
     `blob:` addresses it made itself, which reach no server); `ui:print`
     (hands filex a PDF to print, each time you allow it - the print dialog
     can save it too). The last three need filex 0.55 or later
-    (`"filex": ">=0.55.0"`). `ui:media-stream` (0.63) plays the streams
+    (`"filex": ">=0.55.0"`). `ui:camera` (0.75) asks for pictures from your
+    camera: filex opens it, and the app gets the pictures you keep. `ui:media-stream` (0.63) plays the streams
     filex makes for the app: only this app's stream address is added to the
     page's media sources, and nothing it can read with a script; its player
     may go full screen (the only app frame that may).
@@ -756,7 +757,7 @@ app, written for these pictures): the two permissions filex derives from its
 manifest - `files:e2e-plaintext` and `files:co-edit` - in filex's own words,
 under the author's reasons:
 
-![The install review of an app that edits office documents: files:e2e-plaintext and files:co-edit in filex's own words](https://filex.sh/shots/officeapp/office-app-review-1440.9ad60d04a53e.png)
+![The install review of an app that edits office documents: files:e2e-plaintext and files:co-edit in filex's own words](https://filex.sh/shots/officeapp/office-app-review-1440.fa0e54f931b6.png)
 
 ### What a person sees
 
@@ -814,6 +815,12 @@ under the author's reasons:
   An administrator turns it off for every app with the setting
   `apps.e2e_plaintext` (`false`; seeded once from
   `FILEX_APPS_E2E_PLAINTEXT`).
+- **The camera** (`ui:camera`, 0.75). An interface can ask for pictures, for
+  example of a paper to scan. filex opens the camera in its own dialog, which
+  names the app; you take the pictures, remove the ones you do not want and
+  pick **Done**. The app gets those pictures and never the camera itself, and
+  the camera is off once the dialog closes. Your browser or phone asks you
+  once whether filex may use the camera.
 - **Printing** (`ui:print`). An interface hands filex a PDF and filex opens
   the browser's print dialog for it - always after asking, in a row over the
   top of the interface and in its own words - *Reports wants to print “Q3 2026.pdf”.* -
@@ -827,7 +834,7 @@ under the author's reasons:
 
 | The review of an app with its own interface | Its kind of file in **New document**, under **Apps** |
 |---|---|
-| ![The install review's Interface group](https://filex.sh/shots/apps/app-interface-review-1440.877a89c82359.png) | ![New document offering the app's kind of file](https://filex.sh/shots/apps/app-new-document-1440.ce889271cba2.png) |
+| ![The install review's Interface group](https://filex.sh/shots/apps/app-interface-review-1440.91db6d54bd0c.png) | ![New document offering the app's kind of file](https://filex.sh/shots/apps/app-new-document-1440.ce889271cba2.png) |
 
 | …and the interface open on its file type, where filex's preview would be (a small example app, written for these pictures) |
 |---|
@@ -947,7 +954,7 @@ kept, and the kind opens in the next handler that is on until it is back.
 
 ### What the administrator decides
 
-![Admin → Plugins → Default apps: every kind something besides filex handles, who opens it and who draws its thumbnails](https://filex.sh/shots/defaultapps/default-apps-1440.0dd62b519f8f.png)
+![Admin → Plugins → Default apps: every kind something besides filex handles, who opens it and who draws its thumbnails](https://filex.sh/shots/defaultapps/default-apps-1440.e2d12479bc23.png)
 
 **Admin → Plugins → Default apps** lists every kind something other than
 filex handles (`.csv` too while OnlyOffice is configured), plus every kind
@@ -1182,7 +1189,7 @@ in its name. A key the store retires leaves the trust, and one published as
 *next* becomes usable when the store makes it active, without anybody: they
 do not widen the trust.
 
-![The first link from a store: its address and its keys' fingerprints](https://filex.sh/shots/store/store-trust-1440.8fb07862db1a.png)
+![The first link from a store: its address and its keys' fingerprints](https://filex.sh/shots/store/store-trust-1440.ab4b9e896eff.png)
 
 **Admin → Plugins → Apps → Trusted stores** lists them: where the trust comes
 from (who trusted it and when, or *Configured*) and the key fingerprints.
@@ -1269,9 +1276,9 @@ and when it is next, the store, the key's prefix and the last failed check;
 there you enter a new key and press **Verify now**. An app reads its own
 status with [`fx.license.get()`](APP-PLUGINS-API.md#the-app-reads-its-license).
 
-![An app's License section: valid, licensed to, seats, dates, the key's prefix](https://filex.sh/shots/store/store-license-1440.04e822850a62.png)
+![An app's License section: valid, licensed to, seats, dates, the key's prefix](https://filex.sh/shots/store/store-license-1440.99503e11412a.png)
 
-![The same app held after the store revoked its license, the band on an admin page](https://filex.sh/shots/store/store-license-held-1440.6fd145640e0f.png)
+![The same app held after the store revoked its license, the band on an admin page](https://filex.sh/shots/store/store-license-held-1440.feb1dcaa0495.png)
 
 ### The store screen
 
@@ -1343,7 +1350,7 @@ Installing closes the request as approved; cancelling leaves it waiting. A
 paid app's license key may be given with the approval (the store takes it
 only for a license with a seat for this filex) or in the review.
 
-![A request from the store screen on Install requests: from the store, Approve opens the store review](https://filex.sh/shots/store/store-request-review-1440.85fcea0c021c.png)
+![A request from the store screen on Install requests: from the store, Approve opens the store review](https://filex.sh/shots/store/store-request-review-1440.dddc8b8974c7.png)
 
 Nothing here opens a door that was closed: reading a link, trusting a store,
 connecting to one and installing stay the platform operator's, signed in to
@@ -1379,7 +1386,7 @@ replaces the key; **Disconnect** forgets it and tells the store to forget it
 too. A store the screen shows but this filex is not connected to still takes
 requests; they wait until it is connected.
 
-![Trusted stores with the store connected, its key's fingerprint, and the Store screen settings under it](https://filex.sh/shots/store/store-connected-1440.9caee9cb46a3.png)
+![Trusted stores with the store connected, its key's fingerprint, and the Store screen settings under it](https://filex.sh/shots/store/store-connected-1440.758cf140b524.png)
 
 ## Install requests
 
@@ -1457,9 +1464,9 @@ when that install ends ([The store screen](#the-store-screen)). **Reject**
 works as for any request, and the person reads the reason on their *My
 requests*.
 
-![Plugins → Install requests: two requests an agent's API key left](https://filex.sh/shots/pluginrequests/requests-1440.23557ac583e1.png)
+![Plugins → Install requests: two requests an agent's API key left](https://filex.sh/shots/pluginrequests/requests-1440.4844e5c01c70.png)
 
-![One request's review: the frozen SHA-256, the source, the reason and the permissions](https://filex.sh/shots/pluginrequests/review.6931e1213621.png)
+![One request's review: the frozen SHA-256, the source, the reason and the permissions](https://filex.sh/shots/pluginrequests/review.1ec3850ec47c.png)
 
 ### Leaving one
 
@@ -1625,7 +1632,7 @@ during which even the right PIN is refused).
 
 | The partner's link, behind its PIN | …and what it opens: only their own boxes |
 |---|---|
-| ![The outside signer's PIN gate](https://filex.sh/shots/signing/sign-outside-pin-1440.2cd8ccb99483.png) | ![The outside signer filling in their boxes](https://filex.sh/shots/signing/sign-outside-fill-1440.9f50aeb7abef.png) |
+| ![The outside signer's PIN gate](https://filex.sh/shots/signing/sign-outside-pin-1440.79823cf0f827.png) | ![The outside signer filling in their boxes](https://filex.sh/shots/signing/sign-outside-fill-1440.ab00273c647a.png) |
 
 Both kinds of signer then walk the same three steps: **what is asked** (who
 asks, the message, a table of their boxes - what, what kind, on which page -
@@ -1650,7 +1657,7 @@ files to keep.
   audit trail saved - by anybody who may edit the document, not only the
   requester.
 
-  ![The document frozen, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.03e8f9125862.png)
+  ![The document frozen, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.a6558070f75d.png)
 
 - **The Signatures home screen**, under **Apps** in the navigation: what is
   *waiting for my signature*, what *I asked for*, what *I have signed* - and,
@@ -2078,7 +2085,7 @@ dialog, and the text handed to the device's share sheet, carry the short
 address; an [uploader](UPLOADERS.md#make-an-uploader) can answer each upload
 with it. One app holds the role at a time.
 
-![The share dialog after Get short link: the short address leads, the full link one copy away (dark theme)](https://filex.sh/shots/shortlinks/share-short-dark-1440.58e0aa9f27d8.png)
+![The share dialog after Get short link: the short address leads, the full link one copy away (dark theme)](https://filex.sh/shots/shortlinks/share-short-dark-1440.3d7a4692a6f9.png)
 
 [`backend/examples/app-shortlinks`](../backend/examples/app-shortlinks/main.go)
 is the smallest app that holds the role; the contract is

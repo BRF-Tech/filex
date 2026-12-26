@@ -19,7 +19,12 @@ package protocolsync
 // The steps themselves are the ones each server always took; only their frame
 // is shared, so a sixth protocol cannot be the one that forgets it.
 //
-// ⚠ rowgate's rules hold here: never call these with the gate already held on
+// Each has the turn of the names it changes first (writehook.Names), so that a
+// client's rename, the explorer's and a job's are one line: two of them that
+// asked for one name at the same moment both found it free, and the last one's
+// bytes were the only ones left (GitHub #203).
+//
+// ⚠ rowgate's rules hold here, and so do the turns': never call these with the gate already held on
 // the same goroutine (the queue's job, a handler that took rowgate.Change), and
 // never from inside a database transaction.
 //
@@ -48,6 +53,7 @@ package protocolsync
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 
@@ -56,6 +62,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/rowgate"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/trash"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // Check is one thing a verb checked before it asked for the row gate, asked
@@ -65,8 +72,30 @@ type Check func(ctx context.Context) error
 // StillFree is the check that dst, found free, still is (storage.StillFree:
 // storage.ErrTakenMeanwhile, an os.ErrExist). src is the verb's own source,
 // so a change of case alone does not find itself in the way.
-func StillFree(drv storage.Driver, dst, src string) Check {
-	return func(ctx context.Context) error { return storage.StillFree(ctx, drv, dst, src) }
+//
+// ⚠⚠ A live row at dst holds the name as well as anything on the storage: an
+// upload whose bytes are still on their way there has only its row
+// (model.TransferStateStaged), and the rows that follow this verb would drop it
+// (ReclaimDestination).
+func (s *Syncer) StillFree(st *model.Storage, drv storage.Driver, dst, src string) Check {
+	return func(ctx context.Context) error {
+		if err := storage.StillFree(ctx, drv, dst, src); err != nil {
+			return err
+		}
+		at := pathkey.Hash(st.ID, dst)
+		if at == pathkey.Hash(st.ID, src) {
+			return nil
+		}
+		switch row, err := s.Store.GetNodeByPath(ctx, st.ID, at); {
+		case errors.Is(err, sql.ErrNoRows):
+			return nil
+		case err != nil:
+			return err
+		case row != nil:
+			return storage.ErrTakenMeanwhile
+		}
+		return nil
+	}
 }
 
 // StillAsSeen is the check that rel is still the object the verb stat'ed
@@ -106,6 +135,24 @@ func hold(ctx context.Context, st *model.Storage, fence []string, checks []Check
 // succeeded; Relocate answers move's error as it is, so the caller maps it the
 // way it always did. move is given the detached context the change runs on.
 func (s *Syncer) Relocate(ctx context.Context, st *model.Storage, srcRel, dstRel string, move func(ctx context.Context) error, checks ...Check) error {
+	// The destination's turn, before the row gate (writehook.Overwrite): a
+	// rename over a document replaces it like a write.
+	done, err := writehook.Turn(ctx, st.ID, NormalizePath(dstRel))
+	if err != nil {
+		return err
+	}
+	defer done()
+	return s.RelocateInTurn(ctx, st, srcRel, dstRel, move, checks...)
+}
+
+// RelocateInTurn is Relocate for a caller that holds dstRel's turn already
+// (writehook.Turn), because it took away what was there first.
+func (s *Syncer) RelocateInTurn(ctx context.Context, st *model.Storage, srcRel, dstRel string, move func(ctx context.Context) error, checks ...Check) error {
+	named, err := writehook.Names(ctx, writehook.TurnWait, st.ID, NormalizePath(srcRel), NormalizePath(dstRel))
+	if err != nil {
+		return err
+	}
+	defer named()
 	release, work, cancel, err := hold(ctx, st, s.fenceOf(ctx, st, nil, srcRel, dstRel), checks)
 	if err != nil {
 		return err
@@ -140,13 +187,19 @@ func (s *Syncer) Relocate(ctx context.Context, st *model.Storage, srcRel, dstRel
 //
 // It answers trash.Put's outcome and error as they are.
 func (s *Syncer) Discard(ctx context.Context, st *model.Storage, drv storage.Driver, rel string, checks ...Check) (trash.Outcome, error) {
+	named, err := writehook.Names(ctx, writehook.TurnWait, st.ID, NormalizePath(rel))
+	if err != nil {
+		return trash.Outcome{}, err
+	}
+	defer named()
 	release, work, cancel, err := hold(ctx, st, s.fenceOf(ctx, st, drv, rel), checks)
 	if err != nil {
 		return trash.Outcome{}, err
 	}
 	defer release()
 	defer cancel()
-	out, err := trash.Put(work, drv, rel)
+	out, err := s.PutInTrash(work, st, drv, rel)
+	s.Left(work, st, out.Left)
 	if err != nil {
 		return out, err
 	}
@@ -159,12 +212,85 @@ func (s *Syncer) Discard(ctx context.Context, st *model.Storage, drv storage.Dri
 	return out, nil
 }
 
+// PutInTrash is trash.Put for an item of the catalogue: one that is only a
+// second row (SecondRow) answers Missing, so that its rows are dropped and
+// nothing else happens.
+func (s *Syncer) PutInTrash(ctx context.Context, st *model.Storage, drv storage.Driver, rel string) (trash.Outcome, error) {
+	out, err := trash.Put(ctx, drv, rel)
+	if err != nil && s.SecondRow(ctx, st, drv, rel, err) {
+		return trash.Outcome{Missing: true}, nil
+	}
+	return out, err
+}
+
+// SecondRow reports whether rel, which drv answered with err, is a second row
+// of an item that is catalogued under the name the storage holds it by: made by
+// filex under a name a Windows disk changed, or listed again after another
+// program changed its letter case. Such a row names nothing, so deleting it
+// takes the row and never the item: only when the item is there, with a live
+// row of its own.
+func (s *Syncer) SecondRow(ctx context.Context, st *model.Storage, drv storage.Driver, rel string, err error) bool {
+	as, _ := storage.HeldAs(err)
+	if storage.Remade(err) {
+		as = storage.WindowsMadePath(rel)
+	}
+	mine, theirs := NormalizePath(rel), NormalizePath(as)
+	if as == "" || mine == theirs {
+		return false
+	}
+	row, _ := s.Store.GetNodeByPath(ctx, st.ID, pathkey.Hash(st.ID, mine))
+	other, _ := s.Store.GetNodeByPath(ctx, st.ID, pathkey.Hash(st.ID, theirs))
+	if row == nil || other == nil || row.ID == other.ID || row.Type != other.Type {
+		return false
+	}
+	if row.Type == model.NodeTypeDirectory && !s.allTwice(ctx, st, drv, mine, theirs) {
+		return false
+	}
+	_, serr := drv.Stat(ctx, strings.Trim(theirs, "/"))
+	return serr == nil
+}
+
+// allTwice reports whether every row below the folder mine has its other row
+// below theirs. One that has none is the only record of its item, with its
+// versions and shares, and would go with the folder - unless the storage says
+// that the item is not there any more.
+func (s *Syncer) allTwice(ctx context.Context, st *model.Storage, drv storage.Driver, mine, theirs string) bool {
+	under, err := s.Store.ListNodesUnder(ctx, st.ID, mine, false)
+	if err != nil {
+		return false
+	}
+	others, err := s.Store.ListNodesUnder(ctx, st.ID, theirs, false)
+	if err != nil {
+		return false
+	}
+	kinds := make(map[string]model.NodeType, len(others))
+	for _, o := range others {
+		kinds[NormalizePath(o.Path)] = o.Type
+	}
+	for _, n := range under {
+		p := theirs + strings.TrimPrefix(NormalizePath(n.Path), mine)
+		made := NormalizePath(storage.WindowsMadePath(p))
+		if kinds[p] == n.Type || kinds[made] == n.Type {
+			continue
+		}
+		if _, err := drv.Stat(ctx, strings.Trim(made, "/")); !storage.Gone(err) {
+			return false
+		}
+	}
+	return true
+}
+
 // Purge deletes rel for good: del removes the bytes, then the rows are dropped
 // (Delete), both under st's row gate, after checks are asked again. The rows
 // go only when del succeeded; a del that tolerates "already gone" says so by
 // answering nil. Purge answers del's error as it is. del is given the detached
 // context the change runs on.
 func (s *Syncer) Purge(ctx context.Context, st *model.Storage, rel string, del func(ctx context.Context) error, checks ...Check) error {
+	named, err := writehook.Names(ctx, writehook.TurnWait, st.ID, NormalizePath(rel))
+	if err != nil {
+		return err
+	}
+	defer named()
 	release, work, cancel, err := hold(ctx, st, nil, checks)
 	if err != nil {
 		return err
@@ -194,6 +320,11 @@ var PurgeBatch = 100
 // by then changes nothing); once the first batch has started, the rest runs
 // detached to the end.
 func (s *Syncer) PurgeTree(ctx context.Context, st *model.Storage, del storage.Deleter, rel string, list func(ctx context.Context) ([]string, error), checks ...Check) error {
+	named, err := writehook.Names(ctx, writehook.TurnWait, st.ID, NormalizePath(rel))
+	if err != nil {
+		return err
+	}
+	defer named()
 	release, work, cancel, err := hold(ctx, st, nil, checks)
 	if err != nil {
 		return err
@@ -213,7 +344,7 @@ func (s *Syncer) PurgeTree(ctx context.Context, st *model.Storage, del storage.D
 	for start := 0; ; start += batch {
 		end := min(start+batch, len(files))
 		for _, fp := range files[start:end] {
-			if derr := del.Delete(work, fp); derr != nil && !errors.Is(derr, storage.ErrNotFound) {
+			if derr := del.Delete(work, fp); derr != nil && !storage.Gone(derr) {
 				return derr
 			}
 			// The file's rows go with its bytes, quietly: the folder is

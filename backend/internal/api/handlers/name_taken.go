@@ -43,6 +43,11 @@ func liveRowTaken(ctx context.Context, store livePathLookup, storageID int64) op
 	}
 }
 
+// eitherTaken is a name taken by a or b (ops.Taken; either may be nil).
+func eitherTaken(a, b ops.Taken) ops.Taken {
+	return func(rel string) bool { return (a != nil && a(rel)) || (b != nil && b(rel)) }
+}
+
 // livePathLookup is the one catalogue question destinationTaken asks. db.Store
 // satisfies it.
 type livePathLookup interface {
@@ -67,9 +72,9 @@ type livePathLookup interface {
 //   - anything the driver's Stat finds there, file or folder.
 //
 // srcRel is the item being moved when it lives in the SAME storage, and it is
-// what lets a case-only rename through: on a case-insensitive disk (a default
-// macOS or Windows volume) Stat("A.txt") answers with "a.txt" — the source
-// itself. When the two names differ only in case, the folder is listed and
+// what lets a case-only rename through: a storage that finds a name in any
+// letter case answers Stat("A.txt") with "a.txt" — the source itself — or
+// says that it is held under another spelling (storage.ErrHeldOtherwise). When the two names differ only in case, the folder is listed and
 // only an entry spelled EXACTLY like the new name counts; on a case-sensitive
 // store that is the second file, which must not be replaced. Pass "" when the
 // source lives in another storage.
@@ -85,10 +90,13 @@ func destinationTaken(ctx context.Context, rows livePathLookup, drv storage.Driv
 		}
 	}
 	if _, err := drv.Stat(ctx, dstRel); err != nil {
-		if errors.Is(err, storage.ErrNotFound) {
+		if storage.Absent(err) {
 			return false, nil
 		}
-		return false, err
+		// Held under another spelling: taken, unless it is the source itself.
+		if !errors.Is(err, storage.ErrHeldOtherwise) {
+			return false, err
+		}
 	}
 	if srcRel == "" {
 		return true, nil

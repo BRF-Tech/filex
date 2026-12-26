@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -66,6 +67,11 @@ type selfTokenCreateReq struct {
 	Scopes        string   `json:"scopes,omitempty"`
 	Usernames     []string `json:"usernames,omitempty"`
 	ExpiresInDays int      `json:"expires_in_days,omitempty"`
+	// ForDevice says the app that asks makes this key for itself (a folder it
+	// keeps in step), not for the person: signing the device out ends it too.
+	// Only a phone's or computer's own key can say so; from any other caller,
+	// and from the API keys screen of the desktop app, the key is the person's.
+	ForDevice bool `json:"for_device,omitempty"`
 }
 
 // Create mints a token bound to the caller with capped scopes.
@@ -131,7 +137,25 @@ func (h *SelfTokens) Create(w http.ResponseWriter, r *http.Request) {
 		exp := *ceiling.tok.ExpiresAt
 		row.ExpiresAt = &exp
 	}
-	created, cerr := h.store.CreateAPIToken(r.Context(), row)
+	if req.ForDevice && ceiling != nil {
+		row.DeviceTokenID = ceiling.tok.DeviceKey()
+	}
+	// The sign-in that asks must still stand as the key is written: a password
+	// change or a "Disconnect" in between ended it (auth.MintKey).
+	created, cerr := auth.MintKey(r.Context(), h.store, row, func(ctx context.Context, now *model.User) (bool, error) {
+		if ceiling == nil {
+			return now.PasswordHash == u.PasswordHash, nil
+		}
+		_, err := h.store.GetAPITokenByID(ctx, ceiling.tok.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return err == nil, err
+	})
+	if errors.Is(cerr, auth.ErrSignInEnded) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
 	if cerr != nil {
 		writeInternal(w, r, "Create", cerr)
 		return
@@ -223,7 +247,9 @@ func (h *SelfTokens) ownsToken(ctx context.Context, uid, id int64) bool {
 	return false
 }
 
-// Delete revokes one of the caller's own tokens (ownership enforced).
+// Delete revokes one of the caller's own tokens (ownership enforced). A phone's
+// or computer's sign-in (Settings, Devices, "Disconnect") takes the keys that
+// app made for the folders it keeps with it (auth.EndKey).
 func (h *SelfTokens) Delete(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
 	if u == nil {
@@ -241,25 +267,28 @@ func (h *SelfTokens) Delete(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "Delete", err)
 		return
 	}
-	owned := false
+	var tok *model.APIToken
 	for _, t := range mine {
 		if t.ID == id {
-			owned = true
+			tok = t
 			break
 		}
 	}
-	if !owned {
+	if tok == nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "token not found"})
 		return
 	}
-	if err := h.store.DeleteAPIToken(r.Context(), id); err != nil {
+	ended, err := auth.EndKey(r.Context(), h.store, tok)
+	if err != nil {
 		writeInternal(w, r, "Delete", err)
 		return
 	}
 	// ⚠ Deleting the row stops the NEXT login. The protocols that authenticate
 	// once and stay open — SFTP, FTPS — keep serving files on the session this
 	// token already opened, so they are cut here too.
-	protocolauth.KickCredential(h.auth, protocolauth.KickToken, id)
+	for _, id := range ended {
+		protocolauth.KickCredential(h.auth, protocolauth.KickToken, id)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -285,7 +314,8 @@ const AuditActionTokenRevokedSelf = "auth.token_revoked_self"
 // must not end itself for every visitor of the host. Only `read` is asked:
 // a key's own end narrows access, so every key that can sign in at all may
 // do it. Once it answers, the key opens nothing more - not the next request,
-// nor an SFTP/FTPS session it already holds open.
+// nor an SFTP/FTPS session it already holds open. The keys the app made for the
+// folders it keeps end with its own (auth.EndKey).
 func (h *SelfTokens) RevokeSelf(w http.ResponseWriter, r *http.Request) {
 	tok := auth.TokenFrom(r.Context())
 	if tok == nil {
@@ -295,11 +325,14 @@ func (h *SelfTokens) RevokeSelf(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if err := h.store.DeleteAPIToken(r.Context(), tok.ID); err != nil {
+	ended, err := auth.EndKey(r.Context(), h.store, tok)
+	if err != nil {
 		writeInternal(w, r, "RevokeSelf", err)
 		return
 	}
-	protocolauth.KickCredential(h.auth, protocolauth.KickToken, tok.ID)
+	for _, id := range ended {
+		protocolauth.KickCredential(h.auth, protocolauth.KickToken, id)
+	}
 	uid := tok.UserID
 	_ = h.store.InsertAuditEntry(r.Context(), &model.AuditEntry{
 		UserID: &uid, Action: AuditActionTokenRevokedSelf, TargetType: "user", TargetID: strconv.FormatInt(uid, 10),

@@ -125,6 +125,13 @@ func TestSay_TheShapesTheEmittersProduce(t *testing.T) {
 	assert.Equal(t, [2]string{"Paylaşım bağlantısı oluşturuldu", ""},
 		sayTB("tr", sayRow("share.created", "share.created", "", map[string]any{"kind": "download", "has_pin": false})))
 
+	// The first download of a link: the item, and never who took it.
+	taken := sayRow("share.downloaded", "share.downloaded", "Belgeler/rapor.pdf", map[string]any{
+		"kind": "download", "node": map[string]any{"path": "Belgeler/rapor.pdf", "name": "rapor.pdf"},
+	})
+	assert.Equal(t, [2]string{"Downloaded from your link: rapor.pdf", "Belgeler/rapor.pdf"}, sayTB("en", taken))
+	assert.Equal(t, [2]string{"Bağlantınızdan indirildi: rapor.pdf", "Belgeler/rapor.pdf"}, sayTB("tr", taken))
+
 	// A multi-line comment is one line: a toast clips, a newline is a gap.
 	comment := sayRow("comment.added", "comment.added", "Belgeler/rapor.pdf", map[string]any{
 		"comment_id": 12, "body": "ilk satır\n\nikinci satır", "node": map[string]any{"path": "Belgeler/rapor.pdf", "name": "rapor.pdf"},
@@ -743,6 +750,8 @@ func TestSay_WhetherARowOpensIsTheServersOneRule(t *testing.T) {
 		{&model.NotificationTarget{Kind: model.TargetTrash}, true},
 		{&model.NotificationTarget{Kind: model.TargetShare, ID: "tok"}, true},
 		{&model.NotificationTarget{Kind: model.TargetShare}, false},
+		{&model.NotificationTarget{Kind: model.TargetSettings, ID: "devices"}, true},
+		{&model.NotificationTarget{Kind: model.TargetSettings}, false},
 		{&model.NotificationTarget{Kind: model.TargetApp, Open: &model.NotificationOpen{Plugin: "sign", View: "home"}}, true},
 		{&model.NotificationTarget{Kind: model.TargetApp, Open: &model.NotificationOpen{Plugin: "sign"}}, false},
 	} {

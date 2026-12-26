@@ -137,6 +137,7 @@ describe('the explorer reads one list', () => {
     const mount = app.slice(app.indexOf("explorer = document.createElement('filex-explorer')"));
     const config = mount.slice(0, mount.indexOf('openInHost'));
     expect(config).not.toMatch(/multiStorageRoot:/);
-    expect(config).not.toMatch(/initialPath:/);
+    // Home, for a window opened on it (#486), and no other folder.
+    expect(config.match(/.*initialPath:.*/g)?.map((l) => l.trim())).toEqual(["...(onHome ? { initialPath: '.home' } : {}),"]);
   });
 });

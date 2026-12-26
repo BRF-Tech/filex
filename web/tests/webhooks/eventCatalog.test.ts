@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 
 import en from '@/locales/en.json';
 import tr from '@/locales/tr.json';
-import { WEBHOOK_EVENTS, userEventKey, webhookEventKey } from '@brftech/filex-core/src/lib/webhookEvents';
+import { ACCOUNT_EVENTS, WEBHOOK_CHOICES, WEBHOOK_EVENTS, userEventKey, webhookEventKey } from '@brftech/filex-core/src/lib/webhookEvents';
 import { en as coreEn } from '@brftech/filex-core/src/locales/en';
 import { tr as coreTr } from '@brftech/filex-core/src/locales/tr';
 
@@ -90,7 +90,23 @@ describe('webhook event catalogue', () => {
   });
 
   it('has no duplicates', () => {
-    expect(new Set(WEBHOOK_EVENTS).size).toBe(WEBHOOK_EVENTS.length);
+    expect(new Set(WEBHOOK_CHOICES).size).toBe(WEBHOOK_CHOICES.length);
+  });
+
+  // An event only a webhook that names it receives can be asked for in no
+  // other way than its box: `device_connected` has no dot in its id, and the
+  // list above did not offer it.
+  it('offers every event that goes only to a webhook that names it', () => {
+    const body = /func namedOnly\([^)]*\) bool \{([\s\S]*?)\n\}/.exec(source)?.[1] ?? '';
+    const ids = [...body.matchAll(/Event[A-Z]\w*/g)]
+      .map((m) => new RegExp(`^\\s*${m[0]}\\s+EventType\\s*=\\s*"([^"]+)"`, 'm').exec(source)?.[1])
+      .filter((v): v is string => !!v);
+    expect(ids).toContain('device_connected');
+    expect(ids.filter((e) => !(WEBHOOK_CHOICES as readonly string[]).includes(e))).toEqual([]);
+    for (const ev of ACCOUNT_EVENTS) {
+      expect(ids).toContain(ev);
+      for (const bundle of [en, tr]) expect(lookup(bundle as Record<string, unknown>, webhookEventKey(ev))?.trim()).toBeTruthy();
+    }
   });
 
   const locales: Array<[string, Record<string, unknown>]> = [

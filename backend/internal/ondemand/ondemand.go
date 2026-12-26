@@ -66,6 +66,10 @@ type Remote interface {
 	Mkdir(ctx context.Context, remote string) error
 	Move(ctx context.Context, from, to string) error
 	Remove(ctx context.Context, remote string) error
+	// ConflictKept says that both versions of remote were kept, the second as
+	// name in the same folder, for the person who saved it before to be told.
+	// theirsIsCopy: the second one is theirs. Best effort, it answers nothing.
+	ConflictKept(ctx context.Context, remote, name string, theirsIsCopy bool)
 }
 
 // Platform is the Cloud Files platform as the engine uses it; System is the

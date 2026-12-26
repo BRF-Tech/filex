@@ -432,6 +432,7 @@ explorer's rename and move did, and rule 3 alone stood in for the rest):
 | AI surface and MCP (`file_move`, `file_delete`) | move within a storage, delete, a cross-storage move's source delete | `aiOps.Move`, `aiOps.Delete`, `aiOps.moveAcross` |
 | Drafts | saving a draft to its place, discarding it (into the trash, or for good on a storage without one) | `SaveDraft`, `DiscardDraft` (`discardDraftGated`) |
 | Trash | a restore made inside the request (`POST /api/files/manager/restore` without `queued=1`, one entry or a batch) | `Trash.restoreGated` |
+| Import from another cloud | an arrived file taking its name, with the look at what has the name before it (its name is held too, `internal/nameturn`) | `importRun.hold` |
 | Antivirus | moving an infected file into the trash | `AntivirusScanner.quarantine` |
 
 A write is not a two-step change for the catalogue: the row is upserted by its
@@ -582,6 +583,45 @@ long as no two-step change has finished on the storage since before the
 picture was taken (`rowgate.Moves`, which a fence's release counts too);
 from the first one on, it asks the storage for each directory, so a folder
 renamed during the walk is not catalogued again at its old name.
+
+### The turn of a name
+
+The row gate keeps a change and a storage scan apart, not two changes: many of
+them hold it at once, and a folder on an object store does not hold it at all.
+Two changes that asked for one name at the same moment both found it free, and
+the second one's bytes replaced the first one's. So every change of a name first
+takes the turn of the names it touches (`writehook.Names`), and one that puts
+something at a name takes that file's write turn as well (`writehook.Onto`), so
+it never lands on a file that is being written:
+
+| Change | Holds |
+|---|---|
+| rename, move, restore, a draft's save | the destination (`Onto`) and the source's name |
+| copy, a move from another storage, an app's or an editor's new file, a new document | the destination (`Onto`) |
+| delete, delete for good, the source of a move to another storage | its name (`Names`) |
+| a write of a file | its write turn (`writehook.Overwrite`, `Turn`) |
+
+The explorer, the queue, WebDAV, SFTP, FTPS, NFS, the S3 gateway, the drafts, the
+apps and the agent API share the turns. A change that picks a free name
+(`report-copy.docx`) asks for one, takes it and asks again
+(`ops.PickName`): a name is free only while it is held. Under the gate that one
+name is asked about once more, because a program that writes to the storage
+without filex takes no turn. A name is taken when the storage has something
+there or the catalogue has a live row for it: an upload that is still on its way
+to the storage has only its row.
+
+**A turn is for the exact name.** Moving, renaming or deleting a folder takes the
+turn of the folder's own name and does not wait for a file that is being written
+somewhere inside it.
+
+**One order everywhere:** the write turn, the turn of the names, the storage's row
+gate, the turn of a name's rows (`nameturn.Rows`). A caller that has a later one
+never asks for an earlier one, and never twice for the same.
+
+A request waits for 30 seconds (`writehook.NameWait`), a queued job and a file
+protocol for two minutes (`writehook.TurnWait`); then the change is refused and
+nothing has moved. The turns are kept in memory: two filex servers on one
+database do not see each other's.
 
 ### The walk and the trash
 

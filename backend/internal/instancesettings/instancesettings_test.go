@@ -131,6 +131,27 @@ func TestBoot_TheThumbnailSweepSwitchedOffStaysOff(t *testing.T) {
 	assert.Equal(t, 6*time.Hour, cfg.Thumbs.SweepInterval)
 }
 
+// FILEX_FILE_LOCKS switched locks off before the panel had a row for it: the
+// start that seeds the row keeps them off, and the row wins from then on.
+func TestBoot_FileLocksSwitchedOffStayOffUntilThePanelSaysOtherwise(t *testing.T) {
+	st := memStore{}
+	cfg := config.Default()
+	cfg.FileLocks = false // FILEX_FILE_LOCKS=0
+	cfg.FileLocksPerUser = 50
+
+	Boot(context.Background(), st, &cfg)
+	assert.Equal(t, "false", st["file_locks.enabled"])
+	assert.Equal(t, "50", st["file_locks.per_user"])
+	assert.False(t, cfg.FileLocks)
+
+	st["file_locks.enabled"] = "true"
+	cfg = config.Default()
+	cfg.FileLocks = false
+	Boot(context.Background(), st, &cfg)
+	assert.True(t, cfg.FileLocks)
+	assert.Equal(t, 50, cfg.FileLocksPerUser)
+}
+
 // ── writing from the page ────────────────────────────────────────────────
 
 func TestWrite_OneBadFieldRefusesTheWholeSave(t *testing.T) {

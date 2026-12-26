@@ -60,7 +60,12 @@ func TestStop_ACancelDuringTheStopIsKept(t *testing.T) {
 				f.stop()
 				restore()
 				require.True(t, said, "the cancel was refused")
-				assert.Equal(t, ops.StatusCancelled, f.status(t, id))
+				// A delete waits once more, to put back what it had moved.
+				waits := ops.StatusCancelled
+				if kind == ops.OpDelete {
+					waits = ops.StatusPending
+				}
+				assert.Equal(t, waits, f.status(t, id))
 				if byWorker {
 					assert.Equal(t, []string{ops.StatusCancelled}, w.ended, "who does the work still waits for the next start")
 				}
@@ -68,7 +73,10 @@ func TestStop_ACancelDuringTheStopIsKept(t *testing.T) {
 				f.boot(t)
 				f.run()
 				time.Sleep(200 * time.Millisecond)
-				assert.Equal(t, ops.StatusCancelled, f.status(t, id))
+				assert.Equal(t, ops.StatusCancelled, statusWithin(t, f.svc, id, opswait.Budget).Status)
+				if kind == ops.OpDelete {
+					assert.Equal(t, whole("src"), f.tree(t, false))
+				}
 				if byWorker {
 					assert.Equal(t, 1, w.runs)
 				}
@@ -148,8 +156,8 @@ func TestCancel_AJobThatNeverRanIsToldToItsWorker(t *testing.T) {
 	}
 }
 
-// A rolling update: the new server has taken the job up and ended it before
-// the old one writes that it waits.
+// The old server was not heard from for so long that the new one took the job
+// up, and ended it before the old one writes that it waits.
 func TestStop_ALateServerDoesNotReopenAnEndedJob(t *testing.T) {
 	onRestart(t, func(t *testing.T, f *restartFixture) {
 		w := &waitingWork{entered: make(chan struct{})}
@@ -162,6 +170,7 @@ func TestStop_ALateServerDoesNotReopenAnEndedJob(t *testing.T) {
 			next := ops.NewForDialect(f.db, f.dialect, func(int64) (storage.Driver, error) { return f.as, nil })
 			next.SetPluginRunner(w)
 			assert.NoError(t, next.Migrate(context.Background()))
+			assert.NoError(t, next.Lapse(context.Background(), id))
 			run, cancel := context.WithCancel(context.Background())
 			defer next.Stop()
 			defer cancel()

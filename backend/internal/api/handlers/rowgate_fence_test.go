@@ -22,7 +22,7 @@ import (
 // every change on a storage with real folders, holds the gate as before (the
 // rowgate_surfaces tests).
 //
-// Break: hold rowgate.MoveCtx whatever FenceAt says (vfRename, moveFenced,
+// Break: hold rowgate.MoveCtx whatever FenceAt says (vfRename, moveItem,
 // deleteItem, aiOps.Move, aiOps.Delete) - the scan does not get the gate half
 // way.
 

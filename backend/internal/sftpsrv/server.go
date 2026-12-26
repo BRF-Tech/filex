@@ -280,9 +280,12 @@ func (s *Server) handleConn(nc net.Conn) {
 	}
 
 	_ = nc.SetDeadline(time.Now().Add(handshakeTimeout))
-	sconn, chans, reqs, err := ssh.NewServerConn(nc, s.ssh)
+	conf, unjudged := s.judging(nc)
+	sconn, chans, reqs, err := ssh.NewServerConn(nc, conf)
 	if err != nil {
-		s.bans.fail(remote)
+		if !unjudged.Load() {
+			s.bans.fail(remote)
+		}
 		slog.Debug("sftp: handshake failed", slog.String("remote", remote), slog.Any("err", err))
 		return
 	}

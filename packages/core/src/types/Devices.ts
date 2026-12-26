@@ -34,3 +34,15 @@ export interface DevicePairing {
   /** The key it got, once connected (`GET /api/tokens`). */
   token_id?: number;
 }
+
+/** `POST /api/auth/password` with `sign_out_devices`: what it ended. All
+ *  absent from a server that does not know the field, which signed no device
+ *  out. */
+export interface PasswordChanged {
+  /** Phones and computers signed out, the one asking not among them. */
+  devices_signed_out?: number;
+  /** The person's other keys, which still work. */
+  keys_left?: number;
+  /** Their SSH public keys, which still open SFTP. */
+  ssh_keys_left?: number;
+}

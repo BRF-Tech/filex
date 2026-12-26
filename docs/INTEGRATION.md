@@ -56,6 +56,11 @@ their own). Two things follow for the page that embeds the explorer:
   its apps to print; otherwise the browser refuses the page and the app is
   told printing is `unavailable`
   ([CONFIGURATION.md → Security headers and framing](CONFIGURATION.md#security-headers-and-framing)).
+- **An app that takes pictures** (`ui.camera`, 0.75) uses the camera through
+  your page, where the explorer is: the page needs https, no
+  `Permissions-Policy` that shuts the camera (`camera=()`), and, when it is in
+  a frame itself, `allow="camera"` on that frame. Otherwise the app is told the
+  camera is `unavailable` and can offer a file instead.
 - **The built-in PDF viewer** shows a PDF in an `<object>` from your
   `apiBase` (`…/api/files/pdf/<name>?path=` on a server that says
   `pdf_preview`, 0.57.4; the manager's preview URL before). Chrome checks
@@ -889,7 +894,7 @@ both the archive request and the resulting `/z/<ticket>` download under the
 same base path. The browser receives one ZIP.
 
 A host that CAN hand the OS real paths (the desktop app) supplies `dragOut`, and
-folders and multi-selections then drop as separate real files:
+a selection then drops as real files, whatever the program under the pointer:
 
 ```ts
 config.dragOut = {
@@ -897,15 +902,21 @@ config.dragOut = {
   // soon as they are selected. The ordinary HTML5 drag keeps running in the
   // meantime, so an internal move never waits for a download.
   prepare: (items) => shell.prepare(items),   // → { ready: boolean, error?: string }
-  // Begin the OS drag. Only called for a selection `prepare` already answered
-  // `ready` for - a native drag replaces the HTML5 one and cannot be undone
-  // mid-gesture.
+  // Begin the OS drag, now or after a short wait for the files. A native drag
+  // replaces the HTML5 one and cannot be undone mid-gesture. `items` carry
+  // `size` and `modified` when the listing has them. A host that prepares what
+  // it could not hand over itself answers with a value; answering nothing makes
+  // the explorer call `prepare`.
   start: (items) => shell.start(items),
+  // Optional. The button came up while `start` was still at work: do not begin
+  // the OS drag any more, whatever `start` is doing by then.
+  release: () => shell.release(),
   // Optional. The drag ended inside the explorer (an internal move): stop
   // waiting for a drop somewhere else.
   cancel: () => shell.cancel(),
   // What the shell is doing, before the drag and after a drop it fills in:
-  //   { done, total, name?, dropped?, finished?, error?, files? }
+  //   { done, total, name?, dropped?, finished?, error?, files?, bytes?, size?, ready?,
+  //     incomplete?, locked?, offline? }
   onProgress: (cb) => shell.onProgress(cb),
   // Optional. Stop filling in a drop that has landed; the explorer offers
   // "Stop" only when this is supplied.
@@ -922,6 +933,31 @@ out* row, and the desktop sync reported through `desktopSync.status` as a
 supplies them, are that row's Cancel and Retry. An error the engine already
 had when the explorer first looked is not shown again as new.
 
+**Without the server.** A host that keeps folders on the computer can give two
+more hooks in `desktopSync`. The explorer asks them only when the server does
+not answer (no connection, or a proxy's 502-504 and 520-530 without a message
+of filex); a refusal of the server is never replaced.
+
+```js
+// What this computer has of a folder:
+//   { kind: 'here', whole, items: [{ path, basename, type, size, modified, here, encrypted? }] }
+//   { kind: 'encrypted' }   inside an end-to-end encrypted folder
+//   { kind: 'not_here' }
+// `whole`: all of the folder is kept. `here: false`: only the name is.
+offline: (remote) => shell.offlineList(remote),
+// Open such a file in the computer's own program. Answers 'opened', 'shown'
+// (in its folder: a kind that could run something), 'encrypted', 'not_here' or
+// 'failed'.
+openOffline: (remote) => shell.offlineOpen(remote),
+// Optional. The server answers again. `at` is the folder on screen ('' for the
+// list of storages, '.home' for Home). Called when nothing runs and nothing is open in the
+// explorer, so a host may mount it anew here. A host that learns by itself that
+// the server is back calls `askServer()` on the explorer.
+online: (at) => shell.serverIsBack(at),
+```
+
+The listing is drawn read only, under a line that says the server is away.
+
 **Encrypted rows.** `prepare` and `start` are never called for a file of an
 end-to-end encrypted folder or a vault, nor for the encrypted folder itself,
 wherever the row is listed (its folder, a ⌘K result, Recent, Starred, a tag, a
@@ -935,9 +971,20 @@ drop has landed and the shell is filling it in (a shell that hands the OS
 placeholders downloads the real content afterwards), and `files` counts the
 files written into it so far, inside folders too - a dragged folder is one
 item, so `done` alone says nothing until the whole folder has arrived.
+Before a drop, `bytes` and `size` make the held line say a percentage, and
+`finished: true` with `ready: true` says the selection can be dragged again, whole.
 `finished: true` ends it, with `error` when it did not complete: `'cancelled'`
 after a Stop, `'drop_not_found'` when the shell could not find where it was
-dropped, otherwise the shell's own message, shown as it is. While a drop is
+dropped, one of the codes below, otherwise the shell's own message, shown as it
+is. The explorer has words, in the reader's language, for `too_large`,
+`too_many_files`, `unreachable`, `no_access`, `gone`, `busy`, `disk_full`,
+`not_written`, `failed` and `too_large_to_drag` (`too_large` alone says nothing
+before a drop: a shell that fills drops in still takes the file there); the answer of `prepare` takes the same ones. Say
+`finished: true` for every preparation that reported progress, also when `start`
+got its files in time: the line and the operations center's row stay up until
+then. With it, `incomplete` (something of a folder is not in its ZIP), `locked`
+(a folder in it is encrypted, and still is) and `offline` (the server gave no
+answer and a kept copy went out) are said instead of "finished". While a drop is
 being filled in the explorer keeps one line on screen - *Downloading into the
 folder you dropped on - 42 files so far…* - and replaces it with the end. Report
 at a pace a person can read: the desktop app sends at most four reports a
@@ -1094,9 +1141,12 @@ const sent = await el.uploadFiles(files, 'docs://inbox');   // File[] or a FileL
 
 The folder is opened first when it is not the one on screen, so the person
 sees where the files go and its rules apply; left out, the files go into the
-folder on screen. `false` means nothing was sent (the drives root, a view,
+folder on screen. They go there even if the person opens another folder while
+they upload. `false` means nothing was sent (the drives root, a view,
 Trash, a folder that is read-only or could not be opened, a locked encrypted
-folder), and the explorer has already said why.
+folder), and the explorer has already said why. A host that does not know the
+folder calls `el.sendFiles({ names, load })` instead: the explorer asks where
+with its own chooser first.
 [API.md → Exposed](API.md#exposed).
 
 ⚠ A Vue host that fills `header-actions` with its own bell must not ALSO set
@@ -1308,6 +1358,41 @@ viewer) and adds **Share by link…** beside it for the dialog. A folder,
 several rows, and a file in an encrypted folder or a vault keep the
 explorer's own Share. Unset, nothing changes. The desktop app does not set it
 (see [API.md](API.md#download-share-and-back-for-a-host)).
+
+**An upload that outlives the page.** Since 0.75. The explorer uploads
+inside its page, and a phone stops the page when the app is closed. An app that
+can upload in the background takes the upload in `config.startUpload`:
+
+```ts
+startUpload: (upload, report) => {      // { path, files | null, folders }
+  if (upload.files) return false;       // already in the page: the explorer's
+  void (async () => {
+    try {
+      const picked = await myPicker();  // the system's picker
+      for (const f of picked) {
+        myBackgroundUpload(upload.path, f, {
+          moved: (sent) => report.file({ id: f.id, name: f.name, size: f.size, sent }),
+          ended: (error) => report.file({ id: f.id, name: f.name, size: f.size, status: error ? 'error' : 'done', error }),
+        });
+      }
+      await myUploadsEnded(picked);
+    } finally {
+      report.done();                    // whatever happened, also when nothing was picked
+    }
+  })();
+  return true;                          // anything else: the explorer's upload
+},
+```
+
+It is asked with `files: null` when Upload is pressed, before anything is
+picked, and with the files for a drop, or once the browser's picker has them
+after the first question was declined. What the host reports is drawn in the
+explorer's operations center, and the folder is read again as files arrive. If
+the page was closed meanwhile, call `reload()` on the element when the upload
+ends. The hook itself must not be `async`: it answers at once. Never asked in an
+encrypted folder or a vault, nor for a dropped tree with a folder that lands in
+one. The whole contract:
+[API.md](API.md#download-share-and-back-for-a-host).
 
 **A Back button.** Ask the explorer, do not read its screen:
 

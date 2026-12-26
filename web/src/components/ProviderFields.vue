@@ -56,6 +56,7 @@ const PRESENTATION: Record<string, { placeholder?: string; monospace?: boolean; 
   ca_pem: { placeholder: '-----BEGIN CERTIFICATE-----', monospace: true },
   trusted_proxies: { placeholder: '10.0.0.0/8, 172.16.0.0/12', monospace: true },
   header_user: { placeholder: 'X-Auth-User', monospace: true },
+  header_id: { placeholder: 'X-Auth-Id', monospace: true },
   header_email: { placeholder: 'X-Auth-Email', monospace: true },
   header_name: { placeholder: 'X-Auth-Name', monospace: true },
   header_roles: { placeholder: 'X-Auth-Roles', monospace: true },

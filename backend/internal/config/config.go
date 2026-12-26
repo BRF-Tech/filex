@@ -294,6 +294,8 @@ type Config struct {
 	AppUIOrigin string `yaml:"app_ui_origin"`
 	/* kimlik:e3 cloud */
 	Cloud CloudConfig `yaml:"cloud"`
+	// Import is "bring my files from another cloud" (docs/IMPORT-NEXTCLOUD.md).
+	Import ImportConfig `yaml:"import"`
 	// VersionsOnOverwrite installs the pre-write versioning guard. Default on.
 	// FILEX_VERSIONS_ON_OVERWRITE=0 turns it off -- the escape hatch for a
 	// deployment where a broken or full object store would otherwise refuse
@@ -317,6 +319,15 @@ type Config struct {
 	// the routes answer 404 VAULT_DISABLED and no client offers the level.
 	// It stays off until the level works end to end in every client.
 	E2EVault bool `yaml:"e2e_vault"`
+	// FileLocks (FILEX_FILE_LOCKS / `file_locks`, default ON) lets a mounted
+	// drive take a lock on a document it opens for editing, and shows in the
+	// explorer who has one open (docs/API.md -> File locks). Off, the routes
+	// answer 501 and a drive opens files without asking; WebDAV keeps its own
+	// locks, which are part of that protocol.
+	FileLocks bool `yaml:"file_locks"`
+	// FileLocksPerUser (FILEX_FILE_LOCKS_PER_USER / `file_locks_per_user`) is
+	// how many files one account may hold locked at a time, WebDAV included.
+	FileLocksPerUser int `yaml:"file_locks_per_user"`
 }
 
 // ArchiveConfig contains only operator-owned process settings. User-facing
@@ -931,7 +942,11 @@ type LDAPConfig struct {
 
 // HeaderProxyConfig — accept Cloudflare Access / Authelia headers.
 type HeaderProxyConfig struct {
-	EmailHeader string   `yaml:"email_header"`
+	EmailHeader string `yaml:"email_header"`
+	// IDHeader names the header that carries the person's permanent identity
+	// at the proxy (a user id that never changes and is never given out
+	// again). Empty: the user header is the identity.
+	IDHeader    string   `yaml:"id_header"`
 	GroupHeader string   `yaml:"group_header"`
 	TrustedIPs  []string `yaml:"trusted_ips"`
 	AdminGroup  string   `yaml:"admin_group"`
@@ -1119,16 +1134,32 @@ type CORSConfig struct {
 	AllowedHeaders []string `yaml:"allowed_headers"`
 }
 
+// ImportConfig is what people may import from another cloud with.
+type ImportConfig struct {
+	// Enabled lets people bring their files from another cloud account
+	// (FILEX_IMPORT_ENABLED). Default on.
+	Enabled bool `yaml:"enabled"`
+	// AllowPrivate lets the address they type be on the internal network,
+	// and plain http (FILEX_IMPORT_ALLOW_PRIVATE). Default off: the server
+	// makes the request, so with it on anybody with an account can have it
+	// ask an internal address.
+	AllowPrivate bool `yaml:"allow_private"`
+}
+
 // Default returns a Config populated with sensible defaults.
 func Default() Config {
 	home, _ := os.UserHomeDir()
 	return Config{
+		FileLocks:        true,
+		FileLocksPerUser: 500,
+
 		ShutdownTimeout: DefaultShutdownTimeout,
 		Listen:          "0.0.0.0:5212",
 		PublicURL:       DefaultPublicURL,
 		DataDir:         filepath.Join(home, ".filex"),
 		// Fail-closed by default -- see the field docs on Config.
 		VersionsOnOverwrite: true,
+		Import:              ImportConfig{Enabled: true},
 		VersionsFailOpen:    false,
 		Log: LogConfig{
 			Level:  "info",
@@ -1746,6 +1777,12 @@ func applyEnv(c *Config) {
 	if v := os.Getenv("FILEX_CLOUD_BASE_HOST"); v != "" {
 		c.Cloud.BaseHost = v
 	}
+	if b, ok := envBool("FILEX_IMPORT_ENABLED"); ok {
+		c.Import.Enabled = b
+	}
+	if b, ok := envBool("FILEX_IMPORT_ALLOW_PRIVATE"); ok {
+		c.Import.AllowPrivate = b
+	}
 	// Both directions, like every other boolean here: an operator who set
 	// `versions_on_overwrite: false` in config.yaml must be able to turn it
 	// back on from the environment, not only off. docs/CONFIGURATION.md states
@@ -1759,6 +1796,12 @@ func applyEnv(c *Config) {
 	// The vault level (encryption level 3): off unless asked for, both
 	// directions from the environment like every other boolean here (true
 	// only for 1 or true, docs/CONFIGURATION.md → Booleans).
+	if v := strings.TrimSpace(os.Getenv("FILEX_FILE_LOCKS")); v != "" {
+		c.FileLocks = !(v == "0" || strings.EqualFold(v, "false") || strings.EqualFold(v, "off") || strings.EqualFold(v, "no"))
+	}
+	if n, err := strconv.Atoi(strings.TrimSpace(os.Getenv("FILEX_FILE_LOCKS_PER_USER"))); err == nil && n > 0 {
+		c.FileLocksPerUser = n
+	}
 	if v := strings.TrimSpace(os.Getenv("FILEX_E2E_VAULT")); v != "" {
 		c.E2EVault = v == "1" || strings.EqualFold(v, "true")
 	}
@@ -2196,6 +2239,9 @@ func applyEnv(c *Config) {
 	// FILEX_AUTH_DRIVERS=proxy_header.
 	if v := os.Getenv("FILEX_HEADER_EMAIL"); v != "" {
 		c.Auth.Header.EmailHeader = v
+	}
+	if v := os.Getenv("FILEX_HEADER_ID"); v != "" {
+		c.Auth.Header.IDHeader = v
 	}
 	if v := os.Getenv("FILEX_HEADER_GROUP"); v != "" {
 		c.Auth.Header.GroupHeader = v

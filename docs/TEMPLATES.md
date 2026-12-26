@@ -41,6 +41,8 @@ There are two layers, and most installs only need the first:
 | `mail.smtp_test` | The SMTP **Test** button's mail. | - |
 | `mail.cloud_verify` | The [cloud](CONFIGURATION.md) sign-up code. | `tenant.slug`, `verify.token`, `verify.ttl` |
 | `mail.account_verify` | The link that confirms a [sign-up](RBAC.md#open-registration)'s address. | `account.email`, `link.url`, `verify.days`, `verify.approval` |
+| `mail.email_change` | The link that confirms an [address change](SSO.md#changing-an-email-address), or the address an account has. ⚠ It may reach somebody who has nothing to do with the account. | `account.email`, `change.email`, `change.same`, `change.hours`, `link.url` |
+| `mail.email_changed` | Tells the earlier address that a change was asked for, or was made. | `account.email`, `change.done`, `link.url` |
 | `mail.app` | A mail an [app](APP-PLUGINS.md) sends: what the app wrote, framed like every other mail. | `app.name`, `message.subject`, `message.body` |
 | `page.layout` | The frame of every page below: the document, the base stylesheet, the logo and the footer. | `content` |
 | `page.pin` | A link's PIN gate (shares and file requests). | `form.action`, `form.error`, `link.kind` |
@@ -96,7 +98,7 @@ link gets the address's.
 
 ## The editor
 
-![Admin, Settings, Templates: the mails and pages, the share mail's source in the code editor with a sign-off added, and the preview the server rendered (dark theme)](https://filex.sh/shots/templates/templates-editor-dark-1440.7979b7fe8dbb.png)
+![Admin, Settings, Templates: the mails and pages, the share mail's source in the code editor with a sign-off added, and the preview the server rendered (dark theme)](https://filex.sh/shots/templates/templates-editor-dark-1440.2406b310bff8.png)
 
 - **The source** is filex's code editor - the one the file preview edits
   code in (Monaco): Liquid and HTML in colour, line numbers, the usual
@@ -213,7 +215,7 @@ templates:
   introduction appear only once the link is open (after the PIN), and the
   item's name is given to them only then.
 
-![A shared link's page with the administrator's introduction above the file and their footer line under it](https://filex.sh/shots/templates/templates-link-page-1440.fb8b605394fb.png)
+![A shared link's page with the administrator's introduction above the file and their footer line under it](https://filex.sh/shots/templates/templates-link-page-1440.71986482a355.png)
 
 | Class | What it is |
 |---|---|

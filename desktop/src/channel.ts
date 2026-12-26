@@ -24,13 +24,16 @@ import path from 'node:path';
 // 'aur' is not a store, but for this file it behaves like one: the package
 // manager (pacman, fed by an AUR helper) owns the install, so the app must not
 // update itself. See packaging/aur/filex-app-bin/PKGBUILD.
-export type StoreChannel = 'msstore' | 'flatpak' | 'snap' | 'aur';
+export type StoreChannel = 'msstore' | 'mas' | 'flatpak' | 'snap' | 'aur';
 
 export interface ChannelProbe {
   platform: string;
   /** Electron's `process.windowsStore`: true when running as an MSIX/AppX
    *  package — Microsoft Store installs, and a sideloaded test package. */
   windowsStore?: boolean;
+  /** Electron's `process.mas`: true in the Mac App Store build of Electron,
+   *  which only the `mas` package is made with. */
+  mas?: boolean;
   env: Record<string, string | undefined>;
   /** The contents of `resources/package-type`. electron-builder writes `deb`
    *  or `rpm` there (electron-updater picks its updater by it); the AUR
@@ -43,6 +46,7 @@ export interface ChannelProbe {
  *  and GitHub hand out directly (NSIS, portable, AppImage, .deb, .rpm, .dmg). */
 export function storeChannel(p: ChannelProbe): StoreChannel | null {
   if (p.platform === 'win32' && p.windowsStore === true) return 'msstore';
+  if (p.platform === 'darwin' && p.mas === true) return 'mas';
   if (p.platform === 'linux') {
     // Set by flatpak for every process inside the sandbox.
     if (p.env.FLATPAK_ID) return 'flatpak';
@@ -71,6 +75,7 @@ function readPackageType(resourcesPath: string | undefined): string | null {
 export const CURRENT_CHANNEL: StoreChannel | null = storeChannel({
   platform: process.platform,
   windowsStore: (process as { windowsStore?: boolean }).windowsStore,
+  mas: (process as { mas?: boolean }).mas,
   env: process.env,
   // Only Linux packages carry one; nowhere else is it worth a disk read.
   packageType: process.platform === 'linux' ? readPackageType(process.resourcesPath) : null,
@@ -106,6 +111,10 @@ export const LEGACY_LINUX_DESKTOP_ENTRY = 'filex.desktop';
 export const STORE_IDS = {
   // Partner Center, 2026-09-26 (the product "filex app", BRFTech.filexapp).
   msstore: '9PKXDJLVZWXW',
+  // The number App Store Connect gives the app when its record is made (App
+  // Information → Apple ID). Until then the button opens the App Store's own
+  // updates page, as the Microsoft one did.
+  mas: '',
   flatpak: 'sh.filex.Filex',
   // Also the snap's app name: electron-builder names both after
   // `linux.executableName`, and the desktop entry snapd installs is
@@ -115,7 +124,7 @@ export const STORE_IDS = {
   aur: `${LINUX_APP_NAME}-bin`,
 } as const;
 
-type StoreIds = { msstore: string; flatpak: string; snap: string; aur: string };
+type StoreIds = { msstore: string; mas: string; flatpak: string; snap: string; aur: string };
 
 /** The page that updates this copy, as a link the OS already knows how to
  *  open: the Store app, the Linux software centre, the Snap Store — and for
@@ -126,6 +135,10 @@ export function storePageUrl(ch: StoreChannel, ids: StoreIds = STORE_IDS): strin
       return ids.msstore
         ? `ms-windows-store://pdp/?ProductId=${encodeURIComponent(ids.msstore)}`
         : 'ms-windows-store://downloadsandupdates';
+    case 'mas':
+      return ids.mas
+        ? `macappstore://apps.apple.com/app/id${encodeURIComponent(ids.mas)}`
+        : 'macappstore://showUpdatesPage';
     case 'flatpak':
       return `appstream://${ids.flatpak}`;
     case 'snap':
@@ -209,6 +222,29 @@ export function otherCopyOf(
   if (ch === 'msstore') return directCopyMarkers(env).some(exists) ? 'direct' : null;
   if (platform === 'linux' && !linuxSandbox(ch) && exists(`/snap/bin/${STORE_IDS.snap}`)) return 'snap';
   return null;
+}
+
+// ─────────────────────── Mac App Store ───────────────────────
+
+/**
+ * The Mac App Store copy runs in Apple's App Sandbox (build/entitlements.mas.plist):
+ * it reaches its own container, the server, and the folders the person picked.
+ * What cannot work there is left out of this copy instead of failing in it:
+ *
+ *   updating itself       the App Store does it (wireAutoUpdate);
+ *   "Mount as a drive"    a sandboxed app may not run mount_webdav;
+ *   "Open with filex"     one opened file is reachable, the folder around it
+ *                         is not, and an edit is written back through a second
+ *                         file beside it (openwith.ts);
+ *   filling in a stand-in where it was dropped
+ *                         the rest of the disk cannot be watched
+ *                         (dropwatch.ts), so only a prepared copy is dragged;
+ *   anything in Finder's menu.
+ *
+ * Folder sync works, through bookmarks (mas-folders.ts).
+ */
+export function masSandbox(ch: StoreChannel | null): boolean {
+  return ch === 'mas';
 }
 
 // ─────────────────────────── Linux ───────────────────────────
@@ -312,6 +348,20 @@ export function appImageDesktopEntry(appImage: string, mimeTypes: readonly strin
  */
 export const OPENWITH_DESKTOP_ENTRY = 'filex-app-openwith.desktop';
 
+const BACKSLASH = String.fromCharCode(92);
+
+/** A string value of a desktop file: every backslash escaped. */
+export function desktopString(s: string): string {
+  return s.split(BACKSLASH).join(BACKSLASH + BACKSLASH);
+}
+
+/** `program` as the first word of a desktop file's `Exec=` (see hiddenDesktopEntry). */
+export function desktopExecWord(program: string): string {
+  const reserved = /[\s"'\\><~|&;$*?#()`]/.test(program);
+  const word = reserved ? '"' + program.replace(/["`$\\]/g, (c) => BACKSLASH + c) + '"' : program;
+  return desktopString(word.replace(/%/g, '%%'));
+}
+
 /**
  * A desktop entry that is not in the menu and only answers files (and, for
  * the AppImage, links): `program` started with `%U`, `TryExec` so desktops
@@ -324,17 +374,14 @@ export const OPENWITH_DESKTOP_ENTRY = 'filex-app-openwith.desktop';
  * only when the spec requires it.
  */
 export function hiddenDesktopEntry(program: string, mimeTypes: readonly string[], comment: string, icon?: string): string {
-  const bs = String.fromCharCode(92);
-  const reserved = /[\s"'\\><~|&;$*?#()`]/.test(program);
-  const exec = (reserved ? '"' + program.replace(/["`$\\]/g, (c) => bs + c) + '"' : program).replace(/%/g, '%%');
-  const asString = (s: string) => s.split(bs).join(bs + bs);
+  const asString = desktopString;
   return [
     '[Desktop Entry]',
     'Type=Application',
     'Name=filex',
     `Comment=${asString(comment.replace(/[\r\n]+/g, ' '))}`,
     `TryExec=${asString(program)}`,
-    `Exec=${asString(exec)} %U`,
+    `Exec=${desktopExecWord(program)} %U`,
     // The installed icon's name (the package puts it in the icon theme), so
     // "Open with" draws filex's mark beside the name.
     ...(icon && /^[A-Za-z0-9._-]+$/.test(icon) ? [`Icon=${icon}`] : []),
@@ -358,8 +405,13 @@ export function hiddenDesktopEntry(program: string, mimeTypes: readonly string[]
  * the file manager, copied at every refresh, deleted with the snap. snapd
  * keeps the real one in `SNAP_REAL_HOME`, whose non-hidden files the `home`
  * interface lets the snap read and write.
+ *
+ * The Mac App Store copy is the same story: `HOME` is its container
+ * (~/Library/Containers/<id>/Data). `account` is the home the system has on
+ * record for the user (os.userInfo), which the sandbox does not change.
  */
-export function userHome(ch: StoreChannel | null, env: Record<string, string | undefined>, home: string): string {
+export function userHome(ch: StoreChannel | null, env: Record<string, string | undefined>, home: string, account?: string): string {
+  if (ch === 'mas' && account) return account;
   return ch === 'snap' && env.SNAP_REAL_HOME ? env.SNAP_REAL_HOME : home;
 }
 

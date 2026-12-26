@@ -31,8 +31,9 @@ const props = defineProps<{
   folder: string;
   busy?: boolean;
   error?: string | null;
-  /** What is being saved: a draft (the default) or an upload into a vault. */
-  kind?: 'draft' | 'upload';
+  /** What is being saved: a draft (the default), an upload into a vault, or
+   *  the second of two files of one name that are uploaded together. */
+  kind?: 'draft' | 'upload' | 'twin';
 }>();
 
 const emit = defineEmits<{
@@ -41,13 +42,14 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useLocale(() => props.locale);
-const upload = () => props.kind === 'upload';
+const upload = () => props.kind === 'upload' || props.kind === 'twin';
+const body = () => (props.kind === 'twin' ? 'upload.twin.body' : upload() ? 'upload.taken.body' : 'draft.taken.body');
 </script>
 
 <template>
   <Modal :open="open" :locale="locale" :theme="theme" :title="t('draft.taken.title')" size="sm" :busy="busy" @close="emit('cancel')">
     <div class="fe-draftq" data-testid="draft-taken-dialog">
-      <p class="fe-draftq__body">{{ t(upload() ? 'upload.taken.body' : 'draft.taken.body', { name, folder, suggested }) }}</p>
+      <p class="fe-draftq__body">{{ t(body(), { name, folder, suggested }) }}</p>
       <p v-if="error" class="fe-form__error" role="alert">{{ error }}</p>
     </div>
     <template #actions>

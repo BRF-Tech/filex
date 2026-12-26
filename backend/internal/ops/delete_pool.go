@@ -28,6 +28,7 @@ package ops
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"path"
 	"sort"
@@ -37,6 +38,7 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/storage"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // DefaultDeleteWorkers is the pool size when nobody sets one
@@ -52,6 +54,17 @@ func (s *Service) SetDeleteWorkers(n int) {
 	s.deleteWorkers = n
 }
 
+// errPutBackLater: an item of a cancelled delete is still in the trash, because
+// its name stayed in use. The row is left `running` with its steps, and the run
+// that takes it up puts the rest back; what is back already has nothing left in
+// the trash.
+//
+// Each run waits only putBackWait for a name: it holds up the queue, and is not
+// the last one.
+var errPutBackLater = errors.New("ops: a cancelled delete is not all put back yet")
+
+const putBackWait = 3 * time.Second
+
 // runDeletes trashes a delete job's items with a bounded pool, updates
 // op.Done and op.Failed, and returns the last error seen (the job's error
 // message when anything failed).
@@ -62,6 +75,35 @@ func (s *Service) SetDeleteWorkers(n int) {
 func (s *Service) runDeletes(ctx context.Context, drv, dstDrv storage.Driver, op *Op, ch *cancelHandle) (rest []string, last error) {
 	base := s.deletedBefore(ctx, op)
 	top, nested := topMostSources(op.Sources)
+	cancelled, err := s.itemStep(ctx, op, cancelKey)
+	if err != nil {
+		return nil, err // whether it was cancelled is not known: nothing more is deleted
+	}
+	if cancelled != "" {
+		// The server was killed while a cancelled delete was being put back.
+		ch.cancel()
+		op.Done, op.Failed = base.Done, base.Failed
+		var later error
+		for _, src := range top {
+			// The item goes back to its name: nobody else changes it, or
+			// writes a file there, meanwhile. Not waited for on ctx, which
+			// ended with the Cancel above.
+			named, err := writehook.Onto(s.lifeCtx(), putBackWait, op.StorageID, src)
+			if err != nil {
+				slog.Warn("ops: an item of a cancelled delete could not be put back yet",
+					slog.Int64("op", op.ID), slog.String("src", src), slog.String("err", err.Error()))
+				later = errPutBackLater
+				continue
+			}
+			func() {
+				defer named()
+				release, _ := s.holdFor(ctx, drv, op, src)
+				defer release()
+				s.putBackTrashed(ctx, drv, op, src)
+			}()
+		}
+		return nil, later
+	}
 	workers := s.deleteWorkers
 	if workers < 1 {
 		workers = 1
@@ -79,8 +121,7 @@ func (s *Service) runDeletes(ctx context.Context, drv, dstDrv storage.Driver, op
 	gate := &progressGate{every: time.Second, now: time.Now}
 	report := func() {
 		gate.maybe(func() {
-			_, _ = s.db.ExecContext(context.WithoutCancel(ctx), s.q(`UPDATE pending_ops SET done=?, failed=? WHERE id=?`),
-				done.Load(), failed.Load(), op.ID)
+			s.note(context.WithoutCancel(ctx), op, `done=?, failed=?`+progressed, done.Load(), failed.Load())
 		})
 	}
 

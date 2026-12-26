@@ -245,8 +245,9 @@ from that byte. See *the offset contract* below for what it is not.
 ### commit
 
 Filex records a SHA-256 checksum for new staged uploads. The inspector shows
-it when available and lets you copy the full value. Older files are not
-rehashed automatically. An unverified change invalidates the recorded value.
+it when available and lets you copy the full value. Older files get one only
+from the [damaged file check](PROTECTION.md#damaged-file-check), which is off
+by default. An unverified change invalidates the recorded value.
 
 The commit does not read the file again to compute it. Chunks that arrive in
 order (the web app sends them one after another) are hashed as they land, so

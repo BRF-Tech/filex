@@ -19,14 +19,14 @@ var everyEvent = []notify.EventType{
 	notify.EventReplicaFail, notify.EventReplicaFailSpike, notify.EventReplicaReconcileDone,
 	notify.EventReplicaStatusReport, notify.EventPrimaryReadFail, notify.EventQuotaNearFull,
 	notify.EventQuotaFull, notify.EventQueueStuck, notify.EventAuthFailSpike, notify.EventAuthProviderDown,
-	notify.EventLDAPLegacyAccountElsewhere, notify.EventDiskFull,
+	notify.EventLDAPLegacyAccountElsewhere, notify.EventDiskFull, notify.EventFileDamaged,
 	notify.EventUpdateAvailable, notify.EventUpdateApplied,
 	notify.EventFileUploaded, notify.EventFileUpdated, notify.EventFileUploadFailed,
 	notify.EventFileDeleted, notify.EventFileMoved, notify.EventFileTrashed,
-	notify.EventShareCreated, notify.EventDropReceived, notify.EventFileInfected,
+	notify.EventShareCreated, notify.EventShareDownloaded, notify.EventDropReceived, notify.EventFileInfected,
 	notify.EventCommentAdded, notify.EventE2EEscrowUsed, notify.EventPluginNotice,
 	notify.EventAdminTest, notify.EventE2ERequestCreated, notify.EventE2ERequestDecided,
-	notify.EventNotificationDigest,
+	notify.EventNotificationDigest, notify.EventDeviceConnected,
 }
 
 // Bell.Admits is the Go twin of the SQL a bell reads with: "mark read" judges

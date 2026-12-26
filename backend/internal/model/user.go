@@ -50,6 +50,15 @@ func ValidRole(name string) bool {
 // Migration 00040 clears the rows that default wrote.
 const TimezoneUnset = ""
 
+// LocaleUnset is the account language of somebody who has not chosen one:
+// empty, for the reason TimezoneUnset is. Accounts an administrator, a
+// directory or the first run created used to hold "en", which every client
+// reads as that person's own choice: with a German language pack installed, a
+// German browser and a German phone still showed them English. An account
+// without a language takes the one of its first sign-in, when filex offers it
+// (handlers/auth.go adoptSignInLanguage), and follows the device until then.
+const LocaleUnset = ""
+
 // User represents an authenticated principal.
 type User struct {
 	ID    int64  `json:"id"`
@@ -129,6 +138,22 @@ type User struct {
 	// Administrator (migration 00086); back to their earlier level when no
 	// group does. Any other change of role clears it.
 	AdminByGroup bool `json:"admin_by_group,omitempty"`
+	// EmailUnconfirmed: the person using the account wrote its e-mail address
+	// and nobody confirmed that it is theirs (migration 00163): they changed
+	// it on their own page, or signed up with it. The account works as ever;
+	// it is not given to a person an identity provider or a directory names
+	// by that address (auth.AccountByAddress). An administrator confirms it on
+	// the account's page, a sign-up's link confirms it, and an address the
+	// directory writes is confirmed by being the directory's.
+	EmailUnconfirmed bool `json:"email_unconfirmed,omitempty"`
+	// EmailChange is the address the person asked for and has not confirmed
+	// yet (migration 00164). Filled in by the handlers that show an account to
+	// its person or an administrator; never by the store.
+	EmailChange *EmailChange `json:"email_change,omitempty"`
+	// LinkedBy names the sign-in providers whose person the account is bound
+	// to (user_identities), beside SSOLinked. Filled in for one account shown
+	// to an administrator.
+	LinkedBy []string `json:"linked_by,omitempty"`
 }
 
 // DisabledPendingApproval is the DisabledReason of an account opened, switched
@@ -294,6 +319,10 @@ type APIToken struct {
 	// every other. It decides which permission
 	// USING the token falls under — access.desktop or access.api (package perm).
 	Source string `json:"source,omitempty"`
+	// DeviceTokenID is the phone's or computer's own key this one was made for
+	// (migration 00161, `for_device` on POST /api/tokens), 0 for every other:
+	// what the app made to keep a folder in step ends with the app's sign-in.
+	DeviceTokenID int64 `json:"-"`
 	// Permissions is the level this token holds of each permission of the
 	// catalogue (package tokenperm): the level its Scopes name, the
 	// permission's default for the rest. Never stored - the token lists and
@@ -353,6 +382,21 @@ const TokenSourceWatch = "watch"
 // ordinary token accepts it (apitoken.IsValidScope does not know it): only
 // the storage page's key button writes one.
 const WatchScopePrefix = "watch:"
+
+// DeviceKey is the sign-in of a phone or a computer this key belongs to: its
+// own id for that sign-in itself (TokenSourceDesktop), the sign-in's for a key
+// the app there made for its own use. 0 for every other key: one the person
+// made, an app connected with "Allow", an agent's.
+func (t *APIToken) DeviceKey() int64 {
+	switch {
+	case t == nil:
+		return 0
+	case t.Source == TokenSourceDesktop:
+		return t.ID
+	default:
+		return t.DeviceTokenID
+	}
+}
 
 // DoorOnly reports whether this credential opens one door of its own and no
 // other: a filex-watch key. A door that resolves an API token refuses one.

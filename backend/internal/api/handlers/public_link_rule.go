@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
@@ -96,7 +97,11 @@ func publicLinkRefusal(ctx context.Context, resolver *acl.Resolver, store db.Sto
 		}
 	}
 	if lk, ok := store.(e2e.NodeByPathLookup); ok {
-		if root, enc := e2e.FindRoot(ctx, lk, storageID, rel); enc {
+		root, enc, err := e2e.FindRootOrErr(ctx, lk, storageID, rel)
+		if err != nil {
+			return encryptionUnknown(fmt.Errorf("%w: %w", e2e.ErrUnknown, err))
+		}
+		if enc {
 			return denied(errE2EEncrypted,
 				"public links are off for an end-to-end encrypted folder and everything in it (the folder %q): "+
 					"a visitor would get ciphertext with no way to open it, and a file request would store their uploads there unencrypted",
@@ -122,6 +127,8 @@ func writeLinkRefusal(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusBadRequest, "root_link", nil)
 	case errors.Is(err, errE2EEncrypted):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": codeE2EEncrypted})
+	case errors.Is(err, e2e.ErrUnknown):
+		refuseEncryptionUnknown(w, r, err)
 	case !answerGate(w, r, err):
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "insufficient permission"})
 	}

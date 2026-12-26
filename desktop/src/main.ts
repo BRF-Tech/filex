@@ -29,10 +29,12 @@ import {
   protocol,
   session,
   shell,
+  systemPreferences,
 } from 'electron';
 import electronUpdater from 'electron-updater';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -65,24 +67,32 @@ import {
   explorerVisibleRoot,
   linuxDesktopEntry,
   linuxSandbox,
+  masSandbox,
   retargetMimeapps,
   storePageUrl,
   userHome,
   type DefaultHandlerRoute,
 } from './channel.js';
+import { FolderAccess, foldersInUse, unusedBookmarks } from './mas-folders.js';
 import {
   mount as mountDrive,
   unmount as unmountDrive,
   type DrivePlatform,
   type MountResult,
 } from './drive.js';
-import { DragOutCache, createPlaceholders, fulfilDrop, type DragItem, type DragProgress } from './dragout.js';
-import { exactLocalPath, safeLocalName, serverRelFor } from './local-name.js';
+import { DragOutCache, createPlaceholders, fulfilDrop, type DragItem, type DragProgress, type PrepareContext, type Prepared } from './drag-cache.js';
+import { dragRemote } from './dragout.js';
+import { startDrag, type Gesture, type Preparation } from './drag-start.js';
+import { exactLocalPath, reallyInside, safeLocalName, serverRelFor } from './local-name.js';
 import { DragFills, throttleReports } from './dragfill.js';
-import { localDriveRoots, watchForDrop } from './dropwatch.js';
+import { dragKeyOf } from './drag-policy.js';
+import { nobodyBehind, offlineFile, offlineListing, opensAsDocument, type OfflinePair } from './offline.js';
+import { dropRoots, watchForDrop } from './dropwatch.js';
 import { remoteDownloadUrl, remoteSearchUrl, searchResults } from './remote-search.js';
 import { log, logPath } from './log.js';
-import { bilingual, type Bilingual } from './strings.js';
+import { withOwnTexts } from './own-texts.js';
+import { asLanguage, readPackLanguage, type PackLanguage } from './pack-language.js';
+import { DRAG_ERROR_WORDS, bilingual, type Bilingual } from './strings.js';
 import {
   LEGACY_LINUX_AUTOSTART_NAME,
   LINUX_AUTOSTART_NAME,
@@ -99,6 +109,18 @@ import { DesktopNotifier, opensInWindow, type NotificationRow } from './notifica
 // "exact to 99, `99+` above" is a product rule, and a counter written twice is
 // a counter that disagrees with itself. Same boundary, same reason.
 import { unreadBadgeCount, unreadBadgeLabel } from '../../packages/core/src/lib/unreadBadge.ts';
+import { SEND_CHUNK, SendTray, describeSend, mayBeCut, planSend, sendPathsFrom, stillInside, type SendPlan } from './send.js';
+import {
+  FILE_MANAGERS,
+  MAC_SERVICE,
+  linuxMenuFiles,
+  linuxMenuPaths,
+  macAppBundle,
+  macServiceFiles,
+  sendMenuRouteFor,
+  type FileManager,
+  type SendMenuRoute,
+} from './send-menu.js';
 import {
   LocalChangedError,
   LocalDocMonitor,
@@ -197,6 +219,7 @@ import {
   cliPath,
   confirmHeld,
   discardHeld,
+  engineOpensFolders,
   keepMirror,
   readPairs,
   movePair,
@@ -225,6 +248,7 @@ import { CANCELLED, DownloadTally, downloadEnding } from './download-guard.js';
 import { DocDiagnostics, SLOW_MS, type DocKind } from './doc-diag.js';
 import { anyError } from './syncstatus.js';
 import { HTTP_NOT_APPROVED, isServerApiUrl, serverAddress, serverUrl } from './server-url.js';
+import { mayUseCamera } from './permissions.js';
 import { CERT_ACCEPT, CertAnswers, TLS_WORDS, certVerdict, hostOf, skippedHosts } from './tls-trust.js';
 import { accountLocaleOf, pinToAdopt, prefsWithLocale, uiLocaleFor } from './account-locale.js';
 import { PORTABLE_DATA_DIRNAME, portableMode } from './portable.js';
@@ -335,12 +359,17 @@ let quitting = false;
 let supervisor: SyncSupervisor | null = null;
 /** Keeps the computer out of idle sleep while sync is moving files. */
 let sleepGuard: SleepGuard | null = null;
-/** Local copies for dragging files OUT onto the desktop. See dragout.ts. */
+/** Local copies for dragging files OUT onto the desktop. See drag-cache.ts. */
 let dragCache: DragOutCache | null = null;
-/** The paths the last successful prepare() produced, keyed by the selection,
- *  so `drag:start` never has to re-derive (or re-check) them mid-gesture. */
-let dragReady: { key: string; paths: string[] } | null = null;
-let dragPrepare: AbortController | null = null;
+/** The Mac App Store copy's hold on the folders the person picked; null in
+ *  every other copy (src/mas-folders.ts). */
+const folderAccess = masSandbox(CURRENT_CHANNEL)
+  ? new FolderAccess((bookmark) => app.startAccessingSecurityScopedResource(bookmark) as () => void)
+  : null;
+let dragPrepare: ({ key: string; accountId: string; name: string; ctrl: AbortController } & Preparation) | null = null;
+/** The drag that has begun in the window and is not the OS's yet: from
+ *  `drag:start`'s first line to its last (drag-start.ts). */
+let dragGesture: Gesture | null = null;
 /** The placeholder drag waiting to learn where it landed: its watcher. */
 let dragDrop: { cancel: () => void; dir: string } | null = null;
 /** The drops being filled in, each with its own Stop, and what they tell the
@@ -404,6 +433,25 @@ function installCertificateCheck(): void {
     const verdict = certVerdict(request.hostname, skippedHosts(state, pendingAuth));
     certAnswers.note(request.hostname, request.errorCode, verdict === CERT_ACCEPT);
     answer(verdict);
+  });
+}
+
+/**
+ * The camera, for filex's own page and never for a frame in it
+ * (src/permissions.ts). The check decides what a page learns of the cameras,
+ * the request whether one opens. On macOS the system asks the person too, once.
+ */
+function installPermissions(): void {
+  const camera = (url: string | undefined, mainFrame: boolean, media: readonly string[]) =>
+    mayUseCamera({ url, mainFrame, media }, APP_ORIGIN, state.accounts.map((a) => a.serverUrl));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission, origin, details) =>
+    permission !== 'media' || camera(details.requestingUrl ?? origin, details.isMainFrame, [details.mediaType ?? 'unknown']));
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, answer, details) => {
+    if (permission !== 'media') return answer(true);
+    const asked = 'mediaTypes' in details ? details.mediaTypes ?? [] : [];
+    if (!camera(details.requestingUrl, details.isMainFrame, asked)) return answer(false);
+    if (process.platform !== 'darwin') return answer(true);
+    systemPreferences.askForMediaAccess('camera').then(answer, () => answer(false));
   });
 }
 
@@ -513,7 +561,7 @@ const DOWNLOAD_STRINGS: Bilingual = {
 };
 
 function downloadText(key: string): string {
-  return bilingual(DOWNLOAD_STRINGS, key, effectiveLocale());
+  return bilingual('download', DOWNLOAD_STRINGS, key, spoken());
 }
 
 /** Every download of the app's windows, for the dock / taskbar bar. */
@@ -720,10 +768,17 @@ function openMainWindow(): void {
     if (!quitting && state.runInBackground) {
       e.preventDefault();
       mainWindow?.hide();
+      // A "Send to filex" question nobody can see any more is not waiting for
+      // an answer: the next one starts with its own files only.
+      mainWindow?.webContents.send('send:withdraw');
     }
   });
   mainWindow.on('closed', () => {
     mainWindow = null;
+    // Without the background the window goes and, on a Mac, the app stays: a
+    // question closed with it is a Cancel here too, not one for the next window.
+    sendTray.clear();
+    sendPlans.clear();
   });
   // External links belong in the browser, not in a window with a token in it.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -850,8 +905,8 @@ function startNotifier(): void {
       // of the ACCOUNT (backend notify PersonLang) - the app's language is
       // the account's (src/account-locale.ts), and the toast says what the
       // phone and the web bell of the same person say. It may be a language
-      // pack's: the app itself draws only English and Turkish, its
-      // notifications need not.
+      // pack's, also one that has no `desktop.*` texts: the app's own windows
+      // are English or Turkish then, its notifications are not.
       const res = await net.fetch(url.toString(), { headers: { Authorization: `Bearer ${acc.token}` } });
       // The status travels as a property: isUnauthorized() reads that, not
       // the wording.
@@ -902,7 +957,8 @@ function startNotifier(): void {
       // user clicks has to be able to bring the app back, not silently do
       // nothing. openMainWindow() shows and focuses an existing one.
       openMainWindow();
-      // A folder, the Trash view or an app's home view (opensInWindow) — the
+      // A folder, the Trash view, an app's home view or a settings pane
+      // (opensInWindow) — the
       // explorer carries it out in place (revealNotification); anything else
       // has nothing to open beyond the window.
       if (!opensInWindow(dest)) return;
@@ -949,8 +1005,73 @@ function accountsChanged(): void {
  *  nobody signed in or in a language the window does not draw. One resolver
  *  for the tray, the window and the explorer — three places deciding this for
  *  themselves is how a Turkish menu ends up on an English window. */
-function effectiveLocale(): 'en' | 'tr' {
-  return uiLocaleFor(activeAccount(state)?.locale, app.getLocale());
+function spoken(): { own: 'en' | 'tr'; pack: PackLanguage | null } {
+  const acc = activeAccount(state);
+  const pack = acc ? packLanguages.get(acc.id) : undefined;
+  // A pack without a word of the app's own changes nothing: a language those
+  // from before 'desktop.*' add still draws the window as it did.
+  if (pack && Object.keys(pack.strings).length) return { own: 'en', pack: withOwnTexts(pack) };
+  return { own: uiLocaleFor(acc?.locale, app.getLocale()), pack: null };
+}
+
+/** The tag of `spoken()`: 'en', 'tr', or the pack's. */
+function effectiveLocale(): string {
+  const { own, pack } = spoken();
+  return pack?.code ?? own;
+}
+
+/** The app's own texts from each account's server (src/pack-language.ts), kept
+ *  in a file of their own for a start without the server. */
+const packLanguages = new Map<string, PackLanguage>();
+const packLanguagesFile = (): string => path.join(app.getPath('userData'), 'languages.json');
+
+function loadPackLanguages(): void {
+  try {
+    const kept = JSON.parse(fs.readFileSync(packLanguagesFile(), 'utf8')) as Record<string, unknown>;
+    for (const acc of state.accounts) {
+      const lang = asLanguage(kept[acc.id]);
+      if (lang) packLanguages.set(acc.id, lang);
+    }
+  } catch {
+    /* none kept yet, or not readable: the next answer of the server writes it */
+  }
+}
+
+/** Read the language the app speaks with this account, and draw it if it moved. */
+async function syncPackLanguage(acc: Account): Promise<void> {
+  const read = async (where: string): Promise<unknown> => {
+    try {
+      const res = await net.fetch(serverUrl(acc.serverUrl, where).toString(), {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(10_000),
+      });
+      // A server older than what is asked has none of it.
+      if (res.status === 404) return {};
+      return res.ok ? await res.json() : null;
+    } catch {
+      return null;
+    }
+  };
+  const asked = acc.locale ?? '';
+  const lang = await readPackLanguage(read, asked, app.getPreferredSystemLanguages());
+  // Removed, or its language changed, while the server was asked.
+  if (!lang || !state.accounts.includes(acc) || (acc.locale ?? '') !== asked) return;
+  if (JSON.stringify(packLanguages.get(acc.id)) === JSON.stringify(lang)) return;
+  packLanguages.set(acc.id, lang);
+  keepPackLanguages();
+  languageChanged();
+}
+
+function keepPackLanguages(): void {
+  fs.promises.writeFile(packLanguagesFile(), JSON.stringify(Object.fromEntries(packLanguages))).catch((e: unknown) => {
+    log('app', 'the language could not be kept', String((e as Error)?.message ?? e));
+  });
+}
+
+/** The app's words moved: the tray, and every window (it reads its state again). */
+function languageChanged(): void {
+  refreshTray();
+  for (const w of BrowserWindow.getAllWindows()) w.webContents.send('sync:changed');
 }
 
 /** users.locale of an account, from the server; null when it could not be read. */
@@ -1003,7 +1124,13 @@ function applyAccountLocale(acc: Account, lang: string): void {
   const uiBefore = effectiveLocale();
   acc.locale = lang;
   saveState(state);
-  if (effectiveLocale() !== uiBefore) refreshTray();
+  // The pack of the language before is not this one's.
+  packLanguages.delete(acc.id);
+  void syncPackLanguage(acc);
+  if (effectiveLocale() !== uiBefore) {
+    refreshTray();
+    assertSendMenu();
+  }
   for (const w of BrowserWindow.getAllWindows()) w.webContents.send('sync:changed');
   // A first read (nothing cached yet) changes nothing the engine said: it
   // read the same account language itself when it started.
@@ -1031,7 +1158,8 @@ async function syncAccountLocale(opts: { throttleMs?: number } = {}): Promise<vo
     state.locale = 'system';
     saveState(state);
   }
-  applyAccountLocale(acc, lang);
+  if (acc.locale === lang) void syncPackLanguage(acc);
+  else applyAccountLocale(acc, lang);
 }
 
 /** The tray's own strings. Tiny on purpose: the window has the real catalogue,
@@ -1052,7 +1180,7 @@ const TRAY_STRINGS: Bilingual = {
 };
 
 function trayText(key: string, vars: Record<string, string> = {}): string {
-  return bilingual(TRAY_STRINGS, key, effectiveLocale(), vars);
+  return bilingual('tray', TRAY_STRINGS, key, spoken(), vars);
 }
 
 function refreshTray(): void {
@@ -1794,12 +1922,16 @@ function publicState() {
     // The language the window draws (the account's, else the system's), so
     // the window does not re-derive it and disagree with the tray.
     effectiveLocale: effectiveLocale(),
+    // A language pack's texts for the windows and its direction; none in the
+    // two languages the pages draw themselves.
+    packStrings: spoken().pack?.strings ?? {},
+    rtl: spoken().pack?.rtl === true,
     // Chromium keeps its answer for the life of the process (src/tls-trust.ts):
     // Settings says so while it is not what the switches say.
     tlsRestartNeeded: certAnswers.stale(skippedHosts(state, null)).length > 0,
     // The certificate switch's words, one table for both pages.
     tlsWords: Object.fromEntries(
-      Object.keys(TLS_WORDS).map((k) => [k, bilingual(TLS_WORDS, k, effectiveLocale())]),
+      Object.keys(TLS_WORDS).map((k) => [k, bilingual('certificate', TLS_WORDS, k, spoken())]),
     ),
     // What the OS actually did with the request, not what we asked for. Login
     // items are refused often enough (policy, sandboxing, a user unticking it
@@ -1847,12 +1979,19 @@ function publicState() {
 /** Cache of the CLI's pairs, refreshed whenever they change. Reading the file
  *  through the CLI on every IPC call would fork a process per keystroke. */
 let knownPairs: Pair[] = [];
+/** The list was read at least once: until then an empty one says nothing. */
+let pairsRead = false;
 
 async function refreshPairs(): Promise<void> {
+  // A watcher that was already running cannot reach a folder opened since.
+  if (folderAccess?.takeNews()) for (const acc of state.accounts) supervisor?.stop(acc.id);
   // A list that could not be read is not an empty one: the folders stay on
   // screen as they were (sync-policy.ts watchersWanted says the same to the
   // supervisor).
-  knownPairs = await readPairs().catch(() => knownPairs);
+  knownPairs = await readPairs().then((p) => {
+    pairsRead = true;
+    return p;
+  }, () => knownPairs);
   // Paused hands the supervisor no accounts: every watcher stops and none
   // starts — at launch too. See watcherAccounts().
   await supervisor?.reconcile(
@@ -2057,7 +2196,7 @@ const SYNC_STRINGS: Bilingual = {
 };
 
 function syncText(key: string, vars: Record<string, string> = {}): string {
-  return bilingual(SYNC_STRINGS, key, effectiveLocale(), vars);
+  return bilingual('dialog', SYNC_STRINGS, key, spoken(), vars);
 }
 
 /** `docs://reports/` → `docs://reports`; the bare storage form `docs://`
@@ -2125,6 +2264,56 @@ function dragLog(step: string, detail?: unknown): void {
   log('drag', step, detail);
 }
 
+/** What a drag of this account's files needs (drag-cache.ts). */
+function dragContext(acc: Account): PrepareContext {
+  return {
+    accountId: acc.id,
+    remote: dragRemote({ serverUrl: acc.serverUrl, token: acc.token }),
+    mirrorFor: (remote) => mirrorPathFor(acc.id, remote),
+    log: (step, detail) => log('xfer', step, detail),
+  };
+}
+
+/**
+ * Puts `items` into the drag cache, reporting to the window. One selection
+ * is prepared once however many ask (its ticking, its drag); another one takes
+ * its place: the person has moved on, and two would compete for the network.
+ *
+ * ⚠ What was prepared before is not remembered here: every call asks the
+ * server again whether the copies may still go out (drag-cache.ts source).
+ */
+function prepareDrag(acc: Account, items: DragItem[]): Preparation {
+  const key = readyKeyOf(acc.id, items);
+  if (dragPrepare?.key === key) return dragPrepare;
+  stopPreparing();
+  const ctrl = new AbortController();
+  // At most four reports a second reach the window (dragfill.ts).
+  const reports = throttleReports<DragProgress>((pr) => mainWindow?.webContents.send('drag:progress', pr));
+  ctrl.signal.addEventListener('abort', () => reports.close(), { once: true });
+  let onAsked: (here: boolean) => void = () => undefined;
+  const asked = new Promise<boolean>((resolve) => {
+    onAsked = resolve;
+  });
+  const done = dragCache!
+    .prepare(items, { ...dragContext(acc), onAsked, onProgress: (pr) => reports.push(pr, pr.finished === true) }, ctrl.signal)
+    .finally(() => {
+      reports.close();
+      if (dragPrepare?.ctrl === ctrl) dragPrepare = null;
+    });
+  dragPrepare = { key, accountId: acc.id, name: items[0]?.basename ?? '', ctrl, asked, done };
+  return dragPrepare;
+}
+
+/** Ends a preparation that is no longer wanted; `error` is what the window is told. */
+function stopPreparing(error?: string): boolean {
+  if (!dragPrepare) return false;
+  const { ctrl, name } = dragPrepare;
+  ctrl.abort();
+  dragPrepare = null;
+  mainWindow?.webContents.send('drag:progress', { done: 0, total: 0, name, finished: true, error });
+  return true;
+}
+
 /** Ends a placeholder drag that is still waiting to learn where it landed. */
 function dragDropCancel(): void {
   if (!dragDrop) return;
@@ -2134,17 +2323,8 @@ function dragDropCancel(): void {
   void fs.promises.rm(dir, { recursive: true, force: true }).catch(() => undefined);
 }
 
-/** Stable key for a dragged selection — the same one the explorer computes,
- *  so "is this still what you prepared?" has one answer on both sides. */
-function dragKeyOf(items: Array<{ path: string }>): string {
-  return items
-    .map((i) => i.path)
-    .sort()
-    .join(' ');
-}
-
 /**
- * The key `dragReady` is remembered under: the selection AND whose it is.
+ * What makes two preparations one: the selection AND whose it is.
  *
  * ⚠ #47 — paths alone are not an identity. Two accounts can hold the same
  * `name://rel` (two people on one server, or two servers with a drive of the
@@ -2153,8 +2333,12 @@ function dragKeyOf(items: Array<{ path: string }>): string {
  * Measured (search-e2e.mjs): the outsider's own ortak-47.txt dragged out as the
  * administrator's cached copy, from the administrator's cache folder.
  */
-function readyKeyOf(accountId: string, items: Array<{ path: string }>): string {
+function readyKeyOf(accountId: string, items: readonly DragItem[]): string {
   return `${accountId}|${dragKeyOf(items)}`;
+}
+
+function syncStateDir(): string {
+  return process.env.FILEX_SYNC_DIR || path.join(app.getPath('home'), '.filex', 'sync');
 }
 
 /**
@@ -2167,15 +2351,24 @@ function readyKeyOf(accountId: string, items: Array<{ path: string }>): string {
  * pairings.
  */
 function engineNamePairings(pairId: string): Record<string, string> {
-  const dir = process.env.FILEX_SYNC_DIR || path.join(app.getPath('home'), '.filex', 'sync');
   try {
-    const raw = JSON.parse(fs.readFileSync(path.join(dir, 'names', `${pairId}.json`), 'utf8')) as {
+    const raw = JSON.parse(fs.readFileSync(path.join(syncStateDir(), 'names', `${pairId}.json`), 'utf8')) as {
       names?: Record<string, string>;
     };
     return raw.names && typeof raw.names === 'object' ? raw.names : {};
   } catch {
     return {};
   }
+}
+
+/** The account's folders on this computer that can stand in for the server:
+ *  those whose first sync has ended (the engine writes its baseline then). */
+function offlinePairs(accountId: string): OfflinePair[] {
+  const acc = state.accounts.find((a) => a.id === accountId);
+  if (!acc || acc.signedOut) return [];
+  return accountPairs(accountId)
+    .filter((p) => fs.existsSync(path.join(syncStateDir(), 'baseline', `${p.id}.json`)))
+    .map((p) => ({ local: p.local, remote: p.remote, file: p.file, onDemand: p.on_demand, names: engineNamePairings(p.id) }));
 }
 
 /** The sync engine's local copy of a wire path, when it keeps one. Used only
@@ -2187,10 +2380,17 @@ function engineNamePairings(pairId: string): Record<string, string> {
  *  segment spelled exactly so on disk. `rapor.docx` beside its twin
  *  `Rapor.docx` resolves to the twin on Windows and macOS, and `a:b.txt` made
  *  safe is some other `a_b.txt`: the bytes handed over were another file's
- *  (task #238). null sends the drag to the server instead. */
+ *  (task #238). null sends the drag to the server instead.
+ *
+ *  ⚠ And only of a pair whose first sync has ended (the engine writes its
+ *  baseline then): without the server nothing else would say that half a
+ *  folder is half. A Files On-Demand folder is left out: what looks like its
+ *  files is not on this computer until it is opened. */
 function mirrorPathFor(accountId: string, remote: string): string | null {
   const wire = normRemote(remote);
-  const pairs = accountPairs(accountId);
+  const pairs = accountPairs(accountId).filter(
+    (p) => !p.on_demand && fs.existsSync(path.join(syncStateDir(), 'baseline', `${p.id}.json`)),
+  );
   const exact = pairs.find((p) => p.remote === wire);
   if (exact) return exact.local;
   const anc = pairs.find((p) => remoteInside(wire, p.remote));
@@ -2205,7 +2405,8 @@ function mirrorPathFor(accountId: string, remote: string): string | null {
       return null;
     }
   };
-  return exactLocalPath(anc.local, rest.split('/').filter(Boolean), readdir, path.join);
+  const at = exactLocalPath(anc.local, rest.split('/').filter(Boolean), readdir, path.join);
+  return at && reallyInside(anc.local, at) ? at : null;
 }
 
 /**
@@ -2339,6 +2540,18 @@ async function removeSyncedFolder(pairId: string): Promise<void> {
     remove: () => removePair(pairId),
     refresh: () => refreshPairs(),
   });
+  forgetUnusedFolders();
+}
+
+/** Mac App Store copy: a folder nothing syncs any more is not kept reachable.
+ *  ⚠ Never from a pair list that could not be read (refreshPairs keeps the
+ *  last one, which still names what it named). */
+function forgetUnusedFolders(): void {
+  if (!folderAccess || !state.folderBookmarks || !pairsRead) return;
+  const gone = unusedBookmarks(state.folderBookmarks, foldersInUse(knownPairs, state.accounts));
+  if (!gone.length) return;
+  state.folderBookmarks = folderAccess.drop(state.folderBookmarks, gone);
+  saveState(state);
 }
 
 /** Names the OS drops into folders it merely LOOKED at. A folder holding
@@ -2426,12 +2639,18 @@ async function pickDirectory(opts: { title?: string; buttonLabel?: string; defau
     ...opts,
     defaultPath: opts.defaultPath ?? lastPickParent,
     properties: ['openDirectory', 'createDirectory'] as const,
+    ...(folderAccess ? { securityScopedBookmarks: true } : {}),
   };
   const picked = mainWindow
     ? await dialog.showOpenDialog(mainWindow, { ...dialogOpts, properties: [...dialogOpts.properties] })
     : await dialog.showOpenDialog({ ...dialogOpts, properties: [...dialogOpts.properties] });
   const dir = picked.canceled ? null : (picked.filePaths[0] ?? null);
   if (dir) lastPickParent = path.dirname(dir);
+  const bookmark = picked.canceled ? undefined : picked.bookmarks?.[0];
+  if (folderAccess && dir && bookmark) {
+    state.folderBookmarks = folderAccess.add(state.folderBookmarks ?? {}, dir, bookmark);
+    saveState(state);
+  }
   return dir;
 }
 
@@ -2526,7 +2745,7 @@ async function explainRemovableMedia(dir: string, advice: PlugAdvice): Promise<v
  * flag (the same convention as explainRemovableMedia).
  */
 async function snapReaches(target: string): Promise<boolean> {
-  const home = userHome(CURRENT_CHANNEL, process.env, app.getPath('home'));
+  const home = userHome(CURRENT_CHANNEL, process.env, app.getPath('home'), os.userInfo().homedir);
   if (!hiddenInSnapHome(target, CURRENT_CHANNEL, home)) return true;
   log('sync', 'a place hidden at the top of the home folder was chosen in the snap, which cannot reach it; nothing paired', {
     target,
@@ -2549,12 +2768,25 @@ async function snapReaches(target: string): Promise<boolean> {
 /** `~/filex/<host>`, in the home the user's file manager opens — not a
  *  snap's private `HOME` (src/channel.ts → userHome). */
 function defaultSyncRoot(acc: Account): string {
-  const base = path.join(userHome(CURRENT_CHANNEL, process.env, app.getPath('home')), 'filex');
+  const base = path.join(userHome(CURRENT_CHANNEL, process.env, app.getPath('home'), os.userInfo().homedir), 'filex');
   try {
     return path.join(base, new URL(acc.serverUrl).hostname);
   } catch {
     return base;
   }
+}
+
+/**
+ * Where the dialog that asks for an account's filex folder opens: the folder it
+ * has, or the default one, made so that the dialog opens inside it. The Mac App
+ * Store copy may not make a folder nobody picked: there it opens in the home
+ * folder, where the person makes or picks one.
+ */
+async function syncRootStart(acc: Account): Promise<string> {
+  if (folderAccess) return acc.syncRoot ?? userHome(CURRENT_CHANNEL, process.env, app.getPath('home'), os.userInfo().homedir);
+  const dir = acc.syncRoot ?? defaultSyncRoot(acc);
+  await fs.promises.mkdir(dir, { recursive: true });
+  return dir;
 }
 
 /**
@@ -2565,12 +2797,10 @@ function defaultSyncRoot(acc: Account): string {
  */
 async function ensureSyncRoot(acc: Account): Promise<string | null> {
   if (acc.syncRoot) return acc.syncRoot;
-  const def = defaultSyncRoot(acc);
-  await fs.promises.mkdir(def, { recursive: true });
   const dir = await pickSyncFolder({
     title: syncText('rootTitle'),
     buttonLabel: syncText('rootButton'),
-    defaultPath: def,
+    defaultPath: await syncRootStart(acc),
   });
   if (!dir) return null;
   acc.syncRoot = dir;
@@ -2714,6 +2944,24 @@ function openWithQuietMs(): number {
 const OPEN_WITH_STRINGS: Bilingual = {
   ok: ['OK', 'Tamam'],
   cancel: ['Cancel', 'Vazgeç'],
+  sendNothingTitle: ['There is nothing here filex can send', 'Burada filex’in gönderebileceği bir şey yok'],
+  sendNothingDetail: [
+    'filex sends files and folders that are on this computer.',
+    'filex bu bilgisayardaki dosyaları ve klasörleri gönderir.',
+  ],
+  sendCutTitle: ['Windows may have left some files out', 'Windows bazı dosyaları atlamış olabilir'],
+  sendCutDetail: [
+    'Windows hands a program a few hundred files at most. To send more at once, put them in a folder and send the folder, or drag them into the filex window.',
+    'Windows bir programa en çok birkaç yüz dosya verir. Daha fazlasını tek seferde göndermek için onları bir klasöre koyup klasörü gönder ya da filex penceresine sürükle.',
+  ],
+  sendSignIn: [
+    'There is no filex account on this computer yet. Add your server in the window that just opened; filex then asks where {name} should go.',
+    'Bu bilgisayarda henüz filex hesabı yok. Az önce açılan pencereden sunucunu ekle; filex sonra {name} için yer sorar.',
+  ],
+  sendSignedOut: [
+    'Reconnect in the filex window; it then asks where the files should go.',
+    'filex penceresinden yeniden bağlan; ardından dosyaların nereye gideceği sorulur.',
+  ],
   notFileTitle: ['filex opens files, not folders', 'filex klasörleri değil dosyaları açar'],
   notFileDetail: [
     'Open a folder from the filex window, or keep it on this computer from there.',
@@ -2727,7 +2975,7 @@ const OPEN_WITH_STRINGS: Bilingual = {
   ],
   nobodyOpensKinds: ['Your servers open: {kinds}', 'Sunucularının açtıkları: {kinds}'],
   nobodyOpensNone: ['Your servers open no kind of file from this computer yet.', 'Sunucuların bu bilgisayardan henüz hiçbir dosya türünü açmıyor.'],
-  nobodyOpensUnasked: ['{servers} could not be asked; try again once it answers.', '{servers} sunucusuna sorulamadı; yanıt verdiğinde yeniden dene.'],
+  nobodyOpensUnasked: ['{servers} could not be asked; try again once there is an answer.', '{servers} sunucusuna sorulamadı; yanıt verdiğinde yeniden dene.'],
   signedOutTitle: ['Your filex accounts on this computer are signed out', 'Bu bilgisayardaki filex hesaplarının oturumu kapalı'],
   signedOutDetail: [
     'Reconnect in the filex window, then open {name} again.',
@@ -2853,7 +3101,7 @@ const OPEN_WITH_STRINGS: Bilingual = {
 };
 
 function openText(key: string, vars: Record<string, string> = {}): string {
-  return bilingual(OPEN_WITH_STRINGS, key, effectiveLocale(), vars);
+  return bilingual('open', OPEN_WITH_STRINGS, key, spoken(), vars);
 }
 
 /**
@@ -2949,6 +3197,10 @@ async function sendHeldToVersion(
 
 /** Documents arriving from any of the three OS routes land here. */
 function queueOpenWith(paths: string[]): void {
+  if (masSandbox(CURRENT_CHANNEL)) {
+    if (paths.length) log('openwith', 'this copy opens no documents from Finder (App Sandbox); ignored', { count: paths.length });
+    return;
+  }
   for (const p of paths) {
     if (p && !openWithQueue.includes(p)) openWithQueue.push(p);
   }
@@ -2966,6 +3218,213 @@ function queueOpenWith(paths: string[]): void {
 function armOpenWith(): void {
   openWithArmed = true;
   if (openWithQueue.length) queueOpenWith([]);
+  if (sendTray.pending()) queueSend([]);
+}
+
+// ─────────────────────────── "Send to filex" ───────────────────────────
+//
+// src/send.ts says how the pieces fit. This half gathers what the menu
+// entries hand over, brings the window up with the question "where?", and
+// hands the page the files once it is answered.
+
+const sendTray = new SendTray();
+/** The plans being uploaded, by batch id: the page asks for their files a
+ *  part at a time, by number - it is never given a path, and cannot name one. */
+const sendPlans = new Map<string, SendPlan>();
+let sendFlush: ReturnType<typeof setTimeout> | null = null;
+
+/** Explorer starts the app once per selected file: wait for this much quiet
+ *  before the window is brought up. What comes later still joins (SendTray). */
+const SEND_BATCH_MS = 500;
+
+/** The batch whose "sign in first" was said: once for each, however many
+ *  times the menu entry was used meanwhile. */
+let sendSaid = '';
+
+function queueSend(paths: string[], cut = false): void {
+  sendTray.add(paths);
+  if (cut) void tellUser('warning', openText('sendCutTitle'), openText('sendCutDetail'));
+  if (!openWithArmed || !sendTray.pending()) return;
+  if (sendFlush) clearTimeout(sendFlush);
+  sendFlush = setTimeout(() => {
+    sendFlush = null;
+    void offerSend();
+  }, SEND_BATCH_MS);
+}
+
+async function offerSend(): Promise<void> {
+  const batch = sendTray.pending();
+  if (!batch) return;
+  const { items, missing } = await describeSend(batch.paths);
+  log('send', 'files handed over by the system', { items: items.length, missing: missing.length });
+  if (!items.length) {
+    sendTray.drop(batch.id);
+    await tellUser('warning', openText('sendNothingTitle'), missing.map((p) => path.basename(p) || p).join('\n'), openText('sendNothingDetail'));
+    return;
+  }
+  const name = items[0]!.name;
+  const said = sendSaid === batch.id;
+  sendSaid = batch.id;
+  if (!state.accounts.length) {
+    // The batch waits: the window that opens after the sign-in asks for it.
+    openShell('/connect', 'filex - Connect');
+    if (said) return;
+    await tellUser('info', openText('signInTitle'), openText('sendSignIn', { name }));
+    return;
+  }
+  openMainWindow();
+  mainWindow?.webContents.send('send:offer');
+  if (!said && !liveAccounts().length) {
+    await tellUser('info', openText('signedOutTitle'), name, openText('sendSignedOut'));
+  }
+}
+
+/** The batch the window has to ask about, named for its title. */
+async function pendingSend(): Promise<{ id: string; names: string[] } | null> {
+  const batch = sendTray.pending();
+  if (!batch) return null;
+  const { items } = await describeSend(batch.paths);
+  return items.length ? { id: batch.id, names: items.map((i) => i.name) } : null;
+}
+
+/** A folder was chosen: walk what was picked. The page gets the shape of it,
+ *  without paths; null when it was taken already, or is gone. */
+async function takeSend(id: string): Promise<{ dirs: string[]; count: number; unreadable: string[] } | null> {
+  const batch = sendTray.take(id);
+  if (!batch) return null;
+  const { items, missing } = await describeSend(batch.paths);
+  const plan = await planSend(items);
+  plan.unreadable.push(...missing.map((p) => path.basename(p)).filter(Boolean));
+  sendPlans.set(id, plan);
+  log('send', 'sending', { files: plan.files.length, folders: plan.dirs.length, unreadable: plan.unreadable.length });
+  return { dirs: plan.dirs, count: plan.files.length, unreadable: plan.unreadable };
+}
+
+/**
+ * Puts the next part of a plan's files into the page's own hidden file input,
+ * as the system's file dialog would, and says which they are: real File objects,
+ * read from the disk as they are sent, with nothing held in memory and
+ * everything the explorer's upload can do with a picked file (a resume after
+ * a restart, encryption).
+ *
+ * ⚠ Through the DevTools protocol, the one way Chromium has to fill a file
+ * input from outside the page. The page is given files, never the means to
+ * name one: the paths come from the system's menu alone (sendPathsFrom).
+ */
+async function fillSendInput(
+  wc: Electron.WebContents,
+  id: string,
+  from: number,
+): Promise<{ next: number; files: Array<{ name: string; dir: string }>; unreadable: string[] }> {
+  const plan = sendPlans.get(id);
+  if (!plan) throw new Error('there is nothing to send any more');
+  const part = plan.files.slice(from, from + SEND_CHUNK);
+  const there = await Promise.all(part.map((f) => stillInside(f)));
+  const files = part.filter((_, i) => there[i]);
+  const answer = {
+    next: from + part.length,
+    files: files.map((f) => ({ name: f.name, dir: f.dir })),
+    unreadable: part.filter((_, i) => !there[i]).map((f) => (f.dir ? f.dir + '/' : '') + f.name),
+  };
+  if (!files.length) return answer;
+  const mine = !wc.debugger.isAttached();
+  if (mine) wc.debugger.attach('1.3');
+  try {
+    const found = (await wc.debugger.sendCommand('Runtime.evaluate', {
+      expression: "document.getElementById('send-files')",
+    })) as { result?: { objectId?: string } };
+    const objectId = found.result?.objectId;
+    if (!objectId) throw new Error('the window has no place for the files');
+    await wc.debugger.sendCommand('DOM.setFileInputFiles', { files: files.map((f) => f.path), objectId });
+  } finally {
+    if (mine) wc.debugger.detach();
+  }
+  return answer;
+}
+
+/** Sent, refused or cancelled: nothing of the batch is kept. */
+function endSend(id: string): void {
+  sendTray.drop(id);
+  sendPlans.delete(id);
+}
+
+function sendMenuRoute(): SendMenuRoute {
+  return sendMenuRouteFor({
+    platform: process.platform,
+    channel: CURRENT_CHANNEL,
+    packaged: app.isPackaged,
+    portable: portable.portable,
+    testRun: process.env.FILEX_NO_BROWSER === '1',
+  });
+}
+
+/** What the package's own desktop entry starts: the launcher beside the
+ *  Electron binary (build/linux/launcher.sh), or the AppImage. */
+function linuxProgram(): string {
+  if (process.env.APPIMAGE) return process.env.APPIMAGE;
+  const launcher = process.execPath.replace(/-bin$/, '');
+  return fs.existsSync(launcher) ? launcher : process.execPath;
+}
+
+/** Is one of these programs on the PATH? */
+function onPath(names: readonly string[]): boolean {
+  const dirs = (process.env.PATH || '/usr/local/bin:/usr/bin:/bin').split(path.delimiter).filter(Boolean);
+  return dirs.some((d) => names.some((n) => fs.existsSync(path.join(d, n))));
+}
+
+/**
+ * Linux: the entry of every file manager that is installed, written at each
+ * start (only what differs) and again when the language changes; the ones of
+ * another language or of a file manager that is gone are removed.
+ */
+async function registerLinuxSendMenu(): Promise<void> {
+  if (sendMenuRoute() !== 'linux') return;
+  const managers = (Object.keys(FILE_MANAGERS) as FileManager[]).filter((m) => onPath(FILE_MANAGERS[m]));
+  const want = state.sendMenuOff ? [] : linuxMenuFiles(linuxProgram(), managers, spoken().own);
+  try {
+    for (const f of want) {
+      const file = path.join(userDataHome(), f.rel);
+      await writeOrRemove(file, f.body);
+      await fs.promises.chmod(file, f.mode);
+    }
+    for (const rel of linuxMenuPaths()) {
+      if (!want.some((f) => f.rel === rel)) await writeOrRemove(path.join(userDataHome(), rel), null);
+    }
+  } catch (err) {
+    log('send', 'could not write the file manager entry', String((err as Error)?.message ?? err));
+  }
+}
+
+function macServiceDir(): string {
+  return path.join(app.getPath('home'), 'Library', 'Services', MAC_SERVICE);
+}
+
+function sendMenuState(): { route: SendMenuRoute; on: boolean } {
+  const route = sendMenuRoute();
+  return { route, on: route === 'mac' ? fs.existsSync(macServiceDir()) : route === 'linux' ? !state.sendMenuOff : route !== 'none' };
+}
+
+/** macOS: the Quick Action in Finder's menu, on or off (src/send-menu.ts). */
+async function setMacSendMenu(on: boolean): Promise<void> {
+  if (sendMenuRoute() !== 'mac') return;
+  const dir = macServiceDir();
+  const bundle = macAppBundle(process.execPath);
+  if (on && bundle) {
+    for (const f of macServiceFiles(bundle, spoken().own)) await writeOrRemove(path.join(dir, f.rel), f.body);
+  } else {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+  // The services menu is read again; without it the entry shows at the next sign-in.
+  const r = await runQuiet('/System/Library/CoreServices/pbs', ['-update']);
+  if (r.code !== 0) log('send', 'could not have the services read again', r.out);
+}
+
+/** An entry that is there says the language and the place of the app as they are now. */
+function assertSendMenu(): void {
+  if (sendMenuRoute() === 'linux') void registerLinuxSendMenu();
+  else if (sendMenuRoute() === 'mac' && sendMenuState().on) {
+    void setMacSendMenu(true).catch((err) => log('send', 'could not renew the Finder entry', String((err as Error)?.message ?? err)));
+  }
 }
 
 async function openDocuments(paths: string[]): Promise<void> {
@@ -3531,7 +3990,7 @@ function openStoreWindow(acc: Account): BrowserWindow {
     focusWindow(open);
     return open;
   }
-  const win = makeDocumentWindow(acc, storeRouteUrl(acc), bilingual(STORE_STRINGS, 'title', effectiveLocale()), 'store');
+  const win = makeDocumentWindow(acc, storeRouteUrl(acc), bilingual('store', STORE_STRINGS, 'title', spoken()), 'store');
   storeWindows.set(acc.id, win);
   win.on('closed', () => {
     if (storeWindows.get(acc.id) === win) storeWindows.delete(acc.id);
@@ -4831,10 +5290,7 @@ async function registerLinuxKinds(route: AssocRoute, kinds: string[], media: str
   if (appImage) {
     entryChanged = registerAppImage(appImage, t.types);
   } else {
-    // The launcher (build/linux/launcher.sh), as the package's own entry
-    // starts it: the Electron binary is `<launcher>-bin` beside it.
-    const launcher = process.execPath.replace(/-bin$/, '');
-    const program = fs.existsSync(launcher) ? launcher : process.execPath;
+    const program = linuxProgram();
     const entry = path.join(dataHome, 'applications', entryName);
     entryChanged = await writeOrRemove(entry, t.types.length ? hiddenDesktopEntry(program, t.types, openText('appEntryComment'), LINUX_APP_NAME) : null);
   }
@@ -5020,7 +5476,7 @@ function wireIpc(): void {
     // meet the refusal Chromium keeps, and the one-time code would be spent.
     const skipTLS = server.startsWith('https:') && opts?.insecureSkipTLSVerify === true;
     if (skipTLS && certAnswers.refused(hostOf(server) ?? '')) {
-      throw new Error(bilingual(TLS_WORDS, 'restartFirst', effectiveLocale()));
+      throw new Error(bilingual('certificate', TLS_WORDS, 'restartFirst', spoken()));
     }
     pendingAuth = { ...beginBrowserAuth(server, (url) => url === server), insecureSkipTLSVerify: skipTLS };
     signInFailure = null;
@@ -5070,13 +5526,19 @@ function wireIpc(): void {
     if (acc?.token) await revokeToken(acc.serverUrl, acc.token);
     removeAccount(state, id);
     saveState(state);
+    // Its server's words go with it.
+    if (packLanguages.delete(id)) keepPackLanguages();
     accountsChanged();
+    // The copies of its files made for dragging go with it (drag-cache.ts).
+    if (dragPrepare?.accountId === id) stopPreparing();
+    await dragCache?.forget(id);
     // ⚠ The account's watcher goes with it. Nothing reconciled here before:
     // the process kept syncing with the signed-out account's token — the one
     // credential the user had just asked this computer to forget — until the
     // app restarted. Its pairs stay in pairs.json, inert (no account, no
     // watcher); see docs/DESKTOP.md on signing out vs Reconnect.
     await refreshPairs();
+    forgetUnusedFolders();
     if (!activeAccount(state)) {
       mainWindow?.destroy();
       mainWindow = null;
@@ -5207,14 +5669,20 @@ function wireIpc(): void {
   // list is handed to the explorer, which saves it asking again. (Before 0.70
   // the explorer did not find the storages itself: without this list the
   // window opened on an empty "/" and never issued a listing request.)
+  /** Accounts whose server did not answer when it was last asked for its storages. */
+  const unreachable = new Set<string>();
   ipcMain.handle('remote:storages', async (_e, accountId: string) => {
     const acc = state.accounts.find((a) => a.id === accountId);
     if (!acc) throw new Error('unknown account');
     const url = serverUrl(acc.serverUrl, '/api/files/manager');
     url.searchParams.set('action', 'index');
+    // A server that takes the connection and never answers is away too.
+    unreachable.add(acc.id);
     const res = await net.fetch(url.toString(), {
       headers: { Authorization: `Bearer ${acc.token}` },
+      signal: AbortSignal.timeout(10_000),
     });
+    if (!nobodyBehind(res.status)) unreachable.delete(acc.id);
     // ⚠ A 401 here is the server saying the token is dead, not "try again":
     // the window used to show "Can't reach" with a Try again that could never
     // work. Mark the account; the window asks the main process and offers
@@ -5222,7 +5690,42 @@ function wireIpc(): void {
     if (res.status === 401) markSignedOut(acc.id, 'the file listing was refused (HTTP 401)');
     if (!res.ok) throw new Error(`server said ${res.status}`);
     const body = (await res.json()) as { storages?: string[] };
-    return (body.storages ?? []).map((name) => ({ name }));
+    const names = body.storages ?? [];
+    if (names.join('\n') !== (acc.storages ?? []).join('\n')) {
+      acc.storages = names;
+      saveState(state);
+    }
+    return names.map((name) => ({ name }));
+  });
+
+  // ── without a server (src/offline.ts) ──
+  //
+  // What the window opens on: the storages as last listed, when there is
+  // something of this account on this computer; null when there is nothing.
+  ipcMain.handle('offline:storages', async (_e, accountId: string) => {
+    const acc = state.accounts.find((a) => a.id === accountId);
+    // A refusal, or an error of the server itself, is said as it is.
+    if (!acc || acc.signedOut || !unreachable.has(acc.id)) return null;
+    // At start the window can ask before the pair list was read.
+    if (knownPairs.length === 0) await refreshPairs();
+    const kept = offlinePairs(acc.id).map((p) => p.remote.slice(0, p.remote.indexOf('://')));
+    if (kept.length === 0) return null;
+    return [...new Set([...(acc.storages ?? []), ...kept])].map((name) => ({ name }));
+  });
+
+  ipcMain.handle('offline:list', (_e, accountId: string, remote: string) =>
+    offlineListing(offlinePairs(String(accountId)), normRemote(remote)));
+
+  ipcMain.handle('offline:open', async (_e, accountId: string, remote: string) => {
+    const found = await offlineFile(offlinePairs(String(accountId)), normRemote(remote));
+    if (found.kind !== 'file') return found.kind;
+    if (!opensAsDocument(found.local)) {
+      shell.showItemInFolder(found.local);
+      return 'shown';
+    }
+    const why = process.env.FILEX_TEST_NO_OPEN ? '' : await shell.openPath(found.local);
+    log('offline', why ? 'no program opened the file' : 'opened with the system\'s program', { path: found.local, why });
+    return why ? 'failed' : 'opened';
   });
 
   // #47 — ⌘K across every account on the rail. The mounted explorer holds a
@@ -5340,6 +5843,8 @@ function wireIpc(): void {
   const driveKey = (accountId: string, storage?: string) => `${accountId}\u0000${storage ?? ''}`;
 
   ipcMain.handle('drive:state', () => ({
+    // Not offered where the app may not run the system's mounter.
+    available: !masSandbox(CURRENT_CHANNEL),
     platform: process.platform,
     mounts: [...driveMounts.entries()].map(([key, m]) => {
       const accountId = key.split('\u0000')[0];
@@ -5350,6 +5855,7 @@ function wireIpc(): void {
   ipcMain.handle('drive:mount', async (_e, accountId: string, storage?: string): Promise<MountResult> => {
     const acc = state.accounts.find((a) => a.id === accountId);
     if (!acc) return { ok: false, problem: 'failed', detail: 'unknown account' };
+    if (masSandbox(CURRENT_CHANNEL)) return { ok: false, problem: 'failed', detail: 'not in the Mac App Store copy' };
     const res = await mountDrive(
       {
         platform: process.platform as DrivePlatform,
@@ -5720,90 +6226,84 @@ function wireIpc(): void {
     const acc = state.accounts.find((a) => a.id === accountId);
     if (!acc) throw new Error('unknown account');
     if (!dragCache || !Array.isArray(items) || items.length === 0) return { ready: false };
-    const key = readyKeyOf(acc.id, items);
-    if (dragReady?.key === key) return { ready: true, paths: dragReady.paths };
-
-    // A new selection cancels the previous preparation: the user has moved on,
-    // and two walks of two folder trees compete for the same network.
-    dragPrepare?.abort();
-    const ctrl = new AbortController();
-    dragPrepare = ctrl;
-    // At most four reports a second reach the window (dragfill.ts).
-    const reports = throttleReports<DragProgress>((pr) => {
-      if (!ctrl.signal.aborted) mainWindow?.webContents.send('drag:progress', pr);
-    });
-    const res = await dragCache.prepare(
-      items,
-      {
-        accountId: acc.id,
-        serverUrl: acc.serverUrl,
-        token: acc.token,
-        mirrorFor: (remote) => mirrorPathFor(acc.id, remote),
-        onProgress: (pr) => reports.push(pr, pr.finished === true),
-      },
-      ctrl.signal,
-    );
-    if (dragPrepare === ctrl) dragPrepare = null;
-    if (res.ready) dragReady = { key, paths: res.paths };
+    const res = await prepareDrag(acc, items).done;
     // The paths travel back with the answer: the page is ours, a local path is
     // not a secret (Settings shows the mirror roots), and a contract whose
     // result can be looked at is one that can be MEASURED — the OS drag loop
     // itself cannot be driven from a script.
-    return { ready: res.ready, error: res.error, paths: res.ready ? res.paths : [] };
+    return res;
+  });
+
+  // The mouse button came up while drag:start was still at work: there is no
+  // gesture left to hand to the OS (drag-start.ts).
+  ipcMain.handle('drag:release', () => {
+    if (dragGesture) dragGesture.released = true;
   });
 
   ipcMain.handle('drag:start', async (e, accountId: string, items: DragItem[]) => {
     const acc = state.accounts.find((a) => a.id === accountId);
     if (!acc || !dragCache || !Array.isArray(items) || items.length === 0) return false;
-
-    // Route 1 — the bytes are already here. Hand the OS the real files: correct
-    // for every drop target, including an application that reads the file the
-    // moment it arrives.
-    //
-    // ⚠ Every path is re-checked rather than trusted from prepare(): a drop
-    // completed as a MOVE takes the cache entry with it, and a drag started on
-    // a path that is gone is a gesture that silently does nothing.
-    const key = readyKeyOf(acc.id, items);
-    if (dragReady?.key === key && dragReady.paths.length > 0 && dragReady.paths.every((f) => fs.existsSync(f))) {
-      // Logged like route 2 is, so which copies went to which account's drag
-      // can be read back (search-e2e.mjs does).
-      dragLog('prepared copies', { account: acc.id, paths: dragReady.paths });
-      beginOsDrag(e.sender, dragReady.paths);
-      return 'files';
+    if (dragGesture) dragGesture.released = true;
+    const gesture: Gesture = { released: false };
+    dragGesture = gesture;
+    // The preparation of THIS drag, once it has ended.
+    let prepared: Prepared | null = null;
+    try {
+      return await startDrag(items, gesture, {
+        prepare: () => {
+          const run = prepareDrag(acc, items);
+          void run.done.then((res) => {
+            prepared = res;
+          });
+          return run;
+        },
+        // The App Sandbox: nobody can see where a stand-in lands (channel.ts → masSandbox).
+        standIns: masSandbox(CURRENT_CHANNEL) ? null : () => layStandIns(acc, items, () => prepared),
+        hand: (paths, kind) => {
+          // Logged either way, so which copies went to which account's drag can
+          // be read back (search-e2e.mjs does).
+          dragLog(kind === 'files' ? 'prepared copies' : 'handing over stand-ins', { account: acc.id, paths });
+          beginOsDrag(e.sender, paths);
+          dragLog('os drag returned', { note: 'on Windows this means the user has let go' });
+        },
+        say: (pr) => mainWindow?.webContents.send('drag:progress', pr),
+      });
+    } finally {
+      if (dragGesture === gesture) dragGesture = null;
     }
+  });
 
-    // Route 2 — placeholders. Empty stand-ins copy in microseconds, so the drag
-    // starts NOW whatever the size; we then find where they landed and put the
-    // real bytes there. See dropwatch.ts for what this can and cannot see.
+  /**
+   * Stand-ins, for files that are not here yet: empty ones copy in
+   * microseconds, so the drag starts NOW whatever the size; we then find where
+   * they landed and put the real bytes there. See dropwatch.ts for what this
+   * can and cannot see. `prepared`: how this drag's preparation ended, if it has.
+   *
+   * ⚠⚠ THE WATCHER GOES UP FIRST, AND IT IS NOT A STYLE CHOICE.
+   * `startDrag` hands control to the operating system's own drag loop, and on
+   * Windows that loop is MODAL: the call does not return until the user lets
+   * go. Arming the watcher after it therefore arms it after the drop has
+   * already happened — the creation event is long gone, nothing is ever
+   * found, and what the user dropped stays exactly as the shell left it: EMPTY.
+   * (Measured 2026-08-29, the maintainer, translated from Turkish: "I drag a
+   * folder onto the desktop and its insides still come over empty".)
+   */
+  const layStandIns = async (
+    acc: Account,
+    items: DragItem[],
+    prepared: () => Prepared | null,
+  ): Promise<{ paths: string[]; ready: Promise<unknown>; discard: () => void }> => {
     dragDropCancel();
-    const session = await createPlaceholders(dragCache.rootDir, acc.id, items);
+    const cache = dragCache!;
+    const session = await createPlaceholders(cache.rootDir, acc.id, items);
     dragLog('stand-ins', { dir: session.dir, names: session.paths.map((p) => path.basename(p)) });
-    // ⚠⚠ THE WATCHER GOES UP FIRST, AND IT IS NOT A STYLE CHOICE.
-    // `startDrag` hands control to the operating system's own drag loop, and on
-    // Windows that loop is MODAL: the call does not return until the user lets
-    // go. Arming the watcher after it therefore arms it after the drop has
-    // already happened — the creation event is long gone, nothing is ever
-    // found, and the folder the user dropped stays exactly as the shell left
-    // it: EMPTY. (Measured 2026-08-29, the maintainer, translated from Turkish: "I drag a
-    // folder onto the desktop and its insides still come over empty". Single
-    // files worked because a small selection is prepared in the background and
-    // handed over as a real file, which needs no watcher at all — that is why
-    // this only ever showed up on folders.)
     const watch = watchForDrop({
       names: session.paths.map((p) => path.basename(p)),
-      ignoreDirs: [dragCache.rootDir],
+      ignoreDirs: [cache.rootDir],
       timeoutMs: 60_000,
     });
     dragDrop = { cancel: watch.cancel, dir: session.dir };
-    // ⚠ Wait for the watchers to be UP, not merely asked for. Bounded, because
-    // a drag that never starts is worse than one whose first moments are
-    // unwatched: if the worker cannot arm in two seconds, go anyway and let the
-    // timeout report it.
-    await Promise.race([watch.ready, new Promise((r) => setTimeout(r, 2000))]);
-    dragLog('watching', { roots: localDriveRoots(), ignore: dragCache.rootDir });
-
-    beginOsDrag(e.sender, session.paths);
-    dragLog('os drag returned', { note: 'on Windows this means the user has let go' });
+    const ready = watch.ready.then(() => dragLog('watching', { roots: dropRoots(), ignore: cache.rootDir }));
     void watch.promise
       .then(async (loc) => {
         dragLog('watch result', loc ?? 'not found');
@@ -5819,26 +6319,33 @@ function wireIpc(): void {
           // this window (an internal move — normal, and dragDropCancel already
           // ran) or it went into an application, which never writes a file.
           // Saying so is the honest end; pretending it worked is not.
-          if (!cancelled) mainWindow?.webContents.send('drag:progress', { done: 0, total: items.length, finished: true, error: 'drop_not_found' });
+          // Not when the files are ready by now, or on their way, or could not
+          // be had: the window has said so. Stopped, or too large to be kept
+          // ready, it has not.
+          const res = prepared();
+          if (!cancelled && res && !res.ready && (res.error === CANCELLED || res.error === 'too_large')) mainWindow?.webContents.send('drag:progress', { done: 0, total: items.length, finished: true, error: 'drop_not_found' });
           return;
         }
         // Its own Stop, whatever other drop is being filled in (dragfill.ts
         // DragFills), and its reports to the window at most four a second.
+        const whole = prepared();
+        stopPreparing();
         const fill = dragFills.begin();
         fill.report({ done: 0, total: items.length, name: loc.name, dropped: loc.dir });
         dragLog('filling in', { dir: loc.dir, items: items.length, fill: fill.id });
         const res = await fulfilDrop(
-          dragCache!,
+          cache,
           loc.dir,
           items,
           {
-            accountId: acc.id,
-            serverUrl: acc.serverUrl,
-            token: acc.token,
-            mirrorFor: (remote) => mirrorPathFor(acc.id, remote),
-            onProgress: (pr) => fill.report({ ...pr, dropped: loc.dir }),
+            ...dragContext(acc),
+            // A failure is said below, with the folder it was dropped in.
+            onProgress: (pr) => {
+              if (!pr.error) fill.report({ ...pr, dropped: loc.dir });
+            },
           },
           fill.signal,
+          whole?.ready ? whole : undefined,
         ).finally(() => fill.end());
         // Stopped by the person: the explorer has already said so (DragFills.stop).
         if (!res.ok && res.error === CANCELLED) {
@@ -5854,7 +6361,7 @@ function wireIpc(): void {
           // Turkish: "the filex you opened is throwing an error"). The failure is
           // reported where the user is looking (the explorer's toast) and, if the
           // window is not in front, as an OS notification they can ignore.
-          const body = syncText('dragFailedBody', { dir: loc.dir, err: res.error ?? '' });
+          const body = syncText('dragFailedBody', { dir: loc.dir, err: bilingual('drag', DRAG_ERROR_WORDS, res.error ?? 'failed', spoken()) });
           mainWindow?.webContents.send('drag:progress', {
             done: 0,
             total: items.length,
@@ -5872,14 +6379,22 @@ function wireIpc(): void {
         if (dragDrop?.dir === session.dir) dragDrop = null;
       });
 
-    return 'placeholder';
-  });
+    return {
+      paths: session.paths,
+      ready,
+      discard: () => {
+        if (dragDrop?.dir === session.dir) dragDropCancel();
+      },
+    };
+  };
 
   // The drag ended inside our own window (an internal move): stop watching the
   // drives and take the stand-ins away. Without this the watcher would sit
   // there for its whole timeout after every in-app drag.
   ipcMain.handle('drag:cancel', () => {
     dragDropCancel();
+    if (dragGesture) dragGesture.released = true;
+    stopPreparing();
     return true;
   });
 
@@ -5890,7 +6405,7 @@ function wireIpc(): void {
   ipcMain.handle('drag:stop', () => {
     const stopped = dragFills.stop();
     dragLog('stop pressed', stopped ?? 'no drop is being filled in');
-    return stopped !== null;
+    return stopped !== null || stopPreparing(CANCELLED);
   });
 
   // ── selective sync — the explorer's "keep on this computer" menu ──
@@ -6060,12 +6575,10 @@ function wireIpc(): void {
     // second press of "Change…" meanwhile started a second move of the same
     // mirrors.
     if (rootMoves.has(acc.id)) return publicState();
-    const def = acc.syncRoot ?? defaultSyncRoot(acc);
-    await fs.promises.mkdir(def, { recursive: true });
     const newRoot = await pickSyncFolder({
       title: syncText('rootTitle'),
       buttonLabel: syncText('rootButton'),
-      defaultPath: def,
+      defaultPath: await syncRootStart(acc),
     });
     if (!newRoot || newRoot === acc.syncRoot) return publicState();
     const oldRoot = acc.syncRoot ?? null;
@@ -6082,6 +6595,7 @@ function wireIpc(): void {
       // tellUser logs, honours the FILEX_NO_BROWSER hook the rest of this file
       // uses, and does not freeze anything.
       await tellUser('error', syncText('rootTitle'), syncText('rootNested'));
+      forgetUnusedFolders();
       return publicState();
     }
     if (oldRoot) {
@@ -6194,6 +6708,7 @@ function wireIpc(): void {
     acc.syncRoot = newRoot;
     saveState(state);
     await refreshPairs();
+    forgetUnusedFolders();
     return publicState();
   });
 
@@ -6231,6 +6746,37 @@ function wireIpc(): void {
     appKinds.choices = {};
     saveAppKinds();
     return openWithPublicState();
+  });
+
+  // "Send to filex" (src/send.ts). Only the main window's page asks: what a
+  // batch holds came from the system's menu, and these hand it over by id.
+  const fromMain = (e: Electron.IpcMainInvokeEvent) => {
+    if (e.sender !== mainWindow?.webContents) throw new Error('not available');
+  };
+  ipcMain.handle('send:pending', (e) => {
+    fromMain(e);
+    return pendingSend();
+  });
+  ipcMain.handle('send:take', (e, id: string) => {
+    fromMain(e);
+    return takeSend(String(id));
+  });
+  ipcMain.handle('send:files', (e, id: string, from: number) => {
+    fromMain(e);
+    return fillSendInput(e.sender, String(id), Math.max(0, Math.trunc(Number(from) || 0)));
+  });
+  ipcMain.handle('send:end', (e, id: string) => {
+    fromMain(e);
+    endSend(String(id));
+  });
+  ipcMain.handle('send:menu', () => sendMenuState());
+  ipcMain.handle('send:setMenu', async (_e, on: boolean) => {
+    if (sendMenuRoute() === 'linux') {
+      state.sendMenuOff = on !== true;
+      saveState(state);
+      await registerLinuxSendMenu();
+    } else await setMacSendMenu(on === true);
+    return sendMenuState();
   });
 
   // #184 — an "Open with filex" window's page (preload-editor `filexOutside`).
@@ -6280,7 +6826,7 @@ function wireIpc(): void {
 if (!app.requestSingleInstanceLock()) {
   app.exit(0);
 } else {
-  app.on('second-instance', (_e, argv) => {
+  app.on('second-instance', (_e, argv, cwd) => {
     // ⚠ A second launch carries EITHER a sign-in deep link OR documents to
     // open, and until "Open with filex" existed the else-branch here was
     // "someone ran the app again, show them the window". Double-clicking a
@@ -6288,7 +6834,11 @@ if (!app.requestSingleInstanceLock()) {
     // raise the file manager and forget the document.
     const { deepLinks, files } = classifyArgv(argv, { defaultApp: process.defaultApp });
     for (const link of deepLinks) void handleDeepLink(link);
-    if (files.length) queueOpenWith(files);
+    // "Send to filex": the files on this line are to be sent, not opened.
+    const sends = sendPathsFrom(argv, { defaultApp: process.defaultApp, cwd });
+    if (sends?.length) queueSend(sends, mayBeCut(argv));
+    else if (sends) route();
+    else if (files.length) queueOpenWith(files);
     else if (!deepLinks.length) route();
   });
   app.on('open-url', (e, url) => {
@@ -6375,7 +6925,14 @@ if (!app.requestSingleInstanceLock()) {
 
     registerAppProtocol();
     installCertificateCheck();
+    installPermissions();
     state = loadState();
+    if (folderAccess) {
+      // Before any engine starts: it reaches what this process has open.
+      const refused = folderAccess.openAll(state.folderBookmarks ?? {});
+      engineOpensFolders(() => Object.values(state.folderBookmarks ?? {}));
+      if (refused.length) log('sync', 'the system no longer opens a picked folder', { refused });
+    }
     {
       // Said once, at start: the sign-in window explains it to the user, and
       // this is what a bug report carries (src/keychain.ts).
@@ -6424,11 +6981,12 @@ if (!app.requestSingleInstanceLock()) {
     // ⚠ Explorer reads these copies on the drop, so they sit where Explorer
     // sees the same path — not in userData on the Store build (src/channel.ts).
     dragCache = new DragOutCache(path.join(explorerVisibleRoot(CURRENT_CHANNEL, app.getPath('userData'), app.getPath('home')), 'drag-cache'));
-    void dragCache.sweep();
+    void dragCache.sweep(state.accounts.map((a) => a.id));
     // "Open with filex" session records. Under userData for the same reason the
     // drag cache is: a folder the OS may empty at any moment is not a place to
     // keep the only note of where an unfinished edit has to go home to.
     sessionStore = new SessionStore(path.join(app.getPath('userData'), 'openwith'));
+    loadPackLanguages();
     wireIpc();
     buildTray();
     // The bell, read by a process that can put something on screen. Started
@@ -6440,6 +6998,7 @@ if (!app.requestSingleInstanceLock()) {
     // What the servers' apps open, and the OS told it (app-kinds.ts) - again
     // every half hour, for an app installed or removed on a server meanwhile.
     void refreshAppKinds({ maxAgeMs: 0 });
+    assertSendMenu();
     setInterval(() => void refreshAppKinds({ maxAgeMs: APP_KINDS_REFRESH_MS }), APP_KINDS_REFRESH_MS).unref?.();
     // Whether this build can swap itself decides WHICH updater to wire, so it
     // runs first.
@@ -6462,6 +7021,9 @@ if (!app.requestSingleInstanceLock()) {
     // Windows/Linux deliver BOTH the launch deep link and the documents to open
     // as argv entries.
     const launch = classifyArgv(process.argv, { defaultApp: process.defaultApp });
+    const sends = sendPathsFrom(process.argv, { defaultApp: process.defaultApp });
+    // Files to send are not files to open. (No path at all: an ordinary start.)
+    if (sends) launch.files = [];
     // ⚠ A launch that came from double-clicking a document must not also throw
     // the file manager at the user: they asked for one window, and it is the
     // editor. Measured against the old unconditional route(): opening a .docx
@@ -6471,6 +7033,7 @@ if (!app.requestSingleInstanceLock()) {
     if (
       !launch.files.length &&
       !openWithQueue.length &&
+      !sends?.length &&
       !process.argv.includes(HIDDEN_FLAG) &&
       !process.argv.includes(UPDATED_FLAG)
     ) {
@@ -6489,6 +7052,7 @@ if (!app.requestSingleInstanceLock()) {
       // watchers only when it had to change it.
       void checkStoredWindow();
       queueOpenWith(launch.files);
+      if (sends?.length) queueSend(sends, mayBeCut(process.argv));
       armOpenWith();
       // What a previous run left on the server: copies to remove, and edits
       // that never made it home.
@@ -6504,6 +7068,7 @@ if (!app.requestSingleInstanceLock()) {
     // after the app is gone, which is both surprising and impossible to stop
     // from the UI that no longer exists.
     supervisor?.stopAll();
+    folderAccess?.closeAll();
     sleepGuard?.release();
   });
 

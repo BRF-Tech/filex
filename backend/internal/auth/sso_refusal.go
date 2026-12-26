@@ -90,9 +90,16 @@ const (
 	// person opens the link the sign-up mailed. The password sign-in's answer
 	// for it.
 	SSOReasonEmailUnconfirmed = "email_unconfirmed"
+	// SSOReasonAddressUnconfirmed: the account with this address (in the
+	// tenant the sign-in is for) got the address from the person using it, and
+	// nobody confirmed whose it is, so it is not given to the person the
+	// provider named (AccountByAddress). An administrator confirms the address
+	// on the account's page. Same string as ReasonAddressUnconfirmed; written
+	// out so the web gate can read it.
+	SSOReasonAddressUnconfirmed = "address_unconfirmed"
 	// SSOReasonIdentityMismatch: the account with this address (in the
-	// tenant the sign-in is for) is bound to ANOTHER SSO identity (issuer,
-	// sub): the same address, someone else, or the same person after the
+	// tenant the sign-in is for) is bound to ANOTHER identity of the provider
+	// (oidc: issuer and sub; the others: ClaimByAddress): the same address, someone else, or the same person after the
 	// identity provider gave them a new identity. An administrator can remove
 	// the account's SSO bind (docs/SSO.md).
 	SSOReasonIdentityMismatch = "identity_mismatch"
@@ -109,15 +116,16 @@ func TellsRefusal(cfg map[string]any) bool {
 }
 
 // RefusalToTell is ErrUnauthorized carrying the reason of a refusal the
-// person may be told (SSOReason): the first-login rule's two, or a forbidden
-// account. Anything else is plain ErrUnauthorized. Every caller that asks
+// person may be told (SSOReason): the first-login rule's two, an address
+// nobody confirmed (AccountByAddress), an account of another person of the
+// provider (ClaimByAddress), or a forbidden account. Anything else is plain ErrUnauthorized. Every caller that asks
 // errors.Is(err, ErrUnauthorized) - the login chain, the file protocols, the
 // auth middleware - still reads it as a refusal.
 func RefusalToTell(refusal error) error {
 	var fl *FirstLoginRefusal
 	if errors.As(refusal, &fl) {
 		switch fl.Reason {
-		case ReasonAutoCreateOff, ReasonGroupNotAllowed, ReasonForbiddenAccount:
+		case ReasonAutoCreateOff, ReasonGroupNotAllowed, ReasonAddressUnconfirmed, SSOReasonIdentityMismatch, ReasonForbiddenAccount:
 			return &SSORefusalError{Reason: fl.Reason, Err: ErrUnauthorized}
 		}
 	}
@@ -126,7 +134,8 @@ func RefusalToTell(refusal error) error {
 
 // RefusedAfterPassword is how a password provider (LDAP, PAM, Windows)
 // answers a person whose password was RIGHT but who may not sign in here:
-// the first-login rule refused them, or the operating system named a system
+// the first-login rule refused them, nobody confirmed the address of the
+// account they would sign in to, or the operating system named a system
 // account only once the password was in.
 //
 // ⚠⚠ By default it is plain ErrUnauthorized - the answer a wrong password
@@ -167,7 +176,8 @@ func SSORefused(reason string, err error) error {
 // SSOReason is the code the sign-in page may show for a failed SSO sign-in,
 // or "" for the one generic answer (see the block comment above): an error
 // wrapped by SSORefused, or a first-login refusal for auto_create /
-// allowed_groups. Anything else, including an account of another tenant, is
+// allowed_groups / an address nobody confirmed / an account of another person
+// of the provider. Anything else, including an account of another tenant, is
 // "".
 func SSOReason(err error) string {
 	var r *SSORefusalError
@@ -177,7 +187,7 @@ func SSOReason(err error) string {
 	var fl *FirstLoginRefusal
 	if errors.As(err, &fl) {
 		switch fl.Reason {
-		case ReasonAutoCreateOff, ReasonGroupNotAllowed:
+		case ReasonAutoCreateOff, ReasonGroupNotAllowed, ReasonAddressUnconfirmed, SSOReasonIdentityMismatch:
 			return fl.Reason
 		}
 	}

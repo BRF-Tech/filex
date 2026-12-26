@@ -133,12 +133,24 @@ func (r *Resolver) IssueExport(ctx context.Context, req IssueExportRequest) (*Is
 // does not expose one), in which case an export WITH an allow-list is refused —
 // a restriction that cannot be evaluated must not be treated as satisfied.
 func (r *Resolver) Export(ctx context.Context, path string, remote net.IP) (*Principal, *model.NFSExport, error) {
+	var more *model.NFSExport
+	p, err := r.judge(ctx, func(ctx context.Context) (p *Principal, err error) {
+		p, more, err = r.export(ctx, path, remote)
+		return p, err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return p, more, nil
+}
+
+func (r *Resolver) export(ctx context.Context, path string, remote net.IP) (*Principal, *model.NFSExport, error) {
 	secret := strings.TrimPrefix(strings.TrimSpace(path), exportPathPrefix)
 	secret = strings.Trim(secret, "/")
 	if secret == "" || strings.Contains(secret, "/") {
 		return nil, nil, ErrUnauthorized
 	}
-	e, err := r.Store.GetNFSExport(ctx, HashExportSecret(secret))
+	e, err := r.store(ctx).GetNFSExport(ctx, HashExportSecret(secret))
 	if err != nil || e == nil || !e.Usable(time.Now()) {
 		return nil, nil, ErrUnauthorized
 	}
@@ -146,7 +158,7 @@ func (r *Resolver) Export(ctx context.Context, path string, remote net.IP) (*Pri
 		return nil, nil, ErrUnauthorized
 	}
 
-	u, err := r.Store.GetUser(ctx, e.UserID)
+	u, err := r.store(ctx).GetUser(ctx, e.UserID)
 	if err != nil || u == nil {
 		return nil, nil, ErrUnauthorized
 	}
@@ -154,7 +166,7 @@ func (r *Resolver) Export(ctx context.Context, path string, remote net.IP) (*Pri
 	// not expiry.
 	var tok *model.APIToken
 	if e.APITokenID != nil {
-		tok, err = r.Store.GetAPITokenByID(ctx, *e.APITokenID)
+		tok, err = r.store(ctx).GetAPITokenByID(ctx, *e.APITokenID)
 		if err != nil || tok == nil {
 			return nil, nil, ErrUnauthorized
 		}

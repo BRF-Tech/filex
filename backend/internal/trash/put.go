@@ -14,9 +14,12 @@ package trash
 // to decide — and to fire the hook that matches what actually happened.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"path"
 	"strings"
 
@@ -51,6 +54,10 @@ type Outcome struct {
 	// Files is the number of objects moved. 1 for a plain file; for a folder
 	// on an object store it is the number of contained objects.
 	Files int
+	// Left is what a delete that failed had moved and could not put back
+	// (Undo). ⚠ The caller hands it to protocolsync.Syncer.Left, or nobody
+	// would find it again.
+	Left []Stray
 }
 
 // Supported reports whether Put can keep what it is given on drv: the driver
@@ -78,13 +85,23 @@ func Supported(drv storage.Driver) bool {
 //
 // Folder-marker objects (`<prefix>` / `<prefix>/`, which filex's Mkdir writes
 // on S3) are cleaned up best-effort once the contents are safe.
+//
+// A folder that goes object by object can fail with half of it in the trash.
+// What had moved is put back then (Undo), and the error is the delete's.
 func Put(ctx context.Context, drv storage.Driver, rel string) (Outcome, error) {
-	return PutAt(ctx, drv, rel, "")
+	key := NewKey(path.Base(strings.TrimRight(rel, "/")))
+	out, err := PutAt(ctx, drv, rel, key)
+	if err != nil && !errors.Is(err, ErrUnsupported) && !IsTrashPath(rel) {
+		out.Left = Undo(context.WithoutCancel(ctx), drv, rel, key)
+	}
+	return out, err
 }
 
 // PutAt is Put under a key the caller chose (NewKey), "" for a fresh one: a
 // queued delete writes the key down before the first byte moves, so a run
-// that carries it on after a restart uses the same one (ops.trashItem).
+// that carries it on after a restart uses the same one (ops.trashItem). It
+// does not put back what a failed run had moved: that is the caller's to
+// decide (Undo).
 func PutAt(ctx context.Context, drv storage.Driver, rel, key string) (Outcome, error) {
 	rel = strings.TrimRight(rel, "/")
 	if rel == "" {
@@ -120,7 +137,7 @@ func PutAt(ctx context.Context, drv storage.Driver, rel, key string) (Outcome, e
 		if errors.Is(err, storage.ErrMoveAcross) {
 			return Outcome{}, err
 		}
-		if !errors.Is(err, storage.ErrNotFound) {
+		if !storage.Gone(err) {
 			// Could still be an object-store folder: no object sits at the
 			// prefix, so the rename fails while the contents are perfectly
 			// real. Fall through to the per-object walk and only surface
@@ -153,7 +170,7 @@ func PutAt(ctx context.Context, drv storage.Driver, rel, key string) (Outcome, e
 		return copyThenDelete(ctx, copier, deleter, rel, key)
 	}); err == nil {
 		return Outcome{Key: key, Trashed: true, Files: 1}, nil
-	} else if !errors.Is(err, storage.ErrNotFound) {
+	} else if !storage.Gone(err) {
 		out, werr := putChildren(ctx, drv, rel, key, nil, copier, deleter, err)
 		if werr != nil {
 			return Outcome{}, werr
@@ -237,7 +254,7 @@ func putChildren(ctx context.Context, drv storage.Driver, rel, key string,
 		dst := key + "/" + strings.TrimPrefix(fp, prefix)
 		if mover != nil {
 			if err := mover.Move(ctx, fp, dst); err != nil {
-				if errors.Is(err, storage.ErrNotFound) {
+				if storage.Gone(err) {
 					tally.Done(1) // gone already: nothing left to do for it
 					continue
 				}
@@ -245,7 +262,7 @@ func putChildren(ctx context.Context, drv storage.Driver, rel, key string,
 			}
 		} else {
 			if err := copyThenDelete(ctx, copier, deleter, fp, dst); err != nil {
-				if errors.Is(err, storage.ErrNotFound) {
+				if storage.Gone(err) {
 					tally.Done(1)
 					continue
 				}
@@ -278,6 +295,32 @@ func TakeBack(ctx context.Context, drv storage.Driver, trashKey, origPath string
 	if trashKey == "" || origPath == "" {
 		return errors.New("trash: empty path")
 	}
+	// What the trash holds, before anything moves: all of it goes back there
+	// when the restore fails. Only onto a path nothing was at; what stood there
+	// already is not told from what this call brought.
+	undo := func() {}
+	look := func() {
+		whole, folders, err := walkTree(ctx, drv, trashKey, false)
+		if err != nil {
+			if o, serr := drv.Stat(ctx, trashKey); serr != nil || o.Kind == storage.KindDirectory {
+				slog.Warn("trash restore: the folder could not be listed; if the restore stops half way it is not undone",
+					slog.String("key", trashKey), slog.String("err", err.Error()))
+			}
+			return
+		}
+		if len(whole) == 0 {
+			return
+		}
+		if _, err := drv.Stat(ctx, origPath); storage.Gone(err) {
+			undo = func() { putBack(storage.WithTally(ctx, nil), drv, trashKey, origPath, whole, folders) }
+		}
+	}
+	// ⚠ A walk of the whole folder, under the storage's gate: not for a storage
+	// that renames it in one call, unless that failed and so moved nothing.
+	steps := movesInSteps(drv)
+	if steps {
+		look()
+	}
 	err := countAttempt(ctx, func(ctx context.Context) error { return relocate(ctx, drv, trashKey, origPath) })
 	if err == nil {
 		return nil
@@ -285,9 +328,15 @@ func TakeBack(ctx context.Context, drv storage.Driver, trashKey, origPath string
 	if errors.Is(err, storage.ErrMoveAcross) {
 		return err
 	}
+	if !steps && !storage.Gone(err) {
+		look()
+	}
 	// Either genuinely missing, or a folder that only exists as its contents.
 	files, werr := walkFiles(ctx, drv, trashKey, false)
 	if werr != nil || len(files) == 0 {
+		if !storage.Gone(err) {
+			undo()
+		}
 		return err
 	}
 	tally := storage.TallyOf(ctx)
@@ -302,7 +351,8 @@ func TakeBack(ctx context.Context, drv storage.Driver, trashKey, origPath string
 	for _, fp := range files {
 		dst := origPath + "/" + strings.TrimPrefix(fp, prefix)
 		if rerr := relocate(walk, drv, fp, dst); rerr != nil {
-			if !errors.Is(rerr, storage.ErrNotFound) {
+			if !storage.Gone(rerr) {
+				undo()
 				return fmt.Errorf("restore %q: %w", fp, rerr)
 			}
 			// One object gone out of band is survivable; the rest is real.
@@ -322,6 +372,129 @@ func TakeBack(ctx context.Context, drv storage.Driver, trashKey, origPath string
 	deleter, ok := drv.(storage.Deleter)
 	cleanupMarkers(ctx, deleter, ok, trashKey)
 	return nil
+}
+
+// movesInSteps reports whether drv can fail to move a folder with a part of it
+// moved: it moves one object at a time, or copies, or is a WebDAV server, which
+// may do either behind its one MOVE.
+func movesInSteps(drv storage.Driver) bool {
+	_, renames := drv.(storage.Mover)
+	return !renames || storage.ObjectByObject(drv) || drv.Name() == "webdav"
+}
+
+// putBack undoes a restore that stopped half way: the entry stays in the trash,
+// so all of the folder does, and what is left of it at origPath would stand in
+// the way of the next try. files and folders are what trashKey held before, and
+// nothing was at origPath.
+//
+// ⚠ Nothing is deleted that is not in the trash too, byte for byte, and no
+// folder that has anything in it: somebody may have written there meanwhile. A
+// file of a name the folder did not have stays where it is, and so does one
+// that is not what the trash holds. One written over a file that had left the
+// trash goes into the trash in its place, and comes back with the folder. A
+// file that could not be put back stays and is logged; a folder that stays is
+// not.
+func putBack(ctx context.Context, drv storage.Driver, trashKey, origPath string, files, folders []string) {
+	trashKey, origPath = strings.Trim(trashKey, "/"), strings.Trim(origPath, "/")
+	failed := func(p string, err error) {
+		if err != nil && !storage.Gone(err) {
+			slog.Warn("trash restore: an item did not go back into the trash",
+				slog.String("path", p), slog.String("trash", trashKey), slog.String("err", err.Error()))
+		}
+	}
+	out, _, err := walkTree(ctx, drv, origPath, true)
+	if err != nil {
+		failed(origPath, err)
+		return
+	}
+	left := make(map[string]bool, len(out))
+	for _, p := range out {
+		left[p] = true
+	}
+	deleter, _ := drv.(storage.Deleter)
+	back := func(at, key string) {
+		_, err := drv.Stat(ctx, key)
+		switch {
+		case storage.Gone(err):
+			failed(at, relocate(ctx, drv, at, key))
+		case err != nil:
+			failed(at, err)
+		case deleter == nil:
+			failed(at, ErrUnsupported)
+		default:
+			// Copied, and its source not taken away.
+			if err := sameBytes(ctx, drv, at, key); err != nil {
+				failed(at, err)
+				return
+			}
+			failed(at, deleter.Delete(ctx, at))
+		}
+	}
+	for _, fp := range files {
+		if at := origPath + strings.TrimPrefix(fp, trashKey); left[at] {
+			back(at, fp)
+		}
+	}
+	folders = append([]string{trashKey}, folders...)
+	for i := len(folders) - 1; i >= 0; i-- { // deepest first
+		at := origPath + strings.TrimPrefix(folders[i], trashKey)
+		if storage.ObjectByObject(drv) {
+			// Its folders are what is in them, and a marker no listing shows.
+			if _, err := drv.Stat(ctx, at+"/"+storage.EmptyMarker); err == nil {
+				back(at+"/"+storage.EmptyMarker, folders[i]+"/"+storage.EmptyMarker)
+			}
+		} else {
+			_ = storage.RemoveEmptyDir(ctx, drv, at) // not made, or not empty
+		}
+	}
+}
+
+// sameBytes answers nil when a and b hold the same content, all of it read: a
+// connection that broke off ends a read as the end of the file does.
+func sameBytes(ctx context.Context, drv storage.Driver, a, b string) error {
+	oa, err := drv.Stat(ctx, a)
+	if err != nil {
+		return err
+	}
+	ob, err := drv.Stat(ctx, b)
+	if err != nil {
+		return err
+	}
+	if oa.Size != ob.Size {
+		return fmt.Errorf("%q is not what is in the trash", a)
+	}
+	ra, err := drv.Read(ctx, a)
+	if err != nil {
+		return err
+	}
+	defer ra.Close()
+	rb, err := drv.Read(ctx, b)
+	if err != nil {
+		return err
+	}
+	defer rb.Close()
+	ba, bb := make([]byte, 64<<10), make([]byte, 64<<10)
+	var read int64
+	for {
+		na, ea := io.ReadFull(ra, ba)
+		nb, eb := io.ReadFull(rb, bb)
+		if !bytes.Equal(ba[:na], bb[:nb]) {
+			return fmt.Errorf("%q is not what is in the trash", a)
+		}
+		read += int64(na)
+		enda := errors.Is(ea, io.EOF) || errors.Is(ea, io.ErrUnexpectedEOF)
+		endb := errors.Is(eb, io.EOF) || errors.Is(eb, io.ErrUnexpectedEOF)
+		switch {
+		case ea != nil && !enda:
+			return ea
+		case eb != nil && !endb:
+			return eb
+		case enda && endb && read != oa.Size:
+			return fmt.Errorf("%q: read %d of %d bytes", a, read, oa.Size)
+		case enda && endb:
+			return nil
+		}
+	}
 }
 
 // Relocate moves one item the way Put does: a native rename, or a copy and
@@ -350,7 +523,7 @@ func copyThenDelete(ctx context.Context, copier storage.Copier, deleter storage.
 	if err := copier.Copy(ctx, src, dst); err != nil {
 		return err
 	}
-	if err := deleter.Delete(ctx, src); err != nil && !errors.Is(err, storage.ErrNotFound) {
+	if err := deleter.Delete(ctx, src); err != nil && !storage.Gone(err) {
 		return err
 	}
 	return nil
@@ -382,7 +555,13 @@ func cleanupMarkers(ctx context.Context, deleter storage.Deleter, ok bool, rel s
 // passes false because it is deliberately walking INSIDE the trash — with the
 // skip unconditional, restoring a folder found nothing and silently gave up.
 func walkFiles(ctx context.Context, drv storage.Driver, root string, skipTrash bool) ([]string, error) {
-	var out []string
+	files, _, err := walkTree(ctx, drv, root, skipTrash)
+	return files, err
+}
+
+// walkTree is walkFiles with the folders below root too, each before what is in
+// it.
+func walkTree(ctx context.Context, drv storage.Driver, root string, skipTrash bool) (out, folders []string, _ error) {
 	var walk func(string, int) error
 	walk = func(dir string, depth int) error {
 		if depth > maxWalkDepth {
@@ -404,6 +583,7 @@ func walkFiles(ctx context.Context, drv storage.Driver, root string, skipTrash b
 				continue
 			}
 			if o.Kind == storage.KindDirectory {
+				folders = append(folders, p)
 				if err := walk(p, depth+1); err != nil {
 					return err
 				}
@@ -417,9 +597,9 @@ func walkFiles(ctx context.Context, drv storage.Driver, root string, skipTrash b
 		return nil
 	}
 	if err := walk(root, 0); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return out, nil
+	return out, folders, nil
 }
 
 // IsTrashPath reports whether rel is the trash bucket or lives inside it

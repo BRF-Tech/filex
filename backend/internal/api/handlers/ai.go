@@ -127,19 +127,6 @@ type aiUploadBody struct {
 	Path          string `json:"path"`
 	Content       string `json:"content,omitempty"`        // UTF-8 text
 	ContentBase64 string `json:"content_base64,omitempty"` // binary
-	// AllowPlaintext: the caller knows `path` is in an end-to-end encrypted
-	// folder and stores the bytes there UNENCRYPTED on purpose. Without it
-	// such a write answers 409 E2E_PLAINTEXT_REFUSED (ai_e2e.go).
-	AllowPlaintext bool `json:"allow_plaintext,omitempty"`
-}
-
-// formFlag reads a boolean multipart/form field: "true", "1" or "yes".
-func formFlag(r *http.Request, name string) bool {
-	switch r.FormValue(name) {
-	case "true", "1", "yes":
-		return true
-	}
-	return false
 }
 
 // Upload → POST /api/ai/upload. Accepts JSON (base64/text) or multipart.
@@ -181,8 +168,7 @@ func (h *AI) Upload(w http.ResponseWriter, r *http.Request) {
 		}
 		// multipart.File is an io.Seeker; passed straight through it stays one,
 		// which is what keeps the S3 SDK able to measure and replay the body.
-		ctx := withPlaintextConsent(r.Context(), formFlag(r, "allow_plaintext"))
-		e, err := h.ops.WriteStream(ctx, dest, f, fh.Size)
+		e, err := h.ops.WriteStream(r.Context(), dest, f, fh.Size)
 		if err != nil {
 			if writeE2ERefusal(w, r, err) {
 				return
@@ -212,7 +198,7 @@ func (h *AI) Upload(w http.ResponseWriter, r *http.Request) {
 		data = []byte(body.Content)
 	}
 
-	e, err := h.ops.Write(withPlaintextConsent(r.Context(), body.AllowPlaintext), body.Path, data)
+	e, err := h.ops.Write(r.Context(), body.Path, data)
 	if err != nil {
 		if writeE2ERefusal(w, r, err) {
 			return
@@ -334,6 +320,9 @@ type aiShareBody struct {
 	Pin           bool   `json:"pin,omitempty"`
 	ExpiresInDays int    `json:"expires_in_days,omitempty"`
 	MaxDownloads  int    `json:"max_downloads,omitempty"`
+	// NotifyDownload: one notification to the token's person when the link is
+	// first downloaded.
+	NotifyDownload bool `json:"notify_download,omitempty"`
 }
 
 // Share → POST /api/ai/share. Mints a public /s/<token> link for a file/folder
@@ -344,7 +333,7 @@ func (h *AI) Share(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json"})
 		return
 	}
-	res, err := h.ops.CreateShare(r.Context(), body.Path, body.Pin, body.ExpiresInDays, body.MaxDownloads)
+	res, err := h.ops.CreateShare(r.Context(), body.Path, body.Pin, body.ExpiresInDays, body.MaxDownloads, body.NotifyDownload)
 	if err != nil {
 		writeAIError(w, err)
 		return
@@ -372,9 +361,6 @@ func (h *AI) Unshare(w http.ResponseWriter, r *http.Request) {
 type aiZipBody struct {
 	Sources []string `json:"sources"`
 	Dest    string   `json:"dest"`
-	// AllowPlaintext: write the archive into an encrypted folder anyway
-	// (aiUploadBody.AllowPlaintext).
-	AllowPlaintext bool `json:"allow_plaintext,omitempty"`
 }
 
 // Zip → POST /api/ai/zip {"sources":[…],"dest":"…"}. Packs the sources into a
@@ -386,7 +372,7 @@ func (h *AI) Zip(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json"})
 		return
 	}
-	e, err := h.ops.Zip(withPlaintextConsent(r.Context(), body.AllowPlaintext), body.Sources, body.Dest)
+	e, err := h.ops.Zip(r.Context(), body.Sources, body.Dest)
 	if err != nil {
 		if writeE2ERefusal(w, r, err) {
 			return
@@ -401,9 +387,6 @@ func (h *AI) Zip(w http.ResponseWriter, r *http.Request) {
 type aiUnzipBody struct {
 	Src  string `json:"src"`
 	Dest string `json:"dest"`
-	// AllowPlaintext: extract into an encrypted folder anyway
-	// (aiUploadBody.AllowPlaintext).
-	AllowPlaintext bool `json:"allow_plaintext,omitempty"`
 }
 
 // Unzip → POST /api/ai/unzip {"src":"…","dest":"…"}. Extracts a stored zip into
@@ -414,7 +397,7 @@ func (h *AI) Unzip(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json"})
 		return
 	}
-	n, refused, skips, err := h.ops.Unzip(withPlaintextConsent(r.Context(), body.AllowPlaintext), body.Src, body.Dest)
+	n, refused, skips, err := h.ops.Unzip(r.Context(), body.Src, body.Dest)
 	if err != nil {
 		resp := aiErrorBody(err)
 		if errors.Is(err, errAISnapshotRefused) {

@@ -11,6 +11,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/metrics"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/quota"
@@ -107,6 +108,32 @@ func checkWriteQuota(ctx context.Context, store db.Store, storageID, fileSize, r
 		metrics.GuardRefusals.WithLabelValues(metrics.GuardQuota).Inc()
 	}
 	return err
+}
+
+// moveQuota holds a move to another storage that runs inside its request (the
+// agent API's: aiOps.moveAcross) to what the queue's job is held to: the
+// ceiling of the account the bytes are billed to and its tenant's, with the
+// person's own files moved for nothing (ops.TransferQuota). Not the per-file
+// upload limit, which is about uploads. nil when nobody is billed.
+func moveQuota(ctx context.Context, store db.Store, srcStorageID, dstStorageID int64) *ops.TransferQuota {
+	owner := quotastore.OwnerFrom(ctx)
+	if store == nil || owner <= 0 {
+		return nil
+	}
+	q, _ := uploadLimits.LoadOrStore(store, quota.New(store))
+	return &ops.TransferQuota{
+		Check: func(ctx context.Context, add int64) error {
+			err := q.(*quota.Service).CheckTransferOn(ctx, owner, dstStorageID, add)
+			if errors.Is(err, quota.ErrQuotaExceeded) {
+				metrics.GuardRefusals.WithLabelValues(metrics.GuardQuota).Inc()
+			}
+			return err
+		},
+		Own: func(ctx context.Context, src string) bool {
+			n, err := store.GetNodeByPath(ctx, srcStorageID, pathkey.Hash(srcStorageID, protocolsync.NormalizePath(src)))
+			return err == nil && n != nil && n.OwnerID != nil && *n.OwnerID == owner
+		},
+	}
 }
 
 // catalogedFileSize is the catalogue's size of the file at rel, 0 when the

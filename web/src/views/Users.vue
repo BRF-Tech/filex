@@ -28,7 +28,7 @@ import TenantName from '@/components/TenantName.vue';
 import Input from '@/components/ui/Input.vue';
 import Select from '@/components/ui/Select.vue';
 import Modal from '@/components/ui/Modal.vue';
-import { ChoiceButtons, DataTable, setTableSort, tableSort, type ContextAction, type DataColumn } from '@brftech/filex-core';
+import { ChoiceButtons, DataTable, personName, setTableSort, tableSort, type ContextAction, type DataColumn } from '@brftech/filex-core';
 import CopyButton from '@/components/ui/CopyButton.vue';
 import QuotaField from '@/components/QuotaField.vue';
 import ResetPasswordModal from '@/components/ResetPasswordModal.vue';
@@ -434,10 +434,18 @@ const createRoleOptions = computed(() => [
 
 /* Task #400: the accounts waiting for an administrator's approval or for
  * their owner to confirm the address (a sign-up, or an SSO sign-in the
- * provider did not vouch for). The filter is offered while there are any;
+ * provider did not vouch for), and the ones whose address, or the address they
+ * ask to change to, an administrator can confirm. The filter is offered while there are any;
  * `stateFilter` itself is declared beside the other filters. */
+/** The address of the account an administrator can confirm: the one its person
+ *  asked to change to (no link could be mailed), or the one it has. */
+const addressToConfirm = (u: User): string | null => {
+  if (u.email_change && !u.email_change.mailed && u.email_change.email !== u.email) return u.email_change.email;
+  return u.email_unconfirmed ? u.email : null;
+};
 const isWaiting = (u: User) =>
-  u.enabled === false && (u.disabled_reason === 'pending_approval' || u.disabled_reason === 'email_unconfirmed');
+  addressToConfirm(u) !== null ||
+  (u.enabled === false && (u.disabled_reason === 'pending_approval' || u.disabled_reason === 'email_unconfirmed'));
 const waitingCount = computed(() => users.page.items.filter(isWaiting).length);
 const stateOptions = computed(() => [
   { value: '', label: t('users.filter.anyState') },
@@ -647,6 +655,46 @@ async function submitCreate(another = false, anyway = false) {
   }
 }
 
+/* Several addresses confirmed at once: with the list narrowed to the waiting
+ * accounts, its rows get the table's tick column. Each is confirmed by the
+ * address on the screen, so one changed meanwhile is refused (409) and stays
+ * in the list; the accounts are asked one after another, the same request the
+ * account's own page sends. */
+const ticked = ref<Set<number>>(new Set());
+const picking = computed(() => stateFilter.value === 'waiting' && !caps.demoReadOnly);
+const pickedUsers = computed(() =>
+  picking.value ? visibleRows.value.filter((u) => ticked.value.has(u.id) && addressToConfirm(u) !== null) : [],
+);
+function tick(u: User) {
+  if (addressToConfirm(u) === null) return;
+  const next = new Set(ticked.value);
+  if (!next.delete(u.id)) next.add(u.id);
+  ticked.value = next;
+}
+const showConfirmAddresses = ref(false);
+const confirmingAddresses = ref(false);
+async function confirmAddresses() {
+  confirmingAddresses.value = true;
+  let done = 0;
+  const failed: string[] = [];
+  for (const u of pickedUsers.value) {
+    const address = addressToConfirm(u);
+    if (address === null) continue;
+    try {
+      await UsersApi.update(u.id, { confirm_email: address });
+      done++;
+    } catch (e: unknown) {
+      failed.push(`${address}: ${extractError(e, t('errors.generic'))}`);
+    }
+  }
+  confirmingAddresses.value = false;
+  showConfirmAddresses.value = false;
+  ticked.value = new Set();
+  if (done) toast.success(t('users.address.bulkOk', { count: done }, done));
+  for (const line of failed) toast.error(line);
+  await load();
+}
+
 async function confirmDelete() {
   if (!showDelete.value) return;
   deleting.value = true;
@@ -735,8 +783,11 @@ function onRowAction(key: string, row: User) {
       :total="sortedRows.length"
       :sort="sort"
       row-key="id"
+      :selectable="picking"
+      :is-selected="(row: User) => ticked.has(row.id)"
       :row-actions="(row: User) => rowActions(row)"
       :row-actions-test-id="(row: User) => `user-actions-${row.id}`"
+      @check-click="(row: User) => tick(row)"
       @row-action="(key: string, row: User) => onRowAction(key, row)"
       @page="(p: number) => (page = p)"
       @sort="onSort"
@@ -772,6 +823,16 @@ function onRowAction(key: string, row: User) {
           size="sm"
           data-testid="users-state-filter"
         />
+        <Button
+          v-if="picking"
+          size="sm"
+          variant="outline"
+          :disabled="!pickedUsers.length"
+          data-testid="users-confirm-addresses"
+          @click="showConfirmAddresses = true"
+        >
+          {{ t('users.address.bulk', { count: pickedUsers.length }) }}
+        </Button>
       </template>
 
       <template #cell-role="{ row }">
@@ -833,6 +894,24 @@ function onRowAction(key: string, row: User) {
           :data-testid="`user-disabled-${(row as User).id}`"
         >
           {{ t('users.status.disabled') }}
+        </Badge>
+        <Badge
+          v-if="(row as User).email_unconfirmed && (row as User).disabled_reason !== 'email_unconfirmed'"
+          tone="amber"
+          size="xs"
+          :title="t('users.status.addressTitle')"
+          :data-testid="`user-address-${(row as User).id}`"
+        >
+          {{ t('users.status.address') }}
+        </Badge>
+        <Badge
+          v-if="(row as User).email_change && (row as User).email_change?.email !== (row as User).email"
+          tone="amber"
+          size="xs"
+          :title="t((row as User).email_change?.mailed ? 'users.status.newAddressMailedTitle' : 'users.status.newAddressTitle', { email: (row as User).email_change?.email })"
+          :data-testid="`user-new-address-${(row as User).id}`"
+        >
+          {{ t('users.status.newAddress') }}
         </Badge>
         </span>
       </template>
@@ -1039,6 +1118,19 @@ function onRowAction(key: string, row: User) {
     </Modal>
 
     <!-- Delete modal -->
+    <Modal v-model="showConfirmAddresses" :title="t('users.address.bulkTitle')" size="md">
+      <p class="text-sm">{{ t('users.address.bulkAsk') }}</p>
+      <ul class="mt-2 list-disc space-y-1 ps-5 text-sm" data-testid="users-confirm-addresses-list">
+        <li v-for="u in pickedUsers" :key="u.id"><bdi>{{ personName(u) }}</bdi>: <bdi>{{ addressToConfirm(u) }}</bdi></li>
+      </ul>
+      <template #footer>
+        <Button variant="ghost" @click="showConfirmAddresses = false">{{ t('common.cancel') }}</Button>
+        <Button :loading="confirmingAddresses" data-testid="users-confirm-addresses-yes" @click="confirmAddresses">
+          {{ t('users.address.bulk', { count: pickedUsers.length }) }}
+        </Button>
+      </template>
+    </Modal>
+
     <Modal
       :model-value="showDelete !== null"
       :title="t('common.delete')"

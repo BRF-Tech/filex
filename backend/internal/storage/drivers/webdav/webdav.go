@@ -38,6 +38,9 @@ type Driver struct {
 	// (timeout.go); what names the server in the error that says so.
 	policy stall.Policy
 	what   string
+	// maxAnswer bounds a listing's answer in bytes, 0 for no bound: a guarded
+	// driver's server is anybody's (guarded.go).
+	maxAnswer int64
 	// skipTLSVerify: the connection's own insecure_skip_tls_verify.
 	skipTLSVerify bool
 }
@@ -150,9 +153,12 @@ func (d *Driver) List(ctx context.Context, p string) ([]storage.Object, error) {
 		return nil, storage.ErrNotFound
 	}
 	if resp.StatusCode != http.StatusMultiStatus {
-		return nil, fmt.Errorf("webdav: list http %d", resp.StatusCode)
+		return nil, &answerError{op: "list", code: resp.StatusCode}
 	}
-	body, _ := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("webdav: list: %w", err)
+	}
 	var ms multistatusResponse
 	if err := xml.Unmarshal(body, &ms); err != nil {
 		return nil, fmt.Errorf("webdav: parse: %w", err)
@@ -160,7 +166,19 @@ func (d *Driver) List(ctx context.Context, p string) ([]storage.Object, error) {
 	out := make([]storage.Object, 0, len(ms.Responses))
 	parentClean := strings.TrimLeft(path.Clean("/"+p), "/")
 	for _, r := range ms.Responses {
-		href, _ := url.QueryUnescape(r.Href)
+		// ⚠ PathUnescape: an href is a path, where `+` is a plus sign.
+		// QueryUnescape read it as a space, and a server that leaves `+`
+		// unescaped (it may) then had `a+b.txt` listed as `a b.txt`, which
+		// is not there. A href that does not decode is used as it came
+		// rather than as an empty name, which dropped the entry silently.
+		href, err := url.PathUnescape(r.Href)
+		if err != nil {
+			href = r.Href
+		}
+		// Some servers answer whole addresses, not paths (RFC 4918 allows both).
+		if u, err := url.Parse(r.Href); err == nil && u.Scheme != "" && u.Host != "" {
+			href = u.Path
+		}
 		// Strip the mount prefix (base URL path + root) so the reported
 		// path is relative to the storage, not to the server.
 		hrefPath := strings.Trim(strings.TrimPrefix(href, d.basePath), "/")
@@ -168,7 +186,8 @@ func (d *Driver) List(ctx context.Context, p string) ([]storage.Object, error) {
 			continue
 		}
 		name := path.Base(hrefPath)
-		if name == "" {
+		// `.` and `..` name no entry, and joined to a path they would leave it.
+		if name == "" || name == "." || name == ".." || name == "/" {
 			continue
 		}
 		obj := storage.Object{
@@ -181,8 +200,10 @@ func (d *Driver) List(ctx context.Context, p string) ([]storage.Object, error) {
 			obj.Kind = storage.KindDirectory
 		} else {
 			obj.Kind = storage.KindFile
-			if n, err := strconv.ParseInt(r.Propstat.Prop.ContentLen, 10, 64); err == nil {
+			if n, err := strconv.ParseInt(r.Propstat.Prop.ContentLen, 10, 64); err == nil && n >= 0 {
 				obj.Size = n
+			} else {
+				obj.Metadata = map[string]string{storage.MetaSizeUnknown: "1"}
 			}
 			if t, err := time.Parse(time.RFC1123, r.Propstat.Prop.LastModified); err == nil {
 				obj.Mtime = t
@@ -203,7 +224,13 @@ func (d *Driver) Stat(ctx context.Context, p string) (storage.Object, error) {
 	if resp.StatusCode == http.StatusNotFound {
 		return storage.Object{}, storage.ErrNotFound
 	}
-	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode/100 != 2 {
+		return storage.Object{}, &answerError{op: "stat", code: resp.StatusCode}
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return storage.Object{}, fmt.Errorf("webdav: stat: %w", err)
+	}
 	var ms multistatusResponse
 	if err := xml.Unmarshal(body, &ms); err != nil {
 		return storage.Object{}, err
@@ -324,7 +351,7 @@ func (d *Driver) Read(ctx context.Context, p string) (io.ReadCloser, error) {
 	}
 	if resp.StatusCode/100 != 2 {
 		resp.Body.Close()
-		return nil, fmt.Errorf("webdav: read http %d", resp.StatusCode)
+		return nil, &answerError{op: "read", code: resp.StatusCode}
 	}
 	return resp.Body, nil
 }

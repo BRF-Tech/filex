@@ -1,4 +1,4 @@
-// A drop being filled in after a drag-out (dragout.ts fulfilDrop): what it
+// A drop being filled in after a drag-out (drag-cache.ts fulfilDrop): what it
 // tells the window, and how often.
 //
 // ⚠ No `electron` import, so node:test can drive it (same boundary as
@@ -101,7 +101,7 @@ export function throttleReports<T>(
 // ── the drops being filled in, each with its own Stop ────────────────────────
 
 /** One report of a drop's filling-in, as the window receives it
- *  (dragout.ts DragProgress, with the folder it was dropped in). */
+ *  (drag-cache.ts DragProgress, with the folder it was dropped in). */
 export interface FillReport {
   done: number;
   total: number;
@@ -111,6 +111,9 @@ export interface FillReport {
   finished?: boolean;
   error?: string;
   files?: number;
+  incomplete?: boolean;
+  locked?: boolean;
+  offline?: boolean;
 }
 
 /** A drop being filled in, as main.ts holds it. */

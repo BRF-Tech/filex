@@ -8,7 +8,7 @@ import type { WebhookTarget } from '@/api/types';
 import { extractError } from '@/api/client';
 import { useToastStore } from '@/stores/toast';
 import { formatDate, formatRelative } from '@/lib/format';
-import { WEBHOOK_EVENTS, availableLocales, webhookEventKey } from '@brftech/filex-core';
+import { WEBHOOK_CHOICES, availableLocales, webhookEventKey } from '@brftech/filex-core';
 import { useCapabilitiesStore } from '@/stores/capabilities';
 
 import Button from '@/components/ui/Button.vue';
@@ -420,7 +420,7 @@ function onRowAction(key: string, row: WebhookTarget) {
           <p class="mb-2 text-xs text-zinc-500">{{ t('webhooks.eventsHint') }}</p>
           <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
             <Checkbox
-              v-for="ev in WEBHOOK_EVENTS"
+              v-for="ev in WEBHOOK_CHOICES"
               :key="ev"
               :model-value="formEvents.has(ev)"
               :label="t(webhookEventKey(ev))"

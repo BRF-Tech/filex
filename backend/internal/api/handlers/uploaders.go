@@ -17,6 +17,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/e2e"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/share"
@@ -313,6 +314,10 @@ func (h *Uploaders) settle(w http.ResponseWriter, r *http.Request, req uploaderR
 		if err := publicLinkRefusal(ctx, h.ops.acl, h.ops.store, st.ID, probe, perm.ShareLinks); err != nil {
 			if errors.Is(err, errE2EEncrypted) {
 				writeError(w, r, http.StatusConflict, "uploader_public_encrypted", nil)
+				return nil, false
+			}
+			if errors.Is(err, e2e.ErrUnknown) {
+				refuseEncryptionUnknown(w, r, err)
 				return nil, false
 			}
 			writeError(w, r, http.StatusForbidden, "uploader_public_denied", nil)

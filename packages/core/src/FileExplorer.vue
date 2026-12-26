@@ -14,8 +14,8 @@
  * (PWA / OIDC) / CSRF (panel) / basic / none — `useFileApi` swallows
  * the difference.
  */
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, onScopeDispose, provide, reactive, ref, watch, watchEffect } from 'vue';
-import type { ExplorerAccountSettings, ExplorerConfig, SearchAccount, ThemeMode } from './types/ExplorerConfig';
+import { computed, defineAsyncComponent, markRaw, nextTick, onBeforeUnmount, onMounted, onScopeDispose, provide, reactive, ref, watch, watchEffect } from 'vue';
+import type { ExplorerAccountSettings, ExplorerConfig, HostSend, HostSendOutcome, SearchAccount, ThemeMode } from './types/ExplorerConfig';
 import type {
   FileNode,
   ShareInfo,
@@ -28,7 +28,7 @@ import type {
   TrashEntry,
 } from './types/FileNode';
 import { isExternalUsable } from './types/FileNode';
-import { useFileApi, type GlobalSearchHit, type ManagerResponse, type PendingOpDto, type QuotaSnapshot, type TrashBatchAnswer, type TrashEmptyPreview } from './composables/useFileApi';
+import { useFileApi, type GlobalSearchHit, type ManagerResponse, type PendingOpDto, type QuotaSnapshot, type RenameRule, type TrashBatchAnswer, type TrashEmptyPreview } from './composables/useFileApi';
 import {
   useUploadChunked,
   isStagedUnsupported,
@@ -89,6 +89,8 @@ import {
 } from './lib/storageRoot'; /* #117 — a whole storage, given to people */
 import { discoversStorages, drivesRoot, storageDiscovery } from './lib/storageDiscovery'; /* #453 */
 import { keepMenuRows, type KeepState } from './lib/keepMenu'; /* #481 — the desktop app's sync rows */
+import { SeenFolders, offlineResponse, serverIsAway } from './lib/offlineListing'; /* #486 */
+import { connectionDown, noteRequestFailed, noteRequestSucceeded } from './lib/connection';
 import { appStoreAsks, appStoreRowShown } from './lib/appStoreRow';
 import { publicLinksOff } from './lib/e2eLinks';
 import { opFailure, requestFailure, sayFailure, serverWords } from './lib/errorWords';
@@ -110,6 +112,7 @@ import PendingOpsTray from './components/PendingOpsTray.vue';
 import InspectorPanel from './components/InspectorPanel.vue'; /* koru:k1 */
 import AssistantPanel from './components/AssistantPanel.vue';
 import { assistantBase, assistantClient } from './lib/assistant';
+import { importsCall, importsClient } from './lib/imports';
 import SideNav, { type NavDest } from './components/SideNav.vue'; /* gezinti:g1 */
 import HomeView from './components/HomeView.vue'; /* gorunum:v3-shell */
 import DraftsView from './components/DraftsView.vue'; /* Drafts, issue #71 */
@@ -122,6 +125,7 @@ import {
   type AdvScope,
   type AdvSearchRequest,
 } from './lib/advSearch' /* gorunum:v1-advsearch */;
+import { meaningOffered } from './lib/aiSearch';
 import ShortcutsHelp from './components/ShortcutsHelp.vue';
 /* /cila:c wiring */
 import { coverageByStorage, coverageNotice, type CatalogCoverage } from './lib/catalogCoverage';
@@ -286,6 +290,7 @@ import {
   createDragLinks,
   dragItemOf,
   dragKey,
+  dragErrorText,
   dragOutItems,
   downloadUrlPayload,
   endNativeDrag,
@@ -302,9 +307,10 @@ import {
 import { mediaNeedsFetch } from './lib/mediaSource';
 import { startFileDownload } from './lib/hostDownload';
 import { hostTakesShare, startFileShare } from './lib/hostShare';
+import { createHostUploads, uploadOfTree, type ExplorerUpload } from './lib/hostUpload';
 import { pressEscape, topLayerElement } from './lib/hostLayers';
-import { emptyDirs, readDrop, takeDrop, uploadDroppedTree, withRelativePath, type DropSource } from './lib/dropUpload';
-import { DestinationLocked, bareWire, destinationIn, destinationOf, type UploadDestination } from './lib/uploadDestination';
+import { emptyDirs, readDrop, takeDrop, uploadDroppedTree, withRelativePath, type DroppedTree, type DropSource } from './lib/dropUpload';
+import { DestinationLocked, bareWire, createSeenEncrypted, destinationIn, destinationOf, treeReachesEncrypted, type UploadDestination } from './lib/uploadDestination';
 import { backlogOf, createUploadBatch, takeFromBatch, type UploadBatch } from './lib/uploadBatch';
 
 import NewFolderModal from './modals/NewFolderModal.vue';
@@ -359,7 +365,7 @@ import { LOCALES_LIST_TIMEOUT_MS, loadLocalesOnce } from './lib/uiLocales';
 import NotificationBell from './components/NotificationBell.vue';
 import NotificationsPanel from './components/NotificationsPanel.vue';
 import AccountMenu from './components/AccountMenu.vue';
-import { accountZoneControl } from './lib/timezone';
+import { accountZoneControl, activeTimeZoneFor, deviceTimeZone } from './lib/timezone';
 import { EXPLORER_HOME_FOLDER, homeFolderLabel, homeFoldersOf } from './lib/homeFolder';
 import {
   userSettingsApi,
@@ -380,6 +386,8 @@ import {
   encodeHashPath,
   explorerPathOf,
   resolveNotificationTarget,
+  API_KEYS_PLACE,
+  type SettingsPane,
   sameRowPath,
   shareHref,
   type NotificationDestination,
@@ -422,6 +430,8 @@ const AdvancedSearch = lazySurface(() => import('./components/AdvancedSearch.vue
 const CommandPalette = lazySurface(() => import('./components/CommandPalette.vue'));
 const NewDocumentModal = lazySurface(() => import('./modals/NewDocumentModal.vue'));
 const ArchiveCreateModal = lazySurface(() => import('./modals/ArchiveCreateModal.vue'));
+const ImportModal = lazySurface(() => import('./modals/ImportModal.vue'));
+const BulkRenameModal = lazySurface(() => import('./modals/BulkRenameModal.vue'));
 const OnboardingTour = lazySurface(() => import('./components/OnboardingTour.vue'));
 const ShortcutSettings = lazySurface(() => import('./components/ShortcutSettings.vue'));
 const EncryptedFolderModal = lazySurface(() => import('./components/EncryptedFolderModal.vue'));
@@ -645,13 +655,14 @@ const vault = useE2eVault({
   onLocked: (root, why) => vaultLocked(root, why),
   onChanged: (root) => vaultChanged(root),
   onLockSoon: (root, words) => vaultLockSoon(root, words) /* 0.56 - an app's unsaved changes, a minute before */,
-  askName: (q) => askVaultName(q),
+  askName: (q) => askTakenName(q),
 });
 /** wiring:e2 vault — an upload's name is taken in the vault: the explorer's
  *  "already there" dialog (DraftConflictModal, kind upload) asks whether it
- *  goes up under the free name. One question at a time, in order. */
-const vaultNameQuestion = ref<{ name: string; folder: string; suggested: string; resolve: (ok: boolean) => void } | null>(null);
-function askVaultName(q: { name: string; folder: string; suggested: string }): Promise<boolean> {
+ *  goes up under the free name. One question at a time, in order. `twin`: two
+ *  files of one name in what a host sends (settleTwins). */
+const vaultNameQuestion = ref<{ name: string; folder: string; suggested: string; twin?: boolean; resolve: (ok: boolean) => void } | null>(null);
+function askTakenName(q: { name: string; folder: string; suggested: string; twin?: boolean }): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     vaultNameQuestion.value = { ...q, resolve };
   });
@@ -819,7 +830,8 @@ const pendingOps = usePendingOps(props.config, api, {
       flashToast(opFailure(op, t).text);
     } else if (undo) {
       // A rename is one item: no count after it.
-      undoToast(op.op_type === 'rename' ? undo.message : `${undo.message} (${op.progress_total})`, undo.fn);
+      // A bulk rename's message carries its count already.
+      undoToast(op.op_type === 'rename' || op.op_type === 'rename-batch' ? undo.message : `${undo.message} (${op.progress_total})`, undo.fn);
     } else if (op.op_type === 'plugin') {
       /* App plugins — the job's own last words, else "<label> finished". */
       flashToast(op.message || t('plugin.done', { label: pluginOpLabel(op) }));
@@ -837,6 +849,8 @@ const pendingOps = usePendingOps(props.config, api, {
       }
     } else if (op.op_type === 'rename') {
       flashToast(t('toast.renamed'));
+    } else if (op.op_type === 'rename-batch') {
+      flashToast(t('toast.renamed_n', { n: op.progress_done }));
     } else if (op.op_type === 'restore') {
       flashToast(t('toast.restored', { n: op.progress_done }));
     } else {
@@ -910,6 +924,15 @@ const files = ref<FileNode[]>([]);
 // RBAC effective level for the current directory ('' = ACL not enforced on
 // this storage → no gating). Drives which write/manage actions are offered.
 const dirPerm = ref<string>('');
+/** The level held on the folder a search is of, as its own listing said it;
+ *  null when it was not listed (the search went along to another folder).
+ *  ⚠ The search answer does not carry one, and must not: an older package
+ *  embedded somewhere takes it for leave to upload without asking what kind of
+ *  folder it is. Nor is this one handed to a row: hits come from everywhere,
+ *  and `dirPerm` is a row's fallback. */
+const searchedPerm = ref<string | null>('');
+/** The last folder listed, with what its listing said of writing to it. */
+let listedFolder: { dir: string; perm: string; readOnly: boolean } | null = null;
 /** The listed folder sits on a read-only storage (`read_only` on the index
  *  response). Folded into permCanEdit so every write affordance — toolbar,
  *  sidebar menu, context menu, drop zone, editor mode — reads the same fact. */
@@ -1731,6 +1754,18 @@ async function revealNotification(dest: NotificationDestination): Promise<boolea
     await openPluginHome(`${dest.plugin}/${dest.view}`);
     return true;
   }
+  if (dest.kind === 'settings') {
+    if (dest.pane === API_KEYS_PLACE) {
+      if (callerIsApp.value) return false;
+      openTokens();
+      return true;
+    }
+    // The person's own settings, over what is on screen. An embed without the
+    // dialog has nothing to open.
+    if (!props.config.account?.settings) return false;
+    openSettings(dest.pane);
+    return true;
+  }
   const address = explorerPathOf(dest);
   if (!address) return false;
   // The explorer's own address forms: a view sentinel as it is, a folder as
@@ -1936,7 +1971,7 @@ function onAccountSelect(key: string) {
     return;
   }
   if (key === SETTINGS_ROW && props.config.account?.settings) {
-    settingsOpen.value = true;
+    openSettings();
     return;
   }
   props.config.account?.select(key, accountPerson.value);
@@ -1961,6 +1996,12 @@ function onAccountSelect(key: string) {
  */
 const SETTINGS_ROW = 'user-settings';
 const settingsOpen = ref(false);
+/** The pane it opens on; the dialog's first when nothing asked for one. */
+const settingsStart = ref<SettingsPane>();
+function openSettings(pane?: SettingsPane): void {
+  settingsStart.value = pane;
+  settingsOpen.value = true;
+}
 const settingsHost: UserSettingsHost = {
   get locale() {
     return String(locale.value);
@@ -3009,7 +3050,7 @@ const callerAdmin = computed(() => capabilitiesData.value?.caller_admin === true
  *  per object on an object store; inside the request they outlasted the proxy
  *  with nothing on screen. An older server does not say, and is asked the old
  *  way. */
-function serverQueues(kind: 'rename' | 'restore' | 'purge'): boolean {
+function serverQueues(kind: 'rename' | 'rename-batch' | 'restore' | 'purge'): boolean {
   return capabilitiesData.value?.queued?.includes(kind) === true;
 }
 
@@ -3203,6 +3244,12 @@ const fileInputEl = ref<HTMLInputElement | null>(null);
 // Modals
 const showNewFolder = ref(false);
 const showNewDocument = ref(false); /* belge:n1 */
+/* Import from another cloud (modals/ImportModal), offered while the server
+   says this person may (`capabilities.imports`). */
+const showImport = ref(false);
+const importOffered = computed(() => capabilitiesData.value?.imports === true);
+const importError = (err: unknown, fallback: string): string => (err as Error)?.message || fallback;
+const importsApi = importsClient(importsCall(api.jsonFetch, api.endpoints.manager));
 const showRename = ref(false);
 const showDelete = ref(false);
 const showPreview = ref(false);
@@ -4065,13 +4112,20 @@ async function fetchNavRows(
   // ⚠ await. `buildAuthHeaders` is async because a token may be a function the
   // desktop shell resolves per call; spreading the un-awaited promise sends the
   // request with no Authorization header and it fails silently with a 401.
+  const headers = await buildAuthHeaders();
   const res = await fetch(url, {
-    headers: await buildAuthHeaders(),
+    headers,
     // ⚠ NOT 'include' — with a bearer token this is cross-origin for every
     // embedder serving the UI from another origin (the desktop app): a credentialed
     // cross-origin request cannot be answered with `ACAO: *`.
     credentials: api.credentialsMode(),
+  }).catch((err) => {
+    // Home asks nothing else, and shows an empty list for this one: without
+    // the word here nobody learns that the server went, or that it is back.
+    noteRequestFailed('background', Date.now(), err);
+    throw err;
   });
+  noteRequestSucceeded();
   if (!res.ok) throw new Error(String(res.status));
   const body = await res.json();
   const page = (rows: FileNode[]) => ({
@@ -4243,6 +4297,7 @@ async function loadNavView(kind: Exclude<NavView, ''>, options: LoadOptions = {}
   // Every panel view supersedes a folder listing still out (the ticket note
   // at load()): Home and Drafts draw their own state, the others their rows.
   const ticket = tickets.view();
+  offlineShown.value = false; // no view of the panel is this computer's list
   if (kind === 'home') {
     // ⚠ The mode is set BEFORE the fetch, unlike the listing views below: Home
     // renders its own sections with their own loading line, so there is
@@ -4402,6 +4457,7 @@ async function loadTagView(tag: string, kind: TagKind | '' = '', options: LoadOp
   const name = String(tag ?? '').trim();
   if (!name) return;
   const ticket = tickets.view();
+  offlineShown.value = false;
   loading.value = true;
   if (!navView.value) navViewOrigin.value = currentPath.value ?? '';
   navView.value = 'tag';
@@ -4593,6 +4649,7 @@ function permIsOwner(p: string | undefined): boolean {
  */
 function forgetFolderPerm() {
   dirPerm.value = '';
+  searchedPerm.value = '';
   dirReadOnly.value = false;
 }
 /** A view whose rows span every storage: no folder is behind it. */
@@ -4954,11 +5011,18 @@ function e2eAnswerAt(pathIn: string, kind: E2eRequestKind): E2eAnswer {
 const canWriteHere = computed(
   () => permCanEdit(dirPerm.value) && permHeldAt('files.create', currentPath.value ? [qualify(currentPath.value)] : []),
 );
+/** Files may be uploaded here, a search of the folder on screen or not. ⚠ For
+ *  uploads alone: they ask what kind of folder it is (uploadDestinationOf),
+ *  the other writes go by the listing on screen, which a search has not got.
+ *  Not known yet is a yes: that same question answers it (`readOnly`). */
+const canUploadHere = computed(
+  () => (searchedPerm.value === null ? !dirReadOnly.value : permCanEdit(dirPerm.value || searchedPerm.value)) && permHeldAt('files.create', currentPath.value ? [qualify(currentPath.value)] : []),
+);
 // Empty-state affordances: the "drop files here" hint + upload button only
 // make sense in a real writable folder (not the virtual drives root, not the
 // trash view).
 const emptyCanUpload = computed(
-  () => canWriteHere.value && !atVirtualRoot.value && !trashMode.value,
+  () => canUploadHere.value && !atVirtualRoot.value && !trashMode.value,
 );
 /* The sharing kinds the account holds on the folder being viewed and on the
  * share dialog's item (lib/sharingHeld). "+ New → Request files" makes a file
@@ -5212,6 +5276,132 @@ function wireToVirtual(p: string): string {
   return rel ? `${adapter}/${rel}` : adapter;
 }
 
+/* #486 - the folder on screen came from this computer: the server did not
+ * answer, and the host keeps folders here (`desktopSync.offline`). */
+const offlineShown = ref(false);
+const seenFolders = new SeenFolders();
+const offlineResponses = new WeakSet<ManagerResponse>();
+
+/** The folder from the server, or what this computer has of it when the server
+ *  does not answer. ⚠ A listing for the screen, and nothing else: an upload,
+ *  or anything that decides by what a folder IS, asks the server itself. */
+async function listFolder(target: string): Promise<ManagerResponse> {
+  try {
+    return await api.index(target);
+  } catch (err) {
+    const ask = desktopSync.value?.offline;
+    const dir = target.endsWith('://') ? target : target.replace(/\/+$/, '');
+    // Refused, or gone: what was listed there before is not shown again.
+    if ([401, 403, 404].includes((err as { status?: number }).status ?? 0)) seenFolders.forget(bareWire(dir));
+    if (!ask || !serverIsAway(err)) throw err;
+    // A host that fails here has nothing to show: the server's failure stands.
+    const got = await ask(dir).catch(() => null);
+    if (!got) throw err;
+    if (got.kind === 'encrypted') throw new Error(t('offline.encrypted'));
+    const seen = got.kind === 'here' && got.whole ? [] : seenFolders.rows(bareWire(dir));
+    if (got.kind === 'not_here' && seen.length === 0) throw new Error(t('offline.not_here'));
+    const resp = offlineResponse(dir, got.kind === 'here' ? got.items : [], seen);
+    offlineResponses.add(resp);
+    return resp;
+  }
+}
+
+/** Opens a file while offline: with this computer's program for it. */
+async function openOffline(n: FileNode): Promise<void> {
+  const said = n.online_only ? 'not_here' : await (desktopSync.value?.openOffline?.(n.path) ?? Promise.resolve('not_here' as const)).catch(() => 'failed' as const);
+  if (said === 'opened') return;
+  flashToast(t(said === 'failed' ? 'offline.open_failed' : `offline.${said}`));
+}
+
+/* The host is told once the server is back (`desktopSync.online`): it may want
+ * to mount this explorer anew, one that started without a server knows nothing
+ * of the account. ⚠ Not in the middle of anything: a new mount ends what runs
+ * here and closes what is open. */
+let cameFromOffline = false;
+let hostWait: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => clearTimeout(hostWait));
+
+function hostMustWait(): boolean {
+  return (
+    loading.value ||
+    !!searchQuery.value ||
+    // Home is a place to be mounted on; the other views are not.
+    (!!navView.value && navView.value !== 'home') ||
+    trashMode.value ||
+    showPreview.value ||
+    anyOverlayOpen.value ||
+    !!sendAsk.value ||
+    // The desktop's own sync goes on whatever is mounted.
+    opsCenter.active.value.some((o) => o.kind !== 'sync' && o.status === 'running') ||
+    opsCenter.backlog.value.count > 0 ||
+    !!topLayerElement(rootEl.value)
+  );
+}
+
+function tellHostOnline(): void {
+  if (!desktopSync.value?.online || hostWait) return;
+  const go = (): void => {
+    hostWait = undefined;
+    // Gone again meanwhile: the next answer tells it.
+    if (offlineShown.value) cameFromOffline = true;
+    else if (hostMustWait()) hostWait = setTimeout(go, 1000);
+    else {
+      cameFromOffline = false;
+      desktopSync.value?.online?.(navView.value === 'home' ? NAV_VIEW_DIRNAME.home : onStorageList.value ? '' : bareWire(dirname.value));
+    }
+  };
+  hostWait = setTimeout(go, 0);
+}
+
+/** The server answered: what is on screen from here on is not this computer's
+ *  list any more. A refusal is an answer too. */
+function serverAnswered(ok: boolean): void {
+  offlineShown.value = false;
+  if (ok && cameFromOffline) tellHostOnline();
+}
+
+const offlineAsking = ref(false);
+/** Asks the server again, for the banner's button and for a host that knows it
+ *  is back. True when it answered. */
+async function askServer(): Promise<boolean> {
+  if (offlineAsking.value) return false;
+  // It has answered, and the host is told as soon as nothing is in the way:
+  // the folder under an upload is not read again for every question.
+  if (hostWait && !offlineShown.value && !connectionDown.value) return true;
+  offlineAsking.value = true;
+  try {
+    // The list of storages is drawn without asking anybody.
+    const first = onStorageList.value ? configStorages.value[0]?.name : '';
+    if (first) {
+      await api.index(`${first}://`).catch((err) => {
+        if (serverIsAway(err)) throw err;
+      });
+    }
+    await load();
+    if (offlineShown.value || connectionDown.value) return false;
+    tellHostOnline();
+    return true;
+  } catch {
+    return false; // the banner stays, and says it
+  } finally {
+    offlineAsking.value = false;
+  }
+}
+
+/** Said above the rows: these are this computer's. On the list of storages
+ *  nothing is asked of the server, so the shared notice says it is away. */
+const onStorageList = computed(() => multiStorageRoot.value && !navView.value && !trashActive.value && !String(currentPath.value ?? '').replace(/^\/+|\/+$/g, ''));
+const offlineBanner = computed(() => !!desktopSync.value?.offline && !navView.value && (offlineShown.value || (onStorageList.value && connectionDown.value)));
+
+/** The menu while offline: what this computer can do by itself. */
+function offlineActions(sel: FileNode[]): ContextAction[] {
+  if (sel.length !== 1) return [];
+  return [
+    { key: 'open', label: t('ctx.open') },
+    { key: 'keep-reveal', label: t('ctx.keep_reveal'), hidden: sel[0]!.online_only === true || !['kept', 'inherited'].includes(keepStateOf(keepRemoteOf(sel[0]!))) },
+  ];
+}
+
 function virtualStorageRows(): FileNode[] {
   // Synthesize a FileNode for every configured storage. Used as the
   // "/" listing in multi-storage mode.
@@ -5434,7 +5624,9 @@ async function loadListing(path?: string, options: LoadOptions = {}) {
         adapter.value = here.slice(0, here.indexOf('://'));
         dirname.value = here;
         dirPerm.value = vault.permOf(vaultRoot) || '';
+        searchedPerm.value = '';
         dirReadOnly.value = !!vault.strips[vaultRoot]?.readOnly;
+        offlineShown.value = false;
         e2eRoot.value = vaultRoot;
         const arrivedVault = paneToUser(here);
         arriveAt(arrivedVault);
@@ -5469,7 +5661,7 @@ async function loadListing(path?: string, options: LoadOptions = {}) {
             ranLocally = !!local;
             return local ?? (await api.search(target, searchQuery.value, searchNarrow()));
           })()
-        : await api.index(target);
+        : await listFolder(target);
     /* wiring:e2 vault — the server says this folder is in a vault that is not
        open in this tab (one this browser may never have opened): a folder
        below it is its vault folder, where the lock screen is, and the vault
@@ -5498,6 +5690,13 @@ async function loadListing(path?: string, options: LoadOptions = {}) {
     // A newer load was asked for while this one was out: its answer is the
     // one to show, and this one touches nothing (the ticket note above).
     if (!isNewestLoad(ticket)) return;
+    if (offlineResponses.has(resp)) {
+      offlineShown.value = true;
+      cameFromOffline = true;
+    } else {
+      serverAnswered(!ranLocally);
+      if (!searchQuery.value && !resp.e2e_root && !resp.e2e_vault_root && resp.e2e_unknown !== true) seenFolders.keep(bareWire(String(resp.dirname ?? '')), resp.files);
+    }
     /* #103 - every row takes the folder's level now, with the rows, rather
        than reading `dirPerm` whenever it is clicked: by then the explorer
        may be showing (or loading) something else (lib/rowLevel). */
@@ -5516,9 +5715,19 @@ async function loadListing(path?: string, options: LoadOptions = {}) {
     dirname.value = resp.dirname;
     dirPerm.value = (resp.perm as string) || '';
     dirReadOnly.value = resp.read_only === true;
+    {
+      const dir = bareWire(String(resp.dirname ?? ''));
+      if (!searchQuery.value) listedFolder = { dir, perm: dirPerm.value, readOnly: dirReadOnly.value };
+      const known = searchQuery.value && listedFolder?.dir === dir ? listedFolder : null;
+      searchedPerm.value = searchQuery.value ? (known?.perm ?? null) : '';
+      // The answers put together here (contents, an encrypted folder) say false.
+      if (known?.readOnly) dirReadOnly.value = true;
+    }
     /* wiring:e2 — backend tells us when this dir sits inside an encrypted
        subtree; '' resets on every plain folder. Drives the lock screen. */
     e2eRoot.value = typeof resp.e2e_root === 'string' ? resp.e2e_root : '';
+    folderKindKnown = !searchQuery.value && resp.e2e_unknown !== true;
+    if (folderKindKnown) seenEncrypted.listed(String(resp.dirname ?? ''), resp.e2e_vault_root || resp.e2e_root || null);
     /* wiring:e2 vault — a folder remembered as a vault that is not an
        encrypted root any more (removed, replaced) is forgotten. */
     {
@@ -5539,7 +5748,7 @@ async function loadListing(path?: string, options: LoadOptions = {}) {
     // that folder would be; only this call site knows which of the two it just
     // asked for.
     if (
-      injectTrashRow(files.value, resp.adapter, resp.dirname, props.config.trashVisible !== false, {
+      injectTrashRow(files.value, resp.adapter, resp.dirname, props.config.trashVisible !== false && !offlineShown.value, {
         isSearchResult: !!searchQuery.value,
         navOffersTrash: navOffersTrash.value,
       })
@@ -5554,6 +5763,7 @@ async function loadListing(path?: string, options: LoadOptions = {}) {
     if (!isNewestLoad(ticket)) return;
     const e = err instanceof Error ? err.message : String(err);
     const status = (err as { status?: number }).status;
+    if (status !== undefined && !serverIsAway(err)) serverAnswered(false);
     if (status === 404 || status === 403) {
       // Dead deep link (deleted folder, phantom path or RBAC-hidden dir):
       // show the dedicated not-found state instead of a toast over a stale
@@ -5561,6 +5771,12 @@ async function loadListing(path?: string, options: LoadOptions = {}) {
       notFoundPath.value = String(requested);
       arriveAt(String(requested));
       e2eRoot.value = ''; /* wiring:e2 — no lock screen left over on a dead link */
+      // ⚠ `currentPath` is still the folder before it, which may be an
+      // encrypted one: nothing on screen says what kind it is (#555).
+      folderKindKnown = false;
+      // The only storage's own root is asked for as '': said by its name, or
+      // the screen would call the folder before it empty.
+      if (!notFoundPath.value) notFoundPath.value = adapter.value || '/';
       files.value = [];
       emit('error', { message: e, context: { path } });
       return;
@@ -5816,6 +6032,7 @@ async function loadTrash(options: LoadOptions = {}) {
    * matrix 37661356185 and 37702037032, e2e 163; task #199). A row that left
    * the trash drops out of `selection.nodes` by itself. */
   const reloading = trashMode.value;
+  offlineShown.value = false;
   loading.value = true;
   trashOrigin.value = adapter.value || '';
   trashMode.value = true;
@@ -6147,6 +6364,8 @@ watch(currentPath, (p) => {
 // without a full component remount.
 defineExpose({
   reload: () => load(),
+  /* #486 - a host that knows the server is back (`desktopSync.online`). */
+  askServer,
   /* A host's navigation (task #491): the same "up" as the Up button and
      Alt+↑, and the layer a phone's Back closes first. */
   canGoUp: () => upTarget() !== null,
@@ -6161,6 +6380,9 @@ defineExpose({
   /* #455 — files a host hands over (a share target, "Send to filex"),
      through the explorer's own upload (see the function's note). */
   uploadFiles: uploadFilesFromHost,
+  /* The desktop app's "Send to filex": the same upload, once this explorer
+     has asked where (see the function's note). */
+  sendFiles: sendFilesFromHost,
 });
 
 onMounted(async () => {
@@ -6433,7 +6655,12 @@ function onPaletteDragHit(hit: GlobalSearchHit, ev: DragEvent) {
     // server's file with THIS page's session.
     ev.preventDefault();
     if (hook?.dragStart) {
-      void Promise.resolve(hook.dragStart(acc.id, [dragItemOf(item)])).catch(reportHookFailure('drag-out'));
+      dragOutStarting = true;
+      void Promise.resolve(hook.dragStart(acc.id, [dragItemOf(item)]))
+        .catch(reportHookFailure('drag-out'))
+        .finally(() => {
+          dragOutStarting = false;
+        });
     }
     return;
   }
@@ -6478,11 +6705,15 @@ useKeyboardShortcuts(rootEl, {
         renameTarget.value = psel[0];
         mutationInPane.value = true;
         showRename.value = true;
+      } else if (offeredOn('rename-batch', psel)) {
+        openBulkRename(psel, true);
       }
     } else if (selection.nodes.value.length === 1) {
       renameTarget.value = selection.nodes.value[0];
       mutationInPane.value = false;
       showRename.value = true;
+    } else if (offeredOn('rename-batch', selection.nodes.value)) {
+      openBulkRename(selection.nodes.value, false);
     }
   },
   onSelectAll: () => (paneIsActive.value ? splitSelection.selectAll() : selection.selectAll()) /* wiring:d1 pane-route */,
@@ -6661,6 +6892,11 @@ function openNode(n: FileNode) {
       ? wireToVirtual(n.path)
       : stripAdapter(n.path);
     void load(target);
+    return;
+  }
+  /* #486 - no server: this computer's own copy, in its own program. */
+  if (offlineShown.value && !vault.isVaultRow(n)) {
+    void openOffline(n);
     return;
   }
   /* wiring:e2 vault — a file of an open vault (from either pane): decrypted
@@ -6858,6 +7094,10 @@ function openNodeInNewTab(n: FileNode) {
     void load(target);
     return;
   }
+  if (offlineShown.value && !vault.isVaultRow(n)) {
+    void openOffline(n);
+    return;
+  }
   /* wiring:e2 fxe — the standalone route would show ciphertext. */
   if (isFxeRow(n) && !e2eActive.value && !n.e2e_root) {
     void e2eFiles.open(n);
@@ -7051,6 +7291,7 @@ type KeepBadge = 'kept' | 'syncing' | 'cloud' | 'partial';
 function keepBadgeFor(n: FileNode): KeepBadge | null {
   if (!desktopSync.value || trashActive.value) return null;
   if (n.basename === '.trash') return null;
+  if (n.online_only) return 'cloud';
   const r = keepRemoteOf(n);
   const act = keepActive.value;
   if (act && (r === act.remote || remoteInside(r, act.remote) || remoteInside(act.remote, r))) {
@@ -7253,6 +7494,53 @@ function onCrumbContext(payload: { x: number; y: number; adapterPath: string; la
 }
 
 /**
+ * What a row swiped sideways uncovers: Share, Move and Delete, the three of
+ * the row's own menu a phone reaches for. Entries of that menu, so whatever
+ * hides one there (a permission, an encrypted folder, a read-only mount, an
+ * app's hold) hides it here. Not in the trash, whose rows are not acted on
+ * that way, nor on a storage.
+ */
+function rowSwipeActions(pane: 'main' | 'split', node: FileNode): ContextAction[] {
+  if ((pane === 'main' && trashActive.value) || node.trashed || isStorageRow(node)) return [];
+  const list = selectionActionList([node]);
+  return (['access', 'move-to', 'delete'] as const).flatMap((key) => {
+    const a = list.find((x) => x.key === key && !x.hidden && !x.disabled);
+    // "Move to…" does not fit under an icon.
+    return a ? [key === 'move-to' ? { ...a, label: t('swipe.move') } : a] : [];
+  });
+}
+
+/** An action of the strip, on that row alone, through the menu's own door.
+ *  Delete asks first, as it always does. ⚠ What is ticked stays ticked, and is
+ *  not acted on: the strip belongs to one row, and a selection made on a phone
+ *  one tick at a time is not lost to it. */
+async function onRowSwipeAction(pane: 'main' | 'split', node: FileNode, key: string) {
+  activePane.value = pane;
+  if (pane === 'split') paneCtxTargets.value = [node];
+  ctxMode.value = pane === 'split' ? 'pane' : 'selection';
+  if (!offeredOn(key, [node])) return;
+  await dispatchItemAction(key, [node]);
+  if (key === 'delete' || key === 'move-to') oneRow.value = node;
+}
+
+/** The row the open Delete or Move dialog is about when it is not the
+ *  selection (a swiped row); null: the selection. */
+const oneRow = ref<FileNode | null>(null);
+watch([showDelete, showDestPicker], ([del, dest]) => {
+  if (!del && !dest) oneRow.value = null;
+});
+const deleteCount = computed(() => {
+  if (oneRow.value) return 1;
+  return mutationInPane.value ? paneCtxTargets.value.length : selection.size.value;
+});
+/** The rows a dialog acted on leave the selection: all of it, or the one row
+ *  (`one`) the dialog was about. */
+function leaveSelection(sel: typeof selection, one: FileNode | null) {
+  if (one) sel.remove(rowKeyOf(one));
+  else sel.clear();
+}
+
+/**
  * pane:p1 — right-click in EITHER pane, through one door.
  *
  * The menu itself was already single-source (`selectionActionList`); this is
@@ -7293,6 +7581,7 @@ const contextActions = computed<ContextAction[]>(() => {
       { key: 'copy-path', label: t('breadcrumb.copy_path') },
     ];
   }
+  if (offlineBanner.value) return offlineActions(ctxMode.value === 'pane' ? paneCtxTargets.value : selection.nodes.value);
   if (ctxMode.value === 'pane' /* ui-fix — side-pane menu is EXACTLY the main pane's */) {
     const psel = paneCtxTargets.value;
     if (psel.length === 0) {
@@ -7388,6 +7677,7 @@ function permHeld(p: string): boolean {
 }
 const ACTION_PERMS: Record<string, string[]> = {
   rename: ['files.rename'],
+  'rename-batch': ['files.rename'],
   cut: ['files.move'],
   'move-to': ['files.move'],
   delete: ['files.delete'],
@@ -7498,6 +7788,19 @@ function hostSharesFile(sel: FileNode[]): boolean {
     insideEncrypted: e2eActive.value,
     skip: (n) => isStorageRow(n) || vault.isVaultRow(n),
   });
+}
+
+/**
+ * Can this selection be renamed as one job? Two or more items of one storage,
+ * on a server that does it, and none of it under encryption: the names there
+ * may be ciphertext, which only this browser's key makes (the server refuses
+ * them too). An encrypted folder's own row counts as plain only while it is
+ * renamed alone.
+ */
+function canBulkRename(sel: FileNode[]): boolean {
+  if (sel.length < 2 || e2eActive.value || !serverQueues('rename-batch')) return false;
+  const adapter = (n: FileNode) => n.path.split('://')[0];
+  return sel.every((n) => adapter(n) === adapter(sel[0]) && !vault.isVaultRow(n) && !n.e2e_root);
 }
 
 function selectionActionListAll(sel: FileNode[]): ContextAction[] {
@@ -7624,6 +7927,8 @@ function selectionActionListAll(sel: FileNode[]): ContextAction[] {
        panel dispatches it. */
     { divider: true, key: 'sep1', label: '', hidden: !w },
     { key: 'rename', label: t('ctx.rename'), hidden: !single || !w, disabled: !single },
+    /* Many at once, by a rule the server carries out (BulkRenameModal). */
+    { key: 'rename-batch', label: t('ctx.rename_batch'), icon: 'rename', hidden: !w || !canBulkRename(sel) },
     { key: 'cut', label: t('ctx.cut'), hidden: !any || !w, disabled: !any },
     { key: 'copy', label: t('ctx.copy'), hidden: !any, disabled: !any },
     /* tasi:m1 — "somewhere else", without the clipboard. Cut+paste has always
@@ -7903,6 +8208,9 @@ async function dispatchItemAction(key: string, targets: FileNode[]) {
         mutationInPane.value = actingInPane(); /* ui-fix */
         showRename.value = true;
       }
+      break;
+    case 'rename-batch':
+      openBulkRename(targets, actingInPane());
       break;
     case 'cut':
       /* ui-fix — in a pane context the clipboard source must be the pane's dir. */
@@ -8251,6 +8559,7 @@ async function downloadSelection(targets: FileNode[], opts: { encrypted?: boolea
  */
 async function onDestinationPicked(dest: string): Promise<void> {
   const targets = destPickerTargets.value;
+  const one = oneRow.value;
   if (!dest || targets.length === 0) {
     showDestPicker.value = false;
     return;
@@ -8280,8 +8589,7 @@ async function onDestinationPicked(dest: string): Promise<void> {
       flashToast(t('toast.already_there', { name }));
     }
     if (move && (outcome === 'queued' || outcome === 'done')) {
-      if (actingInPane()) splitSelection.clear();
-      else selection.clear();
+      leaveSelection(actingInPane() ? splitSelection : selection, one);
     }
   } finally {
     destPickerBusy.value = false;
@@ -8673,6 +8981,54 @@ async function submitRename(name: string) {
   }
 }
 
+/* ── Many names at once ── The rule goes to the server, which makes the names
+ * for the preview and for the job (BulkRenameModal). */
+const showBulkRename = ref(false);
+const bulkRenameTargets = ref<FileNode[]>([]);
+const bulkRenameBusy = ref(false);
+const bulkRenameError = ref<string | null>(null);
+
+function openBulkRename(targets: FileNode[], inPane: boolean) {
+  if (targets.length < 2) return;
+  bulkRenameTargets.value = [...targets];
+  bulkRenameError.value = null;
+  mutationInPane.value = inPane;
+  showBulkRename.value = true;
+}
+
+/** The zone the names' dates are written in: the one this explorer's own
+ *  dates are printed in. */
+const bulkRenameZone = () => activeTimeZoneFor(tzOwner) || deviceTimeZone();
+const bulkRenamePaths = () => bulkRenameTargets.value.map((n) => n.path);
+
+function previewBulkRename(rule: RenameRule) {
+  return api.renamePreview(bulkRenamePaths(), rule, bulkRenameZone());
+}
+
+async function submitBulkRename({ rule, plan, count: n }: { rule: RenameRule; plan: string; count: number }) {
+  if (bulkRenameBusy.value) return;
+  bulkRenameBusy.value = true;
+  bulkRenameError.value = null;
+  try {
+    const { op } = await api.renameBatch(bulkRenamePaths(), rule, bulkRenameZone(), plan);
+    showBulkRename.value = false;
+    // The names go back as a job too, from what this one's row says it did.
+    opUndo.set(op.id, {
+      message: t('toast.renamed_n', { n }),
+      fn: async () => {
+        pendingOps.register((await api.renameUndo(op.id)).op);
+        return { queued: true };
+      },
+    });
+    pendingOps.register(op);
+    flashToast(t('toast.renaming_n', { n }));
+  } catch (err) {
+    bulkRenameError.value = failureText(err);
+  } finally {
+    bulkRenameBusy.value = false;
+  }
+}
+
 /**
  * Trash entries (by node id) a permanent delete is on its way for — the
  * request, then its job of the queue. Their rows say "Deleting permanently…"
@@ -8784,7 +9140,8 @@ async function confirmDelete() {
   }
   /* ui-fix — yan panelden silme: hedefler + dizin + tazeleme pane'e ait. */
   const inPane = mutationInPane.value;
-  const targets = inPane ? paneCtxTargets.value : selection.nodes.value;
+  const one = oneRow.value;
+  const targets = one ? [one] : inPane ? paneCtxTargets.value : selection.nodes.value;
   const dirWire = inPane ? qualify(splitPaneRef.value?.getPath() ?? '') : qualify(currentPath.value);
   const items = targets.map((n) => n.path);
   if (items.length === 0) {
@@ -8799,7 +9156,7 @@ async function confirmDelete() {
     try {
       if (await vault.remove(items)) {
         showDelete.value = false;
-        if (!inPane) selection.clear();
+        if (!inPane) leaveSelection(selection, one);
       }
     } finally {
       deleteReq.end(vt);
@@ -8843,7 +9200,8 @@ async function confirmDelete() {
       if (restoreUndo) undoToast(t('toast.trashed'), restoreUndo);
     }
     if (inPane) void splitPaneRef.value?.reload();
-    else selection.clear();
+    if (!inPane) leaveSelection(selection, one);
+    else if (one) leaveSelection(splitSelection, one);
   } catch (err) {
     // Said in the dialog, which stays open over what was not deleted — or as
     // a toast when it is no longer the one on screen.
@@ -8857,18 +9215,73 @@ async function confirmDelete() {
 // ------- Upload -------
 
 function triggerUpload() {
-  if (!canWriteHere.value) {
+  if (!canUploadHere.value) {
     flashToast(t('toast.read_only_here'));
     return;
   }
+  // #555 - a host with a picker of its own takes the upload before anything
+  // is picked. Declined, the browser's picker opens inside this same click.
+  // Not over search results: they do not say what kind of folder this is, and
+  // asking first would lose the click. What is picked asks (onFilePicked).
+  if (folderKindKnown && hostTakesUpload({ path: qualify(currentPath.value), files: null, folders: [] })) return;
   fileInputEl.value?.click();
 }
 
-function onFilePicked(ev: Event) {
+/**
+ * #555 - does the host upload this itself (`config.startUpload`,
+ * lib/hostUpload)? Every upload a person starts in the explorer asks here
+ * first: Upload wherever it is pressed (triggerUpload), the files picked in
+ * the browser's picker, and a drop, folders included. A new way to start one
+ * asks here too.
+ *
+ * ⚠ Not for a folder in an encrypted folder or a vault, open or locked, nor
+ * for a tree one of whose folders lands in one: the host would send plaintext
+ * (hostUploads asks about every folder of the upload). Files the host hands
+ * the explorer (uploadFilesFromHost, sendFilesFromHost) do not ask either: it
+ * chose the explorer's upload.
+ *
+ * ⚠ `place`: a drop is read for a while before it can ask, and the person goes
+ * on browsing. What is true of the folder is what was true when it was
+ * dropped, the moment `upload.path` is of.
+ */
+function hostTakesUpload(upload: ExplorerUpload, place = hostUploadPlace()): boolean {
+  if (!place.open) return false;
+  return hostUploads.offer(props.config.startUpload, upload, place.encrypted);
+}
+
+/** Whether the listing on screen says what kind of folder this is: search
+ *  results do not (they carry no encrypted root), nor does a listing whose
+ *  server could not tell. */
+let folderKindKnown = false;
+const seenEncrypted = createSeenEncrypted();
+
+/** The folder on screen, as `hostTakesUpload` needs to know it. */
+function hostUploadPlace() {
+  const marked = files.value.filter((n) => n.e2e === true).map((n) => n.path);
+  return {
+    /** It takes uploads (not the drives root, the trash, or a folder the
+     *  person may not write in) and is not encrypted. */
+    open: emptyCanUpload.value && !e2eActive.value,
+    /** Whether `wire` is an encrypted folder or a vault or lies in one, by
+     *  what this tab knows: the vaults and encrypted folders it has seen,
+     *  locked ones too, the ones it has open, and the ones this listing
+     *  marks. */
+    encrypted: (wire: string) =>
+      !!vault.rootOf(wire) || seenEncrypted.holds(wire) || e2eRing.has(wire) || !!e2eNames.rootOf(wire) || marked.some((root) => wire === root || wire.startsWith(`${root}/`)),
+  };
+}
+
+async function onFilePicked(ev: Event) {
   const input = ev.target as HTMLInputElement;
   const list = input.files ? Array.from(input.files) : [];
   input.value = '';
-  void uploadFiles(list);
+  if (list.length === 0) return;
+  const target = qualify(currentPath.value);
+  const hostPlace = hostUploadPlace();
+  if (hostPlace.open && props.config.startUpload && !(await treeReachesEncrypted(target, [], api.index))) {
+    if (hostTakesUpload({ path: target, files: list.map((file) => ({ file, folder: '' })), folders: [] }, hostPlace)) return;
+  }
+  void uploadFiles(list, target);
 }
 
 /**
@@ -8931,6 +9344,10 @@ async function uploadFiles(
       emit('error', { message: (err as Error).message, context: { op: 'upload', file: list[0]!.name } });
       return;
     }
+  }
+  if (into.readOnly) {
+    flashToast(t('toast.read_only_here'));
+    return;
   }
   if (into.root && (into.vault || !e2eRing.has(into.root))) {
     flashToast(t('e2e.upload.locked'));
@@ -9008,10 +9425,12 @@ async function uploadFiles(
  *
  * `path` is the folder, qualified (`docs://reports`) or as the explorer
  * speaks it (`docs/reports`); left out, the folder on screen. A folder that
- * is not on screen is opened first, so the person sees where the files go,
- * and the rules of the folder the files go INTO apply, not those of the one
- * that happened to be open: write permission and read-only storages, and an
- * encrypted folder encrypts them, or refuses them while it is locked.
+ * is not on screen is opened as well, so the person sees where the files go;
+ * the upload does not depend on it (placeForUpload): it goes to `path`
+ * wherever they browse meanwhile. The rules of the folder the files go INTO
+ * apply, not those of the one that happened to be open: write permission and
+ * read-only storages, and an encrypted folder encrypts them, or refuses them
+ * while it is locked.
  *
  * The explorer's own upload: one file after another, chunked and resumable
  * above the chunk size, progress and "File 3 of 5" in the operations center,
@@ -9024,36 +9443,234 @@ async function uploadFiles(
 async function uploadFilesFromHost(files: Iterable<File> | ArrayLike<File>, path?: string): Promise<boolean> {
   const list = Array.from(files as ArrayLike<File>).filter((f): f is File => f instanceof File);
   if (list.length === 0) return false;
-  // A host that calls this right after mounting (an app opened by a share)
-  // waits for the first folder, as a reveal does.
   await firstLoad;
   const asked = typeof path === 'string' ? path.trim() : '';
-  if (asked) {
-    await load(asked.includes('://') ? (multiStorageRoot.value ? wireToVirtual(asked) : stripAdapter(asked)) : asked);
-    if (notFoundPath.value || loadError.value) return false;
-  }
-  if (!emptyCanUpload.value) {
-    flashToast(t(atVirtualRoot.value ? 'upload.no_folder' : 'toast.read_only_here'));
+  if (!asked && (atVirtualRoot.value || trashMode.value)) {
+    flashToast(t('upload.no_folder'));
     return false;
   }
-  const target = qualify(currentPath.value);
-  const vaultRoot = vault.rootOf(target);
-  let into: UploadDestination | undefined;
-  if (!vaultRoot) {
-    try {
-      into = await uploadDestinationOf(target);
-    } catch (err) {
-      flashToast(t('upload.failed', { name: list[0]!.name }));
-      emit('error', { message: (err as Error).message, context: { op: 'upload', file: list[0]!.name } });
-      return false;
-    }
-  }
-  if (into ? into.root && (into.vault || !e2eRing.has(into.root)) : !vault.isOpen(vaultRoot)) {
-    flashToast(t('e2e.upload.locked'));
+  const place = await placeForUpload(asked || currentPath.value);
+  if ('refused' in place) {
+    flashToast(place.refused);
     return false;
   }
-  await uploadFiles(list, target, { into });
+  if (asked) showUploadPlace(place.path);
+  await uploadFiles(list, place.path, { into: place.into });
   return true;
+}
+
+/** Where files go, settled once: the folder's address, and what it is
+ *  (lib/uploadDestination; left out for a vault, which has an upload of its
+ *  own). */
+interface UploadPlace {
+  path: string;
+  into?: UploadDestination;
+}
+
+/**
+ * Whether a host's files may go into `folder`, asked about THAT folder and
+ * answered in full before anything is sent: its listing says the level, the
+ * read-only storage and the encrypted folder it is in, and the server is
+ * waited for where the role is held per folder.
+ *
+ * ⚠ Nothing here is read from the folder on screen. A per-folder permission
+ * is not known yet when a listing lands (permHeldAt starts the question and
+ * says no meanwhile), and the person may click into another folder while this
+ * one is being read.
+ */
+async function placeForUpload(folder: string): Promise<UploadPlace | { refused: string }> {
+  let wire = qualify(folder);
+  if (rootFloor) {
+    // Confined to a folder: what is above it is that folder, as load() has it.
+    const p = paneToUser(wire).replace(/^\/+|\/+$/g, '');
+    if (p !== rootFloor && !p.startsWith(rootFloor + '/')) wire = qualify(rootFloor);
+  }
+  if (!wire.includes('://')) return { refused: t('upload.no_folder') };
+  await ownPermissionsAsked;
+  const mayCreate = async (at: string) => {
+    if (!heldPermissions.value || !heldByFolder.value?.includes('files.create')) return permHeld('files.create');
+    // A question that fails is the server's to answer at the upload.
+    return api.allowedAt([at], ['files.create']).then((a) => a[0]?.includes('files.create') ?? false, () => true);
+  };
+  const readOnly = { refused: t('toast.read_only_here') };
+  const locked = { refused: t('e2e.upload.locked') };
+  const vaultRoot = vault.rootOf(wire);
+  if (vaultRoot) {
+    if (!vault.isOpen(vaultRoot)) return locked;
+    if (vault.strips[vaultRoot]?.readOnly || !permCanEdit(vault.permOf(vaultRoot) || '')) return readOnly;
+    return (await mayCreate(vaultRoot)) ? { path: wire } : readOnly;
+  }
+  let resp: ManagerResponse;
+  try {
+    resp = await api.index(wire);
+  } catch (err) {
+    emit('error', { message: (err as Error).message, context: { op: 'upload', path: wire } });
+    const status = (err as { status?: number }).status;
+    return { refused: status === 404 || status === 403 ? t('upload.folder_gone') : (err as Error).message };
+  }
+  let into: UploadDestination;
+  try {
+    into = destinationOf(resp);
+  } catch (err) {
+    // The server could not tell whether it is encrypted: nothing goes there.
+    emit('error', { message: (err as Error).message, context: { op: 'upload', path: wire } });
+    return { refused: t('upload.failed', { name: folderLabelOf(paneToUser(wire)) }) };
+  }
+  if (into.vault) return locked;
+  if (into.readOnly || !permCanEdit((resp.perm as string) || '') || !(await mayCreate(wire))) return readOnly;
+  if (into.root && !e2eRing.has(into.root)) return locked;
+  return { path: wire, into };
+}
+
+/** Opens the folder a host's files go to, unless it is the one on screen. */
+function showUploadPlace(wire: string): void {
+  const folder = paneToUser(wire);
+  if (folder !== currentPath.value || atVirtualRoot.value || trashMode.value) void load(folder);
+}
+
+/* The desktop app's "Send to filex": files a host hands over without knowing
+ * where they go. The folder chooser is the one Move and Copy use. */
+const sendAsk = ref<HostSend | null>(null);
+const sendAskBusy = ref(false);
+/** The chosen folder cannot take them: said in the question, which stays. */
+const sendRefused = ref<{ path: string; text: string } | null>(null);
+let sendAnswer: ((dest: string | null | undefined) => void) | null = null;
+
+/**
+ * Asks where a host's files go, then uploads them there: the chosen folder is
+ * opened, so the person sees them arrive, and its rules apply
+ * (placeForUpload) - a folder that cannot take them is said in the question,
+ * and nothing of the selection is lost. Files and whole folders, through the
+ * upload a drop takes. A call while a question is open takes its place: the
+ * same selection, with more of it.
+ */
+async function sendFilesFromHost(send: HostSend): Promise<HostSendOutcome> {
+  await firstLoad;
+  while (sendAskBusy.value) {
+    await new Promise<void>((resolve) => {
+      const stop = watch(sendAskBusy, (busy) => {
+        if (busy) return;
+        stop();
+        resolve();
+      });
+    });
+    // What was picked may have gone with the send that was in the way.
+    const names = send.current ? await send.current() : send.names;
+    if (!names) return 'replaced';
+    send = { ...send, names };
+  }
+  if (send.signal?.aborted) return 'cancelled';
+  sendAnswer?.(undefined);
+  sendAsk.value = markRaw(send);
+  sendRefused.value = null;
+  // The host takes the question back (its window was closed on it).
+  const withdraw = () => {
+    if (sendAsk.value === send && !sendAskBusy.value) sendAnswer?.(null);
+  };
+  send.signal?.addEventListener('abort', withdraw);
+  try {
+    let place: UploadPlace;
+    for (;;) {
+      const dest = await new Promise<string | null | undefined>((resolve) => {
+        sendAnswer = resolve;
+      });
+      if (dest === undefined) return 'replaced';
+      if (dest === null) {
+        sendAnswer = null;
+        sendAsk.value = null;
+        return 'cancelled';
+      }
+      sendRefused.value = null;
+      sendAskBusy.value = true;
+      const at = await placeForUpload(dest);
+      if (!('refused' in at)) {
+        place = at;
+        break;
+      }
+      sendRefused.value = { path: dest, text: at.refused };
+      sendAskBusy.value = false;
+      if (send.signal?.aborted) {
+        sendAnswer = null;
+        sendAsk.value = null;
+        return 'cancelled';
+      }
+    }
+    sendAnswer = null;
+    let tree: DroppedTree;
+    try {
+      tree = await send.load();
+    } catch (err) {
+      sayUnsent(send.names);
+      emit('error', { message: (err as Error).message, context: { op: 'upload' } });
+      return 'refused';
+    } finally {
+      sendAsk.value = null;
+      sendAskBusy.value = false;
+    }
+    showUploadPlace(place.path);
+    await uploadTree(await settleTwins(tree, place.path), place.path, place.into ?? null);
+    return 'sent';
+  } finally {
+    send.signal?.removeEventListener('abort', withdraw);
+  }
+}
+
+/**
+ * Two files of one name picked in different folders (a search result) would
+ * go to one place, the second on top of the first: each further one is asked
+ * about, with the free name it would go up as.
+ */
+async function settleTwins(tree: DroppedTree, target: string): Promise<DroppedTree> {
+  const key = (dir: string, name: string) => `${dir}/${name}`.normalize('NFC').toLowerCase();
+  const taken = new Set(tree.files.map((f) => key(f.dir, f.file.name)));
+  const seen = new Set<string>();
+  const files: DroppedTree['files'] = [];
+  const unreadable = [...tree.unreadable];
+  for (const f of tree.files) {
+    if (!seen.has(key(f.dir, f.file.name))) {
+      seen.add(key(f.dir, f.file.name));
+      files.push(f);
+      continue;
+    }
+    let n = 2;
+    while (taken.has(key(f.dir, numberedName(f.file.name, n)))) n++;
+    const suggested = numberedName(f.file.name, n);
+    const folder = folderLabelOf(paneToUser(f.dir ? wireJoin(target, f.dir) : target));
+    if (await askTakenName({ name: f.file.name, folder, suggested, twin: true })) {
+      taken.add(key(f.dir, suggested));
+      seen.add(key(f.dir, suggested));
+      files.push({ dir: f.dir, file: new File([f.file], suggested, { type: f.file.type, lastModified: f.file.lastModified }) });
+    } else unreadable.push(f.dir ? `${f.dir}/${f.file.name}` : f.file.name);
+  }
+  return { dirs: tree.dirs, files, unreadable };
+}
+
+/** What a send or a drop left out, by name: one row of the operations center
+ *  that stays until it is dismissed, not one passing toast each. `why` is
+ *  what the toast says of a single one whose reason is known: a count alone
+ *  leaves the person to open the row for it. */
+let unsentRows = 0;
+function sayUnsent(names: string[], why = ''): void {
+  if (names.length === 0) return;
+  const shown = names.slice(0, UNSENT_SHOWN);
+  if (names.length > shown.length) shown.push(t('upload.unsent_more', { count: names.length - shown.length }));
+  const summary = t('upload.unsent', { count: names.length });
+  opsCenter.sync('unsent', [
+    {
+      input: { id: ++unsentRows, kind: 'upload', name: summary, percent: null, status: 'error', error: t('upload.unsent_why'), errorDetail: shown.join('\n') },
+    },
+  ]);
+  flashToast((names.length === 1 && why) || summary);
+}
+const UNSENT_SHOWN = 200;
+
+const sendTitle = computed(() => {
+  const names = sendAsk.value?.names ?? [];
+  return names.length === 1 ? t('destpicker.title.send_named', { name: names[0]! }) : t('destpicker.title.send', { count: names.length });
+});
+
+function onSendAccount(id: string) {
+  if (id !== sendAsk.value?.account) sendAsk.value?.onAccount?.(id);
 }
 
 /** Each running upload batch - an `uploadFiles` call, or a whole dropped
@@ -9077,10 +9694,33 @@ function publishUploadsWaiting() {
 async function uploadDrop(sources: DropSource[], target: string) {
   // Read with the target, in the drop handler's own turn (nothing awaited yet).
   const onScreen = destinationOnScreen(target);
+  const hostPlace = hostUploadPlace();
   const tree = await readDrop(sources);
-  for (const rel of tree.unreadable) flashToast(t('upload.failed', { name: rel }));
+  // #555 - the host may take it, folders and all: when nothing of it lands in
+  // an encrypted folder, one below the screen that was never opened included.
+  // ⚠ Asked here and not in uploadTree: what the host itself hands over
+  // (sendFilesFromHost) goes through that one, and would come back to it.
+  if (tree.files.length + tree.dirs.length > 0 && !onScreen?.root && hostPlace.open && props.config.startUpload) {
+    const upload = uploadOfTree(target, tree);
+    if (!(await treeReachesEncrypted(target, tree.dirs, api.index)) && hostTakesUpload(upload, hostPlace)) {
+      sayUnsent(tree.unreadable);
+      return;
+    }
+  }
+  await uploadTree(tree, target, onScreen);
+}
+
+/**
+ * Folders and files into `target`: a drop (uploadDrop), or what a host sends
+ * (sendFilesFromHost). `into` is what is known of `target` already, settled
+ * with it; the tree is many uploads over time, and each is encrypted for the
+ * folder IT lands in, whatever is on screen by then.
+ */
+async function uploadTree(tree: DroppedTree, target: string, into: UploadDestination | null) {
+  const unsent = [...tree.unreadable];
   if (tree.dirs.length === 0) {
-    await uploadFiles(tree.files.map((f) => f.file), target, { into: onScreen ?? undefined });
+    sayUnsent(unsent);
+    await uploadFiles(tree.files.map((f) => f.file), target, { into: into ?? undefined });
     return;
   }
   const vaultRoot = vault.rootOf(target);
@@ -9095,18 +9735,27 @@ async function uploadDrop(sources: DropSource[], target: string) {
       const cut = dir.lastIndexOf('/');
       await vault.mkdir(cut === -1 ? target : wireJoin(target, dir.slice(0, cut)), dir.slice(cut + 1));
     }
+    sayUnsent(unsent);
     return;
   }
   // Where each folder of the tree lands (lib/uploadDestination). A folder of
   // that name may be there already, and be encrypted: what goes below it is
   // encrypted with ITS key, or not sent at all. No folder is made in one that
   // is locked either: its name would go to the server in plaintext.
+  const stop = (why: string) => {
+    sayUnsent(unsent);
+    flashToast(why);
+  };
   const places = new Map<string, UploadDestination>();
   try {
-    places.set(target, onScreen?.root ? onScreen : destinationOf(await api.index(target)));
+    places.set(target, into?.root ? into : destinationOf(await api.index(target)));
   } catch (err) {
-    flashToast(t('upload.failed', { name: tree.dirs[0]! }));
+    stop(t('upload.failed', { name: tree.dirs[0]! }));
     emit('error', { message: (err as Error).message, context: { op: 'upload', file: tree.dirs[0]! } });
+    return;
+  }
+  if (places.get(target)!.readOnly) {
+    stop(t('toast.read_only_here'));
     return;
   }
   /** Nothing is sent into an encrypted folder or a vault that is not open. */
@@ -9117,7 +9766,7 @@ async function uploadDrop(sources: DropSource[], target: string) {
   try {
     open(places.get(target)!);
   } catch {
-    flashToast(t('e2e.upload.locked'));
+    stop(t('e2e.upload.locked'));
     return;
   }
   const mkdir = async (at: string, name: string): Promise<string> => {
@@ -9146,13 +9795,23 @@ async function uploadDrop(sources: DropSource[], target: string) {
   };
   uploadsWaiting.add(batch);
   publishUploadsWaiting();
+  let why = '';
   try {
     await uploadDroppedTree(tree, target, {
       mkdir,
-      upload: (files, at) => uploadFiles(files, at, { reload: false, batch, into: places.get(at) }).finally(() => settle(files)),
+      upload: async (files, at) => {
+        try {
+          // Locked since its folder was made: said with what was not sent.
+          const place = open(places.get(at)!);
+          await uploadFiles(files, at, { reload: false, batch, into: place });
+        } finally {
+          settle(files);
+        }
+      },
       failed: (rel, err) => {
-        if (err instanceof DestinationLocked) showToast({ message: t('e2e.upload.locked_part', { name: rel }) }, ERROR_TOAST_MS);
-        else flashToast(t('upload.failed', { name: rel }));
+        const locked = err instanceof DestinationLocked ? t('e2e.upload.locked_part', { name: rel }) : '';
+        unsent.push(locked || rel);
+        why = locked || t('upload.failed', { name: rel });
         emit('error', { message: (err as Error).message, context: { op: 'upload', file: rel } });
       },
       skipped: settle,
@@ -9161,6 +9820,7 @@ async function uploadDrop(sources: DropSource[], target: string) {
     uploadsWaiting.delete(batch);
     publishUploadsWaiting();
   }
+  sayUnsent(unsent, why);
   await load();
 }
 
@@ -9355,7 +10015,7 @@ function onDropUpload(ev: DragEvent) {
   dragCounter.value = 0;
   dragOver.value = false;
   // RBAC: block drag-drop upload where the user can't write.
-  if (!canWriteHere.value) {
+  if (!canUploadHere.value) {
     flashToast(t('toast.read_only_here'));
     return;
   }
@@ -9392,11 +10052,16 @@ onMounted(() => {
     // know what happened there. Silence only applies to the pre-preparation
     // nobody asked for. What is said is lib/dragOut's sayDragProgress.
     if (!p) return;
-    if (p.dropped || !dragOutQuiet || p.error === 'drop_not_found') {
-      transfers.drag(p, { cancel: dragOut.value?.stop, retry: dragOut.value?.retry });
+    // A preparation the panel shows ends there too, whoever took its place.
+    if (p.dropped || !dragOutQuiet || p.error === 'drop_not_found' || (p.finished && transfers.dragging())) {
+      transfers.drag(p.error && p.error !== 'cancelled' ? { ...p, error: dragErrorText(p.error, t) } : p, { cancel: dragOut.value?.stop, retry: dragOut.value?.retry });
     }
     const say = sayDragProgress(p, { quiet: dragOutQuiet, stoppable: !!dragOut.value?.stop, t });
     if (!say) return;
+    if (say.kind === 'clear') {
+      if (toast.value?.source === 'drag-out') dismissToast();
+      return;
+    }
     /* ⚠ The drag's line, and only when the slot is empty or holds that line
      * (lib/toastSlot): the shell reports once per file written, and each
      * report used to replace whatever was on screen — an 8 s Undo, a refusal
@@ -9405,7 +10070,7 @@ onMounted(() => {
      * for the slot instead. */
     if (say.kind === 'flash') {
       // A failure stays up long enough to be read; "Stopped" is an answer.
-      const ms = p.error && p.error !== 'cancelled' ? ERROR_TOAST_MS : FLASH_TOAST_MS;
+      const ms = (p.error && p.error !== 'cancelled') || p.incomplete || p.locked || p.offline ? ERROR_TOAST_MS : FLASH_TOAST_MS;
       if (slotTakenBy(toast.value, 'drag-out', 'end')) {
         dragEndWaiting = null;
         showToast({ message: say.message, source: 'drag-out' }, ms);
@@ -9435,7 +10100,22 @@ onMounted(() => {
 /* wiring:f1 — an OS drag never fires 'dragend' for us (the HTML5 drag never
    started). We drop the record when the mouse is released; otherwise the next
    ordinary drag would think it was carrying the previous selection. */
-function onGlobalPointerUp() {
+function onGlobalPointerUp(ev: Event) {
+  if (dragOutStarting && ev.type === 'pointerup') {
+    // Let go while the shell was still waiting for the files: the OS never
+    // took the drag, so no drop event follows. Over one of our own folders it
+    // is the drop it looked like; anywhere else the shell is told that there
+    // is nothing left to drag.
+    dragOutStarting = false;
+    const at = ev.composedPath()[0];
+    if (at instanceof Element && activeNativeDrag()) {
+      const { clientX, clientY } = ev as PointerEvent;
+      at.dispatchEvent(new DragEvent('drop', {
+        bubbles: true, cancelable: true, composed: true, clientX, clientY, dataTransfer: new DataTransfer(),
+      }));
+    }
+    void Promise.resolve(dragOut.value?.release?.()).catch(() => undefined);
+  }
   if (activeNativeDrag()) {
     endNativeDrag();
     // The drop MAY NOT have landed in our own window; only our own drop paths
@@ -9560,12 +10240,21 @@ function handDragOut(
   if (dragOut.value) {
     ev.preventDefault();
     if (origin !== null) beginNativeDrag(items, origin);
-    void Promise.resolve(dragOut.value.start(items)).catch((err) => {
-      endNativeDrag();
-      cancelShellDrag();
-      emit('error', { message: (err as Error).message, context: { op: 'drag-out' } });
-    });
-    void prepareDragOut(items);
+    dragOutStarting = true;
+    dragOutQuiet = false;
+    void Promise.resolve(dragOut.value.start(items))
+      .then((mode) => {
+        // A shell that says how the drag went prepares what it lacked itself.
+        if (mode === undefined) void prepareDragOut(items);
+      })
+      .catch((err) => {
+        endNativeDrag();
+        cancelShellDrag();
+        emit('error', { message: (err as Error).message, context: { op: 'drag-out' } });
+      })
+      .finally(() => {
+        dragOutStarting = false;
+      });
     return;
   }
 
@@ -9709,6 +10398,8 @@ const dragOutReadyKey = ref('');
 const dragOutBusy = ref(false);
 /** True while a preparation nobody asked for is running. */
 let dragOutQuiet = false;
+/** The shell was asked for a drag and the OS does not have it yet. */
+let dragOutStarting = false;
 
 /* Small selections are prepared the moment they are SELECTED, because once
    preparation is done the next drag is an OS drag: picking a document and
@@ -9759,7 +10450,7 @@ async function prepareDragOut(items: DragItem[], quiet = false): Promise<void> {
       // from an actual drag does speak up.
       if (!quiet) flashToast(t('dragout.ready'));
     } else if (res?.error && !quiet) {
-      flashToast(res.error);
+      flashToast(dragErrorText(res.error, t));
     }
   } catch (err) {
     emit('error', { message: (err as Error).message, context: { op: 'drag-out-prepare' } });
@@ -10099,6 +10790,17 @@ watch(
 /* wiring:c3 — operations center store + failed-upload retry */
 const opsCenter = useOperations();
 const transfers = createTransferPublisher(opsCenter);
+/* #555 - the uploads a host took (config.startUpload): their rows, and the
+   folder on screen read again as their files arrive. */
+const hostUploads = createHostUploads({
+  center: opsCenter,
+  refresh: (into) => {
+    const here = qualify(currentPath.value);
+    if (here === into || here.startsWith(into.endsWith('/') ? into : `${into}/`)) void load();
+  },
+  onHookError: reportHookFailure('upload'),
+});
+onBeforeUnmount(() => hostUploads.dispose());
 
 /**
  * Retry a failed upload from the operations center. The failed row is already
@@ -11518,7 +12220,9 @@ const vaultStrip = computed(() => {
 const vaultPreviewing = computed(() => !!previewTarget.value && vault.isVaultRow(previewTarget.value));
 
 /** The Delete dialog is about rows of a vault: deleted for good, no trash. */
-const vaultDeleting = computed(() => [...selection.nodes.value, ...paneCtxTargets.value].some((n) => vault.isVaultRow(n)));
+const vaultDeleting = computed(() =>
+  (oneRow.value ? [oneRow.value] : [...selection.nodes.value, ...paneCtxTargets.value]).some((n) => vault.isVaultRow(n)),
+);
 
 function vaultUnder(path: string | undefined | null, root: string): boolean {
   return !!path && (path === root || path.startsWith(root + '/'));
@@ -11894,6 +12598,7 @@ async function e2eWireName(
  * folder BEFORE a name is sent there. The listing on screen normally taught
  * it already; this closes the gap where it did not (a write racing the first
  * listing), because the fallback of a gap is sending a plaintext name.
+ * `root`: the encrypted folder it is in, when the caller knows it.
  */
 async function e2eKnowRootOf(dirWire: string, root = e2eRoot.value): Promise<void> {
   if (!root) return;
@@ -12837,6 +13542,8 @@ function closeRecoveryKey() {
       :request-files-allowed="requestFilesHeld /* share.upload_links — not offered at all without it */"
       :can-new-document="canNewDocument && !trashActive && !navView && !e2eActive /* belge:n1; wiring:e2 — the server writes the template in the clear */"
       @new-document="showNewDocument = true"
+      :can-import="importOffered"
+      @import-cloud="showImport = true"
       :quota="quotaSnapshot /* surucu:d1 */"
       :theme="themeMode /* surucu:d1 — the teleported New menu leaves .fe */"
       @request-files="openFileRequest /* surucu:d1 */"
@@ -12963,6 +13670,8 @@ function closeRecoveryKey() {
       @open="openNode"
       @open-trash="() => loadTrash()"
       @click-row="(n, m) => onPaneClickRow('main', n, m)"
+      :swipe-actions="(n: FileNode) => rowSwipeActions('main', n)"
+      @swipe-action="(n: FileNode, key: string) => onRowSwipeAction('main', n, key)"
       @context="(n: FileNode | null, ev: MouseEvent) => onPaneMenu('main', n, ev)"
       @clear-selection="selection.clear()"
       @display-order="(nodes: FileNode[]) => (displayOrder = nodes)"
@@ -13031,6 +13740,19 @@ function closeRecoveryKey() {
         :aria-busy="navMoreBusy ? 'true' : undefined"
         @click="loadMoreNav"
       >{{ t('nav.load_more') }}</button>
+    </div>
+
+    <!-- #486 - no server: the rows are this computer's. -->
+    <div v-if="offlineBanner" class="fe-coverage" role="status" data-testid="offline-banner">
+      <span class="fe-coverage__text">{{ t('offline.banner') }}</span>
+      <button
+        type="button"
+        class="fe-coverage__action"
+        data-testid="offline-retry"
+        :disabled="offlineAsking"
+        :aria-busy="offlineAsking ? 'true' : undefined"
+        @click="askServer"
+      >{{ t('offline.retry') }}</button>
     </div>
 
     <!-- The catalog does not cover all of this storage yet (a first sync, a
@@ -13622,6 +14344,8 @@ function closeRecoveryKey() {
       @open="openNode"
       @open-trash="onPaneOpenTrash"
       @click-row="(n, m) => onPaneClickRow('split', n, m)"
+      :swipe-actions="(n: FileNode) => rowSwipeActions('split', n)"
+      @swipe-action="(n: FileNode, key: string) => onRowSwipeAction('split', n, key)"
       @context="(n: FileNode | null, ev: MouseEvent) => onPaneMenu('split', n, ev)"
       @clear-selection="splitSelection.clear()"
       @display-order="(nodes: FileNode[]) => (splitDisplayOrder = nodes)"
@@ -13861,6 +14585,18 @@ function closeRecoveryKey() {
       @created="onDocumentCreated"
       @error="emit('error', { message: $event.message, context: { op: 'newdoc' } })"
     />
+    <ImportModal
+      v-if="showImport"
+      :open="showImport"
+      :client="importsApi"
+      :locale="locale"
+      :theme="themeMode"
+      :error-text="importError"
+      :start-at="atVirtualRoot || navView || trashActive || e2eActive ? '' : qualify(currentPath)"
+      :lister="api"
+      @close="showImport = false"
+      @started="(op: Record<string, unknown>) => pendingOps.register(op)"
+    />
     <NewFolderModal
       :open="showNewFolder"
       :locale="locale"
@@ -13927,6 +14663,24 @@ function closeRecoveryKey() {
         : [] /* only a MOVE can eat itself; a copy into your own subfolder is legal */"
       @close="showDestPicker = false"
       @pick="onDestinationPicked"
+    />
+    <!-- "Send to filex": the same chooser asks where a host's files go. -->
+    <DestinationPickerModal
+      :open="!!sendAsk"
+      :api="paneApi"
+      :vault-roots="destPickerVaultRoots"
+      :locale="locale"
+      mode="send"
+      :title="sendTitle"
+      :busy="sendAskBusy"
+      :refused="sendRefused"
+      :storages="configStorages.map((st) => st.name)"
+      :start-at="qualify(currentPath)"
+      :accounts="sendAsk?.accounts"
+      :account="sendAsk?.account"
+      @account="onSendAccount"
+      @close="sendAnswer?.(null)"
+      @pick="(dest) => sendAnswer?.(dest)"
     />
     <!-- wiring:e2 — encrypted-folder creation modal -->
     <EncryptedFolderModal
@@ -14067,6 +14821,18 @@ function closeRecoveryKey() {
       @close="showRename = false"
       @submit="submitRename"
     />
+    <BulkRenameModal
+      :open="showBulkRename"
+      :locale="locale"
+      :theme="themeMode"
+      :count="bulkRenameTargets.length"
+      :preview="previewBulkRename"
+      :failure="failureText"
+      :busy="bulkRenameBusy"
+      :error="bulkRenameError"
+      @close="showBulkRename = false"
+      @submit="submitBulkRename"
+    />
     <!-- tablo:t1 — emptying the trash is irreversible and it is a BULK
          delete, so the question names what is about to go: how many things and
          how much space. "Empty the trash?" with no quantity is a question
@@ -14102,7 +14868,7 @@ function closeRecoveryKey() {
     <DeleteConfirmModal
       :open="showDelete"
       :locale="locale"
-      :count="selection.size.value"
+      :count="deleteCount"
       :permanent="trashMode || vaultDeleting /* wiring:e2 vault — a vault keeps no trash */"
       :busy="deleteBusy"
       :error="deleteError"
@@ -14180,7 +14946,7 @@ function closeRecoveryKey() {
          "already there" dialog, asked before anything is written. -->
     <DraftConflictModal
       :open="!!vaultNameQuestion"
-      kind="upload"
+      :kind="vaultNameQuestion?.twin ? 'twin' : 'upload'"
       :locale="locale"
       :theme="themeMode"
       :name="vaultNameQuestion?.name ?? ''"
@@ -14348,6 +15114,7 @@ function closeRecoveryKey() {
       :folder-label="driveScopeLabel"
       :path-base="advPathBase"
       :content-search="advContentAvailable"
+      :meaning-search="meaningOffered()"
       :count="advSearchCount"
       :known-tags="advKnownTags"
       @close="showAdvSearch = false"
@@ -14386,6 +15153,8 @@ function closeRecoveryKey() {
       @tab-new="newTabHere() /* wiring:d1 */"
       @split-toggle="toggleSplit() /* wiring:d1 */"
       @open-operations="opsCenter.reveal() /* #236 */"
+      :can-import="importOffered"
+      @import-cloud="showImport = true"
     />
     <ShortcutsHelp
       :open="showShortcutsHelp"
@@ -14401,6 +15170,7 @@ function closeRecoveryKey() {
       v-if="settingsOpen"
       v-model="settingsOpen"
       :host="settingsHost"
+      :initial-section="settingsStart"
     />
 
     <!-- The full list "See all" opens — teleported to <body>, like the web's. -->

@@ -220,6 +220,7 @@ const emit = defineEmits<{
   (e: 'row-touchstart', row: any, ev: TouchEvent): void;
   (e: 'row-touchend', ev: TouchEvent): void;
   (e: 'row-touchmove', ev: TouchEvent): void;
+  (e: 'row-touchcancel', ev: TouchEvent): void;
   (e: 'page', page: number): void;
 }>();
 
@@ -1519,6 +1520,7 @@ defineExpose({ store, layout, pinLead, stacked, revealKey });
             @touchstart.passive="emit('row-touchstart', item.row, $event)"
             @touchend="emit('row-touchend', $event)"
             @touchmove.passive="emit('row-touchmove', $event)"
+            @touchcancel.passive="emit('row-touchcancel', $event)"
           >
             <!-- issue #26 — the tick is the one click that selects; the whole
                  cell is its target. `data-fe-control` keeps a finger on it
@@ -1591,6 +1593,8 @@ defineExpose({ store, layout, pinLead, stacked, revealKey });
                 />
               </slot>
             </div>
+            <!-- Beside the row, past its end: what a swipe uncovers (ListView). -->
+            <slot name="row-aside" :row="item.row" />
           </div>
         </template>
         <div

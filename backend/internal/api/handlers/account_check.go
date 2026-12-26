@@ -3,7 +3,6 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
 
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/identity"
@@ -77,7 +76,7 @@ func (h *AuthSelf) CheckAccount(w http.ResponseWriter, r *http.Request) {
 	lang := langOf(r)
 	out := map[string]any{}
 	if req.Email != nil {
-		email := strings.ToLower(strings.TrimSpace(*req.Email))
+		email := identity.NormalizeAddress(*req.Email)
 		if req.Tenant != 0 && operatesTenants(r) {
 			if warn := emailDomainWarning(r.Context(), h.Store, req.Tenant, email); warn != nil {
 				out["warnings"] = map[string]any{"email": warn.said(lang)}

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"sync"
 	"time"
 
@@ -35,8 +34,8 @@ func (s *Service) SetTransferWorkers(n int) { s.transferWorkers = max(1, min(n, 
 
 // SetTransferQuota sets the ceiling a transfer's bytes are held to: before a
 // file is written, check is asked whether the person who queued the job may
-// add `add` more bytes on the destination storage (quota.Service.CheckWriteOn:
-// their own quota and their tenant's).
+// add `add` more bytes on the destination storage
+// (quota.Service.CheckTransferOn: their own quota and their tenant's).
 //
 // ⚠ Not the per-file upload limit (max_upload_bytes). That limits what a
 // person uploads; a transfer carries bytes the server already stores, and up
@@ -82,8 +81,12 @@ func (s *Service) Pause(ctx context.Context, id int64) (bool, error) {
 	s.pokeOthers(true)
 	return true, nil
 }
+
+// finishPause ends op's run as paused when that was asked for, and reports
+// whether the run is over. One another server was asked to cancel meanwhile
+// (cancelElsewhere) is cancelled here: the run goes on to its end as such.
 func (s *Service) finishPause(ctx context.Context, op *Op) bool {
-	res, err := s.db.ExecContext(ctx, s.q(`UPDATE pending_ops SET status='paused', done=?, failed=? WHERE id=? AND status='pausing'`), op.Done, op.Failed, op.ID)
+	res, err := s.db.ExecContext(ctx, s.q(`UPDATE pending_ops SET status='paused', done=?, failed=?`+released+` WHERE id=? AND owner=? AND status='pausing'`), op.Done, op.Failed, op.ID, op.hold.key())
 	if err != nil {
 		// An uncertain pause must never authorize the move deletion barrier.
 		if ctx.Err() == nil {
@@ -91,8 +94,15 @@ func (s *Service) finishPause(ctx context.Context, op *Op) bool {
 		}
 		return true
 	}
-	n, _ := res.RowsAffected()
-	return n > 0
+	if n, _ := res.RowsAffected(); n > 0 {
+		s.quit(op.hold)
+		return true
+	}
+	var status string
+	if s.db.QueryRowContext(ctx, s.q(`SELECT status FROM pending_ops WHERE id=? AND owner=?`), op.ID, op.hold.key()).Scan(&status) == nil && status == StatusCancelling {
+		op.transfer.handle.cancel()
+	}
+	return false
 }
 
 // Requeue is a compare-and-swap on a previously authorized row. Keep its id:
@@ -106,7 +116,7 @@ func (s *Service) Requeue(ctx context.Context, id int64, from string) (bool, err
 		s.settledMu.Lock()
 		defer s.settledMu.Unlock()
 	}
-	res, err := s.db.ExecContext(ctx, s.q(`UPDATE pending_ops SET status='pending',started_at=NULL,finished_at=NULL,error='',failed=0 WHERE id=? AND status=? AND `+transferCond), id, from)
+	res, err := s.db.ExecContext(ctx, s.q(`UPDATE pending_ops SET status='pending',started_at=NULL,finished_at=NULL,error='',failed=0`+progressed+released+` WHERE id=? AND status=? AND `+transferCond), id, from)
 	if err != nil {
 		return false, err
 	}
@@ -132,12 +142,7 @@ type transferRun struct {
 	// not keep the others (#234).
 	removals []removal
 	mirror   sync.Mutex
-	quotaMu  sync.Mutex
-	// reserved is the bytes of files being written now, which the quota does
-	// not see yet; credit is the bytes of the person's OWN files a move has
-	// landed this run: on their usage twice until the sources go at the end.
-	reserved int64
-	credit   int64
+	quota    *TransferQuota
 }
 
 // removal is one source a move removes once the whole job has carried it.
@@ -205,11 +210,18 @@ func (j *journal) get(ctx context.Context, key string) (string, error) {
 // is recorded again by the run that finishes it. One statement, so a stop
 // between two never leaves the step unrecorded.
 func (j *journal) put(ctx context.Context, key, value string) error {
+	return j.putIn(ctx, j.s.db, key, value)
+}
+
+// putIn is put on db: the database, or a transaction on it.
+func (j *journal) putIn(ctx context.Context, db interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}, key, value string) error {
 	q := `INSERT INTO op_transfer_steps (op_id,step_key,payload) VALUES (?,?,?) ON CONFLICT (op_id,step_key) DO UPDATE SET payload=excluded.payload`
 	if j.s.dialect == "mysql" {
 		q = `INSERT INTO op_transfer_steps (op_id,step_key,payload) VALUES (?,?,?) ON DUPLICATE KEY UPDATE payload=VALUES(payload)`
 	}
-	_, err := j.s.db.ExecContext(ctx, j.s.q(q), j.op.ID, stepKey(key), value)
+	_, err := db.ExecContext(ctx, j.s.q(q), j.op.ID, stepKey(key), value)
 	return err
 }
 
@@ -280,7 +292,13 @@ func (j *journal) putStep(ctx context.Context, key string, st fileStep) error {
 	if err != nil {
 		return err
 	}
-	return j.put(ctx, key, string(b))
+	if err := j.put(ctx, key, string(b)); err != nil {
+		return err
+	}
+	if st.State == stepVerified {
+		j.op.hold.gotFurther() // no later run writes this file again
+	}
+	return nil
 }
 
 // identical reads src and dst through and reports whether they hold the same
@@ -326,44 +344,46 @@ func identical(ctx context.Context, a, b storage.Driver, src, dst string) (bool,
 //   - Never begun by this job, or verified and changed since by somebody
 //     else: kept only if it holds the source's bytes, otherwise the file is
 //     refused ("destination changed") rather than overwritten.
-func (j *journal) reuse(ctx context.Context, a, b storage.Driver, src, dst string, st storage.Object, rec fileStep) (bool, error) {
+//
+// landed is how big the kept file is: the source may not know its size.
+func (j *journal) reuse(ctx context.Context, a, b storage.Driver, src, dst string, st storage.Object, rec fileStep) (landed int64, kept bool, err error) {
 	at, err := b.Stat(ctx, dst)
 	if errors.Is(err, storage.ErrNotFound) {
-		return false, nil
+		return 0, false, nil
 	}
 	if err != nil {
-		return false, err
+		return 0, false, err
 	}
 	if at.Kind != storage.KindFile {
-		return false, fmt.Errorf("destination changed: %q", dst)
+		return 0, false, fmt.Errorf("destination changed: %q", dst)
 	}
 	now, was := stampOf(at), rec.Dst
 	if rec.State == stepVerified && was == now {
 		if rec.Src.vouches(stampOf(st)) && was.vouches(now) {
-			return true, nil
+			return at.Size, true, nil
 		}
 		if rec.Src != stampOf(st) {
-			return false, nil
+			return 0, false, nil
 		}
 	}
 	if st.Size > 0 && at.Size != st.Size {
 		// Not the source's bytes, and no need to read them to know it.
 		if rec.State == stepWriting {
-			return false, nil
+			return 0, false, nil
 		}
-		return false, fmt.Errorf("destination changed: %q", dst)
+		return 0, false, fmt.Errorf("destination changed: %q", dst)
 	}
 	same, err := identical(ctx, a, b, src, dst)
 	if err != nil {
-		return false, err
+		return 0, false, err
 	}
 	if same {
-		return true, j.putStep(ctx, "file:"+dst, fileStep{State: stepVerified, Src: stampOf(st), Dst: now})
+		return at.Size, true, j.putStep(ctx, "file:"+dst, fileStep{State: stepVerified, Src: stampOf(st), Dst: now})
 	}
 	if rec.State == stepWriting {
-		return false, nil
+		return 0, false, nil
 	}
-	return false, fmt.Errorf("destination changed: %q", dst)
+	return 0, false, fmt.Errorf("destination changed: %q", dst)
 }
 
 // file queues one file of the walk on the job's pool. It returns at once
@@ -415,31 +435,34 @@ func (j *journal) carry(ctx context.Context, a, b storage.Driver, w storage.Writ
 		if err != nil {
 			return err
 		}
-		kept, err := j.reuse(ctx, a, b, src, dst, st, rec)
+		landed, kept, err := j.reuse(ctx, a, b, src, dst, st, rec)
 		if err != nil {
 			return err
 		}
 		if kept {
-			j.landedOwn(ctx, src, st.Size)
+			h.Quota.landedOwn(ctx, src, landed)
 			if h.OnBytes != nil {
-				h.OnBytes(st.Size)
+				h.OnBytes(landed)
 			}
 			if h.OnFile != nil {
-				h.OnFile(src, dst, st.Size)
+				h.OnFile(src, dst, landed)
 			}
 			return nil
 		}
 	}
-	held, err := j.holdQuota(ctx, src, st.Size)
+	release, err := h.Quota.hold(ctx, src, st.Size)
 	if err != nil {
 		return err
 	}
 	if err := j.putStep(ctx, key, fileStep{State: stepWriting, Src: stampOf(st)}); err != nil {
-		held(false)
+		release()
 		return err
 	}
+	room, done := h.Quota.roomFor(ctx, src, st)
+	h.room = room
 	got, err := carryFile(ctx, a, b, w, src, dst, st, h, true)
-	held(err == nil)
+	release()
+	done()
 	if err != nil {
 		j.dropHalf(b, dst)
 		return err
@@ -456,80 +479,31 @@ func (j *journal) dropHalf(b storage.Driver, dst string) {
 	if p.job.Err() != nil && !p.handle.cancelled.Load() {
 		return
 	}
-	del, ok := b.(storage.Deleter)
-	if !ok {
-		return
+	dropPartial(p.job, b, dst)
+}
+
+// quotaFor is what holds op to the quota of the person who queued it, nil when
+// nothing does.
+func (s *Service) quotaFor(op *Op) *TransferQuota {
+	check := s.transferQuota
+	if check == nil || op.ActorID == nil || *op.ActorID <= 0 {
+		return nil
 	}
-	if err := del.Delete(context.WithoutCancel(p.job), dst); err != nil && !errors.Is(err, storage.ErrNotFound) {
-		slog.Debug("ops: remove a half-written transfer file", slog.Int64("op", j.op.ID), slog.String("path", dst), slog.String("err", err.Error()))
+	return &TransferQuota{
+		Check: func(ctx context.Context, add int64) error { return check(ctx, *op.ActorID, op.DestStorageID, add) },
+		Own:   func(ctx context.Context, src string) bool { return s.ownMove(ctx, op, src) },
 	}
 }
 
-// holdQuota asks the quota for the size bytes the file at src is about to
-// add on the destination, and returns what to call once the write ended.
-//
-// A move of the person's OWN file adds nothing: the bytes leave their usage
-// when the source goes at the job's end. Those already landed this run are on
-// their usage twice until then (credit), and a file of somebody else's is
-// asked with them taken off again. A copy is asked for every byte.
-func (j *journal) holdQuota(ctx context.Context, src string, size int64) (func(landed bool), error) {
-	check, run := j.s.transferQuota, j.op.transfer
-	if check == nil || j.op.ActorID == nil || *j.op.ActorID <= 0 {
-		return func(bool) {}, nil
-	}
-	if size < 0 {
-		return nil, errors.New("invalid transfer size")
-	}
-	if j.ownMove(ctx, src) {
-		return func(landed bool) {
-			if landed {
-				run.quotaMu.Lock()
-				run.credit += size
-				run.quotaMu.Unlock()
-			}
-		}, nil
-	}
-	run.quotaMu.Lock()
-	if size > math.MaxInt64-run.reserved {
-		run.quotaMu.Unlock()
-		return nil, errors.New("invalid transfer size")
-	}
-	err := check(ctx, *j.op.ActorID, j.op.DestStorageID, run.reserved+size-run.credit)
-	if err == nil {
-		run.reserved += size
-	}
-	run.quotaMu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	return func(bool) {
-		run.quotaMu.Lock()
-		run.reserved -= size
-		run.quotaMu.Unlock()
-	}, nil
-}
-
-// landedOwn counts a file an earlier run of a move landed: on the person's
-// usage already, and released with its source at the end.
-func (j *journal) landedOwn(ctx context.Context, src string, size int64) {
-	if j.s.transferQuota == nil || size <= 0 || !j.ownMove(ctx, src) {
-		return
-	}
-	run := j.op.transfer
-	run.quotaMu.Lock()
-	run.credit += size
-	run.quotaMu.Unlock()
-}
-
-// ownMove reports whether this job is a move and the catalogue names the
-// person who queued it as the owner of the file at src. Anything it cannot
-// tell is somebody else's: the bytes are asked for.
-func (j *journal) ownMove(ctx context.Context, src string) bool {
-	if j.op.Kind != OpMove || j.op.ActorID == nil || *j.op.ActorID <= 0 {
+// ownMove reports whether op is a move and the catalogue names the person who
+// queued it as the owner of the file at src. Anything it cannot tell is
+// somebody else's: the bytes are asked for.
+func (s *Service) ownMove(ctx context.Context, op *Op, src string) bool {
+	if op.Kind != OpMove {
 		return false
 	}
 	var owner int64
-	err := j.s.db.QueryRowContext(ctx, j.s.q(`SELECT COALESCE(owner_id,0) FROM nodes WHERE storage_id=? AND path_hash=? AND deleted_at IS NULL`),
-		j.op.StorageID, pathkey.Hash(j.op.StorageID, src)).Scan(&owner)
-	return err == nil && owner == *j.op.ActorID
+	err := s.db.QueryRowContext(ctx, s.q(`SELECT COALESCE(owner_id,0) FROM nodes WHERE storage_id=? AND path_hash=? AND deleted_at IS NULL`),
+		op.StorageID, pathkey.Hash(op.StorageID, src)).Scan(&owner)
+	return err == nil && owner == *op.ActorID
 }

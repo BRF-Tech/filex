@@ -29,6 +29,7 @@ import type { CsvDeclaration, LicenseInfo } from '@brftech/filex-app-ui/protocol
 import { resolveLocale } from '../locales/resolve';
 import { listingAddress } from '../lib/internalPaths';
 import { serverLimit, takeServerRules } from '../lib/serverRules';
+import { takeAiSearch } from '../lib/aiSearch';
 import { draftsClient, type DraftDto } from '../lib/drafts';
 import { csvDeclarationQuery } from '../lib/textDialect';
 import { isPdfPath, pdfPreviewAddress, PDF_PREVIEW_ROUTE } from '../lib/pdfPreview';
@@ -61,7 +62,7 @@ import type {
 /** Server-side PendingOp DTO (mirror of Modules\FishApp\Models\PendingOp::toApiArray). */
 export interface PendingOpDto {
   id: number;
-  op_type: 'copy' | 'move' | 'delete' | 'rename' | 'restore' | 'archive-create' | 'archive-extract';
+  op_type: 'copy' | 'move' | 'delete' | 'rename' | 'rename-batch' | 'restore' | 'archive-create' | 'archive-extract';
   status: 'pending' | 'running' | 'cancelling' | 'done' | 'error' | 'cancelled';
   progress_total: number;
   progress_done: number;
@@ -90,6 +91,42 @@ export interface TrashBatchAnswer {
   queued?: boolean;
   ops?: PendingOpDto[];
   summary: string;
+}
+
+/** How a bulk rename makes its names. The server makes them, for the preview
+ *  and for the rename (docs/API.md, "Bulk rename"). */
+export interface RenameRule {
+  mode: 'number' | 'replace' | 'date';
+  name?: string;
+  start?: number;
+  digits?: number;
+  find?: string;
+  replace?: string;
+  match_case?: boolean;
+  extension?: boolean;
+  date?: 'modified' | 'today';
+  position?: 'before' | 'after';
+  format?: 'iso' | 'compact' | 'dmy';
+}
+
+export interface RenamePreviewItem {
+  path: string;
+  name: string;
+  new_name: string;
+  dir?: boolean;
+  /** False: the rule leaves this item as it is. */
+  changed: boolean;
+  /** Why it cannot have the new name: a code, and the server's sentence. */
+  problem?: string;
+  problem_text?: string;
+}
+
+export interface RenamePreview {
+  items: RenamePreviewItem[];
+  changed: number;
+  problems: number;
+  /** Names this preview; the rename sends it back. */
+  plan: string;
 }
 
 /** "Empty trash" asked as a dry run: what it would delete, and the
@@ -226,6 +263,17 @@ export interface UserSuggestion {
 /* === koru:k1 — version history (inspector panel) === */
 
 /** Mirrors backend `model.NodeVersion` (GET /api/files/versions?node_id=…). */
+/** A lock on a file, as `GET /api/files/locks` says it. */
+export interface FileLockInfo {
+  name: string;
+  since: string;
+  mine: boolean;
+  /** The caller may end it: the holder, the file's owner, an administrator. */
+  may_break?: boolean;
+  /** The server's sentence, in the reader's language. */
+  message?: string;
+}
+
 export interface NodeVersion {
   id: number;
   node_id: number;
@@ -289,7 +337,9 @@ export interface ShareMailResult {
 
 /* === bul:s3 — global search (GET /api/files/search) === */
 
-export type GlobalSearchScope = 'name' | 'content' | 'all';
+/** `meaning` is the AI search, offered only where the server says so
+ *  (`capabilities.ai_search`, lib/aiSearch). */
+export type GlobalSearchScope = 'name' | 'content' | 'all' | 'meaning';
 
 /**
  * One hit from the dedicated files-search endpoint. The backend returns raw
@@ -310,8 +360,8 @@ export interface GlobalSearchHit {
   mime?: string;
   /** Plain-text content snippet; matches wrapped in «» (never HTML). */
   snippet?: string;
-  /** Where the hit matched: name | content | both. */
-  matched?: 'name' | 'content' | 'both';
+  /** Where the hit matched: name | content | both, or meaning. */
+  matched?: 'name' | 'content' | 'both' | 'meaning';
   /** Drive NAME the hit lives on (the server fills it; older ones did not). */
   storage?: string;
   /** #189 (0.55) - a file hit inside a vault (`vault`) or another end-to-end
@@ -970,6 +1020,29 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
     });
   }
 
+  function renamePost<T>(action: string, body: unknown): Promise<T> {
+    return jsonFetch<T>(managerUrl(action), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** What `paths` would be called under `rule`, in the zone `tz`. */
+  function renamePreview(paths: string[], rule: RenameRule, tz: string): Promise<RenamePreview> {
+    return renamePost('rename-preview', { items: paths.map((path) => ({ path })), rule, tz });
+  }
+
+  /** The rename of a preview (`plan`), as one job of the operations queue. */
+  function renameBatch(paths: string[], rule: RenameRule, tz: string, plan: string): Promise<{ op: PendingOpDto }> {
+    return renamePost('rename-batch', { items: paths.map((path) => ({ path })), rule, tz, plan });
+  }
+
+  /** The names of a finished bulk rename put back, as another job. */
+  function renameUndo(op: number): Promise<{ op: PendingOpDto }> {
+    return renamePost('rename-undo', { op });
+  }
+
   async function move(path: string, items: string[], target: string): Promise<ManagerResponse> {
     return jsonFetch<ManagerResponse>(managerUrl('move'), {
       method: 'POST',
@@ -1360,6 +1433,7 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
     // The server's rules (edit kinds, input limits) for every component on
     // the page - lib/serverRules (#211).
     takeServerRules(caps);
+    takeAiSearch(caps);
     if (caps.pdf_preview === true) serverPdfPreview = true;
     return caps;
   }
@@ -1954,6 +2028,8 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
     /** RFC 3339; wins over `expires_in` when both are sent. */
     expires_at?: string | null;
     max_downloads?: number | null;
+    /** One notification to the creator when the link is first downloaded. */
+    notify_download?: boolean;
     // File-drop (public upload link) — kind:'drop' mints an upload link into a
     // folder instead of a download link; drop_settings carries the caps.
     kind?: string;
@@ -2083,6 +2159,22 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
   }
   /* === /koru:k1 === */
 
+  /* Who has a file open for editing (docs/API.md, "File locks"). */
+  function fileLocksUrl(sub = ''): string {
+    return endpoints.manager.replace(/\/manager(\?.*)?$/, '/locks') + sub;
+  }
+  async function fileLock(path: string): Promise<FileLockInfo | null> {
+    const body = await jsonFetch<{ lock?: FileLockInfo | null }>(`${fileLocksUrl()}?path=${encodeURIComponent(path)}`);
+    return body?.lock ?? null;
+  }
+  async function breakFileLock(path: string): Promise<void> {
+    await jsonFetch(fileLocksUrl('/break'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path }),
+    });
+  }
+
   /* === calisma:d3 — node comments (inspector panel) ===
    * Same manager-URL derivation trick as versions/permissions so embedded
    * proxies forwarding the whole /api/files/* subtree keep working.
@@ -2150,6 +2242,9 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
     draftsBase,
     rename,
     renameQueued,
+    renamePreview,
+    renameBatch,
+    renameUndo,
     move,
     copy,
     moveAsync,
@@ -2211,6 +2306,8 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
     listVersions,
     restoreVersion,
     snapshotVersion,
+    fileLock,
+    breakFileLock,
     // Node comments (calisma:d3 inspector)
     listComments,
     addComment,

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+
+	"github.com/brf-tech/filex/backend/internal/leafname"
 )
 
 // ErrKindConflict is returned when a write target already exists as the OTHER
@@ -26,7 +28,9 @@ import (
 var ErrKindConflict = errors.New("storage: path exists with a different kind")
 
 // EnsureFileTarget refuses to let a FILE be written at p when p already exists
-// as a directory. Call it before every user-facing write.
+// as a directory, or when something is there under another spelling of the name
+// (ErrOtherSpelling), or when the storage cannot hold the name (leafname).
+// Call it before every user-facing write.
 //
 // This check only became expressible in v0.9.0: before it, the S3 driver's
 // Stat answered ErrNotFound for a bare prefix, so "is this a folder?" had no
@@ -43,7 +47,8 @@ func EnsureFileTarget(ctx context.Context, d Driver, p string) error {
 }
 
 // EnsureDirTarget refuses to create a DIRECTORY at p when p already exists as
-// a file — the same collision approached from the other side.
+// a file — the same collision approached from the other side - and, as
+// EnsureFileTarget, for a name the storage would refuse.
 func EnsureDirTarget(ctx context.Context, d Driver, p string) error {
 	o, err := statForGuard(ctx, d, p)
 	if err != nil || o == nil {
@@ -55,13 +60,14 @@ func EnsureDirTarget(ctx context.Context, d Driver, p string) error {
 	return nil
 }
 
-// Exists reports whether anything occupies p on d. Only a definite ErrNotFound
-// reads as free: any other Stat failure (a timeout, a 403, a 503) counts as
+// Exists reports whether anything occupies p on d. Only a definite Absent
+// reads as free: something held under another spelling of the name occupies it,
+// and any other Stat failure (a timeout, a 403, a 503) counts as
 // TAKEN, because every caller asks in order to avoid putting bytes on top of
 // something, and "I could not check" must not read as "nothing is there".
 func Exists(ctx context.Context, d Driver, p string) bool {
 	if _, err := d.Stat(ctx, p); err != nil {
-		return !errors.Is(err, ErrNotFound)
+		return !Absent(err)
 	}
 	return true
 }
@@ -79,6 +85,12 @@ func statForGuard(ctx context.Context, d Driver, p string) (*Object, error) {
 		return nil, nil
 	}
 	o, err := d.Stat(ctx, p)
+	if as, otherwise := HeldAs(err); otherwise {
+		return nil, &otherSpelling{as: as}
+	}
+	if errors.Is(err, leafname.ErrRefused) {
+		return nil, err
+	}
 	if err != nil {
 		if !errors.Is(err, ErrNotFound) {
 			slog.Debug("kind guard: stat inconclusive, allowing write",

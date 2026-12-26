@@ -35,12 +35,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"path"
 	"strings"
+	"sync/atomic"
 
 	"github.com/brf-tech/filex/backend/internal/rowgate"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/syspath"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // skipName reports the entries a tree walk steps over: filex's own
@@ -66,13 +69,73 @@ func skipName(name string) bool { return syspath.IsDirName(name) }
 type TransferHooks struct {
 	journal    *journal
 	recovering bool
-	OnDir      func(src, dst string)
-	OnFile     func(src, dst string, size int64)
+	// room is asked for each further stretch of a file whose size the source
+	// does not know (boundSource).
+	room func(more int64) error
+	// Quota holds the transfer to somebody's quota (a job of the queue: its
+	// transferRun's). nil asks nothing.
+	Quota  *TransferQuota
+	OnDir  func(src, dst string)
+	OnFile func(src, dst string, size int64)
 	// OnBytes is told how many new bytes were read from a source file, while
 	// they stream (issue #27). Unlike the two above it fires before
 	// verification — it measures motion, not completion.
 	OnBytes func(n int64)
+	// Place, when set, is asked before an entry is carried: src is where it
+	// is, dst where the walk would put it. It answers where it goes instead
+	// (a folder's children follow it), or carry false for "not this one": the
+	// caller has settled the entry itself. An error is this entry's failure
+	// and goes to Failed. Without it every entry goes to dst.
+	Place func(ctx context.Context, src, dst string, o storage.Object) (to string, carry bool, err error)
+	// Failed, when set, is told of an entry that could not be carried, and
+	// answers nil to go on with the next one or an error to stop. Without it
+	// the first failure ends the transfer - what a move needs, which must not
+	// delete a source it carried half of.
+	//
+	// ⚠ Never asked once ctx has ended: a cancelled transfer is not a list of
+	// files that failed.
+	Failed func(ctx context.Context, src, dst string, o storage.Object, err error) error
 }
+
+// failed settles err, the failure of the entry at src: nil means the walk
+// goes on without it.
+func (h TransferHooks) failed(ctx context.Context, src, dst string, o storage.Object, err error) error {
+	if err == nil || h.Failed == nil || ctx.Err() != nil {
+		return err
+	}
+	// Failed already said stop, further down: it is asked once.
+	var stop *walkStopped
+	if errors.As(err, &stop) {
+		return err
+	}
+	if err := h.Failed(ctx, src, dst, o, err); err != nil {
+		return &walkStopped{err}
+	}
+	return nil
+}
+
+// walkStopped is an error Failed answered: the whole walk ends with it.
+type walkStopped struct{ error }
+
+func (e *walkStopped) Unwrap() error { return e.error }
+
+// place is Place, or dst without one. carry false with a nil error: settled,
+// or failed and passed over.
+func (h TransferHooks) place(ctx context.Context, src, dst string, o storage.Object) (string, bool, error) {
+	if h.Place == nil {
+		return dst, true, nil
+	}
+	to, carry, err := h.Place(ctx, src, dst, o)
+	if err != nil {
+		return "", false, h.failed(ctx, src, dst, o, err)
+	}
+	return to, carry, nil
+}
+
+// ErrReservedName is what Failed is told for a folder that has one of filex's
+// own names (skipName): the walk steps over it on every transfer, and a
+// caller that lists what it left behind hears of it.
+var ErrReservedName = errors.New("the folder has one of filex's own names")
 
 // Skipped is one entry inside a transferred folder that was deliberately NOT
 // carried, and why.
@@ -298,7 +361,7 @@ func (s *Service) crossTransfer(ctx context.Context, srcDrv, dstDrv storage.Driv
 		if removing != "" {
 			_, err := srcDrv.Stat(ctx, src)
 			switch {
-			case errors.Is(err, storage.ErrNotFound):
+			case storage.Gone(err):
 				// The removal had finished; only what follows it is left.
 				if _, err := dstDrv.Stat(ctx, dst); err != nil {
 					return err
@@ -314,11 +377,29 @@ func (s *Service) crossTransfer(ctx context.Context, srcDrv, dstDrv storage.Driv
 			// and removed at the job's end like any other.
 		}
 	}
-	if !recovering {
-		dst, err = UniqueDest(ctx, dstDrv, joinIntoDir(op.Dest, src))
-		if err != nil {
+	// The name it arrives at is this job's until its rows are written
+	// (PickName): nothing else in filex is given it, and nothing is renamed
+	// away from it half-written.
+	arrived := func() {}
+	if recovering {
+		if arrived, err = writehook.Onto(ctx, writehook.TurnWait, op.DestStorageID, dst); err != nil {
 			return err
 		}
+		if s.leftTo(ctx, dstDrv, op.DestStorageID, dst) {
+			arrived()
+			recovering = false
+		}
+	}
+	if !recovering {
+		dst, arrived, err = PickName(ctx, op.DestStorageID, "", func(taken Taken) (string, error) {
+			return UniqueDest(ctx, dstDrv, joinIntoDir(op.Dest, src), taken, s.rowTaken(ctx, op.DestStorageID))
+		})
+	}
+	if err != nil {
+		return err
+	}
+	defer arrived()
+	if !recovering {
 		if err := j.put(ctx, "root:"+src, dst); err != nil {
 			return err
 		}
@@ -338,7 +419,7 @@ func (s *Service) crossTransfer(ctx context.Context, srcDrv, dstDrv storage.Driv
 		}
 	}
 	j.files = s.newFilePool(ctx, op.transfer.handle)
-	hooks := TransferHooks{journal: j, recovering: recovering}
+	hooks := TransferHooks{journal: j, recovering: recovering, Quota: op.transfer.quota}
 	if s.dbsync != nil {
 		// On the job's context, not the pool's: a file that landed is
 		// mirrored even when a sibling's failure has ended the pool's.
@@ -393,10 +474,15 @@ func (s *Service) removeTransferred(ctx context.Context, srcDrv storage.Driver, 
 	// gate keeps the source (sec055). A folder on an object store is deleted
 	// object by object: it fences its prefix instead of holding the source
 	// storage's whole scan off (storage.FenceAt, rowgate.FencedChangeCtx).
+	named, err := writehook.Names(ctx, writehook.TurnWait, op.StorageID, src)
+	if err != nil {
+		return fmt.Errorf("copied to destination, but deleting the source failed: %w", err)
+	}
+	defer named()
 	if err := rowgate.FencedChangeCtx(ctx, op.StorageID, storage.FenceAt(ctx, srcDrv, src),
 		func() error {
 			if before == nil {
-				if _, err := srcDrv.Stat(ctx, src); errors.Is(err, storage.ErrNotFound) {
+				if _, err := srcDrv.Stat(ctx, src); storage.Gone(err) {
 					return nil
 				}
 				return errors.New("source reappeared")
@@ -457,13 +543,18 @@ func transferDir(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.
 	}
 	objs, err := srcDrv.List(ctx, srcDir)
 	if err != nil {
-		return err
+		return hooks.failed(ctx, srcDir, dstDir, storage.Object{Path: srcDir, Name: path.Base(srcDir), Kind: storage.KindDirectory}, err)
 	}
 	for _, o := range objs {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if skipName(o.Name) {
+			if hooks.Failed != nil {
+				if err := hooks.failed(ctx, path.Join(srcDir, o.Name), path.Join(dstDir, o.Name), o, ErrReservedName); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		// ⚠ Drivers differ on whether Object.Path is storage-relative or bare;
@@ -475,7 +566,10 @@ func transferDir(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.
 		// listed. It is not carried, and it is no skip either: the transfer
 		// fails, so a move deletes nothing.
 		if why := o.Unanswered(); why != "" {
-			return fmt.Errorf("list %q: %s", childSrc, why)
+			if err := hooks.failed(ctx, childSrc, childDst, o, fmt.Errorf("list %q: %s", childSrc, why)); err != nil {
+				return err
+			}
+			continue
 		}
 		switch o.Kind {
 		case storage.KindSymlink:
@@ -498,7 +592,15 @@ func transferDir(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.
 				*skipped = append(*skipped, Skipped{Path: childSrc, Reason: reason})
 				continue
 			}
-			if err := transferDir(ctx, srcDrv, dstDrv, wr, childSrc, childDst, hooks, guard, depth+1, skipped); err != nil {
+			to, carry, err := hooks.place(ctx, childSrc, childDst, o)
+			if err != nil {
+				return err
+			}
+			if !carry {
+				continue
+			}
+			err = transferDir(ctx, srcDrv, dstDrv, wr, childSrc, to, hooks, guard, depth+1, skipped)
+			if err = hooks.failed(ctx, childSrc, to, o, err); err != nil {
 				return err
 			}
 			continue
@@ -506,7 +608,15 @@ func transferDir(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.
 		// A file — including a link the driver FOLLOWED (in-root, or
 		// follow_symlinks on), which it reports as the file it points at and
 		// which is carried by value, as the same-storage copy does.
-		if err := queueFile(ctx, srcDrv, dstDrv, wr, childSrc, childDst, o, hooks); err != nil {
+		to, carry, err := hooks.place(ctx, childSrc, childDst, o)
+		if err != nil {
+			return err
+		}
+		if !carry {
+			continue
+		}
+		err = queueFile(ctx, srcDrv, dstDrv, wr, childSrc, to, o, hooks)
+		if err = hooks.failed(ctx, childSrc, to, o, err); err != nil {
 			return err
 		}
 	}
@@ -516,8 +626,59 @@ func transferDir(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.
 // transferFile streams one file's bytes to the destination driver and verifies
 // what landed there.
 func transferFile(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.Writer, src, dst string, stat storage.Object, hooks TransferHooks) error {
-	_, err := carryFile(ctx, srcDrv, dstDrv, wr, src, dst, stat, hooks, false)
+	release, err := hooks.Quota.hold(ctx, src, stat.Size)
+	if err != nil {
+		return err
+	}
+	room, done := hooks.Quota.roomFor(ctx, src, stat)
+	var refused atomic.Pointer[error]
+	if room != nil {
+		// Kept as it was said: a driver may put the reader's error in words
+		// of its own.
+		hooks.room = func(more int64) error {
+			err := room(more)
+			if err != nil {
+				refused.Store(&err)
+			} else {
+				refused.Store(nil)
+			}
+			return err
+		}
+	}
+	var began atomic.Bool
+	report := hooks.OnBytes
+	hooks.OnBytes = func(n int64) {
+		began.Store(true)
+		if report != nil {
+			report(n)
+		}
+	}
+	_, err = carryFile(ctx, srcDrv, dstDrv, wr, src, dst, stat, hooks, false)
+	release()
+	done()
+	if err == nil {
+		return nil
+	}
+	if began.Load() {
+		// A half file under its real name reads as the whole one.
+		dropPartial(ctx, dstDrv, dst)
+	}
+	if why := refused.Load(); why != nil {
+		return *why
+	}
 	return err
+}
+
+// dropPartial removes what a failed write left at dst, also when it failed
+// because ctx ended.
+func dropPartial(ctx context.Context, drv storage.Driver, dst string) {
+	del, ok := drv.(storage.Deleter)
+	if !ok {
+		return
+	}
+	if err := del.Delete(context.WithoutCancel(ctx), dst); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		slog.Debug("ops: remove a half-written transfer file", slog.String("path", dst), slog.String("err", err.Error()))
+	}
 }
 
 // carryFile is transferFile returning what the destination says about the
@@ -528,7 +689,7 @@ func carryFile(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.Wr
 	if err != nil {
 		return storage.Object{}, fmt.Errorf("read %q: %w", src, err)
 	}
-	rc = CountBytes(rc, hooks.OnBytes)
+	rc = CountBytes(boundSource(rc, stat.Size, hooks.room), hooks.OnBytes)
 	werr := storage.WriteWithMime(ctx, wr, dst, rc, stat.Size, stat.Mime)
 	cerr := rc.Close()
 	if werr != nil {
@@ -562,6 +723,7 @@ func carryFile(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.Wr
 		}
 	}
 
+	hooks.Quota.landedOwn(ctx, src, got.Size)
 	if hooks.OnFile != nil {
 		hooks.OnFile(src, dst, got.Size)
 	}

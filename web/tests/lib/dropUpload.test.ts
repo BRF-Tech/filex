@@ -281,12 +281,12 @@ describe('the explorer takes every OS drop through it', () => {
   });
 
   it('makes a dropped folder the way New folder makes one, and uploads into each', () => {
-    const drop = fn('uploadDrop');
+    const drop = fn('uploadTree');
     expect(drop).toMatch(/await uploadDroppedTree\(tree, target, \{\s*mkdir,/);
     expect(drop).toMatch(/made = await createFolderAt\(at, name, parent\.root \?\? ''\);/);
     // The whole tree is one batch (#144): each folder's call carries it and
     // takes its files out of it when the call ends.
-    expect(drop).toMatch(/upload: \(files, at\) => uploadFiles\(files, at, \{ reload: false, batch, into: places\.get\(at\) \}\)\.finally\(\(\) => settle\(files\)\)/);
+    expect(drop).toMatch(/const place = open\(places\.get\(at\)!\);\s*await uploadFiles\(files, at, \{ reload: false, batch, into: place \}\);\s*\} finally \{\s*settle\(files\);/);
     expect(drop).toMatch(/await vault\.upload\(target, files\)/);
     // A locked encrypted folder is refused before a folder is made in it.
     const mkdir = drop.slice(drop.indexOf('const mkdir = '));
@@ -311,6 +311,6 @@ describe('the explorer takes every OS drop through it', () => {
     expect(retry).toMatch(/if \(sealedFor === undefined\) \{\s*await uploadFiles\(\[file\], target\);/);
     expect(retry).toMatch(/\(await uploadDestinationOf\(target\)\)\.root !== sealedFor/);
     // The state of the screen is not what the choice is made by.
-    for (const body of [drop, upload]) expect(body).not.toMatch(/e2eUnlocked\.value|e2eLocked\.value/);
+    for (const body of [drop, fn('uploadTree'), upload]) expect(body).not.toMatch(/e2eUnlocked\.value|e2eLocked\.value/);
   });
 });

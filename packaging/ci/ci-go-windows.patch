@@ -1,0 +1,50 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -124,6 +124,37 @@
+         working-directory: backend
+         run: go build ./...
+ 
++  # The storage drivers on a real Windows disk: letter case, short names and
++  # Windows' own spelling rules are only there, so a test for them skips or is
++  # not even compiled on Linux. Each test in the list below must be seen to
++  # PASS by name: one that is skipped, renamed or left out by its build tag is
++  # red, not absent.
++  go-windows:
++    name: Go on Windows (storage)
++    runs-on: windows-latest
++    timeout-minutes: 30
++    steps:
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
++      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
++        with:
++          go-version-file: backend/go.mod
++          cache-dependency-path: backend/go.sum
++      - name: The storage packages
++        shell: bash
++        working-directory: backend
++        env:
++          MUST_PASS: TestWindowsDisk_OnePathForOneFile
++        run: |
++          set -uo pipefail
++          out="$RUNNER_TEMP/go-windows.out"
++          go test -count=1 -v -timeout 20m ./internal/storage/... ./internal/leafname/... > "$out" 2>&1
++          rc=$?
++          grep -E '^(FAIL|panic:|--- FAIL|ok )' "$out" || true
++          [ "$rc" -eq 0 ] || { tail -100 "$out"; exit "$rc"; }
++          for t in $MUST_PASS; do
++            grep -E "^--- PASS: $t " "$out" || { echo "::error::$t did not run and pass"; exit 1; }
++          done
++
+   # One shard of `go test`, beside the services the build host gives its Go
+   # jobs: PostgreSQL, MySQL, Redis and Samba. The tests that need one skip
+   # without its address, so every address is set: a shard measures nothing
+@@ -987,7 +1018,7 @@
+   # this red, not skip it - a skipped verdict reads as no verdict.
+   all:
+     name: All tests (${{ needs.plan.outputs.profile }})
+-    needs: [plan, vet, go, race, shards, engines, frontend, typecheck, desktop, docs, build, browser, playwright, playwright-ds, playwright-extra, docker, keep]
++    needs: [plan, vet, go-windows, go, race, shards, engines, frontend, typecheck, desktop, docs, build, browser, playwright, playwright-ds, playwright-extra, docker, keep]
+     if: always()
+     runs-on: ubuntu-latest
+     steps:

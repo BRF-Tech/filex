@@ -2,7 +2,13 @@ package smb
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/brf-tech/filex/backend/internal/leafname"
+	"github.com/brf-tech/filex/backend/internal/storage"
 )
 
 func mustInit(t *testing.T, cfg map[string]any) *Driver {
@@ -120,6 +126,34 @@ func TestJoin_UsesBackslashesAndHonoursTheBasePath(t *testing.T) {
 	for in, want := range cases {
 		if got := d.join(in); got != want {
 			t.Errorf("join(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A share reads a backslash as a separator, so a path with one would be a
+// second path to a file. Every verb refuses it before it dials: there is no
+// server here to answer.
+func TestVerbs_OnePathToAFile(t *testing.T) {
+	d := mustInit(t, map[string]any{"host": "nowhere.invalid", "share": "media", "user": "u"})
+	ctx := context.Background()
+	const p = `acme\plan.md`
+	_, listed := d.List(ctx, p)
+	_, stated := d.Stat(ctx, p)
+	_, read := d.Read(ctx, p)
+	_, ranged := d.ReadRange(ctx, p, 0, 1)
+	for name, err := range map[string]error{
+		"list": listed, "stat": stated, "read": read, "range": ranged,
+		"write":     d.Write(ctx, p, strings.NewReader("x"), 1),
+		"move from": d.Move(ctx, p, "b"),
+		"move to":   d.Move(ctx, "b", p),
+		"copy from": d.Copy(ctx, p, "b"),
+		"copy to":   d.Copy(ctx, "b", p),
+		"delete":    d.Delete(ctx, p),
+		"mkdir":     d.Mkdir(ctx, p),
+		"mtime":     d.SetMtime(ctx, p, time.Now()),
+	} {
+		if !errors.Is(err, storage.ErrNotFound) || !errors.Is(err, leafname.ErrRefused) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

@@ -90,6 +90,6 @@ func (d *Driver) Probe(ctx context.Context, cfg map[string]any, _ *http.Request)
 	}
 	out = append(out, auth.Check("logon", auth.ProbeOK, "account", a.Name))
 	out = append(out, auth.Check("account", auth.ProbeOK))
-	ta.Email = a.Email
+	ta.Email, ta.Provider, ta.Subject = a.Email, DriverName, res.SID
 	return out
 }

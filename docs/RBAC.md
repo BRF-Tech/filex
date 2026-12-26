@@ -19,7 +19,7 @@ saved with, so an upgrade changes nobody's access
 > the roles are **Admin → Roles**. (Before 0.49 the grants page was called
 > *Permissions*.)
 
-![Admin → Folder access: every per-folder grant - who, which storage, which path, which level](https://filex.sh/shots/roles/folder-access-1440.dec921e0eed0.png)
+![Admin → Folder access: every per-folder grant - who, which storage, which path, which level](https://filex.sh/shots/roles/folder-access-1440.f3c2ad99244b.png)
 
 > A grant can also be given to a **group** - every member holds it, the
 > highest covering level still wins and the account ceiling still caps it.
@@ -310,9 +310,13 @@ by default:
   opened switched off
   (`disabled_reason: email_unconfirmed`, *Email not confirmed* on Admin →
   Users) and its sign-in is answered `email_unconfirmed`. The link works for 7
-  days and once; opening it confirms the address, and the account then waits
-  for approval when that is on, or opens. An administrator who switches the
-  account on lets it in without the confirmation. **Only when email works**:
+  days and once; the page it opens asks for the password chosen at the sign-up,
+  so that somebody whose address a stranger signed up with does not confirm the
+  stranger's account by opening the mail. That confirms the address, and the
+  account then waits for approval when that is on, or opens. An administrator who switches the
+  account on lets it in without the confirmation; the address then stays
+  unconfirmed, so nobody's first SSO or directory sign-in is given the account
+  by it ([SSO.md](SSO.md#an-address-nobody-confirmed)). **Only when email works**:
   without verified SMTP (**Admin → Settings → General**, the email form and its
   test; [CONFIGURATION.md](CONFIGURATION.md#zero-touch-seeding) for the
   variables) no link could reach anybody, so the step is skipped and the card says so.
@@ -323,9 +327,9 @@ With both off, the account opens at once. The sign-up then starts with the
 [New accounts setting](#what-a-new-account-starts-with) like every other new
 account.
 
-![The sign-in page's Create an account form](https://filex.sh/shots/newaccounts/register-1440.aaadffa6ed91.png)
+![The sign-in page's Create an account form](https://filex.sh/shots/newaccounts/register-1440.dbe7a74f167e.png)
 
-![The answer to a sign-up while an administrator approves each one](https://filex.sh/shots/newaccounts/register-pending-1440.e2998aec6537.png)
+![The answer to a sign-up while an administrator approves each one](https://filex.sh/shots/newaccounts/register-pending-1440.ea02fbf62b7d.png)
 
 When registration is closed, the sign-in page shows no link and
 `POST /api/auth/register` answers **403** `registration_closed`. It is also
@@ -347,7 +351,7 @@ sign-up for an address that already has an account is answered `email_taken`
 |---|---|---|
 | GET | `/api/capabilities` | `registration: {open}`: whether the sign-in page offers sign-up at this address. |
 | POST | `/api/auth/register` | `{email, password, display_name?, locale?, captcha…}` → `{status, email}`, `status` one of `verify_email`, `pending_approval`, `active`. **400**/**409** `{error, message, field}` for the address or the password, **403** `registration_closed`, **429**. |
-| POST | `/api/auth/register/verify` | `{token}` (the link's `#verify=` fragment) → `{status}`: `pending_approval` or `active`. **400** `verify_invalid` for a malformed, forged, expired or spent link. |
+| POST | `/api/auth/register/verify` | `{token, password}` (the link's `#verify=` fragment and the password chosen at the sign-up) → `{status}`: `pending_approval` or `active`. **400** `verify_invalid` for a malformed, forged, expired or spent link, `password_required`. **403** `password_wrong`. **429** `rate_limited`. |
 | GET | `/api/admin/new-accounts` | `{registration: {enabled, approval, verify_email}, mail_ready, password_login, multi_tenant, role, groups, access, folder, quota_bytes, role_quotas, summary}`. `role` is `""` (Standard user), `viewer` or `custom:<id>`; `access` rows are `{storage_id, path, level}` (`path` `""` is the whole storage); `folder` is the own folder, `{storage_id, parent}`, or `null` when it is off; `quota_bytes` is the storage quota every new account starts with (`0` unlimited) and `role_quotas` the roles with their own, `[{role, quota_bytes}]`, `role` one of `admin`, `user`, `viewer`, `custom:<id>`; `summary` is what a new account starts with now (its `folder` with the storage's name, its `quota` as `{bytes, roles: [{role, bytes}]}` with the roles by name) and `warn`. The platform's administrators only. |
 | PUT | `/api/admin/new-accounts` | The same fields; a part left out keeps what is stored, `"folder": null` switches the own folder off and `"role_quotas": []` takes the roles' own quotas away. **400** `{error, field, index?, code, message}`, `field` one of `role`, `groups`, `access`, `folder`, `quota`, `role_quotas` (`index` for `groups`, `access` and `role_quotas`), `code` one of `unknown_role`, `unknown_group`, `admin_group`, `directory_group`, `unknown_storage`, `rbac_off`, `bad_level`, `bad_path`, `bad_quota` (a negative size), `duplicate_role` (a role listed twice). |
 | GET | `/api/admin/users/starting-quota?role=` | `{role, quota_bytes}`: the quota the setting gives an account that starts with `role` (`admin`, `user`, `viewer`, `custom:<id>`; empty is `user`), what the **Add user** form fills in. **400** for a role of another shape. Needs `admin.users`. |
@@ -718,7 +722,7 @@ knows.
 
 ![Admin → Storages → a storage → Access: two people and a group given the whole storage, each level changed in its row, and Revoke all access](https://filex.sh/shots/storageaccess/storage-access-1440.c3a292fe253f.png)
 
-![The explorer's storage list: Access… on a storage row's menu](https://filex.sh/shots/storageaccess/storage-row-access-1440.47bf006b8e09.png)
+![The explorer's storage list: Access… on a storage row's menu](https://filex.sh/shots/storageaccess/storage-row-access-1440.4443aa1cce29.png)
 
 Under the hood it is an ordinary grant on the storage's **root** - the path
 `<storage>://`, stored with an empty path prefix - so nothing else knows it is
@@ -774,7 +778,7 @@ curl -X POST "$FILEX/api/files/permissions" -H "Authorization: Bearer $TOKEN" \
 curl "$FILEX/api/files/permissions?path=team://" -H "Authorization: Bearer $TOKEN"
 ```
 
-![Admin → Folder access: a grant on a whole storage reads Whole storage, beside a folder grant](https://filex.sh/shots/storageaccess/folder-access-whole-1440.89be15336a69.png)
+![Admin → Folder access: a grant on a whole storage reads Whole storage, beside a folder grant](https://filex.sh/shots/storageaccess/folder-access-whole-1440.3b8978f2607f.png)
 
 ## Endpoints - permissions panel (`/api/files/permissions`)
 
@@ -834,9 +838,9 @@ capped server-side:
 | Method | Path | Notes |
 |--------|------|-------|
 | GET | `/api/tokens` | The caller's own tokens (no secrets). |
-| POST | `/api/tokens` | `{label, scopes, expires_in_days?}`. Always minted as `kind: "user"`. Verb-scope ceiling: viewer→`read`/`mcp` only; user→`read,write,delete,mcp`; **never `admin`**. At least one verb is required - an empty list is refused with `400 scopes_required` (the rule every token door shares; an empty list grants nothing). A `root:<adapter>://<rel>` scope must be ⊆ the caller's own grants. `comments:rw` lets the token comment ([above](#permissions-with-a-level-comments)). Plaintext returned once. |
+| POST | `/api/tokens` | `{label, scopes, expires_in_days?, for_device?}`. Always minted as `kind: "user"`. Verb-scope ceiling: viewer→`read`/`mcp` only; user→`read,write,delete,mcp`; **never `admin`**. At least one verb is required - an empty list is refused with `400 scopes_required` (the rule every token door shares; an empty list grants nothing). A `root:<adapter>://<rel>` scope must be ⊆ the caller's own grants. `comments:rw` lets the token comment ([above](#permissions-with-a-level-comments)). `for_device: true`, from a phone's or computer's own key, says the app makes this key for itself (a folder it keeps in step): signing the devices out with a password change ends it too ([BACKEND.md](BACKEND.md#patch-apiauthprofile-)). From any other caller it is ignored. Plaintext returned once. |
 | PATCH | `/api/tokens/{id}` | Ownership-checked; label / usernames, and the levels of the token's permissions - `{"permissions": {"comments": "rw"}}` ([above](#permissions-with-a-level-comments)); the verbs and the `root:` never change. `kind` is admin-only. |
-| DELETE | `/api/tokens/{id}` | Ownership-checked. |
+| DELETE | `/api/tokens/{id}` | Ownership-checked. The key of a phone or a computer (**Devices → Disconnect**) takes the keys that app made with `for_device` with it. |
 
 ⚠⚠ **Since v0.43.0 the calling credential is a second ceiling.** When the
 caller is a token, whatever it mints here - a token, an S3 access key, an SSH

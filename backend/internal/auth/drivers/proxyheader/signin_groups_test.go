@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/identitystore"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -276,7 +277,8 @@ func TestGroups_WrittenOnlyWhenTheSetChanges(t *testing.T) {
 
 // On a multi-tenant install the groups are the account's: it joins its own
 // tenant's linked groups - never another tenant's, never an install-wide
-// group - whichever tenant's address the request came to.
+// group. A request to another tenant's address is refused (Driver.reaches)
+// and says nothing about the groups.
 func TestGroups_FollowTheAccountsTenant(t *testing.T) {
 	t.Cleanup(perm.Invalidate)
 	d, store := initDriverWithStore(t, map[string]any{"multi_tenant": true})
@@ -293,15 +295,18 @@ func TestGroups_FollowTheAccountsTenant(t *testing.T) {
 	require.Equal(t, acme, *u.ProviderID)
 	assert.Equal(t, in, memberships(t, store, u.ID), "acme's group only")
 
-	// The same person through beta's address: still acme's account, still
-	// acme's group.
-	again, err := d.Authenticate(withRoles("files.beta.example", "ayse@acme.example", "staff, beta-only"))
+	_, err = d.Authenticate(withRoles("files.beta.example", "ayse@acme.example", "staff, beta-only"))
+	require.ErrorIs(t, err, auth.ErrUnauthorized, "beta's address does not open acme's account")
+	assert.Equal(t, []string{"staff"}, ssoGroups(t, store, u.ID), "a refused request records nothing")
+	assert.Equal(t, in, memberships(t, store, u.ID))
+
+	again, err := d.Authenticate(withRoles("files.acme.example", "ayse@acme.example", "staff, beta-only"))
 	require.NoError(t, err)
 	assert.Equal(t, u.ID, again.ID)
 	assert.ElementsMatch(t, []string{"staff", "beta-only"}, ssoGroups(t, store, u.ID))
 	assert.Equal(t, in, memberships(t, store, u.ID), "never beta's group, never the install-wide one")
 
-	_, err = d.Authenticate(withRoleLines("files.beta.example", "ayse@acme.example", ""))
+	_, err = d.Authenticate(withRoleLines("files.acme.example", "ayse@acme.example", ""))
 	require.NoError(t, err)
 	assert.Empty(t, memberships(t, store, u.ID), "leaves acme's group when the header drops it")
 }

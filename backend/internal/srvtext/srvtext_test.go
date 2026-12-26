@@ -138,6 +138,14 @@ func TestFromAcceptLanguage(t *testing.T) {
 	assert.Equal(t, "", FromAcceptLanguage(""))
 }
 
+func TestFirstChoice_IsWhatIsWantedMostOrNothing(t *testing.T) {
+	withPacks(t, StaticPacks{"es": {"server.mail.greeting": "Hola:"}})
+	assert.Equal(t, "es", FirstChoice("es-ES,es;q=0.9,en;q=0.8"))
+	assert.Equal(t, "en", FirstChoice("en-GB;q=0.9, tr"))
+	assert.Equal(t, "", FirstChoice("de-DE, de;q=0.9, en;q=0.8"))
+	assert.Equal(t, "", FirstChoice(""))
+}
+
 // ── the grammar ────────────────────────────────────────────────────────
 
 func TestFill_NamedAndVisibleWhenMissing(t *testing.T) {

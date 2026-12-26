@@ -151,6 +151,13 @@ func (d *driver) AuthUser(cc ftpserver.ClientContext, user, pass string) (ftpser
 		// One error for every failure: "no such account", "wrong password" and
 		// "that account may not use this protocol" must be indistinguishable,
 		// or the endpoint is an account-enumeration oracle.
+		//
+		// A login nobody could judge is no refusal. The library answers every
+		// error here with 530, which clients read as a wrong password, so the
+		// connection is closed instead: that is what they try again after.
+		if errors.Is(err, protocolauth.ErrUnavailable) {
+			_ = cc.Close()
+		}
 		return nil, errAuth
 	}
 	slog.Info("ftps: session",

@@ -128,6 +128,22 @@ func (s *Service) CheckWriteOn(ctx context.Context, userID, storageID, addBytes 
 	if userID <= 0 || addBytes <= 0 {
 		return nil
 	}
+	return s.checkAdd(ctx, userID, storageID, addBytes)
+}
+
+// CheckTransferOn is CheckWriteOn for a move between storages, whose own files
+// are on the usage twice until their sources go (ops.TransferQuota): addBytes
+// is what the file adds less those. Zero or below still asks whether the usage
+// fits once they are off it: such an answer read as "adds nothing" let a move
+// with one large file of its own carry any number of somebody else's.
+func (s *Service) CheckTransferOn(ctx context.Context, userID, storageID, addBytes int64) error {
+	if s == nil || s.Store == nil || userID <= 0 {
+		return nil
+	}
+	return s.checkAdd(ctx, userID, storageID, addBytes)
+}
+
+func (s *Service) checkAdd(ctx context.Context, userID, storageID, addBytes int64) error {
 	used, limit, err := s.lookupUsage(ctx, userID)
 	if errors.Is(err, ErrUserNotFound) {
 		// Anonymous/system writes already pass above; an id with no user
@@ -156,8 +172,13 @@ func (s *Service) CheckWriteOn(ctx context.Context, userID, storageID, addBytes 
 	return nil
 }
 
-// Subtract in steps so even MaxInt64 declarations cannot overflow a sum.
+// Subtract in steps so even MaxInt64 declarations cannot overflow a sum. add
+// is zero or below only for CheckTransferOn: bytes that go, then the question.
 func exceeds(limit, used, pending, add int64) bool {
+	if add <= 0 {
+		used = max(0, used+add)
+		return used > limit || pending > limit-used
+	}
 	return used >= limit || pending >= limit-used || add > limit-used-pending
 }
 

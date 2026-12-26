@@ -325,3 +325,27 @@ describe('DestinationPickerModal and vaults', () => {
     expect(w.emitted('pick')).toEqual([['main://Kasa/Belgeler']]);
   });
 });
+
+// "Send to filex": the chooser with the account among its answers.
+describe('sending from the desktop app', () => {
+  const accounts = [
+    { id: 'a', label: 'Work', detail: 'work.example.test', color: '#336699' },
+    { id: 'b', label: 'Home', detail: 'home.example.test', color: '#993366' },
+  ];
+
+  it('offers the accounts, marks the one whose folders these are, and says which one was asked for', async () => {
+    const { w } = await open({ startAt: 'main://', mode: 'send', accounts, account: 'a' });
+    const chip = (id: string) => w.find(`[data-testid="destpicker-account-${id}"]`);
+    expect(chip('a').attributes('aria-pressed')).toBe('true');
+    expect(chip('b').attributes('aria-pressed')).toBe('false');
+    await chip('b').trigger('click');
+    expect(w.emitted('account')).toEqual([['b']]);
+    expect(w.emitted('pick')).toBeUndefined();
+    expect(confirm(w).text()).toBe('Send here');
+  });
+
+  it('asks nothing about accounts when there is one', async () => {
+    const { w } = await open({ startAt: 'main://', mode: 'send', accounts: accounts.slice(0, 1), account: 'a' });
+    expect(w.find('.fe-destpick__accounts').exists()).toBe(false);
+  });
+});

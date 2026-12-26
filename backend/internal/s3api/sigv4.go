@@ -43,6 +43,7 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/basepath"
+	"github.com/brf-tech/filex/backend/internal/protocolauth"
 )
 
 // Errors a caller maps onto S3 error codes.
@@ -207,6 +208,11 @@ func Verify(r *http.Request, sr *Request, lookup SecretLookup, now time.Time) er
 	}
 
 	secret, err := lookup(sr.AccessKeyID)
+	if errors.Is(err, protocolauth.ErrUnavailable) {
+		// Nobody could look the key up. The same for every key id, so it
+		// tells nobody which ones exist.
+		return err
+	}
 	if err != nil || secret == "" {
 		// Deliberately the same answer as a bad signature: an unknown key id
 		// and a wrong secret must be indistinguishable, or the endpoint

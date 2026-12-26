@@ -5,6 +5,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -321,4 +322,49 @@ func TestRemove_AnOpenBodyIsReadToItsEnd(t *testing.T) {
 	require.NoError(t, rd.Close())
 	assert.NoDirExists(t, a.Dir(id), "the last reader takes the parts with it")
 	_ = rd.Close() // twice is once
+}
+
+// A transfer finishing while the body is being opened: either the parts are
+// held and read to their end, or Open says they are gone and the caller goes
+// to the storage. A body that opens over removed parts is a download that
+// answers 200 with nothing in it.
+func TestOpen_ARemovalAtThatMomentIsSaidNotServedEmpty(t *testing.T) {
+	a := newArea(t)
+	want := bytes.Repeat([]byte("x"), 300)
+	opened, gone := 0, 0
+	for i := 0; i < 1500; i++ {
+		id := fmt.Sprintf("89898989-2222-3333-4444-%012d", i)
+		_, err := a.Create(id, 300, 100, "")
+		require.NoError(t, err)
+		for n := 1; n <= 3; n++ {
+			_, err := a.WritePart(id, n, bytes.NewReader(want[:100]), 100)
+			require.NoError(t, err)
+		}
+		removed := make(chan error, 1)
+		start := make(chan struct{})
+		// The removal lands before, inside and after the opening.
+		delay := time.Duration(i%50) * 4 * time.Microsecond
+		go func() {
+			<-start
+			for began := time.Now(); time.Since(began) < delay; {
+			}
+			removed <- a.Remove(id)
+		}()
+		close(start)
+		rd, err := a.Open(id)
+		if err != nil {
+			gone++
+			require.NoError(t, <-removed)
+			assert.NoDirExists(t, a.Dir(id), "a refused opening leaves nothing held")
+			continue
+		}
+		opened++
+		require.NoError(t, <-removed)
+		got, err := io.ReadAll(rd)
+		require.NoError(t, err, "round %d", i)
+		require.Equal(t, want, got, "round %d", i)
+		require.NoError(t, rd.Close())
+		assert.NoDirExists(t, a.Dir(id))
+	}
+	t.Logf("opened %d, gone %d", opened, gone)
 }

@@ -143,20 +143,15 @@ func (s *Service) restoreHeld(ctx context.Context, nodeID, versionID int64, snap
 	if err != nil {
 		return fmt.Errorf("versioning: get version: %w", err)
 	}
-	node, err := s.Store.GetNode(ctx, nodeID)
+	// No other write between the version and the content that replaces it.
+	node, livePath, done, err := s.turnOf(ctx, nodeID)
 	if err != nil {
-		return fmt.Errorf("versioning: get node: %w", err)
+		return err
 	}
+	defer done()
 	drv, err := s.Resolver(node.StorageID)
 	if err != nil {
 		return fmt.Errorf("versioning: resolve storage: %w", err)
-	}
-	livePath := node.Path
-	if node.StorageKey != "" {
-		livePath = node.StorageKey
-	}
-	if livePath == "" {
-		return errors.New("versioning: node has no live path")
 	}
 	if _, err := drv.Stat(ctx, v.StorageKey); errors.Is(err, storage.ErrNotFound) {
 		slog.Warn("versioning: a version has no content in the storage",
@@ -192,6 +187,49 @@ func (s *Service) restoreHeld(ctx context.Context, nodeID, versionID int64, snap
 	}
 	return nil
 }
+
+// turnOf waits for the file's turn (writehook.Turn) and answers the file as it
+// is then: whoever had the turn before may have moved it, and a restore to
+// where it was would bring back a file nobody has there any more.
+func (s *Service) turnOf(ctx context.Context, nodeID int64) (node *model.Node, livePath string, done func(), err error) {
+	read := func() (*model.Node, string, error) {
+		n, err := s.Store.GetNode(ctx, nodeID)
+		if err != nil {
+			return nil, "", fmt.Errorf("versioning: get node: %w", err)
+		}
+		at := n.Path
+		if n.StorageKey != "" {
+			at = n.StorageKey
+		}
+		if at == "" {
+			return nil, "", errors.New("versioning: node has no live path")
+		}
+		return n, at, nil
+	}
+	if node, livePath, err = read(); err != nil {
+		return nil, "", nil, err
+	}
+	for range turnTries {
+		done, err = writehook.Turn(ctx, node.StorageID, livePath)
+		if err != nil {
+			return nil, "", nil, fmt.Errorf("%w: %w", ErrNotKept, err)
+		}
+		now, at, err := read()
+		if err != nil {
+			done()
+			return nil, "", nil, err
+		}
+		if now.StorageID == node.StorageID && at == livePath {
+			return now, at, done, nil
+		}
+		done()
+		node, livePath = now, at
+	}
+	return nil, "", nil, fmt.Errorf("%w: the file kept moving", ErrNotKept)
+}
+
+// turnTries bounds how often a restore follows a file that moves.
+const turnTries = 5
 
 // keepReplaced takes the version of the content a restore is about to
 // replace. KeepingEmpty: a restore is asked for by hand, so what it replaces

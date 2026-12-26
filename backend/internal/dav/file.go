@@ -17,7 +17,9 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/filebody"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/storage"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // ─────────────────────────────── fileInfo ─────────────────────────────────
@@ -87,11 +89,14 @@ func (fi *fileInfo) ETag(context.Context) (string, error) {
 
 // ─────────────────────────────── dirFile ──────────────────────────────────
 
-// dirFile is a read-only directory handle with a pre-computed child list.
+// dirFile is a read-only directory handle with a pre-computed child list, or
+// with the reason there is none (unlisted).
 type dirFile struct {
 	fi     os.FileInfo
 	childs []os.FileInfo
 	off    int
+
+	unlisted error
 }
 
 func newDirFile(fi os.FileInfo, childs []os.FileInfo) *dirFile {
@@ -107,6 +112,9 @@ func (d *dirFile) Seek(int64, int) (int64, error) {
 func (d *dirFile) Stat() (os.FileInfo, error) { return d.fi, nil }
 
 func (d *dirFile) Readdir(count int) ([]os.FileInfo, error) {
+	if d.unlisted != nil {
+		return nil, d.unlisted
+	}
 	if count <= 0 {
 		out := d.childs[d.off:]
 		d.off = len(d.childs)
@@ -283,14 +291,17 @@ type writeFile struct {
 	tmp    *os.File
 	size   int64
 	closed bool
+	began  time.Time // when the client opened it (protocolsync.UploadBegan)
+	// inTurn: the request holds the file's turn already (davFS.takeTurn).
+	inTurn bool
 }
 
-func newWriteFile(ctx context.Context, h *Handler, st *model.Storage, drv storage.Driver, rel string) (webdav.File, error) {
+func newWriteFile(ctx context.Context, h *Handler, st *model.Storage, drv storage.Driver, rel string, inTurn bool) (webdav.File, error) {
 	tmp, err := os.CreateTemp("", "filex-dav-*")
 	if err != nil {
 		return nil, err
 	}
-	return &writeFile{ctx: ctx, h: h, st: st, drv: drv, rel: rel, tmp: tmp}, nil
+	return &writeFile{ctx: ctx, h: h, st: st, drv: drv, rel: rel, tmp: tmp, inTurn: inTurn, began: time.Now()}, nil
 }
 
 func (w *writeFile) Write(p []byte) (int, error) {
@@ -346,10 +357,25 @@ func (w *writeFile) Close() error {
 	if err := storage.EnsureFileTarget(ctx, w.drv, w.rel); err != nil {
 		return noteMapErr(ctx, err)
 	}
+	// Keep what is there and replace it, in one turn of the file. Here and not
+	// before the body came in, where it used to be: a second PUT of the same
+	// file could land in between and lose its content for good. A refusal goes
+	// out as a 503 (refusal.go), which a client tries again after; the 405 the
+	// library answers a failed Close with says that uploads are not taken here.
+	done, err := func() {}, error(nil)
+	if w.inTurn {
+		err = writehook.BeforeOverwrite(ctx, w.st.ID, w.rel)
+	} else {
+		done, err = writehook.Overwrite(ctx, w.st.ID, w.rel)
+	}
+	defer done()
+	if err != nil {
+		return noteNotKept(ctx, w.st.ID, w.rel, err)
+	}
 	if err := wr.Write(ctx, w.rel, w.tmp, w.size); err != nil {
 		return noteMapErr(ctx, err)
 	}
-	w.h.syncWrite(ctx, w.st, w.rel, w.size, sniffTempMime(w.tmp, w.rel))
+	w.h.syncWrite(protocolsync.UploadBegan(ctx, w.began), w.st, w.rel, w.size, sniffTempMime(w.tmp, w.rel))
 	return nil
 }
 

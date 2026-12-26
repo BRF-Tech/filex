@@ -66,7 +66,22 @@ name - never as its neighbour without the space.
   given, so both spellings can sit side by side, and a search finds either
   with either ([Search](SEARCH.md)).
 - **Letter case.** `Rapor.docx` and `rapor.docx` are two files on Linux and on
-  object storage, one on Windows and macOS.
+  object storage, one on Windows and macOS. A path is the name as the storage
+  holds it, the one a listing gives: on a local storage and an SMB share that
+  do not tell the two apart, the other spelling is answered as not there, and
+  saving under it as a conflict (`409`). Renaming `rapor.docx` to `Rapor.docx`
+  works, and when another program changes the case, the entry keeps its shares,
+  versions and comments at the next scan. The same goes for a composed and a
+  decomposed name on macOS and for a short name (`RAPOR~1.DOC`) on Windows.
+- **Names a Windows disk cannot hold.** On a local storage of a Windows host a
+  name that ends in a dot or a space, or has one of `< > : " | ? *` in it, is
+  refused (`400 NAME_NOT_ALLOWED`, `reason: "host"`); so is one with a `:` on
+  an SMB share. A folder made there as `Acme Ltd.` before filex refused it is
+  listed as `Acme Ltd`, the name the disk gave it, and comes back from the
+  trash under that name. If an earlier version listed it a second time, deleting
+  the entry with the dot removes that entry only (its shares, comments and
+  version history go with it); the files stay. A folder that still has something in it
+  that is listed only under the dotted name is not deleted this way.
 
 ## What each surface does
 
@@ -133,6 +148,8 @@ name - never as its neighbour without the space.
 
 ## Known limits
 
+- **On an SMB share a name changed by another program** is known by its old
+  spelling for up to ten seconds.
 - **NFS answers a refusal in the words its server library allows.** A name
   filex refuses is answered `NFS3ERR_ACCES` (permission denied), and removing
   a folder that is not empty `NFS3ERR_IO`: the NFS server filex is built on

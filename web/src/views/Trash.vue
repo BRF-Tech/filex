@@ -18,6 +18,7 @@ import Button from '@/components/ui/Button.vue';
 import Modal from '@/components/ui/Modal.vue';
 import Select from '@/components/ui/Select.vue';
 import HeldFoldersNotice from '@/components/HeldFoldersNotice.vue';
+import TrashStrays from '@/components/TrashStrays.vue';
 import { DataTable, translate, trashTimeLeft, type ContextAction, type DataColumn } from '@brftech/filex-core';
 import { Trash2, RotateCcw, AlertTriangle } from 'lucide-vue-next';
 import { formatBytes, formatDate, formatNumber } from '@/lib/format';
@@ -692,6 +693,10 @@ function onRowAction(key: string, row: TrashEntry) {
         <span v-else class="whitespace-nowrap">{{ timeLeft(row.ttl_days) }}</span>
       </template>
     </DataTable>
+
+    <!-- Files in a storage's trash no entry stands for: the list above cannot
+         show them. Looked for when asked; the page itself scans nothing. -->
+    <TrashStrays v-if="!focusEntry" :storages="storages.items" />
 
     <Modal v-model="showEmptyDialog" :title="t('trash.empty_modal_title')">
       <p class="text-sm text-zinc-600 dark:text-zinc-400">{{ t('trash.empty_modal_body') }}</p>

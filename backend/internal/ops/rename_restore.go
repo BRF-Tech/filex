@@ -33,9 +33,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brf-tech/filex/backend/internal/nameturn"
 	"github.com/brf-tech/filex/backend/internal/rowgate"
 	"github.com/brf-tech/filex/backend/internal/storage"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 const (
@@ -80,6 +80,13 @@ type RestoreFencer interface {
 	RestoreFence(ctx context.Context, storageID, nodeID int64) []string
 }
 
+// RestorePlacer is what a Restorer may also answer: where a restore of nodeID
+// puts the entry, "" when it cannot say. The job has that name's turn from
+// before it asks whether the place is free (writehook.Onto).
+type RestorePlacer interface {
+	RestorePlace(ctx context.Context, storageID, nodeID int64) string
+}
+
 // SetRestorer wires the restore behind an OpRestore row. Without it the row
 // fails rather than claiming to have restored anything.
 func (s *Service) SetRestorer(r Restorer) { s.restorer = r }
@@ -106,12 +113,12 @@ type RenameSync interface {
 
 // finishesOnceStarted is a kind that runs to the end once the worker took it.
 func finishesOnceStarted(kind string) bool {
-	return kind == OpRename || kind == OpRestore || kind == OpPurge
+	return kind == OpRename || kind == OpRenameBatch || kind == OpRestore || kind == OpPurge
 }
 
 // finishingKinds is the SQL list of the kinds finishesOnceStarted names: the
 // finishing lane's.
-const finishingKinds = `'` + OpRename + `', '` + OpRestore + `', '` + OpPurge + `'`
+const finishingKinds = `'` + OpRename + `', '` + OpRenameBatch + `', '` + OpRestore + `', '` + OpPurge + `'`
 
 // runFinishingLane runs renames, restores and purges, one at a time, beside
 // the main worker and the archive lane (the file comment says why). One at a
@@ -221,8 +228,13 @@ func (s *Service) runRename(ctx context.Context, drv storage.Driver, op *Op, src
 	if err := s.refuseUnsettledEncryption(work, drv, op, src, dst); err != nil {
 		return err
 	}
-	// One rename at a time per name, with the explorer's own (nameturn).
-	defer nameturn.Renames.Wait(op.StorageID, src, dst)()
+	// One change of either name at a time, whichever door it comes in by, and
+	// nobody writing a file at the new one (writehook.Onto).
+	done, err := writehook.Onto(work, writehook.TurnWait, op.StorageID, dst, src)
+	if err != nil {
+		return err
+	}
+	defer done()
 	// ⚠ The storage's row gate, from the first byte that moves to the last row
 	// that follows (internal/rowgate, issue #192). Without it a scan running
 	// beside the rename saw the folder half way - listed in its parent before
@@ -286,6 +298,15 @@ func (s *Service) runRestore(ctx context.Context, op *Op, src string) error {
 	// A folder an object store brings back one object at a time fences its
 	// trash key and its original path instead (RestoreFencer, rowgate.HoldCtx).
 	work := context.WithoutCancel(ctx)
+	if p, ok := s.restorer.(RestorePlacer); ok {
+		if place := p.RestorePlace(work, op.StorageID, ids[0]); place != "" {
+			done, err := writehook.Onto(work, writehook.TurnWait, op.StorageID, place)
+			if err != nil {
+				return err
+			}
+			defer done()
+		}
+	}
 	var fence []string
 	if f, ok := s.restorer.(RestoreFencer); ok {
 		fence = f.RestoreFence(work, op.StorageID, ids[0])
@@ -318,25 +339,13 @@ func cancellable(op *Op) bool {
 // gate): a fence on src and the other paths given (the destination) when src
 // is a folder moved or trashed object by object (storage.FenceAt), the
 // storage's row gate otherwise (rowgate.HoldCtx makes the choice; it never
-// takes both). fenced reports which it took. Once it holds either, the job's
+// takes both). Once it holds either, the job's
 // turn ends (endTurn): an announcement kept up for the length of a long fenced
-// change would hold the rest of the storage's scan back for nothing.
+// change would hold the rest of the storage's scan back for nothing. fenced says
+// which of the two it was.
 func (s *Service) holdFor(ctx context.Context, drv storage.Driver, op *Op, src string, more ...string) (release func(), fenced bool) {
 	fence := storage.FenceAt(ctx, drv, append([]string{src}, more...)...)
 	release, _ = rowgate.HoldCtx(context.Background(), op.StorageID, fence...)
 	s.endTurn(op.ID)
 	return release, len(fence) > 0
-}
-
-// fenceToo adds dst to a job's fence once it is known (OpMove picks its
-// destination under the hold): a fence on dst when the job fenced its source
-// (fenced, from holdFor), nothing otherwise (the gate the job holds covers
-// dst already). No byte has moved before it, so a judgement that runs between
-// the two fences sees the storage as it was.
-func fenceToo(fenced bool, storageID int64, dst string) (release func()) {
-	if !fenced {
-		return func() {}
-	}
-	release, _ = rowgate.FenceCtx(context.Background(), storageID, dst)
-	return release
 }

@@ -30,6 +30,17 @@ import (
 // bytes are in both places, so that neither the version nor the trash entry is
 // one with nothing behind it.
 func (s *Service) KeepAsVersion(ctx context.Context, storageID int64, node *model.Node, key string) error {
+	return s.keep(ctx, storageID, node, key, true)
+}
+
+// CopyAsVersion is KeepAsVersion for bytes that must stay at key until
+// something is written over them: they are copied. Content that is the newest
+// version already, by its etag, is not kept again (a transfer that is retried).
+func (s *Service) CopyAsVersion(ctx context.Context, storageID int64, node *model.Node, key string) error {
+	return s.keep(ctx, storageID, node, key, false)
+}
+
+func (s *Service) keep(ctx context.Context, storageID int64, node *model.Node, key string, move bool) error {
 	if s == nil || s.Store == nil || s.Resolver == nil {
 		return errors.New("versioning: service not initialised")
 	}
@@ -53,12 +64,24 @@ func (s *Service) KeepAsVersion(ctx context.Context, storageID int64, node *mode
 	// nothing is left at key; a storage that will not delete it keeps it as a
 	// version.
 	if passingEmpty(ctx, storageID, node, drv, key) {
+		if !move {
+			return nil
+		}
 		if err := tryDelete(ctx, drv, key); err == nil || errors.Is(err, storage.ErrNotFound) {
 			return nil
 		}
 	}
 	unlock := s.holds.takes.Lock(nodeKey(node.ID))
 	defer unlock()
+	if !move && node.Etag != "" {
+		rows, err := s.Store.ListNodeVersions(ctx, node.ID) // newest first
+		if err != nil {
+			return fmt.Errorf("versioning: list: %w", err)
+		}
+		if len(rows) > 0 && rows[0].Etag == node.Etag && rows[0].Size == obj.Size {
+			return nil
+		}
+	}
 	versionN, err := s.Store.NextNodeVersionNumber(ctx, node.ID)
 	if err != nil {
 		return fmt.Errorf("versioning: next number: %w", err)
@@ -67,7 +90,13 @@ func (s *Service) KeepAsVersion(ctx context.Context, storageID int64, node *mode
 	if err := storage.EnsureFileTarget(ctx, drv, vkey); err != nil {
 		return fmt.Errorf("versioning: version target: %w", err)
 	}
-	if err := relocateBytes(ctx, drv, key, vkey); err != nil {
+	take := relocateBytes
+	if !move {
+		take = func(ctx context.Context, drv storage.Driver, src, dst string) error {
+			return copyOrRead(ctx, drv, src, dst, obj.Size)
+		}
+	}
+	if err := take(ctx, drv, key, vkey); err != nil {
 		// What it left at vkey is a copy, as long as the bytes are at key.
 		if _, serr := drv.Stat(ctx, key); serr == nil {
 			discard(ctx, drv, vkey)
@@ -87,6 +116,12 @@ func (s *Service) KeepAsVersion(ctx context.Context, storageID int64, node *mode
 		v.SHA256 = node.SHA256
 	}
 	if _, sure, err := s.record(ctx, v); err != nil {
+		if !move {
+			if sure {
+				discard(ctx, drv, vkey)
+			}
+			return fmt.Errorf("versioning: persist row: %w", err)
+		}
 		// Put the bytes back where the trash expects them. ⚠ A copy of them,
 		// unless it is sure that no row names vkey.
 		back := relocateBytes
@@ -111,6 +146,23 @@ func copyBytes(ctx context.Context, drv storage.Driver, src, dst string) error {
 		return fmt.Errorf("%w: the driver does not copy", storage.ErrUnsupported)
 	}
 	return cp.Copy(ctx, src, dst)
+}
+
+// copyOrRead is copyBytes, through this server where the storage does not copy.
+func copyOrRead(ctx context.Context, drv storage.Driver, src, dst string, size int64) error {
+	if err := copyBytes(ctx, drv, src, dst); err == nil || !errors.Is(err, storage.ErrUnsupported) {
+		return err
+	}
+	wr, ok := drv.(storage.Writer)
+	if !ok {
+		return fmt.Errorf("%w: the driver cannot write", storage.ErrUnsupported)
+	}
+	rc, err := drv.Read(ctx, src)
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	return wr.Write(ctx, dst, rc, size)
 }
 
 // relocateBytes moves one object: a rename when the driver has one, a copy and

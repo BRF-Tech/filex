@@ -327,6 +327,9 @@ func aiTypeOfNode(t model.NodeType) string {
 // errAINoStorage is returned when no storage is configured / resolvable.
 var errAINoStorage = errors.New("no storage configured")
 
+// errAIUnknownStorage is a storage name the caller has no storage for.
+var errAIUnknownStorage = errors.New("unknown storage")
+
 // errAISnapshotRefused means the pre-write guard refused a write: for a single
 // write, that one write; for a batch (Unzip), every member of it, so NOTHING
 // landed.
@@ -433,7 +436,7 @@ func (a *aiOps) resolveStorage(ctx context.Context, p string) (*model.Storage, s
 			return s, clean, nil
 		}
 	}
-	return nil, "", fmt.Errorf("unknown storage: %s", adapter)
+	return nil, "", fmt.Errorf("%w: %s", errAIUnknownStorage, adapter)
 }
 
 // aiRootInfo describes a token's effective access scope — its confinement root
@@ -782,8 +785,8 @@ func (a *aiOps) WriteStreamOn(ctx context.Context, storageID int64, p string, sr
 	if err := a.checkE2E(ctx, s, rel); err != nil {
 		return nil, err
 	}
-	// Into an encrypted folder only with the caller's allow_plaintext: the
-	// bytes would land there unencrypted (plaintextRefusal). Asked before a
+	// Never into an encrypted folder: the bytes would land there unencrypted
+	// (plaintextRefusal). Asked before a
 	// byte of src is read, so the upload ticket keeps its body for a retry.
 	if err := a.plaintextRefusal(ctx, s, aiParent(rel)); err != nil {
 		return nil, err
@@ -861,9 +864,11 @@ func (a *aiOps) WriteStreamOn(ctx context.Context, storageID int64, p string, sr
 	// they all reach: POST /api/ai/upload (multipart and JSON), the MCP
 	// file_write tool, POST /api/sharex/upload, and the ticketed
 	// PUT|POST /u/{ticket}.
-	if err := writehook.BeforeOverwrite(ctx, s.ID, rel); err != nil {
+	done, err := writehook.Overwrite(ctx, s.ID, rel)
+	if err != nil {
 		return nil, fmt.Errorf("%w: %s", errAISnapshotRefused, err)
 	}
+	defer done()
 
 	if err := wr.Write(ctx, rel, body, size); err != nil {
 		return nil, err
@@ -936,12 +941,18 @@ func (a *aiOps) Delete(ctx context.Context, p string) error {
 	// whose bytes had left, confirm it gone and drop it - and with it the
 	// trash entry the person could restore from. A folder on an object store
 	// goes object by object: it fences its prefix instead (storage.FenceAt).
+	named, gerr := writehook.Names(waitCtx, writehook.NameWait, s.ID, rel)
+	if gerr != nil {
+		return gerr
+	}
+	defer named()
 	release, gerr := rowgate.HoldCtx(waitCtx, s.ID, storage.FenceAt(ctx, drv, rel)...)
 	if gerr != nil {
 		return gerr
 	}
 	defer release()
-	out, terr := trash.Put(ctx, drv, rel)
+	out, terr := a.sync().PutInTrash(ctx, s, drv, rel)
+	a.sync().Left(ctx, s, out.Left)
 	switch {
 	case terr == nil && out.Trashed:
 		a.trashRetagCache(ctx, s, rel, out.Key)
@@ -964,7 +975,7 @@ func (a *aiOps) Delete(ctx context.Context, p string) error {
 		if !ok {
 			return storage.ErrUnsupported
 		}
-		if err := deleter.Delete(ctx, rel); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		if err := deleter.Delete(ctx, rel); err != nil && !storage.Gone(err) {
 			return err
 		}
 		a.dropCacheRow(ctx, s, rel)
@@ -1201,10 +1212,16 @@ func (a *aiOps) Move(ctx context.Context, src, dst string) (out *aiEntry, err er
 	// because a de-collided move that reports the requested name would send the
 	// agent — and the person reading its answer — to a path holding somebody
 	// else's bytes. That is a worse bug than the overwrite it replaces.
-	relDst, err = ops.MoveDest(ctx, drv, relSrc, relDst, liveRowTaken(ctx, a.store, sDst.ID))
+	//
+	// The name is held from here until the rows have followed (ops.PickName).
+	want := relDst
+	relDst, named, err := ops.PickName(waitCtx, sDst.ID, relSrc, func(taken ops.Taken) (string, error) {
+		return ops.MoveDest(ctx, drv, relSrc, want, eitherTaken(taken, liveRowTaken(ctx, a.store, sDst.ID)))
+	})
 	if err != nil {
 		return nil, err
 	}
+	defer named()
 	if relDst == relSrc {
 		// Moving something onto itself. The manager's move skips the item for
 		// the same reason: there is no rename to make, and announcing a
@@ -1311,10 +1328,16 @@ func (a *aiOps) moveAcross(wait, ctx context.Context, sSrc *model.Storage, relSr
 	// hooks below (Transfer hands them the paths it actually wrote, rooted
 	// here), and the returned entry. An answer naming the requested path would
 	// point the agent at the resident file it just refused to overwrite.
-	relDst, err = ops.UniqueDest(ctx, dstDrv, relDst, liveRowTaken(ctx, a.store, sDst.ID))
+	//
+	// The name is held from here until everything has arrived (ops.PickName).
+	want := relDst
+	relDst, named, err := ops.PickName(wait, sDst.ID, "", func(taken ops.Taken) (string, error) {
+		return ops.UniqueDest(ctx, dstDrv, want, taken, liveRowTaken(ctx, a.store, sDst.ID))
+	})
 	if err != nil {
 		return nil, err
 	}
+	defer named()
 	// ⚠ Same reason as the same-storage arm: Move's grant check named the
 	// path the CALLER asked for, and a file-scoped grant does not extend to
 	// the sibling we just picked. Refused here, before a byte travels.
@@ -1328,6 +1351,7 @@ func (a *aiOps) moveAcross(wait, ctx context.Context, sSrc *model.Storage, relSr
 		return nil, err
 	}
 	hooks := ops.TransferHooks{
+		Quota:  moveQuota(ctx, a.store, sSrc.ID, sDst.ID),
 		OnDir:  func(_, dst string) { a.cacheUpsertDir(ctx, sDst, dst) },
 		OnFile: func(_, dst string, size int64) { a.cacheUpsertFile(ctx, sDst, dst, size, "") },
 	}
@@ -1365,7 +1389,16 @@ func (a *aiOps) moveAcross(wait, ctx context.Context, sSrc *model.Storage, relSr
 	// so nothing that panics in between (the rows, the driver) can leave it
 	// held: a held gate keeps every later scan of the storage waiting, and
 	// every later change behind that scan.
+	//
+	// Everything has arrived: its name is let go before the source's is
+	// asked for, so two moves between two storages never wait for each other.
+	named()
 	derr := func() error {
+		named, gerr := writehook.Names(ctx, writehook.TurnWait, sSrc.ID, relSrc)
+		if gerr != nil {
+			return gerr
+		}
+		defer named()
 		release, gerr := rowgate.HoldCtx(ctx, sSrc.ID, storage.FenceAt(ctx, srcDrv, relSrc)...)
 		if gerr != nil {
 			return gerr
@@ -1583,6 +1616,8 @@ type aiShareResult struct {
 	Pin          string     `json:"pin,omitempty"` // present ONLY when generated now
 	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
 	MaxDownloads *int       `json:"max_downloads,omitempty"`
+	// NotifyDownload: the first download will be told to the link's creator.
+	NotifyDownload bool `json:"notify_download,omitempty"`
 	// Encrypted: the link hands out a single encrypted file (`.fxe`) as it
 	// is. Its recipient needs the file's password to open it (the web UI or
 	// `filex decrypt`); say so when you pass the link on. An encrypted FOLDER
@@ -1598,8 +1633,9 @@ type aiShareResult struct {
 // CreateShare mints a public share link for a file/folder. Honors the token's
 // confinement root (the path is validated via resolveStorage). pin=true
 // generates a random unlock PIN (returned ONCE); expiresInDays / maxDownloads
-// are optional (0 = none). The target must be indexed (write or list it first).
-func (a *aiOps) CreateShare(ctx context.Context, p string, pin bool, expiresInDays, maxDownloads int) (*aiShareResult, error) {
+// are optional (0 = none); notifyDownload tells the caller of the link's first
+// download. The target must be indexed (write or list it first).
+func (a *aiOps) CreateShare(ctx context.Context, p string, pin bool, expiresInDays, maxDownloads int, notifyDownload bool) (*aiShareResult, error) {
 	if a.share == nil {
 		return nil, errors.New("sharing is not enabled on this server")
 	}
@@ -1643,7 +1679,7 @@ func (a *aiOps) CreateShare(ctx context.Context, p string, pin bool, expiresInDa
 		uid := u.ID
 		userID = &uid
 	}
-	opts := share.CreateOpts{NodeID: node.ID, PIN: pinVal, CreatedBy: userID, CreatedVia: auth.TokenUserFrom(ctx)}
+	opts := share.CreateOpts{NodeID: node.ID, PIN: pinVal, CreatedBy: userID, CreatedVia: auth.TokenUserFrom(ctx), NotifyDownload: notifyDownload}
 	if expiresInDays > 0 {
 		t := time.Now().AddDate(0, 0, expiresInDays)
 		opts.ExpiresAt = &t
@@ -1673,7 +1709,10 @@ func (a *aiOps) CreateShare(ctx context.Context, p string, pin bool, expiresInDa
 		Pin:          pinGen,
 		ExpiresAt:    sh.ExpiresAt,
 		MaxDownloads: sh.MaxDownloads,
-		Encrypted:    encrypted,
+
+		NotifyDownload: sh.NotifyDownload,
+
+		Encrypted: encrypted,
 		// opts.PIN: the PIN this call generated or the permission rule
 		// forced - the creator's own answer, the one time it is said.
 		DownloadCommand: downloadCommandFor(url, opts.PIN, node.Name, node.Type == model.NodeTypeDirectory),
@@ -1739,8 +1778,8 @@ func (a *aiOps) Zip(ctx context.Context, sources []string, dest string) (*aiEntr
 	if err := a.checkE2E(ctx, sDest, relDest); err != nil {
 		return nil, err
 	}
-	// The archive is a new plaintext file where it lands: into an encrypted
-	// folder only with allow_plaintext, as any other write from here.
+	// The archive is a new plaintext file where it lands: never in an
+	// encrypted folder, as any other write from here.
 	destDir := aiParent(relDest)
 	if err := a.plaintextRefusal(ctx, sDest, destDir); err != nil {
 		return nil, err
@@ -1759,8 +1798,7 @@ func (a *aiOps) Zip(ctx context.Context, sources []string, dest string) (*aiEntr
 	// own names), and the encryption boundary a copy to destDir would cross
 	// (e2e.GuardTransfer: an encrypted file does not leave its folder inside
 	// a zip either; the encrypted folder itself may, its key file goes with
-	// it). allow_plaintext waives only the "plaintext into an encrypted
-	// folder" half, which plaintextRefusal has already put to the caller.
+	// it).
 	srcRels := make([]string, 0, len(sources))
 	for _, src := range sources {
 		sSrc, relSrc, rerr := a.resolveStorage(ctx, src)
@@ -1786,8 +1824,7 @@ func (a *aiOps) Zip(ctx context.Context, sources []string, dest string) (*aiEntr
 		srcRels = append(srcRels, relSrc)
 	}
 	if lk, ok := a.store.(e2e.NodeByPathLookup); ok {
-		if gerr := guardTransfer(ctx, lk, askStorages(ctx, a.resolver), sDest.ID, srcRels, sDest.ID, destDir); gerr != nil &&
-			!(plaintextConsented(ctx) && errors.Is(gerr, e2e.ErrPlaintextIntoEncrypted)) {
+		if gerr := guardTransfer(ctx, lk, askStorages(ctx, a.resolver), sDest.ID, srcRels, sDest.ID, destDir); gerr != nil {
 			return nil, gerr
 		}
 	}
@@ -1832,9 +1869,11 @@ func (a *aiOps) Zip(ctx context.Context, sources []string, dest string) (*aiEntr
 	// exist -- see writehook/overwrite.go. Wrapped like WriteStream above so
 	// aiStatus answers 503 rather than letting mapDriverErr substring-match
 	// the text into a 404/409.
-	if err := writehook.BeforeOverwrite(ctx, sDest.ID, relDest); err != nil {
+	done, err := writehook.Overwrite(ctx, sDest.ID, relDest)
+	if err != nil {
 		return nil, fmt.Errorf("%w: %s", errAISnapshotRefused, err)
 	}
+	defer done()
 	if err := wr.Write(ctx, relDest, tmp, size); err != nil {
 		return nil, err
 	}
@@ -2010,28 +2049,26 @@ func (a *aiOps) Unzip(ctx context.Context, src, destDir string) (int, int, membe
 	dest := strings.Trim(relDst, "/")
 	// A member name in a DOS code page is read decoded (zip_names.go).
 	names := zipNamesFor(ctx)
-	// The members land as plaintext: into an encrypted folder only with
-	// allow_plaintext (plaintextRefusal, the rule file_write asks). Judged
+	// The members land as plaintext: never in an encrypted folder
+	// (plaintextRefusal, the rule file_write asks). Judged
 	// per member, because one can land in an encrypted folder that sits
 	// UNDER an ordinary destination (`kasa/` in the archive, `<dest>/kasa`
 	// encrypted on the storage), and before anything is written, so a
 	// refusal leaves nothing half-extracted.
-	if !plaintextConsented(ctx) {
-		ask := askStorage(ctx, a.resolver, sDst.ID).remembered()
-		judged := map[string]bool{}
-		for _, f := range zr.File {
-			safeRel, serr := sanitizeZipPath(names.name(f))
-			if serr != nil {
-				continue
-			}
-			dir := aiParent(strings.Trim(path.Join(dest, safeRel), "/"))
-			if judged[dir] {
-				continue
-			}
-			judged[dir] = true
-			if err := a.plaintextRefusalAsking(ctx, ask, sDst, dir); err != nil {
-				return 0, refused, skips, err
-			}
+	ask := askStorage(ctx, a.resolver, sDst.ID).remembered()
+	judged := map[string]bool{}
+	for _, f := range zr.File {
+		safeRel, serr := sanitizeZipPath(names.name(f))
+		if serr != nil {
+			continue
+		}
+		dir := aiParent(strings.Trim(path.Join(dest, safeRel), "/"))
+		if judged[dir] {
+			continue
+		}
+		judged[dir] = true
+		if err := a.plaintextRefusalAsking(ctx, ask, sDst, dir); err != nil {
+			return 0, refused, skips, err
 		}
 	}
 	// An archive the caller may not download stays that way in its members:
@@ -2095,7 +2132,10 @@ func (a *aiOps) Unzip(ctx context.Context, src, destDir string) (int, int, membe
 		// An archive carrying both `X` and `X/y` would reproduce the very
 		// collision this guard exists to stop — skip the member, keep the rest.
 		if kerr := storage.EnsureFileTarget(ctx, drv, target); kerr != nil {
-			slog.Warn("ai unzip: skipped member colliding with a folder",
+			if reason := reasonOfWrite(kerr); reason != "" {
+				skips.add(member, reason)
+			}
+			slog.Warn("ai unzip: skipped member colliding with what is there",
 				slog.String("target", target), slog.String("err", kerr.Error()))
 			continue
 		}
@@ -2116,7 +2156,8 @@ func (a *aiOps) Unzip(ctx context.Context, src, destDir string) (int, int, membe
 		// still exist -- see writehook/overwrite.go. Counted in `refused`,
 		// never folded into the permanent skips above: those are user-caused
 		// and retrying changes nothing, this one is transient.
-		if kerr := writehook.BeforeOverwrite(ctx, sDst.ID, target); kerr != nil {
+		done, kerr := writehook.Overwrite(ctx, sDst.ID, target)
+		if kerr != nil {
 			slog.Warn("ai unzip: skipped member refused: snapshot",
 				slog.String("target", target), slog.String("err", kerr.Error()))
 			refused++
@@ -2124,12 +2165,14 @@ func (a *aiOps) Unzip(ctx context.Context, src, destDir string) (int, int, membe
 		}
 		frc, oerr := f.Open()
 		if oerr != nil {
+			done()
 			slog.Warn("ai unzip: member open", slog.String("name", f.Name), slog.String("err", oerr.Error()))
 			continue
 		}
 		werr := wr.Write(ctx, target, frc, int64(f.UncompressedSize64))
 		_ = frc.Close()
 		if werr != nil {
+			done()
 			if reason := reasonOfWrite(werr); reason != "" {
 				skips.add(member, reason)
 			}
@@ -2137,6 +2180,7 @@ func (a *aiOps) Unzip(ctx context.Context, src, destDir string) (int, int, membe
 			continue
 		}
 		a.cacheUpsertFile(ctx, sDst, target, int64(f.UncompressedSize64), mimeByExt(target))
+		done()
 		count++
 	}
 	if count == 0 && refused > 0 {

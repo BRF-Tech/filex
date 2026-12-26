@@ -31,6 +31,8 @@
  * a FAT stick or a Windows share); `fsSegment` in main.ts applies them on
  * Windows only.
  */
+import fs from 'node:fs';
+import path from 'node:path';
 
 /** The most one name may be: 255 bytes of UTF-8 (ext4, APFS) or 255 UTF-16
  *  units (NTFS). */
@@ -135,6 +137,21 @@ export function serverRelFor(localRel: string, names: Readonly<Record<string, st
     if (to !== undefined) return to + localRel.slice(p.length);
   }
   return localRel;
+}
+
+/**
+ * Is `file` inside `root` on the disk, every link on the way followed? A folder
+ * somewhere on the path that is a link or a junction leads out of a synced
+ * folder: the engine does not follow it, so what lies behind it is not the
+ * server's item. False for what is not there.
+ */
+export function reallyInside(root: string, file: string): boolean {
+  try {
+    const rel = path.relative(fs.realpathSync(root), fs.realpathSync(file));
+    return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+  } catch {
+    return false;
+  }
 }
 
 /**

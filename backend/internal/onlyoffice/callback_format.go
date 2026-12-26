@@ -29,6 +29,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"path"
@@ -87,6 +88,10 @@ func notWritten(key string, vars srvtext.Vars) *errNotWritten {
 }
 
 func (e *errNotWritten) Error() string { return srvtext.Text("en", e.key, e.vars) }
+
+func savedTooLarge() *errNotWritten {
+	return notWritten(refusedTooLarge, srvtext.Vars{"mb": fmt.Sprint(maxSavedBytes >> 20)})
+}
 
 // asNotWritten reports whether err is a save refused, and why.
 func asNotWritten(err error) (*errNotWritten, bool) {

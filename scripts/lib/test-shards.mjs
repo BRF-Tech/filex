@@ -752,7 +752,9 @@ export function packageUnitSeconds(cfg, times, goPackages) {
 
 /**
  * The model's numbers, checked: `setup_min` (a job's minutes besides its
- * tests), `package_slots` (go test -p: the runner's CPUs) and
+ * tests), `cut_factor` (what a cut shard's job takes per second its tests
+ * report: what runs between two tests is in no test's time; 1 when not given),
+ * `package_slots` (go test -p: the runner's CPUs) and
  * `package_build_s` (the seconds a package with tests holds its slot besides
  * them).
  */
@@ -761,7 +763,8 @@ export function timesModel(times) {
   if (!(model.setup_min >= 0) || !(Number.isInteger(model.package_slots) && model.package_slots > 0) || !(model.package_build_s >= 0)) {
     throw new Error('scripts/test-times.json: model.setup_min, model.package_slots and model.package_build_s are missing');
   }
-  return model;
+  if (model.cut_factor !== undefined && !(model.cut_factor >= 1)) throw new Error('scripts/test-times.json: model.cut_factor is under 1');
+  return { cut_factor: 1, ...model };
 }
 
 /**
@@ -803,7 +806,7 @@ export function estimateRace(cfg, times, { backendDir, goPackages, profile = 'ra
     return weighers.get(pkg);
   };
   return plan.shards.map((s) => {
-    const seconds = s.run ? s.files.reduce((n, f) => n + weigherOf(s.packages[0])(f), 0) : packageShardSeconds(expandPackages(s, goPackages), weigh, model);
+    const seconds = s.run ? s.files.reduce((n, f) => n + weigherOf(s.packages[0])(f), 0) * model.cut_factor : packageShardSeconds(expandPackages(s, goPackages), weigh, model);
     return { name: s.name, minutes: Math.round((model.setup_min + seconds / 60) * 10) / 10, seconds };
   });
 }
@@ -860,7 +863,7 @@ export function measureJobs(cfg, { backendDir, logs }) {
 /**
  * Minutes the model gives each run of each measured job (`times.jobs`),
  * from that run's own times, against what the job took (task #401): a cut
- * job, setup_min plus its tests' minutes; a package job, setup_min plus
+ * job, setup_min plus its tests' minutes times cut_factor; a package job, setup_min plus
  * packageShardSeconds over its packages at their seconds in that run, in
  * the order go test was given them. Returns [{ job, measured, estimated }].
  */
@@ -870,7 +873,7 @@ export function modelAgainstJobs(times) {
   const rows = [];
   for (const [shard, job] of Object.entries(times.jobs ?? {})) {
     job.runs.forEach(([minutes, own], i) => {
-      const seconds = job.packages ? packageShardSeconds(job.packages, (p) => own[job.packages.indexOf(p)] ?? 0, model) : own * 60;
+      const seconds = job.packages ? packageShardSeconds(job.packages, (p) => own[job.packages.indexOf(p)] ?? 0, model) : own * 60 * model.cut_factor;
       rows.push({ job: `${shard} (run ${i + 1})`, measured: minutes, estimated: round1(model.setup_min + seconds / 60) });
     });
   }

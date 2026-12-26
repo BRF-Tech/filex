@@ -98,6 +98,7 @@ func uiNetOf(p Permission) (as, u string, ok bool) {
 func isUIPerm(p Permission) bool {
 	return p == PermUI || p == PermUIEval || p == PermUIWasmEval || p == PermUIPackageFetch || p == PermUIDownload ||
 		p == PermUIFramePackage || p == PermUIConnectBlob || p == PermUIPrint || p == PermUIMediaStream ||
+		p == PermUICamera ||
 		strings.HasPrefix(string(p), permPrefixUINet) || strings.HasPrefix(string(p), permPrefixUIViewer) ||
 		strings.HasPrefix(string(p), permPrefixUINew)
 }
@@ -337,6 +338,9 @@ func (r *Registry) checkDescribedUI(m *Manifest, got *wire.Manifest) error {
 	if want.MediaStream != have.MediaStream {
 		return fmt.Errorf("the module describes media_stream %v, the manifest %v", have.MediaStream, want.MediaStream)
 	}
+	if want.Camera != have.Camera {
+		return fmt.Errorf("the module describes camera %v, the manifest %v", have.Camera, want.Camera)
+	}
 	// The plaintext of encrypted folders goes to this interface (e2eplain.go):
 	// the signature must have seen that too.
 	if wantE2E, haveE2E := encryptedFoldersOpen(m), got.EncryptedFolders != nil && got.EncryptedFolders.Open; wantE2E != haveE2E {
@@ -442,6 +446,9 @@ func (m *Manifest) checkUI() error {
 	}
 	if ui.Print {
 		perms = append(perms, PermUIPrint)
+	}
+	if ui.Camera {
+		perms = append(perms, PermUICamera)
 	}
 	if ui.MediaStream {
 		// The interface plays what media_stream_open opens: without the

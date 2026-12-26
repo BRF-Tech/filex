@@ -25,6 +25,7 @@ package handlers
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/mail"
 	"strings"
@@ -95,9 +96,18 @@ func emailProblem(ctx context.Context, store db.Store, email string, self int64)
 	if p := emailFormatProblem(email); p != nil {
 		return p
 	}
-	other, err := store.GetUserByEmail(ctx, email)
-	found := err == nil && other != nil
-	if found && other.ID == self {
+	// ⚠ In any spelling: another case, spaces around it, another Unicode form
+	// of the same letters (identity.NormalizeAddress). The unique index knows
+	// only one of them.
+	holder, err := store.AddressHolder(ctx, email)
+	if err != nil {
+		// ⚠ Closed: an address that could not be looked up is not a free one.
+		slog.Warn("accounts: could not look up whether an address is taken", slog.String("err", err.Error()))
+		return &accountProblem{status: http.StatusServiceUnavailable, code: "email_unread", field: "email",
+			key: "server.account.email_unread"}
+	}
+	found := holder != 0
+	if found && holder == self {
 		return nil // the address the account holds: no change, whatever the list says now
 	}
 	// Before "taken": an address at a domain the tenant does not accept is

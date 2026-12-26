@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { TARGET, desktopTexts } from '../../../scripts/desktop-texts.mjs';
 import {
   buildCatalogue,
   loadCatalogue,
@@ -81,12 +82,66 @@ describe('one flat namespace over two catalogues', () => {
   });
 });
 
+describe('the phone app table', () => {
+  const mobile = Object.keys(cat.mobile);
+  const built = buildCatalogue(ROOT, { where: false });
+
+  it('lives alone under `mobile.`, in keys a server takes', () => {
+    expect(mobile.length).toBeGreaterThan(200);
+    expect(mobile.filter((k) => !/^mobile(\.[A-Za-z0-9_]+)+$/.test(k) || k.length > 128)).toEqual([]);
+    const others = [...Object.keys(cat.explorer), ...Object.keys(cat.admin), ...Object.keys(cat.server)];
+    expect(others.filter((k) => k === 'mobile' || k.startsWith('mobile.'))).toEqual([]);
+  });
+
+  it('has Turkish for every text but the forms Turkish does not have, with the same placeholders', () => {
+    expect(mobile.filter((k) => !cat.mobileTr[k] && !k.endsWith('_one'))).toEqual([]);
+    expect(Object.keys(cat.mobileTr).filter((k) => !(k in cat.mobile))).toEqual([]);
+    const differ = Object.entries(cat.mobileTr).filter(([k, v]) => plainTokens(v).join() !== plainTokens(cat.mobile[k]).join());
+    expect(differ.map(([k]) => k)).toEqual([]);
+  });
+
+  it('says where a text appears, and marks the ones about a count', () => {
+    expect(built.context.keys['mobile.offline']).toMatchObject({ in: 'mobile', syntax: 'plain', tr: 'Çevrimdışı dosyalar' });
+    expect(mobile.filter((k) => !built.context.keys[k].about)).toEqual([]);
+    expect(Object.keys(cat.mobileNotes).filter((k) => !(k in cat.mobile))).toEqual([]);
+    expect(built.context.keys['mobile.uploading'].plural).toBe(true);
+    expect(built.context.keys['mobile.android.upload_done_text'].plural).toBe(true);
+    expect(built.context.keys['mobile.offline'].plural).toBeUndefined();
+  });
+});
+
+describe('the desktop app table', () => {
+  const desktop = Object.keys(cat.desktop);
+
+  it('is what the app’s own tables say (node scripts/desktop-texts.mjs)', () => {
+    // ⚠ Red after a text changes in desktop/ and the file was not written again.
+    expect(fs.readFileSync(path.join(ROOT, TARGET), 'utf8').replace(/\r\n/g, '\n')).toBe(desktopTexts(ROOT));
+  });
+
+  it('shares no key with another table, in keys a server takes, each with its Turkish', () => {
+    expect(desktop.length).toBeGreaterThan(200);
+    expect(desktop.filter((k) => !/^desktop(\.[A-Za-z0-9_]+)+$/.test(k) || k.length > 128)).toEqual([]);
+    const others = [cat.explorer, cat.admin, cat.server, cat.mobile].flatMap((t) => Object.keys(t));
+    // `desktop.handoff`, `desktop.connect.*` and a few more are the web page that signs the app in.
+    expect(others.filter((k) => k === 'desktop' || k in cat.desktop)).toEqual([]);
+    expect(desktop.filter((k) => !cat.desktopTr[k])).toEqual([]);
+    const differ = desktop.filter((k) => plainTokens(cat.desktopTr[k]).join() !== plainTokens(cat.desktop[k]).join());
+    expect(differ).toEqual([]);
+  });
+
+  it('says where a text appears', () => {
+    const { keys } = buildCatalogue(ROOT, { where: false }).context;
+    expect(keys['desktop.tray.quit']).toMatchObject({ in: 'desktop', syntax: 'plain' });
+    expect(desktop.filter((k) => !keys[k].about)).toEqual([]);
+  });
+});
+
 describe('the exported catalogue', () => {
   const built = buildCatalogue(ROOT, { where: false });
 
   it("is exactly a pack's ui_locales[<lang>] shape: one flat object of strings", () => {
     const entries = Object.entries(built.strings);
-    expect(entries.length).toBe(new Set([...Object.keys(cat.explorer), ...Object.keys(cat.admin), ...Object.keys(cat.server)]).size);
+    expect(entries.length).toBe(new Set([...Object.keys(cat.explorer), ...Object.keys(cat.admin), ...Object.keys(cat.server), ...Object.keys(cat.mobile), ...Object.keys(cat.desktop)]).size);
     expect(entries.every(([k, v]) => typeof k === 'string' && typeof v === 'string')).toBe(true);
     expect(Object.keys(built.strings)).toEqual([...Object.keys(built.strings)].sort());
   });
@@ -95,7 +150,7 @@ describe('the exported catalogue', () => {
     for (const k of ['ctx.download', 'appPlugins.title', shared[0]]) {
       const row = built.context.keys[k];
       expect(row.in).toBe(tableOf(cat, k));
-      expect(row.syntax).toBe({ explorer: 'plain', admin: 'vue-i18n', both: 'shared', server: 'server' }[row.in]);
+      expect(row.syntax).toBe({ explorer: 'plain', admin: 'vue-i18n', both: 'shared', server: 'server', mobile: 'plain', desktop: 'plain' }[row.in]);
       expect(row.tr).toBeTruthy();
     }
   });

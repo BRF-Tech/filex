@@ -62,9 +62,9 @@ func Mount(fsys *FS, mountpoint string, debug bool) (*Server, error) {
 		// The label shown next to the drive in Explorer. Without it the mount
 		// is an unnamed volume, which tells nobody which of several it is.
 		"-o", "volname=filex",
-		// ⚠ Case-insensitive, because Windows is: a program that opens
-		// `Report.PDF` after listing `report.pdf` must find it, and every
-		// installer and half the editors on the platform do exactly that.
+		// The mount belongs to whoever runs it. ⚠ These options say nothing
+		// about letter case: a name goes to the server as the program spelled
+		// it, and the server answers for the name as the storage holds it.
 		"-o", "uid=-1", "-o", "gid=-1",
 		// ⚠⚠ WinFsp answers an open with the size it asked for a moment EARLIER,
 		// by name, which is a listing's - and by default repeats it for a second

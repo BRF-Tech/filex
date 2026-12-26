@@ -682,6 +682,7 @@ Stop it by unmounting (`fusermount -u ~/filex`) or with Ctrl-C on Windows.
 | `--cache-blocks` | how many blocks to keep in memory (default 64) |
 | `--attr-ttl` | how long a folder's listing is trusted before it is re-fetched (default 5s). Opening a file never relies on it |
 | `--spool-dir` | where in-flight writes are spooled |
+| `--locks` | which files others see as being edited while a program here has them open for writing: `documents` (default), `all` or `off`. See [Who is editing a document](#who-is-editing-a-document) |
 | `--debug` | log every filesystem call |
 
 A file written through the mount is uploaded when the program closes it, not
@@ -696,6 +697,9 @@ deletes the old copy. filex takes those steps for one save, so the document
 keeps its version history, shares and comments, and what it held becomes its
 newest version instead of a file in the trash
 ([TRASH-VERSIONING.md](TRASH-VERSIONING.md#programs-that-save-by-replacing-the-file)).
+When the new copy takes longer than two minutes to upload, the server may record
+it as a new document instead: the old one is then in the trash, with its history,
+shares and comments. Nothing is lost.
 A program that saves with one rename over the document gets an error on the
 mount: it renames through the explorer's rename, which refuses a name that is
 taken.
@@ -732,8 +736,9 @@ taken.
   just put there. The other version is kept before anything is replaced; if it
   cannot be, the save fails and the document stays as it is on the server. A
   second file is made once for each version of the other person, not at every
-  save. The person who saved first sees the second file in the folder and gets no
-  message.
+  save. The person who saved first gets a notification from the server
+  that says which of the two files is theirs, in both cases; the same person at a
+  second computer gets none.
 - **What cannot be uploaded is not thrown away.** If the server cannot be reached
   or refuses the file when the last program closes it, it is kept in
   `~/.filex/unsaved`, and the window `filex mount` runs in says where.
@@ -760,12 +765,66 @@ taken.
   such a document.
 
 Where the storage's version history is on, it has the version that was replaced
-in the first case. An upload that takes longer than two minutes is still compared,
-but the server may record the save as a new document then, with the old one and its
-history in the trash. On S3 the old version is downloaded once to compare it (up to
-64 MiB), and that time counts towards the two minutes too
-([TRASH-VERSIONING.md](TRASH-VERSIONING.md#programs-that-save-by-replacing-the-file)). There is no locking between computers: two people can open one
-document for editing, and neither is told that the other has it open.
+in the first case, however long the upload took. On S3 a renamed file gets a new
+date; the mount compares the digest S3 keeps of the bytes then, and downloads the
+old version (up to 64 MiB) only when that does not settle it: the server is older
+than this CLI, the two were sent in parts of another size, or the bytes do differ
+([TRASH-VERSIONING.md](TRASH-VERSIONING.md#programs-that-save-by-replacing-the-file)).
+
+### Who is editing a document
+
+While a program has a document open for writing, the mount holds a lock on it at
+the server. The next person is told, wherever they come from:
+
+- **On another `filex mount`** the program cannot open the document for writing.
+  Most programs offer to open it for reading then, and the window `filex mount`
+  runs in says who has it and since when. The document cannot be renamed,
+  replaced or deleted there either.
+- **Over WebDAV** it cannot be written, moved or deleted (`423 Locked`), and a
+  document locked by a WebDAV program is refused by the mount in the same way
+  ([WEBDAV.md](WEBDAV.md)).
+- **In the explorer** it is marked, and the details panel says who has it. The
+  explorer, SFTP, FTPS and S3 can still write it: the lock tells people, it does
+  not stop them.
+
+`--locks documents` covers Office, OpenDocument, RTF, Visio and Hangul files.
+`--locks all` covers every file; think twice where two computers write one log or
+one database, because the second one is refused. `--locks off` takes no locks and
+asks about none.
+
+A lock is taken when a program opens the document for writing, not at its first
+save, and a new file gets one once it has been open for two seconds. It is given
+back 30 seconds after the last program closed the document, and at once when the
+mount stops. It is renewed every minute; if the computer is switched off or
+loses its connection, it ends by itself after three minutes. The document's
+owner and an administrator can remove it in the explorer.
+
+⚠ A lock is not what protects a save. If it is lost, the window says so and the
+document stays open for writing; if two people save after all, both versions are
+kept as described above. If the server cannot be asked, or is too old to have
+locks, documents open without one, and the window says that once. A document that
+is open without a lock is asked for again every minute without a word, and a
+server without locks every 12 minutes. A lock somebody removed on purpose is not
+taken again until the document is closed and opened.
+
+One person at two computers is told apart by the computer's name and a random id
+in `~/.filex/computer-id`, made at the first mount and shown to nobody else.
+If you cloned a computer or its home folder, delete that file on the clone.
+
+What to know about it:
+
+- **Copying over many documents that are already there** takes a lock on each and
+  holds it for about 30 seconds. One account can hold 500 locks
+  (`FILEX_FILE_LOCKS_PER_USER`); once they are used up, the document you really
+  open is open without a lock, and the window says so.
+- **Moving or renaming a folder does not ask** whether somebody is editing a
+  document in it. (WebDAV refuses that with `423`.)
+- **A document renamed while it is open** gets a lock on its new name after about
+  two minutes: until then the rename may be one step of a save.
+
+On Windows a program that deletes a file is not told that the server refused:
+the file is back at the next look at the folder, and the window `filex mount` runs
+in says why.
 
 The drive's size and free space (`df`, Explorer) are the server's figures for the
 mounted path: the storage's disk, or your storages added up when the whole list is

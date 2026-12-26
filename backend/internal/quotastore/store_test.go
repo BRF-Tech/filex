@@ -543,3 +543,19 @@ func TestTenantQuotaCountsOwnersAndReservationsOnce(t *testing.T) {
 	require.NoError(t, e.store.SetUserQuota(ctx, e.bob, 20))
 	require.ErrorIs(t, check(21), quota.ErrQuotaExceeded)
 }
+
+// What a move adds less the person's own files it has landed can be below
+// zero. It is a question all the same: with those off, does the usage fit?
+func TestCheckTransferOn_AsksBelowZeroToo(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	q := e.acct.Quota()
+	e.file(t, asUser(e.bob), "kept", 40)
+	e.file(t, asUser(e.bob), "own, at both ends", 80)
+	require.NoError(t, e.store.SetUserQuota(ctx, e.bob, 100))
+
+	require.NoError(t, q.CheckTransferOn(ctx, e.bob, e.storageID, -20), "120 less 20 is what the ceiling holds")
+	require.ErrorIs(t, q.CheckTransferOn(ctx, e.bob, e.storageID, -19), quota.ErrQuotaExceeded)
+	require.ErrorIs(t, q.CheckTransferOn(ctx, e.bob, e.storageID, 1), quota.ErrQuotaExceeded)
+	require.NoError(t, q.CheckWriteOn(ctx, e.bob, e.storageID, -19), "a write that shrinks a file is not refused")
+}

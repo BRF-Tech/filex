@@ -176,35 +176,12 @@ func (h *E2EVault) on(w http.ResponseWriter, r *http.Request) bool {
 // root is asked before the storage is looked up, and a storage outside the
 // tenant reads exactly like one that does not exist (E2E.resolveDir).
 func (h *E2EVault) place(w http.ResponseWriter, r *http.Request, wire string) (*model.Storage, string, bool) {
-	ctx := r.Context()
-	if auth.UserFrom(ctx) == nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
-		return nil, "", false
-	}
-	adapter, rel := splitAdapterPath(confinedPath(ctx, wire))
-	if adapter == "" || pathHasDotDot(rel) {
-		vaultBadRequest(w, r, "path must be <storage>://<folder>")
-		return nil, "", false
-	}
-	rel = strings.Trim(path.Clean("/"+rel), "/")
-	if rel == "" {
+	st, rel, ok := h.M.placeOf(w, r, wire, func(detail string) { vaultBadRequest(w, r, detail) })
+	if ok && rel == "" {
 		vaultBadRequest(w, r, "a vault is a folder, not a storage's root")
 		return nil, "", false
 	}
-	if !rootAllowsNamed(ctx, adapter, rel) {
-		refuseOutsideRoot(w, r)
-		return nil, "", false
-	}
-	st, err := h.M.Store.GetStorageByName(ctx, adapter)
-	if err != nil || st == nil || !scopeOf(ctx).CanAccessStorage(st.ID) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown adapter: " + adapter})
-		return nil, "", false
-	}
-	if !rootAllowsIn(ctx, st, rel) {
-		refuseOutsideRoot(w, r)
-		return nil, "", false
-	}
-	return st, rel, true
+	return st, rel, ok
 }
 
 // may asks the caller's permissions at rel: every one of need. An unwired ACL
@@ -606,7 +583,12 @@ func (h *E2EVault) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	// Not inside an encrypted folder: two keys for one place is what nesting
 	// would make, and the transfer guard refuses it everywhere else.
-	if _, enc := e2e.FindRoot(ctx, h.M.Store, st.ID, parent); enc {
+	_, enc, err := encryptedRootAt(ctx, h.M.Store, askStorage(ctx, h.M.StorageResolver, st.ID), st.ID, parent)
+	if err != nil {
+		refuseEncryptionUnknown(w, r, err)
+		return
+	}
+	if enc {
 		vaultRefuse(w, r, http.StatusConflict, "VAULT_NESTED", "server.e2e.vault.nested", nil, nil)
 		return
 	}
@@ -1049,7 +1031,7 @@ func (h *E2EVault) Break(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := auth.UserFrom(ctx)
-	if !u.IsAdmin() && !h.ownsFolder(ctx, v, u) {
+	if !u.IsAdmin() && !h.M.owns(ctx, v.st.ID, v.rel, u) {
 		vaultRefuse(w, r, http.StatusForbidden, "permission_denied", "server.e2e.vault.break_denied", nil, nil)
 		return
 	}
@@ -1113,19 +1095,6 @@ func vaultViewer(ctx context.Context) int64 {
 		return u.ID
 	}
 	return 0
-}
-
-// ownsFolder reports whether u is the recorded owner of the vault folder.
-func (h *E2EVault) ownsFolder(ctx context.Context, v *vaultRef, u *model.User) bool {
-	if u == nil {
-		return false
-	}
-	n, err := h.M.Store.GetNodeByPath(ctx, v.st.ID, pathkey.Hash(v.st.ID, normalizeDBPath(v.rel)))
-	if err != nil || n == nil {
-		return false
-	}
-	owner, err := h.M.Store.GetNodeOwner(ctx, n.ID)
-	return err == nil && owner != nil && *owner == u.ID
 }
 
 // ── PUT /pack ───────────────────────────────────────────────────────────

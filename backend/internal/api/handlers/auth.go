@@ -335,11 +335,15 @@ func (h *Auth) openSession(w http.ResponseWriter, r *http.Request, u *model.User
 }
 
 // adoptSignInLanguage gives an account that holds NO language the one its
-// sign-in arrived in: the request's Accept-Language (the web panel sends the
-// language on its screen; a browser back from an identity provider sends its
-// own list), when filex offers it. An account that has a language keeps it,
-// and a sign-in in a language filex does not offer leaves the account without
-// one - it reads the instance's (FILEX_DEFAULT_LOCALE) until somebody picks.
+// sign-in arrived in: the first language of the request's Accept-Language
+// (the browser's own list, or the one picked on the sign-in page), when filex
+// offers it. An account that has a language keeps it, and a sign-in in a
+// language filex does not offer leaves the account without one - it follows
+// the device, else the instance's (FILEX_DEFAULT_LOCALE), until somebody picks.
+//
+// ⚠ The FIRST one only. A German browser says "de, en"; taking the "en" while
+// no German pack was installed kept that person in English for good, also
+// after an administrator installed one.
 //
 // ⚠ The server decides it, at the one moment every client passes through.
 // Up to the 0.54 full run the web panel wrote its screen's language to such
@@ -353,7 +357,7 @@ func (h *Auth) adoptSignInLanguage(r *http.Request, u *model.User) {
 	if h == nil || h.Store == nil || r == nil || u == nil || strings.TrimSpace(u.Locale) != "" {
 		return
 	}
-	lang := srvtext.FromAcceptLanguage(r.Header.Get("Accept-Language"))
+	lang := srvtext.FirstChoice(r.Header.Get("Accept-Language"))
 	if lang == "" {
 		return
 	}

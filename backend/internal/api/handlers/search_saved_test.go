@@ -45,6 +45,11 @@ func TestSavedSearchesPersonal(t *testing.T) {
 	row.Name = "New reports"
 	require.Equal(t, row, got.Searches[0])
 	require.JSONEq(t, `{"type":"pdf"}`, string(row.Filters))
+	// By meaning (the AI search) is a scope like the others; whether it is on
+	// is asked when the search is run.
+	payload["scope"] = "meaning"
+	status, body = sessionJSON(t, me, http.MethodPut, url, payload)
+	require.Equal(t, 200, status, body)
 	payload["scope"] = "bogus"
 	status, _ = sessionJSON(t, me, http.MethodPost, base, payload)
 	require.Equal(t, 400, status)

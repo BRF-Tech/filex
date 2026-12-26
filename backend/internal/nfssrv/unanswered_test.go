@@ -105,3 +105,17 @@ func TestNFS_AStorageWhoseGrantsDoNotAnswerIsNotLeftOut(t *testing.T) {
 	_, _, err = c.Lookup("/secret", false)
 	unanswered(t, err, "a storage")
 }
+
+func TestNFS_AMountTheDatabaseDoesNotAnswerIsAServerFault(t *testing.T) {
+	hz, bs := broken(t)
+	u := hz.user(t, "nfs@example.com")
+	path := hz.export(t, u, protocolauth.IssueExportRequest{Label: "player"})
+	bs.BreakAll("GetNFSExport")
+	_, broke := hz.mountOnce(t, path)
+	require.Error(t, broke)
+	bs.Break(nil)
+	_, refused := hz.mountOnce(t, "/x/unknown")
+	require.Error(t, refused)
+	assert.NotEqual(t, refused.Error(), broke.Error(), "the same answer as an export that is gone")
+	hz.mustMount(t, path)
+}

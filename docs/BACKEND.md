@@ -118,13 +118,16 @@ counted against the account), **409** `captcha_fallback` with a `challenge`.
 A token is spent by the attempt, whatever the password turns out to be.
 
 **The account's language.** An account that holds no language yet is given
-the one its sign-in arrived in: the request's `Accept-Language` (the web panel
-sends the language on its screen; a browser back from an identity provider
-sends its own list), when filex offers it - a shipped language or one a
-running language pack adds. The answer's `user.locale` already carries it. An
-account that has a language keeps it, and a language filex does not offer
-leaves the account without one (it reads the instance's,
-`FILEX_DEFAULT_LOCALE`, until somebody picks). The same happens at the realm
+the one its sign-in arrived in: the **first** language of the request's
+`Accept-Language` (the browser's own list, or the one picked on the sign-in
+page), when filex offers it - a shipped language or one a running language
+pack adds. The answer's `user.locale` already carries it. An account that has
+a language keeps it, and a language filex does not offer leaves the account
+without one: every surface then follows the device (the web panel shows the
+instance's, `FILEX_DEFAULT_LOCALE`, first when an operator set one, and names
+it at the sign-in) until somebody picks, and a language pack installed later
+reaches that person by itself. An account an administrator, a directory
+or the first run creates starts without one. The same happens at the realm
 handoff (`POST /api/auth/handoff`) and at the end of an OIDC sign-in; no
 client writes a language after a sign-in.
 
@@ -213,9 +216,12 @@ story: [RBAC.md → Open registration](RBAC.md#open-registration).
 
 ### `POST /api/auth/register/verify` ![public](https://img.shields.io/badge/-public-lightgrey)
 The link a sign-up mailed (`/drive/register#verify=<token>`; the page posts the
-fragment): `{token}` → **200** `{status}`, `pending_approval` or `active`.
-**400** `{reason: "verify_invalid"}` for a malformed, forged, expired (7 days)
-or spent link.
+fragment, with the password chosen at the sign-up): `{token, password}` →
+**200** `{status}`, `pending_approval` or `active`. **400** `{reason:
+"verify_invalid"}` for a malformed, forged, expired (7 days) or spent link and
+`password_required` without a password, **403** `password_wrong`, **429**
+`rate_limited`. The password is asked since 0.75: the link proves the mailbox,
+and anybody can sign up with somebody else's address.
 ### `POST /api/auth/handoff` ![public](https://img.shields.io/badge/-public-lightgrey)
 The tenant's-address half of a sign-in typed on the platform's address
 (multi-tenant). **Body** `{"code": "…"}` - the code a `POST /api/auth/login`
@@ -306,8 +312,13 @@ the kind of grant follows from `redirect_uri`.
   characters; with nothing usable the key is *filex desktop*. An app that sends
   no `client` is listed as before 0.70: *filex desktop - &lt;the browser's
   platform&gt;*.
+- The person is told each time such a key is made, in the bell, on their phone
+  and by email where mail is set up
+  ([`device_connected`](NOTIFICATIONS.md#event-types--severities)).
 - `DELETE /api/auth/token` ends the key the request is made with, and the SFTP
-  or FTPS sessions it holds open; the audit log records it as
+  or FTPS sessions it holds open. For a phone's or computer's sign-in, the keys
+  that app made for the folders it keeps end too, as they do with
+  `DELETE /api/tokens/{id}`; the audit log records it as
   `auth.token_revoked_self`. A browser session has no key to end
   (`400`, `reason: "token_required"`; a session signs out with
   `POST /api/auth/logout`), and an app token is refused like on every
@@ -416,10 +427,48 @@ already written that way.
 Patches the caller's own `email`, `display_name`, `locale`, `timezone` and
 `avatar_url`. Absent fields are left alone.
 
+A new `email` is **not written at once** (since 0.75): it waits until its owner
+confirms it ([SSO.md](SSO.md#changing-an-email-address)). The answer is the
+account as it is, with the old `email`, and says what waits:
+
+```json
+{ "email": "ada@example.com",
+  "email_change": { "email": "ada@new.example", "mailed": true,
+    "created_at": "2026-12-26T09:00:00Z", "expires_at": "2026-12-27T09:00:00Z" } }
+```
+
+`mailed: false` (and no `expires_at`) means that no mail could be sent and an
+administrator decides. `GET /api/auth/me` carries `email_change` too, while the
+request stands. The change needs `current_password`: `403` with `error`
+and `reason` `password_required` or `password_wrong` (the second with `field:
+current_password`; ⚠ the first names no field, so that an app without the box
+says it aloud), before the answer says whether the address is taken. An account
+with no password here needs a browser session (`403 session_required` for an API
+token). More than five requests at once are `429 rate_limited`, and so are more
+than ten guesses at the password, counted together with those of `POST
+/api/auth/password`. Sending the address the account already has changes nothing
+and needs no password. An administrator's own change is written at once; it
+needs the password too, and a browser session whatever the token may do. The
+audit row carries
+`email_requested`, or `email_from` and `email_to` for a written one.
+
 Needs the `account.edit` permission; an API token needs `write` too - as do
 `POST /api/auth/password` and `POST /api/auth/totp/enroll`, `…/verify` and
 `…/disable`: a token that may only read cannot change the account it belongs
 to (`403 token missing scope: write`).
+
+The rest of an address change, all for the signed-in person and needing
+`account.edit`; the two `POST`s need a browser session (`403 session_required`
+for an API token):
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/api/auth/profile/email/verify` | Mails the link again, or, for an account marked `email_unconfirmed`, the link that confirms the address it has. **200** `{email_change}`. **409** `nothing_to_confirm` or `mail_unavailable`, **429** `rate_limited`. |
+| POST | `/api/auth/profile/email/confirm` | `{token}`, the `#confirm=` fragment of the mailed link (`/drive/confirm-email`). **200** `{email}`. **400** `verify_invalid`: malformed, forged, expired, replaced, cancelled or used. **403** `other_account`: the link belongs to another account than the one signed in, and nothing changed. **409** `email_taken`: another account confirmed the address first. |
+| DELETE | `/api/auth/profile/email` | Takes the request back; its link stops working. |
+
+Refusals are `{error, reason, message}`, `message` in the reader's language
+(`email_taken` is the address rules' own shape, without `reason`).
 
 `POST /api/auth/password` (`{current_password, new_password}`) takes a new
 password of at least **8 characters** (counted as characters, not bytes). The
@@ -429,6 +478,41 @@ same rule, in the same words, holds wherever an administrator sets one
 the reader's language naming the number. The rule lives in one place on the
 server (`internal/auth/drivers/local/password_rule.go`); until 0.54.0 only the
 person's own change asked it.
+
+More than ten guesses at `current_password` for one account, then one a minute,
+are `429 rate_limited` with `Retry-After`.
+
+The other browsers of the account are signed out. `sign_out_devices: true` signs
+the phones and computers connected to it out too: the keys the filex apps got
+when they signed in (source `desktop`: the desktop app, a phone from a QR code
+or through its browser) and the keys those apps made for a folder they keep
+(`for_device` on `POST /api/tokens`). Their next request is `401` and the app
+asks to connect again; an SFTP or FTPS connection such a key holds open is cut.
+The answer says what happened:
+
+```json
+{ "ok": true, "devices_signed_out": 2, "keys_left": 1, "ssh_keys_left": 1 }
+```
+
+`keys_left` counts the person's other keys, which are never ended here and still
+work: API keys they made themselves, apps they connected with **Allow** and MCP
+connections. `ssh_keys_left` counts their SSH public keys, which still open
+SFTP. The browser or the device the change is made on stays signed in.
+Without the field, or with `false`, the apps stay signed in and the answer is
+`{ "ok": true }`. The settings dialog asks, with the box ticked. A sign-in an
+app has begun but not finished when the password changes is refused, and so is
+a key asked for at that moment.
+
+⚠ What a password change does not end: a computer the desktop app was connected
+on before 0.49 (its key does not say that it came from the app, so it is counted
+in `keys_left`; delete it under API keys), SSH public keys, and the S3 access
+keys and NFS exports a person made in the browser, which the answer does not
+count. An S3 access key or NFS export made under a key ends with that key.
+
+A password somebody else sets always signs the account out everywhere, every
+browser and every connected device: `POST /api/admin/users/{id}/reset-password`,
+a new `password` on `PATCH /api/admin/users/{id}`, and `filex admin
+reset-password` / `random-password` on the server.
 
 `avatar_url` is the **profile picture**: a `data:image/…` URI (≤ 48 KB) or an
 `http(s)` / site-relative URL; an explicit `""` removes it. Anything else is a
@@ -888,6 +972,7 @@ version, on a `206` as on a `200`:
 | Header | Value |
 |--------|-------|
 | `X-Filex-Version` | `<size>:<mtime ms>`, the form an upload's and a text save's `expect` takes. Not on a linked file or where the storage keeps no date |
+| `X-Filex-Content` | the digest an object store keeps of the bytes, beside the version. The same size and the same value mean the same bytes, whatever the date says: such a store gives a renamed file a new one. Two values that differ prove nothing (one file sent in parts, the other whole). Not from other storages, which keep none, on a linked file or while the bytes are on their way to the storage |
 | `X-Filex-Transfer` | only while the bytes come from an upload that is still on its way to its storage (0.73): a mark of that upload. The file gets the storage's date when it arrives, so its version changes while its bytes do not |
 
 A client that reads a file in pieces compares them on every piece: another
@@ -1052,16 +1137,20 @@ and nothing moves. When the backend cannot say whether the name is free, it is
 `503 { "code": "EXISTS_CHECK_FAILED" }`, never a rename on the chance. A rename
 that only changes the case (`a.txt` → `A.txt`) is allowed, also on a
 case-insensitive disk. Unlike a move, a rename is not given a `-copy` name: the
-person chose this one. Two renames onto one name at the same moment, sent here or
-queued, take turns: one gets it, the other is told `NAME_TAKEN`. The turns are
-kept by the process; two servers on one database do not see each other's.
+person chose this one. Everything that gives, takes or frees a name takes turns on
+it, whatever surface it comes from: two renames onto one name at the same moment
+end with one that has it and one that is told `NAME_TAKEN`. A request waits up to
+30 seconds for its turn and is then answered 503, with nothing changed
+([ARCHITECTURE.md](ARCHITECTURE.md#the-turn-of-a-name)). The turns are kept by the
+process; two servers on one database do not see each other's.
 
 **`expect` (optional): only while the file is this version.** The body may carry
 `"expect": "<size>:<mtime ms>"`, the precondition of an upload. When the file is
 no longer that version, the answer is `412 { "code": "PRECONDITION_FAILED" }` and
 nothing moves. It is asked again right before the file moves. The answer to a
 rename that went through then carries `X-Filex-Version`: the file as it is under
-its new name (an object store dates it anew). A server older than this ignores
+its new name (an object store dates it anew), and `X-Filex-Content` where the
+storage has one. A server older than this ignores
 `expect` and sends no such header, which is how a caller tells the two apart.
 (`filex mount` sends it. With `queued=1` it is asked before the job is queued, not
 again when the job runs, and the answer has no header.)
@@ -1626,6 +1715,11 @@ and `POST …/{id}/key`; the deprecated `POST /api/sharex/upload` (an API key
 with `write`, until the next major release) answers as it always did. Bodies,
 answers and errors: [UPLOADERS.md](UPLOADERS.md).
 
+A person's import from another cloud is under `/api/files/imports`
+(`handlers/imports.go`, `internal/importer`): it signs in, lists the folders
+there and queues an `import` operation that copies through `ops.Transfer`.
+Routes and answers: [IMPORT-NEXTCLOUD.md](IMPORT-NEXTCLOUD.md#api).
+
 The presigned S3 multipart upload (`POST /api/files/upload/init`, `/finalize`
 and `/abort`) was **removed in 0.54.0**: no filex client spoke it any more. A
 caller still sending it is refused (the route is gone); move it to
@@ -1809,7 +1903,10 @@ is ([E2E-ENCRYPTION.md](E2E-ENCRYPTION.md#feature-trade-offs)).
 ```
 `password: true` instead of `pin` generates an 8-digit PIN. `expires_in` is
 seconds on the server's clock (what the share dialog sends); `expires_at`
-(RFC 3339) wins when both are given.
+(RFC 3339) wins when both are given. `notify_download: true` tells the link's
+creator of its first download, once (`share.downloaded`,
+[SHARING.md](SHARING.md#told-when-a-link-is-downloaded)); the response and the
+list carry it back.
 
 **The PIN rule.** A PIN is **4 to 12 characters** - one rule, in
 `share.Service.Create`, for every door that makes a link (this one,
@@ -2652,7 +2749,8 @@ cancel, all of them.
   this caller may do with the row from here, on every answer that carries an
   op (the list, `GET /api/files/ops/{id}`, a submission, a cancel, a pause, a
   resume, a retry). `transfer` is `true` for a copy or a move between two
-  storages, the only jobs that pause, resume and retry. `can_pause` follows
+  storages, the only jobs a person pauses and retries. A job on hold, of any
+  kind, can be resumed ([When the server stops](#when-the-server-stops)). `can_pause` follows
   Cancel's rule, anyone who sees the row; `can_resume` and `can_retry` are
   the person who queued it only, because a replay runs as them and bills their
   account. The three `can_` fields are `false` for a token without the write
@@ -2755,11 +2853,19 @@ the next start carries it on; so does one a killed process left `running`.
   written none of its outputs. One that had begun to write them has a few
   seconds (4.8 of the default 8, below) to write the rest. When that is not enough, or when the process was
   killed in between, the job ends `failed` with the code `restarted`, its
-  `outputs` are the ones that are there, and `error_text` names them: run again
-  from the beginning, it would write those a second time.
+  `outputs` are the ones it wrote, and `error_text` names them: run again from
+  the beginning, it would write those a second time. One deleted since is still
+  named and is not written again.
 - **An archive job** cannot run again: what it does, a password included, was
   only in memory. It ends `failed` with the code `restarted`.
 - **A rename, a restore or a purge** finishes the entry in hand first (above).
+
+A **delete that is cancelled or fails** in the middle of a folder puts back what
+had moved to the trash (an object store moves a folder one object at a time).
+Nothing is written over: a file that cannot go back is listed in the trash, and
+one that is still at its old place stays listed there. A server killed during
+that goes on putting back at the next start, and deletes nothing more of that
+job.
 
 A cancel that comes while the server stops counts: the answer to it and the
 row agree, and the job does not run at the next start. An app's job that is
@@ -2770,32 +2876,69 @@ with any cancel.
 jobs in hand get three quarters of it, and closing the storages, the search
 index and the database the rest. A step that does not end in time, on a network
 share that has stopped answering for instance, is left behind; its job's row
-stays `running` and the next start takes it up. Whoever stops the server has to
+stays `running`, and it goes on at the next start, half a minute after the old
+process has ended. Whoever stops the server has to
 wait longer than that before killing it (Docker's default is 10 seconds): see
 [DOCKER.md → Stopping](DOCKER.md#stopping).
 
-Two servers on one database, as during a rolling update, do not own their jobs
-yet: the one that starts takes up what the other is still running. The old one
-no longer changes a job the new one has ended, but the two can work on one job
-at the same time. Where long copies and moves are common, stop the old server
-before the new one starts (the Helm chart's default, `Recreate`).
+**Whose job it is.** A job at work belongs to the server that took it. That
+server confirms it in the database every ten seconds, and nobody else touches
+the row for as long as it does. Two servers on one database, during a rolling
+update or for good, never both carry a job out, and neither does
+`filex thumb backfill` beside a running server.
+
+- A server that stops in its time gives its jobs up: the next start, or the
+  other server, takes them at once.
+- A server that is killed or loses its power does not. Its jobs go on when 30
+  seconds have passed without a word from it, in whichever server is running.
+- A server that cannot reach the database for about 25 seconds stops the jobs
+  it has in hand, before another one may take them over. A rename, a restore or
+  a purge finishes the entry in hand first; when that takes longer than the 30
+  seconds, a second server that does reach the database may begin in the same
+  folder. On SQLite the jobs go on: there a statement of the server itself is
+  what the confirmation waits for.
+- A cancel or a pause asked of one server reaches a job in another with its next
+  confirmation, within ten seconds. The row says `cancelling` or `pausing` until
+  then.
+- The order of the jobs on the same paths
+  ([Transfer controls](#transfer-controls)) is kept within one server. Each
+  server runs a queue of its own, so a job may begin in one while the job it was
+  queued behind still runs in the other.
+- An archive job waits for its own server also while it is queued: only that
+  one can run it.
+- A version before this one does not confirm its jobs. During the update from
+  such a version a job it is running when the new server starts may still be
+  worked on by both, and an archive job waiting there may end `failed` with the
+  code `restarted`. What it takes after that is left to it, but for one case: a
+  server of the older version that starts takes over every job at work, and one it
+  takes within 30 seconds of the last word from this version's server may be
+  carried out by both.
+
+**A job that brings the server down.** A server that dies under a job five times
+in a row, each time before the job got any further than before, does not start it
+a sixth time by itself. The job's `status` is then `paused` and its `error_code`
+`job_on_hold`, and `error_text` says why. `POST /api/files/ops/{id}/resume`
+starts it again from where it was: for whoever queued it and for an
+administrator, whatever kind of job it is (`can_resume` says so). A trash empty,
+a thumbnail repair or an import from another cloud ends `failed` with the same
+code instead; it is asked for again with the button it was asked for with.
 
 ### Transfer controls
 
 Since 0.69. For a copy or move between storages, send a POST to one of these
 paths with write access. A successful request returns `200` with the updated
-`op`. An incompatible state (not a transfer, already ended, not paused for a
-resume) returns `409 {"code":"FINISHED"}`, and an op the caller cannot see
+`op`. An incompatible state (not a transfer and not on hold, already ended, not
+paused for a resume) returns `409 {"code":"FINISHED"}`, and an op the caller cannot see
 `404`, as on cancel.
 
 | Path | Effect |
 |---|---|
 | `/api/files/ops/{id}/pause` | Pause a pending transfer immediately (`paused`). A running one goes to `pausing`: the files being written are finished, no new one is started, then `paused`. Anyone who sees the row may pause it. |
-| `/api/files/ops/{id}/resume` | Continue a paused transfer. |
+| `/api/files/ops/{id}/resume` | Continue a paused transfer, or a job of any kind that is [on hold](#when-the-server-stops). |
 | `/api/files/ops/{id}/retry` | Run a failed, partially completed or cancelled transfer again. |
 
-Only the person who queued a transfer can resume or retry it (`403`
-otherwise): the replay runs as them and bills their account. Either is checked
+Only the person who queued a transfer can resume or retry it, and an
+administrator resume one that is on hold (`403` otherwise): the replay runs as them and bills their account. Either is checked
 like a new submission (access, the confining folder, policy, locks and the
 quota) before the row goes back in the queue, under the same id.
 
@@ -3706,6 +3849,13 @@ confirm the address, or a [sign-up](RBAC.md#open-registration) waits for an
 administrator - `auth_source` tells which; `email_unconfirmed`: a sign-up whose
 address is not confirmed yet) and `sso_linked: true` when it is bound to an SSO identity
 (the identity itself is never sent) - [SSO.md](SSO.md#which-account-an-sso-sign-in-opens).
+`email_unconfirmed: true` says that the person using the account wrote its
+address, or may have, and nobody confirmed it
+([SSO.md](SSO.md#an-address-nobody-confirmed)). `email_change` (`email`,
+`mailed`, `created_at`, `expires_at`) is the address the person asked to change
+to; with `mailed: false` it waits for an administrator. `linked_by` lists the
+providers besides SSO the account is bound to a person of (`windows`, `pam`,
+`proxy-header`, `ldap:<directory>`), on `GET /api/admin/users/{id}`.
 
 ### `GET /api/admin/users/suggest?email=` ![admin](https://img.shields.io/badge/-admin-red)
 What the Add user form fills in while an address is typed (0.54):
@@ -3756,7 +3906,8 @@ every password check refuses it (login form, recovery login, `/dav`, SFTP, FTP)
 and it signs in through SSO - found by the SSO identity it is bound to, or by
 its email address inside its tenant until it is bound
 ([SSO.md](SSO.md#which-account-an-sso-sign-in-opens)) - or with an API token. `POST /api/admin/users/{id}/reset-password` gives it one later; the
-answer carries the value once, as `new_password`.
+answer carries the value once, as `new_password`, and `devices_signed_out`,
+`keys_left` and `ssh_keys_left` as [above](#patch-apiauthprofile-).
 
 `provider_id` homes the user in a tenant. Omit it and the user lands in the
 **caller's** tenant. A tenant admin may only name their own provider (`403`
@@ -3766,19 +3917,32 @@ behind the column, so it is validated here.
 ### `PATCH /api/admin/users/{id}` ![admin](https://img.shields.io/badge/-admin-red)
 Partial update - only the fields present in the body are touched:
 `password`, `display_name`, `role`, `locale`, `timezone`, `enabled`,
-`provider_id`, `sso_unlink`. A `password` shorter than 8 characters is `400
-password_too_short`, and then no field of the body is written.
+`provider_id`, `sso_unlink`, `confirm_email`, `decline_email`. A `password` shorter than 8 characters is `400
+password_too_short`, and then no field of the body is written. A new `password`
+signs the account out of every browser, phone and computer (on your own account
+all but the one you use); the one it already has signs nobody out.
 
 `enabled: true` on an account waiting for approval (`disabled_reason:
 pending_approval`) approves it, and on a sign-up whose address is not confirmed
 (`email_unconfirmed`) lets it in without the confirmation; switching an account
 on or off clears the server's reason.
 
-`sso_unlink: true` removes the account's SSO bind (issuer and subject): its
-next SSO sign-in is matched by its email address again, as a first sign-in is
+`sso_unlink: true` removes the account's binds (the SSO issuer and subject, and
+the identities of Windows, PAM, the header proxy and a directory without a
+permanent id): its next sign-in through a provider is matched by its email address again, as a first sign-in is
 ([SSO.md](SSO.md#removing-an-accounts-sso-bind)). The request's audit row
 carries `sso_unlinked` (whether there was a bind). On an administrator it needs
 a session, like setting an administrator's password.
+
+`confirm_email: "<address>"` confirms the address of an account marked
+`email_unconfirmed` ([SSO.md](SSO.md#an-address-nobody-confirmed)). It has to be
+the address the account has, or the one its person asked to change to
+(`email_change`), which the account then gets: another one is `409` with
+`reason: email_changed`, and nothing of the body is written. On an administrator it
+needs a session too, and a delegated administrator's own account is `403`
+(`reason: own_email`). The request's audit row carries `email_confirmed`, or
+`email_from` and `email_to`. `decline_email: true` ends the person's request;
+the account keeps its address.
 
 `enabled: false` cuts access without deleting anything: the account cannot
 sign in (local, SSO or a file protocol), its sessions stop working at their
@@ -4262,7 +4426,8 @@ administers everything. See
 ### `GET /api/admin/protection` ![admin](https://img.shields.io/badge/-admin-red)
 Returns the trash-retention window, the version keep count, the share-link life
 ceiling, the drafts limit (`drafts_limit`, with `drafts_limit_min` /
-`drafts_limit_max`) and the whole `antivirus` block - the switch, the mode, the clamd
+`drafts_limit_max`), the [damaged file check](PROTECTION.md#damaged-file-check)
+(`file_check`: its settings, its latest pass and the damaged files) and the whole `antivirus` block - the switch, the mode, the clamd
 address, the size ceiling, the editor save-scan window - plus a **status**
 sub-object describing what this process is actually doing: what would answer
 (`clamscan` / `clamdscan` / `clamd`), whether it is `reachable`, its version,
@@ -4707,7 +4872,8 @@ dashboard's `recent_activity` rows as `user_name`, and permission grants as
 `auth_provider.test` · `auth_provider.update` · `doctor.run` · `external.test` ·
 `external.update` · `file.archive_add` · `file.archive_extract` ·
 `file.delete` · `file.grant_revoke` · `file.grant_set` · `file.restore` ·
-`file.star` · `file.tags_set` ·
+`file.star` · `file.tags_set` · `file.tags_suggest` ·
+`profile.email_cancel` · `profile.email_confirm` · `profile.email_link` ·
 `profile.password_change` ·
 `profile.update` · `search.rebuild` · `settings.update` · `share.create` ·
 `share.delete` · `share.revoke` · `sharex.upload` · `storage.create` ·
@@ -4756,6 +4922,10 @@ So does the vault ([Vault](#vault-encryption-level-3)): `vault.create` (target
 `released`, `expired`, `idle`, `broken` or `locked_idle`; the first and last
 generation committed under it; `broken_by` for a break) · `vault.lock_break`
 (who broke whose lock). There is no row per commit.
+
+A [file lock](API.md#file-locks) that somebody else ended is `file.lock_break`
+(target: the file; metadata the holder and the client). Taking a lock and
+letting go of it leave no row.
 
 ⚠ Filtering by `?action=` is an exact match, so the eight values this page
 used to list and no code ever writes (`auth.login`, `auth.logout`,

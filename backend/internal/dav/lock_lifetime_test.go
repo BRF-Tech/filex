@@ -13,7 +13,6 @@ package dav
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -38,13 +37,13 @@ import (
 const lockRequest = `<?xml version="1.0" encoding="utf-8"?>
 <D:lockinfo xmlns:D="DAV:"><D:lockscope><D:exclusive/></D:lockscope><D:locktype><D:write/></D:locktype><D:owner><D:href>alice</D:href></D:owner></D:lockinfo>`
 
-// newLockHarness is newHarness with its lock table in a folder, as the server
-// has it.
-func newLockHarness(t *testing.T) (*harness, string) {
+// lockTable is the lock table as the next start of the server would find it.
+type lockTable struct{ store db.Store }
+
+func newLockHarness(t *testing.T) (*harness, lockTable) {
 	t.Helper()
-	dir := t.TempDir()
-	ha := newHarnessWith(t, func(s db.Store) db.Store { return s }, func(c *Config) { c.LockDir = dir })
-	return ha, dir
+	ha := newHarness(t)
+	return ha, lockTable{store: ha.store}
 }
 
 // do is one request by the administrator; it answers the status alone.
@@ -71,21 +70,19 @@ func (ha *harness) lock(t *testing.T, path string, hdr map[string]string) (ifHea
 	return "(" + token + ")", token
 }
 
-// lockedRoots reads the lock table as the next start of the server would.
-func lockedRoots(t *testing.T, dir string) []string {
+// lockedRoots answers what is locked, as /storage/path.
+func lockedRoots(t *testing.T, table lockTable) []string {
 	t.Helper()
-	buf, err := os.ReadFile(filepath.Join(dir, "dav-locks.json"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+	ctx := context.Background()
+	sts, err := table.store.ListStorages(ctx)
 	require.NoError(t, err)
-	var in []struct {
-		Root string `json:"root"`
-	}
-	require.NoError(t, json.Unmarshal(buf, &in))
 	var out []string
-	for _, l := range in {
-		out = append(out, l.Root)
+	for _, st := range sts {
+		on, err := table.store.FileLocksIn(ctx, st.ID, time.Now().UnixMilli())
+		require.NoError(t, err)
+		for _, l := range on {
+			out = append(out, strings.TrimSuffix("/"+st.Name+"/"+l.Rel, "/"))
+		}
 	}
 	sort.Strings(out)
 	return out
@@ -103,17 +100,17 @@ func TestAFileCanBeSavedAgainAfterItsLockedCopyWasDeleted(t *testing.T) {
 		"새 문서.hwp",
 	} {
 		t.Run(name, func(t *testing.T) {
-			ha, dir := newLockHarness(t)
+			ha, table := newLockHarness(t)
 			ha.addStorage(t, "depo", false, false)
 			p := davURL("/dav/depo/" + name)
 
 			require.Equal(t, http.StatusNotFound, ha.do(t, "PROPFIND", p, "", map[string]string{"Depth": "0"}))
 			require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, p, "", nil))
 			ifHdr, token := ha.lock(t, p, nil)
-			require.Equal(t, []string{"/depo/" + name}, lockedRoots(t, dir))
+			require.Equal(t, []string{"/depo/" + name}, lockedRoots(t, table))
 			require.Equal(t, http.StatusNoContent, ha.do(t, http.MethodDelete, p, "", map[string]string{"If": ifHdr}))
 
-			require.Empty(t, lockedRoots(t, dir), "the deleted file's lock is still in the lock table")
+			require.Empty(t, lockedRoots(t, table), "the deleted file's lock is still in the lock table")
 			require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, p, "the text", nil),
 				"the name of a deleted file could not be saved to")
 			require.Equal(t, http.StatusMultiStatus, ha.do(t, "PROPFIND", p, "", map[string]string{"Depth": "0"}))
@@ -130,21 +127,21 @@ func TestAFileCanBeSavedAgainAfterItsLockedCopyWasDeleted(t *testing.T) {
 // the old name for it to be on: Office saves by renaming the document away and
 // a new file onto its name.
 func TestAMovedFilesLockStaysNowhere(t *testing.T) {
-	ha, dir := newLockHarness(t)
+	ha, table := newLockHarness(t)
 	ha.addStorage(t, "depo", false, false)
 	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/rapor.docx", "v1", nil))
 	ifHdr, _ := ha.lock(t, "/dav/depo/rapor.docx", nil)
 	// The token of the file it moves; nobody has locked the name it moves to.
 	require.Equal(t, http.StatusCreated, ha.do(t, "MOVE", "/dav/depo/rapor.docx", "",
 		map[string]string{"If": ifHdr, "Destination": "/dav/depo/~WRL0001.tmp", "Overwrite": "F"}))
-	require.Empty(t, lockedRoots(t, dir), "the lock stayed on a name with nothing at it, or travelled")
+	require.Empty(t, lockedRoots(t, table), "the lock stayed on a name with nothing at it, or travelled")
 	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/rapor.docx", "v2", nil))
 	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/~WRL0001.tmp", "v1 again", nil))
 }
 
 // A whole folder moved: the locks on what was in it end with their names.
 func TestAMovedFoldersLocksEnd(t *testing.T) {
-	ha, dir := newLockHarness(t)
+	ha, table := newLockHarness(t)
 	ha.addStorage(t, "depo", false, false)
 	for _, p := range []string{"/dav/depo/a", "/dav/depo/a/alt", "/dav/depo/ab"} {
 		require.Equal(t, http.StatusCreated, ha.do(t, "MKCOL", p, "", nil))
@@ -154,7 +151,7 @@ func TestAMovedFoldersLocksEnd(t *testing.T) {
 		ha.lock(t, p, nil)
 	}
 	require.Equal(t, http.StatusCreated, ha.do(t, "MOVE", "/dav/depo/a", "", map[string]string{"Destination": "/dav/depo/b"}))
-	require.Equal(t, []string{"/depo/ab/3.txt"}, lockedRoots(t, dir))
+	require.Equal(t, []string{"/depo/ab/3.txt"}, lockedRoots(t, table))
 	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/b/1.txt", "free", nil), "a lock travelled with the folder")
 	require.Equal(t, http.StatusCreated, ha.do(t, "MKCOL", "/dav/depo/a", "", nil))
 	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/a/1.txt", "free", nil), "a lock stayed on the old name")
@@ -164,7 +161,7 @@ func TestAMovedFoldersLocksEnd(t *testing.T) {
 // folder's whose name starts the same, not another case's, not the one on the
 // folder above.
 func TestADeletedFoldersLocksEndAndNoOthers(t *testing.T) {
-	ha, dir := newLockHarness(t)
+	ha, table := newLockHarness(t)
 	ha.addStorage(t, "depo", false, false)
 	mk := func(p string) { require.Equal(t, http.StatusCreated, ha.do(t, "MKCOL", p, "", nil), p) }
 	put := func(p string) {
@@ -179,17 +176,16 @@ func TestADeletedFoldersLocksEndAndNoOthers(t *testing.T) {
 		put(p)
 		ha.lock(t, p, map[string]string{"Depth": "0"})
 	}
-	ha.lock(t, "/dav/depo/ust/a", map[string]string{"Depth": "0"})
+	ifHdr, _ := ha.lock(t, "/dav/depo/ust/a", map[string]string{"Depth": "0"})
 	ha.lock(t, "/dav/depo/ust", map[string]string{"Depth": "0"})
-	require.Len(t, lockedRoots(t, dir), 6)
+	require.Len(t, lockedRoots(t, table), 6)
 
 	// Not without the folder's own lock...
 	require.Equal(t, http.StatusLocked, ha.do(t, http.MethodDelete, "/dav/depo/ust/a", "", nil))
-	require.Len(t, lockedRoots(t, dir), 6, "a refused DELETE ended locks")
+	require.Len(t, lockedRoots(t, table), 6, "a refused DELETE ended locks")
 	// ...and with it, all that goes with the folder and nothing else.
-	_, token := ha.relock(t, dir, "/depo/ust/a")
-	require.Equal(t, http.StatusNoContent, ha.do(t, http.MethodDelete, "/dav/depo/ust/a", "", map[string]string{"If": "(<" + token + ">)"}))
-	require.Equal(t, []string{"/depo/ust", "/depo/ust/a.txt", "/depo/ust/ab/3.txt"}, lockedRoots(t, dir))
+	require.Equal(t, http.StatusNoContent, ha.do(t, http.MethodDelete, "/dav/depo/ust/a", "", map[string]string{"If": ifHdr}))
+	require.Equal(t, []string{"/depo/ust", "/depo/ust/a.txt", "/depo/ust/ab/3.txt"}, lockedRoots(t, table))
 
 	mk("/dav/depo/ust/a")
 	mk("/dav/depo/ust/a/alt%20ı")
@@ -199,40 +195,24 @@ func TestADeletedFoldersLocksEndAndNoOthers(t *testing.T) {
 	require.Equal(t, http.StatusLocked, ha.do(t, http.MethodPut, "/dav/depo/ust/a.txt", "y", nil))
 }
 
-// relock finds the token of the lock on root in the lock table.
-func (ha *harness) relock(t *testing.T, dir, root string) (string, string) {
-	t.Helper()
-	buf, err := os.ReadFile(filepath.Join(dir, "dav-locks.json"))
-	require.NoError(t, err)
-	var in []struct{ Token, Root string }
-	require.NoError(t, json.Unmarshal(buf, &in))
-	for _, l := range in {
-		if l.Root == root {
-			return l.Root, l.Token
-		}
-	}
-	t.Fatalf("no lock on %s", root)
-	return "", ""
-}
-
 // One lock on a folder, everything below it: a file deleted under it does not
 // end it.
 func TestAFoldersLockOutlivesAFileDeletedUnderIt(t *testing.T) {
-	ha, dir := newLockHarness(t)
+	ha, table := newLockHarness(t)
 	ha.addStorage(t, "depo", false, false)
 	require.Equal(t, http.StatusCreated, ha.do(t, "MKCOL", "/dav/depo/proje", "", nil))
 	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/proje/a.txt", "x", nil))
 	ifHdr, _ := ha.lock(t, "/dav/depo/proje", map[string]string{"Depth": "infinity"})
 
 	require.Equal(t, http.StatusNoContent, ha.do(t, http.MethodDelete, "/dav/depo/proje/a.txt", "", map[string]string{"If": ifHdr}))
-	require.Equal(t, []string{"/depo/proje"}, lockedRoots(t, dir))
+	require.Equal(t, []string{"/depo/proje"}, lockedRoots(t, table))
 	require.Equal(t, http.StatusLocked, ha.do(t, http.MethodPut, "/dav/depo/proje/a.txt", "y", nil))
 	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/proje/a.txt", "y", map[string]string{"If": ifHdr}))
 }
 
 // Somebody else's lock still stops a DELETE and a MOVE, and they leave it.
 func TestSomebodyElsesLockStillStopsADelete(t *testing.T) {
-	ha, dir := newLockHarness(t)
+	ha, table := newLockHarness(t)
 	ha.addStorage(t, "depo", false, false)
 	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/a.txt", "alice's", nil))
 	ifHdr, _ := ha.lock(t, "/dav/depo/a.txt", nil)
@@ -242,14 +222,14 @@ func TestSomebodyElsesLockStillStopsADelete(t *testing.T) {
 		map[string]string{"If": "(<opaquelocktoken:00000000000000000000000000000000>)"}))
 	require.Equal(t, http.StatusLocked, ha.do(t, "MOVE", "/dav/depo/a.txt", "", map[string]string{"Destination": "/dav/depo/b.txt"}))
 	require.Equal(t, http.StatusLocked, ha.do(t, http.MethodPut, "/dav/depo/a.txt", "bob's", nil))
-	require.Equal(t, []string{"/depo/a.txt"}, lockedRoots(t, dir))
+	require.Equal(t, []string{"/depo/a.txt"}, lockedRoots(t, table))
 	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/a.txt", "alice's again", map[string]string{"If": ifHdr}))
 }
 
 // A DELETE that is refused - the account may not, an app froze the file, the
 // storage is read-only - ends no lock: the file is still there.
 func TestARefusedDeleteEndsNoLock(t *testing.T) {
-	ha, dir := newLockHarness(t)
+	ha, table := newLockHarness(t)
 	st := ha.addStorage(t, "depo", false, true)
 	root := ha.storageRoot(t, st)
 	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/a.txt", "x", nil))
@@ -262,12 +242,12 @@ func TestARefusedDeleteEndsNoLock(t *testing.T) {
 	resp := ha.req(t, http.MethodDelete, "/dav/depo/a.txt", "viewer@example.com", "viewer-password", "", map[string]string{"If": ifHdr})
 	_ = resp.Body.Close()
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
-	require.Equal(t, []string{"/depo/a.txt"}, lockedRoots(t, dir))
+	require.Equal(t, []string{"/depo/a.txt"}, lockedRoots(t, table))
 
 	st.ReadOnly = true
 	require.NoError(t, ha.store.UpdateStorage(ctx, st))
 	require.Equal(t, http.StatusForbidden, ha.do(t, http.MethodDelete, "/dav/depo/a.txt", "", map[string]string{"If": ifHdr}))
-	require.Equal(t, []string{"/depo/a.txt"}, lockedRoots(t, dir))
+	require.Equal(t, []string{"/depo/a.txt"}, lockedRoots(t, table))
 	require.FileExists(t, filepath.Join(root, "a.txt"))
 }
 
@@ -288,7 +268,7 @@ func init() { storage.Register("stuck", func() storage.Driver { return &stuckDri
 // A folder that was deleted only half: the locks of what went are gone, the
 // locks of what is still there are not.
 func TestAHalfDeletedFolderKeepsTheLocksOfWhatIsStillThere(t *testing.T) {
-	ha, dir := newLockHarness(t)
+	ha, table := newLockHarness(t)
 	st := ha.addStorageDriver(t, "depo", "stuck")
 	root := ha.storageRoot(t, st)
 	require.Equal(t, http.StatusCreated, ha.do(t, "MKCOL", "/dav/depo/d", "", nil))
@@ -304,7 +284,7 @@ func TestAHalfDeletedFolderKeepsTheLocksOfWhatIsStillThere(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "d", "a.txt")); err == nil {
 		want = []string{"/depo/d/a.txt", "/depo/d/stuck.txt"}
 	}
-	require.Equal(t, want, lockedRoots(t, dir))
+	require.Equal(t, want, lockedRoots(t, table))
 	require.Equal(t, http.StatusLocked, ha.do(t, http.MethodPut, "/dav/depo/d/stuck.txt", "y", nil))
 }
 
@@ -315,7 +295,7 @@ func TestAHalfDeletedFolderKeepsTheLocksOfWhatIsStillThere(t *testing.T) {
 func TestAnOverwrittenFileKeepsItsLock(t *testing.T) {
 	for _, method := range []string{"MOVE", "COPY"} {
 		t.Run(method, func(t *testing.T) {
-			ha, dir := newLockHarness(t)
+			ha, table := newLockHarness(t)
 			ha.addStorage(t, "depo", false, false)
 			require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/belge.odt", "old", nil))
 			require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/belge.tmp", "new", nil))
@@ -327,7 +307,7 @@ func TestAnOverwrittenFileKeepsItsLock(t *testing.T) {
 			got := ha.do(t, method, "/dav/depo/belge.tmp", "",
 				map[string]string{"Destination": dest, "Overwrite": "T", "If": "<" + dest + "> " + ifHdr})
 			require.Equal(t, http.StatusNoContent, got)
-			require.Equal(t, []string{"/depo/belge.odt"}, lockedRoots(t, dir))
+			require.Equal(t, []string{"/depo/belge.odt"}, lockedRoots(t, table))
 			require.Equal(t, http.StatusLocked, ha.do(t, http.MethodPut, "/dav/depo/belge.odt", "bob's", nil))
 			require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/belge.odt", "newer", map[string]string{"If": ifHdr}))
 		})
@@ -339,7 +319,7 @@ func TestAnOverwrittenFileKeepsItsLock(t *testing.T) {
 func TestAnOverwrittenFolderKeepsTheLocksOfWhatIsThereAgain(t *testing.T) {
 	for _, method := range []string{"MOVE", "COPY"} {
 		t.Run(method, func(t *testing.T) {
-			ha, dir := newLockHarness(t)
+			ha, table := newLockHarness(t)
 			ha.addStorage(t, "depo", false, false)
 			for _, d := range []string{"yeni", "eski"} {
 				require.Equal(t, http.StatusCreated, ha.do(t, "MKCOL", "/dav/depo/"+d, "", nil))
@@ -350,7 +330,7 @@ func TestAnOverwrittenFolderKeepsTheLocksOfWhatIsThereAgain(t *testing.T) {
 			ha.lock(t, "/dav/depo/eski/yalniz.txt", nil)
 
 			require.Equal(t, http.StatusNoContent, ha.do(t, method, "/dav/depo/yeni", "", map[string]string{"Destination": "/dav/depo/eski", "Overwrite": "T"}))
-			require.Equal(t, []string{"/depo/eski/ortak.txt"}, lockedRoots(t, dir))
+			require.Equal(t, []string{"/depo/eski/ortak.txt"}, lockedRoots(t, table))
 			require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/eski/yalniz.txt", "new", nil))
 		})
 	}
@@ -358,7 +338,7 @@ func TestAnOverwrittenFolderKeepsTheLocksOfWhatIsThereAgain(t *testing.T) {
 
 // After the DELETE the server restarts: the lock does not come back.
 func TestADeletedFilesLockDoesNotComeBackWithARestart(t *testing.T) {
-	ha, dir := newLockHarness(t)
+	ha, _ := newLockHarness(t)
 	ha.addStorage(t, "depo", false, false)
 	for _, n := range []string{"giden.txt", "kalan.txt"} {
 		require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/"+n, "x", nil))
@@ -367,7 +347,7 @@ func TestADeletedFilesLockDoesNotComeBackWithARestart(t *testing.T) {
 	ifKept, _ := ha.lock(t, "/dav/depo/kalan.txt", nil)
 	require.Equal(t, http.StatusNoContent, ha.do(t, http.MethodDelete, "/dav/depo/giden.txt", "", map[string]string{"If": ifGone}))
 
-	ha.h.locks = mustLocks(t, dir)
+	ha.h.locks = ha.afterRestart()
 
 	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/giden.txt", "y", nil))
 	require.Equal(t, http.StatusLocked, ha.do(t, http.MethodPut, "/dav/depo/kalan.txt", "y", nil))
@@ -379,7 +359,7 @@ func TestADeletedFilesLockDoesNotComeBackWithARestart(t *testing.T) {
 // clients' own: a server stopped in the middle of an upload came back with a
 // lock on that path nobody has the token of and that never runs out.
 func TestAnInterruptedUploadLeavesNoLockForTheNextStart(t *testing.T) {
-	ha, dir := newLockHarness(t)
+	ha, table := newLockHarness(t)
 	ha.addStorage(t, "depo", false, false)
 
 	body, feed := io.Pipe()
@@ -404,13 +384,13 @@ func TestAnInterruptedUploadLeavesNoLockForTheNextStart(t *testing.T) {
 	// The upload is running and holds its path. A PUT is no probe for that: one
 	// that got past the password check first would hold the path itself, turn
 	// the upload away with 423 and leave nothing to wait for.
-	require.Eventually(t, func() bool { return ha.h.locks.Len() == 1 }, 20*time.Second, 20*time.Millisecond)
+	require.Eventually(t, func() bool { return ha.h.locks.Running() == 1 }, 20*time.Second, 20*time.Millisecond)
 	// Nobody else may write the file now.
 	require.Equal(t, http.StatusLocked, ha.do(t, http.MethodPut, "/dav/depo/buyuk.bin", "other", nil))
 
 	// The server goes away in the middle of it, and the next one starts over
-	// the same data directory.
-	left := lockedRoots(t, dir)
+	// the same database.
+	left := lockedRoots(t, table)
 	mux := http.NewServeMux()
 	mux.Handle(Prefix+"/", NewHandler(ha.h.cfg))
 	srv := httptest.NewServer(mux)
@@ -430,7 +410,7 @@ func TestAnInterruptedUploadLeavesNoLockForTheNextStart(t *testing.T) {
 // - which presents the lock - must land rather than fail. The lock ends as
 // ever, by UNLOCK or by its time.
 func TestAFileDeletedOutsideWebDAVKeepsItsHoldersLock(t *testing.T) {
-	ha, dir := newLockHarness(t)
+	ha, table := newLockHarness(t)
 	st := ha.addStorage(t, "depo", false, false)
 	root := ha.storageRoot(t, st)
 	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/acik.docx", "v1", nil))
@@ -441,7 +421,7 @@ func TestAFileDeletedOutsideWebDAVKeepsItsHoldersLock(t *testing.T) {
 	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/acik.docx", "v2", map[string]string{"If": ifHdr}),
 		"the save of the document somebody still has open failed")
 	require.Equal(t, http.StatusNoContent, ha.do(t, "UNLOCK", "/dav/depo/acik.docx", "", map[string]string{"Lock-Token": token}))
-	require.Empty(t, lockedRoots(t, dir))
+	require.Empty(t, lockedRoots(t, table))
 }
 
 // The sequence from many clients at once, on their own names and on one they
@@ -449,7 +429,7 @@ func TestAFileDeletedOutsideWebDAVKeepsItsHoldersLock(t *testing.T) {
 // that ending a lock and letting go of one do not step on each other; the
 // statuses say that no name is left locked.
 func TestEndingLocksFromManyRequestsAtOnce(t *testing.T) {
-	ha, dir := newLockHarness(t)
+	ha, table := newLockHarness(t)
 	ha.addStorage(t, "depo", false, false)
 	require.Equal(t, http.StatusCreated, ha.do(t, "MKCOL", "/dav/depo/d", "", nil))
 
@@ -509,6 +489,42 @@ func TestEndingLocksFromManyRequestsAtOnce(t *testing.T) {
 	}
 	wg.Wait()
 	require.Empty(t, wrong)
-	require.Empty(t, lockedRoots(t, dir), "locks were left on names with nothing at them")
+	require.Empty(t, lockedRoots(t, table), "locks were left on names with nothing at them")
 	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/shared.txt", "free", nil))
+}
+
+// A storage reached by its name and by its uid is one storage: a lock taken
+// through one is a lock through the other.
+func TestALockHoldsByNameAndByUID(t *testing.T) {
+	ha, table := newLockHarness(t)
+	st := ha.addStorage(t, "depo", false, false)
+	st, err := ha.store.GetStorage(context.Background(), st.ID)
+	require.NoError(t, err)
+	byUID := "/dav/" + st.UID + "/a.docx"
+	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/a.docx", "x", nil))
+	ifHdr, token := ha.lock(t, byUID, nil)
+	require.Equal(t, []string{"/depo/a.docx"}, lockedRoots(t, table))
+	require.Equal(t, http.StatusLocked, ha.do(t, http.MethodPut, "/dav/depo/a.docx", "y", nil))
+	require.Equal(t, http.StatusLocked, ha.do(t, http.MethodDelete, "/dav/depo/a.docx", "", nil))
+	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/a.docx", "y", map[string]string{"If": ifHdr}))
+	require.Equal(t, http.StatusNoContent, ha.do(t, "UNLOCK", "/dav/depo/a.docx", "", map[string]string{"Lock-Token": token}))
+	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, byUID, "z", nil))
+}
+
+// The first start after the upgrade: whoever had a document open goes on
+// saving it with the token the older filex gave out.
+func TestALockOfTheOldLockFileGoesOn(t *testing.T) {
+	ha, table := newLockHarness(t)
+	ha.addStorage(t, "depo", false, false)
+	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/acik.docx", "x", nil))
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "dav-locks.json"), []byte(
+		`[{"token":"opaquelocktoken:0123","root":"/depo/acik.docx","duration_ns":-1,"owner_xml":"<owner>a</owner>","zero_depth":true,"expiry":"0001-01-01T00:00:00Z"}]`), 0o600))
+	cfg := ha.h.cfg
+	cfg.LockDir = dir
+	ha.h.locks = NewHandler(cfg).locks
+
+	require.Equal(t, []string{"/depo/acik.docx"}, lockedRoots(t, table))
+	require.Equal(t, http.StatusLocked, ha.do(t, http.MethodPut, "/dav/depo/acik.docx", "bob's", nil))
+	require.Equal(t, http.StatusCreated, ha.do(t, http.MethodPut, "/dav/depo/acik.docx", "saved", map[string]string{"If": "(<opaquelocktoken:0123>)"}))
 }

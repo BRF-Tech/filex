@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path"
@@ -21,10 +22,10 @@ import (
 	"github.com/brf-tech/filex/backend/internal/e2e" /* wiring:e2 */
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
-	"github.com/brf-tech/filex/backend/internal/nameturn"
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
 	"github.com/brf-tech/filex/backend/internal/realtime"
@@ -78,7 +79,7 @@ func (h *Manager) Mutate(w http.ResponseWriter, r *http.Request) {
 	switch action {
 	case "delete":
 		verb = auth.VerbDelete
-	case "allowed":
+	case "allowed", "rename-preview":
 		verb = auth.VerbRead
 	}
 	if !auth.AllowVerb(w, r, verb) {
@@ -92,6 +93,12 @@ func (h *Manager) Mutate(w http.ResponseWriter, r *http.Request) {
 		h.vfNewFile(w, r)
 	case "rename":
 		h.vfRename(w, r)
+	case "rename-preview":
+		h.vfRenamePreview(w, r)
+	case "rename-batch":
+		h.vfRenameBatch(w, r)
+	case "rename-undo":
+		h.vfRenameUndo(w, r)
 	case "move":
 		h.vfMove(w, r)
 	case "delete":
@@ -439,9 +446,12 @@ func (h *Manager) vfRename(w http.ResponseWriter, r *http.Request) {
 	// one object at a time, and finished even if the client leaves.
 	ctx, cancel := detachedMutation(r.Context())
 	defer cancel()
-	letGo, err := nameturn.Renames.Take(r.Context(), current.ID, srcRel, dstRel)
+	// Nobody else changes either name, or writes a file at the new one, from
+	// here until the rows have followed (writehook.Onto).
+	letGo, err := writehook.Onto(r.Context(), writehook.NameWait, current.ID, dstRel, srcRel)
 	if err != nil {
-		return // the client left while another rename had the name
+		writeDriverErr(w, r, "rename", err)
+		return
 	}
 	defer letGo()
 	// The bytes, then the rows, under the storage's row gate (rowgate, issue
@@ -475,6 +485,9 @@ func (h *Manager) vfRename(w http.ResponseWriter, r *http.Request) {
 			if body.Expect != "" {
 				if obj, err := drv.Stat(ctx, dstRel); err == nil {
 					w.Header().Set(uiVersionHeader, expectOf(obj.Size, obj.Mtime))
+					if tag := storage.ContentTag(drv, obj); tag != "" {
+						w.Header().Set(contentHeader, tag)
+					}
 				}
 			}
 		},
@@ -617,32 +630,8 @@ func (h *Manager) vfMove(w http.ResponseWriter, r *http.Request) {
 		// see vfRename. The destination is picked once the gate is held, so
 		// a name taken while the move waited is stepped around, not replaced
 		// (sec055). A folder on an object store fences its prefix and its
-		// destination's instead of holding the storage's gate (moveFenced).
-		var dstRel string
-		var noFreeName error
-		err := h.moveFenced(wait, ctx, current.ID, drv, srcRel, path.Join(destRel, path.Base(srcRel)),
-			func(fenceDst func(string) error) error {
-				d, derr := ops.MoveDest(ctx, drv, srcRel, path.Join(destRel, path.Base(srcRel)),
-					liveRowTaken(ctx, h.Store, current.ID))
-				if derr != nil {
-					noFreeName = derr
-					return derr
-				}
-				dstRel = d
-				if dstRel == srcRel {
-					return nil
-				}
-				if err := fenceDst(dstRel); err != nil {
-					return err
-				}
-				return mv.Move(ctx, srcRel, dstRel)
-			},
-			func() {
-				if dstRel != srcRel {
-					h.applyDBMove(ctx, current.ID, srcRel, dstRel)
-				}
-			},
-		)
+		// destination's instead of holding the storage's gate (moveItem).
+		dstRel, noFreeName, err := h.moveItem(wait, ctx, current.ID, drv, mv, srcRel, path.Join(destRel, path.Base(srcRel)))
 		wait = ctx
 		if noFreeName != nil {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "move: " + clientErrText(noFreeName), "code": "NO_FREE_NAME"})
@@ -798,6 +787,11 @@ func (h *Manager) vfDelete(w http.ResponseWriter, r *http.Request) {
 // request's context for a batch's first item, rowgate.MoveCtx); the item is
 // changed on ctx.
 func (h *Manager) deleteItem(wait, ctx context.Context, current *model.Storage, drv storage.Driver, srcRel string) (string, error) {
+	named, err := writehook.Names(wait, writehook.NameWait, current.ID, srcRel)
+	if err != nil {
+		return "delete", err
+	}
+	defer named()
 	// A folder on an object store goes to the trash object by object: it
 	// fences its prefix instead of holding the storage's gate (FenceAt).
 	release, err := rowgate.HoldCtx(wait, current.ID, storage.FenceAt(ctx, drv, srcRel)...)
@@ -809,7 +803,8 @@ func (h *Manager) deleteItem(wait, ctx context.Context, current *model.Storage, 
 	// trash.Put is the shared implementation every delete surface uses
 	// (WebDAV, AI/REST, the async ops worker, and this one), so the same
 	// item deleted from any of them lands in the trash the same way.
-	out, terr := trash.Put(ctx, drv, srcRel)
+	out, terr := h.syncer().PutInTrash(ctx, current, drv, srcRel)
+	h.syncer().Left(ctx, current, out.Left)
 	switch {
 	case terr == nil && out.Trashed:
 		/* bag:b3 event */
@@ -829,7 +824,7 @@ func (h *Manager) deleteItem(wait, ctx context.Context, current *model.Storage, 
 	case errors.Is(terr, trash.ErrUnsupported):
 		// Driver can neither move nor copy — fall back to hard delete.
 		if del, ok := drv.(storage.Deleter); ok {
-			if err := del.Delete(ctx, srcRel); err != nil && !errors.Is(err, storage.ErrNotFound) {
+			if err := del.Delete(ctx, srcRel); err != nil && !storage.Gone(err) {
 				return "delete", err
 			}
 		}
@@ -873,6 +868,7 @@ func randHex6() string {
 // (/api/files/upload/*, docs/UPLOADS.md), which is resumable and works on
 // every driver. The old presigned `/upload/init` flow was removed in 0.54.
 func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
+	r = r.WithContext(protocolsync.UploadBegan(r.Context(), time.Now()))
 	// Spilled multipart temp files outlive the response unless dropped here —
 	// see the note in AI.Upload. This is the browser upload path, so it is the
 	// highest-volume producer of them.
@@ -990,6 +986,21 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// What is not encrypted does not go into an encrypted folder. Over the
+	// whole batch before anything is made or written: a batch refused halfway
+	// would leave some of its files there.
+	ask := h.uploadAsk(r.Context(), current)
+	for i, fh := range files {
+		head, err := partHead(fh)
+		if err != nil {
+			writeInternal(w, r, "open part", err)
+			return
+		}
+		if refuseUpload(w, r, uploadRefusal(r.Context(), h.Store, ask, current.ID, path.Join(destRel, names[i]), head)) {
+			return
+		}
+	}
+
 	// ⚠ ENSURE rather than look up: a destination whose directories have no
 	// node rows yet is the normal case for a first upload into a new folder,
 	// and giving up here used to mean the file never entered the catalogue.
@@ -1059,16 +1070,6 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		// Checked as late as possible — after every other refusal, right
-		// before the snapshot and the write — so the window in which a
-		// concurrent save can slip between the check and the bytes is as
-		// narrow as this handler can make it.
-		if !uploadExpectHolds(r.Context(), h.Store, h.StorageResolver, current.ID, fullRel, expect) {
-			_ = src.Close()
-			writePreconditionFailed(w)
-			return
-		}
-
 		// The last moment at which the bytes we are about to replace still
 		// exist. A refusal here is a refusal to overwrite -- see
 		// writehook/overwrite.go. wiring:e2 convert — unless this is an
@@ -1076,13 +1077,27 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 		// plaintext being removed (e2e_convert.go checks that it is one).
 		guardCtx := e2eConversionContext(r.Context(), h.Store, h.ACL, drv, current.ID, fullRel,
 			r.FormValue("e2e_convert") == "1", sniff[:n])
-		if err := writehook.BeforeOverwrite(guardCtx, current.ID, fullRel); err != nil {
+		// `expect` is asked after every other refusal and in the file's turn:
+		// no save slips between the check and the bytes.
+		done, err := writehook.Overwrite(guardCtx, current.ID, fullRel,
+			expectStill(h.Store, h.StorageResolver, current.ID, fullRel, expect))
+		defer done() // every way out; the next file does not wait for it
+		if err != nil {
 			_ = src.Close()
+			if errors.Is(err, errChanged) {
+				writePreconditionFailed(w)
+				return
+			}
 			writeSnapshotFailed(w, r, "upload: snapshot", err,
 				slog.Int64("storage", current.ID), slog.String("path", fullRel))
 			return
 		}
 
+		// Asked again: the files before this one took their time.
+		if refuseUpload(w, r, uploadRefusal(r.Context(), h.Store, h.uploadAsk(r.Context(), current), current.ID, fullRel, sniff[:n])) {
+			_ = src.Close()
+			return
+		}
 		started := time.Now()
 		if err := wr.Write(r.Context(), fullRel, src, fh.Size); err != nil {
 			_ = src.Close()
@@ -1119,6 +1134,7 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 				Size:      fh.Size,
 				Mime:      mime,
 			}, writehook.OriginManager, writehook.Created)
+			done()
 			continue
 		}
 		clean := normalizeDBPath(fullRel)
@@ -1141,6 +1157,7 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 				/* bag:b3 event + koru:k2 av — single post-write gate */
 				writehook.OnFileWritten(r.Context(), current.ID, fresh, writehook.OriginManager, writehook.Replaced)
 			}
+			done()
 			continue
 		}
 		lsize, etag, mtime := storage.Landed(r.Context(), drv, fullRel, fh.Size)
@@ -1168,11 +1185,27 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 			/* bag:b3 event + koru:k2 av — single post-write gate */
 			writehook.OnFileWritten(r.Context(), current.ID, created, writehook.OriginManager, writehook.Created)
 		}
+		done()
 	}
 
 	// Live: new/updated files in this directory.
 	emitFolderChange(current.ID, destRel, realtime.ChangeEvent{Action: "upload"})
 	h.vfIndex(w, r, current, destRel, storageNames, false)
+}
+
+// partHead is the first bytes of an uploaded file, enough to tell ciphertext.
+func partHead(fh *multipart.FileHeader) ([]byte, error) {
+	f, err := fh.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	head := make([]byte, len(e2e.MagicPrefix))
+	n, err := io.ReadFull(f, head)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return nil, err
+	}
+	return head[:n], nil
 }
 
 // resolveAdapterDir is the shared first half of every mutation: split
@@ -1412,6 +1445,11 @@ func mapDriverErr(err error) int {
 	if errors.Is(err, storage.ErrUnavailable) {
 		return http.StatusServiceUnavailable
 	}
+	// Somebody else is still changing or writing it (writehook's turns): the
+	// same request goes through a little later.
+	if errors.Is(err, writehook.ErrBusy) {
+		return http.StatusServiceUnavailable
+	}
 	// A name the rule refuses, or one longer than the storage holds, is the
 	// client's to change (task #238): a 500 told a person with a 256-byte name
 	// that the server had broken.
@@ -1497,7 +1535,11 @@ func checkUploadName(raw string) (string, error) {
 func writeNameRefusal(w http.ResponseWriter, r *http.Request, err error) bool {
 	switch {
 	case errors.Is(err, leafname.ErrRefused):
-		writeError(w, r, http.StatusBadRequest, "name_not_allowed", nil,
+		said := "name_not_allowed"
+		if leafname.Reason(err) == leafname.Host {
+			said = "name_not_allowed_host"
+		}
+		writeErrorSaid(w, r, http.StatusBadRequest, "name_not_allowed", said, nil,
 			"code", "NAME_NOT_ALLOWED", "reason", leafname.Reason(err))
 		return true
 	case storage.IsNameTooLong(err):
@@ -1691,7 +1733,13 @@ func (h *Manager) ingestFile(ctx context.Context, st *model.Storage, destRel, fi
 	// see writehook/overwrite.go. IngestFile serves the PUBLIC file-drop link,
 	// so an anonymous submitter picking a name that already exists in the drop
 	// folder would otherwise destroy the earlier file with nothing kept.
-	if err := writehook.BeforeOverwrite(ctx, st.ID, fullRel); err != nil {
+	done, err := writehook.Overwrite(ctx, st.ID, fullRel)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	// The caller asked about the folder before the bytes came.
+	if err := uploadRefusal(ctx, h.Store, h.uploadAsk(ctx, st), st.ID, fullRel, sniff[:n]); err != nil {
 		return nil, err
 	}
 	started := time.Now()
@@ -1820,28 +1868,47 @@ func (h *Manager) ensureDir(ctx context.Context, st *model.Storage, rel string, 
 	return &id, nil
 }
 
-// moveFenced runs one item of a move under storageID's hold: the row gate, or -
-// for a folder on an object store, which moves one object at a time - a fence
-// on src and on tentative, the destination asked for (storage.FenceAt,
-// rowgate.FencedChangeCtx). The destination is picked inside move, once the
-// hold is taken; move calls fenceDst with the one it picked, which fences it
-// too when it is not tentative (a de-collided name) and does nothing
-// otherwise. Every fence is let go once follow has run, however move ends.
-// The hold is waited for on wait; the extra fence on ctx.
-func (h *Manager) moveFenced(wait, ctx context.Context, storageID int64, drv storage.Driver, src, tentative string, move func(fenceDst func(string) error) error, follow func()) error {
-	fence := storage.FenceAt(ctx, drv, src, tentative)
-	releaseDst := func() {}
-	defer func() { releaseDst() }()
-	fenceDst := func(dst string) error {
-		if len(fence) == 0 || rowgate.Clean(dst) == rowgate.Clean(tentative) {
-			return nil
-		}
-		r, err := rowgate.FenceCtx(ctx, storageID, dst)
-		if err != nil {
-			return err
-		}
-		releaseDst = r
-		return nil
+// moveItem is one item of vfMove, to tentative or a free name beside it, and
+// answers where it went; srcRel itself when it is there already. noFreeName is
+// set, and err with it, when no name was left.
+//
+// Its name is held from the question whether it is free until the rows have
+// followed (ops.PickName), then the storage's row gate, or - for a folder on an
+// object store, which moves one object at a time - a fence on both prefixes
+// (storage.FenceAt, rowgate.FencedChangeCtx). Under the gate the name
+// that was picked is asked about once more (not picked again: ops.moveItem):
+// what another program put there meanwhile is stepped around too. Both are
+// waited for on wait; the item is moved on ctx.
+func (h *Manager) moveItem(wait, ctx context.Context, storageID int64, drv storage.Driver, mv storage.Mover, srcRel, tentative string) (dstRel string, noFreeName, err error) {
+	rowAt := liveRowTaken(ctx, h.Store, storageID)
+	pick := func(taken ops.Taken) (string, error) {
+		d, err := ops.MoveDest(ctx, drv, srcRel, tentative, taken, rowAt)
+		noFreeName = err
+		return d, err
 	}
-	return rowgate.FencedChangeCtx(wait, storageID, fence, func() error { return move(fenceDst) }, follow)
+	for {
+		dst, done, err := ops.PickName(wait, storageID, srcRel, pick)
+		if err != nil || dst == srcRel {
+			return dst, noFreeName, err
+		}
+		err = rowgate.FencedChangeCtx(wait, storageID, storage.FenceAt(ctx, drv, srcRel, dst),
+			func() error {
+				again, err := ops.MoveDest(ctx, drv, srcRel, dst, rowAt)
+				if err != nil {
+					noFreeName = err
+					return err
+				}
+				if again != dst {
+					return storage.ErrTakenMeanwhile
+				}
+				return mv.Move(ctx, srcRel, dst)
+			},
+			func() { h.applyDBMove(ctx, storageID, srcRel, dst) },
+		)
+		done()
+		if errors.Is(err, storage.ErrTakenMeanwhile) {
+			continue
+		}
+		return dst, noFreeName, err
+	}
 }

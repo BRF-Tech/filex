@@ -1,7 +1,7 @@
 name: filex
 services:
   filex:
-    image: ghcr.io/brf-tech/filex:v0.74.3
+    image: ghcr.io/brf-tech/filex:v0.75.0
     container_name: filex
     restart: unless-stopped
     network_mode: bridge
@@ -87,7 +87,7 @@ x-casaos:
     en_US: |
       filex is a self-hosted web file manager. It browses, uploads, previews, shares and edits files on local folders and on S3, SFTP, WebDAV, FTP and SMB storage. The same files can also be reached over S3, SFTP, FTPS, NFS and WebDAV, so tools such as rclone, restic or WinSCP can connect to filex directly.
 
-      It has share links with a PIN, an expiry date and a download limit, upload-only links, full-text search, thumbnails, trash and version history, end-to-end encrypted folders, roles and groups, two-factor sign-in, and optional OIDC or LDAP sign-in. Add-on apps run in a WebAssembly sandbox and are installed from the admin panel; Word, Excel and PowerPoint files open in the browser once you install the office editor app. A desktop app with folder sync and an MCP server are also available.
+      It has share links with a PIN, an expiry date and a download limit, upload-only links, an import from Nextcloud, full-text search, thumbnails, trash and version history, end-to-end encrypted folders, roles and groups, two-factor sign-in, and optional OIDC or LDAP sign-in. Add-on apps run in a WebAssembly sandbox and are installed from the admin panel; Word, Excel and PowerPoint files open in the browser once you install the office editor app. A desktop app with folder sync and an MCP server are also available.
 
       This package keeps the database, search index and thumbnails in /DATA/AppData/filex/data and creates the first storage from /DATA/AppData/filex/files. The /DATA folder is mounted at /media/DATA and can be added as another storage in the admin panel.
   tips:
@@ -98,7 +98,7 @@ x-casaos:
         On the first start filex creates the administrator admin@local with a random password. The password is printed once in the app log and saved in /DATA/AppData/filex/data/.first-run.txt. To choose the first administrator yourself, set FILEX_ADMIN_EMAIL and FILEX_ADMIN_PASSWORD before installing.
 
         The app opens at /admin, where the administrator signs in. Accounts you create for other people sign in at /drive.
-  version: "0.74.3"
+  version: "0.75.0"
   update_at: "2026-11-12"
   release_notes:
     en_US: First version in the ZimaOS App Store.

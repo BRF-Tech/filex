@@ -30,9 +30,11 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/config"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/macfolders"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/observability"
 	"github.com/brf-tech/filex/backend/internal/plugin"
@@ -52,6 +54,7 @@ import (
 var configPath string
 
 func main() {
+	macfolders.OpenFromEnv(os.Stderr)
 	root := &cobra.Command{
 		Use:     "filex",
 		Short:   "filex - self-hosted file manager",
@@ -289,7 +292,7 @@ func resetPassword(email, password, label string) error {
 	if err != nil {
 		// auto-create as admin if user did not exist.
 		hash, _ := local.HashPassword(password)
-		_, err := store.CreateUser(context.Background(), strings.ToLower(email), hash, model.RoleAdmin, "en", model.TimezoneUnset)
+		_, err := store.CreateUser(context.Background(), strings.ToLower(email), hash, model.RoleAdmin, model.LocaleUnset, model.TimezoneUnset)
 		if err != nil {
 			return err
 		}
@@ -300,10 +303,32 @@ func resetPassword(email, password, label string) error {
 	if err != nil {
 		return err
 	}
-	if err := store.UpdateUserPassword(context.Background(), user.ID, hash); err != nil {
+	// Whoever had the old password is signed out with it: every browser and
+	// every connected phone and computer. Keys made by hand are only counted
+	// (auth.SignOutDevices).
+	var done auth.DeviceSignOut
+	err = store.WithTx(context.Background(), func(ctx context.Context) error {
+		if err := store.UpdateUserPassword(ctx, user.ID, hash); err != nil {
+			return err
+		}
+		if err := store.DeleteSessionsForUser(ctx, user.ID, ""); err != nil {
+			return err
+		}
+		var err error
+		done, err = auth.SignOutDevices(ctx, store, user.ID, nil)
+		return err
+	})
+	if err != nil {
 		return err
 	}
 	fmt.Println(label+"reset password for", email)
+	fmt.Printf("signed out: every browser, connected phones and computers: %d\n", done.Devices)
+	if done.KeysLeft > 0 {
+		fmt.Printf("still working: %d API key(s) of this account; an administrator removes them under API / MCP\n", done.KeysLeft)
+	}
+	if done.SSHKeysLeft > 0 {
+		fmt.Printf("still working: %d SSH key(s) of this account, for SFTP\n", done.SSHKeysLeft)
+	}
 	return nil
 }
 

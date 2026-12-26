@@ -59,7 +59,8 @@ A file action needs **both** of these:
 Then two hard lines nothing crosses:
 
 - `admin.full` follows the **built-in role** alone - no custom role or
-  exception grants it.
+  exception grants it. A custom role therefore holds at most 29 of the
+  30 permissions, and **Admin → Roles** counts it out of 29.
 - A `viewer` account never holds a file-changing or sharing permission, even if
   something allows it.
 
@@ -658,7 +659,7 @@ answers for all of them alike: `403 {"error":"e2e_not_allowed","reason":"permiss
   held `files.encrypt`, and "may add files, may not encrypt" is a role made on
   purpose.
 
-  ![Admin → Roles pointing out the User role and a custom role that may have lost Encrypt](https://filex.sh/shots/roles/roles-gaps-1280.5b3074ba1795.png)
+  ![Admin → Roles pointing out the User role and a custom role that may have lost Encrypt](https://filex.sh/shots/roles/roles-gaps-1280.daec960e7781.png)
 - **A permission a later version stored is kept.** A role or a person's
   exceptions saved by a newer filex may hold a key this version does not know.
   The pages cannot show it, so they cannot have taken it away: every save - a

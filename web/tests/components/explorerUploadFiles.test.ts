@@ -18,10 +18,10 @@ import { tr } from '@brftech/filex-core/src/locales/tr';
 const root = path.resolve(__dirname, '../../..');
 const read = (p: string) => readFileSync(path.join(root, p), 'utf8');
 const fe = read('packages/core/src/FileExplorer.vue');
-const fn = fe.slice(
-  fe.indexOf('async function uploadFilesFromHost('),
-  fe.indexOf('/** Each running upload batch'),
-);
+const body = (name: string) => fe.match(new RegExp(`async function ${name}\\([\\s\\S]*?\\n\\}`))?.[0] ?? '';
+/** The door, and the question about the folder (shared with `sendFiles`). */
+const door = body('uploadFilesFromHost');
+const fn = body('placeForUpload');
 
 describe('the exposed upload', () => {
   it('is on the explorer and on the web component element', () => {
@@ -31,34 +31,23 @@ describe('the exposed upload', () => {
     expect(exposed).toMatch(/uploadFiles: async \(files[^)]*, path\?: string\) =>\s*\(await ready\(\)\)\.uploadFiles\?\.\(files, path\) \?\? false/);
   });
 
-  it('waits for the first folder, and opens the folder it was given before anything else', () => {
-    expect(fn.indexOf('await firstLoad;')).toBeGreaterThan(-1);
-    expect(fn.indexOf('await firstLoad;')).toBeLessThan(fn.indexOf('await load('));
-    // A path that could not be opened sends nothing.
-    expect(fn).toMatch(/await load\([\s\S]*?\);\s*if \(notFoundPath\.value \|\| loadError\.value\) return false;/);
-  });
-
-  it('asks the rules of the folder on screen, the one the files go into', () => {
-    const gate = fn.indexOf('if (!emptyCanUpload.value)');
-    const send = fn.indexOf('await uploadFiles(list, target, { into });');
-    expect(gate).toBeGreaterThan(fn.indexOf('await load('));
-    expect(send).toBeGreaterThan(gate);
-    // The target is read once, from the folder on screen after the load.
-    expect(fn).toMatch(/const target = qualify\(currentPath\.value\);/);
-    // A locked encrypted folder or vault refuses before a byte is sent.
-    expect(fn.indexOf("flashToast(t('e2e.upload.locked'))")).toBeLessThan(send);
-    expect(fn).toMatch(/vault\.isOpen\(vaultRoot\)/);
-    expect(fn).toMatch(/into = await uploadDestinationOf\(target\);/);
-    expect(fn).toMatch(/!e2eRing\.has\(into\.root\)/);
+  it('waits for the first folder, then asks the folder the files go into', () => {
+    // What it answers is measured on the mounted explorer (explorerSendFiles).
+    expect(door.indexOf('await firstLoad;')).toBeGreaterThan(-1);
+    expect(door.indexOf('await firstLoad;')).toBeLessThan(door.indexOf('await placeForUpload('));
+    expect(fn, 'nothing is read from the folder on screen').not.toMatch(/currentPath|emptyCanUpload|e2eLocked|e2eRoot\.value|dirPerm/);
+    // A locked vault refuses before a byte is sent.
+    expect(fn).toMatch(/if \(!vault\.isOpen\(vaultRoot\)\) return locked;/);
   });
 
   it('goes through the explorer’s own upload, not a drop', () => {
-    expect(fn).not.toMatch(/takeDrop|uploadDrop|DataTransfer/);
-    expect(fn).toContain('await uploadFiles(list, target, { into });');
+    expect(door).not.toMatch(/takeDrop|uploadDrop|DataTransfer/);
+    expect(door).toContain('await uploadFiles(list, place.path, { into: place.into });');
   });
 
   it('says why it sent nothing, in both catalogues', () => {
-    expect(fn).toMatch(/t\(atVirtualRoot\.value \? 'upload\.no_folder' : 'toast\.read_only_here'\)/);
+    expect(fn).toContain("t('upload.no_folder')");
+    expect(fn).toContain("t('toast.read_only_here')");
     expect(en['upload.no_folder']).toBe('Open a folder to upload into.');
     expect(tr['upload.no_folder']).toMatch(/[ıİşŞğĞüÜöÖçÇ]/);
   });

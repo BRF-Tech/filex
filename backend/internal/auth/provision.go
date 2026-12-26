@@ -160,7 +160,7 @@ func provision(ctx context.Context, store ProvisionStore, h TenantHoming, pinned
 		providerID = p.ID
 	}
 
-	u, err := store.CreateUser(ctx, email, "", role, "en", model.TimezoneUnset)
+	u, err := store.CreateUser(ctx, email, "", role, model.LocaleUnset, model.TimezoneUnset)
 	if err != nil {
 		return nil, err
 	}

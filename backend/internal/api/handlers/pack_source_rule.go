@@ -144,6 +144,21 @@ func (m *memberRule) allows(ctx context.Context, storageID int64, rel string) bo
 	return protoperm.CanRead(ms.set, rel)
 }
 
+// withholds reports whether the caller sees rel and may not have its bytes: a
+// file a folder's archive leaves out, which the caller may be told of.
+func (m *memberRule) withholds(ctx context.Context, storageID int64, rel string) bool {
+	if m == nil || m.resolver == nil || m.allows(ctx, storageID, rel) {
+		return false
+	}
+	rel = acl.CleanRel(rel)
+	ms := m.load(ctx, storageID)
+	if ms.st == nil || ms.set == nil || !ms.set.CanSee(rel) {
+		return false
+	}
+	root, confined := callerRoot(ctx)
+	return !confined || root.Within(ms.st.Name, rel)
+}
+
 func (m *memberRule) load(ctx context.Context, storageID int64) memberSet {
 	m.mu.Lock()
 	defer m.mu.Unlock()

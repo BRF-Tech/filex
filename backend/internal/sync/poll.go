@@ -13,6 +13,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2e" /* wiring:e2 */
+	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
@@ -530,6 +531,7 @@ func (s *storageSyncer) listDir(ctx context.Context, p string, parent *int64, c 
 		return nil, err
 	}
 	objs = fencedOut(fences, p, objs, c)
+	s.respell(ctx, p, parent, objs)
 	markerFirst(objs)
 	return s.applyListing(ctx, p, parent, objs, c, func(ctx context.Context, _ []listedEntry, _ *entryBatch) error {
 		s.dirListed(ctx, p, len(objs))
@@ -652,7 +654,7 @@ func (s *storageSyncer) applyListing(ctx context.Context, p string, parent *int6
 				// is the point — a `.git` or a download client's `incomplete/`
 				// costs nothing. scanrule.Rule.Skips is the one question for
 				// both.
-				if s.rule.Skips(obj.Path) {
+				if s.rule.Skips(obj.Path) || s.arriving(ctx, obj) {
 					continue
 				}
 				n, descend, err := s.catalogueEntry(ctx, p, parent, obj, &cc, b)
@@ -686,6 +688,18 @@ func (s *storageSyncer) applyListing(ctx context.Context, p string, parent *int6
 			return listed, err
 		}
 	}
+}
+
+// arriving reports whether obj is a file an import is still writing
+// (syspath.ImportPart): it gets its own name, and its row, when all of it is
+// there. One the import could not name has been given a row under the name it
+// was written as, and that row is kept like any other.
+func (s *storageSyncer) arriving(ctx context.Context, obj storage.Object) bool {
+	if obj.Kind == storage.KindDirectory || !syspath.IsImportPart(path.Base(obj.Path)) {
+		return false
+	}
+	n, err := s.store.GetNodeByPath(ctx, s.storage.ID, pathkey.Hash(s.storage.ID, obj.Path))
+	return err != nil || n == nil || n.DeletedAt != nil
 }
 
 // handOff gives the search index and the antivirus what one applied batch of
@@ -1465,9 +1479,11 @@ func sameRowPlace(was, cur *model.Node) bool {
 //
 //  2. Does the object really not exist? A listing can omit an object for reasons
 //     that have nothing to do with deletion. Stat is a direct, cheap second
-//     opinion and it only runs for candidates. Only a definite ErrNotFound is
-//     taken as deletion; any other error (permissions, timeout, 503) keeps the
-//     node, because "I could not check" must never read as "it is gone".
+//     opinion and it only runs for candidates. Only a definite answer
+//     that nothing is there is taken as deletion (storage.Gone): not one that
+//     says the file is held under another spelling of its name, or that the
+//     storage names nothing by this path; any other error (permissions,
+//     timeout, 503) keeps the node too, because "I could not check" must never read as "it is gone".
 //
 // Folders are asked too (issue #74). A folder row used to be taken as gone on
 // the listing alone ("most drivers have no object to Stat"), which was
@@ -1506,7 +1522,19 @@ func (s *storageSyncer) confirmGone(ctx context.Context, n *model.Node, b *entry
 			slog.String("storage", s.storage.Name))
 		s.answered(ctx, n, b)
 		return false
-	} else if !errors.Is(err, storage.ErrNotFound) {
+	} else if as, otherwise := storage.HeldAs(err); otherwise || errors.Is(err, leafname.ErrRefused) {
+		// ⚠⚠ Never a deletion: the file is there, or the storage does not
+		// look under a name like this one (storage.WindowsName) and may have
+		// made it under another. respell moves the row when
+		// it can; one it cannot move is kept, because all that hangs on it
+		// would go with it for good.
+		slog.Info("sync: keeping the row of an entry the storage does not hold under this name",
+			slog.Int64("node", n.ID),
+			slog.String("path", n.Path),
+			slog.String("held_as", as),
+			slog.String("storage", s.storage.Name))
+		return false
+	} else if !storage.Gone(err) {
 		// A run being stopped is not the storage's answer about anything.
 		if ctx.Err() == nil {
 			// Said through the entry-state hook (the plugin's log, which

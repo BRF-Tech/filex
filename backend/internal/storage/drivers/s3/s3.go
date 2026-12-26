@@ -1099,3 +1099,22 @@ func (d *Driver) AbortMultipart(ctx context.Context, p, uploadID string) error {
 	})
 	return err
 }
+
+// RemoveEmptyDir implements storage.EmptyDirRemover: a folder is there for as
+// long as a key is below it, so an empty one is its own marker keys (Mkdir,
+// and the "name/" other programs write).
+func (d *Driver) RemoveEmptyDir(ctx context.Context, p string) error {
+	in, err := d.List(ctx, p)
+	if err != nil {
+		return err
+	}
+	if len(in) > 0 {
+		return fmt.Errorf("s3: %s is not empty", p)
+	}
+	for _, k := range []string{d.key(p) + "/" + emptyMarker, d.key(p) + "/"} {
+		if _, err := d.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(d.bucket), Key: aws.String(k)}); err != nil {
+			return fmt.Errorf("s3: delete %s: %w", k, err)
+		}
+	}
+	return nil
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/identity"
 	"github.com/brf-tech/filex/backend/internal/mailer"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
@@ -996,7 +997,7 @@ func (h *Grants) Invite(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid level"})
 		return
 	}
-	email := strings.ToLower(strings.TrimSpace(req.Email))
+	email := identity.NormalizeAddress(req.Email)
 	if email == "" || !strings.Contains(email, "@") {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid email required"})
 		return

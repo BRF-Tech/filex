@@ -26,6 +26,9 @@ export { default as FileExplorer } from './FileExplorer.vue';
  * PreviewModal and the other exports, and the two stylesheets differed in
  * order (web/tests/deploy/packageLook.test.ts, 0.63). */
 export { default as ConnectionsPanel } from './components/ConnectionsPanel.vue';
+/* The same for the camera dialog: AppFrame loads it lazily, and the web
+ * component, which exports none of the dialogs below, reaches it before them. */
+export { default as CameraModal } from './modals/CameraModal.vue';
 /* wiring:e2 names — the bell names an item inside an unlocked encrypted
  * folder through the mounted explorer (lib/e2eNameRegistry). */
 export { resolveE2eName, registerE2eNameResolver, type E2eNameResolver } from './lib/e2eNameRegistry';
@@ -120,12 +123,16 @@ export {
   rowOpens,
   notificationHref,
   notificationRoute,
+  settingsPane,
+  API_KEYS_PLACE,
   qualifiedFromHash,
   resolveNotificationTarget,
   sameRowPath,
   shareHref,
   type NotificationDestination,
   type NotificationOpen,
+  type SettingsPane,
+  type SettingsPlace,
   type NotificationTarget,
   type NotificationTargetKind,
 } from './lib/notificationTarget';
@@ -154,6 +161,7 @@ export {
   userSettingsApi,
   type BrowserNotifyPermission,
   type SettingsCapabilities,
+  type SettingsEmailChange,
   type SettingsNotificationDigest,
   type SettingsNotificationPrefs,
   type SettingsQuota,
@@ -196,6 +204,7 @@ export {
 } from './lib/webPush';
 export {
   DIGEST_EVENT,
+  WEBHOOK_CHOICES,
   WEBHOOK_EVENTS,
   eventSlug,
   userEventKey,
@@ -207,6 +216,7 @@ export {
   accountChecker,
   normalizeUsername,
   refusalField,
+  refusalOf,
   refusalFor,
   warningFor,
   type AccountCheckAnswer,
@@ -637,7 +647,7 @@ export {
 } from './lib/pdfFieldRules';
 export type { PdfFieldRule, PdfRuleKind, PdfRuleError } from './lib/pdfFieldRules';
 /* v2 — an app's hold on a file: the badge's words and the 423 refusal. */
-export { lockOf, anyLocked, lockedRefusal, lockWords, lockUntilText, lockReasonText } from './lib/appLock';
+export { lockOf, anyLocked, lockedRefusal, lockWords, rowMark, editingWords, lockUntilText, lockReasonText } from './lib/appLock';
 /* How a failure is SAID — one table of words for every screen (lib/errorWords). */
 export {
   jobFailure,
@@ -670,7 +680,8 @@ export {
   type EventOff,
   type ServerLimits,
 } from './lib/serverRules';
-export type { AppLock, LockedRefusal, LockWordsHost } from './lib/appLock';
+export { takeAiSearch, meaningOffered, tagSuggestionsOffered, type AiSearchOffer } from './lib/aiSearch';
+export type { AppLock, LockedRefusal, LockWordsHost, RowMark } from './lib/appLock';
 /* issue #34 — a symlink the server will NOT follow: what it is, why it will
    not open, and the rule that every surface refuses it out loud. */
 export { linkStateOf, linkWords, linkWordsFor, isUnopenableLink } from './lib/symlink';
@@ -808,13 +819,16 @@ export { remoteImagesOn, setRemoteImages } from './lib/remoteImages';
 export type { GlobalSearchHit, GlobalSearchScope } from './composables/useFileApi';
 /* #47 — several accounts in one ⌘K (the desktop rail), and the one place a
    search hit becomes an address. */
-export type { AccountSearchHook, ExplorerAccountSettings, SearchAccount, SearchHitItem } from './types/ExplorerConfig';
+export type { AccountSearchHook, ExplorerAccountSettings, HostSend, HostSendOutcome, SearchAccount, SearchHitItem } from './types/ExplorerConfig';
+export type { OfflineItem, OfflineListing, OfflineOpened } from './lib/offlineListing';
 export { groupHitsByAccount, hitItem, hitStorageName, hitToNode } from './lib/searchHit';
 export type { HitDriveContext, HitGroup } from './lib/searchHit';
 /* #491 — a host that downloads one file itself (`config.downloadFile`). */
 export type { DownloadFileHook, ExplorerDownload } from './lib/hostDownload';
 /* #493 — a host that shares one file itself (`config.shareFile`). */
 export type { ExplorerShareFile, ShareFileHook } from './lib/hostShare';
+/* #555 — a host that uploads files itself (`config.startUpload`). */
+export type { ExplorerUpload, ExplorerUploadFile, HostUploadFile, HostUploadReport, StartUploadHook } from './lib/hostUpload';
 /* Browser-side reachability probe for external services (OnlyOffice, drawio).
    Lives here, not in the admin app, because the admin page and every embedder
    need the same answer to "can THIS browser reach the document server?" — see
@@ -941,6 +955,7 @@ export {
 
 // ——— Locale catalogue (consumers may merge their own keys) ———
 export { messages, tr, en, resolveLocale, detectLocale } from './locales';
+export { browserLocale, navigatorLanguages } from './locales/resolve';
 
 /* wiring:c1 — theme registry + gallery (hosts can list/apply themes programmatically) */
 export {
@@ -1194,7 +1209,7 @@ export type { ApiToken, ApiTokenCreated, ApiTokenRequest } from './types/Tokens'
 export { default as UploadersPanel } from './components/UploadersPanel.vue';
 export { default as DevicesPanel } from './components/DevicesPanel.vue';
 export { connectedApps } from './lib/userSettingsHost';
-export type { DevicePairing, DevicePairingStart, DevicePairingState } from './types/Devices';
+export type { DevicePairing, DevicePairingStart, DevicePairingState, PasswordChanged } from './types/Devices';
 export type {
   Uploader,
   UploaderMade,

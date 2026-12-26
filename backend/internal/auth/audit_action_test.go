@@ -56,6 +56,8 @@ func TestActionForPath(t *testing.T) {
 		// and the explorer's own delete - never the fallback's trash.create.
 		{"held folder put back", http.MethodPost, "/api/admin/trash/held/2386/reattach", "2386", "", "trash.repair", "node", "2386"},
 		{"held folder to the trash", http.MethodPost, "/api/admin/trash/held/2386/discard", "2386", "", "file.delete", "node", "2386"},
+		{"trash files without an entry put back", http.MethodPost, "/api/admin/trash/strays/restore", "", "", "file.restore", "storage", ""},
+		{"trash files without an entry deleted", http.MethodPost, "/api/admin/trash/strays/delete", "", "", "trash.delete", "storage", ""},
 		// Generic fallback: replica isn't in the explicit switch.
 		{"generic replica patch", http.MethodPatch, "/api/admin/replica/settings", "", "", "replica.update", "replica", ""},
 		{"generic queue retry", http.MethodPost, "/api/admin/queue/abc/retry", "abc", "", "queue.create", "queue", "abc"},

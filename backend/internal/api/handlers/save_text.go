@@ -99,6 +99,17 @@ type SaveText struct {
 	// Thumbs draws the saved file again. ⚠ Before 0.50 nothing did: an SVG
 	// edited in the built-in editor kept the picture of its first version.
 	Thumbs ThumbPipeline
+	// Manager says which folders the catalogue answers for (uploadAsk). Nil:
+	// the storage is asked about every folder.
+	Manager *Manager
+}
+
+// askAbout is how a save asks whether a folder is encrypted: as an upload does.
+func (h *SaveText) askAbout(ctx context.Context, storageID int64, s *model.Storage) askMarker {
+	if h.Manager != nil && s != nil {
+		return h.Manager.uploadAsk(ctx, s)
+	}
+	return askStorage(ctx, h.StorageResolver, storageID)
 }
 
 // AttachThumbs wires the thumbnail pipeline (see Thumbs).
@@ -277,6 +288,15 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 	// (saveTextLocks): the row read below is still the row when it is written.
 	unlock := saveTextLocks.Lock(strconv.FormatInt(storageID, 10) + "\x00" + clean)
 	defer unlock()
+	// And the one write of it on any surface (writehook.Turn): what is read,
+	// compared and kept below is still what this save replaces.
+	done, err := writehook.Turn(r.Context(), storageID, rel)
+	defer done()
+	if err != nil {
+		writeSnapshotFailed(w, r, "save-text: turn", err,
+			slog.Int64("storage", storageID), slog.String("path", rel))
+		return
+	}
 	var existing *model.Node
 	if n, err := h.Store.GetNodeByPath(r.Context(), storageID, hash); err == nil {
 		existing = n
@@ -323,6 +343,11 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 	// caller who may not write learns nothing about the file from a 412.
 	if strings.TrimSpace(req.Expect) != "" && !uploadExpectHolds(r.Context(), h.Store, h.StorageResolver, storageID, rel, req.Expect) {
 		writePreconditionFailed(w)
+		return
+	}
+	// The editor has no key either: its text is not saved into an encrypted
+	// folder, over a file that lies there unencrypted included.
+	if refuseUpload(w, r, uploadRefusal(r.Context(), h.Store, h.askAbout(r.Context(), storageID, stRow), storageID, rel, []byte(*req.Content))) {
 		return
 	}
 	// This call predates writehook.BeforeOverwrite and still snapshots

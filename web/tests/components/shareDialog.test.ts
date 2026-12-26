@@ -69,6 +69,26 @@ function dialog(props: Record<string, unknown>) {
 }
 
 describe('one of everything', () => {
+  it('"Tell me when it is first downloaded" is off until it is switched on, and goes with the link', async () => {
+    const { api } = fakeApi({ perms: 'owner' });
+    const create = (api as unknown as { createShare: ReturnType<typeof vi.fn> }).createShare;
+    const w = dialog({ api });
+    await flushPromises();
+    await w.get('[data-testid="share-options-toggle"]').trigger('click');
+    const sw = w.get('[data-testid="share-notify-switch"]');
+    expect(sw.attributes('aria-checked')).toBe('false');
+    await w.get('[data-testid="share-create"]').trigger('click');
+    await flushPromises();
+    expect(create.mock.calls[0][0].notify_download).toBe(false);
+
+    await sw.trigger('click');
+    expect(sw.attributes('aria-checked')).toBe('true');
+    await w.get('[data-testid="share-create"]').trigger('click');
+    await flushPromises();
+    expect(create.mock.calls[1][0].notify_download).toBe(true);
+    w.unmount();
+  });
+
   it('the switch makes THE link; "Create link" with a link on REPLACES it — never a second live link', async () => {
     const { api, calls, live } = fakeApi({ perms: 'owner' });
     const w = dialog({ api });
@@ -176,9 +196,10 @@ describe('one of everything', () => {
     // link, PIN, command line — every one the same control
     expect(copies.length).toBeGreaterThanOrEqual(3);
     for (const c of copies) expect(c.classes()).toEqual(['fe-share__copy']);
-    // no native checkbox anywhere: PIN (link), PIN (drop), ask-name are switches
+    // no native checkbox anywhere: the link, its PIN, "tell me when it is first
+    // downloaded", the drop PIN and ask-name are switches
     expect(w.findAll('input[type="checkbox"]')).toHaveLength(0);
-    expect(w.findAll('[role="switch"]').length).toBe(4);
+    expect(w.findAll('[role="switch"]').length).toBe(5);
     w.unmount();
   });
 

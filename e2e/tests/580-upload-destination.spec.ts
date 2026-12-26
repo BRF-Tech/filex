@@ -139,8 +139,11 @@ async function search(page: Page, words: string, level: boolean) {
   const asked = (url: URL) => url.searchParams.get('action') === 'search';
   if (level) {
     await page.route(asked, async (route) => {
+      // A search asked again as the test ends is gone before its body is read.
       const res = await route.fetch();
-      await route.fulfill({ response: res, json: { ...(await res.json()), perm: 'owner' } });
+      const body = await res.json().catch(() => null);
+      if (body) await route.fulfill({ response: res, json: { ...body, perm: 'owner' } });
+      else await route.abort().catch(() => undefined);
     });
   }
   const answered = page.waitForResponse((r) => asked(new URL(r.url())), { timeout: 15_000 });
@@ -149,6 +152,15 @@ async function search(page: Page, words: string, level: boolean) {
   await field.press('Enter');
   await answered;
   await page.waitForTimeout(1000);
+}
+
+/** The same through the contents: the explorer puts that answer together. */
+async function searchContents(page: Page, words: string) {
+  await page.getByTestId('drive-search-advanced').first().click();
+  await page.getByTestId('advsearch-query').fill(words);
+  await page.getByTestId('advsearch-scope-content').click();
+  await page.getByTestId('advsearch-submit').click();
+  await page.waitForTimeout(1500);
 }
 
 const ALBUM: Tree = { 'a.txt': WORDS, sub: { 'b.txt': WORDS }, empty: {} };
@@ -196,6 +208,19 @@ test.describe('where a dropped folder lands', () => {
     await page.waitForTimeout(1000);
     expect(disk('Team/Deep')).toEqual({});
   });
+
+  for (const scope of ['name', 'contents'] as const) {
+    test(`a search by ${scope} as this server answers it: nothing readable is sent`, async ({ page }) => {
+      await openStorage(page);
+      await openFolder(page, 'Team');
+      await openFolder(page, 'Deep');
+      await unlock(page);
+      if (scope === 'name') await search(page, 'zzz', false);
+      else await searchContents(page, 'zzz');
+      await drop(page, `as-answered-${scope}.txt`, WORDS);
+      await sealed('Team/Deep', `as-answered-${scope}.txt`);
+    });
+  }
 
   test('picked with a search on screen: encrypted like any other', async ({ page }) => {
     await openStorage(page);
@@ -276,6 +301,27 @@ test.describe('where a dropped folder lands', () => {
     await search(page, 'zzz', true);
     await drop(page, 'searched-open.txt', WORDS);
     await sealed('Team/Deep', 'searched-open.txt');
+  });
+
+  for (const scope of ['name', 'contents'] as const) {
+    test(`an ordinary folder searched by ${scope} takes what is dropped on it`, async ({ page }) => {
+      await openStorage(page);
+      await openFolder(page, 'Team');
+      if (scope === 'name') await search(page, 'zzz', false);
+      else await searchContents(page, 'zzz');
+      await drop(page, `while-searching-${scope}.txt`, 'for the team');
+      await expect.poll(() => disk('Team')[`while-searching-${scope}.txt`], { timeout: 15_000 }).toBe('for the team');
+    });
+  }
+
+  test('a folder opened from search results takes what is dropped on it', async ({ page }) => {
+    await openStorage(page);
+    await search(page, 'Team', false);
+    await (await settled(row(page, 'Team'))).dblclick();
+    await expect(page.locator('.fe-crumbs, .fe-breadcrumb').first()).toContainText('Team', { timeout: 15_000 });
+    await page.waitForTimeout(1000);
+    await drop(page, 'from-results.txt', 'for the team');
+    await expect.poll(() => disk('Team')['from-results.txt'], { timeout: 15_000 }).toBe('for the team');
   });
 
   test('a failed upload tried again asks where it goes again', async ({ page }) => {

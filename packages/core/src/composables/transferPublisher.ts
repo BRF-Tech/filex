@@ -30,6 +30,7 @@ export function createTransferPublisher(center: OperationsStore) {
         };
         center.sync(kind, [{ input: current, actions: controls }]);
       },
+      running: () => current?.status === 'running',
       /** A new attempt starts: forget the last outcome, so the next one is a
        *  row of its own. Returns the name the last row carried. */
       restart(): string {
@@ -70,6 +71,8 @@ export function createTransferPublisher(center: OperationsStore) {
   /** The folder the retried row named. */
   let retriedName = '';
   return {
+    /** A drag-out row is running in the panel. */
+    dragging: () => drag.running(),
     drag(p: DragProgressLike, controls: Controls = {}) {
       const cancelled = p.error === 'cancelled';
       drag.publish(p.dropped || p.name || '', p.done, p.total,

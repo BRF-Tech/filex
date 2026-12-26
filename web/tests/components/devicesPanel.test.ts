@@ -195,6 +195,8 @@ describe('DevicesPanel', () => {
     press();
     await flushPromises();
     expect(api.disconnectDevice).not.toHaveBeenCalled();
+    const actions = w.getComponent({ name: 'DataTable' }).props('rowActions') as (d: typeof pixel) => { label: string }[];
+    expect(actions(pixel)[0].label).toContain('the folders it keeps stop syncing');
     press();
     await flushPromises();
     expect(api.disconnectDevice).toHaveBeenCalledWith(4);

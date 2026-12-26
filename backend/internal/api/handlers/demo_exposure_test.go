@@ -81,7 +81,7 @@ var demoWritesThatMustBeRefused = []demoWrite{
 	// the demo account's own settings, and the account is shared.
 	{"POST", "/api/auth/password", `{"current_password":"x","new_password":"aaaaaaaaaa"}`,
 		"changes the published password"},
-	{"PATCH", "/api/auth/profile", `{"email":"visitor@example.com"}`,
+	{"PATCH", "/api/auth/profile", `{"email":"visitor@example.com","current_password":"TestAdminPass!1"}`,
 		"changes the e-mail the published credentials sign in with"},
 	{"POST", "/api/auth/totp/enroll", `{}`,
 		"puts a second factor on the shared account"},

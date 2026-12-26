@@ -307,6 +307,8 @@ const maxDlOptions = computed(() => [
   { v: 0, l: t('access.ui.unlimited') },
   ...[1, 3, 5, 10, 25].map((count) => ({ v: count, l: t('access.ui.downloads', { count }) })),
 ]);
+// One notification when the link is first downloaded; off unless asked for.
+const shareNotify = ref(false);
 const maxDlChoices = computed<SelectOption[]>(() => maxDlOptions.value.map((o) => ({ value: o.v, label: o.l })));
 
 // ⚠ The one-line download command. A share link is regularly made FOR a
@@ -662,6 +664,7 @@ async function createLink() {
       // null, not 0 — the server reads 0 as "no cap given" either way, but a
       // null says it explicitly and keeps the payload honest.
       max_downloads: shareMaxDl.value || null,
+      notify_download: shareNotify.value,
     });
     shareResult.value = {
       // The create answer's `uuid` IS the token (share.go shareCreateRespInner).
@@ -947,10 +950,12 @@ const linkDetail = computed(() => {
     bits.push(validUntil(shareResult.value));
     if (shareResult.value.clamped) bits.push(t('access.ui.server_limit_applied'));
     if (shareMaxDl.value) bits.push(maxDlOptions.value.find((o) => o.v === shareMaxDl.value)?.l ?? '');
+    if (downloadShares.value[0]?.notify_download) bits.push(t('access.ui.notify_download'));
   } else if (downloadShares.value[0]) {
     const s = downloadShares.value[0];
     bits.push(validUntil({ expiresAt: s.expires_at ?? null }));
     if (s.max_downloads) bits.push(maxDlOptions.value.find((o) => o.v === s.max_downloads)?.l ?? String(s.max_downloads));
+    if (s.notify_download) bits.push(t('access.ui.notify_download'));
   }
   return shareDetailLine(bits);
 });
@@ -1139,6 +1144,17 @@ async function nativeShare(body: SheetWords | null) {
                     testid="share-max-downloads"
                     @update:model-value="(v) => (shareMaxDl = Number(v))"
                   />
+                </label>
+                <label class="fe-share__togglerow">
+                  <span class="fe-share__togglelabel">{{ t('access.ui.notify_download') }}</span>
+                  <button
+                    type="button"
+                    class="fe-share__switch"
+                    role="switch"
+                    :aria-checked="shareNotify ? 'true' : 'false'"
+                    data-testid="share-notify-switch"
+                    @click="shareNotify = !shareNotify"
+                  ><span class="fe-share__knob"></span></button>
                 </label>
               </div>
               <p v-if="ttlHint" class="fe-share__hint" data-testid="share-ttl-hint">{{ ttlHint }}</p>

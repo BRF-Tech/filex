@@ -137,6 +137,8 @@ function signInNotice(lang: 'en' | 'tr'): (state: Record<string, unknown>) => st
   const src = [
     between('const esc = ', ');\n'),
     between('const STRINGS = {', '\n      };'),
+    'let PACK = {};',
+    fn('packText'),
     fn('T'),
     'let state = null;',
     fn('keychainNotice'),

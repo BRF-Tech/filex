@@ -9,7 +9,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -40,6 +42,10 @@ type RemoteFS interface {
 	Upload(ctx context.Context, localPath, remote, expect string) (*ListedFile, error)
 	Mkdir(ctx context.Context, remote string) error
 	Remove(ctx context.Context, remote string) error
+	// ConflictKept says that both versions of remote were kept, the second as
+	// name in the same folder, for the person who saved it before to be told.
+	// theirsIsCopy: the second one is theirs. Best effort, it answers nothing.
+	ConflictKept(ctx context.Context, remote, name string, theirsIsCopy bool)
 }
 
 // ErrRemoteChanged means the server refused a conditional upload: the file was
@@ -988,6 +994,8 @@ func (e *Engine) resolveConflict(ctx context.Context, pc *passCtx, a Action, lp,
 				r := Node{Size: got.Size, ModMillis: got.LastModified}
 				out.side.row = &BaselineEntry{Local: sideSig, Remote: r.Signature()}
 			}
+			// Before the local file goes up: then that is the last save.
+			e.API.ConflictKept(ctx, rp, sideName, true)
 		}
 	}
 	got, err := e.API.Upload(ctx, lp, rp, expectFor(a))
@@ -1014,22 +1022,8 @@ func (e *Engine) resolveConflict(ctx context.Context, pc *passCtx, a Action, lp,
 // is ENAMETOOLONG on every candidate: the counter grew for ever, with the
 // pair's lock held and the pass never returning (task #238).
 func freeSideName(localDir, relDir, name string, remote Snapshot) (string, error) {
-	ext := path.Ext(name)
-	stem := strings.TrimSuffix(name, ext)
-	// The copy's marker ("(server copy …)", conflictName) belongs to the tail
-	// fitName keeps, not to the stem it cuts: cut with the stem, a long
-	// name's copy came down as "<name> (2).txt", a second file nobody can
-	// tell for a conflict copy.
-	marker := ""
-	if loc := conflictMarkers.FindStringIndex(stem); loc != nil {
-		stem, marker = stem[:loc[0]], stem[loc[0]:]
-	}
 	for i := 1; i <= maxSideNames; i++ {
-		tail := marker + ext
-		if i > 1 {
-			tail = fmt.Sprintf("%s (%d)%s", marker, i, ext)
-		}
-		cand := fitName(stem, tail)
+		cand := sideName(name, i)
 		_, err := os.Lstat(filepath.Join(localDir, cand))
 		if err == nil {
 			continue
@@ -1047,6 +1041,42 @@ func freeSideName(localDir, relDir, name string, remote Snapshot) (string, error
 		return cand, nil
 	}
 	return "", fmt.Errorf("no free name for the server's copy of %s after %d tries", name, maxSideNames)
+}
+
+// sideName is the i-th name a copy to be called name may get.
+func sideName(name string, i int) string {
+	ext := path.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	// The copy's marker ("(server copy …)", conflictName) belongs to the tail
+	// fitName keeps, not to the stem it cuts: cut with the stem, a long
+	// name's copy came down as "<name> (2).txt", a second file nobody can
+	// tell for a conflict copy.
+	marker := ""
+	if loc := conflictMarkers.FindStringIndex(stem); loc != nil {
+		stem, marker = stem[:loc[0]], stem[loc[0]:]
+	}
+	tail := marker + ext
+	if i > 1 {
+		tail = fmt.Sprintf("%s (%d)%s", marker, i, ext)
+	}
+	return fitName(stem, tail)
+}
+
+var serverCopy = regexp.MustCompile(` \(server copy (\d{4}-\d\d-\d\d \d\d-\d\d)\)(?: \((\d+)\))?(?:\.[^/]*)?$`)
+
+// IsServerCopy reports whether name is what a sync calls the server's version
+// of the file doc when it keeps both, at some moment and of some number.
+func IsServerCopy(doc, name string) bool {
+	m := serverCopy.FindStringSubmatch(name)
+	if m == nil {
+		return false
+	}
+	at, err := time.Parse("2006-01-02 15-04", m[1])
+	i := 1
+	if m[2] != "" {
+		i, _ = strconv.Atoi(m[2])
+	}
+	return err == nil && i > 0 && sideName(conflictName(doc, SideRemote, at), i) == name
 }
 
 // maxSideNames bounds freeSideName's counter: a folder with ten thousand

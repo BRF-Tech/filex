@@ -22,7 +22,8 @@
 // package list is walked, the tests are read from the sources);
 // `node scripts/test-shards.mjs check` asks `go list ./...` and
 // `go test -list` themselves.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -332,6 +333,41 @@ describe('scripts/test-shards.json, held to the tree', () => {
 
 // ── Go: the rest units, on a tree of our own ────────────────────────────────
 
+describe('the list through a pipe', () => {
+  // ⚠ The reader has to be slow and the pipe a shell's own: a reader that keeps
+  // up, or the socket Node gives its children, can hide a cut list.
+  const piped = (command: string) =>
+    new Promise<string>((done, fail) => {
+      const child = spawn(command, { cwd: REPO, shell: process.platform === 'win32' ? true : 'bash', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+      const got: Buffer[] = [];
+      child.stdout.on('data', (b: Buffer) => got.push(b));
+      child.on('error', fail);
+      child.on('close', () => done(Buffer.concat(got).toString('utf8')));
+    });
+
+  it.each(['go', 'race'])('%s: a slow reader gets every byte a file gets', async (profile) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'shards-pipe-'));
+    try {
+      const args = ['scripts/test-shards.mjs', 'go', '--profile', profile, '--format', 'chain'];
+      const file = path.join(dir, 'list.txt');
+      const fd = openSync(file, 'w');
+      const r = spawnSync(process.execPath, args, { cwd: REPO, stdio: ['ignore', fd, 'ignore'] });
+      closeSync(fd);
+      expect(r.status).toBe(0);
+      const whole = readFileSync(file, 'utf8');
+      expect(whole.length, 'the list has to outgrow a pipe for this test to say anything').toBeGreaterThan(65_536);
+      const reader = path.join(dir, 'slow.mjs');
+      writeFileSync(reader, 'setTimeout(() => process.stdin.pipe(process.stdout), 1500);\n');
+      const got = await piped(`"${process.execPath}" ${args.join(' ')} | "${process.execPath}" "${reader}"`);
+      expect(got.length).toBe(whole.length);
+      expect(got).toBe(whole);
+      expect(whole).toMatch(/\n# end: \d+ jobs\n$/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
 describe('a new test file, a new package: they run without an edit of the list', () => {
   const tree = () =>
     goTree({
@@ -627,6 +663,26 @@ describe('times: what a run measured, per test file and per package', () => {
     expect(() => estimateRace(cfg, { ...times, model: { setup_min: 2, package_parallel: 3.2 } }, { backendDir: dir, goPackages: walkGoPackages(dir) })).toThrow(/package_slots/);
   });
 
+  it('stretches a cut shard by cut_factor, never a package shard, and refuses one under 1 (#601)', () => {
+    // What runs between two tests is in no test's time, so a cut job ran 2.1
+    // minutes over its tests at 31 minutes of them and up to 3.0 at 42: one
+    // setup_min fits both ends only with a factor on the tests' minutes.
+    const dir = tree();
+    const model = { setup_min: 2, package_slots: 4, package_build_s: 0 };
+    const times = { model, files: { './internal/big': { 'a_test.go': [600, 2], 'b_test.go': [600, 1], 'c_test.go': [0, 1] } }, packages: { './internal/db': 600, './internal/io': 600, './internal/none': 0 } };
+    const minutes = (m: Record<string, number>) =>
+      Object.fromEntries(estimateRace(cfg, { ...times, model: m }, { backendDir: dir, goPackages: walkGoPackages(dir) }).map((e: { name: string; minutes: number }) => [e.name, e.minutes]));
+    const plain = minutes(model);
+    expect(plain['big-1']).toBe(12);
+    expect(minutes({ ...model, cut_factor: 1 })).toEqual(plain);
+    const stretched = minutes({ ...model, cut_factor: 1.1 });
+    expect(stretched['big-1']).toBe(13);
+    expect([stretched.db, stretched.rest]).toEqual([plain.db, plain.rest]);
+    const jobs = { 'big-1': { runs: [[13, 10]] }, rest: { packages: ['./a'], runs: [[12, [600]]] } };
+    expect(modelAgainstJobs({ model: { ...model, cut_factor: 1.1 }, jobs, files: {}, packages: {} }).map((r: { estimated: number }) => r.estimated)).toEqual([13, 12]);
+    expect(() => minutes({ ...model, cut_factor: 0.9 })).toThrow(/cut_factor/);
+  });
+
   it("schedules a package shard's packages as go test does: -p at a time, in the order given, so the last long one decides (#401)", () => {
     // ⚠ db-io's packages add up to 101 minutes; a fixed parallelism of 3.2
     // put the job at 34.0 while it ran 35.8-36.9 in every run of the source.
@@ -729,6 +785,7 @@ describe('scripts/test-times.json and the -race shards cut from it (#174)', () =
     expect(TIMES.model.setup_min).toBeGreaterThan(0);
     expect(Number.isInteger(TIMES.model.package_slots) && TIMES.model.package_slots > 1).toBe(true);
     expect(TIMES.model.package_build_s).toBeGreaterThanOrEqual(0);
+    expect(TIMES.model.cut_factor).toBeGreaterThanOrEqual(1);
     expect(TIMES.source).toMatch(/GitHub/);
     expect(read('scripts/test-times.json')).toBe(formatTimes(TIMES));
   });
@@ -776,19 +833,23 @@ describe('scripts/test-times.json and the -race shards cut from it (#174)', () =
     }
   });
 
-  it("keeps GitHub's Go jobs at the number they had: a -race shard more is paid for with a plain Go job fewer (#401)", () => {
+  it("counts GitHub's Go jobs: 19 -race shards and 7 plain ones, a job more only where the times ask for it (#401, #601)", () => {
     // ⚠ A job more is a runner fewer for the rest of the run: the
     // organisation runs 20 jobs at once, shared with every BRF-Tech
-    // repository, and a full run has more than twice that many. #401 cut the
-    // handlers into a ninth unit (the eight were full at 35 minutes with
-    // 0.64's tests still to land) and paid for its -race job with a plain
-    // one: the go profile runs three handlers units a job instead of two,
-    // 14 + 8 jobs before, 15 + 7 after. CircleCI runs the go profile on one
-    // copy per shard, so it has a copy fewer too.
-    expect(CONFIG.profiles.race.length + CONFIG.profiles.go.length).toBe(22);
+    // repository, and a full run has more than twice that many. #401 paid for
+    // its -race job more with a plain one fewer (22 in all). #601 could not:
+    // measured again, nine of the fifteen -race shards were past the budget
+    // (the longest at 43.8 minutes), and the plain jobs are short (a job
+    // fewer saves its setup, about two minutes). It added four -race jobs,
+    // three for the handlers and one for wasmplugin: 14 runner minutes more on
+    // a full run of about 885, the last -race job done ten minutes sooner, and
+    // the run's end within two minutes of where it was (docs/CONTRIBUTING.md,
+    // Testing -> Shards). CircleCI runs the go profile on one copy per shard:
+    // still seven.
+    expect([CONFIG.profiles.race.length, CONFIG.profiles.go.length]).toEqual([19, 7]);
     const handlers = (profile: string) =>
       CONFIG.profiles[profile].filter((s: { units: string[] }) => s.units.every((u: string) => /^handlers-\d+$/.test(u)));
     expect(handlers('race').map((s: { units: string[] }) => s.units.length)).toEqual(Array(CONFIG.units['./internal/api/handlers'].length).fill(1));
-    expect(handlers('go').map((s: { units: string[] }) => s.units.length)).toEqual([3, 3, 3]);
+    expect(handlers('go').map((s: { units: string[] }) => s.units.length)).toEqual([4, 4, 4]);
   });
 });

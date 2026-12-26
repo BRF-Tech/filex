@@ -10,13 +10,16 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"time"
 
 	billy "github.com/go-git/go-billy/v5"
 
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/protoperm"
 	"github.com/brf-tech/filex/backend/internal/storage"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // Opening files.
@@ -113,6 +116,7 @@ func (f *fs) OpenFile(name string, flag int, _ os.FileMode) (billy.File, error) 
 		spool:  spool,
 		name:   path.Base(t.Rel),
 		write:  write,
+		began:  time.Now(),
 	}
 
 	// O_TRUNC starts empty; anything else seeds the spool with what is there,
@@ -137,6 +141,7 @@ type file struct {
 	spool  *os.File
 	name   string
 	write  bool
+	began  time.Time // when the client opened it (protocolsync.UploadBegan)
 
 	mu     sync.Mutex
 	size   int64
@@ -301,13 +306,20 @@ func (h *file) Close() error {
 	if !ok {
 		return billy.ErrNotSupported
 	}
+	// One writer of a file at a time (writehook.Turn): not between the version
+	// another surface takes of it and that surface's own write.
+	done, err := writehook.Turn(ctx, h.target.Storage.ID, h.target.Rel)
+	if err != nil {
+		return mapErr(err)
+	}
+	defer done()
 	if err := writer.Write(ctx, h.target.Rel, io.LimitReader(h.spool, h.size), h.size); err != nil {
 		slog.Warn("nfs: commit failed",
 			slog.String("path", h.target.Rel), slog.String("err", err.Error()))
 		return mapErr(err)
 	}
 	// The shared bookkeeping: node row, parent chain, index, thumbnail, hook.
-	h.fs.srv.syncer.Write(ctx, h.target.Storage, h.target.Rel, h.size, mimeOf(h.target.Rel))
+	h.fs.srv.syncer.Write(protocolsync.UploadBegan(ctx, h.began), h.target.Storage, h.target.Rel, h.size, mimeOf(h.target.Rel))
 	return nil
 }
 

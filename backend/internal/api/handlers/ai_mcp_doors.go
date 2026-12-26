@@ -149,21 +149,19 @@ type mcpVersionRestoreIn struct {
 }
 
 type mcpArchiveCreateIn struct {
-	Sources        []string `json:"sources" jsonschema:"adapter:// paths of the files and folders to pack (folders recurse)"`
-	Dest           string   `json:"dest" jsonschema:"adapter:// path of the archive to create; it must not exist yet"`
-	Format         string   `json:"format,omitempty" jsonschema:"zip, 7z, tar, tar.gz, tar.bz2 or tar.xz (default: from dest's extension, else the server's default); the administrator may allow fewer"`
-	Password       string   `json:"password,omitempty" jsonschema:"protect a zip or 7z with this password; it goes to the job in memory only and is never logged"`
-	EncryptNames   bool     `json:"encrypt_filenames,omitempty" jsonschema:"7z with a password: hide the member names too"`
-	Compression    *int     `json:"compression,omitempty" jsonschema:"compression level 0-9"`
-	AllowPlaintext bool     `json:"allow_plaintext,omitempty" jsonschema:"only for a dest inside an end-to-end encrypted folder: store the archive there UNENCRYPTED on purpose"`
+	Sources      []string `json:"sources" jsonschema:"adapter:// paths of the files and folders to pack (folders recurse)"`
+	Dest         string   `json:"dest" jsonschema:"adapter:// path of the archive to create; it must not exist yet"`
+	Format       string   `json:"format,omitempty" jsonschema:"zip, 7z, tar, tar.gz, tar.bz2 or tar.xz (default: from dest's extension, else the server's default); the administrator may allow fewer"`
+	Password     string   `json:"password,omitempty" jsonschema:"protect a zip or 7z with this password; it goes to the job in memory only and is never logged"`
+	EncryptNames bool     `json:"encrypt_filenames,omitempty" jsonschema:"7z with a password: hide the member names too"`
+	Compression  *int     `json:"compression,omitempty" jsonschema:"compression level 0-9"`
 }
 
 type mcpArchiveExtractIn struct {
-	Path           string   `json:"path" jsonschema:"adapter:// path of the archive (zip, 7z, rar, tar, tar.gz, …)"`
-	Dest           string   `json:"dest,omitempty" jsonschema:"adapter:// folder to extract into, on the archive's storage (default: the archive's own folder)"`
-	Members        []string `json:"members,omitempty" jsonschema:"only these entries, by their name inside the archive (default: all)"`
-	Password       string   `json:"password,omitempty" jsonschema:"the archive's password, if it has one; never logged"`
-	AllowPlaintext bool     `json:"allow_plaintext,omitempty" jsonschema:"only when the destination is inside an end-to-end encrypted folder: extract there UNENCRYPTED on purpose"`
+	Path     string   `json:"path" jsonschema:"adapter:// path of the archive (zip, 7z, rar, tar, tar.gz, …)"`
+	Dest     string   `json:"dest,omitempty" jsonschema:"adapter:// folder to extract into, on the archive's storage (default: the archive's own folder)"`
+	Members  []string `json:"members,omitempty" jsonschema:"only these entries, by their name inside the archive (default: all)"`
+	Password string   `json:"password,omitempty" jsonschema:"the archive's password, if it has one; never logged"`
 }
 
 type mcpShareListIn struct {
@@ -248,18 +246,18 @@ func registerDoorTools(srv *mcp.Server, ops *aiOps) {
 		func(ctx context.Context, in mcpPathIn) (doorAnswer, error) { return ops.Snapshot(ctx, in.Path) }, nil)
 
 	regDoorTool(srv, ops, "archive_create",
-		"Pack files and folders into a NEW archive on the server: zip, 7z or the TAR family (format, or from dest's extension), optionally with a password (zip, 7z). The bytes never travel over MCP - share dest to hand it out. Refuses an existing dest (TARGET_EXISTS). Needs files.download on every source. An encrypted file does not leave its encrypted folder inside an archive (E2E_BOUNDARY); into an encrypted folder only with allow_plaintext."+opsFollow,
+		"Pack files and folders into a NEW archive on the server: zip, 7z or the TAR family (format, or from dest's extension), optionally with a password (zip, 7z). The bytes never travel over MCP - share dest to hand it out. Refuses an existing dest (TARGET_EXISTS). Needs files.download on every source. An encrypted file does not leave its encrypted folder inside an archive (E2E_BOUNDARY), and none is made in one (E2E_PLAINTEXT_REFUSED)."+opsFollow,
 		func(ctx context.Context, in mcpArchiveCreateIn) (doorAnswer, error) {
-			return ops.ArchiveCreate(withPlaintextConsent(ctx, in.AllowPlaintext), aiArchiveCreate{
+			return ops.ArchiveCreate(ctx, aiArchiveCreate{
 				Sources: in.Sources, Dest: in.Dest, Format: in.Format, Password: in.Password,
 				EncryptNames: in.EncryptNames, Compression: in.Compression,
 			})
 		}, nil)
 
 	regDoorTool(srv, ops, "archive_extract",
-		"Extract an archive already in storage (zip, 7z, rar, tar, tar.gz, tar.bz2, tar.xz, …) into a folder on the server - its own folder unless dest says another - with password for a protected one (PASSWORD_REQUIRED when it needs one). members picks entries. Members under one of filex's own names are skipped; an encrypted archive cannot be opened (E2E_ENCRYPTED); into an encrypted folder only with allow_plaintext."+opsFollow,
+		"Extract an archive already in storage (zip, 7z, rar, tar, tar.gz, tar.bz2, tar.xz, …) into a folder on the server - its own folder unless dest says another - with password for a protected one (PASSWORD_REQUIRED when it needs one). members picks entries. Members under one of filex's own names are skipped; an encrypted archive cannot be opened (E2E_ENCRYPTED); nothing is extracted into an encrypted folder (E2E_PLAINTEXT_REFUSED)."+opsFollow,
 		func(ctx context.Context, in mcpArchiveExtractIn) (doorAnswer, error) {
-			return ops.ArchiveExtract(withPlaintextConsent(ctx, in.AllowPlaintext), aiArchiveExtract{
+			return ops.ArchiveExtract(ctx, aiArchiveExtract{
 				Path: in.Path, Dest: in.Dest, Members: in.Members, Password: in.Password,
 			})
 		}, nil)

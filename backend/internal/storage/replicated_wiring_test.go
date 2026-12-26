@@ -140,6 +140,44 @@ func TestReplicatedShape_CarriesExactlyWhatThePrimaryCan(t *testing.T) {
 	assert.False(t, ok, "a bare driver is not a wrapper")
 }
 
+type bucketFake struct{ *partFake }
+
+func (bucketFake) WalkTree(context.Context, string, func(Object) error) error { return nil }
+
+func (bucketFake) PresignUpload(context.Context, string, int64) (PresignedUpload, error) {
+	return PresignedUpload{}, nil
+}
+
+func (bucketFake) PresignDownload(context.Context, string, time.Duration) (string, error) {
+	return "", nil
+}
+
+// A replicated bucket is still an object store, in the shape the server hands
+// out: its folders move one object at a time, and no watch agent can serve it.
+//
+// RED PROOF (2026-12-25, by reading): both questions asked for a
+// *ReplicatedDriver, which no shape is, and took the bucket for a disk.
+func TestReplicatedShape_ABucketIsStillAnObjectStore(t *testing.T) {
+	shaped := func(primary, replica Driver) Driver {
+		return NewReplicated(primary, replica, DefaultRules(), &fakeRecorder{}, &fakeNotifier{}).Shaped()
+	}
+	aBucket := func() Driver { return bucketFake{&partFake{fakeDriver: newFakeDriver("b")}} }
+	aDisk := func() Driver { return &touchFake{fakeDriver: newFakeDriver("d")} }
+
+	bucket := shaped(aBucket(), aDisk())
+	_, bare := bucket.(*ReplicatedDriver)
+	require.False(t, bare, "the bare wrapper, not a shape: this proves nothing")
+	assert.True(t, ObjectByObject(bucket))
+	assert.Equal(t, []string{"/a", "/b"}, FenceFor(bucket, true, "/a", "/b"))
+	assert.False(t, WatchAgentApplies(bucket))
+
+	// A bucket as the backup makes no object store of a disk.
+	disk := shaped(aDisk(), aBucket())
+	assert.False(t, ObjectByObject(disk))
+	assert.Nil(t, FenceFor(disk, true, "/a", "/b"))
+	assert.True(t, WatchAgentApplies(disk))
+}
+
 func TestReplicatedShape_APresignedUploadIsRefused(t *testing.T) {
 	d := NewReplicated(presignFake{newFakeDriver("p")}, newFakeDriver("r"), DefaultRules(), &fakeRecorder{}, &fakeNotifier{}).Shaped()
 	ps := d.(Presigner)

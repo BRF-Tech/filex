@@ -59,6 +59,9 @@ cp "$SRC/packaging/windows-lab/spike.ps1" "$SRC/packaging/windows-lab/verb.ps1" 
 # repository at the ref it is given: only its runner goes here.
 cp "$SRC/packaging/windows-lab/keep.yml" "$OUT/.github/workflows/keep.yml"
 cp "$SRC/packaging/windows-lab/keep.ps1" "$SRC/desktop/scripts/lib/keep-storage.mjs" "$OUT/"
+# "Send to filex" (sendto.yml): filex's own installer, from a public commit or a release.
+cp "$SRC/packaging/windows-lab/sendto.yml" "$OUT/.github/workflows/sendto.yml"
+cp "$SRC/packaging/windows-lab/sendto.ps1" "$SRC/packaging/windows-lab/senddrop.ps1" "$OUT/"
 
 if [ -n "$BACKEND_LIST" ]; then
   [ -f "$BACKEND_LIST" ] || { echo "no backend file list $BACKEND_LIST" >&2; exit 2; }

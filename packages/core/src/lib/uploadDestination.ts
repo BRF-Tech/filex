@@ -12,6 +12,7 @@
  * folders that were there before are asked about, one listing each.
  */
 import type { ManagerResponse } from '../composables/useFileApi';
+import { trimName } from './nameRule';
 
 export interface UploadDestination {
   /** The encrypted folder (or vault folder) it is or lies in; null: plain. */
@@ -23,6 +24,8 @@ export interface UploadDestination {
   folders: ReadonlySet<string> | null;
   /** The same folders as they are written. */
   names?: ReadonlySet<string>;
+  /** Its listing says this person may not write in it. */
+  readOnly?: boolean;
 }
 
 const NEW_FOLDER: UploadDestination = { root: null, vault: false, folders: new Set() };
@@ -34,15 +37,19 @@ const fold = (name: string) => name.normalize('NFC').toLowerCase();
 /** Without its closing slash; a storage's own root keeps its `://`. */
 export const bareWire = (wire: string) => wire.replace(/([^:/])\/+$/, '$1');
 
-export function destinationOf(listing: Pick<ManagerResponse, 'files' | 'e2e_unknown' | 'e2e_root' | 'e2e_vault_root'>): UploadDestination {
+type Listing = Pick<ManagerResponse, 'files' | 'e2e_unknown' | 'e2e_root' | 'e2e_vault_root' | 'perm' | 'read_only'>;
+
+export function destinationOf(listing: Listing): UploadDestination {
+  const readOnly = listing.read_only === true || listing.perm === 'viewer' || listing.perm === 'none';
   const vault = typeof listing.e2e_vault_root === 'string' && listing.e2e_vault_root ? bareWire(listing.e2e_vault_root) : null;
   const root = vault ?? (typeof listing.e2e_root === 'string' && listing.e2e_root ? bareWire(listing.e2e_root) : null);
-  if (root) return { root, vault: vault !== null, folders: null };
+  if (root) return { root, vault: vault !== null, folders: null, readOnly };
   if (listing.e2e_unknown) throw new Error('the server could not tell whether the folder is encrypted');
   const dirs = (listing.files ?? []).filter((n) => n.type === 'dir');
   return {
     root: null,
     vault: false,
+    readOnly,
     folders: new Set(dirs.map((n) => fold(n.basename))),
     names: new Set(dirs.map((n) => n.basename)),
   };
@@ -67,6 +74,55 @@ export async function destinationIn(
     if ((err as { status?: number } | null)?.status === 404) return NEW_FOLDER;
     throw err;
   }
+}
+
+/**
+ * Whether `target`, or a folder of a tree dropped on it, is or lies in an
+ * encrypted folder. Asked before the tree is handed to somebody who would send
+ * it as it is (a host's own upload). Not known counts as yes, and so does a
+ * folder that takes nothing here: the explorer says so itself.
+ */
+export async function treeReachesEncrypted(
+  target: string,
+  dirs: readonly string[],
+  index: (wire: string) => Promise<ManagerResponse>,
+): Promise<boolean> {
+  try {
+    const base = target.endsWith('/') ? target : `${target}/`;
+    const places = new Map([['', destinationOf(await index(target))]]);
+    if (places.get('')!.root || places.get('')!.readOnly) return true;
+    for (const dir of dirs) {
+      const cut = dir.lastIndexOf('/');
+      const parent = places.get(cut === -1 ? '' : dir.slice(0, cut));
+      if (!parent) return true;
+      const place = await destinationIn(parent, trimName(dir.slice(cut + 1)), () => index(base + dir));
+      if (place.root || place.readOnly) return true;
+      places.set(dir, place);
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * The encrypted folders this tab has been told of, open or locked. A locked
+ * one is in no key ring, and the screen forgets it the moment a listing fails
+ * (a dead link) while the folder in the address is still that one.
+ */
+export function createSeenEncrypted() {
+  const roots = new Set<string>();
+  const under = (wire: string, root: string) => wire === root || wire.startsWith(root.endsWith('/') ? root : `${root}/`);
+  return {
+    /** What a listing of `dir` said; null: neither it nor a folder above it is
+     *  encrypted (any more). Not for an answer that could not tell. */
+    listed(dir: string, root: string | null) {
+      if (root) roots.add(bareWire(root));
+      else for (const r of [...roots]) if (under(bareWire(dir), r)) roots.delete(r);
+    },
+    /** `wire` is one of them, or lies in one. */
+    holds: (wire: string) => [...roots].some((r) => under(bareWire(wire), r)),
+  };
 }
 
 /** The folder is encrypted and not open in this tab: nothing is sent there. */

@@ -45,7 +45,7 @@ const router = useRouter();
 // `?settings=1` opens the dialog — the deep link that replaced the retired
 // /admin/profile page (see the composable for why it must exist, and why the
 // explorer page honours it too).
-useSettingsDeepLink(showSettings);
+const settingsStart = useSettingsDeepLink(showSettings);
 const auth = useAuthStore();
 const caps = useCapabilitiesStore();
 const { t, locale } = useI18n();
@@ -189,6 +189,6 @@ async function logout() {
       </Menu>
     </div>
 
-    <UserSettingsModal v-if="showSettings" v-model="showSettings" />
+    <UserSettingsModal v-if="showSettings" v-model="showSettings" :initial-section="settingsStart" />
   </header>
 </template>

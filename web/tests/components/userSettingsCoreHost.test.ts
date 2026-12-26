@@ -134,6 +134,147 @@ describe('the core settings dialog, with only what an explorer can give it', () 
     expect(w.find('[data-testid="user-settings-browser"]').exists()).toBe(true);
   });
 
+  // docs/SSO.md, "Changing an email address": another address is only asked
+  // for. Red before: the save said "Profile saved" and the address was the
+  // account's at once.
+  it('asks for the password beside another address, and shows the address that waits', async () => {
+    const { host, calls } = plainHost();
+    const verifyEmail = vi.fn(async () => ({ email_change: { email: 'new@example.com', mailed: true } }));
+    const cancelEmail = vi.fn(async () => {});
+    host.api.verifyEmail = verifyEmail;
+    host.api.cancelEmail = cancelEmail;
+    calls.updateProfile.mockResolvedValueOnce({ ...host.user, email_change: { email: 'new@example.com', mailed: true } });
+    const w = open(host);
+    await flushPromises();
+    expect(w.find('[data-testid="profile-email-password"]').exists(), 'nothing changed yet').toBe(false);
+    await w.find('[data-testid="profile-email"]').setValue('new@example.com');
+    await w.find('[data-testid="profile-email-password"]').setValue('my password');
+    await w.find('[data-testid="user-settings-save-profile"]').trigger('click');
+    await flushPromises();
+    expect(calls.updateProfile).toHaveBeenCalledWith(expect.objectContaining({ email: 'new@example.com', current_password: 'my password' }));
+    expect((w.find('[data-testid="profile-email"]').element as HTMLInputElement).value, 'the account keeps its address').toBe('ayse@example.com');
+    expect(calls.toast).toHaveBeenLastCalledWith('success', coreEn['profile.email.askedLink'].replace('{email}', 'new@example.com'));
+    w.unmount();
+
+    // Opened again: what waits, and the two ways on.
+    const again = open(host);
+    await flushPromises();
+    expect(again.find('[data-testid="profile-email-waiting"]').text()).toContain('new@example.com');
+    await again.find('[data-testid="profile-email-resend"]').trigger('click');
+    await flushPromises();
+    expect(verifyEmail).toHaveBeenCalledTimes(1);
+    await again.find('[data-testid="profile-email-cancel"]').trigger('click');
+    await flushPromises();
+    expect(cancelEmail).toHaveBeenCalledTimes(1);
+    expect(calls.setUser).toHaveBeenLastCalledWith(expect.objectContaining({ email_change: null }));
+    again.unmount();
+  });
+
+  it('says a wrong password under its own box', async () => {
+    const { host, calls } = plainHost();
+    calls.updateProfile.mockRejectedValueOnce({
+      response: { data: { error: 'password_wrong', field: 'current_password', message: 'That password is not right.' } },
+    });
+    const w = open(host);
+    await flushPromises();
+    await w.find('[data-testid="profile-email"]').setValue('new@example.com');
+    await w.find('[data-testid="profile-email-password"]').setValue('nope');
+    await w.find('[data-testid="user-settings-save-profile"]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-testid="profile-email-password-error"]').text()).toBe('That password is not right.');
+    expect(calls.setUser).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
+  // An administrator's own address asks for the password too.
+  it('asks an administrator for the password beside another address', async () => {
+    const { host } = plainHost({ isAdmin: true });
+    const w = open(host);
+    await flushPromises();
+    await w.find('[data-testid="profile-email"]').setValue('new@example.com');
+    expect(w.find('[data-testid="profile-email-password"]').exists()).toBe(true);
+    w.unmount();
+  });
+
+  it('says every refusal: the missing password at its box by the reason, one about an unknown field aloud', async () => {
+    const { host, calls } = plainHost();
+    const w = open(host);
+    await flushPromises();
+    await w.find('[data-testid="profile-email"]').setValue('new@example.com');
+    // Core's own client carries the body as text, the admin app's as data.
+    calls.updateProfile.mockRejectedValueOnce({
+      message: 'HTTP 403',
+      detail: JSON.stringify({ error: 'password_required', reason: 'password_required', message: 'Enter your current password.' }),
+    });
+    await w.find('[data-testid="user-settings-save-profile"]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-testid="profile-email-password-error"]').text()).toBe('Enter your current password.');
+    expect(calls.toast).not.toHaveBeenCalled();
+
+    for (const body of [
+      { response: { data: { error: 'something', field: 'something_new', message: 'Not like this.' } } },
+      { response: { data: { error: 'session_required', reason: 'session_required', message: 'Not like this.' } } },
+      // A body longer than core's client keeps in `detail`.
+      { detail: '{"error":"session_required","message":"Not like', server: 'Not like this.', reason: 'session_required' },
+    ]) {
+      calls.toast.mockClear();
+      calls.updateProfile.mockRejectedValueOnce({ message: 'HTTP 403', ...body });
+      await w.find('[data-testid="user-settings-save-profile"]').trigger('click');
+      await flushPromises();
+      expect(calls.toast).toHaveBeenCalledWith('error', expect.stringContaining('Not like this.'));
+    }
+    w.unmount();
+  });
+
+  // A paired app goes through a key, and the server confirms an address only
+  // for a person signed in to it.
+  it('sends a person who goes through a key to the browser to confirm an address', async () => {
+    const { host } = plainHost({ capabilities: { version: '0.75.0', caller_session: false } });
+    host.api.verifyEmail = vi.fn(async () => ({ email_change: { email: 'ayse@example.com', mailed: true } }));
+    host.api.cancelEmail = vi.fn(async () => {});
+    host.setUser({ ...host.user, email_change: { email: 'new@example.com', mailed: true } });
+    const w = open(host);
+    await flushPromises();
+    expect(w.find('[data-testid="profile-email-resend"]').exists()).toBe(false);
+    expect(w.find('[data-testid="profile-email-in-browser"]').text()).toBe(coreEn['profile.email.inBrowser']);
+    expect(w.find('[data-testid="profile-email-cancel"]').exists(), 'taking it back works with a key').toBe(true);
+    w.unmount();
+
+    const { host: signedIn } = plainHost({ capabilities: { version: '0.75.0', caller_session: true } });
+    signedIn.api.verifyEmail = vi.fn(async () => ({ email_change: { email: 'ayse@example.com', mailed: true } }));
+    signedIn.setUser({ ...signedIn.user, email_unconfirmed: true });
+    const web = open(signedIn);
+    await flushPromises();
+    expect(web.find('[data-testid="profile-email-resend"]').exists()).toBe(true);
+    expect(web.find('[data-testid="profile-email-in-browser"]').exists()).toBe(false);
+    web.unmount();
+  });
+
+  it('offers to confirm an address nobody confirmed, and says when an administrator decides', async () => {
+    const { host } = plainHost({}, 'tr');
+    host.api.verifyEmail = vi.fn(async () => ({ email_change: { email: 'ayse@example.com', mailed: true } }));
+    host.api.cancelEmail = vi.fn(async () => {});
+    host.setUser({ ...host.user, email_unconfirmed: true });
+    const w = open(host);
+    await flushPromises();
+    expect(w.find('[data-testid="profile-email-waiting"]').text()).toContain(
+      tr['profile.email.ownUnconfirmed']!.replace('{email}', 'ayse@example.com'),
+    );
+    expect(w.find('[data-testid="profile-email-resend"]').text()).toBe(tr['profile.email.verify']);
+    expect(w.find('[data-testid="profile-email-cancel"]').exists(), 'nothing to take back').toBe(false);
+    w.unmount();
+
+    host.setUser({ ...host.user, email_unconfirmed: false, email_change: { email: 'new@example.com', mailed: false } });
+    const waits = open(host);
+    await flushPromises();
+    expect(waits.find('[data-testid="profile-email-waiting"]').text()).toContain(
+      tr['profile.email.waitsForAdmin']!.replace('{email}', 'new@example.com'),
+    );
+    expect(waits.find('[data-testid="profile-email-resend"]').exists(), 'no mail server: no link to send').toBe(false);
+    expect(waits.find('[data-testid="profile-email-cancel"]').exists()).toBe(true);
+    waits.unmount();
+  });
+
   it('a profile save goes through the host and hands the answer back', async () => {
     const { host, calls } = plainHost();
     const w = open(host);

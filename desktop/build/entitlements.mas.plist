@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  What the Mac App Store copy may do. App Review asks for a reason for each,
+  so each has one here, and nothing is asked for that the app does not use.
+  The team's application group is added at signing (electron-builder writes it
+  from the certificate). test/mas.test.ts.
+-->
+<plist version="1.0">
+  <dict>
+    <!-- Required by the store. -->
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+    <!-- The person's own filex server. -->
+    <key>com.apple.security.network.client</key>
+    <true/>
+    <!-- Folders and files picked in the system's dialog: sync, upload, save. -->
+    <key>com.apple.security.files.user-selected.read-write</key>
+    <true/>
+    <!-- A synced folder stays reachable after the app restarts (src/mas-folders.ts). -->
+    <key>com.apple.security.files.bookmarks.app-scope</key>
+    <true/>
+    <!-- "Download" saves to Downloads. -->
+    <key>com.apple.security.files.downloads.read-write</key>
+    <true/>
+    <!-- An app the person allowed takes pictures in filex's camera dialog. -->
+    <key>com.apple.security.device.camera</key>
+    <true/>
+    <!-- Printing a document. -->
+    <key>com.apple.security.print</key>
+    <true/>
+  </dict>
+</plist>

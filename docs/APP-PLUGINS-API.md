@@ -3058,6 +3058,14 @@ app is a module (the wasm engine), an interface, or both:
   "can print documents it hands to filex - each time you allow it": the
   same kind as `ui:download`, since the print dialog can save the PDF too.
   filex 0.55 and later.
+- **`ui.camera`** - `true` lets the interface ask for pictures from the
+  person's camera (`ui.camera` in the bridge, `fx.camera` in the SDK). filex
+  opens the camera in a dialog of its own; the interface gets the pictures the
+  person took and kept, never the camera
+  ([Pictures from the camera](#pictures-from-the-camera-uicamera-075)). The
+  frame's own policy keeps the camera shut. A permission (`ui:camera`), never
+  given by default. filex 0.75 and later; an older filex refuses the manifest
+  (`"filex": ">=0.75.0"` says why in its own words).
 - **`ui.csp`** - exceptions to the interface's script policy:
   `"unsafe-eval"` (`eval`, `new Function`) and `"wasm-unsafe-eval"`
   (WebAssembly compiled in the page). Each is a permission (below). They open
@@ -3167,6 +3175,7 @@ grant them, an upgrade that adds one answers `permissions_changed`.
 | `ui:frame-package` | Its interface opens pages of its own package in frames inside it - this version's pages only, each in the same sandbox and under the same rules as the interface (`ui.frame_package`) |
 | `ui:connect-blob` | Its interface reads `blob:` addresses it created itself in your browser - such an address reaches no server (`ui.connect_blob`) |
 | `ui:print` | Its interface can print documents it hands to filex (a PDF) - each time you allow it; the print dialog can also save the PDF (`ui.print`) |
+| `ui:camera` | Its interface can ask for pictures from your camera: filex opens the camera, you take the pictures, and the app gets the ones you keep (`ui.camera`, filex 0.75) |
 | `ui:media-stream` | Its interface plays the streams filex makes for it from files you open with it, and may play them full screen (`ui.media_stream`, filex 0.63, [Streaming media](#streaming-media-mediastream-063)) |
 | `files:e2e-plaintext` | Opens files in encrypted folders you have unlocked - your browser decrypts each one you open with it and hands this app its contents in the clear, and encrypts what the app saves; the app sees every such file opened with it, the server still holds only encrypted data. Derived from the manifest's `encrypted_folders` block, not from `ui` (filex 0.56, [A file of an encrypted folder](#a-file-of-an-encrypted-folder-in-the-clear-encrypted_folders-056)) |
 | `files:co-edit` | Lets several people edit a file it opens together: what each of them changes reaches the others through filex's relay, sealed, and a session's unsaved changes are kept until somebody saves them (up to 30 days). Derived from the manifest's `co_edit` block, not from `ui` (filex 0.56, [Editing together](#editing-together-coedit-056)) |
@@ -3417,7 +3426,8 @@ packages/core), the same in the web app, the desktop app and every embed:
 - `referrerpolicy="no-referrer"`, no `allow` attribute (no camera, no
   microphone, no clipboard, no fullscreen). The one exception (0.63): an app
   granted `ui:media-stream` gets `allow="fullscreen; autoplay"`, set before
-  `src` like the sandbox, so its player may go full screen on a click;
+  `src` like the sandbox, so its player may go full screen on a click. `ui:camera` (0.75) adds
+  nothing here: filex's page opens the camera, not the frame;
 - ONE bridge per element: when the frame loads a second time the port is
   closed and no new hello is taken. To reload an interface (a new version was
   approved), the explorer replaces the element.
@@ -3470,6 +3480,7 @@ driver's words.
 | `ui.close` | - filex asks first when there are unsaved changes | - |
 | `ui.download` | `{name, data: ReadableStream / ArrayBuffer / string, mime?}` → `{saved: true, size}` - a file for the person's own disk. `name` is a file name (no folder). **The person's call** (below). Chromium: File System Access - the person picks where, and a stream is written as it is read, never whole in the page; elsewhere a Blob the browser downloads. At most `LIMITS.maxDownloadBytes` (256 MiB), streamed or not: past it `too_large` and nothing is kept (a picked file is aborted). `cancelled` when the person says no or closes the picker | `ui:download` |
 | `ui.print` | `{name, data: ArrayBuffer / ReadableStream, mime?: "application/pdf"}` → `{printed: true, size}` - filex prints the PDF from its own page ([Printing a PDF](#printing-a-pdf-uiprint-055)). `name` is a file name (no folder); the bytes must start `%PDF-` (`invalid` otherwise - a stream at its first bytes, and the rest is not read). **filex asks every time**, gesture or not, and the print dialog opens on the person's click on its Allow. At most `LIMITS.maxPrintBytes` (64 MiB), streamed or not: past it `too_large`. `cancelled` when the person says no; `unavailable` where the host offers no print page, where its print page may not be shown (a site not in the server's `FILEX_FRAME_ANCESTORS`) or while another print is being asked about; `failed` when the browser could not print it. filex 0.54 and older answer `unknown_method` | `ui:print` |
+| `ui.camera` | `{max?}` → `{photos: [{data: ArrayBuffer, mime: "image/jpeg", width, height}]}` - pictures the person takes in filex's own camera dialog ([Pictures from the camera](#pictures-from-the-camera-uicamera-075)), in the order they were taken. `max` from 1 up, at most (and by default) `LIMITS.maxPhotos` (30). **The person's call** (below). `cancelled` when the person says no or closes the dialog; `unavailable` without a usable camera, on a page without https and while the dialog is already open. filex before 0.75 answers `unknown_method` | `ui:camera` |
 | `coedit.join` / `coedit.subscribe` / `coedit.append` / `coedit.lease` / `coedit.cursor` / `coedit.blob.put` / `coedit.blob.get` / `coedit.leave` | editing together, through filex's relay ([below](#editing-together-coedit-056)). filex 0.56; 0.55 answers each `unavailable` (the app edits alone) | `files:co-edit` (+ `files:read`) |
 | `clipboard.write` | `{text}` - the host writes it, the same in every browser (Chrome refuses a sandboxed frame; Firefox and WebKit let it). **The person's call:** on a gesture in the frame, or filex asks (`cancelled` on "no") | - |
 | `engine.call` | `{method, params}` → the module's answer. `unavailable` while a file of an encrypted folder is open in the clear (0.56): nothing the app took from it reaches the server's side | a module with a `ui_call` export |
@@ -3494,7 +3505,8 @@ those, never the frame's): not the double-click that opened the app, not a
 click on filex's Save. Otherwise filex asks,
 above the frame, naming the app ("Sketch wants to copy text to your
 clipboard", *Allow* / *Don't allow*); "no" answers `cancelled`. An interface
-cannot start a job, fill the clipboard, hand over a download or print on its own.
+cannot start a job, fill the clipboard, hand over a download, open the camera
+or print on its own.
 A print is asked about **every time**, gesture or not
 ([Printing a PDF](#printing-a-pdf-uiprint-055)): its *Allow* is a button of
 filex's print page, and only a click there opens the print dialog.
@@ -3675,6 +3687,32 @@ which holds the folder key while the folder is unlocked, does both halves:
   keep it open. `state.get` / `state.set` use the sealed store, its key from
   the vault's own key. No `app_plugin.e2e_*` row: the server never learns
   which file an app opened in a vault.
+
+### Pictures from the camera (`ui.camera`, 0.75)
+
+An interface with the `ui:camera` grant asks for pictures (`fx.camera({max})`)
+and filex takes them with the person:
+
+1. On a gesture in the frame filex's camera dialog opens; without one filex
+   asks first, above the frame. The dialog's title names the app.
+2. **filex's own page** asks the browser for the camera - pictures only, never
+   sound. The frame could not: it has no origin a person could allow, and its
+   page is served with `camera=()`. The person takes pictures (the shutter
+   answers a moment after the picture is on screen, so a click the app invited
+   cannot land on it), removes the ones they do not want and picks **Done**.
+3. The interface is handed the kept pictures as JPEGs, the longest side at most
+   4096 pixels, transferred over the bridge's port. filex writes them nowhere
+   and sends them to no server; what the app saves with `file.saveAs` goes
+   where the person picks. The camera is off as soon as the dialog closes.
+
+Always offer a file as well (`<input type="file" accept="image/*">` works in
+the frame, and a phone offers its camera there too): `ui.camera` answers
+`unavailable` where there is no camera, where the browser or the system
+refused it, and on a page opened over plain http.
+
+An explorer embedded in another site uses that site's page: it needs https, a
+`Permissions-Policy` that does not shut the camera, and, when the page itself
+is in a frame, `allow="camera"` on that frame.
 
 ### Printing a PDF (`ui.print`, 0.55)
 

@@ -382,14 +382,6 @@ const KNOWN_DUPLICATION: Debt[] = [
       'the registry with the same grouping and label code.',
     maxTokens: 200,
   },
-  {
-    files: ['desktop/src/dragout.ts'],
-    reason:
-      'Listing a remote directory through the manager API — build the URL, set ' +
-      'action=index, check the status code, parse `files` — is written twice in the ' +
-      'drag-out path.',
-    maxTokens: 150,
-  },
 ];
 
 // ---------------------------------------------------------------------------

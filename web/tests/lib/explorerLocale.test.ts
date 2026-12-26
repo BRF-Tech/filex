@@ -253,10 +253,26 @@ describe("the account's language", () => {
   });
 
   it('the web and desktop apps still seed an account that has none with the host language (#191)', async () => {
-    const { d, calls } = rig({ embedded: false, user: { locale: '' }, host: 'tr' });
+    const { d, calls } = rig({ embedded: false, user: { locale: '' }, host: 'tr', browser: ['tr-TR', 'en'] });
     expect(await accountLanguage(d)).toBe('');
     await settle();
     expect(calls).toEqual([{ url: 'https://files.example/api/auth/profile', method: 'PATCH', body: '{"locale":"tr"}' }]);
+  });
+
+  it('a language that is only what there was to show is not kept as the account’s', async () => {
+    // ⚠ Red on the code before: a German computer, no German pack yet, and the
+    // account became English for good.
+    for (const over of [{ host: 'en', browser: ['de-DE', 'en'] }, { host: 'tr', browser: ['en-US'] }, { host: '', browser: ['de-DE'] }]) {
+      const { d, calls } = rig({ embedded: false, user: { locale: '' }, ...over });
+      expect(await accountLanguage(d)).toBe('');
+      await settle();
+      expect(calls, JSON.stringify(over)).toEqual([]);
+    }
+    // A host that leaves it to the device: the device's own.
+    const own = rig({ embedded: false, user: { locale: '' }, host: '', browser: ['tr-TR'] });
+    expect(await accountLanguage(own.d)).toBe('');
+    await settle();
+    expect(own.calls.map((c) => c.body)).toEqual(['{"locale":"tr"}']);
   });
 
   it('nobody signed in: nothing', async () => {

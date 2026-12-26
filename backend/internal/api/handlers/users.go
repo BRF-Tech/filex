@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/crypto/bcrypt"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/auth"
@@ -22,6 +23,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/group"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/protocolauth"
 	"github.com/brf-tech/filex/backend/internal/tenant"
 )
 
@@ -32,6 +34,9 @@ type Users struct {
 	// lines (refuseGain, refuseTakeover). Unset, a delegated administrator is
 	// refused those changes; a full administrator never needs it.
 	ACL *acl.Resolver
+	// Protocols is where an ended key's open SFTP/FTPS connections are cut;
+	// nil without those listeners.
+	Protocols *protocolauth.Resolver
 	// Mailer and Tenants send a new account its invitation (send_invite):
 	// the address to sign in at and a first password. No mailer, or a send
 	// that fails: the password comes back once for the administrator.
@@ -43,10 +48,17 @@ type Users struct {
 	// ones that sign people in to a tenant (0: the platform's own;
 	// authsetup.Live.DirectoryFor); nil on a harness with none.
 	DirectoryFor func(email string, tenant int64) (name, label string, ok bool)
+	// EmailChanges writes an address an administrator confirms and tells the
+	// earlier one; NewUsers gives it one with no mail.
+	EmailChanges *EmailChanges
+	// Imports lets go of what a deleted account had at other servers.
+	Imports *Imports
 }
 
 // NewUsers constructs a Users handler.
-func NewUsers(store db.Store) *Users { return &Users{Store: store} }
+func NewUsers(store db.Store) *Users {
+	return &Users{Store: store, EmailChanges: NewEmailChanges(store)}
+}
 
 // List returns all users.
 func (h *Users) List(w http.ResponseWriter, r *http.Request) {
@@ -66,6 +78,7 @@ func (h *Users) List(w http.ResponseWriter, r *http.Request) {
 		}
 		users = kept
 	}
+	withEmailChanges(r.Context(), h.Store, users)
 	writeJSON(w, http.StatusOK, users)
 }
 
@@ -112,6 +125,15 @@ func (h *Users) Get(w http.ResponseWriter, r *http.Request) {
 	if status != 0 {
 		writeJSON(w, status, map[string]string{"error": msg})
 		return
+	}
+	u = withEmailChange(r.Context(), h.Store, u)
+	bound, err := h.Store.ListUserIdentities(r.Context(), u.ID)
+	if err != nil {
+		writeInternal(w, r, "Get", err)
+		return
+	}
+	for _, i := range bound {
+		u.LinkedBy = append(u.LinkedBy, i.Provider)
 	}
 	writeJSON(w, http.StatusOK, u)
 }
@@ -195,7 +217,7 @@ func (h *Users) Create(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json"})
 		return
 	}
-	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	req.Email = identity.NormalizeAddress(req.Email)
 	// The password is optional (issue #25): an account added ahead of its
 	// first SSO sign-in has none, and an empty hash is refused by every
 	// password check (local login, recovery login, /dav, SFTP, FTP).
@@ -242,8 +264,10 @@ func (h *Users) Create(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "quota_bytes must be >= 0"})
 		return
 	}
-	if req.Locale == "" {
-		req.Locale = "en"
+	// ⚠ No language given stays NO language (model.LocaleUnset), never "en",
+	// for the same reason as the zone below.
+	if strings.TrimSpace(req.Locale) == "" {
+		req.Locale = model.LocaleUnset
 	}
 	// ⚠ No zone given stays NO zone (model.TimezoneUnset), never "UTC": an
 	// operator creating an account is not choosing that person's clock, and
@@ -385,11 +409,22 @@ type userUpdateReq struct {
 	ProviderID *int64 `json:"provider_id,omitempty"`
 	// Enabled gates whether the account may start a session.
 	Enabled *bool `json:"enabled,omitempty"`
-	// SSOUnlink removes the account's SSO bind (issuer + subject, migration
-	// 00079): its next SSO sign-in is matched by its address again, as a
+	// SSOUnlink removes the account's binds to the people of its sign-in
+	// providers (issuer + subject, migration 00079; user_identities, 00164):
+	// its next SSO sign-in is matched by its address again, as a
 	// first sign-in is - the repair when the identity provider gave the person
 	// a new identity or moved to a new issuer address (docs/SSO.md).
 	SSOUnlink bool `json:"sso_unlink,omitempty"`
+	// ConfirmEmail is the administrator's word that the address the person
+	// wrote is theirs (model.User.EmailUnconfirmed): the address itself, so an
+	// address changed since the administrator read it is not confirmed
+	// unseen (409, reason email_changed). The address the person asked to
+	// change to (model.User.EmailChange) is confirmed the same way: the
+	// account gets it.
+	ConfirmEmail *string `json:"confirm_email,omitempty"`
+	// DeclineEmail ends the person's request for another address: the account
+	// keeps the one it has.
+	DeclineEmail bool `json:"decline_email,omitempty"`
 }
 
 // Update modifies a user. Only fields present in the body are touched.
@@ -450,6 +485,12 @@ func (h *Users) Update(w http.ResponseWriter, r *http.Request) {
 			if !adminCredentialBySession(w, r, "Removing an administrator's SSO bind") {
 				return
 			}
+		case req.ConfirmEmail != nil && target.IsAdmin():
+			// Confirmed, the account is the one an SSO sign-in with this
+			// address opens.
+			if !adminCredentialBySession(w, r, "Confirming an administrator's address") {
+				return
+			}
 		case switched && target.IsAdmin():
 			// ⚠ Off and on alike, the caller's own account included. A key
 			// that could switch an administrator off could lock the people who
@@ -461,6 +502,28 @@ func (h *Users) Update(w http.ResponseWriter, r *http.Request) {
 			if !adminCredentialBySession(w, r, "Switching an administrator's account on or off") {
 				return
 			}
+		}
+	}
+	var change *model.EmailChange // the request confirm_email names
+	if req.ConfirmEmail != nil {
+		// Nobody vouches for themselves: a delegated administrator could
+		// write another person's address on their own account and confirm it.
+		if me := auth.UserFrom(r.Context()); me != nil && me.ID == id && !auth.CallerMayAdminister(r.Context()) {
+			writeJSON(w, http.StatusForbidden, map[string]string{
+				"error": "another administrator has to confirm your own address", "reason": "own_email"})
+			return
+		}
+		if target != nil && !sameAddress(*req.ConfirmEmail, target.Email) {
+			c, err := h.Store.GetEmailChange(r.Context(), id)
+			if err != nil {
+				writeInternal(w, r, "Update", err)
+				return
+			}
+			if c == nil || !sameAddress(*req.ConfirmEmail, c.Email) {
+				refuseEmailChanged(w)
+				return
+			}
+			change = c
 		}
 	}
 	// Reject an unknown role up-front, and refuse to demote the last admin
@@ -574,6 +637,16 @@ func (h *Users) Update(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		// The person their operating system knows them as comes along: their
+		// next sign-in, in the new tenant, finds this account.
+		to := *req.ProviderID
+		if p, err := h.Store.GetProvider(r.Context(), to); err == nil && p != nil && p.IsSupertenant {
+			to = 0
+		}
+		if err := h.Store.MoveUserIdentities(r.Context(), id, to); err != nil {
+			writeInternal(w, r, "Update", err)
+			return
+		}
 		// SetUserProvider took them out of the old tenant's groups: the role
 		// those gave them — and the level it set — go with them.
 		if err := group.SyncLevels(r.Context(), h.Store, []int64{id}); err != nil {
@@ -588,8 +661,49 @@ func (h *Users) Update(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		bound, err := h.Store.ClearUserIdentities(r.Context(), id)
+		if err != nil {
+			writeInternal(w, r, "Update", err)
+			return
+		}
 		// The audit row of this request says it, and whether there was a bind.
-		auth.AddAuditDetail(r.Context(), "sso_unlinked", had)
+		auth.AddAuditDetail(r.Context(), "sso_unlinked", had || bound)
+	}
+	switch {
+	case change != nil:
+		applied, p, err := h.EmailChanges.apply(r.Context(), target, *change)
+		if err != nil {
+			writeInternal(w, r, "Update", err)
+			return
+		}
+		if p != nil {
+			p.write(w, r)
+			return
+		}
+		if !applied {
+			refuseEmailChanged(w)
+			return
+		}
+		auth.AddAuditDetail(r.Context(), "email_from", target.Email)
+		auth.AddAuditDetail(r.Context(), "email_to", change.Email)
+		h.EmailChanges.written(r, target)
+	case req.ConfirmEmail != nil && target != nil:
+		ok, err := h.Store.ConfirmUserEmail(r.Context(), id, target.Email)
+		if err != nil {
+			writeInternal(w, r, "Update", err)
+			return
+		}
+		if !ok {
+			refuseEmailChanged(w)
+			return
+		}
+		auth.AddAuditDetail(r.Context(), "email_confirmed", target.Email)
+	case req.DeclineEmail:
+		if err := h.Store.DropEmailChange(r.Context(), id); err != nil {
+			writeInternal(w, r, "Update", err)
+			return
+		}
+		auth.AddAuditDetail(r.Context(), "email_declined", true)
 	}
 	if req.Password != nil {
 		hash, err := local.HashPassword(*req.Password)
@@ -597,7 +711,16 @@ func (h *Users) Update(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		_ = h.Store.UpdateUserPassword(r.Context(), id, hash)
+		// A password somebody else chose signs the account out everywhere, as
+		// the reset does. Sending the one it already has changes nothing: a
+		// script that repeats it does not sign people out each time.
+		if target == nil || bcrypt.CompareHashAndPassword([]byte(target.PasswordHash), []byte(*req.Password)) != nil {
+			me := auth.UserFrom(r.Context())
+			if _, err := setPassword(r, h.Store, h.Protocols, id, hash, me != nil && me.ID == id); err != nil {
+				writeInternal(w, r, "Update", err)
+				return
+			}
+		}
 	}
 	if req.DisplayName != nil {
 		_ = h.Store.UpdateUserDisplayName(r.Context(), id, strings.TrimSpace(*req.DisplayName))
@@ -660,6 +783,19 @@ func (h *Users) Update(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+// sameAddress compares two addresses as the address rules store them.
+func sameAddress(a, b string) bool {
+	a = identity.NormalizeAddress(a)
+	return a != "" && a == identity.NormalizeAddress(b)
+}
+
+// refuseEmailChanged answers a confirmation of an address the account does not
+// have (any more).
+func refuseEmailChanged(w http.ResponseWriter) {
+	writeJSON(w, http.StatusConflict, map[string]string{
+		"error": "the account has another address now: read it again before you confirm it", "reason": "email_changed"})
+}
+
 // Delete removes a user. The last remaining admin can never be deleted —
 // not even by itself — so the instance can't be locked out of its own admin
 // surface. A non-existent id is reported as 404 rather than a silent 200.
@@ -688,11 +824,13 @@ func (h *Users) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 	// The account's own public links go with it (db.Store.DeleteUser), and
 	// the audit row says how many were still open.
+	gone := h.Imports.AccountGoes(r.Context(), id)
 	closed, err := h.Store.DeleteUserWithLinks(r.Context(), id)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	gone()
 	// The row is gone once the log is read: keep who it was.
 	auth.SetAuditTarget(r.Context(), "", target.Email)
 	auth.AddAuditDetail(r.Context(), "links_closed", closed)

@@ -91,6 +91,10 @@ func TestStore_SealsWhatItReadsBack(t *testing.T) {
 			// A page's own secret through the general settings API: sealed the
 			// way the page seals it, and left sealed for its own reader.
 			require.NoError(t, s.UpsertSetting(ctx, "captcha.secret", "cap"))
+			require.NoError(t, s.UpsertSetting(ctx, "aisearch.secret", "ai-key"))
+			aiV, err := s.GetSetting(ctx, "aisearch.secret")
+			require.NoError(t, err)
+			sealedIf(aiV)
 			require.NoError(t, s.UpsertSetting(ctx, "auth.oidc.client_secret", "page-cs"))
 			capV, err := s.GetSetting(ctx, "captcha.secret")
 			require.NoError(t, err)

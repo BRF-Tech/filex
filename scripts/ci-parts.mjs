@@ -54,7 +54,8 @@ export const E2E_SHARDS = 4;
  * the build host runs them without one (scripts/chain/lists/e2e.txt, `nods`)
  * and every engine's whole suite with one. Here the engines' parts run
  * without one, and these again with one, on every engine; 116 reads the
- * server's name off the admin page and gates nothing without it.
+ * server's name off the admin page and gates nothing without it, and 227's
+ * editor-language cases skip without one.
  */
 export const DS_SPECS = [
   '195-office-thumbnails',
@@ -68,6 +69,7 @@ export const DS_SPECS = [
   '200-office-saved-beside',
   '116-admin-says-which',
   '215-oo-callback-trust',
+  '227-onlyoffice-editor-language',
 ];
 
 /** The Playwright --grep of the Document Server parts. */
@@ -131,6 +133,7 @@ export const BROWSER_BUILD = ['bin/filex', 'backend/internal/wasmplugin/testdata
 export const FIXED = {
   plan: 'Plan the matrix',
   vet: 'Go vet + build',
+  'go-windows': 'Go on Windows (storage)',
   shards: 'Shard lists',
   engines: 'Databases (PostgreSQL + MySQL)',
   typecheck: 'Typechecks (core, desktop, e2e)',
@@ -221,7 +224,7 @@ export function gateParts(repo = REPO) {
   const m = ciMatrix(repo, 'full');
   const names = (key) => m[key].include.map((r) => r.name);
   return {
-    go: [FIXED.vet, ...names('go')],
+    go: [FIXED.vet, FIXED['go-windows'], ...names('go')],
     race: names('race'),
     migrations: [FIXED.engines],
     webLocalClock: [frontendName('Europe/Istanbul')],

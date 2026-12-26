@@ -41,6 +41,11 @@ export interface UserUpdateRequest {
   /** Remove the account's SSO bind: its next SSO sign-in is matched by its
    *  email address again (docs/SSO.md). */
   sso_unlink?: boolean;
+  /** Confirm that the address the person wrote is theirs: the address itself,
+   *  so one changed meanwhile is refused (409 `email_changed`). */
+  confirm_email?: string;
+  /** Turn down the address the person asked to change to (`email_change`). */
+  decline_email?: boolean;
   /**
    * Move the account to another tenant - the platform operator's alone (403
    * for anybody else). The server takes it out of the groups of the tenant it

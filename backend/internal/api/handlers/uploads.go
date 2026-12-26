@@ -273,7 +273,7 @@ func (h *Uploads) Upload(w http.ResponseWriter, r *http.Request) {
 	reply := uploadReply{}
 	target := ""
 	if public {
-		res, err := h.core.ops.CreateShare(ctx, stored.qualified, false, up.LinkDays, 0)
+		res, err := h.core.ops.CreateShare(ctx, stored.qualified, false, up.LinkDays, 0, false)
 		if err != nil {
 			// The file is in the folder; only its link could not be made.
 			// Say so rather than answer a link that does not exist - the

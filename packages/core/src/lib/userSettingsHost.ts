@@ -29,8 +29,9 @@ import type { PluginActionsResponse } from '../types/Plugins';
 import type { WebPushController } from './webPush';
 import type { AccountCheckAnswer, AccountCheckQuery } from './accountRules';
 import type { AssistantCapability, AssistantMe, AssistantPrefs } from './assistant';
+import { importsCall, type ImportsCall } from './imports';
 import type { ApiToken } from '../types/Tokens';
-import type { DevicePairing, DevicePairingStart } from '../types/Devices';
+import type { DevicePairing, DevicePairingStart, PasswordChanged } from '../types/Devices';
 import type { UploaderMade, UploaderRequest, UploaderSaved, UploadersList } from '../types/Uploaders';
 
 /** The signed-in person, as the dialog reads and writes it. */
@@ -44,6 +45,19 @@ export interface SettingsUser {
   role?: string | null;
   locale?: string | null;
   timezone?: string | null;
+  /** The address the person asked to change to: not theirs until confirmed. */
+  email_change?: SettingsEmailChange | null;
+  /** Nobody confirmed the address the account has. */
+  email_unconfirmed?: boolean;
+}
+
+/** An address waiting to be confirmed (backend model.EmailChange). */
+export interface SettingsEmailChange {
+  email: string;
+  /** A link went to the address; false: an administrator decides. */
+  mailed: boolean;
+  created_at?: string;
+  expires_at?: string | null;
 }
 
 /** `GET /api/files/quota/me`. */
@@ -94,6 +108,10 @@ export interface SettingsCapabilities {
    *  this caller could change it, and the server's sentence (#211, audit B16). */
   event_off?: Record<string, EventOff>;
   caller_admin?: boolean;
+  /** Whether this caller is signed in (true) or goes through an API key, as a
+   *  paired app does (false). The server confirms an address only for the
+   *  first. Absent: nobody was signed in, or an older server. */
+  caller_session?: boolean;
   /** A phone connects from a QR code (`/api/auth/device/*`). */
   device_qr?: boolean;
   demo_mode?: boolean;
@@ -105,17 +123,29 @@ export interface SettingsCapabilities {
   e2e_vault?: boolean;
   /** The AI assistant's state for this caller (task #269). */
   assistant?: AssistantCapability;
+  /** This person may import from another cloud (the Import tab). */
+  imports?: boolean;
 }
 
 /** The account's own endpoints — every one of them open to every signed-in
  *  account (backend routes.go, "authenticated user routes"). */
 export interface UserSettingsApi {
-  updateProfile(patch: Partial<SettingsUser>): Promise<SettingsUser>;
+  /** ⚠ A new `email` is only asked for: the answer keeps the old one and names
+   *  the new one in `email_change`. `current_password` goes with it. */
+  updateProfile(patch: Partial<SettingsUser> & { current_password?: string }): Promise<SettingsUser>;
+  /** `POST /api/auth/profile/email/verify`: mails the link that confirms the
+   *  address again. Optional, as `cancelEmail`: a host without them draws no
+   *  buttons. */
+  verifyEmail?(): Promise<{ email_change: SettingsEmailChange }>;
+  /** `DELETE /api/auth/profile/email`: the account keeps its address. */
+  cancelEmail?(): Promise<void>;
   /** `POST /api/auth/account/check`: whether an address / a username would
    *  be accepted, in the server's words (lib/accountRules). Optional: a host
    *  without it checks on Save only. */
   checkAccount?(q: AccountCheckQuery): Promise<AccountCheckAnswer>;
-  changePassword(current: string, next: string): Promise<void>;
+  /** `POST /api/auth/password`. `signOutDevices`: the connected phones and
+   *  computers are signed out too, except the one asking. */
+  changePassword(current: string, next: string, signOutDevices: boolean): Promise<PasswordChanged | void>;
   enrollTotp(): Promise<{ secret: string; qr_svg: string; recovery_codes?: string[] }>;
   verifyTotp(code: string): Promise<void>;
   disableTotp(code: string): Promise<void>;
@@ -159,6 +189,11 @@ export interface UserSettingsApi {
   /** A new key; the old one stops working at once. */
   rotateUploaderKey?(id: number): Promise<UploaderMade>;
   deleteUploader?(id: number): Promise<void>;
+  /**
+   * Import from another cloud: one request under `/api/files` (lib/imports
+   * importsClient does the rest). Absent: the Import tab is not drawn.
+   */
+  importsCall?: ImportsCall;
   /**
    * The person's connected apps (DevicesPanel): the keys the desktop and phone
    * apps hold (`GET /api/tokens`, source `desktop`). Absent: the Devices tab is
@@ -303,10 +338,16 @@ export function userSettingsApi(
   });
   return {
     updateProfile: (patch) => jsonFetch<SettingsUser>(`${root}/api/auth/profile`, json('PATCH', patch)),
-    checkAccount: (q) => jsonFetch<AccountCheckAnswer>(`${root}/api/auth/account/check`, json('POST', q)),
-    changePassword: async (current, next) => {
-      await jsonFetch(`${root}/api/auth/password`, json('POST', { current_password: current, new_password: next }));
+    verifyEmail: () => jsonFetch<{ email_change: SettingsEmailChange }>(`${root}/api/auth/profile/email/verify`, json('POST', {})),
+    cancelEmail: async () => {
+      await jsonFetch(`${root}/api/auth/profile/email`, json('DELETE'));
     },
+    checkAccount: (q) => jsonFetch<AccountCheckAnswer>(`${root}/api/auth/account/check`, json('POST', q)),
+    changePassword: (current, next, signOutDevices) =>
+      jsonFetch<PasswordChanged>(
+        `${root}/api/auth/password`,
+        json('POST', { current_password: current, new_password: next, sign_out_devices: signOutDevices }),
+      ),
     enrollTotp: () => jsonFetch(`${root}/api/auth/totp/enroll`, json('POST')),
     verifyTotp: async (code) => {
       await jsonFetch(`${root}/api/auth/totp/verify`, json('POST', { code }));
@@ -334,6 +375,7 @@ export function userSettingsApi(
     deleteUploader: async (id) => {
       await jsonFetch(`${root}/api/auth/uploaders/${id}`, json('DELETE'));
     },
+    importsCall: importsCall(jsonFetch, `${root}/api/files/manager`),
     devices: async () => connectedApps((await jsonFetch<{ tokens: ApiToken[] }>(`${root}/api/tokens`)).tokens),
     disconnectDevice: async (id) => {
       await jsonFetch(`${root}/api/tokens/${id}`, json('DELETE'));

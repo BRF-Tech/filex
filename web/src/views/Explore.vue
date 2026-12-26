@@ -17,6 +17,7 @@ import { useI18n } from 'vue-i18n';
 // It is imported (not lazily loaded) beside the explorer because the screen
 // that needs it is the screen where nothing else is loading.
 import {
+  API_KEYS_PLACE,
   ConnectionsPanel,
   EXPLORER_DRAWN_ROWS,
   FileExplorer,
@@ -29,6 +30,7 @@ import {
   type AccountAction,
   type ExplorerConfig,
   type ExplorerMenuRow,
+  type NotificationDestination,
 } from '@brftech/filex-core';
 // gorunum:v3-shell — `actionIconSvg` is no longer imported here. The account
 // cluster was three icon buttons drawn with the explorer's own glyph set (so
@@ -108,7 +110,9 @@ const showSettings = ref(false);
 // `?settings=1` — the settings dialog's address, for EVERY role: this page is
 // the front door of a non-admin, and the desktop app's "User settings ↗" opens
 // `/drive/home?settings=1` in the browser. TopNav (admin-only) honours it too.
-useSettingsDeepLink(showSettings);
+// `?settings=api-keys` is the explorer's own screen, asked for once it is up.
+const keysAsked = ref(false);
+const settingsStart = useSettingsDeepLink(showSettings, () => (keysAsked.value = true));
 /** baglan:b1 — the connections guide, on the one screen with no panel to open
  *  it. Set ONLY from `emptyStateActions`'s row; `headerActions` must never
  *  grow one, or the explorer carries two doors a glyph apart again. */
@@ -477,7 +481,19 @@ function tick(row: HTMLElement) {
  * reloads. A config prop would fire once, at mount, and every click after the
  * first would land on the file and stop there.
  */
-const explorerRef = ref<{ openAppTarget?: (p: Record<string, unknown>) => Promise<boolean> } | null>(null);
+const explorerRef = ref<{
+  openAppTarget?: (p: Record<string, unknown>) => Promise<boolean>;
+  revealNotification?: (dest: NotificationDestination) => Promise<boolean>;
+} | null>(null);
+watch(
+  [explorerRef, keysAsked],
+  ([explorer, asked]) => {
+    if (!asked || !explorer?.revealNotification) return;
+    keysAsked.value = false;
+    void explorer.revealNotification({ kind: 'settings', pane: API_KEYS_PLACE });
+  },
+  { flush: 'post' },
+);
 
 /**
  * What the app screen runs ON: the row the link points at, or — when there is
@@ -918,7 +934,7 @@ function firstAdminPage(): string {
       </div>
     </main>
 
-    <UserSettingsModal v-if="showSettings" v-model="showSettings" />
+    <UserSettingsModal v-if="showSettings" v-model="showSettings" :initial-section="settingsStart" />
 
     <!-- baglan:b1 — the connections guide for the screen that has no panel to
          open it. Reached ONLY from `emptyStateActions`'s `connections` row;

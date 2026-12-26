@@ -23,6 +23,9 @@ const (
 	// SkipDigestUnnamed: a digest goes only to a target that names
 	// notification.digest, and none does.
 	SkipDigestUnnamed = "digest_unnamed"
+	// SkipUnnamed: an event about a person's own account goes only to a target
+	// that names it, and none does (namedOnly).
+	SkipUnnamed = "unnamed"
 	// SkipSibling: the webhooks received this event with another row of it
 	// (one row per recipient, one delivery per event).
 	SkipSibling = "sibling"
@@ -43,7 +46,7 @@ var legacySkips = map[string]string{
 func skipCode(stored string) string {
 	stored = strings.TrimSpace(stored)
 	switch stored {
-	case SkipNoDestination, SkipDigestUnnamed, SkipSibling, SkipStopped:
+	case SkipNoDestination, SkipDigestUnnamed, SkipUnnamed, SkipSibling, SkipStopped:
 		return stored
 	}
 	if c, ok := legacySkips[stored]; ok {

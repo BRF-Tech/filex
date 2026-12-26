@@ -104,8 +104,13 @@ func (Driver) NewStore(sqlDB *sql.DB) db.Store {
 	s.RecentSearchSQL = &db.RecentSearchSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// The AI assistant's conversations (00126), the same way.
 	s.AssistantSQL = &db.AssistantSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
+	// The AI search index (00159), the same way.
+	s.AISearchSQL = &db.AISearchSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders, Columns: nodeColumnList,
+		Scan: func(r db.RowScanner) (*model.Node, error) { return scanNode(r) }}
 	// Rows deleted where they stood (issue #74), written once in internal/db.
 	s.VanishedSQL = &db.VanishedSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
+	// The file check's findings (00158), the same way.
+	s.FileDamageSQL = &db.FileDamageSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	s.TenantQuotaSQL = &db.TenantQuotaSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders, CastSums: true}
 	s.NodeUnavailableSQL = &db.NodeUnavailableSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// Why a link will not open (00098), written once in internal/db.
@@ -132,6 +137,7 @@ func (Driver) NewStore(sqlDB *sql.DB) db.Store {
 	s.CoEditSQL = &db.CoEditSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// Vault write locks and idle times (00096), written once in internal/db.
 	s.VaultLockSQL = &db.VaultLockSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
+	s.FileLockSQL = &db.FileLockSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// Replication initial copies (00094), written once in internal/db.
 	s.ReplicaInitialCopySQL = &db.ReplicaInitialCopySQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// The folder each storage writes into on its target (00095), the same way.
@@ -165,6 +171,8 @@ func (Driver) NewStore(sqlDB *sql.DB) db.Store {
 	// Uploaders and their deletion links (00136), the same way; times are
 	// unix seconds.
 	s.UploaderSQL = &db.UploaderSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
+	// Imports from another cloud (00156), the same way; times are unix seconds.
+	s.ImportSQL = &db.ImportSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// Templates an administrator replaced (00137), the same way; times are
 	// unix seconds.
 	s.TemplateSQL = &db.TemplateSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
@@ -197,8 +205,12 @@ type Store struct {
 	// A person's conversations with the AI assistant (internal/db
 	// assistant_sql.go, migration 00126).
 	*db.AssistantSQL
+	// The AI search index (internal/db ai_search_sql.go, migration 00159).
+	*db.AISearchSQL
 	// ListVanishedNodeIDs, CountChildRows (internal/db vanished_sql.go).
 	*db.VanishedSQL
+	// The file check (internal/db file_damage_sql.go, migration 00158).
+	*db.FileDamageSQL
 	// MarkNodeUnavailable, ClearNodeUnavailable, UnavailableAt (internal/db
 	// node_unavailable_sql.go, migration 00078).
 	*db.NodeUnavailableSQL
@@ -233,6 +245,8 @@ type Store struct {
 	// Uploaders and their deletion links (internal/db uploaders_sql.go,
 	// migration 00136).
 	*db.UploaderSQL
+	// Imports from another cloud (internal/db imports_sql.go, migration 00156).
+	*db.ImportSQL
 	// The templates an administrator replaced (internal/db templates_sql.go,
 	// migration 00137).
 	*db.TemplateSQL
@@ -245,6 +259,7 @@ type Store struct {
 	// The vault write locks and idle times (internal/db vault_lock_sql.go,
 	// migration 00096).
 	*db.VaultLockSQL
+	*db.FileLockSQL
 	// The replication initial copies (internal/db replica_initial_copy_sql.go,
 	// migration 00094).
 	*db.ReplicaInitialCopySQL
@@ -1200,7 +1215,7 @@ const userCols = `id, email, COALESCE(display_name,''), COALESCE(password_hash,'
 	`COALESCE(totp_recovery_codes_json::text,'[]'), locale, timezone, created_at, updated_at, last_login_at, ` +
 	`provider_id, COALESCE(oidc_subject,''), COALESCE(quota_bytes,0), COALESCE(usage_bytes,0), COALESCE(enabled,TRUE), ` +
 	`COALESCE(avatar_url,''), COALESCE(username,''), COALESCE(oidc_issuer,''), COALESCE(disabled_reason,''), ` +
-	`COALESCE(auth_source,'local'), COALESCE(auth_directory,''), COALESCE(directory_id,''), COALESCE(admin_by_group,FALSE)`
+	`COALESCE(auth_source,'local'), COALESCE(auth_directory,''), COALESCE(directory_id,''), COALESCE(admin_by_group,FALSE), COALESCE(email_unconfirmed,FALSE)`
 
 func (s *Store) CreateUser(ctx context.Context, email, hash, role, locale, tz string) (*model.User, error) {
 	// New users default to the always-present "default" provider (the
@@ -1255,7 +1270,10 @@ func (s *Store) SetUserEnabledByDirectory(ctx context.Context, userID int64, ena
 		return err
 	}
 	_, err := s.conn(ctx).ExecContext(ctx, `UPDATE users SET enabled=FALSE, disabled_reason=$1 WHERE id=$2`, model.DisabledByDirectory, userID)
-	return err
+	if err != nil {
+		return err
+	}
+	return s.DropEmailChange(ctx, userID)
 }
 
 // DeleteSettingsWithPrefix removes every setting whose key starts with prefix.
@@ -1272,7 +1290,7 @@ func (s *Store) SetUserAuthSource(ctx context.Context, userID int64, source stri
 }
 
 func (s *Store) GetUserByProviderEmail(ctx context.Context, providerID int64, email string) (*model.User, error) {
-	u, err := scanUser(s.conn(ctx).QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE provider_id=$1 AND email=$2`, providerID, email))
+	u, err := db.AtAddress(email)(scanUser(s.conn(ctx).QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE provider_id=$1 AND email=$2`, providerID, email)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -1301,7 +1319,7 @@ func (s *Store) GetUser(ctx context.Context, id int64) (*model.User, error) {
 }
 
 func (s *Store) GetUserByEmail(ctx context.Context, email string) (*model.User, error) {
-	return scanUser(s.conn(ctx).QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE email=$1`, email))
+	return db.AtAddress(email)(scanUser(s.conn(ctx).QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE email=$1`, email)))
 }
 
 // GetUserByUsername is the username half of dual-side login (migration 00025).
@@ -1345,7 +1363,20 @@ func (s *Store) CountUsers(ctx context.Context) (int64, error) {
 
 func (s *Store) UpdateUserPassword(ctx context.Context, id int64, hash string) error {
 	_, err := s.conn(ctx).ExecContext(ctx, `UPDATE users SET password_hash=$1, updated_at=NOW() WHERE id=$2`, hash, id)
-	return err
+	if err != nil {
+		return err
+	}
+	// Whoever changed the password decides anew what the address becomes.
+	return s.DropEmailChange(ctx, id)
+}
+
+// LockUser takes the row's write lock with an UPDATE that changes nothing (the
+// one form every engine has), then reads it.
+func (s *Store) LockUser(ctx context.Context, id int64) (*model.User, error) {
+	if _, err := s.conn(ctx).ExecContext(ctx, `UPDATE users SET role = role WHERE id=$1`, id); err != nil {
+		return nil, err
+	}
+	return s.GetUser(ctx, id)
 }
 
 func (s *Store) UpdateUserLocale(ctx context.Context, id int64, locale, tz string) error {
@@ -1459,8 +1490,8 @@ func (s *Store) DeleteExpiredSessions(ctx context.Context) error {
 func (s *Store) CreateAPIToken(ctx context.Context, t *model.APIToken) (*model.APIToken, error) {
 	var id int64
 	err := s.conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO api_tokens (user_id, label, token_hash, scopes, usernames, kind, source, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-		t.UserID, t.Label, t.TokenHash, t.Scopes, t.Usernames, model.NormalizeTokenKind(t.Kind), t.Source, t.ExpiresAt).Scan(&id)
+		`INSERT INTO api_tokens (user_id, label, token_hash, scopes, usernames, kind, source, device_token_id, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+		t.UserID, t.Label, t.TokenHash, t.Scopes, t.Usernames, model.NormalizeTokenKind(t.Kind), t.Source, t.DeviceTokenID, t.ExpiresAt).Scan(&id)
 	if err != nil {
 		return nil, err
 	}
@@ -1704,19 +1735,19 @@ func (s *Store) DeleteNFSExport(ctx context.Context, id, userID int64) error {
 
 func (s *Store) GetAPITokenByHash(ctx context.Context, tokenHash string) (*model.APIToken, error) {
 	return scanAPIToken(s.conn(ctx).QueryRowContext(ctx,
-		`SELECT id, user_id, label, token_hash, scopes, COALESCE(usernames,''), COALESCE(kind,'app'), COALESCE(source,''), last_used_at, expires_at, created_at FROM api_tokens WHERE token_hash=$1`,
+		`SELECT id, user_id, label, token_hash, scopes, COALESCE(usernames,''), COALESCE(kind,'app'), COALESCE(source,''), device_token_id, last_used_at, expires_at, created_at FROM api_tokens WHERE token_hash=$1`,
 		tokenHash))
 }
 
 // GetAPITokenByID fetches a token by primary key — see the sqlite driver.
 func (s *Store) GetAPITokenByID(ctx context.Context, id int64) (*model.APIToken, error) {
 	return scanAPIToken(s.conn(ctx).QueryRowContext(ctx,
-		`SELECT id, user_id, label, token_hash, scopes, COALESCE(usernames,''), COALESCE(kind,'app'), COALESCE(source,''), last_used_at, expires_at, created_at FROM api_tokens WHERE id=$1`, id))
+		`SELECT id, user_id, label, token_hash, scopes, COALESCE(usernames,''), COALESCE(kind,'app'), COALESCE(source,''), device_token_id, last_used_at, expires_at, created_at FROM api_tokens WHERE id=$1`, id))
 }
 
 func (s *Store) ListAPITokens(ctx context.Context) ([]*model.APIToken, error) {
 	rows, err := s.conn(ctx).QueryContext(ctx,
-		`SELECT id, user_id, label, token_hash, scopes, COALESCE(usernames,''), COALESCE(kind,'app'), COALESCE(source,''), last_used_at, expires_at, created_at FROM api_tokens ORDER BY created_at DESC`)
+		`SELECT id, user_id, label, token_hash, scopes, COALESCE(usernames,''), COALESCE(kind,'app'), COALESCE(source,''), device_token_id, last_used_at, expires_at, created_at FROM api_tokens ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -1734,7 +1765,7 @@ func (s *Store) ListAPITokens(ctx context.Context) ([]*model.APIToken, error) {
 
 func (s *Store) ListAPITokensByUser(ctx context.Context, userID int64) ([]*model.APIToken, error) {
 	rows, err := s.conn(ctx).QueryContext(ctx,
-		`SELECT id, user_id, label, token_hash, scopes, COALESCE(usernames,''), COALESCE(kind,'app'), COALESCE(source,''), last_used_at, expires_at, created_at FROM api_tokens WHERE user_id=$1 ORDER BY created_at DESC`,
+		`SELECT id, user_id, label, token_hash, scopes, COALESCE(usernames,''), COALESCE(kind,'app'), COALESCE(source,''), device_token_id, last_used_at, expires_at, created_at FROM api_tokens WHERE user_id=$1 ORDER BY created_at DESC`,
 		userID)
 	if err != nil {
 		return nil, err
@@ -1791,7 +1822,7 @@ func (s *Store) DeleteAPIToken(ctx context.Context, id int64) error {
 func scanAPIToken(r rowScanner) (*model.APIToken, error) {
 	t := &model.APIToken{}
 	var lastUsed, expires sql.NullTime
-	if err := r.Scan(&t.ID, &t.UserID, &t.Label, &t.TokenHash, &t.Scopes, &t.Usernames, &t.Kind, &t.Source, &lastUsed, &expires, &t.CreatedAt); err != nil {
+	if err := r.Scan(&t.ID, &t.UserID, &t.Label, &t.TokenHash, &t.Scopes, &t.Usernames, &t.Kind, &t.Source, &t.DeviceTokenID, &lastUsed, &expires, &t.CreatedAt); err != nil {
 		return nil, err
 	}
 	t.Kind = model.NormalizeTokenKind(t.Kind)
@@ -1900,7 +1931,7 @@ func (s *Store) DeleteFileGrant(ctx context.Context, id int64) error {
 // note on the SQLite twin. ⚠ COALESCE on state_json/files_json: 00046 adds
 // them NULLABLE (MySQL cannot default a TEXT column) and a NULL scanned into a
 // Go string fails inside the driver.
-const shareCols = `id, node_id, token, COALESCE(pin_hash,''), expires_at, max_downloads, download_count, created_by, COALESCE(created_via,''), created_at, COALESCE(kind,'download'), max_uploads, upload_count, drop_settings, plugin_id, COALESCE(page_id,''), COALESCE(subject,''), COALESCE(state_json,''), COALESCE(files_json,''), pin_fails, locked_until, COALESCE(pin_enc,''), visit_count, COALESCE(purpose_json,''), COALESCE(app_root,''), COALESCE(tenant_id,0)`
+const shareCols = `id, node_id, token, COALESCE(pin_hash,''), expires_at, max_downloads, download_count, created_by, COALESCE(created_via,''), created_at, COALESCE(kind,'download'), max_uploads, upload_count, drop_settings, plugin_id, COALESCE(page_id,''), COALESCE(subject,''), COALESCE(state_json,''), COALESCE(files_json,''), pin_fails, locked_until, COALESCE(pin_enc,''), visit_count, COALESCE(purpose_json,''), COALESCE(app_root,''), COALESCE(tenant_id,0), download_notice`
 
 func (s *Store) CreateShare(ctx context.Context, sh *model.Share) (*model.Share, error) {
 	// The tenant the link's storage is in now (db.ShareStamp) - see the
@@ -1911,9 +1942,9 @@ func (s *Store) CreateShare(ctx context.Context, sh *model.Share) (*model.Share,
 	}
 	var id int64
 	err = s.conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO shares (node_id, token, pin_hash, pin_enc, expires_at, max_downloads, created_by, created_via, kind, max_uploads, drop_settings, plugin_id, page_id, subject, state_json, files_json, purpose_json, app_root, tenant_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
+		`INSERT INTO shares (node_id, token, pin_hash, pin_enc, expires_at, max_downloads, created_by, created_via, kind, max_uploads, drop_settings, plugin_id, page_id, subject, state_json, files_json, purpose_json, app_root, tenant_id, download_notice) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
 		sh.NodeID, sh.Token, sh.PinHash, sh.PinEnc, sh.ExpiresAt, sh.MaxDownloads, sh.CreatedBy, sh.CreatedVia, shareKind(sh.Kind), sh.MaxUploads, sh.DropSettings,
-		sh.PluginID, sh.PageID, sh.Subject, sh.StateJSON, sh.FilesJSON, sh.PurposeJSON, sh.AppRoot, tenant).Scan(&id)
+		sh.PluginID, sh.PageID, sh.Subject, sh.StateJSON, sh.FilesJSON, sh.PurposeJSON, sh.AppRoot, tenant, sh.DownloadNotice).Scan(&id)
 	if err != nil {
 		return nil, err
 	}
@@ -1922,6 +1953,7 @@ func (s *Store) CreateShare(ctx context.Context, sh *model.Share) (*model.Share,
 	sh.CreatedAt = time.Now()
 	sh.HasPin = sh.PinHash != ""
 	sh.PinRecoverable = sh.PinEnc != ""
+	sh.NotifyDownload = sh.DownloadNotice != model.DownloadNoticeOff
 	return sh, nil
 }
 
@@ -1980,6 +2012,13 @@ func (s *Store) ReleaseShareDownload(ctx context.Context, id int64) error {
 	_, err := s.conn(ctx).ExecContext(ctx, `UPDATE shares SET download_count = download_count - 1
 		WHERE id=$1 AND download_count > 0`, id)
 	return err
+}
+
+// ClaimShareDownloadNotice takes the one "your link was downloaded" notice a
+// link owes, in a single statement: of the downloads that start together, one
+// gets it.
+func (s *Store) ClaimShareDownloadNotice(ctx context.Context, id int64) (bool, error) {
+	return db.Claimed(s.conn(ctx).ExecContext(ctx, `UPDATE shares SET download_notice = 2 WHERE id=$1 AND download_notice = 1`, id))
 }
 
 // ReserveShareUpload claims n files against a file request's total cap in a
@@ -2703,7 +2742,7 @@ func scanUser(r rowScanner) (*model.User, error) {
 	u := &model.User{}
 	var recoveryJSON string
 	var providerID sql.NullInt64
-	if err := r.Scan(&u.ID, &u.Email, &u.DisplayName, &u.PasswordHash, &u.Role, &u.TOTPSecret, &u.TOTPPendingSecret, &u.TOTPEnabled, &recoveryJSON, &u.Locale, &u.Timezone, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt, &providerID, &u.OIDCSubject, &u.QuotaBytes, &u.UsageBytes, &u.Enabled, &u.AvatarURL, &u.Username, &u.OIDCIssuer, &u.DisabledReason, &u.AuthSource, &u.AuthDirectory, &u.DirectoryID, &u.AdminByGroup); err != nil {
+	if err := r.Scan(&u.ID, &u.Email, &u.DisplayName, &u.PasswordHash, &u.Role, &u.TOTPSecret, &u.TOTPPendingSecret, &u.TOTPEnabled, &recoveryJSON, &u.Locale, &u.Timezone, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt, &providerID, &u.OIDCSubject, &u.QuotaBytes, &u.UsageBytes, &u.Enabled, &u.AvatarURL, &u.Username, &u.OIDCIssuer, &u.DisabledReason, &u.AuthSource, &u.AuthDirectory, &u.DirectoryID, &u.AdminByGroup, &u.EmailUnconfirmed); err != nil {
 		return nil, err
 	}
 	u.SSOLinked = u.OIDCSubject != "" || u.OIDCIssuer != ""
@@ -2720,11 +2759,12 @@ func scanUser(r rowScanner) (*model.User, error) {
 func scanShare(r rowScanner) (*model.Share, error) {
 	sh := &model.Share{}
 	if err := r.Scan(&sh.ID, &sh.NodeID, &sh.Token, &sh.PinHash, &sh.ExpiresAt, &sh.MaxDownloads, &sh.DownloadCount, &sh.CreatedBy, &sh.CreatedVia, &sh.CreatedAt, &sh.Kind, &sh.MaxUploads, &sh.UploadCount, &sh.DropSettings,
-		&sh.PluginID, &sh.PageID, &sh.Subject, &sh.StateJSON, &sh.FilesJSON, &sh.PinFails, &sh.LockedUntil, &sh.PinEnc, &sh.VisitCount, &sh.PurposeJSON, &sh.AppRoot, &sh.TenantID); err != nil {
+		&sh.PluginID, &sh.PageID, &sh.Subject, &sh.StateJSON, &sh.FilesJSON, &sh.PinFails, &sh.LockedUntil, &sh.PinEnc, &sh.VisitCount, &sh.PurposeJSON, &sh.AppRoot, &sh.TenantID, &sh.DownloadNotice); err != nil {
 		return nil, err
 	}
 	sh.HasPin = sh.PinHash != ""
 	sh.PinRecoverable = sh.PinEnc != ""
+	sh.NotifyDownload = sh.DownloadNotice != model.DownloadNoticeOff
 	return sh, nil
 }
 
@@ -3016,10 +3056,14 @@ func (s *Store) DeleteSessionsForUser(ctx context.Context, userID int64, exceptT
 	return err
 }
 
-// UpdateUserEmail changes a user's email address.
+// UpdateUserEmail implements db.Store: the address is vouched for by the
+// caller, so the account's "nobody confirmed it" mark goes with it.
 func (s *Store) UpdateUserEmail(ctx context.Context, id int64, email string) error {
-	_, err := s.conn(ctx).ExecContext(ctx, `UPDATE users SET email=$1, updated_at=NOW() WHERE id=$2`, email, id)
-	return err
+	_, err := s.conn(ctx).ExecContext(ctx, `UPDATE users SET email=$1, email_unconfirmed=FALSE, updated_at=NOW() WHERE id=$2`, email, id)
+	if err != nil {
+		return err
+	}
+	return s.DropEmailChange(ctx, id)
 }
 
 // UpdateUserDisplayName sets the user's human-friendly display name.
@@ -3108,7 +3152,7 @@ func (s *Store) ListAllShares(ctx context.Context, creatorID *int64, activeOnly 
 const shareMetaCols = `s.id, s.node_id, s.token, COALESCE(s.pin_hash,''), s.expires_at, s.max_downloads, s.download_count, s.visit_count, s.created_by, COALESCE(s.created_via,''), s.created_at,
 		       s.plugin_id, COALESCE(s.page_id,''), COALESCE(s.subject,''), COALESCE(s.purpose_json,''),
 		       CASE WHEN COALESCE(s.pin_enc,'') <> '' THEN 1 ELSE 0 END,
-		       s.revoked_at, COALESCE(s.kind,'download'), s.max_uploads, s.upload_count,
+		       s.revoked_at, COALESCE(s.kind,'download'), s.max_uploads, s.upload_count, s.download_notice,
 		       COALESCE(u.email,''), COALESCE(n.path,''), COALESCE(st.name,''), COALESCE(ap.name,'')`
 
 const shareMetaJoins = `LEFT JOIN users u     ON u.id = s.created_by
@@ -3125,12 +3169,13 @@ func scanShareMeta(rows *sql.Rows) ([]*db.ShareWithMeta, error) {
 		var pinRecoverable int
 		if err := rows.Scan(&sh.ID, &sh.NodeID, &sh.Token, &sh.PinHash, &sh.ExpiresAt, &sh.MaxDownloads, &sh.DownloadCount, &sh.VisitCount, &sh.CreatedBy, &sh.CreatedVia, &sh.CreatedAt,
 			&sh.PluginID, &sh.PageID, &sh.Subject, &sh.PurposeJSON, &pinRecoverable,
-			&sh.RevokedAt, &sh.Kind, &sh.MaxUploads, &sh.UploadCount,
+			&sh.RevokedAt, &sh.Kind, &sh.MaxUploads, &sh.UploadCount, &sh.DownloadNotice,
 			&row.CreatorEmail, &row.NodePath, &row.StorageName, &row.PluginName); err != nil {
 			return nil, err
 		}
 		sh.HasPin = sh.PinHash != ""
 		sh.PinRecoverable = pinRecoverable != 0
+		sh.NotifyDownload = sh.DownloadNotice != model.DownloadNoticeOff
 		out = append(out, row)
 	}
 	return out, rows.Err()
@@ -3383,7 +3428,10 @@ func (s *Store) IncrementUserUsage(ctx context.Context, userID int64, delta int6
 // untouched -- this is an access switch, not a soft delete.
 func (s *Store) SetUserEnabled(ctx context.Context, userID int64, enabled bool) error {
 	_, err := s.conn(ctx).ExecContext(ctx, `UPDATE users SET enabled=$1, disabled_reason=NULL WHERE id=$2`, enabled, userID)
-	return err
+	if err != nil || enabled {
+		return err
+	}
+	return s.DropEmailChange(ctx, userID)
 }
 
 // SetUserQuota writes the quota_bytes value (0 = unlimited).
@@ -3978,6 +4026,21 @@ func mutedEventsClause(muted []string, idx int) (string, []any, int) {
 	return "n.event NOT IN (" + ph + ")", args, next
 }
 
+// onlyEventsClause keeps the rows of these events alone
+// (model.BroadcastFilter.Events), numbering placeholders from idx. Empty list ⇒
+// empty clause and idx unchanged.
+func onlyEventsClause(events []string, idx int) (string, []any, int) {
+	if len(events) == 0 {
+		return "", nil, idx
+	}
+	args := make([]any, 0, len(events))
+	for _, e := range events {
+		args = append(args, e)
+	}
+	ph, next := pgPlaceholders(len(events), idx)
+	return "n.event IN (" + ph + ")", args, next
+}
+
 // hiddenBodiesClause builds `(COALESCE(n.body,”) NOT LIKE $n AND …)` for the
 // notify service's read-time filter (db.Store.ListNotifications), numbering
 // from idx and returning the next free index. Empty list ⇒ empty clause.
@@ -4163,6 +4226,11 @@ func (s *Store) ListNotifications(ctx context.Context, userID *int64, onlyUnread
 		whereC = append(whereC, clause)
 		args = append(args, bellArgs...)
 		idx = next
+		if clause, onlyArgs, next := onlyEventsClause(broadcasts.Events, idx); clause != "" {
+			whereC = append(whereC, clause)
+			args = append(args, onlyArgs...)
+			idx = next
+		}
 	}
 	if onlyUnread {
 		clause, unreadArgs, next := unreadClause(broadcasts.ReaderID, rt, userID == nil, idx)
@@ -4323,6 +4391,11 @@ func (s *Store) UnreadNotificationCount(ctx context.Context, userID *int64, mute
 		q += ` AND ` + clause
 		args = append(args, bellArgs...)
 		idx = next
+		if clause, onlyArgs, next := onlyEventsClause(broadcasts.Events, idx); clause != "" {
+			q += ` AND ` + clause
+			args = append(args, onlyArgs...)
+			idx = next
+		}
 	}
 	if clause, muteArgs, next := mutedEventsClause(mutedEvents, idx); clause != "" {
 		q += ` AND ` + clause

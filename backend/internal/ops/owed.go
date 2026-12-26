@@ -7,7 +7,8 @@ package ops
 // connection), and a row left `running` by one was nobody's until the next
 // start requeued it. So a write that must land is owed: it is kept, and tried
 // again each time a lane looks for work, which is every few seconds, until it
-// lands or the server stops (then Migrate has the row).
+// lands or the server stops (then the row is taken up as any job whose server
+// is gone: lease.go).
 
 import (
 	"context"
@@ -60,18 +61,23 @@ func (s *Service) retryOwed(ctx context.Context) {
 	}
 }
 
-// settle writes how id's job ended: set is the SET list, args its values. A
-// write that fails is owed.
-func (s *Service) settle(id int64, set string, args ...any) { s.settleThen(id, nil, set, args...) }
+// settle writes how op ended: set is the SET list, args its values. A
+// write that fails is owed. The row is released with it: a version without the
+// lease (0.74) that runs the row again leaves its owner there, and it would read
+// as one whose server is gone (lapsed).
+func (s *Service) settle(op *Op, set string, args ...any) { s.settleThen(op, nil, set, args...) }
 
 // settleThen is settle with what may be done only once the end is on the row
 // (then): it runs after the write that lands, the first or an owed one, and
 // not at all when the row was no longer this job's to end.
-func (s *Service) settleThen(id int64, then func(context.Context), set string, args ...any) {
+func (s *Service) settleThen(op *Op, then func(context.Context), set string, args ...any) {
 	write := func(ctx context.Context) error {
-		n, err := s.writeWorking(ctx, id, set, args...)
+		n, err := s.writeWorking(ctx, op, set+released, args...)
 		if err == nil && n > 0 && then != nil {
 			then(ctx)
+		}
+		if err == nil {
+			s.quit(op.hold)
 		}
 		return err
 	}
@@ -79,24 +85,24 @@ func (s *Service) settleThen(id int64, then func(context.Context), set string, a
 	if err == nil {
 		return
 	}
-	slog.Warn("ops: write a job's outcome; it is tried again", slog.Int64("op", id), slog.String("err", err.Error()))
+	slog.Warn("ops: write a job's outcome; it is tried again", slog.Int64("op", op.ID), slog.String("err", err.Error()))
 	s.claimMu.Lock()
 	defer s.claimMu.Unlock()
-	s.owe(id, write)
+	s.owe(op.ID, write)
 }
 
-// writeWorking changes id's row if it is a job's at work, and says how many
-// rows that was.
+// writeWorking changes op's row if it is still this claim's and at work, and
+// says how many rows that was.
 //
-// ⚠⚠ The status is named in every such write, the first one too. A server that
+// ⚠⚠ The status and the claim (lease.go) are named in every such write, the first one too. A server that
 // is being replaced ends its jobs while the new one runs (a rolling update):
 // the new one had taken the row up and ended it, and the old one's write then
 // put an ended job back in the queue, which copied the item a second time or
 // deleted the file put at its name since. The same goes for a write the
 // database took and whose answer was lost.
-func (s *Service) writeWorking(ctx context.Context, id int64, set string, args ...any) (int64, error) {
-	args = append(slices.Clone(args), id)
-	res, err := s.db.ExecContext(ctx, s.q(`UPDATE pending_ops SET `+set+` WHERE id=? AND status IN ('running','pausing','cancelling')`), args...)
+func (s *Service) writeWorking(ctx context.Context, op *Op, set string, args ...any) (int64, error) {
+	args = append(slices.Clone(args), op.ID, op.hold.key())
+	res, err := s.db.ExecContext(ctx, s.q(`UPDATE pending_ops SET `+set+` WHERE id=? AND owner=? AND status IN ('running','pausing','cancelling')`), args...)
 	if err != nil {
 		return 0, err
 	}

@@ -526,6 +526,7 @@ func (p *Provider) convert(path, localName string, e *Entry) error {
 // under the original name. Nothing is overwritten on either side.
 func (p *Provider) keepBoth(ctx context.Context, lc local, wasPlaceholder bool) {
 	name := conflictName(lc.name, now())
+	doc, docErr := p.remoteOf(lc.path, nil) // by the identity it still has here
 	target := filepath.Join(filepath.Dir(lc.path), name)
 	if _, err := os.Lstat(target); err == nil {
 		return // a conflict copy from this very minute: next pass
@@ -551,7 +552,15 @@ func (p *Provider) keepBoth(ctx context.Context, lc local, wasPlaceholder bool) 
 	}
 	if wasPlaceholder {
 		p.settled(target, name, e)
-	} else if err := p.convert(target, name, e); err != nil {
+	} else {
+		err = p.convert(target, name, e)
+	}
+	// ⚠ Only now: it asks the server, and an edit made while that takes its
+	// time would be marked as in sync by the lines above.
+	if docErr == nil {
+		p.R.ConflictKept(ctx, doc, remote[strings.LastIndexByte(remote, '/')+1:], false)
+	}
+	if err != nil {
 		return
 	}
 	p.report(Event{Code: "ondemand.conflict", Path: target, Params: map[string]any{"original": lc.path}})

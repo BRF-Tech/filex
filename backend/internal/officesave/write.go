@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"path"
 	"strconv"
 	"time"
@@ -88,6 +89,9 @@ type Save struct {
 
 // Written is a save written beside its document.
 type Written struct {
+	// Target is where it was written: Save.Target, or the next free name when
+	// that was taken in the meantime.
+	Target string
 	// Node is the new file's catalogue row.
 	Node *model.Node
 	Size int64
@@ -114,11 +118,15 @@ func (e *GateError) Unwrap() error { return e.Err }
 // taken on the storage or in the catalogue (ops.UniqueDestNumbered: the New
 // document dialog's numbering).
 func (e Env) FreeName(ctx context.Context, storageID int64, want string) (string, error) {
+	return e.freeName(ctx, storageID, want, nil)
+}
+
+func (e Env) freeName(ctx context.Context, storageID int64, want string, held ops.Taken) (string, error) {
 	taken := func(rel string) bool {
 		n, err := e.Store.GetNodeByPath(ctx, storageID, pathkey.Hash(storageID, rel))
 		return err == nil && n != nil
 	}
-	return ops.UniqueDestNumbered(ctx, e.Driver, want, taken)
+	return ops.UniqueDestNumbered(ctx, e.Driver, want, taken, held)
 }
 
 // BesideTarget is where an edit of node saved as ext goes: the file's own
@@ -144,6 +152,22 @@ func (e Env) ConflictTarget(ctx context.Context, node *model.Node, ext string, n
 // draft's owner, a desktop working copy). err is ErrNoEditor, ErrNoCreate, a
 // *GateError, or a failure to write.
 func Write(ctx context.Context, env Env, node *model.Node, src io.Reader, length int64, who []int64, s Save) (*Written, error) {
+	// Its name was free when it was chosen. It is this save's from here until
+	// its row is written, or the next free one is.
+	target, done, err := ops.PickName(ctx, node.StorageID, "", func(taken ops.Taken) (string, error) {
+		return env.freeName(ctx, node.StorageID, s.Target, taken)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("write beside: %w", err)
+	}
+	defer done()
+	if target != s.Target {
+		if _, says := s.Vars["saved"]; says {
+			s.Vars = maps.Clone(s.Vars)
+			s.Vars["saved"] = path.Base(target)
+		}
+		s.Target = target
+	}
 	gate := writegate.Writes(s.Target).As(syspath.SaveVerb(s.Target))
 	if owner, ok := syspath.DraftOwner(s.Target); ok {
 		gate = gate.By(owner)
@@ -184,7 +208,7 @@ func Write(ctx context.Context, env Env, node *model.Node, src io.Reader, length
 	Audit(ctx, env.Store, s.Action, editors, saved.ID, map[string]any{
 		"target_name": s.Target, "storage_id": node.StorageID, "original": node.Path, "filetype": s.Format,
 	})
-	return &Written{Node: saved, Size: size, For: editors}, nil
+	return &Written{Target: s.Target, Node: saved, Size: size, For: editors}, nil
 }
 
 // creatorFirst is who with the first of them that may create rel leading

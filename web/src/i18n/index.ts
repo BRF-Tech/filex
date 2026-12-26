@@ -2,13 +2,14 @@ import { watch } from 'vue';
 import { createI18n } from 'vue-i18n';
 import {
   acceptableLocale,
-  detectLocale,
+  browserLocale,
   ensureLocaleStrings,
   hasLocale,
   isBuiltinLocale,
   loadLocales,
   localeStrings,
   localesVersion,
+  navigatorLanguages,
   normalizeLocaleCode,
   flushPrefs,
   pluralChoiceIndex,
@@ -55,9 +56,12 @@ const STORAGE_KEY = 'filex.locale';
  *             have only this);
  *   device  — this browser's `filex.locale` (the first-paint mirror, and the
  *             only memory a signed-out window has);
- *   server  — the instance default (`FILEX_DEFAULT_LOCALE`, capabilities).
+ *   server  — the instance default (`FILEX_DEFAULT_LOCALE`, capabilities),
+ *             which is there only when an operator set one: a first visitor
+ *             then sees that language, whatever their browser asks for;
+ *   browser — the first of the browser's languages this instance offers.
  *
- * Then the browser's own language, then English.
+ * Then English.
  *
  * ⚠⚠ THE SCREEN'S LANGUAGE IS THE ACCOUNT'S (the maintainers' rule,
  * 2026-10-08, #191): the account's language OUTRANKS this browser's, and a
@@ -96,9 +100,23 @@ export function chosenLocale(): Locale {
   for (const c of [held.pref, held.account, held.device, held.server]) {
     if (c && acceptableLocale(c)) return normalizeLocaleCode(c);
   }
-  // `detectLocale` walks the browser's list against what is OFFERED — the
-  // built-ins, and a pack's language once the list has arrived.
-  return detectLocale();
+  // The browser's list against what is OFFERED — the built-ins, and a pack's
+  // language once the list has arrived.
+  return browserLocale(navigatorLanguages()) || 'en';
+}
+
+/**
+ * The language a sign-in names (Accept-Language), which an account that holds
+ * none keeps: the one picked in this browser, else the one the operator set for
+ * everybody. '' lets the browser send its own list, whose first language the
+ * server takes when it offers it - not the language on screen, which may only
+ * be what this instance had to show.
+ */
+export function signInLanguage(): Locale | '' {
+  for (const c of [held.device, held.server]) {
+    if (c && acceptableLocale(c)) return normalizeLocaleCode(c);
+  }
+  return '';
 }
 
 /** @deprecated read `chosenLocale` — kept for callers that ask by this name. */

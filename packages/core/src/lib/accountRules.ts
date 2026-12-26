@@ -137,27 +137,51 @@ export function warningFor(
   return result.answer.warnings?.email?.message ?? '';
 }
 
-/**
- * The field a server refusal is about (`{error, message, field}` from
- * handlers/account_rules.go), so a form can put the server's sentence — it
- * is already in the reader's language — under the right box.
- */
-export function refusalField(err: unknown): { field: string; message: string } | null {
+/** What a server refusal says about itself (handlers/account_rules.go,
+ *  email_changes.go): its sentence, in the reader's language already, the
+ *  field it is about, if any, and its reason. */
+export interface Refusal {
+  message: string;
+  field?: string;
+  reason?: string;
+}
+
+export function refusalOf(err: unknown): Refusal | null {
   // Two carriers of the same body: an axios error (the admin app's client:
   // `response.data`) and core's own `jsonFetch` refusal (lib/errorWords
   // `requestFailure`: the raw body, clipped, in `detail`) — the desktop app's
   // settings dialog talks through the second.
-  let data = (err as { response?: { data?: { field?: unknown; message?: unknown } } })?.response?.data;
+  let data = (err as { response?: { data?: Record<string, unknown> } })?.response?.data;
   if (!data) {
     const detail = (err as { detail?: unknown })?.detail;
     if (typeof detail === 'string' && detail.trim().startsWith('{')) {
       try {
-        data = JSON.parse(detail) as { field?: unknown; message?: unknown };
+        data = JSON.parse(detail) as Record<string, unknown>;
       } catch {
         data = undefined;
       }
     }
   }
-  if (!data || typeof data.field !== 'string' || typeof data.message !== 'string') return null;
-  return { field: data.field, message: data.message };
+  if (!data) {
+    // `detail` is clipped: a long body does not parse. What requestFailure
+    // read out of the whole of it is kept beside it.
+    const { server, reason } = (err ?? {}) as { server?: unknown; reason?: unknown };
+    data = { message: server, reason };
+  }
+  if (typeof data.message !== 'string') return null;
+  return {
+    message: data.message,
+    ...(typeof data.field === 'string' ? { field: data.field } : {}),
+    ...(typeof data.reason === 'string' ? { reason: data.reason } : {}),
+  };
+}
+
+/**
+ * The field a server refusal is about (`{error, message, field}`), so a form
+ * can put the server's sentence under the right box. ⚠ A form shows one it has
+ * no box for some other way: a field it does not know is still a refusal.
+ */
+export function refusalField(err: unknown): { field: string; message: string } | null {
+  const r = refusalOf(err);
+  return r?.field === undefined ? null : { field: r.field, message: r.message };
 }

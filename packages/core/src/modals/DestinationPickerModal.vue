@@ -43,7 +43,7 @@ import { E2E_NAME_VIEW } from '../composables/useE2eNames';
 import Modal from './Modal.vue';
 import { useLocale } from '../composables/useLocale';
 import type { FileApi, ManagerResponse } from '../composables/useFileApi';
-import type { LocaleCode } from '../types/ExplorerConfig';
+import type { LocaleCode, SearchAccount } from '../types/ExplorerConfig';
 import { encryptedFolderTile, fileIconTile } from '../lib/fileIcons';
 import { useLookVars, type LookedNode } from '../lib/folderLook';
 import {
@@ -78,9 +78,10 @@ const props = defineProps<{
   moving?: string[];
   /**
    * Titles the dialog and names its confirm button. `save` is an app's
-   * save-as (`file.saveAs`, AppFrame): "Save here".
+   * save-as (`file.saveAs`, AppFrame): "Save here". `send` is a host's files
+   * (the desktop app's "Send to filex"): "Send here".
    */
-  mode?: 'move' | 'copy' | 'choose' | 'save';
+  mode?: 'move' | 'copy' | 'choose' | 'save' | 'send';
   /**
    * The dialog's title, when the caller has a better one than the mode's —
    * an app's save-as names the app and the file (security review UI-14:
@@ -108,11 +109,20 @@ const props = defineProps<{
    *  every vault. Inside a vault only that vault is a destination; outside,
    *  no vault is (docs/E2E-VAULT-FORMAT.md: that is an upload or a download). */
   vaultFrom?: string | null;
+  /** The accounts the answer may be in, `account` being the one these folders
+   *  are of. More than one draws them above the folders; choosing another is
+   *  the caller's to carry out (`account` event). */
+  accounts?: SearchAccount[];
+  account?: string;
+  /** The folder that was chosen last and could not take it, and why: said
+   *  while it is the one shown. It can be chosen again. */
+  refused?: { path: string; text: string } | null;
 }>();
 
 const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'pick', path: string): void;
+  (e: 'account', id: string): void;
 }>();
 
 const { t } = useLocale(() => props.locale);
@@ -285,6 +295,7 @@ const confirmLabel = computed(() => {
   if (props.mode === 'move') return t('destpicker.confirm.move');
   if (props.mode === 'copy') return t('destpicker.confirm.copy');
   if (props.mode === 'save') return t('destpicker.confirm.save');
+  if (props.mode === 'send') return t('destpicker.confirm.send');
   return pickingFile.value ? t('destpicker.confirm.choose_file') : t('destpicker.confirm.choose');
 });
 
@@ -359,6 +370,30 @@ function choose(): void {
     @close="emit('close')"
   >
     <div class="fe-destpick" data-testid="destpicker">
+      <div
+        v-if="(accounts?.length ?? 0) > 1"
+        class="fe-destpick__accounts"
+        role="group"
+        :aria-label="t('destpicker.accounts')"
+      >
+        <button
+          v-for="a in accounts"
+          :key="a.id"
+          type="button"
+          class="fe-destpick__account"
+          :class="{ 'is-current': a.id === account }"
+          :aria-pressed="a.id === account"
+          :disabled="busy"
+          :data-testid="'destpicker-account-' + a.id"
+          @click="emit('account', a.id)"
+        >
+          <span class="fe-destpick__accountdot" aria-hidden="true" :style="{ background: a.color }"></span>
+          <span class="fe-destpick__accounttext">
+            <bdi>{{ a.label }}</bdi>
+            <small v-if="a.detail"><bdi>{{ a.detail }}</bdi></small>
+          </span>
+        </button>
+      </div>
       <div class="fe-destpick__bar">
         <button
           type="button"
@@ -457,8 +492,11 @@ function choose(): void {
         </li>
       </ul>
 
+      <p v-if="refused && refused.path === at" class="fe-destpick__reason" role="alert" data-testid="destpicker-refused">
+        {{ refused.text }}
+      </p>
       <p
-        v-if="reason"
+        v-else-if="reason"
         class="fe-destpick__reason"
         :class="{ 'is-hint': !reasonIsRefusal }"
         data-testid="destpicker-reason"

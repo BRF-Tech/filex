@@ -484,6 +484,12 @@ are fixed. The redis pending set changes from a LIST to a SORTED SET, converted
 at startup with every queued operation preserved - ⚠ after which **downgrading
 is not supported**.
 
+Since 0.75 a job belongs to the server that took it, which confirms it in the
+database every ten seconds, so two servers never carry one job out twice
+([BACKEND.md → When the server stops](BACKEND.md#when-the-server-stops)). The
+order of jobs on the same paths is kept within one server only. File and WebDAV
+locks are in the database and hold on every server.
+
 **`/data` is per-instance.** Beyond the SQLite DB, each node keeps five things
 on local disk under `FILEX_DATA_DIR`:
 

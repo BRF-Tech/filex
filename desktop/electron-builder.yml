@@ -191,6 +191,18 @@ mac:
     - dmg
     - zip
   category: public.app-category.productivity
+  # What macOS shows when filex first asks for the camera (the picture dialog
+  # of an app allowed `ui:camera`, src/permissions.ts). Without the sentence
+  # macOS ends the app. The App Store copy takes it from here too. In Turkish:
+  # build/mac/tr.lproj.
+  extendInfo:
+    NSCameraUsageDescription: filex uses the camera when an app you allowed asks you to take pictures.
+  extraResources:
+    - from: build/mac/tr.lproj
+      to: tr.lproj
+  # electron-builder's own list and the camera: a signed app has a hardened
+  # runtime, which keeps the camera shut without its entitlement.
+  entitlements: build/entitlements.mac.plist
   # ── "Open with filex" ───────────────────────────────────────────────
   # CFBundleDocumentTypes: what shows up in Finder's "Open with" menu.
   #
@@ -401,6 +413,25 @@ appx:
 # is not higher than the last one.
 appxManifestCreated: scripts/appx-manifest.cjs
 
+# ── Mac App Store ────────────────────────────────────────────────────
+# Built on its own, never by `dist:mac`: `pnpm dist:mas` → `--mac mas
+# --universal`. The store takes one package per version, so it holds both CPUs
+# (scripts/fetch-cli.mjs --arch universal for the sync engine). Everything
+# under `mac:` applies too; this block says what differs. The app notices it is
+# a store copy (process.mas, src/channel.ts) and leaves out what the App
+# Sandbox does not allow.
+#
+# Two builds need no Apple account: `dist:mas:unsigned` (packed, not signed,
+# does not start on Apple silicon) and `dist:mas:adhoc` (sealed with the
+# entitlements below and no certificate, for a look on one's own Mac). With the
+# account: an "Apple Distribution" and a "3rd Party Mac Developer Installer"
+# certificate in CSC_LINK / CSC_INSTALLER_LINK, and `provisioningProfile`.
+mas:
+  entitlements: build/entitlements.mas.plist
+  entitlementsInherit: build/entitlements.mas.inherit.plist
+  hardenedRuntime: false
+  artifactName: ${productName}-app-store-${arch}.${ext}
+
 # ── Upgrading from the package that was called `filex` (≤ 0.43.x) ────
 # A different package NAME is a different package to dpkg and rpm: without
 # these, `apt install ./filex-desktop-amd64.deb` next to the old one fails on
@@ -605,6 +636,9 @@ snapcraft:
       # forum thread): a sync folder chosen there is refused with the command
       # until it is connected (src/snap-plugs.ts).
       - removable-media
+      # Pictures for an app allowed `ui:camera`. Manual as well: until
+      # `snap connect filex-app:camera` the camera dialog finds no camera.
+      - camera
       # ⚠⚠ NO `browser-support` plug with `allow-sandbox: true` (removed in
       # 0.52). 0.50 and 0.51 asked for one so Chromium could build its own
       # sandbox inside the snap. Snapcraft limits allow-sandbox to trusted
@@ -615,7 +649,7 @@ snapcraft:
       # build/linux/launcher.sh adds --no-sandbox in a snap as well: the wall
       # is the snap's strict confinement (AppArmor, seccomp, namespaces),
       # Snapcraft's advice for Electron apps. test/linux-launcher.test.ts and
-      # test/linux-desktop-entry.test.ts keep these four plugs and no more.
+      # test/linux-desktop-entry.test.ts keep these five plugs and no more.
 
 # ── auto-update feed ─────────────────────────────────────────────────
 # Generic (a plain static directory), NOT the GitHub provider: this repo's

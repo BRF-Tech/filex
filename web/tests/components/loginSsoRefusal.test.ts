@@ -82,6 +82,7 @@ describe('sign-in page after a refused SSO sign-in', () => {
     [{ error: 'oidc', reason: 'email_unverified' }, en.login.ssoRefused.email_unverified],
     [{ error: 'oidc', reason: 'account_pending' }, en.login.ssoRefused.account_pending],
     [{ error: 'oidc', reason: 'identity_mismatch' }, en.login.ssoRefused.identity_mismatch],
+    [{ error: 'oidc', reason: 'address_unconfirmed' }, en.login.ssoRefused.address_unconfirmed],
     [{ maintenance: '1', reason: 'tenant_suspended' }, en.login.ssoRefused.tenant_suspended],
     [{ maintenance: '1', reason: 'maintenance' }, en.login.ssoRefused.maintenance],
   ];

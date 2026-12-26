@@ -7,6 +7,7 @@
 import { ref } from 'vue';
 import type { Router } from 'vue-router';
 import {
+  API_KEYS_PLACE,
   appBase,
   notificationRoute,
   resolveNotificationTarget,
@@ -53,6 +54,19 @@ export async function openNotificationTarget(
     // A public share page is served by the backend, not by the SPA — a real
     // navigation, not a route.
     window.location.assign(shareHref(dest.token, appBase()));
+    return;
+  }
+
+  if (dest.kind === 'settings') {
+    // The dialog opens over the page on screen (useSettingsDeepLink): the
+    // folder the person stands in stays.
+    const here = router.currentRoute.value;
+    if (dest.pane === API_KEYS_PLACE && here.name !== 'explore') {
+      // The keys are a screen of the explorer: from any other page, there.
+      await router.push({ name: 'explore', query: { settings: dest.pane } });
+      return;
+    }
+    await router.push({ path: here.path, query: { ...here.query, settings: dest.pane }, hash: here.hash });
     return;
   }
 

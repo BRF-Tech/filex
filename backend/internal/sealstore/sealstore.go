@@ -69,11 +69,11 @@ func settingAAD(key string) string { return "settings:" + key }
 
 // pageSealed reports how the page that owns key seals it, for a value that
 // reaches the settings table some other way: with SealFor and "settings:<key>"
-// (the captcha's secret, the assistant's key), or with Seal and no additional
+// (the captcha's secret, the assistant's and the AI search's keys), or with Seal and no additional
 // data (an identity provider's secret field, internal/authsetup).
 func pageSealed(key string) (aad string, plainSeal, ok bool) {
 	switch key {
-	case "captcha.secret", "assistant.secret":
+	case "captcha.secret", "assistant.secret", "aisearch.secret":
 		return settingAAD(key), false, true
 	}
 	if strings.HasPrefix(key, "auth.") {

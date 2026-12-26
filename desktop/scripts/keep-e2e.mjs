@@ -328,8 +328,7 @@ try {
     st.accounts[0].syncRoot === root || st.syncFolders.length > 0);
 
   // ── the menu, on the real listing ────────────────────────────────
-  await win.evaluate(() => window.location.reload());
-  await win.waitForLoadState('domcontentloaded');
+  await win.reload({ waitUntil: 'domcontentloaded' });
   await win.waitForTimeout(2500);
   await skipTour(win);
   await openMenuOn(win, DIR);
@@ -385,8 +384,7 @@ try {
   // ── availability badges ──────────────────────────────────────────
   // Back to the storage listing first: the checks below are about rows that
   // live there, and the previous phase walked INTO the kept folder.
-  await win.evaluate(() => window.location.reload());
-  await win.waitForLoadState('domcontentloaded');
+  await win.reload({ waitUntil: 'domcontentloaded' });
   await win.waitForTimeout(2500);
   await skipTour(win);
   const badgeOf = (name) => win.evaluate((n) => {
@@ -455,8 +453,7 @@ try {
     `${fs.existsSync(path.join(root, STORAGE))} ${fs.existsSync(root)}`);
 
   // ── "Sync this folder…": a folder synced where the person picks (#481) ──
-  await win.evaluate(() => window.location.reload());
-  await win.waitForLoadState('domcontentloaded');
+  await win.reload({ waitUntil: 'domcontentloaded' });
   await win.waitForTimeout(2500);
   await skipTour(win);
   await openMenuOn(win, DIR);
@@ -523,8 +520,7 @@ try {
   // Back to the parent listing. A reload rather than history.back(): the
   // shell mounts the explorer fresh, which is also one more proof that the
   // kept state survives a restart of the window.
-  await win.evaluate(() => window.location.reload());
-  await win.waitForLoadState('domcontentloaded');
+  await win.reload({ waitUntil: 'domcontentloaded' });
   await win.waitForTimeout(2500);
   await skipTour(win);
   await openMenuOn(win, DIR);

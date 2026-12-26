@@ -9,6 +9,8 @@
 //	                               "antivirus":{ … see protectionAntivirusStatus }}
 //	PATCH /api/admin/protection → {trash_retention_days?, versions_keep_n?,
 //	                               share_max_ttl_days?, drafts_limit?,
+//	                               file_check_enabled?, file_check_mb_per_second?,
+//	                               file_check_every_days?,
 //	                               av_save_scan_window_minutes?,
 //	                               av_max_scan_mb?, av_enabled?, av_mode?,
 //	                               av_clamd_addr?}
@@ -50,6 +52,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -61,6 +64,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/dbsetting"
 	"github.com/brf-tech/filex/backend/internal/drafts"
+	"github.com/brf-tech/filex/backend/internal/filecheck"
 	"github.com/brf-tech/filex/backend/internal/share"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 	"github.com/brf-tech/filex/backend/internal/trash"
@@ -124,6 +128,109 @@ type protectionResponse struct {
 	DraftsLimitMin int                       `json:"drafts_limit_min"`
 	DraftsLimitMax int                       `json:"drafts_limit_max"`
 	Antivirus      protectionAntivirusStatus `json:"antivirus"`
+	FileCheck      protectionFileCheck       `json:"file_check"`
+}
+
+// protectionFileCheck is the file check (internal/filecheck): its settings
+// with their bounds, where the latest pass is, and what it found.
+type protectionFileCheck struct {
+	Enabled        bool `json:"enabled"`
+	MBPerSecond    int  `json:"mb_per_second"`
+	MBPerSecondMin int  `json:"mb_per_second_min"`
+	MBPerSecondMax int  `json:"mb_per_second_max"`
+	EveryDays      int  `json:"every_days"`
+	EveryDaysMin   int  `json:"every_days_min"`
+	EveryDaysMax   int  `json:"every_days_max"`
+
+	// Running is a pass under way AND the switch on: one switched off keeps
+	// its place, it does not run.
+	Running    bool       `json:"running"`
+	StartedAt  *time.Time `json:"started_at,omitempty"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+	Files      int64      `json:"files"`
+	Bytes      int64      `json:"bytes"`
+	Recorded   int64      `json:"recorded"`
+	Unread     int64      `json:"unread"`
+	Skipped    int64      `json:"skipped"`
+	// LeftOut names the storages the pass left out: they did not answer.
+	LeftOut []string `json:"left_out"`
+
+	// DamagedTotal counts every finding; Damaged is the newest of them.
+	DamagedTotal int                     `json:"damaged_total"`
+	Damaged      []protectionDamagedFile `json:"damaged"`
+}
+
+type protectionDamagedFile struct {
+	ID        int64     `json:"id"`
+	StorageID int64     `json:"storage_id"`
+	Storage   string    `json:"storage"`
+	Path      string    `json:"path"`
+	Name      string    `json:"name"`
+	Size      int64     `json:"size"`
+	Expected  string    `json:"expected"`
+	Found     string    `json:"found"`
+	FoundAt   time.Time `json:"found_at"`
+	CheckedAt time.Time `json:"checked_at"`
+}
+
+// protectionDamagedShown is how many findings one answer carries.
+const protectionDamagedShown = 200
+
+func (h *Protection) fileCheck(ctx context.Context) (protectionFileCheck, error) {
+	st := filecheck.LoadState(ctx, h.Store)
+	on := filecheck.EnabledSetting.Resolve(ctx, h.Store)
+	out := protectionFileCheck{
+		Enabled:        on,
+		MBPerSecond:    filecheck.RateSetting.Resolve(ctx, h.Store),
+		MBPerSecondMin: filecheck.RateSetting.Min,
+		MBPerSecondMax: filecheck.RateSetting.Max,
+		EveryDays:      filecheck.EveryDaysSetting.Resolve(ctx, h.Store),
+		EveryDaysMin:   filecheck.EveryDaysSetting.Min,
+		EveryDaysMax:   filecheck.EveryDaysSetting.Max,
+		Running:        on && st.Running(),
+		Files:          st.Files,
+		Bytes:          st.Bytes,
+		Recorded:       st.Recorded,
+		Unread:         st.Unread,
+		Skipped:        st.Skipped,
+		LeftOut:        []string{},
+		Damaged:        []protectionDamagedFile{},
+	}
+	if !st.StartedAt.IsZero() {
+		out.StartedAt = &st.StartedAt
+	}
+	if !st.FinishedAt.IsZero() {
+		out.FinishedAt = &st.FinishedAt
+	}
+	found, total, err := h.Store.ListFileDamage(ctx, protectionDamagedShown)
+	if err != nil {
+		return out, err
+	}
+	out.DamagedTotal = total
+	if len(found) == 0 && len(st.Left) == 0 {
+		return out, nil
+	}
+	names := map[int64]string{}
+	storages, err := h.Store.ListStorages(ctx)
+	if err != nil {
+		return out, err
+	}
+	for _, s := range storages {
+		names[s.ID] = s.Name
+	}
+	for _, id := range st.Left {
+		if name := names[id]; name != "" { // "": deleted since
+			out.LeftOut = append(out.LeftOut, name)
+		}
+	}
+	for _, d := range found {
+		out.Damaged = append(out.Damaged, protectionDamagedFile{
+			ID: d.NodeID, StorageID: d.StorageID, Storage: names[d.StorageID],
+			Path: d.Path, Name: d.Name, Size: d.Size, Expected: d.Expected, Found: d.Found,
+			FoundAt: time.Unix(d.FoundAt, 0).UTC(), CheckedAt: time.Unix(d.CheckedAt, 0).UTC(),
+		})
+	}
+	return out, nil
 }
 
 type protectionAntivirusStatus struct {
@@ -198,7 +305,7 @@ func (h *Protection) Get(w http.ResponseWriter, r *http.Request) {
 	if !requireSupertenant(w, r, protectionIsInstanceWide) {
 		return
 	}
-	writeJSON(w, http.StatusOK, h.snapshot(r))
+	h.answer(w, r)
 }
 
 // protectionPatch is the PATCH body; pointer fields distinguish "absent"
@@ -210,6 +317,11 @@ type protectionPatch struct {
 	// DraftsLimit is validated against drafts.LimitSetting and refused when
 	// out of range, like the antivirus numbers below.
 	DraftsLimit *int `json:"drafts_limit"`
+	// The file check: the switch, and two numbers validated like the others.
+	// All three reach a pass that is running.
+	FileCheckEnabled     *bool `json:"file_check_enabled"`
+	FileCheckMBPerSecond *int  `json:"file_check_mb_per_second"`
+	FileCheckEveryDays   *int  `json:"file_check_every_days"`
 	// AVSaveScanWindowMinutes is validated against antivirus.SaveWindowSetting
 	// bounds and REFUSED when out of range, rather than being clamped: an
 	// operator typing 5 must be told no while they are looking at the form.
@@ -244,7 +356,8 @@ func (h *Protection) Patch(w http.ResponseWriter, r *http.Request) {
 	if req.TrashRetentionDays == nil && req.VersionsKeepN == nil &&
 		req.ShareMaxTTLDays == nil && req.DraftsLimit == nil && req.AVSaveScanWindowMinutes == nil &&
 		req.AVMaxScanMB == nil && req.AVEnabled == nil && req.AVMode == nil &&
-		req.AVClamdAddr == nil {
+		req.AVClamdAddr == nil && req.FileCheckEnabled == nil &&
+		req.FileCheckMBPerSecond == nil && req.FileCheckEveryDays == nil {
 		// `{"trash_retention_days": null}` - an emptied number box - too.
 		writeJSON(w, http.StatusBadRequest, map[string]string{
 			"error":   "no fields to update",
@@ -265,6 +378,8 @@ func (h *Protection) Patch(w http.ResponseWriter, r *http.Request) {
 		{"trash_retention_days", req.TrashRetentionDays, protRetentionMin, protRetentionMax, nil},
 		{"versions_keep_n", req.VersionsKeepN, protKeepNMin, protKeepNMax, nil},
 		{"drafts_limit", req.DraftsLimit, drafts.LimitSetting.Min, drafts.LimitSetting.Max, &drafts.LimitSetting},
+		{"file_check_mb_per_second", req.FileCheckMBPerSecond, filecheck.RateSetting.Min, filecheck.RateSetting.Max, &filecheck.RateSetting},
+		{"file_check_every_days", req.FileCheckEveryDays, filecheck.EveryDaysSetting.Min, filecheck.EveryDaysSetting.Max, &filecheck.EveryDaysSetting},
 		{"av_save_scan_window_minutes", req.AVSaveScanWindowMinutes, antivirus.SaveWindowSetting.Min, antivirus.SaveWindowSetting.Max, &antivirus.SaveWindowSetting},
 		{"av_max_scan_mb", req.AVMaxScanMB, antivirus.MaxScanSetting.Min, antivirus.MaxScanSetting.Max, &antivirus.MaxScanSetting},
 	} {
@@ -347,6 +462,24 @@ func (h *Protection) Patch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if v := req.FileCheckMBPerSecond; v != nil {
+		if err := h.Store.UpsertSetting(r.Context(), filecheck.RateSetting.Key, strconv.Itoa(*v)); err != nil {
+			writeInternal(w, r, "Patch", err)
+			return
+		}
+	}
+	if v := req.FileCheckEveryDays; v != nil {
+		if err := h.Store.UpsertSetting(r.Context(), filecheck.EveryDaysSetting.Key, strconv.Itoa(*v)); err != nil {
+			writeInternal(w, r, "Patch", err)
+			return
+		}
+	}
+	if v := req.FileCheckEnabled; v != nil {
+		if err := h.Store.UpsertSetting(r.Context(), filecheck.EnabledSetting.Key, dbsetting.FormatBool(*v)); err != nil {
+			writeInternal(w, r, "Patch", err)
+			return
+		}
+	}
 	if v := req.AVSaveScanWindowMinutes; v != nil {
 		if err := h.Store.UpsertSetting(r.Context(), antivirus.SaveWindowSetting.Key, strconv.Itoa(*v)); err != nil {
 			writeInternal(w, r, "Patch", err)
@@ -377,7 +510,20 @@ func (h *Protection) Patch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, h.snapshot(r))
+	h.answer(w, r)
+}
+
+// answer writes the fresh GET shape. The list of damaged files that could not
+// be read is an error, never an empty list: that would say every file is fine.
+func (h *Protection) answer(w http.ResponseWriter, r *http.Request) {
+	fc, err := h.fileCheck(r.Context())
+	if err != nil {
+		writeInternal(w, r, "Get", err)
+		return
+	}
+	out := h.snapshot(r)
+	out.FileCheck = fc
+	writeJSON(w, http.StatusOK, out)
 }
 
 // snapshot assembles the response from the settings table + the live

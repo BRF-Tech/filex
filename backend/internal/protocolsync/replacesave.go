@@ -41,7 +41,9 @@ package protocolsync
 //   - one person took them all (the actor of each request: auth.UserFrom, or
 //     the actor a background surface names); steps with no actor are never
 //     joined;
-//   - within ReplaceWindow of each other;
+//   - within ReplaceWindow of each other, the time the new copy's own upload
+//     took left out (UploadBegan): the document may have left its name up to
+//     the window before that upload began;
 //   - on one storage, through one catalogue (the journal is kept per store);
 //   - files only: a folder is never a document's previous content;
 //   - the document left its name by a rename that was then deleted, or by a
@@ -91,22 +93,27 @@ import (
 	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
-// ReplaceWindow is how far apart the steps of one save may be.
+// ReplaceWindow is how far apart the steps of one save may be, an upload among
+// them counted from where it began and not for as long as it takes (upload).
 //
-// Office takes its four steps within a second. rclone's file cache uploads
-// the new copy after its write-back delay (5 s by default) and then for as
-// long as the upload takes; two minutes covers a document of about a hundred
-// megabytes over a link of a megabyte a second. It is short on purpose: the
-// window is also how long after a person renamed and deleted a file a new
-// file they put on its name is taken for its next save.
+// Office takes its four steps within a second. rclone's file cache begins to
+// upload the new copy after its write-back delay (5 s by default). It is short
+// on purpose: the window is also how long after a person renamed and deleted a
+// file a new file they put on its name is taken for its next save. Counted
+// from the end of the upload, a document of a few hundred megabytes over an
+// ordinary line was a new document at every save, its history in the trash.
 var ReplaceWindow = 2 * time.Minute
+
+// replaceKept is how long a step is remembered for an upload that is still
+// running. What may be joined is ReplaceWindow's to say, not this.
+const replaceKept = 24 * time.Hour
 
 // replaceNow is the journal's clock.
 var replaceNow = time.Now
 
-// replaceStepsMax bounds one journal. Steps older than ReplaceWindow go at
-// every record; the bound is for a burst inside the window (a sync of
-// thousands of files), where the oldest go first.
+// replaceStepsMax bounds one journal. Steps older than replaceKept go at every
+// record; the bound is for a burst (a sync of thousands of files), where the
+// oldest go first.
 const replaceStepsMax = 4096
 
 type stepKind uint8
@@ -120,7 +127,8 @@ const (
 // step is one thing a person did to one file.
 //
 //   - created: a new file at `to` (born: its row's created_at, so a row id
-//     reused by another catalogue is not taken for this one);
+//     reused by another catalogue is not taken for this one), whose upload
+//     began at `began`;
 //   - moved: from `from` to `to`;
 //   - trashed: from `from` into the trash at `to`; replacing when a WebDAV
 //     MOVE or COPY trashed it to put another file on its name.
@@ -131,7 +139,36 @@ type step struct {
 	from, to  string
 	actor     int64
 	at        time.Time
+	began     time.Time
 	replacing bool
+}
+
+type uploadBeganKey struct{}
+
+// UploadBegan marks ctx as the write of a file whose upload began at t: when
+// the client opened it, not when its last byte had come. A door that receives
+// a file for as long as its client's line needs says so, and hands ctx to the
+// write it ends in (Write, or the write hook).
+func UploadBegan(ctx context.Context, t time.Time) context.Context {
+	return context.WithValue(ctx, uploadBeganKey{}, t)
+}
+
+func beganOf(ctx context.Context) time.Time {
+	t, _ := ctx.Value(uploadBeganKey{}).(time.Time)
+	return t
+}
+
+// upload is one new copy's arrival. The zero value is none.
+type upload struct{ began, landed time.Time }
+
+// since is the earliest moment a step of the save this upload belongs to may
+// have been at. The upload has to have ended inside the window itself.
+func (u upload) since(now time.Time) time.Time {
+	from := now
+	if !u.began.IsZero() && u.began.Before(now) && now.Sub(u.landed) <= ReplaceWindow {
+		from = u.began
+	}
+	return from.Add(-ReplaceWindow)
 }
 
 // journalKey scopes the steps: one storage, in one catalogue. The catalogue
@@ -188,13 +225,13 @@ func isReplacing(ctx context.Context) bool {
 }
 
 // record appends one step, stamped now, and lets every journal forget what is
-// older than the window. The stamp is taken under the lock, so every journal
+// older than replaceKept. The stamp is taken under the lock, so every journal
 // is in time order (withSteps searches it).
 func record(k journalKey, s step) {
 	journal.Lock()
 	defer journal.Unlock()
 	s.at = replaceNow()
-	cutoff := s.at.Add(-ReplaceWindow)
+	cutoff := s.at.Add(-replaceKept)
 	for key, steps := range journal.steps {
 		i := 0
 		for i < len(steps) && steps[i].at.Before(cutoff) {
@@ -217,22 +254,22 @@ func record(k journalKey, s step) {
 	journal.steps[k] = steps
 }
 
-// withSteps runs f on k's steps inside the window, oldest first, under the
-// journal's lock and without a copy: f must not keep the slice or call back
-// into the journal. Steps are recorded in time order, so the window is a
-// suffix.
-func withSteps(k journalKey, f func(steps []step)) {
+// withSteps runs f on k's steps inside the window (u.since), oldest first,
+// under the journal's lock and without a copy: f must not keep the slice or
+// call back into the journal. Steps are recorded in time order, so the window
+// is a suffix.
+func withSteps(k journalKey, u upload, f func(steps []step)) {
 	journal.Lock()
 	defer journal.Unlock()
 	steps := journal.steps[k]
-	cutoff := replaceNow().Add(-ReplaceWindow)
+	cutoff := u.since(replaceNow())
 	i := sort.Search(len(steps), func(i int) bool { return !steps[i].at.Before(cutoff) })
 	f(steps[i:])
 }
 
 // lastMoveOf is node's latest move in k inside the window.
-func lastMoveOf(k journalKey, node int64) (mv step, ok bool) {
-	withSteps(k, func(steps []step) { mv, ok = lastMove(steps, node) })
+func lastMoveOf(k journalKey, u upload, node int64) (mv step, ok bool) {
+	withSteps(k, u, func(steps []step) { mv, ok = lastMove(steps, node) })
 	return mv, ok
 }
 
@@ -255,7 +292,7 @@ func noteCreated(ctx context.Context, storageID int64, node *model.Node, _ strin
 	}
 	record(journalKey{storage: storageID}, step{
 		kind: stepCreated, node: node.ID, born: node.CreatedAt,
-		to: NormalizePath(node.Path), actor: actor,
+		to: NormalizePath(node.Path), actor: actor, began: beganOf(ctx),
 	})
 }
 
@@ -282,9 +319,10 @@ func lastMove(steps []step, node int64) (step, bool) {
 	return step{}, false
 }
 
-// createdAt reports whether n was created at rel by actor inside the window.
-func createdAt(st *model.Storage, n *model.Node, rel string, actor int64) (found bool) {
-	withSteps(journalKey{storage: st.ID}, func(steps []step) {
+// createdAt reports whether n was created at rel by actor inside the window,
+// and the upload it came by.
+func createdAt(st *model.Storage, n *model.Node, rel string, actor int64) (u upload, found bool) {
+	withSteps(journalKey{storage: st.ID}, upload{}, func(steps []step) {
 		for i := len(steps) - 1; i >= 0; i-- {
 			s := steps[i]
 			if s.kind != stepCreated || s.node != n.ID || s.to != rel || s.actor != actor {
@@ -293,40 +331,45 @@ func createdAt(st *model.Storage, n *model.Node, rel string, actor int64) (found
 			if !s.born.IsZero() && !n.CreatedAt.IsZero() && !s.born.Equal(n.CreatedAt) {
 				continue
 			}
-			found = true
+			u, found = upload{began: s.began, landed: s.at}, true
 			return
 		}
 	})
-	return found
+	return u, found
 }
 
 // newAt reports whether n, standing at rel, is a file actor made inside the
-// window: created there, or created elsewhere and moved there by them.
-func (s *Syncer) newAt(st *model.Storage, n *model.Node, rel string, actor int64) bool {
+// window: created there, or created elsewhere and moved there by them. u is the
+// upload it came by.
+func (s *Syncer) newAt(st *model.Storage, n *model.Node, rel string, actor int64) (u upload, ok bool) {
 	if n == nil || n.Type != model.NodeTypeFile || n.TransferState == model.TransferStateStaged {
-		return false
+		return upload{}, false
 	}
-	if createdAt(st, n, rel, actor) {
-		return true
+	if u, ok := createdAt(st, n, rel, actor); ok {
+		return u, true
 	}
 	scope, ok := scopeOf(s.Store)
 	if !ok {
-		return false
+		return upload{}, false
 	}
-	mv, ok := lastMoveOf(journalKey{store: scope, storage: st.ID}, n.ID)
-	return ok && mv.to == rel && mv.actor == actor && createdAt(st, n, mv.from, actor)
+	mv, ok := lastMoveOf(journalKey{store: scope, storage: st.ID}, upload{}, n.ID)
+	if !ok || mv.to != rel || mv.actor != actor {
+		return upload{}, false
+	}
+	return createdAt(st, n, mv.from, actor)
 }
 
-// departure is a document that left rel by actor's hand inside the window and
+// departure is a document that left rel by actor's hand inside the window of u,
+// the upload of what is there now, and
 // went to the trash: renamed away and then deleted, or trashed by a request
 // that replaced it. It answers the trash step (from: where it was trashed
 // from, to: its trash key).
-func (s *Syncer) departure(st *model.Storage, rel string, actor, except int64) (found step, ok bool) {
+func (s *Syncer) departure(st *model.Storage, rel string, u upload, actor, except int64) (found step, ok bool) {
 	scope, scoped := scopeOf(s.Store)
 	if !scoped {
 		return step{}, false
 	}
-	withSteps(journalKey{store: scope, storage: st.ID}, func(steps []step) {
+	withSteps(journalKey{store: scope, storage: st.ID}, u, func(steps []step) {
 		for i := len(steps) - 1; i >= 0; i-- {
 			t := steps[i]
 			if t.kind != stepTrashed || t.actor != actor || t.node == except {
@@ -397,13 +440,20 @@ func (s *Syncer) trashedAsSave(ctx context.Context, st *model.Storage, old *mode
 	if actor <= 0 || !ok || old.Type != model.NodeTypeFile || !writehook.KeepsAsVersion() {
 		return false
 	}
-	mv, ok := lastMoveOf(journalKey{store: scope, storage: st.ID}, old.ID)
+	// The move is looked for as far back as steps are kept: how long ago it
+	// may have been is known once the new copy's upload is.
+	k := journalKey{store: scope, storage: st.ID}
+	mv, ok := lastMoveOf(k, upload{began: time.Unix(1, 0), landed: replaceNow()}, old.ID)
 	if !ok || mv.to != from || mv.actor != actor {
 		return false
 	}
 	home := mv.from
 	copyNode, _ := s.Store.GetNodeByPath(ctx, st.ID, pathkey.Hash(st.ID, home))
-	if copyNode == nil || copyNode.ID == old.ID || !s.newAt(st, copyNode, home, actor) {
+	if copyNode == nil || copyNode.ID == old.ID {
+		return false
+	}
+	u, ok := s.newAt(st, copyNode, home, actor)
+	if !ok || mv.at.Before(u.since(replaceNow())) {
 		return false
 	}
 	trashed := s.inTrash(ctx, step{node: old.ID, from: from, to: key})
@@ -427,8 +477,12 @@ func (s *Syncer) arrivedAsSave(ctx context.Context, st *model.Storage, n *model.
 	if actor <= 0 || !writehook.KeepsAsVersion() {
 		return false
 	}
-	t, ok := s.departure(st, dst, actor, n.ID)
-	if !ok || !s.newAt(st, n, src, actor) {
+	u, ok := s.newAt(st, n, src, actor)
+	if !ok {
+		return false
+	}
+	t, ok := s.departure(st, dst, u, actor, n.ID)
+	if !ok {
 		return false
 	}
 	old := s.inTrash(ctx, t)
@@ -454,8 +508,16 @@ func (s *Syncer) writtenAsSave(ctx context.Context, st *model.Storage, rel strin
 		return nil, false
 	}
 	dst := NormalizePath(rel)
-	t, ok := s.departure(st, dst, actor, 0)
+	t, ok := s.departure(st, dst, upload{began: beganOf(ctx), landed: replaceNow()}, actor, 0)
 	if !ok {
+		return nil, false
+	}
+	// The name is asked about again once it is held (nameturn.Rows): somebody
+	// else's rename may be bringing its row to it, and the document is asked
+	// for under it too, because a second write that ends the same save takes
+	// it back only once.
+	defer nameturn.Rows.Wait(st.ID, dst)()
+	if there, _ := s.Store.GetNodeByPath(ctx, st.ID, pathkey.Hash(st.ID, dst)); there != nil {
 		return nil, false
 	}
 	old := s.inTrash(ctx, t)
@@ -592,7 +654,10 @@ func (s *Syncer) planOverwrite(ctx context.Context, st *model.Storage, srcRel, d
 		return ctx, nil
 	}
 	copyNode, _ := s.Store.GetNodeByPath(ctx, st.ID, pathkey.Hash(st.ID, srcClean))
-	if copyNode == nil || copyNode.ID == doc.ID || !s.newAt(st, copyNode, srcClean, actor) {
+	if copyNode == nil || copyNode.ID == doc.ID {
+		return ctx, nil
+	}
+	if _, isNew := s.newAt(st, copyNode, srcClean, actor); !isNew {
 		return ctx, nil
 	}
 	if err := writehook.BeforeOverwrite(ctx, st.ID, dstClean); err != nil {

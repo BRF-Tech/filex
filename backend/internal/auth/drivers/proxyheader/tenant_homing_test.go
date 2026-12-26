@@ -142,7 +142,9 @@ func TestProxyHeader_SingleTenantUnaffected(t *testing.T) {
 	assert.Equal(t, u.ID, u2.ID)
 }
 
-// TestProxyHeader_ExistingAccountIsNeverRehomed — homing happens at CREATE.
+// TestProxyHeader_ExistingAccountIsNeverRehomed — homing happens at CREATE,
+// and another tenant's address neither moves an account nor opens it
+// (Driver.reaches).
 func TestProxyHeader_ExistingAccountIsNeverRehomed(t *testing.T) {
 	d, store := initDriverWithStore(t, map[string]any{"multi_tenant": true})
 	mine := phSeedProvider(t, store, "globex", "globex.example.com")
@@ -152,7 +154,9 @@ func TestProxyHeader_ExistingAccountIsNeverRehomed(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, mine, *u1.ProviderID)
 
-	u2, err := d.Authenticate(phRequest("initech.example.com", "ayse@globex.example.com"))
+	_, err = d.Authenticate(phRequest("initech.example.com", "ayse@globex.example.com"))
+	assert.Same(t, auth.ErrUnauthorized, err, "another tenant's address opens nobody's account")
+	u2, err := d.Authenticate(phRequest("globex.example.com", "ayse@globex.example.com"))
 	require.NoError(t, err)
 	assert.Equal(t, u1.ID, u2.ID)
 	require.NotNil(t, u2.ProviderID)

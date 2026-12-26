@@ -62,6 +62,8 @@ const lookOf = useLookVars();
 const folders = useSavedSearches();
 const props = defineProps<{
   open: boolean;
+  /** Offer "Import from Nextcloud" (`capabilities.imports`). */
+  canImport?: boolean;
   locale: LocaleCode;
   files: FileNode[];
   viewMode: ViewMode;
@@ -120,6 +122,7 @@ const emit = defineEmits<{
   (e: 'split-toggle'): void;
   /* #236 — the operations center, opened whether or not its badge is up */
   (e: 'open-operations'): void;
+  (e: 'import-cloud'): void;
 }>();
 
 const { t, nodeDisplayName, homeFolderName } = useLocale(() => props.locale);
@@ -256,6 +259,7 @@ const commandItems = computed<PaletteItem[]>(() => {
     /* #236 — the badge floats only while something is on show; the panel,
        with its history, is always one command away. */
     { command: 'open-operations', label: t('cmd.operations'), icon: 'progress', enabled: true },
+    { command: 'import-cloud', label: t('drive.new.import'), icon: 'import-cloud', enabled: props.canImport === true },
   ];
   return defs
     .filter((d) => d.enabled && matchScore(d.label, q) >= 0)
@@ -586,6 +590,7 @@ function choose(item?: PaletteItem) {
       case 'split-toggle': emit('split-toggle'); break;
       /* #236 */
       case 'open-operations': emit('open-operations'); break;
+      case 'import-cloud': emit('import-cloud'); break;
     }
   }
 }

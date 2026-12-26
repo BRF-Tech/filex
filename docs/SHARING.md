@@ -73,7 +73,8 @@ link - a ticket you copy out of your browser is already spent or about to be.
 ## Share links (download)
 
 **Create.** Explorer → **Share**: the **Link sharing** switch at the top makes
-the link, with the settings under **Link options** (PIN, expiry, download limit).
+the link, with the settings under **Link options** (PIN, expiry, download limit,
+and whether you are told of the first download).
 ⚠ **One link per item from this dialog.** With a link already on, the button
 under the options reads **Replace the link with these settings**: it revokes the
 link and makes a new one - a new address, the old one stops working - rather
@@ -127,6 +128,7 @@ creator and an administrator can read it back - see
 | `expires_in` | The link's life in **seconds**, counted on the server's clock. What the share dialog sends: a moment worked out on the visitor's own clock drifted with it. |
 | `expires_at` | Absolute expiry (RFC3339); wins over `expires_in`. Either is capped by the **maximum link life** (below). |
 | `max_downloads` | Auto-expire after N downloads. |
+| `notify_download` | One notification to the link's creator when it is **first** downloaded (default `false`; the dialog's **Tell me when it is first downloaded**). See [below](#told-when-a-link-is-downloaded). |
 
 **Every new link has a maximum life.** The admin sets it under **Protection →
 Share links** (`share.max_ttl_days`, default **7 days**, `0` = no ceiling;
@@ -256,6 +258,29 @@ the requester whose link it was, and releases the document. Nothing is sent to
 the app; it is woken and asks (see APP-PLUGINS-API.md → `share_state`).
 Revoking a link also ends at once any stream an app's viewer is playing on it
 ([below](#a-file-opened-in-an-app-on-the-link-063)).
+
+### Told when a link is downloaded
+
+A link made with **Tell me when it is first downloaded** (`notify_download`)
+sends its creator one notification, `share.downloaded`, at its first download -
+in the bell and wherever their notifications go. Off unless switched on, one
+link at a time, and only once: the second download tells nobody, and downloads
+that start together make one notification.
+
+- **A download** is the file taken, a folder's ZIP, or one file taken out of a
+  shared folder. The link's page, a preview (`?inline=1`), a gallery tile, an
+  app's viewer and the "preparing" page are not, nor is a download the storage
+  never answered.
+- **On an S3 storage with presigned URLs turned on**, the download is a redirect
+  to the bucket and the notification goes out with the redirect: filex does not
+  see what the bucket answers, so a download the bucket then refuses has
+  already been counted.
+- **Whoever takes it first counts.** Your own download of the link is a first
+  download too, and so is a mail or chat link scanner's that fetches the file.
+- The notification names the shared item and nothing about the visitor: not
+  who it was, and not an address.
+- It is chosen when the link is made; to change it, replace the link. A file
+  request has its own notice (`drop.received`).
 
 ### Dragging a file from the link's page to the desktop (0.67)
 

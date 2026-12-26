@@ -1,4 +1,8 @@
 // Package postgres_migrations exposes the Postgres migration files.
+//
+// ⚠ There is no 00160, and there will be none: goose runs without
+// allow-missing, so a number below the last one released is refused by every
+// installation that has gone past it.
 package postgres_migrations
 
 import "embed"

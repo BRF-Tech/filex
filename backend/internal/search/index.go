@@ -356,6 +356,22 @@ func storedContent(bx bleve.Index, id string) (content, sig string) {
 	return content, sig
 }
 
+// StoredContent is the text the index holds of a file and the content
+// fingerprint it was extracted from: "" and "" when it holds none. For a
+// reader that works on text already extracted (internal/aisearch) and must not
+// read the file a second time.
+func (i *Index) StoredContent(id int64) (content, sig string) {
+	if i == nil {
+		return "", ""
+	}
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	if i.bleve == nil {
+		return "", ""
+	}
+	return storedContent(i.bleve, strconv.FormatInt(id, 10))
+}
+
 // DeleteNode removes a node from the index.
 func (i *Index) DeleteNode(_ context.Context, id int64) error {
 	docID := strconv.FormatInt(id, 10)
@@ -383,6 +399,9 @@ const (
 	ScopeAll     Scope = "all"     // names + content, name hits ranked first
 	ScopeName    Scope = "name"    // filenames/paths only (legacy behavior)
 	ScopeContent Scope = "content" // extracted file content only
+	// ScopeMeaning is not a scope of this index: the question is answered by
+	// the AI search (internal/aisearch), where an administrator turned it on.
+	ScopeMeaning Scope = "meaning"
 )
 
 // ParseScope maps a request string onto a Scope (default: all).
@@ -392,6 +411,8 @@ func ParseScope(s string) Scope {
 		return ScopeName
 	case string(ScopeContent):
 		return ScopeContent
+	case string(ScopeMeaning):
+		return ScopeMeaning
 	default:
 		return ScopeAll
 	}

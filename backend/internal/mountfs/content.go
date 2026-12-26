@@ -82,12 +82,16 @@ type content struct {
 	dirty bool // the spool is newer than the server
 	// writers are the programs that wrote since the last save.
 	writers map[int]struct{}
-	// ending counts the closes that have not uploaded what they have to yet,
-	// ended says when one has. sent is when the last upload began.
+	// ending counts the saves and closes that have not uploaded what they have
+	// to yet, ended says when one has. sent is when the last upload began.
 	ending  int
 	ended   *sync.Cond
 	sent    time.Time
 	touched time.Time
+	// writing counts the open files that may write. born is when the file was
+	// made here, zero for one that was there before.
+	writing int
+	born    time.Time
 	gone    bool  // deleted through this mount: never saved again
 	failed  error // the last save's
 
@@ -119,6 +123,13 @@ func (f *FS) OpenFile(ctx context.Context, p string, flags int) (*File, error) {
 	write := flags&writeFlags != 0
 	if write && f.cfg.ReadOnly {
 		return nil, errReadOnly
+	}
+	if write {
+		// Before the version is asked: what the one who had it saved last has to
+		// be in it.
+		if err := f.locks.take(ctx, normalize(p)); err != nil {
+			return nil, err
+		}
 	}
 	// What this mount has not uploaded yet is newer than anything the server
 	// could say about the file.
@@ -166,7 +177,7 @@ func (f *FS) CreateFile(ctx context.Context, p string, flags int) (*File, error)
 		return nil, err
 	}
 	f.ledger.create(normalize(p), by)
-	c := &content{fs: f, path: normalize(p), spool: sp, dirty: true, touched: time.Now()}
+	c := &content{fs: f, path: normalize(p), spool: sp, dirty: true, touched: time.Now(), born: time.Now()}
 	f.openMu.Lock()
 	defer f.openMu.Unlock()
 	return f.register(c, flags, by), nil
@@ -201,6 +212,9 @@ func (c *content) open(flags, by int) *File {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.refs++
+	if h.write {
+		c.writing++
+	}
 	if h.write && !h.append {
 		c.placed++
 	}
@@ -607,6 +621,7 @@ func (h *File) Save(ctx context.Context) error {
 		return nil
 	}
 	c := h.c
+	defer c.ends()()
 	c.wr.Lock()
 	defer c.wr.Unlock()
 	c.mu.Lock()
@@ -616,6 +631,19 @@ func (h *File) Save(ctx context.Context) error {
 		return nil
 	}
 	return c.save(ctx)
+}
+
+// ends counts one save or close in, until the function it answers is called.
+func (c *content) ends() (done func()) {
+	c.mu.Lock()
+	c.ending++
+	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		c.ending--
+		c.ended.Broadcast()
+		c.mu.Unlock()
+	}
 }
 
 // Close ends the open file, uploading what is not uploaded yet. Bytes that
@@ -628,21 +656,19 @@ func (h *File) Close(ctx context.Context) error {
 	c, f := h.c, h.c.fs
 	var err error
 	if h.write || c.alone() {
-		c.mu.Lock()
-		c.ending++
-		c.mu.Unlock()
+		done := c.ends()
 		c.wr.Lock()
 		err = c.save(ctx)
 		c.wr.Unlock()
-		c.mu.Lock()
-		c.ending--
-		c.ended.Broadcast()
-		c.mu.Unlock()
+		done()
 	}
 
 	f.openMu.Lock()
 	c.mu.Lock()
 	c.refs--
+	if h.write {
+		c.writing--
+	}
 	if h.write && !h.append {
 		c.placed--
 	}
@@ -715,7 +741,8 @@ func (f *FS) hold(p string) (held []*content, release func()) {
 // on the server.
 //
 // ⚠ Windows closes a file after CloseHandle has returned, so a program renames
-// the document out of the way while its new copy is still being uploaded.
+// the document out of the way while its new copy is still being uploaded, by
+// the Flush that comes before the Release (Save) or by the Release (Close).
 // Without the wait the document would have no name on the server for as long as
 // that takes, and the server joins the steps of a save only when they come
 // within two minutes (protocolsync.ReplaceWindow). The caller does not hold

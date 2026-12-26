@@ -56,6 +56,7 @@ import { useLocale } from '../composables/useLocale';
 import type { LocaleCode } from '../types/ExplorerConfig';
 import { announceTagsChanged, tagItemsOf, type TagItem, type TagKind } from '../lib/tags';
 import { clipRunes, serverLimit } from '../lib/serverRules';
+import { tagSuggestionsOffered } from '../lib/aiSearch';
 import TagKindIcon from './TagKindIcon.vue';
 import ChoiceButtons, { type ChoiceOption } from './ChoiceButtons.vue';
 
@@ -257,8 +258,63 @@ function remove(item: TagItem) {
   void persist(items.value.filter((i) => i !== item));
 }
 
+/* ── suggested tags (docs/AI-SEARCH.md) ───────────────────────────────────
+ *
+ * Asked for with the button, never on their own: asking sends the file's name
+ * and the start of its text to the AI provider. ⚠ What comes back is a list of
+ * names on the screen; the only way one becomes a tag is the person's click,
+ * which goes through `persist` like a tag they typed. Where the server does
+ * not offer it (lib/aiSearch) there is no button. */
+const suggested = ref<TagItem[]>([]);
+const suggesting = ref(false);
+/** What the last question ended with, when it was not a list. */
+const suggestNote = ref('');
+
+/** Not on the file yet - a pick that could not be saved comes back. */
+const openSuggestions = computed(() =>
+  suggested.value.filter((s) => !items.value.some((i) => i.name === s.name || (!!i.key && i.key === s.key))),
+);
+
+async function suggest() {
+  const asked = props.nodeId;
+  suggesting.value = true;
+  suggestNote.value = '';
+  suggested.value = [];
+  try {
+    const res = await fetch(`${props.apiBase ?? ''}/api/files/manager/tags/suggest`, {
+      method: 'POST',
+      headers: await buildHeaders({ 'Content-Type': 'application/json' }),
+      credentials: props.authCredentials ?? 'same-origin',
+      body: JSON.stringify({ node_id: asked }),
+    });
+    if (!res.ok) throw requestFailure(res.status, await res.text().catch(() => ''), props.locale);
+    const body = (await res.json()) as { suggestions?: unknown };
+    // Another file is shown by now: this answer is about the one before it.
+    if (asked !== props.nodeId) return;
+    suggested.value = tagItemsOf({ items: Array.isArray(body.suggestions) ? body.suggestions : [] });
+    if (!openSuggestions.value.length) suggestNote.value = t('tags.suggest.none');
+  } catch (err) {
+    if (asked === props.nodeId) suggestNote.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    if (asked === props.nodeId) suggesting.value = false;
+  }
+}
+
+function accept(item: TagItem) {
+  void persist([...items.value, { name: item.name, kind: item.kind }]);
+}
+
+function forgetSuggestions() {
+  suggested.value = [];
+  suggestNote.value = '';
+  suggesting.value = false;
+}
+
 onMounted(load);
-watch(() => props.nodeId, load);
+watch(() => props.nodeId, () => {
+  forgetSuggestions();
+  void load();
+});
 </script>
 
 <template>
@@ -314,6 +370,43 @@ watch(() => props.nodeId, load);
     <button v-else class="filex-tag-add-btn" type="button" @click="adding = true">
       {{ t('tags.add') }}
     </button>
+    <button
+      v-if="tagSuggestionsOffered() && !legacy && !adding"
+      class="filex-tag-add-btn filex-tag-suggest-btn"
+      type="button"
+      :title="t('tags.suggest.sent')"
+      :disabled="suggesting"
+      data-testid="tag-suggest"
+      @click="suggest"
+    >
+      {{ suggesting ? t('tags.suggest.busy') : t('tags.suggest') }}
+    </button>
+
+    <div v-if="openSuggestions.length" class="filex-tag-suggestions" role="group" :aria-label="t('tags.suggest.list')" data-testid="tag-suggestions">
+      <span class="filex-tag-suggestions__label">{{ t('tags.suggest.list') }}</span>
+      <button
+        v-for="s in openSuggestions"
+        :key="`${s.kind}:${s.name}`"
+        class="filex-tag-suggestion"
+        type="button"
+        :data-tag-kind="s.kind"
+        :title="`${t('tags.suggest.accept', { tag: s.name })} · ${t(`tags.chip.${s.kind}`, { tag: s.name })}`"
+        :aria-label="`${t('tags.suggest.accept', { tag: s.name })} · ${t(`tags.chip.${s.kind}`, { tag: s.name })}`"
+        :data-testid="`tag-suggestion-${s.name}`"
+        @click="accept(s)"
+      >
+        <TagKindIcon :kind="s.kind" />+ {{ s.name }}
+      </button>
+      <button
+        class="filex-tag-suggestions__close"
+        type="button"
+        :title="t('tags.suggest.dismiss')"
+        :aria-label="t('tags.suggest.dismiss')"
+        data-testid="tag-suggest-dismiss"
+        @click="forgetSuggestions"
+      >×</button>
+    </div>
+    <p v-if="suggestNote" class="filex-tag-suggest-note" role="status" data-testid="tag-suggest-note">{{ suggestNote }}</p>
   </div>
 </template>
 
@@ -407,6 +500,53 @@ watch(() => props.nodeId, load);
 .filex-tag-add-btn:hover {
   border-color: var(--filex-accent, var(--fe-primary, #2f6ceb));
   color: var(--filex-accent, var(--fe-primary, #2f6ceb));
+}
+/* Suggested tags: outlined with a dashed line, like the add button - not on
+   the file yet. */
+.filex-tag-suggest-btn:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+.filex-tag-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex-basis: 100%;
+}
+.filex-tag-suggestions__label,
+.filex-tag-suggest-note {
+  font-size: 12px;
+  color: var(--filex-text-muted, var(--fe-text-muted, #6b7280));
+}
+.filex-tag-suggest-note {
+  margin: 0;
+  flex-basis: 100%;
+}
+.filex-tag-suggestion {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px dashed var(--filex-accent, var(--fe-primary, #2f6ceb));
+  background: transparent;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 12px;
+  color: var(--fe-text, inherit);
+  cursor: pointer;
+}
+.filex-tag-suggestion:hover,
+.filex-tag-suggestion:focus-visible {
+  border-style: solid;
+}
+.filex-tag-suggestions__close {
+  background: transparent;
+  border: 0;
+  padding: 0 4px;
+  font-size: 14px;
+  line-height: 1;
+  color: inherit;
+  cursor: pointer;
 }
 /* etiket:k2 — the kind rides inside the chip, before the name, in the chip's
    own colour: the icon is the at-a-glance half, the title the spelled-out one.

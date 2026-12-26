@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/aisearch"
 	"github.com/brf-tech/filex/backend/internal/archivecli"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/auth/drivers/multioidc"
@@ -67,6 +68,9 @@ type Capabilities struct {
 	// client offers encryption level 3 only there
 	// (docs/E2E-VAULT-FORMAT.md → Audit and events).
 	E2EVault bool
+	// FileLocks is FILEX_FILE_LOCKS: published as `file_locks`, always. A
+	// mounted drive asks for locks only where it is true.
+	FileLocks bool
 	// Tenants + PublicURLSet feed `public_url`: the address this deployment is
 	// reached at, for the connection guides (see Get). Zero values publish
 	// nothing, which is what every test that builds this handler by hand gets.
@@ -87,7 +91,8 @@ type Capabilities struct {
 	// Queued names the changes this server runs as jobs of its operations queue
 	// when asked with `queued=1`: "rename" on POST /api/files/manager?action=rename,
 	// "restore" on POST /api/files/manager/restore, "purge" on
-	// DELETE /api/admin/trash/{id}. Published as `queued`;
+	// DELETE /api/admin/trash/{id}; and "rename-batch", the bulk rename, which
+	// is always one. Published as `queued`;
 	// empty publishes nothing, and the explorer changes inside the request as
 	// it always did.
 	Queued []string
@@ -106,6 +111,12 @@ type Capabilities struct {
 	// for the caller and whether the explorer draws its button. Nil = the
 	// field is absent, and no client draws one.
 	Assistant *Assistant
+	// Imports answers `imports`: the explorer offers "Import from another
+	// cloud" to this caller. Nil = the field is absent.
+	Imports *Imports
+	// AISearch answers `ai_search`: whether search by meaning and tag
+	// suggestions are on. Nil = absent, and no client offers either.
+	AISearch *aisearch.Service
 }
 
 // NewCapabilities constructs a Capabilities handler.
@@ -205,6 +216,7 @@ func (h *Capabilities) Get(w http.ResponseWriter, r *http.Request) {
 	// The vault level (encryption level 3): true only where its API answers.
 	// Always present, so a client never guesses from an absence.
 	merged["e2e_vault"] = h.E2EVault
+	merged["file_locks"] = h.FileLocks
 	// An app granted files:e2e-plaintext may be offered a file of an unlocked
 	// encrypted folder (filex 0.56, app_ui_e2e.go): the administrator's switch
 	// for every app, read per request like the doors read it. Always present;
@@ -327,6 +339,13 @@ func (h *Capabilities) Get(w http.ResponseWriter, r *http.Request) {
 		callerKind = model.TokenKindApp
 	}
 	merged["caller_kind"] = callerKind
+	// Signed in here, not through a key: what only a person in a session may do
+	// (confirming an address) is offered where the server would take it, and
+	// elsewhere the settings say to open filex in the browser. Absent for
+	// nobody: the admin app asks once, before anybody signs in.
+	if auth.UserFrom(r.Context()) != nil {
+		merged["caller_session"] = auth.TokenFrom(r.Context()) == nil
+	}
 	merged["caller_admin"] = h.callerCanConfigure(r)
 	merged["caller_platform"] = h.callerInPlatform(r)
 	// The AI assistant: `state` (on, off, not_configured), `permitted` (the
@@ -335,6 +354,19 @@ func (h *Capabilities) Get(w http.ResponseWriter, r *http.Request) {
 	// draws the button from this and from nothing else.
 	if h.Assistant != nil && auth.UserFrom(r.Context()) != nil {
 		merged["assistant"] = h.Assistant.Capability(r.Context())
+	}
+	if h.Imports != nil && h.Imports.Offered(r.Context()) {
+		merged["imports"] = true
+	}
+	// The AI search: what the explorer offers - the "By meaning" scope of
+	// the search and the Suggest button of the tags - and nothing about the
+	// provider. A signed-in caller's only.
+	if h.AISearch != nil && auth.UserFrom(r.Context()) != nil {
+		l := h.AISearch.Config.Load(r.Context())
+		merged["ai_search"] = map[string]any{
+			"meaning": h.AISearch.CanIndex() && l.SearchOn(),
+			"tags":    l.TagsOn(),
+		}
 	}
 	// The person's own folder (the New accounts setting, task #400), as a
 	// wire path: the explorer shows it by a name people read ("My folder")

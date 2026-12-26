@@ -66,36 +66,52 @@ export function appPlan(dir, locations = APP_LOCATIONS) {
   });
 }
 
-async function download(url, to, fetchImpl, tries = 3) {
-  let last;
-  for (let i = 1; i <= tries; i += 1) {
+/**
+ * How long a download waits before each further try, in ms: a minute in all.
+ * GitHub's raw host answered 503 for a moment while 0.74.2 was tested, two short
+ * retries did not outlast it, and every Playwright part was red.
+ */
+export const RETRY_WAITS = [2000, 4000, 8000, 16000, 30000];
+
+/** An answer that another try may change; a 404 is not one. */
+const mayPass = (status) => status >= 500 || status === 429 || status === 408;
+
+async function fetchBytes(url, fetchImpl) {
+  const res = await fetchImpl(url, { redirect: 'follow', signal: AbortSignal.timeout?.(180_000) });
+  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { final: !mayPass(res.status) });
+  const bytes = Buffer.from(await res.arrayBuffer());
+  if (bytes.length === 0) throw new Error('an empty file');
+  return bytes;
+}
+
+async function download(url, to, { fetchImpl, waits, log }) {
+  for (let i = 0; ; i += 1) {
     try {
-      const res = await fetchImpl(url, { redirect: 'follow', signal: AbortSignal.timeout?.(180_000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const bytes = Buffer.from(await res.arrayBuffer());
-      if (bytes.length === 0) throw new Error('an empty file');
+      const bytes = await fetchBytes(url, fetchImpl);
       fs.writeFileSync(to, bytes);
-      return bytes.length;
+      return;
     } catch (e) {
-      last = e;
-      if (i < tries) await new Promise((r) => setTimeout(r, 2000 * i));
+      // `fetch failed` says nothing; its cause does.
+      const why = e.cause?.message ? `${e.message}: ${e.cause.message}` : e.message;
+      if (e.final || i >= waits.length) throw new Error(`${url}: ${why}`);
+      log(`${url}: ${why}; again in ${waits[i] / 1000} s`);
+      await new Promise((r) => setTimeout(r, waits[i]));
     }
   }
-  throw new Error(`${url}: ${last?.message ?? last}`);
 }
 
 /**
  * Fetch every app into `dir` and prove the specs find it there. Returns the
  * variables to hand on ({ FILEX_SIGN_APP_DIR: <dir>/sign, ... }).
  */
-export async function fetchApps(dir, { fetchImpl = globalThis.fetch, log = (s) => console.error(s), tries = 3 } = {}) {
+export async function fetchApps(dir, { fetchImpl = globalThis.fetch, log = (s) => console.error(s), waits = RETRY_WAITS } = {}) {
   const vars = {};
   for (const app of appPlan(dir)) {
     fs.rmSync(app.dir, { recursive: true, force: true });
     fs.mkdirSync(app.dir, { recursive: true });
     for (const f of app.files) {
       try {
-        await download(f.url, path.join(app.dir, f.file), fetchImpl, tries);
+        await download(f.url, path.join(app.dir, f.file), { fetchImpl, waits, log });
       } catch (e) {
         throw new Error(`${app.repo}: no ${f.file} (${e.message})`);
       }

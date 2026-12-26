@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -202,7 +203,40 @@ func (h *AIMCP) fileServer() (*mcp.Server, *aiOps) {
 		Version: version.String(),
 	}, nil)
 	registerFilexTools(srv, ops, h.searchIndex())
+	srv.AddReceivingMiddleware(dropRetiredArguments)
 	return srv, ops
+}
+
+// plaintextTools are the tools that took allow_plaintext before 0.75.
+var plaintextTools = map[string]bool{
+	"file_write": true, "file_upload_ticket": true, "file_zip": true,
+	"file_unzip": true, "archive_create": true, "archive_extract": true,
+}
+
+// dropRetiredArguments takes allow_plaintext off a call of a tool that used to
+// have it, as the REST twins ignore the field. A tool answers an argument it
+// does not know with a validation error, and an agent that still sends this one
+// would not learn from it what is wrong with the path; without it the call is
+// carried out, or refused with E2E_PLAINTEXT_REFUSED, like any other.
+func dropRetiredArguments(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		call, ok := req.(*mcp.CallToolRequest)
+		if !ok || call.Params == nil || !plaintextTools[call.Params.Name] {
+			return next(ctx, method, req)
+		}
+		var args map[string]json.RawMessage
+		if json.Unmarshal(call.Params.Arguments, &args) == nil {
+			if _, sent := args["allow_plaintext"]; sent {
+				delete(args, "allow_plaintext")
+				raw, err := json.Marshal(args)
+				if err != nil {
+					return nil, err
+				}
+				call.Params.Arguments = raw
+			}
+		}
+		return next(ctx, method, req)
+	}
 }
 
 // fileToolVerb is the token verb each file tool needs: the verb its REST twin
@@ -330,9 +364,6 @@ type mcpWriteIn struct {
 	Path          string `json:"path" jsonschema:"adapter://file path to create or overwrite"`
 	Content       string `json:"content,omitempty" jsonschema:"UTF-8 text content (use content_base64 for binary)"`
 	ContentBase64 string `json:"content_base64,omitempty" jsonschema:"base64-encoded binary content"`
-	// AllowPlaintext lets a write land in an end-to-end encrypted folder
-	// unencrypted (ai_e2e.go plaintextRefusal).
-	AllowPlaintext bool `json:"allow_plaintext,omitempty" jsonschema:"only for a path inside an end-to-end encrypted folder: store the bytes there UNENCRYPTED on purpose (filex holds no key). Without it such a write fails with E2E_PLAINTEXT_REFUSED"`
 }
 type mcpEntryOut struct {
 	Entry *aiEntry `json:"entry"`
@@ -342,7 +373,6 @@ type mcpUploadTicketIn struct {
 	Path             string `json:"path" jsonschema:"adapter://file path the upload will land at (a FILE path, not a folder)"`
 	ExpiresInSeconds int    `json:"expires_in_seconds,omitempty" jsonschema:"how long the URL stays valid (default 1800, max 86400)"`
 	MaxBytes         int64  `json:"max_bytes,omitempty" jsonschema:"optional lower ceiling than the server maximum"`
-	AllowPlaintext   bool   `json:"allow_plaintext,omitempty" jsonschema:"only for a path inside an end-to-end encrypted folder: store the upload there UNENCRYPTED on purpose. Without it the ticket is refused with E2E_PLAINTEXT_REFUSED"`
 }
 type mcpUploadTicketOut struct {
 	URL        string `json:"url"`
@@ -431,10 +461,11 @@ type mcpSearchOut struct {
 }
 
 type mcpShareIn struct {
-	Path          string `json:"path" jsonschema:"adapter://file-or-folder to share (folders download as a zip)"`
-	Pin           bool   `json:"pin,omitempty" jsonschema:"generate a random PIN to protect the link"`
-	ExpiresInDays int    `json:"expires_in_days,omitempty" jsonschema:"link expiry in days (0 = never)"`
-	MaxDownloads  int    `json:"max_downloads,omitempty" jsonschema:"max downloads (0 = unlimited)"`
+	Path           string `json:"path" jsonschema:"adapter://file-or-folder to share (folders download as a zip)"`
+	Pin            bool   `json:"pin,omitempty" jsonschema:"generate a random PIN to protect the link"`
+	ExpiresInDays  int    `json:"expires_in_days,omitempty" jsonschema:"link expiry in days (0 = never)"`
+	MaxDownloads   int    `json:"max_downloads,omitempty" jsonschema:"max downloads (0 = unlimited)"`
+	NotifyDownload bool   `json:"notify_download,omitempty" jsonschema:"notify the account that makes the link when it is first downloaded"`
 }
 
 type mcpUnshareIn struct {
@@ -442,15 +473,13 @@ type mcpUnshareIn struct {
 }
 
 type mcpZipIn struct {
-	Sources        []string `json:"sources" jsonschema:"adapter:// paths to pack (files and/or folders; folders are zipped recursively)"`
-	Dest           string   `json:"dest" jsonschema:"adapter:// path of the .zip to create (same storage as the sources)"`
-	AllowPlaintext bool     `json:"allow_plaintext,omitempty" jsonschema:"only for a dest inside an end-to-end encrypted folder: store the zip there UNENCRYPTED on purpose"`
+	Sources []string `json:"sources" jsonschema:"adapter:// paths to pack (files and/or folders; folders are zipped recursively)"`
+	Dest    string   `json:"dest" jsonschema:"adapter:// path of the .zip to create (same storage as the sources)"`
 }
 
 type mcpUnzipIn struct {
-	Src            string `json:"src" jsonschema:"adapter:// path of the .zip to extract"`
-	DestDir        string `json:"dest_dir" jsonschema:"adapter:// directory to extract into (same storage as src)"`
-	AllowPlaintext bool   `json:"allow_plaintext,omitempty" jsonschema:"only when files would land inside an end-to-end encrypted folder: extract them there UNENCRYPTED on purpose"`
+	Src     string `json:"src" jsonschema:"adapter:// path of the .zip to extract"`
+	DestDir string `json:"dest_dir" jsonschema:"adapter:// directory to extract into (same storage as src)"`
 }
 type mcpUnzipOut struct {
 	Extracted int `json:"extracted"` // number of files written
@@ -537,7 +566,7 @@ func registerFilexTools(srv *mcp.Server, ops *aiOps, idx *search.Index) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "file_write",
 		Description: "Create or overwrite a file from content you produce here: UTF-8 text in `content`, or small binary as base64 in `content_base64`. These bytes travel inside the tool call, so a file that already exists on YOUR disk - anything more than ~1 MB - must NOT be sent this way: call `file_upload_ticket` instead and stream it with curl. " +
-			"A path inside an end-to-end encrypted folder is refused with E2E_PLAINTEXT_REFUSED, because filex would store the bytes there unencrypted; set allow_plaintext only when that is what the person wants.",
+			"A path inside an end-to-end encrypted folder is refused with E2E_PLAINTEXT_REFUSED, because filex would store the bytes there unencrypted: the person uploads it in the filex web UI with the folder unlocked.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpWriteIn) (*mcp.CallToolResult, mcpEntryOut, error) {
 		var data []byte
 		if in.ContentBase64 != "" {
@@ -549,7 +578,7 @@ func registerFilexTools(srv *mcp.Server, ops *aiOps, idx *search.Index) {
 		} else {
 			data = []byte(in.Content)
 		}
-		e, err := ops.Write(withPlaintextConsent(ctx, in.AllowPlaintext), in.Path, data)
+		e, err := ops.Write(ctx, in.Path, data)
 		if err != nil {
 			return toolErr[mcpEntryOut](err)
 		}
@@ -571,7 +600,6 @@ func registerFilexTools(srv *mcp.Server, ops *aiOps, idx *search.Index) {
 			Path:             in.Path,
 			ExpiresInSeconds: in.ExpiresInSeconds,
 			MaxBytes:         in.MaxBytes,
-			AllowPlaintext:   in.AllowPlaintext,
 		})
 		if err != nil {
 			return toolErr[mcpUploadTicketOut](err)
@@ -661,7 +689,7 @@ func registerFilexTools(srv *mcp.Server, ops *aiOps, idx *search.Index) {
 		Description: "Create a public share link for a file or folder (folders download as a ZIP). Returns the URL, a one-time PIN if pin=true, and download_command: the ready curl and PowerShell lines that fetch it (PIN, folder ZIP and redirects already handled - pass them on as they are). Use this to hand a file to someone without filex access - do NOT stream large files back through file_read. " +
 			"An end-to-end encrypted folder and anything inside it is never shared (E2E_ENCRYPTED). A single encrypted file (.fxe) is: the result says encrypted: true, and its recipient needs the file's password to open it.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpShareIn) (*mcp.CallToolResult, aiShareResult, error) {
-		res, err := ops.CreateShare(ctx, in.Path, in.Pin, in.ExpiresInDays, in.MaxDownloads)
+		res, err := ops.CreateShare(ctx, in.Path, in.Pin, in.ExpiresInDays, in.MaxDownloads, in.NotifyDownload)
 		if err != nil {
 			return toolErr[aiShareResult](err)
 		}
@@ -685,7 +713,7 @@ func registerFilexTools(srv *mcp.Server, ops *aiOps, idx *search.Index) {
 		Description: "Pack one or more files/folders into a .zip ON THE SERVER (folders recurse). The archive is written to storage at `dest` - the bytes never travel over MCP. To let someone download a big zip, call file_share on `dest`; do NOT file_read it. " +
 			"Packing needs download permission on every source. Files inside an end-to-end encrypted folder cannot be packed into a zip outside it (E2E_BOUNDARY); the encrypted folder itself can, with its key file.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpZipIn) (*mcp.CallToolResult, mcpEntryOut, error) {
-		e, err := ops.Zip(withPlaintextConsent(ctx, in.AllowPlaintext), in.Sources, in.Dest)
+		e, err := ops.Zip(ctx, in.Sources, in.Dest)
 		if err != nil {
 			return toolErr[mcpEntryOut](err)
 		}
@@ -696,9 +724,9 @@ func registerFilexTools(srv *mcp.Server, ops *aiOps, idx *search.Index) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "file_unzip",
 		Description: "Extract a .zip already in storage into dest_dir ON THE SERVER (zip-slip protected; every entry stays within your confinement root). Returns the number of files written. " +
-			"Extracting into an end-to-end encrypted folder is refused with E2E_PLAINTEXT_REFUSED unless allow_plaintext is set.",
+			"Extracting into an end-to-end encrypted folder is refused with E2E_PLAINTEXT_REFUSED.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpUnzipIn) (*mcp.CallToolResult, mcpUnzipOut, error) {
-		n, refused, skips, err := ops.Unzip(withPlaintextConsent(ctx, in.AllowPlaintext), in.Src, in.DestDir)
+		n, refused, skips, err := ops.Unzip(ctx, in.Src, in.DestDir)
 		if err != nil {
 			return toolErr[mcpUnzipOut](err)
 		}

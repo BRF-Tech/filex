@@ -4,14 +4,17 @@
 // authenticated session and act on the principal in the request context.
 //
 //	GET    /api/auth/me              — current user
-//	PATCH  /api/auth/profile         — update email/username/locale/timezone
-//	POST   /api/auth/password        — change password (requires old)
+//	PATCH  /api/auth/profile         — update username/locale/timezone, and ask
+//	                                   for another email (email_changes.go)
+//	POST   /api/auth/password        — change password (requires old), and
+//	                                   sign the connected phones and computers out
 //	POST   /api/auth/totp/enroll     — start TOTP enrollment
 //	POST   /api/auth/totp/verify     — confirm TOTP enrollment with code
 //	POST   /api/auth/totp/disable    — turn TOTP off (password + code)
 package handlers
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base32"
 	"encoding/json"
@@ -29,6 +32,8 @@ import (
 	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/identity"
+	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/protocolauth"
 	"github.com/brf-tech/filex/backend/internal/sealstore"
 	"github.com/brf-tech/filex/backend/internal/tenant"
 )
@@ -39,10 +44,17 @@ type AuthSelf struct {
 	// ACL resolves the caller's per-user permissions for Me (package perm).
 	// Nil (tests) leaves them out of the answer.
 	ACL *acl.Resolver
+	// Protocols is where an ended key's open SFTP/FTPS connections are cut;
+	// nil without those listeners.
+	Protocols *protocolauth.Resolver
+	// EmailChanges is how the account's address changes (email_changes.go).
+	EmailChanges *EmailChanges
 }
 
 // NewAuthSelf constructs the handler.
-func NewAuthSelf(store db.Store) *AuthSelf { return &AuthSelf{Store: store} }
+func NewAuthSelf(store db.Store) *AuthSelf {
+	return &AuthSelf{Store: store, EmailChanges: NewEmailChanges(store)}
+}
 
 // Me returns the authenticated user.
 //
@@ -55,7 +67,7 @@ func (h *AuthSelf) Me(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
 		return
 	}
-	out := map[string]any{"user": u}
+	out := map[string]any{"user": withEmailChange(r.Context(), h.Store, u)}
 	// What the account may do, so the web app can shape itself — which
 	// admin pages to offer, which file actions to show — without a second
 	// round trip. The stores/auth `permissions` field has always read this;
@@ -104,7 +116,12 @@ func callerRealm(r *http.Request, store db.Store) string {
 }
 
 type profileReq struct {
+	// Email asks for another address: the account keeps the one it has until
+	// the new one is confirmed (EmailChanges); an administrator's is written.
 	Email *string `json:"email,omitempty"`
+	// CurrentPassword goes with a new Email, for an account that has one, an
+	// administrator's too.
+	CurrentPassword string `json:"current_password,omitempty"`
 	// Username is the short login name used by the connection protocols
 	// (migration 00025). Unlike the fields around it this one is REJECTED
 	// rather than silently ignored when invalid or taken: it is a name other
@@ -147,16 +164,31 @@ func (h *AuthSelf) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	// e-mail half-saved. account_rules.go says why, and in which words.
 	var email, name string
 	emailChanges, nameChanges := false, false
+	// An administrator's own word is an administrator's: their address is
+	// written at once.
+	direct := auth.CallerMayAdminister(r.Context())
 	if req.Email != nil {
-		email = strings.ToLower(strings.TrimSpace(*req.Email))
+		email = identity.NormalizeAddress(*req.Email)
 		// An account that has no address (some SSO ones) may keep having
 		// none; one that has an address cannot be emptied from here.
 		if email != "" || u.Email != "" {
+			// ⚠ Before whether the address is taken: that is an answer too.
+			if email != identity.NormalizeAddress(u.Email) && emailFormatProblem(email) == nil {
+				// ⚠⚠ An administrator's address decides who an outside sign-in
+				// makes an administrator: a key does not change it, whoever's
+				// it is, and neither does a session somebody else sits at.
+				if direct && !h.EmailChanges.session(w, r) {
+					return
+				}
+				if !h.EmailChanges.proveAccount(w, r, u, req.CurrentPassword) {
+					return
+				}
+			}
 			if p := emailProblem(r.Context(), h.Store, email, u.ID); p != nil {
 				p.write(w, r)
 				return
 			}
-			emailChanges = email != u.Email
+			emailChanges = email != identity.NormalizeAddress(u.Email)
 		}
 	}
 	// ⚠ Keeping the name you already hold is not claiming it. The first
@@ -174,14 +206,31 @@ func (h *AuthSelf) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 		}
 		nameChanges = true
 	}
+	if emailChanges && !direct && !h.EmailChanges.allow(w, r, u) {
+		return
+	}
 	if emailChanges {
-		if err := h.Store.UpdateUserEmail(r.Context(), u.ID, email); err != nil {
+		if !direct {
+			// ⚠⚠ Nobody has checked that the address is theirs: the account
+			// keeps the one it has until the mailbox, or an administrator, says
+			// so. Written at once, an outside identity with this address would
+			// be handed the account (auth.AccountByAddress).
+			if _, err := h.EmailChanges.request(r, u, email, true); err != nil {
+				writeInternal(w, r, "UpdateProfile", err)
+				return
+			}
+			auth.AddAuditDetail(r.Context(), "email_requested", email)
+		} else if err := h.Store.UpdateUserEmail(r.Context(), u.ID, email); err != nil {
 			if isUniqueViolation(err) {
 				emailTaken(email).write(w, r)
 				return
 			}
 			writeInternal(w, r, "UpdateProfile", err)
 			return
+		} else {
+			auth.AddAuditDetail(r.Context(), "email_from", u.Email)
+			auth.AddAuditDetail(r.Context(), "email_to", email)
+			h.EmailChanges.written(r, u)
 		}
 	}
 	if nameChanges {
@@ -226,7 +275,7 @@ func (h *AuthSelf) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	updated, _ := h.Store.GetUser(r.Context(), u.ID)
-	writeJSON(w, http.StatusOK, updated)
+	writeJSON(w, http.StatusOK, withEmailChange(r.Context(), h.Store, updated))
 }
 
 type passwordReq struct {
@@ -237,10 +286,17 @@ type passwordReq struct {
 	OldPassword     string `json:"old_password"`
 	CurrentPassword string `json:"current_password"`
 	NewPassword     string `json:"new_password"`
+	// SignOutDevices ends the sign-in of every connected phone and computer
+	// but the one asking (auth.SignOutDevices), and every browser session but
+	// this one. Left out, or false: the apps stay signed in.
+	SignOutDevices bool `json:"sign_out_devices"`
 }
 
 // ChangePassword verifies the old password then writes a new bcrypt hash
-// and revokes other sessions to force re-login.
+// and revokes other sessions to force re-login. With sign_out_devices it also
+// signs the connected phones and computers out and answers how many
+// (`devices_signed_out`), and how many other keys still work (`keys_left`,
+// and SSH public keys apart: `ssh_keys_left`).
 func (h *AuthSelf) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
 	if u == nil {
@@ -267,6 +323,9 @@ func (h *AuthSelf) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "ChangePassword", err)
 		return
 	}
+	if !h.EmailChanges.mayTry(w, r, u) {
+		return
+	}
 	if err := bcrypt.CompareHashAndPassword([]byte(cur.PasswordHash), []byte(oldPassword)); err != nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "old password incorrect"})
 		return
@@ -276,15 +335,65 @@ func (h *AuthSelf) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "ChangePassword", err)
 		return
 	}
-	if err := h.Store.UpdateUserPassword(r.Context(), u.ID, hash); err != nil {
+	if !req.SignOutDevices {
+		if err := h.Store.UpdateUserPassword(r.Context(), u.ID, hash); err != nil {
+			writeInternal(w, r, "ChangePassword", err)
+			return
+		}
+		// Revoke other sessions; keep current.
+		if c, err := r.Cookie(authlocal.SessionCookieName); err == nil {
+			_ = h.Store.DeleteSessionsForUser(r.Context(), u.ID, c.Value)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
+	done, err := setPassword(r, h.Store, h.Protocols, u.ID, hash, true)
+	if err != nil {
 		writeInternal(w, r, "ChangePassword", err)
 		return
 	}
-	// Revoke other sessions; keep current.
-	if c, err := r.Cookie(authlocal.SessionCookieName); err == nil {
-		_ = h.Store.DeleteSessionsForUser(r.Context(), u.ID, c.Value)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "devices_signed_out": done.Devices, "keys_left": done.KeysLeft,
+		"ssh_keys_left": done.SSHKeysLeft,
+	})
+}
+
+// setPassword writes userID's new password hash and signs the account out
+// everywhere: every browser session and every connected phone and computer
+// (auth.SignOutDevices). All of it or nothing: a password that changed while
+// the devices stayed signed in would be an answer nobody can read.
+//
+// own: the caller's own account. The session and the key the request came with
+// stay; for anybody else's nothing does.
+func setPassword(r *http.Request, store db.Store, protocols *protocolauth.Resolver, userID int64, hash string, own bool) (auth.DeviceSignOut, error) {
+	session := ""
+	var keep *model.APIToken
+	if own {
+		if c, err := r.Cookie(authlocal.SessionCookieName); err == nil {
+			session = c.Value
+		}
+		keep = auth.TokenFrom(r.Context())
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	var done auth.DeviceSignOut
+	err := store.WithTx(r.Context(), func(ctx context.Context) error {
+		if err := store.UpdateUserPassword(ctx, userID, hash); err != nil {
+			return err
+		}
+		if err := store.DeleteSessionsForUser(ctx, userID, session); err != nil {
+			return err
+		}
+		var err error
+		done, err = auth.SignOutDevices(ctx, store, userID, keep)
+		return err
+	})
+	if err != nil {
+		return auth.DeviceSignOut{}, err
+	}
+	for _, id := range done.KeyIDs {
+		protocolauth.KickCredential(protocols, protocolauth.KickToken, id)
+	}
+	auth.AddAuditDetail(r.Context(), "devices_signed_out", done.Devices)
+	return done, nil
 }
 
 // TotpEnroll generates a new pending secret + QR SVG + recovery codes.
