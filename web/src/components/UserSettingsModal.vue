@@ -127,7 +127,8 @@ const host: UserSettingsHost = {
     verifyEmail: () => AuthApi.verifyEmail(),
     cancelEmail: () => AuthApi.cancelEmail(),
     checkAccount: (q) => AuthApi.checkAccount(q),
-    changePassword: (current, next, signOutDevices) => AuthApi.changePassword(current, next, signOutDevices),
+    changePassword: (current, next, signOutDevices, endAllAccess) =>
+      AuthApi.changePassword(current, next, signOutDevices, endAllAccess),
     enrollTotp: () => AuthApi.enrollTotp(),
     verifyTotp: (code) => AuthApi.verifyTotp(code),
     disableTotp: (password, code) => AuthApi.disableTotp(password, code),

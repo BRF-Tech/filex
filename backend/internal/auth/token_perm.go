@@ -52,20 +52,27 @@ func loaderFor(store db.Store) *perm.Loader {
 // the day a lookup by id or a new door reaches the row another way. Its one
 // door (handlers/storage_watch.go) does not come through here.
 func TokenMayBeUsed(ctx context.Context, store db.Store, u *model.User, tok *model.APIToken) bool {
+	ok, err := TokenUse(ctx, store, u, tok)
+	return ok && err == nil
+}
+
+// TokenUse is TokenMayBeUsed for a door that answers a client: an error is
+// "not known", a 503 and not a refusal.
+func TokenUse(ctx context.Context, store db.Store, u *model.User, tok *model.APIToken) (bool, error) {
 	if tok != nil && tok.Source == model.TokenSourceMCPOAuth {
-		return false // The MCP-only middleware owns this resource-bound credential.
+		return false, nil // The MCP-only middleware owns this resource-bound credential.
 	}
 	if tok.DoorOnly() {
-		return false
+		return false, nil
 	}
 	if store == nil {
-		return true
+		return true, nil
 	}
 	res, err := loaderFor(store).Load(ctx, u)
 	if err != nil {
-		return false
+		return false, err
 	}
-	return res.Can(TokenPermission(tok))
+	return res.Can(TokenPermission(tok)), nil
 }
 
 // ── Require 2FA (permission rule setting) ──────────────────────────────────

@@ -322,3 +322,16 @@ describe('on a phone', () => {
     expect(layer()).toBeNull();
   });
 });
+
+describe('the box moves while its panel is open', () => {
+  it('the panel follows it', async () => {
+    mountSearch();
+    let right = 900;
+    trigger().getBoundingClientRect = () => new DOMRect(right - 200, 10, 200, 36);
+    await open();
+    const at = () => Number.parseInt(layer()!.style.right, 10);
+    const before = at();
+    right -= 46;
+    await vi.waitFor(() => expect(at()).toBe(before + 46));
+  });
+});

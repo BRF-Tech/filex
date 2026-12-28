@@ -249,6 +249,19 @@ func (h *E2EVault) open(w http.ResponseWriter, r *http.Request, wire string, nee
 	return &vaultRef{st: st, rel: rel, drv: drv, info: info, key: vaultlock.Key{Tenant: tenant, Vault: info.IDHex()}}, true
 }
 
+// openToWrite is open for a request that changes the vault, or takes the lock
+// for it: refused on a read-only storage. ⚠ Every such request asks, not only
+// the one that takes the lock: a storage switched to read-only while a
+// session held the lock went on taking its packs and generations (task #632).
+func (h *E2EVault) openToWrite(w http.ResponseWriter, r *http.Request, wire string) (*vaultRef, bool) {
+	v, ok := h.open(w, r, wire, vaultWrite)
+	if ok && v.st.ReadOnly {
+		writeReadOnly(w, r, http.StatusForbidden)
+		return nil, false
+	}
+	return v, ok
+}
+
 // lockAnswer writes what a vault lock error answers: 409 VAULT_LOCKED (who,
 // since when, how long to wait), 409 VAULT_LOCK_LOST (why), 503 VAULT_BUSY
 // for a lock row that kept changing, 500 otherwise.
@@ -922,12 +935,8 @@ func (h *E2EVault) Lock(w http.ResponseWriter, r *http.Request) {
 		vaultBadRequest(w, r, "client is web, desktop, cli or mount")
 		return
 	}
-	v, ok := h.open(w, r, req.Path, vaultWrite)
+	v, ok := h.openToWrite(w, r, req.Path)
 	if !ok {
-		return
-	}
-	if v.st.ReadOnly {
-		writeReadOnly(w, r, http.StatusForbidden)
 		return
 	}
 	idx, err := vaultIndexes(ctx, v.drv, v.rel, false, h.Locks.Now())
@@ -1155,7 +1164,7 @@ func (h *E2EVault) PutPack(w http.ResponseWriter, r *http.Request) {
 		vaultBadRequest(w, r, "id is 32 lower-case hex digits")
 		return
 	}
-	v, ok := h.open(w, r, q.Get("path"), vaultWrite)
+	v, ok := h.openToWrite(w, r, q.Get("path"))
 	if !ok {
 		return
 	}
@@ -1230,7 +1239,7 @@ func (h *E2EVault) PutIndex(w http.ResponseWriter, r *http.Request) {
 		vaultBadRequest(w, r, "generation is a positive integer")
 		return
 	}
-	v, ok := h.open(w, r, q.Get("path"), vaultWrite)
+	v, ok := h.openToWrite(w, r, q.Get("path"))
 	if !ok {
 		return
 	}
@@ -1406,7 +1415,7 @@ func (h *E2EVault) Delete(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	v, ok := h.open(w, r, req.Path, vaultWrite)
+	v, ok := h.openToWrite(w, r, req.Path)
 	if !ok {
 		return
 	}

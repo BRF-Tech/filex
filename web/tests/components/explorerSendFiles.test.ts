@@ -2,7 +2,7 @@
 // files a host hands over go to the folder that was asked for, by that
 // folder's own rules, whatever the screen shows meanwhile. The server is
 // played here; the real app is measured by desktop/scripts/send-e2e.mjs.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import FileExplorer from '@brftech/filex-core/src/FileExplorer.vue';
 import DestinationPickerModal from '@brftech/filex-core/src/modals/DestinationPickerModal.vue';
@@ -78,7 +78,8 @@ beforeEach(() => {
     }),
   );
 });
-afterEach(() => vi.unstubAllGlobals());
+// The stubs stay after a test: tests/setup.ts unmounts the page after this
+// file's hooks, and until then it may still ask for something.
 
 interface Exposed {
   uploadFiles(files: File[], path?: string): Promise<boolean>;

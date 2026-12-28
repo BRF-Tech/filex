@@ -99,6 +99,10 @@ class Relay {
   sealedKey = '';
   /** Requests that get no answer before the next one is answered. */
   noAnswer = 0;
+  /** The person was signed out: every request is answered 401. */
+  signedOut = false;
+  /** Requests answered 401. */
+  refused = 0;
   leaseGranted = true;
   /** false: the person may only read the file (a watcher). */
   canEdit = true;
@@ -170,6 +174,10 @@ class Relay {
         if (this.noAnswer > 0) {
           this.noAnswer--;
           throw noAnswer();
+        }
+        if (this.signedOut) {
+          this.refused++;
+          throw refusal(401, '');
         }
         this.calls.push({ op, body });
         if (op === 'key') {
@@ -258,6 +266,33 @@ describe('an encrypted folder', () => {
       code: 'unavailable',
       message: 'locked',
     });
+  });
+});
+
+describe('a page that was signed out', () => {
+  it('asks for one ticket, then says the session ended', async () => {
+    const relay = await new Relay('server', true).init();
+    const dropped = vi.fn();
+    const s = await CoEditSession.join(relay.transport(), PATH, { ...ev(), dropped }, { socket: relay.socket, setTimeout: fast });
+    await settle();
+    relay.signedOut = true;
+    for (const sock of relay.socks) sock.onclose?.({});
+    await settle();
+    expect(relay.refused).toBe(1);
+    expect(dropped.mock.calls).toEqual([[expect.objectContaining({ reason: 'gone' })]]);
+    s.close();
+  });
+
+  it('keeps the change it could not place, for the next opening', async () => {
+    const relay = await new Relay('server', true).init();
+    const outbox = memoryOutbox();
+    const s = await CoEditSession.join(relay.transport(), PATH, ev(), { socket: relay.socket, outbox, setTimeout: fast, retryMs: [0] });
+    await settle();
+    relay.signedOut = true;
+    await expect(s.append('changes', { changes: ['typed'] })).rejects.toMatchObject({ code: 'unavailable', message: 'gone' });
+    expect(relay.refused).toBe(1);
+    expect(await outbox.listPath(PATH)).toHaveLength(1);
+    s.close();
   });
 });
 

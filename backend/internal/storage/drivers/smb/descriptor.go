@@ -58,11 +58,12 @@ func init() {
 				Aliases:     []string{"username"},
 			},
 			{
-				Key:     "password",
-				Type:    storage.FieldPassword,
-				Label:   "Password",
-				I18nKey: "storages.fields.password",
-				Secret:  true,
+				Key:            "password",
+				TenantEditable: true,
+				Type:           storage.FieldPassword,
+				Label:          "Password",
+				I18nKey:        "storages.fields.password",
+				Secret:         true,
 			},
 			{
 				Key:         "domain",

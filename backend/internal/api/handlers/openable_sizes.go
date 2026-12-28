@@ -21,10 +21,11 @@ import (
 // changed. Such a row carries what the reader CAN open below it instead,
 // acl.Resolver.OpenableUnder: the rule the drive usage card follows for the
 // storage root (quota_storages.go), the same parts counted the same way. A
-// row with nothing of theirs below it (a Starred file whose grant was taken
-// away), or whose part could not be counted, carries no size and no date at
-// all: the fields are left out, so a client draws "-" rather than "0 B" or
-// "at least 0", and the row itself is listed exactly as before.
+// row whose part could not be counted carries no size and no date at all: the
+// fields are left out, so a client draws "-" rather than "0 B" or "at least
+// 0", and the row itself is listed. A row with nothing of theirs below it is
+// not listed at all: Starred and Recent hold ids recorded earlier, and drop
+// the ones their reader may no longer see (Meta.shownTo).
 //
 // ⚠ Every surface that hands a person such a row asks here, so a figure the
 // explorer hides cannot be read off another door: the explorer listing

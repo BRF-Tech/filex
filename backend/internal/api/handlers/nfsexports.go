@@ -13,6 +13,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -120,12 +121,19 @@ func (h *NFSExports) Create(w http.ResponseWriter, r *http.Request) {
 		tok = c.tok
 	}
 
-	issued, err := h.Auth.IssueExport(r.Context(), protocolauth.IssueExportRequest{
-		User: u, Token: tok, Label: req.Label,
-		Storage: req.Storage, Prefix: req.Prefix,
-		ReadOnly: req.ReadOnly, AllowCIDRs: req.AllowCIDRs,
-		ExpiresAt: req.ExpiresAt,
+	var issued *protocolauth.IssuedExport
+	err := auth.WhileSignedIn(r.Context(), h.Store, u.ID, stillSignedIn(r, h.Store), func(ctx context.Context) (err error) {
+		issued, err = h.Auth.IssueExport(ctx, protocolauth.IssueExportRequest{
+			User: u, Token: tok, Label: req.Label,
+			Storage: req.Storage, Prefix: req.Prefix,
+			ReadOnly: req.ReadOnly, AllowCIDRs: req.AllowCIDRs,
+			ExpiresAt: req.ExpiresAt,
+		})
+		return err
 	})
+	if refuseSignInEnded(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, protocolauth.ErrWidensParent):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})

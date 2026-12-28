@@ -14,6 +14,7 @@ import type { User } from '@/api/types';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import Modal from '@/components/ui/Modal.vue';
+import EndAllAccess from '@/components/EndAllAccess.vue';
 
 const props = defineProps<{ user: Pick<User, 'id' | 'email'> | null }>();
 const emit = defineEmits<{ close: []; done: [id: number] }>();
@@ -24,11 +25,13 @@ const auth = useAuthStore();
 
 const busy = ref(false);
 const password = ref('');
+const endAll = ref(false);
 
 watch(
   () => props.user?.id,
   () => {
     password.value = '';
+    endAll.value = false;
   },
 );
 
@@ -36,7 +39,7 @@ async function confirm() {
   if (!props.user || busy.value) return;
   busy.value = true;
   try {
-    await UsersApi.resetTwoFactor(props.user.id, password.value);
+    await UsersApi.resetTwoFactor(props.user.id, password.value, endAll.value);
     toast.success(t('users.resetTwoFactorOk'));
     emit('done', props.user.id);
     close();
@@ -59,6 +62,7 @@ function close() {
       <p class="text-sm" data-testid="user-reset-2fa-question">
         {{ t('users.resetTwoFactorConfirm', { email: user?.email }) }}
       </p>
+      <EndAllAccess v-model="endAll" :user-id="user?.id" />
       <Input
         v-if="auth.user?.has_password !== false"
         v-model="password"

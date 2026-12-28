@@ -25,6 +25,7 @@ import (
 // editors that keep a backup do the same or half of it. None of those steps
 // writes over anything, so what save.go compares never came up: whoever saved
 // second put somebody else's save in the trash, and nobody was told.
+// One rename over the document is made of the same steps here (FS.over).
 //
 // So this file remembers two things. Which version of a document each program
 // here last had: the one it read, or the one it saved. And, for a file made

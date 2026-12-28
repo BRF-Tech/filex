@@ -131,7 +131,8 @@ describe('@brftech/filex-core: E2E building blocks (#119)', () => {
     expect(await open({ password: 'the first password' })).toBe('wrong');
     expect(await open({ password: 'the second password' })).toBe(Buffer.from(plain).toString('hex'));
     expect(await open({ recoveryKey: made.recoveryKey })).toBe(Buffer.from(plain).toString('hex'));
-  });
+    // Six key derivations: past the 5 s default on a loaded host.
+  }, 30_000);
 
   it('converts a folder that holds plain files, through the caller\'s own I/O', async () => {
     const files = new Map<string, Uint8Array>([

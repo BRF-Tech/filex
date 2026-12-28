@@ -29,6 +29,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/brf-tech/filex/backend/internal/api/handlers"
+	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/auth/drivers/apitoken"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/notify"
@@ -400,4 +402,44 @@ func TestCapabilities_NameTheKindsOfPushDevice(t *testing.T) {
 	f, _, _ := newPushFix(t)
 	_, body := doJSON(t, f.A, http.MethodGet, f.URL+"/api/files/capabilities", nil)
 	require.Equal(t, []any{"webpush", "unifiedpush", "apns"}, body["push_kinds"])
+}
+
+// resetMeanwhile resets the person's password after a browser was let in and
+// before its device is recorded.
+type resetMeanwhile struct {
+	notify.Service
+	notify.Pushes
+	reset func()
+}
+
+func (m resetMeanwhile) PushSubscribe(ctx context.Context, who notify.PushOwner, in notify.PushSubscriptionInput) (*model.PushSubscription, error) {
+	m.reset()
+	return m.Pushes.PushSubscribe(ctx, who, in)
+}
+
+// A browser that turns push on while the password is being reset is signed out
+// and gets nothing: its device does not outlive the reset that could not see it.
+func TestPush_ABrowserSignedOutMeanwhileIsNotRecorded(t *testing.T) {
+	f, pf, p := newPushFix(t)
+	ctx := context.Background()
+	me, err := f.Store.GetUser(ctx, f.UserA)
+	require.NoError(t, err)
+	subscribe := func(name string, reset func()) int {
+		raw, err := json.Marshal(pf.subscription(t, name))
+		require.NoError(t, err)
+		h := handlers.NewNotifications(resetMeanwhile{Service: f.Notif, Pushes: p, reset: reset}, f.Store, nil)
+		req := httptest.NewRequest(http.MethodPost, "/api/notifications/push/subscriptions", bytes.NewReader(raw))
+		rec := httptest.NewRecorder()
+		h.PushSubscribe(rec, req.WithContext(auth.WithUser(req.Context(), me)))
+		return rec.Code
+	}
+	require.Equal(t, http.StatusCreated, subscribe("mine", func() {}))
+	require.Equal(t, http.StatusUnauthorized, subscribe("stolen", func() {
+		_, err := auth.ChangeSignIn(ctx, f.Store, auth.SignInChange{UserID: f.UserA,
+			Write: func(ctx context.Context) error { return f.Store.UpdateUserPassword(ctx, f.UserA, "another hash") }})
+		require.NoError(t, err)
+	}))
+	subs, err := f.Store.ListPushSubscriptions(ctx, f.UserA)
+	require.NoError(t, err)
+	require.Empty(t, subs)
 }

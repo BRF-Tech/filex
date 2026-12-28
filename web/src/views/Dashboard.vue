@@ -18,6 +18,7 @@ import { useStoragesStore } from '@/stores/storages';
 import { useSyncNow } from '@/composables/useSyncNow';
 import { useSyncStore } from '@/stores/sync';
 import { useToastStore } from '@/stores/toast';
+import { useCapabilitiesStore } from '@/stores/capabilities';
 import { extractError } from '@/api/client';
 import { fileCountOf, formatBytes, formatDate, formatNumber, formatRelative } from '@/lib/format';
 
@@ -35,6 +36,10 @@ const router = useRouter();
 const storages = useStoragesStore();
 const sync = useSyncStore();
 const toast = useToastStore();
+const caps = useCapabilitiesStore();
+/** A new storage is the platform operator's: a tenant's administrator is
+ *  answered 403, so the button is not offered. */
+const mayAddStorage = computed(() => caps.data?.caller_platform !== false);
 
 /** How many runs the Recent syncs card lists. */
 const RECENT_SYNCS = 5;
@@ -222,7 +227,7 @@ const recentSyncs = computed(() => sync.items.slice(0, RECENT_SYNCS));
         :description="t('storages.subtitle')"
       >
         <template #action>
-          <Button @click="router.push({ name: 'storages.new' })">
+          <Button v-if="mayAddStorage" @click="router.push({ name: 'storages.new' })">
             <PlugZap class="h-4 w-4" />
             {{ t('dashboard.noStoragesCta') }}
           </Button>

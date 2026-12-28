@@ -107,7 +107,8 @@ func (h *AuthSelf) TotpDisable(w http.ResponseWriter, r *http.Request) {
 
 // ResetTwoFactor switches somebody else's two-step sign-in off: the secret and
 // the recovery codes are deleted (and never shown), the account is signed out
-// everywhere as with a new password, and its person is told. They sign in with
+// everywhere as with a new password (`end_all_access` as there), and its person
+// is told. They sign in with
 // their password and enrol again; an account bound by "Require 2FA" must.
 //
 // Who may: whoever may give the account a new password (ResetPassword), except
@@ -148,6 +149,7 @@ func (h *UsersAdmin) ResetTwoFactor(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		CurrentPassword string `json:"current_password"`
+		EndAllAccess    bool   `json:"end_all_access"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json"})
@@ -171,18 +173,16 @@ func (h *UsersAdmin) ResetTwoFactor(w http.ResponseWriter, r *http.Request) {
 		refuseTwoFactor(w, r, http.StatusForbidden, reason, "current_password", "")
 		return
 	}
-	done, err := changeAndSignOut(r, h.Store, h.Protocols, id, false, func(ctx context.Context) error {
-		return h.Store.ClearTotp(ctx, id)
+	done, err := changeAndSignOut(r, h.Store, h.Protocols, auth.SignInChange{
+		UserID: id, EndAll: req.EndAllAccess,
+		Write: func(ctx context.Context) error { return h.Store.ClearTotp(ctx, id) },
 	})
 	if err != nil {
 		writeInternal(w, r, "ResetTwoFactor", err)
 		return
 	}
 	h.tellTwoFactorReset(r, target)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "totp_enabled": false, "devices_signed_out": done.Devices,
-		"keys_left": done.KeysLeft, "ssh_keys_left": done.SSHKeysLeft,
-	})
+	writeJSON(w, http.StatusOK, signOutAnswer(map[string]any{"ok": true, "totp_enabled": false}, done, req.EndAllAccess))
 }
 
 // tellTwoFactorReset tells the person, by email too: they may not have asked.

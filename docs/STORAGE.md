@@ -108,7 +108,8 @@ still created through the ordinary create and its guard.
 
 Behind the button: `POST /api/admin/storages/discover` with `{driver, config}`
 → `{ok, root_key, folders:[{name, root}]}`, where `root` is the value to put
-under `root_key` for that folder's storage.
+under `root_key` for that folder's storage. On a multi-tenant install this, and
+creating a storage, are the platform operator's.
 
 ### Editing a storage afterwards
 
@@ -441,6 +442,10 @@ curl -s https://files.example.com/api/admin/storage-drivers \
 checks. `aliases` lists older spellings of a key that the driver still reads,
 so configs written before a rename keep working. `requires` names the switch a
 field means something only with, and the form offers it only then.
+`tenant_editable` marks a setting a tenant's administrator may change on a
+[multi-tenant](MULTI-TENANCY.md#where-a-storage-points) install; every field without it
+says where the storage points and is the platform operator's. A storage plugin
+may set it on its own fields; it is ignored on the root and on an address field.
 `security_off` marks a setting that takes a protection away: `risk` and
 `risk_i18n_key` are what it exposes, drawn under the control with the one warning
 every such setting has, and `when_off` is for a switch that is the protection

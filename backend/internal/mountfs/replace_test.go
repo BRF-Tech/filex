@@ -59,6 +59,13 @@ func (p *program) looks(name string) string {
 	return s
 }
 
+// sees asks for the file's metadata, as the system does before a rename.
+func (p *program) sees(name string) {
+	p.t.Helper()
+	_, err := p.f.Stat(p.ctx, "/"+name)
+	p.must(err)
+}
+
 func (p *program) makes(name, content string) {
 	p.t.Helper()
 	h, err := p.f.CreateFile(p.ctx, "/"+name, os.O_RDWR)
@@ -472,7 +479,11 @@ func TestReplace_ASaveRightAfterPuttingBack(t *testing.T) {
 
 // The new file takes longer to upload than a save may take (replaceWindow).
 func TestReplace_ASlowUpload(t *testing.T) {
-	const window = time.Second
+	window := time.Second
+	if raceDetector {
+		// The steps around the upload alone take longer than a second there.
+		window = 8 * time.Second
+	}
 	mine, server := replaceWindow, protocolsync.ReplaceWindow
 	replaceWindow, protocolsync.ReplaceWindow = window, window
 	t.Cleanup(func() { replaceWindow, protocolsync.ReplaceWindow = mine, server })
@@ -874,4 +885,113 @@ func TestReplace_InARenamedFolder(t *testing.T) {
 	r.save("b/plan.docx", v2)
 	w.saves("b/plan.docx", v3)
 	r.kept("b/plan.docx", v3, v2)
+}
+
+// A program that saves with one rename over the document: the server renames
+// onto no taken name, so the mount takes the steps.
+func TestReplace_OneRenameOverTheDocument(t *testing.T) {
+	over := func(p *program, content string) {
+		p.t.Helper()
+		p.makes("new.tmp", content)
+		p.sees("plan.docx")
+		p.sees("new.tmp")
+		p.must(p.f.Rename(bg, "/new.tmp", "/plan.docx"))
+	}
+	t.Run("nobody else saved", func(t *testing.T) {
+		r := newRig(t)
+		r.save("plan.docx", v1)
+		id := r.node("plan.docx").ID
+		w := runs(t, r.fs(nil), word)
+		w.looks("plan.docx")
+		over(w, v2)
+		over(w, v3)
+		r.kept("plan.docx", v3, "")
+		if got := r.node("plan.docx").ID; got != id {
+			t.Errorf("the document has another record: %d, was %d", got, id)
+		}
+	})
+	t.Run("somebody else saved", func(t *testing.T) {
+		r := newRig(t)
+		r.save("plan.docx", v1)
+		w := runs(t, r.fs(nil), word)
+		w.looks("plan.docx")
+		later()
+		r.save("plan.docx", v2)
+		over(w, v3)
+		r.kept("plan.docx", v3, v2)
+	})
+	t.Run("the document out of the way, onto a name made for it", func(t *testing.T) { // ReplaceFile
+		r := newRig(t)
+		r.save("plan.docx", v1)
+		w := runs(t, r.fs(nil), word)
+		w.looks("plan.docx")
+		later()
+		r.save("plan.docx", v2)
+		w.makes("new.tmp", v3)
+		w.makes("old.tmp", "")
+		w.sees("plan.docx")
+		w.sees("old.tmp")
+		w.puts("new.tmp", "plan.docx")
+		r.kept("plan.docx", v3, v2)
+	})
+}
+
+// What must not be replaced is not.
+// rename(2) replaces what is at the name. The mount forgets what it showed
+// after AttrTTL, or when it has shown much else since, and `mv` was then told
+// "File exists".
+func TestReplace_AFileTheMountHasForgottenIsReplaced(t *testing.T) {
+	r := newRig(t)
+	w := runs(t, r.fs(nil), word)
+	r.save("plan.docx", v2)
+	w.makes("new.tmp", v1)
+	w.sees("plan.docx")
+	w.f.Forget("/plan.docx")
+	w.f.Forget("/new.tmp")
+	if err := w.f.Rename(bg, "/new.tmp", "/plan.docx"); err != nil {
+		t.Fatalf("answered %v", err)
+	}
+	same(t, "the file", r.onServer("plan.docx"), v1)
+}
+
+// A folder never takes a file's name, whatever the mount has shown.
+func TestReplace_AFolderDoesNotReplaceAFile(t *testing.T) {
+	r := newRig(t)
+	w := runs(t, r.fs(nil), word)
+	if err := w.f.Mkdir(bg, "/plan"); err != nil {
+		t.Fatal(err)
+	}
+	r.save("plan.docx", v1)
+	w.f.Forget("/plan")
+	if err := w.f.Rename(bg, "/plan", "/plan.docx"); Classify(err) != ErrExists {
+		t.Errorf("answered %v", err)
+	}
+	same(t, "the file", r.onServer("plan.docx"), v1)
+}
+
+func TestReplace_ATakenNameIsRefused(t *testing.T) {
+	for name, c := range map[string]func(r *rig, w *program) error{
+		"nothing may have the name": func(r *rig, w *program) error {
+			r.save("plan.docx", v2)
+			w.sees("plan.docx")
+			return w.f.RenameNew(bg, "/new.tmp", "/plan.docx")
+		},
+		"the mount has not shown the file": func(r *rig, w *program) error {
+			r.save("plan.docx", v2)
+			w.f.Forget("/plan.docx")
+			return w.f.RenameShown(bg, "/new.tmp", "/plan.docx")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			w := runs(t, r.fs(nil), word)
+			w.makes("new.tmp", v1)
+			w.sees("new.tmp")
+			if err := c(r, w); Classify(err) != ErrExists {
+				t.Errorf("answered %v", err)
+			}
+			same(t, "the other file", r.onServer("plan.docx"), v2)
+			same(t, "this one", r.onServer("new.tmp"), v1)
+		})
+	}
 }

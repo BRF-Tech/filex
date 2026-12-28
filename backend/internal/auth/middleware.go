@@ -37,12 +37,14 @@ func middlewareWith(required bool, store db.Store) func(http.Handler) http.Handl
 			// (the header proxy's first-login rule, auth.RefusalToTell): the
 			// 401 below carries it as a code, for the sign-in page.
 			told := ""
+			unjudged := false // a driver could not ask (ErrUnavailable)
 			for _, d := range drivers {
 				u, tok, err := authenticate(d, r)
 				if err != nil && told == "" && errors.Is(err, ErrUnauthorized) {
 					told = SSOReason(err)
 				}
 				if err != nil && !errors.Is(err, ErrUnauthorized) {
+					unjudged = unjudged || errors.Is(err, ErrUnavailable)
 					slog.Warn("auth driver error",
 						slog.String("driver", d.Name()),
 						slog.String("err", err.Error()))
@@ -63,6 +65,10 @@ func middlewareWith(required bool, store db.Store) func(http.Handler) http.Handl
 				return
 			}
 
+			if user == nil && unjudged {
+				writeAuthErr(w, http.StatusServiceUnavailable, "the account could not be checked; try again")
+				return
+			}
 			if user == nil && required {
 				body := map[string]string{"error": "unauthorized"}
 				if told != "" {

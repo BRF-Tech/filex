@@ -45,4 +45,9 @@ export interface PasswordChanged {
   keys_left?: number;
   /** Their SSH public keys, which still open SFTP. */
   ssh_keys_left?: number;
+  /** Their S3 access keys and NFS exports, which still work. */
+  s3_keys_left?: number;
+  nfs_exports_left?: number;
+  /** What `end_all_access` ended; absent from a server that does not know it. */
+  access_ended?: { keys: number; ssh_keys: number; s3_keys: number; nfs_exports: number };
 }

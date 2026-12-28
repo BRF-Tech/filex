@@ -46,7 +46,10 @@ password and without disturbing the others.
 Wrong **passwords** over SFTP, FTPS and WebDAV count against the same
 [sign-in attempt limit](CONFIGURATION.md#sign-in-attempt-limits) as the web form:
 past it the account (or the address) is locked, WebDAV answers `429` with
-`Retry-After`, and FTPS / SFTP simply refuse. An API token is not a password
+`Retry-After`, and FTPS / SFTP simply refuse. When many logins of one account or
+address arrive together, some wait their turn for up to ten seconds; one whose
+turn does not come gets `503` over WebDAV and a closed connection over FTPS /
+SFTP, and is not counted. An API token is not a password
 attempt and is never counted. ⚠ But while that name or that address is locked,
 a token given as the password is refused too: somebody else's wrong guesses can
 pause a token mount for as long as the lock lasts (up to 15 minutes with the
@@ -88,7 +91,9 @@ keys and exports.
 
 > ⚠ **Revoking reaches sessions that are already open.** Deleting a token, disabling a
 > key or revoking an export cuts the SFTP/FTPS connection it opened and stops the NFS
-> mount within about half a minute - not only the *next* login.
+> mount within about half a minute - not only the *next* login. A new account password
+> does the same to the connections the old one opened, and the old one is refused from
+> then on. Which sign-in ends when: [BACKEND.md](BACKEND.md#what-ends-a-sign-in).
 
 ### Multi-tenant installs: the realm
 
@@ -751,6 +756,10 @@ Other people can work on the same files: opening a file always opens the server'
 current version, and a save that meets a version you had not opened keeps both, from
 Word, Excel and PowerPoint too. What it does not see is listed in
 [CLI.md → Files other people work on](CLI.md#files-other-people-work-on).
+
+⚠ An [encrypted folder](E2E-ENCRYPTION.md) is on the drive without its key file, so a
+backup copied off the drive cannot be opened until the file is
+[added to it](E2E-ENCRYPTION.md#a-copy-that-opens-needs-the-key-file).
 
 On **Windows** the mountpoint is usually a drive letter, and WinFsp
 ([winfsp.dev](https://winfsp.dev), free) has to be installed once:

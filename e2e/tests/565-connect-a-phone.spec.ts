@@ -5,7 +5,7 @@
  * client that does what the app does with the code's address.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { test, expect, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
 import { apiLogin, loginAs, openSignedIn } from '../helpers/auth';
 import { confirmRowAction } from '../helpers/rowMenu';
 
@@ -26,6 +26,17 @@ async function phone(playwright: { request: { newContext(o: object): Promise<API
     me: (token: string) => http.get('/api/auth/me', { headers: { Authorization: `Bearer ${token}` } }),
     done: () => http.dispose(),
   };
+}
+
+/** What the phone is handed. It asks again while the answer is 202, as the app
+ *  does: the page's "allow" may still be on its way to the server. */
+async function allowed(app: { exchange: () => Promise<APIResponse> }): Promise<APIResponse> {
+  let answer = await app.exchange();
+  for (const end = Date.now() + 10_000; answer.status() === 202 && Date.now() < end; answer = await app.exchange()) {
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  expect(answer.status()).toBe(200);
+  return answer;
 }
 
 async function openDevices(page: Page) {
@@ -82,8 +93,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(own).toBeFocused();
     await shot('focus');
     await page.keyboard.press('Enter');
-    const given = await first.exchange();
-    expect(given.status()).toBe(200);
+    const given = await allowed(first);
     // Handed over, not confirmed: no key yet, and nothing says "connected".
     expect((await first.me((await given.json()).token)).status()).toBe(401);
     await expect(page.getByTestId('devices-pairing')).toHaveAttribute('data-state', 'allowed');
@@ -103,9 +113,7 @@ test('the phone gets a key that works until it is disconnected here', async ({ p
   const app = await phone(playwright, baseURL ?? '', await showCode(page), name);
   await page.getByTestId(`devices-choice-${app.body.check}`).click();
   await expect(page.getByTestId('devices-choices')).toHaveCount(0);
-  const answer = await app.exchange();
-  expect(answer.status()).toBe(200);
-  const { token } = await answer.json();
+  const { token } = await (await allowed(app)).json();
   expect((await app.confirm()).status()).toBe(200);
   expect((await app.me(token)).status()).toBe(200);
 
@@ -157,7 +165,7 @@ test('a changed password signs the phone out, unless the person unticks it', asy
     const app = await phone(playwright, baseURL ?? '', await showCode(page), 'filex Android - Pixel');
     await page.getByTestId(`devices-choice-${app.body.check}`).click();
     await expect(page.getByTestId('devices-choices')).toHaveCount(0);
-    const { token } = await (await app.exchange()).json();
+    const { token } = await (await allowed(app)).json();
     expect((await app.confirm()).status()).toBe(200);
 
     const change = async (from: string, to: string, signOut: boolean) => {

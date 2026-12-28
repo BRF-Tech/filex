@@ -69,7 +69,9 @@ func (s *Server) sshConfig() (*ssh.ServerConfig, error) {
 		cfg.BannerCallback = func(ssh.ConnMetadata) string { return s.cfg.Banner + "\n" }
 	}
 
-	cfg.PasswordCallback = s.passwordCallback
+	cfg.PasswordCallback = func(c ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
+		return s.passwordCallback(context.Background(), c, password)
+	}
 	cfg.PublicKeyCallback = s.publicKeyCallback
 
 	signers, err := s.hostKeys()
@@ -92,11 +94,14 @@ func (s *Server) sshConfig() (*ssh.ServerConfig, error) {
 // has no second-factor channel here, so accepting the password would make this
 // endpoint a documented 2FA bypass. Such an account connects with an API token
 // or a registered public key, both individually revocable.
-func (s *Server) passwordCallback(conn ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
+//
+// ctx ends when the client goes away: a login waiting for its turn (the
+// sign-in limit) does not wait on for nobody.
+func (s *Server) passwordCallback(ctx context.Context, conn ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
 	login := conn.User()
 	// The peer's address is the client's: SSH has no forwarded headers. It is
 	// what the sign-in limit counts by.
-	ctx := protocolauth.WithSource(context.Background(), loginguard.ProtoSFTP, clientip.PeerOf(conn.RemoteAddr().String()))
+	ctx = protocolauth.WithSource(ctx, loginguard.ProtoSFTP, clientip.PeerOf(conn.RemoteAddr().String()))
 	p, err := s.cfg.Auth.AnyFor(ctx, protocolauth.ConfineHonor, login, string(password))
 	if err != nil {
 		return nil, loginRefusal(err)
@@ -138,8 +143,8 @@ func (s *Server) publicKeyCallback(conn ssh.ConnMetadata, key ssh.PublicKey) (*s
 var errAuth = errors.New("permission denied")
 
 // loginRefusal is errAuth for every failure but one: a login the database left
-// unjudged stays protocolauth.ErrUnavailable, for judging to close the
-// connection on.
+// unjudged, or whose turn did not come, stays protocolauth.ErrUnavailable, for
+// judging to close the connection on.
 func loginRefusal(err error) error {
 	if errors.Is(err, protocolauth.ErrUnavailable) {
 		return protocolauth.ErrUnavailable
@@ -147,12 +152,27 @@ func loginRefusal(err error) error {
 	return errAuth
 }
 
+// hangup calls gone when the client's side of the connection has ended. The SSH
+// library reads ahead while a login is being judged, so that is noticed then.
+type hangup struct {
+	net.Conn
+	gone context.CancelFunc
+}
+
+func (h hangup) Read(b []byte) (int, error) {
+	n, err := h.Conn.Read(b)
+	if err != nil {
+		h.gone()
+	}
+	return n, err
+}
+
 // judging is the server's SSH configuration for one connection, and whether
 // the database failed to answer about a login on it. SSH has one word for a
 // login that did not work, "permission denied", and clients read a wrong
 // password or a removed key in it. So the connection is closed instead, which
 // is what they try again after.
-func (s *Server) judging(nc net.Conn) (*ssh.ServerConfig, *atomic.Bool) {
+func (s *Server) judging(ctx context.Context, nc net.Conn) (*ssh.ServerConfig, *atomic.Bool) {
 	conf, unjudged := *s.ssh, &atomic.Bool{}
 	watch := func(perms *ssh.Permissions, err error) (*ssh.Permissions, error) {
 		if errors.Is(err, protocolauth.ErrUnavailable) {
@@ -163,7 +183,7 @@ func (s *Server) judging(nc net.Conn) (*ssh.ServerConfig, *atomic.Bool) {
 		return perms, err
 	}
 	conf.PasswordCallback = func(c ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
-		return watch(s.passwordCallback(c, password))
+		return watch(s.passwordCallback(ctx, c, password))
 	}
 	conf.PublicKeyCallback = func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 		return watch(s.publicKeyCallback(c, key))

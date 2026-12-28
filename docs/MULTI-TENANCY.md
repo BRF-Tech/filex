@@ -674,7 +674,7 @@ sixteen crossings succeeded.**
 |---|---|---|
 | `POST /users/{id}/reset-password` | **200, with the victim's new cleartext password in the response body.** One request, one other customer's account, credential included. `GET`/`PATCH`/`DELETE` on `/users/{id}` were gated; this sibling lives on a different handler type and was missed. | 404 |
 | `GET /storages/{id}` | Returned the storage's whole `config` blob - for an S3 or SFTP storage, the access key and secret | 404 |
-| `PATCH` / `DELETE` / `{id}/sync` on storages | Repoint, or **delete** (cascading the node rows), another tenant's storage | 404 |
+| `PATCH` / `DELETE` / `{id}/sync` on storages | Repoint, or **delete** (cascading the node rows), another tenant's storage | 404. Repointing a storage of their **own** tenant is refused too, with 403: [where a storage points](#where-a-storage-points) |
 | `{id}/sync-runs`, `{id}/drift`, `sync-runs/{id}` | Another tenant's sync history and conflicting paths | 404 |
 | `quota/{user_id}` and the nested `users/{id}/quota` | Read, and clamp to one byte, another tenant's user | 404 |
 | `versions/{id}`, `trash/{id}`, `grants/{id}`, `shares/{id}` revoke + delete | Destroy another tenant's version history, trashed files, RBAC grants and live share links | 404 |
@@ -720,6 +720,32 @@ and a page that runs there runs beside every other tenant's files. A tenant
 admin turning it on gets `403 supertenant_only`, even on the tenant's own
 storage; turning it off, or making the storage private, is never refused.
 Pinned by `TestStoragePublicActiveContent_MultiTenantOperatorOnly`.
+
+### Where a storage points
+
+Where a storage points is the platform operator's alone. Owning the row
+says nothing about the files behind it: a tenant's own storage pointed at
+another folder would serve that folder. So a tenant admin gets
+`403 supertenant_only` for
+
+- a save that changes the `driver` or any part of the location in `config`;
+- `POST /storages` (a new storage) and `POST /storages/discover`;
+- `POST /storages/test`, except for a saved storage of their tenant (its `id`)
+  with the driver and the location as saved.
+
+They keep the name, access control, read-only, the scan and live-watching
+settings, and the driver settings marked `tenant_editable` in the
+[descriptor](STORAGE.md#driver-descriptors-get-apiadminstorage-drivers): the
+password, the S3 secret key or the SFTP private key, the timeouts and S3
+presigning. Every other key counts as location, one that no descriptor declares
+included, so a new driver or a storage plugin is held to the rule without
+naming its fields here. A form sent back as it was shown is no change (masked
+credentials, an older spelling of a key, a trailing slash), and the location is
+stored as the operator wrote it. The rule is `storage.KeepLocation` and
+`handlers/storages_location.go`, the same on `/api/ai/admin` and the
+`admin_storages_*` MCP tools; pinned by `TestKeepLocation` and
+`TestStorageLocation_*`. A tenant that needs another storage, or its storage
+moved, asks the operator.
 
 ### Instance-wide admin surfaces
 

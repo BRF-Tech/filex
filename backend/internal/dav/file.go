@@ -285,6 +285,7 @@ func (p *propFile) Stat() (os.FileInfo, error)         { return p.info, nil }
 type writeFile struct {
 	ctx    context.Context
 	h      *Handler
+	p      *principal
 	st     *model.Storage
 	drv    storage.Driver
 	rel    string
@@ -294,19 +295,36 @@ type writeFile struct {
 	began  time.Time // when the client opened it (protocolsync.UploadBegan)
 	// inTurn: the request holds the file's turn already (davFS.takeTurn).
 	inTurn bool
+	broken error // the content did not arrive whole: Close stores nothing
 }
 
-func newWriteFile(ctx context.Context, h *Handler, st *model.Storage, drv storage.Driver, rel string, inTurn bool) (webdav.File, error) {
+func newWriteFile(ctx context.Context, h *Handler, p *principal, st *model.Storage, drv storage.Driver, rel string, inTurn bool) (webdav.File, error) {
 	tmp, err := os.CreateTemp("", "filex-dav-*")
 	if err != nil {
 		return nil, err
 	}
-	return &writeFile{ctx: ctx, h: h, st: st, drv: drv, rel: rel, tmp: tmp, inTurn: inTurn, began: time.Now()}, nil
+	return &writeFile{ctx: ctx, h: h, p: p, st: st, drv: drv, rel: rel, tmp: tmp, inTurn: inTurn, began: time.Now()}, nil
 }
 
 func (w *writeFile) Write(p []byte) (int, error) {
 	n, err := w.tmp.Write(p)
 	w.size += int64(n)
+	if err != nil {
+		w.broken = err
+	}
+	return n, err
+}
+
+// ReadFrom is how io.Copy fills the file. ⚠ It is here for the error: the
+// library closes the file whether or not the copy ended well, and Close stored
+// what had arrived. A PUT whose connection was lost, or a COPY whose source
+// could not be read to its end, left half a file in the document's place.
+func (w *writeFile) ReadFrom(src io.Reader) (int64, error) {
+	n, err := io.Copy(w.tmp, src)
+	w.size += n
+	if err != nil {
+		w.broken = err
+	}
 	return n, err
 }
 
@@ -329,6 +347,9 @@ func (w *writeFile) Close() error {
 		_ = os.Remove(name)
 	}()
 
+	if w.broken != nil {
+		return w.broken
+	}
 	if _, err := w.tmp.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
@@ -357,6 +378,12 @@ func (w *writeFile) Close() error {
 	if err := storage.EnsureFileTarget(ctx, w.drv, w.rel); err != nil {
 		return noteMapErr(ctx, err)
 	}
+	// The document an empty PUT is about to empty: how it is got back when the
+	// PUT of the content is refused (refusedsave.go).
+	emptied := func() *departure { return nil }
+	if w.size == 0 {
+		emptied = w.h.emptying(ctx, w.st, w.drv, w.rel)
+	}
 	// Keep what is there and replace it, in one turn of the file. Here and not
 	// before the body came in, where it used to be: a second PUT of the same
 	// file could land in between and lose its content for good. A refusal goes
@@ -376,6 +403,7 @@ func (w *writeFile) Close() error {
 		return noteMapErr(ctx, err)
 	}
 	w.h.syncWrite(protocolsync.UploadBegan(ctx, w.began), w.st, w.rel, w.size, sniffTempMime(w.tmp, w.rel))
+	w.h.noteWritten(ctx, w.p, w.st, w.drv, w.rel, w.size, emptied())
 	return nil
 }
 

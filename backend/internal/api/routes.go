@@ -2585,6 +2585,7 @@ func BuildRouter(d *Deps) http.Handler {
 				r.With(users).Delete("/users/{id}", ush.Delete)
 				r.With(users).Post("/users/{id}/reset-password", usersAdmH.ResetPassword)
 				r.With(users).Post("/users/{id}/reset-2fa", usersAdmH.ResetTwoFactor)
+				r.With(users).Get("/users/{id}/standing-access", usersAdmH.StandingAccess)
 				// Roles (internal/perm) — named apart from /api/files/permissions, the
 				// per-file sharing panel. The catalogue the Users page draws, and one
 				// account's exceptions beside its effective answer. The handler holds
@@ -3462,7 +3463,7 @@ func BuildRouter(d *Deps) http.Handler {
 	// client then needs /s3 in its endpoint URL and cannot use virtual-hosted
 	// addressing — which is why the host route above is the real answer.
 	r.Mount(s3api.Prefix, s3h)
-	r.Mount("/dav", dav.NewHandler(dav.Config{Enabled: d.Cfg.DAV.Enabled, Store: d.Store, Resolver: d.StorageResolver, ACL: d.ACL, E2EPolicy: d.E2EPolicy, Index: d.Index, Thumbs: d.Thumbs, Body: d.Body, Quota: d.Quota, Space: d.Space, MultiTenant: d.Cfg.MultiTenant, Auth: d.ProtocolAuth, Locks: fileLocks, LockDir: filepath.Join(d.Cfg.DataDir, "dav")}))
+	r.Mount("/dav", dav.NewHandler(dav.Config{Enabled: d.Cfg.DAV.Enabled, Store: d.Store, Resolver: d.StorageResolver, ACL: d.ACL, E2EPolicy: d.E2EPolicy, Index: d.Index, Thumbs: d.Thumbs, Body: d.Body, Quota: d.Quota, Space: d.Space, MultiTenant: d.Cfg.MultiTenant, Auth: d.ProtocolAuth, Locks: fileLocks, Versions: d.Versions, Untrash: trashH.PutBack, LockDir: filepath.Join(d.Cfg.DataDir, "dav")}))
 
 	// ────── healthz ──────
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {

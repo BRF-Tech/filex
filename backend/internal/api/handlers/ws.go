@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -62,6 +62,11 @@ type WS struct {
 	// in the catalogue, because the upload precondition it sends is judged
 	// against catalogue rows (docs/LAZY-CATALOGUE.md). nil changes nothing.
 	Lazy LazyCatalogue
+
+	// membersKept: the one goroutine that asks again about what the open
+	// sockets listen to is running (ws_members.go).
+	membersMu   sync.Mutex
+	membersKept bool
 }
 
 // AttachLazy wires the lazy catalogue.
@@ -156,10 +161,13 @@ func (h *WS) Ticket(w http.ResponseWriter, r *http.Request) {
 	// username allow-list; proxies strip these from client requests, so end
 	// users can't spoof them. A personal token's stamp is not read.)
 	name, avatar, presenceKey := presenceOf(r, user)
-	t := realtime.Ticket{UserID: user.ID, Name: name, Avatar: avatar, PresenceKey: presenceKey}
+	t := realtime.Ticket{UserID: user.ID, Name: name, Avatar: avatar, PresenceKey: presenceKey, SignIn: signInOf(r, h.Store)}
 	if hasRoot {
 		t.ConfineAdapter = root.Adapter
 		t.ConfineRel = root.Rel
+	}
+	if at := auth.TokenFrom(r.Context()); at != nil {
+		t.TokenID = at.ID
 	}
 	tok, err := h.Tickets.Mint(t, wsTicketTTL)
 	if err != nil {
@@ -240,6 +248,7 @@ func (h *WS) Handle(w http.ResponseWriter, r *http.Request) {
 		ticketed   bool
 		ticket     realtime.Ticket
 		ticketUser *model.User
+		held       auth.HeldSignIn
 	)
 	if tok := r.URL.Query().Get("ticket"); tok != "" && h.Tickets != nil {
 		t, ok := h.Tickets.Consume(tok)
@@ -247,7 +256,11 @@ func (h *WS) Handle(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid or expired ticket", http.StatusUnauthorized)
 			return
 		}
-		ticketed, ticket = true, t
+		if t.SignIn.Ended(r.Context(), h.Store) {
+			http.Error(w, "invalid or expired ticket", http.StatusUnauthorized)
+			return
+		}
+		ticketed, ticket, held = true, t, t.SignIn
 		userID, name, avatar = t.UserID, t.Name, t.Avatar
 		// The ticket was minted by a signed-in caller up to a minute ago; the
 		// account may have been switched off, or its tenant suspended, since,
@@ -266,6 +279,7 @@ func (h *WS) Handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		userID, name, avatar = user.ID, wsDisplayName(user), user.AvatarURL
+		held = signInOf(r, h.Store)
 		// ⚠ The token door confines like the ticket door. A `root:` token
 		// (and a trusted proxy's X-Filex-Root) authenticates here directly,
 		// outside /api/files and its confine middleware; the ticket carries
@@ -279,6 +293,9 @@ func (h *WS) Handle(w http.ResponseWriter, r *http.Request) {
 		}
 		if hasRoot {
 			ticket.ConfineAdapter, ticket.ConfineRel = root.Adapter, root.Rel
+		}
+		if at := auth.TokenFrom(r.Context()); at != nil {
+			ticket.TokenID = at.ID
 		}
 	}
 
@@ -310,7 +327,7 @@ func (h *WS) Handle(w http.ResponseWriter, r *http.Request) {
 			baseCtx = auth.WithUser(baseCtx, u)
 			// …and the TENANT the same user belongs to. Restoring only the user
 			// closed the RBAC half of the identity and left the tenancy half
-			// open: resolveSubscribe enumerates ListEnabledStorages, and on an
+			// open: a subscribe looks through ListEnabledStorages, and on an
 			// unscoped context tenantstore hands back every storage on the
 			// instance — so a ticketed client could join ANY tenant's room and
 			// receive its change frames and its presence roster (other
@@ -331,6 +348,7 @@ func (h *WS) Handle(w http.ResponseWriter, r *http.Request) {
 
 	client := realtime.NewClient(userID, name, 32)
 	client.Avatar = avatar
+	client.TokenID = ticket.TokenID
 	// #196 - the tenant whose access.changed news this socket hears: the
 	// scope the cookie door's middleware attached, or the one restored above
 	// for a ticket. The platform's own accounts and a single-tenant install
@@ -353,7 +371,9 @@ func (h *WS) Handle(w http.ResponseWriter, r *http.Request) {
 	go h.writePump(connCtx, cancel, conn, client)
 	// The socket outlives the request that opened it: its account is asked
 	// again while it stays open, whichever door opened it.
-	go h.holdAccount(connCtx, cancel, conn, userID)
+	go h.holdAccount(connCtx, cancel, conn, userID, held)
+	// And so is what it listens to (ws_members.go).
+	h.keepMembers()
 
 	for {
 		typ, data, err := conn.Read(connCtx)
@@ -369,7 +389,7 @@ func (h *WS) Handle(w http.ResponseWriter, r *http.Request) {
 }
 
 // wsRecheckEvery (nanoseconds) is how often an open realtime socket asks again
-// whether its account may still act: the upper bound on how long the socket of
+// whether its account may still act and its sign-in still stands: the upper bound on how long the socket of
 // an account that was switched off, or whose tenant was suspended, stays open.
 // The protocols' live sessions are asked as often
 // (protocolauth.DefaultRevalidate). Atomic so a test can shorten it while an
@@ -381,31 +401,40 @@ func init() { wsRecheckEvery.Store(int64(30 * time.Second)) }
 // holdAccount closes the socket once its account may no longer act
 // (auth.AccountBlock: switched off, or its tenant suspended), with close code
 // 1008 and the reason code the sign-in page knows (`account_disabled`,
-// `tenant_suspended`). Opening it again is refused at the door (the session
+// `tenant_suspended`), or once the sign-in it was opened with has ended
+// (`signed_out`: signed out, a password or two-factor reset, a deleted key);
+// asked at once when that happens on this server (auth.WatchSignIns). Opening
+// it again is refused at the door (the session
 // chain, the token middleware, the ticket's RefuseBlockedAccount).
 //
 // ⚠ An account and its credentials were refused at every door, but a socket
 // opened before the switch went on carrying the account's change frames and
 // presence until it dropped by itself. A read that fails is not a verdict: the
 // socket stays and the next tick asks again.
-func (h *WS) holdAccount(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, userID int64) {
+func (h *WS) holdAccount(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, userID int64, held auth.HeldSignIn) {
 	if h.Store == nil || userID <= 0 {
 		return
 	}
 	t := time.NewTicker(time.Duration(wsRecheckEvery.Load()))
 	defer t.Stop()
+	changed, unwatch := auth.WatchSignIns(userID)
+	defer unwatch()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-changed:
 		}
-		u, err := h.Store.GetUser(ctx, userID)
-		if err != nil || u == nil {
-			continue
+		why := ""
+		if u, err := h.Store.GetUser(ctx, userID); err == nil && u != nil {
+			why = auth.AccountBlock(ctx, h.Store, u)
 		}
-		if why := auth.AccountBlock(ctx, h.Store, u); why != "" {
-			slog.Info("realtime socket closed: its account may no longer act",
+		if why == "" && held.Ended(ctx, h.Store) {
+			why = auth.SignInEndedReason
+		}
+		if why != "" {
+			slog.Info("realtime socket closed: its account or its sign-in may no longer act",
 				slog.Int64("user_id", userID), slog.String("reason", why))
 			_ = conn.Close(websocket.StatusPolicyViolation, why)
 			cancel()
@@ -485,6 +514,7 @@ func (h *WS) handleWatch(ctx context.Context, client *realtime.Client, paths []s
 	roots := make([]realtime.WatchRoot, 0, len(paths))
 	errs := []wsWatchError{}
 	seen := map[string]bool{}
+	ask := h.askAs(cctx, client.UserID, client.TokenID)
 	for _, raw := range paths {
 		if seen[raw] {
 			continue
@@ -494,7 +524,7 @@ func (h *WS) handleWatch(ctx context.Context, client *realtime.Client, paths []s
 			errs = append(errs, wsWatchError{Path: raw, Error: "too_many"})
 			continue
 		}
-		storageID, cleanDir, reason := h.resolveRoom(cctx, client, raw)
+		storageID, cleanDir, reason := ask.folder(client, raw)
 		if reason != "" {
 			errs = append(errs, wsWatchError{Path: raw, Error: reason})
 			continue
@@ -524,7 +554,7 @@ func (h *WS) handleWatch(ctx context.Context, client *realtime.Client, paths []s
 func (h *WS) handleSubscribe(ctx context.Context, client *realtime.Client, rawPath string) {
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	storageID, cleanDir, reason := h.resolveRoom(cctx, client, rawPath)
+	storageID, cleanDir, reason := h.askAs(cctx, client.UserID, client.TokenID).folder(client, rawPath)
 	if reason != "" {
 		h.sendError(client, rawPath, reason)
 		return
@@ -532,85 +562,6 @@ func (h *WS) handleSubscribe(ctx context.Context, client *realtime.Client, rawPa
 	// Echo the client's OWN path (rawPath), not the absolute one, so its frame
 	// path-matching lines up; the room itself is keyed by the absolute cleanDir.
 	h.Hub.Subscribe(client, storageID, cleanDir, rawPath)
-}
-
-// resolveRoom is the one authorisation path for every kind of subscription —
-// a room (subscribe) and a recursive watch alike: it resolves the requested
-// folder, applies the ticket's confinement and checks RBAC ≥viewer. A non-empty
-// reason ("not_found" / "forbidden") means refused.
-//
-// ⚠ One function on purpose. The watch is the newer door onto the same
-// change stream, and two copies of this check would drift the way the ticketed
-// and cookie doors once did (see the tenant note in Handle).
-func (h *WS) resolveRoom(cctx context.Context, client *realtime.Client, rawPath string) (storageID int64, cleanDir, reason string) {
-	// Confined (embedded) clients may spell a folder two ways. The webcomponent
-	// itself is confine-AWARE — the backend returns storage-absolute dirnames
-	// under X-Filex-Root, so it subscribes with the ABSOLUTE path
-	// ("s3-test://projeler/5"): use it as-is so the room matches what mutation
-	// handlers emit. Hand-rolled integrators may instead send a confine-RELATIVE
-	// path ("s3-test://" for their root): only a path that does NOT already fall
-	// inside the confine gets ConfineRel prepended. (v0.1.78 prepended
-	// unconditionally, which shoved absolute subscribes into a doubled
-	// "projeler/5/projeler/5" room — presence looked fine between embedded
-	// viewers, but real changes never arrived and native viewers were invisible.)
-	// Frames still echo the client's own path (Hub stamps c.path).
-	resolvePath := rawPath
-	if client.Confined && client.ConfineRel != "" {
-		if pathHasDotDot(rawPath) {
-			return 0, "", "forbidden"
-		}
-		_, rel := splitAdapterPath(rawPath)
-		rel = strings.Trim(path.Clean("/"+rel), "/")
-		if rel != client.ConfineRel && !strings.HasPrefix(rel, client.ConfineRel+"/") {
-			resolvePath = client.ConfineAdapter + "://" + path.Join(client.ConfineRel, rel)
-		}
-	}
-
-	storageID, storageName, rel, cleanDir, ok := h.resolveSubscribe(cctx, resolvePath)
-	if !ok {
-		return 0, "", "not_found"
-	}
-	// Ticket confinement: a confined (embedded) client may only watch rooms
-	// within its ticket's root — a hard boundary on top of RBAC.
-	if !client.AllowsPath(storageName, strings.Trim(cleanDir, "/")) {
-		return 0, "", "forbidden"
-	}
-	// RBAC: viewing a folder's live feed requires ≥viewer on it. A nil resolver
-	// (ACL unwired, e.g. tests) allows. This is the security boundary — a user
-	// can only subscribe to folders they may read.
-	if !aclAllowName(cctx, h.ACL, h.Store, storageName, rel, acl.LevelViewer) {
-		return 0, "", "forbidden"
-	}
-	return storageID, cleanDir, ""
-}
-
-// resolveSubscribe maps "<adapter>://<dir>" (or a bare dir against the first
-// storage) to (storageID, storageName, trimmedRel, cleanDir). It does NOT
-// require the folder to be indexed — an empty/uncached folder still has a room.
-func (h *WS) resolveSubscribe(ctx context.Context, rawPath string) (storageID int64, storageName, rel, cleanDir string, ok bool) {
-	adapter, rel := splitAdapterPath(rawPath)
-	storages, err := h.Store.ListEnabledStorages(ctx)
-	if err != nil || len(storages) == 0 {
-		return 0, "", "", "", false
-	}
-	if adapter == "" {
-		adapter = storages[0].Name
-	}
-	var st *model.Storage
-	for _, s := range storages {
-		if s.Name == adapter {
-			st = s
-			break
-		}
-	}
-	if st == nil {
-		return 0, "", "", "", false
-	}
-	if pathHasDotDot(rel) {
-		return 0, "", "", "", false
-	}
-	cleanDir = normalizeDBPath(rel)
-	return st.ID, st.Name, rel, cleanDir, true
 }
 
 // sendError enqueues a non-fatal error frame for the client.

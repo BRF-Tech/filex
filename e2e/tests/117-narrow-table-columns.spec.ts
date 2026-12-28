@@ -205,6 +205,8 @@ test.describe('The one table in a narrow pane', () => {
 
   test('on a phone the listing stacks: its facts under the name, labelled, compact and whole', async ({ page }) => {
     await openList(page, PHONE);
+    // On a busy machine the decision can take longer than openList's pause.
+    await expect(page.locator('.fe-list'), 'a 390px pane kept a table of minimum-width columns').toHaveClass(/is-stacked/);
 
     // Nothing is shed: the owner's rule is untouched.
     expect(await columns(page)).toEqual(['check', 'name', 'type', 'owner', 'mod', 'size', 'star', 'menu']);

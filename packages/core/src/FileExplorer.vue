@@ -4350,6 +4350,7 @@ async function loadNavView(kind: Exclude<NavView, ''>, options: LoadOptions = {}
     // ⚠ After loadTrash, not before: loadTrash goes through load()-adjacent
     // state and the mode has to be the last word, or the panel row for Trash
     // never lights up.
+    if (!trashMode.value) return; // the person went on meanwhile
     navView.value = 'trash';
     navTag.value = '';
     navTagKind.value = '';
@@ -6038,6 +6039,11 @@ async function loadTrash(options: LoadOptions = {}) {
   trashMode.value = true;
   e2eRoot.value = ''; /* wiring:e2 — the trash view is outside the encrypted context */
   if (!reloading) selection.clear();
+  // ⚠⚠ The address moves with the mode, not when the rows arrive: a refresh
+  // re-reads `currentPath`, and one that landed in the gap put the folder being
+  // left back on screen under a panel row that said Trash (loadNavView's note).
+  dirname.value = '.trash';
+  commitCurrentPath('.trash', options.history);
   try {
     const page = await api.listTrash(undefined, { limit: TRASH_PAGE });
     /* wiring:e2 names — a trashed item keeps its stored name; decrypt it the
@@ -6048,8 +6054,6 @@ async function loadTrash(options: LoadOptions = {}) {
     trashLoaded.value = page.entries.length;
     trashTotal.value = page.total;
     trashSummary.value = page.summary ?? '';
-    dirname.value = '.trash';
-    commitCurrentPath('.trash', options.history);
   } catch (err) {
     if (!isNewestLoad(ticket)) return;
     const msg = err instanceof Error ? err.message : String(err);

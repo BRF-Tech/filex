@@ -22,6 +22,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/plugin"
 	"github.com/brf-tech/filex/backend/internal/storage"
 )
@@ -52,12 +53,17 @@ type storageTestReq struct {
 // storage req.ID names. ok=false: the answer was written (the storage is not
 // the caller's, or a credential would go to a new address). Without an id a
 // mask is dropped, as on a create.
+//
+// ⚠ And the one place Test and Discover ask where a caller may look: on a
+// multi-tenant install a tenant's administrator only at a storage of their
+// own, where it is saved (keepStorageLocation).
 func (h *StoragesAdmin) withSaved(w http.ResponseWriter, r *http.Request, req *storageTestReq) bool {
 	raw, err := json.Marshal(req.Config)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json"})
 		return false
 	}
+	var saved *model.Storage
 	prevDriver, prev := "", json.RawMessage(nil)
 	if req.ID > 0 {
 		if !ownsStorage(w, r, req.ID, "") {
@@ -68,7 +74,11 @@ func (h *StoragesAdmin) withSaved(w http.ResponseWriter, r *http.Request, req *s
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 			return false
 		}
-		prevDriver, prev = st.Driver, st.ConfigJSON
+		saved, prevDriver, prev = st, st.Driver, st.ConfigJSON
+	}
+	raw, ok := keepStorageLocation(w, r, req.Driver, raw, saved)
+	if !ok {
+		return false
 	}
 	kept, err := storage.KeepSecrets(req.Driver, raw, prevDriver, prev)
 	if err != nil {
@@ -192,9 +202,15 @@ type DiscoveredFolder struct {
 //	POST /api/admin/storages/discover  {driver, config}
 //	→ {ok, root_key, folders:[{name, root}]}
 //
+// The platform operator's on a multi-tenant install, like the storages made
+// from its answer.
+//
 // Folders whose name starts with "." (filex's own `.filex-trash`, a `.git`,
 // an editor's scratch) are left out: they are nobody's document root.
 func (h *StoragesAdmin) Discover(w http.ResponseWriter, r *http.Request) {
+	if !requireSupertenant(w, r, "looking for folders to make storages of") {
+		return
+	}
 	var req storageTestReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json"})

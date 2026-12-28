@@ -135,11 +135,12 @@ export const AuthApi = {
     return data ?? {};
   },
 
-  async changePassword(current: string, next: string, signOutDevices: boolean): Promise<PasswordChanged> {
+  async changePassword(current: string, next: string, signOutDevices: boolean, endAllAccess = false): Promise<PasswordChanged> {
     const { data } = await api.post<PasswordChanged>('/auth/password', {
       current_password: current,
       new_password: next,
       sign_out_devices: signOutDevices,
+      ...(endAllAccess ? { end_all_access: true } : {}),
     });
     return data;
   },

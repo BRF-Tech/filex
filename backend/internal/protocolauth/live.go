@@ -186,6 +186,9 @@ const (
 	KickAccessKey
 	KickSSHKey
 	KickExport
+	// KickPassword cuts the sessions that got in with the account's password
+	// and nothing else: what a new password means to them.
+	KickPassword
 )
 
 // Kick cuts every live session that authenticated with one credential, right
@@ -213,7 +216,7 @@ func (r *Resolver) Kick(kind CredKind, id int64) int {
 	// is nothing to target — dropping all of it is cheap (a few bcrypt checks)
 	// and keeps a disabled account from walking straight back in on a cached
 	// password within the TTL.
-	if kind == KickUser {
+	if kind == KickUser || kind == KickPassword {
 		r.Forget()
 	}
 	return len(targets)
@@ -232,6 +235,8 @@ func matches(p *Principal, kind CredKind, id int64) bool {
 		return p.AccessKey != nil && p.AccessKey.ID == id
 	case KickSSHKey:
 		return p.SSHKey != nil && p.SSHKey.ID == id
+	case KickPassword:
+		return p.User != nil && p.User.ID == id && p.byPassword()
 	case KickExport:
 		return p.Export != nil && p.Export.ID == id
 	}
@@ -317,7 +322,14 @@ func (r *Resolver) Recheck(ctx context.Context, p *Principal) error {
 	// bypass — exactly the thing that gate exists to prevent. A session holding
 	// a token, a key or an export is NOT affected: those are the individually
 	// revocable credentials a TOTP account is supposed to use.
-	if p.Token == nil && p.AccessKey == nil && p.SSHKey == nil && p.Export == nil && u.TOTPEnabled {
+	if p.byPassword() && u.TOTPEnabled {
+		return ErrUnauthorized
+	}
+	// ⚠ And the password it got in with is no longer the account's. A new
+	// login with the old one is refused, so the session already open must not
+	// go on: a reset that signs an account out everywhere would leave the one
+	// client it was meant for connected for as long as it cared to stay.
+	if p.byPassword() && u.PasswordHash != p.passwordHash {
 		return ErrUnauthorized
 	}
 

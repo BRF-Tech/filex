@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -139,6 +140,10 @@ type mcpOAuthRequest struct {
 	State       string
 	UserID      int64
 	CSRFHash    string
+	// SignIn is the account's auth.SignInStamp when the person allowed it: a
+	// code from before a password change or a two-factor reset is worth
+	// nothing.
+	SignIn string
 	// The site the authorization was asked of. The browser may finish it on
 	// another address (a sign-in handed to the account's tenant), but the
 	// code, the grant and the token are this site's.
@@ -526,6 +531,9 @@ func (h *MCPOAuth) client(ctx context.Context, s oauthSite, id string) (*mcpOAut
 		kind = oauthKindClientUsed
 		err = h.read(ctx, kind, id, &c, false)
 	}
+	if auth.Unanswered(err) {
+		return nil, "", fmt.Errorf("%w: %w", auth.ErrUnavailable, err)
+	}
 	if err != nil {
 		return nil, "", err
 	}
@@ -854,6 +862,7 @@ func (h *MCPOAuth) consent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Scope = scope
+	req.SignIn = auth.SignInStamp(u)
 	decision := r.PostForm.Get("decision")
 	if decision != "approve" && decision != "deny" {
 		h.page(w, r, http.StatusBadRequest, oauthPageInvalid, "Choose Allow access or Deny")

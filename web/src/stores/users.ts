@@ -58,8 +58,8 @@ export const useUsersStore = defineStore('users', () => {
     };
   }
 
-  async function resetPassword(id: number): Promise<string> {
-    const { new_password } = await UsersApi.resetPassword(id);
+  async function resetPassword(id: number, endAllAccess = false): Promise<string> {
+    const { new_password } = await UsersApi.resetPassword(id, endAllAccess);
     return new_password;
   }
 

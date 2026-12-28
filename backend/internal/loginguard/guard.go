@@ -51,9 +51,15 @@
 //     lock lasts login.lock_base_seconds; each further lock in a row doubles it
 //     up to login.lock_max_seconds. The doubling forgets after a quiet spell
 //     and after a success.
+//   - An attempt still being compared counts as well: it takes a place in both
+//     counters before its password is looked at and gives it back with the
+//     answer (Begin, try.go), so any number of attempts arriving together is
+//     held to the same limit as one after another. The ones there is no place
+//     for wait their turn, a bounded time in a bounded line.
 //   - While a lock is in force even the RIGHT password is refused, and the
 //     refused attempt is not counted. A lock the correct answer lifts is no
-//     lock at all against somebody working through the space.
+//     lock at all against somebody working through the space. It is asked
+//     again after the comparison, before a session is handed out.
 //   - An address on login.ip_allowlist is exempt from the per-address limit,
 //     and may sign in to any locked account (with the right password): the lock
 //     is not applied to that address. Its wrong attempts are audited but
@@ -75,6 +81,14 @@
 // at most MaxCounters counters: past that, the counters a sweep would drop go
 // first, then the oldest — a counter with no lock in force before one with —
 // so a flood of made-up names or addresses cannot grow it without bound.
+//
+// Attempts in progress and the line behind them are this process's, like the
+// counters: instances sharing a database each allow the limit at the same
+// moment too. Somebody holding every place of an account with wrong passwords
+// makes its owner wait, for as long as a comparison takes and until the lock
+// falls. An attempt whose turn does not come (many sign-ins from one address
+// against a slow provider) is told to try again in a few seconds, and is not
+// counted.
 package loginguard
 
 import (
@@ -92,6 +106,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/identity"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/waitline"
 )
 
 // The doors a password can be typed at, as the audit trail names them.
@@ -149,6 +164,10 @@ type Guard struct {
 	MaxCounters int
 	// Every is how often Run ticks; 0 = a minute.
 	Every time.Duration
+	// MaxWait is how long an attempt waits while as many as its limit leaves
+	// are being compared; 0 = waitline.DefaultMaxWait. Set it before the first
+	// Begin.
+	MaxWait time.Duration
 	// OnTick, when set, runs at the end of every Tick. The server hangs the
 	// re-resolution of the automatic trusted-proxy set on it
 	// (clientip.RefreshAuto): the list the guard's settings name may say
@@ -173,6 +192,10 @@ type Guard struct {
 	counters map[counterKey]*model.LoginThrottle
 	pending  map[counterKey]struct{}
 	needLoad bool
+
+	// line is the attempts being compared and the ones waiting for their turn
+	// (try.go). Guarded by mu, as the counters it is decided with are.
+	line waitline.Line[counterKey]
 
 	// dbMu: one write-through at a time, each of the NEWEST state of its
 	// counter, so two writes can never land in the wrong order.
@@ -379,15 +402,19 @@ func addrSubject(ip string) string {
 	return ip
 }
 
-// Verdict is Check's answer: may this attempt be judged at all?
+// Verdict is Begin's and Check's answer: may this attempt be judged at all?
 type Verdict struct {
-	// Blocked: a lock is in force for this attempt. The password must not be
-	// checked, and the attempt is not counted.
+	// Blocked: a lock is in force for this attempt, or it is Busy. The
+	// password must not be checked, and the attempt is not counted.
 	Blocked bool
+	// Busy: no lock is in force, but as many attempts as the limit leaves are
+	// being compared and this one's turn did not come (Begin). To be tried
+	// again in RetryAfter; nothing is known about its password.
+	Busy bool
 	// Scope names the lock that blocks: model.LoginThrottleAccount or
 	// model.LoginThrottleIP.
 	Scope string
-	// RetryAfter is how long until it lifts.
+	// RetryAfter is how long until it lifts (Busy: when to try again).
 	RetryAfter time.Duration
 	// Allowlisted: the address is on the allow-list.
 	Allowlisted bool
@@ -395,8 +422,9 @@ type Verdict struct {
 	Disabled bool
 }
 
-// Check decides, BEFORE any password is compared, whether the attempt may go
-// on. A blocked attempt is refused whatever it carries. It reads memory only.
+// Check reports whether a lock is in force for the attempt. A blocked attempt
+// is refused whatever it carries. It reads memory only, and reserves nothing:
+// ⚠ a door that is about to compare a password asks Begin (try.go).
 func (g *Guard) Check(ctx context.Context, a Attempt) Verdict {
 	cfg := g.Config(ctx)
 	if !cfg.Enabled {
@@ -406,22 +434,11 @@ func (g *Guard) Check(ctx context.Context, a Attempt) Verdict {
 	if v.Allowlisted {
 		return v
 	}
-	keys := []counterKey{{model.LoginThrottleIP, addrSubject(a.IP)}}
-	if !g.accountExempt(ctx, a) {
-		keys = append(keys, counterKey{model.LoginThrottleAccount, a.subject()})
-	}
+	keys := g.keysOf(ctx, a)
 	now := g.now()
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	var worst time.Duration
-	for _, k := range keys {
-		if row := g.counters[k]; row.Locked(now) {
-			if d := row.LockedUntil.Sub(now); d > worst {
-				worst, v.Blocked, v.Scope, v.RetryAfter = d, true, k.scope, d
-			}
-		}
-	}
-	return v
+	return g.lockedNow(keys, now)
 }
 
 // Outcome is Failed's answer: what the caller is told about the attempt that
@@ -456,6 +473,12 @@ type event struct {
 // The same code runs for an identifier that names no account: the counter is
 // keyed by the text, not by a user row.
 func (g *Guard) Failed(ctx context.Context, a Attempt, reason string) Outcome {
+	return g.failed(ctx, a, reason, nil)
+}
+
+// failed is Failed for an attempt that holds slot (nil: none), which is given
+// back once the attempt is counted, before anybody else can be let in.
+func (g *Guard) failed(ctx context.Context, a Attempt, reason string, slot *waitline.Slot[counterKey]) Outcome {
 	cfg := g.Config(ctx)
 	if !cfg.Enabled {
 		return Outcome{Unlimited: true}
@@ -486,6 +509,7 @@ func (g *Guard) Failed(ctx context.Context, a Attempt, reason string) Outcome {
 	}
 	ipRow, iLocked := g.bump(cfg, ipKey, cfg.IPMax, a, now, &events)
 	ip := *ipRow
+	slot.ReleaseLocked()
 	g.mu.Unlock()
 
 	if exempt {
@@ -597,10 +621,13 @@ func lockDuration(cfg Config, level int) time.Duration {
 // only got in because of the allow-list — the account or address was locked —
 // is audited as such, and changes no counter: the lock is not applied to that
 // address, it is not lifted for everybody else.
-func (g *Guard) Succeeded(ctx context.Context, a Attempt) {
+//
+// The answer is Blocked, and nothing is reset, when a lock is in force by now:
+// the attempt began before it fell, and a right password does not lift it.
+func (g *Guard) Succeeded(ctx context.Context, a Attempt) Verdict {
 	cfg := g.Config(ctx)
 	if !cfg.Enabled {
-		return
+		return Verdict{Disabled: true}
 	}
 	now := g.now()
 	exempt := g.accountExempt(ctx, a)
@@ -621,18 +648,20 @@ func (g *Guard) Succeeded(ctx context.Context, a Attempt) {
 		if pass != nil {
 			g.audit(ctx, pass.action, pass.a, pass.meta)
 		}
-		return
+		return Verdict{Allowlisted: true}
 	}
-	if exempt {
-		return
-	}
+	keys := g.keysOf(ctx, a)
 	k := counterKey{model.LoginThrottleAccount, a.subject()}
 	var events []event
 	g.mu.Lock()
-	row := g.counters[k]
-	if row == nil || (row.Fails == 0 && row.LockLevel == 0 && row.LockedUntil == nil) {
+	if v := g.lockedNow(keys, now); v.Blocked {
 		g.mu.Unlock()
-		return
+		return v
+	}
+	row := g.counters[k]
+	if exempt || row == nil || (row.Fails == 0 && row.LockLevel == 0 && row.LockedUntil == nil) {
+		g.mu.Unlock()
+		return Verdict{}
 	}
 	if ev, ok := expiredLock(row, now); ok {
 		events = append(events, ev)
@@ -641,6 +670,7 @@ func (g *Guard) Succeeded(ctx context.Context, a Attempt) {
 	g.mu.Unlock()
 	g.persist(ctx, k)
 	g.emit(ctx, events)
+	return Verdict{}
 }
 
 // Unlock lifts a lock and clears the counter (an administrator's action; the

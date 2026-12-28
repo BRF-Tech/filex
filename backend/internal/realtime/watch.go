@@ -29,11 +29,12 @@ import (
 // The frame a watcher receives is its own type, "tree_change", so a browser
 // that only knows "change"/"presence" never mistakes one for the other.
 //
-// ⚠ Why RBAC is checked once, at the root: grants in filex are additive — the
+// ⚠ Why RBAC is checked at the root and not per event: grants in filex are additive — the
 // effective level on a path is the HIGHEST grant covering it or any ancestor
 // (acl.Set.Effective). Whoever may read the root may read everything below it,
 // so the per-event path check a room would need is not needed here. The ws
-// handler checks the root exactly like a room subscribe (confine + RBAC).
+// handler checks the root exactly like a room subscribe (confine + RBAC), and
+// again while the watch stands (members.go).
 //
 // ⚠ Derived events are not delivered. The folder-size refresher (internal/
 // sync.SizeRefresher) announces a "modify" on every ANCESTOR of a changed
@@ -56,6 +57,7 @@ type watch struct {
 	storageID int64
 	prefix    string // normalizeDir form: "" or "/a/b"
 	display   string
+	refused   string // why it is silenced, "" while it is heard (members.go)
 
 	lastSent time.Time
 	window   time.Duration
@@ -159,7 +161,7 @@ func (h *Hub) WatchedRoots(storageID int64) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, w := range h.watches[storageID] {
-		if !seen[w.prefix] {
+		if !seen[w.prefix] && w.refused == "" {
 			seen[w.prefix] = true
 			out = append(out, w.prefix)
 		}
@@ -223,7 +225,7 @@ func (h *Hub) emitWatchesLocked(storageID int64, dir string, ev ChangeEvent) {
 	now := h.now()
 	for _, w := range list {
 		rel, ok := relUnder(w.prefix, dir)
-		if !ok {
+		if !ok || w.refused != "" {
 			continue
 		}
 		if w.pending == nil && now.Sub(w.lastSent) >= w.effectiveWindow(h) {

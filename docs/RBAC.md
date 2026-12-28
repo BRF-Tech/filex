@@ -63,15 +63,21 @@ Two layers combine, then a ceiling is applied:
      and the newest date among those parts, not the folder's total and its
      newest change, which would tell them how much is in the folders they
      were never shown and when it last changed. A part with nothing
-     catalogued yet gives no date, and the row then shows none. A row with
-     nothing of theirs below it (a file they starred or opened and can no
-     longer open), or whose part could not be counted, carries no size and
-     no date at all (the fields are left out; the explorer draws `-`), and
-     is listed as before. Lists sorted by size or date order by these
+     catalogued yet gives no date, and the row then shows none. A row whose
+     part could not be counted carries no size and no date at all (the
+     fields are left out; the explorer draws `-`), and is listed as before.
+     Lists sorted by size or date order by these
      figures (Starred and Recent in the server, from the newest 10,000
      entries), and a search's date bounds read them too, so neither a row's
      place nor whether it came back tells what the row does not print. A
      folder they can open keeps its own size and date.
+   - Starred and Recent follow the access the person has **now**. Starring an
+     item, or recording that it was opened, needs `viewer` on it; an item they
+     may not open answers the same `404` as one that does not exist. A file
+     they starred or opened and may no longer open leaves the lists, and comes
+     back to them with the access: a row would tell its name and path, and a
+     star does not say the file was ever theirs to see. Taking a star off
+     needs no access.
 3. **Item grant level** (`file_grants`): `viewer` < `editor` < `owner`.
    - Inheritance: a folder grant cascades to descendants. Effective level =
      highest covering grant (direct or inherited), then **capped by the account
@@ -400,7 +406,7 @@ On each surface:
 |---|---|
 | `/api/files`, `/api/shares`, `/api/notifications`, `/api/me` (the explorer, `filex client`, an embed's proxy) | every route asks `read`; the routes that change files add `write`, those that remove files add `delete`. Two routes decide by the request: the manager's `?action=` (`delete` asks `delete`, `allowed` - the question the explorer asks before it offers an action - asks `read`, every other action `write`) and the operations queue's job kind |
 | `/api/ai` REST and MCP | each route and each `file_*` tool asks the verb of its REST twin; `tools/list` leaves out the tools the token cannot use ([MCP.md](MCP.md#mcp-endpoint-apiaimcp)) |
-| `/api/files/assistant` (the explorer's AI assistant, a person's own key only) | its routes ask `read` - a conversation is the person's own, like their preferences - and the assistant is offered only the tools the key's verbs allow, each asking the verb of its REST twin as an agent's call does: a read-only key's assistant reads and changes nothing ([AI-ASSISTANT.md](AI-ASSISTANT.md#what-the-assistant-can-do)) |
+| `/api/files/assistant` (the explorer's AI assistant, a person's own key only) | its routes ask `read` - a conversation is the person's own, like their preferences, and a key limited to a folder has only those used inside it - and the assistant is offered only the tools the key's verbs allow, each asking the verb of its REST twin as an agent's call does: a read-only key's assistant reads and changes nothing ([AI-ASSISTANT.md](AI-ASSISTANT.md#what-the-assistant-can-do)) |
 | WebDAV, SFTP, FTPS (a token as the password) | `read` to list and download, `write` to create, change, rename and move, `delete` to remove |
 | S3 access keys and NFS exports **minted from a token** | carry that token's verbs the same way; one minted from a browser session carries every verb, as before |
 
@@ -847,7 +853,9 @@ caller is a token, whatever it mints here - a token, an S3 access key, an SSH
 key or an NFS export - must hold a subset of that token's verbs, no permission
 at a level above its own (since 0.53, `comments`), a confinement
 root inside its `root:`, and an expiry no later than its own; a narrow caller
-cannot borrow a wider parent token either. Otherwise: **`403`,
+cannot borrow a wider parent token either. An [uploader](UPLOADERS.md)'s key is
+held to the same rule: a token that expires makes none, and a confined token
+reaches only the uploaders inside its root. Otherwise: **`403`,
 `reason: "token_ceiling"`**, naming what was too wide. Browser sessions are
 unaffected, and credentials that already exist are untouched.
 

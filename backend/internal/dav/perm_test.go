@@ -364,11 +364,11 @@ func TestPerm_WebDAVEncryptionPolicyLetsThePermittedThrough(t *testing.T) {
 	token := resp.Header.Get("Lock-Token")
 	require.NotEmpty(t, token)
 	assert.Equal(t, model.E2ERequestUsed, dbtest.E2EStatus(t, ha.store, r.ID), "the LOCK did not spend the approval")
-	resp = ha.req(t, http.MethodPut, "/dav/depo/Acik/kilitli.fxe", permUser, permPass, "cipher", map[string]string{"If": "(" + token + ")"})
+	resp = ha.req(t, http.MethodPut, "/dav/depo/Acik/kilitli.fxe", permUser, permPass, "filexfxe\x01", map[string]string{"If": "(" + token + ")"})
 	require.Less(t, resp.StatusCode, 300, "the PUT after the LOCK was asked again: %s", bodyString(t, resp))
 	got, err = os.ReadFile(filepath.Join(root, "Acik", "kilitli.fxe"))
 	require.NoError(t, err)
-	assert.Equal(t, "cipher", string(got))
+	assert.Equal(t, "filexfxe\x01", string(got))
 }
 
 // layRenames writes into root what the MOVE tests need: plain files, a
@@ -379,7 +379,7 @@ func layRenames(t *testing.T, root string) {
 	t.Helper()
 	for rel, body := range map[string]string{
 		"Acik/izinli.bin": "plain", "Acik/notlar.txt": "plain", "Acik/rapor.bin": "plain", "Acik/m.json": "{}",
-		"Acik/a.fxe": "cipher", "Acik/c.fxe": "cipher", "Acik/Dosyalar/not.txt": "plain", "Acik/ek.bin": "plain",
+		"Acik/a.fxe": "cipher", "Acik/c.fxe": "cipher", "Acik/Dosyalar/not.txt": "plain", "Acik/ek.fxe": "filexfxe\x01",
 		"Acik/yedek.bin": "plain", "Acik/eski.fxe": "cipher", "Kasa/.filex-e2e.json": `{"v":2}`,
 	} {
 		p := filepath.Join(root, filepath.FromSlash(rel))
@@ -409,7 +409,7 @@ func (ha *harness) move(t *testing.T, from, to string, overwrite bool) *http.Res
 // `.fxe` onto a key file's name, and of a key file into another folder
 // (operator decision 2026-10-03): each encrypts a folder nobody was asked
 // about. A `.fxe` that stays a `.fxe` is free, a folder with any name is not a
-// key file, a file moved into an encrypted folder keeps its plain name, and a
+// key file, a `.fxe` moved into an encrypted folder stays one, and a
 // MOVE onto a `.fxe` that is there (Overwrite: T) replaces it unasked, as any
 // overwrite is.
 func TestPerm_WebDAVMoveOntoAnEncryptionName(t *testing.T) {
@@ -436,7 +436,7 @@ func TestPerm_WebDAVMoveOntoAnEncryptionName(t *testing.T) {
 		overwrite bool
 	}{
 		{"Acik/notlar.txt", "Acik/notlar-2.txt", false}, {"Acik/a.fxe", "Acik/b.fxe", false},
-		{"Acik/ek.bin", "Kasa/ek.bin", false}, {"Acik/Dosyalar", "Acik/.filex-e2e.json", false},
+		{"Acik/ek.fxe", "Kasa/ek.fxe", false}, {"Acik/Dosyalar", "Acik/.filex-e2e.json", false},
 		{"Acik/yedek.bin", "Acik/eski.fxe", true},
 	} {
 		resp := ha.move(t, c.from, c.to, c.overwrite)

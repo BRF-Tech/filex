@@ -8,6 +8,7 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 
@@ -17,6 +18,18 @@ import (
 
 // ErrUnauthorized is returned when no driver could authenticate a request.
 var ErrUnauthorized = errors.New("auth: unauthorized")
+
+// ErrUnavailable is a credential nobody could judge: the database did not
+// answer. It is not ErrUnauthorized: a client told that its key is not valid
+// signs out and forgets it, and one told that the server is not answering
+// tries again. The answer is 503.
+var ErrUnavailable = errors.New("auth: the account could not be checked")
+
+// Unanswered reports whether err is a store that did not answer, and not its
+// answer that there is no such row.
+func Unanswered(err error) bool {
+	return err != nil && !errors.Is(err, sql.ErrNoRows)
+}
 
 // Capabilities advertises what an auth driver supports — used by the UI to
 // decide whether to render Login / Register / ChangePassword buttons.

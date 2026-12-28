@@ -592,6 +592,22 @@ func (h *Trash) restoreGated(wait, ctx context.Context, node *model.Node, id int
 	return h.Service.Restore(ctx, id)
 }
 
+// PutBack takes nodeID out of storageID's trash and back to where it was, for
+// a document whose save was refused after it had left its name (internal/dav,
+// refusedsave.go). It undoes a request of the same person, so nothing is asked
+// about what they may restore.
+func (h *Trash) PutBack(ctx context.Context, storageID, nodeID int64) error {
+	node, err := h.queuedEntry(ctx, storageID, nodeID)
+	if err != nil {
+		return err
+	}
+	if err := h.restoreGated(ctx, ctx, node, nodeID); err != nil {
+		return err
+	}
+	h.announceRestore(ctx, nodeID)
+	return nil
+}
+
 // RestoreFence implements ops.RestoreFencer: the prefixes a restore of nodeID
 // fences instead of holding the storage's row gate (trash.Service.RestoreFence;
 // nil: the gate). One answer for the request's restore (restoreGated) and the

@@ -135,6 +135,8 @@ type Principal struct {
 
 	acl    *acl.Resolver
 	aclTTL time.Duration
+	// passwordHash is the account's password_hash at the sign-in (Recheck).
+	passwordHash string
 
 	mu   sync.Mutex
 	sets map[int64]aclEntry
@@ -255,6 +257,12 @@ func (p *Principal) IsConfineRoot(name, rel string) bool {
 	return acl.CleanRel(rel) == acl.CleanRel(p.Confine.Rel)
 }
 
+// byPassword reports that the account's password opened this session, and no
+// credential of its own.
+func (p *Principal) byPassword() bool {
+	return p.Token == nil && p.AccessKey == nil && p.SSHKey == nil && p.Export == nil
+}
+
 // ForgetACL drops the cached grant sets, so the next question hits the
 // database. Called when a session is re-checked and the account changed under
 // it — the alternative is waiting out the TTL twice.
@@ -357,6 +365,10 @@ type credEntry struct {
 	// empty by construction, so the local re-check threw every entry away and
 	// each WebDAV PROPFIND became a fresh LDAPS round trip.
 	directory bool
+	// hash is the account's password_hash when the password was verified. A
+	// new password ends the entry, or the old one went on opening WebDAV, SFTP
+	// and FTPS for the rest of the TTL.
+	hash string
 }
 
 // DefaultCacheTTL matches what /dav has used since it shipped.
@@ -398,43 +410,78 @@ func (r *Resolver) judge(ctx context.Context, signIn func(ctx context.Context) (
 }
 
 func (r *Resolver) passwordOnly(ctx context.Context, identifier, password string) (*Principal, error) {
+	return r.signIn(ctx, identifier, password, nil, nil)
+}
+
+// signIn judges one password under the attempt limit. token, when the door
+// takes one, is what the secret is tried as once it is no password; isToken
+// reports whether it is one at all, for a sign-in that would have to wait.
+func (r *Resolver) signIn(ctx context.Context, identifier, secret string,
+	token func(ctx context.Context, lr *auth.LoginRealm, name string) (*Principal, error), isToken func() bool) (*Principal, error) {
 	ctx, name, lr, realmErr := r.realmOf(ctx, identifier)
-	att, err := r.gate(ctx, name, lr)
+	try, err := r.gate(ctx, name, lr, isToken)
 	if err != nil {
 		return nil, err
 	}
+	defer func() { try.Release() }()
 	if realmErr != nil {
-		return nil, r.realmRefused(ctx, att, realmErr)
+		return nil, r.realmRefused(ctx, try, lr, realmErr)
 	}
-	p, fresh, err := r.password(ctx, name, password)
-	if err != nil {
-		var refused *refusedError
-		if errors.As(err, &refused) {
-			return nil, ErrUnauthorized
+	ident := identity.Normalize(name)
+	if r.remembers(ctx, ident, secret) {
+		// A mapped drive sends its password with every request, many at a
+		// time. The secret is known right, so its place is given back before
+		// anything is read from the database: only the look in the memory
+		// itself is held to the limit.
+		//
+		// ⚠ That look has to be. Asked before the gate, "is this the
+		// remembered password?" is a comparison nobody counts.
+		try.Release()
+		if u := r.cached(ctx, ident, secret); u != nil {
+			p, err := r.principal(ctx, u, nil)
+			if err != nil {
+				return nil, ErrUnauthorized
+			}
+			return p, nil
 		}
-		return nil, r.failed(ctx, att)
+		// Remembered, and no longer true: an attempt like any other.
+		if try, err = r.gate(ctx, name, lr, isToken); err != nil {
+			return nil, err
+		}
 	}
-	if fresh {
-		r.succeeded(ctx, att)
+	p, err := r.password(ctx, name, secret)
+	if err == nil {
+		// The lock is asked again before anybody is let in.
+		if v := try.Succeeded(ctx); v.Blocked {
+			return nil, refusal(v)
+		}
+		return p, nil
 	}
-	return p, nil
+	var refused *refusedError
+	if errors.As(err, &refused) {
+		return nil, ErrUnauthorized
+	}
+	// ⚠ A token is NOT a password attempt: it neither counts when it fails
+	// (the secret may simply have been a token that is wrong in some other
+	// way — there is no attempt limit on 256-bit values) nor resets the
+	// account's counter when it succeeds. A busy token client would otherwise
+	// wipe the counter with every request and hand a password guesser an
+	// unlimited number of tries.
+	if token != nil {
+		if tp, terr := token(ctx, lr, name); terr == nil {
+			return tp, nil
+		}
+	}
+	return nil, r.failed(ctx, try)
 }
 
-// password is Password without the attempt limit. fresh reports that the
-// password was verified just now (a bcrypt compare or a directory answer)
-// rather than recognised from the credential cache.
-func (r *Resolver) password(ctx context.Context, identifier, password string) (p *Principal, fresh bool, err error) {
+// password verifies the password now (a bcrypt compare or a directory answer),
+// without the attempt limit and without the credential cache: signIn is where
+// both are asked.
+func (r *Resolver) password(ctx context.Context, identifier, password string) (*Principal, error) {
 	ident := identity.Normalize(identifier)
 	if ident == "" || password == "" {
-		return nil, false, ErrUnauthorized
-	}
-
-	if u := r.cached(ctx, ident, password); u != nil {
-		p, err := r.principal(ctx, u, nil)
-		if err != nil {
-			return nil, false, &refusedError{err}
-		}
-		return p, false, nil
+		return nil, ErrUnauthorized
 	}
 
 	// The local account, when there is one. A directory user signing in for the
@@ -449,7 +496,7 @@ func (r *Resolver) password(ctx context.Context, identifier, password string) (p
 		// Refused before any password work, local or remote: see the doc
 		// comment. Asking the directory here would also make an account's
 		// second factor depend on which protocol it was presented to.
-		return nil, false, ErrUnauthorized
+		return nil, ErrUnauthorized
 	}
 	// A rule requires this account to have 2FA and it has not enrolled: its
 	// password is refused here as an enrolled account's is, or the protocols
@@ -457,9 +504,9 @@ func (r *Resolver) password(ctx context.Context, identifier, password string) (p
 	// r.store: the rules are cached per store.
 	if pending, err := auth.MustEnrol(ctx, r.Store, u); err != nil {
 		noteOf(ctx).saw(ctx, err)
-		return nil, false, ErrUnauthorized // or, noted, ErrUnavailable
+		return nil, ErrUnauthorized // or, noted, ErrUnavailable
 	} else if pending {
-		return nil, false, ErrUnauthorized
+		return nil, ErrUnauthorized
 	}
 	// Local password first: a bcrypt compare against a row we already hold,
 	// with no network in it. Keeping this ahead of the directory is what makes
@@ -467,7 +514,7 @@ func (r *Resolver) password(ctx context.Context, identifier, password string) (p
 	// directory is down.
 	if u != nil && u.PasswordHash != "" &&
 		bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)) == nil {
-		r.remember(ctx, ident, password, u.ID, false)
+		r.remember(ctx, ident, password, u, false)
 		return r.verified(ctx, u)
 	}
 	if du := r.viaDirectory(ctx, ident, u, password); du != nil {
@@ -477,12 +524,12 @@ func (r *Resolver) password(ctx context.Context, identifier, password string) (p
 		if !auth.LoginRealmAdmits(ctx, du) {
 			slog.Warn("protocolauth: the directory's account is not in the realm the sign-in was for",
 				slog.Int64("user_id", du.ID), slog.String("realm", auth.LoginRealmFrom(ctx).CounterRealm()))
-			return nil, false, ErrUnauthorized
+			return nil, ErrUnauthorized
 		}
-		r.remember(ctx, ident, password, du.ID, true)
+		r.remember(ctx, ident, password, du, true)
 		return r.verified(ctx, du)
 	}
-	return nil, false, ErrUnauthorized
+	return nil, ErrUnauthorized
 }
 
 // realmOf is where a protocol sign-in stands on a multi-tenant install
@@ -503,10 +550,10 @@ func (r *Resolver) realmOf(ctx context.Context, identifier string) (context.Cont
 // nobody has, or one that is not the address's tenant, is a wrong attempt like
 // any other (counted, one answer — no realm oracle); a store failure is not
 // the person's and is not counted.
-func (r *Resolver) realmRefused(ctx context.Context, att loginguard.Attempt, err error) error {
+func (r *Resolver) realmRefused(ctx context.Context, try *loginguard.Try, lr *auth.LoginRealm, err error) error {
 	if errors.Is(err, auth.ErrUnknownRealm) || errors.Is(err, auth.ErrRealmConflict) {
-		slog.Debug("protocolauth: sign-in refused", slog.String("reason", err.Error()), slog.String("realm", att.Realm))
-		return r.failed(ctx, att)
+		slog.Debug("protocolauth: sign-in refused", slog.String("reason", err.Error()), slog.String("realm", lr.CounterRealm()))
+		return r.failed(ctx, try)
 	}
 	slog.Warn("protocolauth: could not tell which tenant the sign-in is for", slog.Any("err", err))
 	return ErrUnauthorized
@@ -558,12 +605,12 @@ func (r *Resolver) namesPerson(ctx context.Context, u *model.User, address strin
 // verified finishes a FRESH password verification: the password was right, and
 // the account may still be refused (a suspended tenant, maintenance mode). That
 // refusal is not a wrong attempt and is not counted as one.
-func (r *Resolver) verified(ctx context.Context, u *model.User) (*Principal, bool, error) {
+func (r *Resolver) verified(ctx context.Context, u *model.User) (*Principal, error) {
 	p, err := r.principal(ctx, u, nil)
 	if err != nil {
-		return nil, true, &refusedError{err}
+		return nil, &refusedError{err}
 	}
-	return p, true, nil
+	return p, nil
 }
 
 // refusedError marks a refusal that came AFTER the password was verified. It
@@ -750,35 +797,17 @@ func (r *Resolver) AnyFor(ctx context.Context, policy ConfinePolicy, identifier,
 }
 
 func (r *Resolver) anyFor(ctx context.Context, policy ConfinePolicy, identifier, secret string) (*Principal, error) {
-	ctx, name, lr, realmErr := r.realmOf(ctx, identifier)
-	att, err := r.gate(ctx, name, lr)
-	if err != nil {
-		return nil, err
-	}
-	if realmErr != nil {
-		return nil, r.realmRefused(ctx, att, realmErr)
-	}
-	p, fresh, err := r.password(ctx, name, secret)
-	if err == nil {
-		if fresh {
-			r.succeeded(ctx, att)
-		}
-		return p, nil
-	}
-	var refused *refusedError
-	if errors.As(err, &refused) {
-		return nil, ErrUnauthorized
-	}
-	// ⚠ A token is NOT a password attempt: it neither counts when it fails
-	// (the secret may simply have been a token that is wrong in some other
-	// way — there is no attempt limit on 256-bit values) nor resets the
-	// account's counter when it succeeds. A busy token client would otherwise
-	// wipe the counter with every request and hand a password guesser an
-	// unlimited number of tries.
-	if tp, terr := r.token(ctx, policy, lr, name, secret); terr == nil {
-		return tp, nil
-	}
-	return nil, r.failed(ctx, att)
+	return r.signIn(ctx, identifier, secret,
+		func(ctx context.Context, lr *auth.LoginRealm, name string) (*Principal, error) {
+			return r.token(ctx, policy, lr, name, secret)
+		},
+		// A token client opens many connections and is never counted, so it
+		// does not wait behind the passwords being compared either. ⚠ Only
+		// that the secret IS a live token, never that it is the password.
+		func() bool {
+			tok, err := r.Store.GetAPITokenByHash(ctx, apitoken.HashToken(secret))
+			return err == nil && tok != nil && (tok.ExpiresAt == nil || tok.ExpiresAt.After(time.Now()))
+		})
 }
 
 // principal applies the policy checks every credential type shares and
@@ -793,7 +822,7 @@ func (r *Resolver) principal(ctx context.Context, u *model.User, tok *model.APIT
 	if !auth.LoginAllowed(ctx, r.store(ctx), r.MultiTenant, u) {
 		return nil, ErrUnauthorized
 	}
-	p := &Principal{User: u, Token: tok, acl: r.ACL, aclTTL: r.CacheTTL}
+	p := &Principal{User: u, Token: tok, passwordHash: u.PasswordHash, acl: r.ACL, aclTTL: r.CacheTTL}
 	if r.MultiTenant {
 		// Never nil in multi-tenant mode: ScopeForUser answers tenant.DenyAll
 		// when the account has no resolvable provider, so an unresolvable
@@ -839,6 +868,19 @@ func (r *Resolver) cacheKey(ctx context.Context, ident, password string) [32]byt
 	return sha256.Sum256([]byte(scope + "\x00" + ident + "\x00" + password))
 }
 
+// remembers reports whether the cache holds this very name and password, from
+// memory alone. cached decides whether that still opens the account.
+func (r *Resolver) remembers(ctx context.Context, ident, password string) bool {
+	if r.CacheTTL <= 0 || ident == "" || password == "" {
+		return false
+	}
+	key := r.cacheKey(ctx, ident, password)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ent, ok := r.creds[key]
+	return ok && ent.exp.After(time.Now())
+}
+
 // cached returns the account a previous successful verification recorded, or
 // nil. It re-reads the account rather than trusting the cached copy, and
 // re-checks what must still hold: that TOTP has not been switched on since,
@@ -867,7 +909,7 @@ func (r *Resolver) cached(ctx context.Context, ident, password string) *model.Us
 	if err != nil || u == nil {
 		return nil
 	}
-	if u.TOTPEnabled {
+	if u.TOTPEnabled || u.PasswordHash != ent.hash {
 		return nil
 	}
 	lr := auth.LoginRealmFrom(ctx)
@@ -886,7 +928,7 @@ func (r *Resolver) cached(ctx context.Context, ident, password string) *model.Us
 // remember records a successful password verification. Only POSITIVE results
 // are cached: caching a failure would let a caller keep a lockout or a
 // rate-limit decision alive past the point where the real check would pass.
-func (r *Resolver) remember(ctx context.Context, ident, password string, userID int64, directory bool) {
+func (r *Resolver) remember(ctx context.Context, ident, password string, u *model.User, directory bool) {
 	if r.CacheTTL <= 0 {
 		return
 	}
@@ -903,7 +945,7 @@ func (r *Resolver) remember(ctx context.Context, ident, password string, userID 
 	if len(r.creds) > 4096 { // crude bound; entries also expire via TTL
 		r.creds = map[[32]byte]credEntry{}
 	}
-	r.creds[key] = credEntry{userID: userID, exp: time.Now().Add(r.CacheTTL), directory: directory, pinned: pinned}
+	r.creds[key] = credEntry{userID: u.ID, hash: u.PasswordHash, exp: time.Now().Add(r.CacheTTL), directory: directory, pinned: pinned}
 }
 
 // Forget drops every cached password result. Called when a credential is

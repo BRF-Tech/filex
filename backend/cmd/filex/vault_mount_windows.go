@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/brf-tech/filex/backend/internal/davlogin"
 )
 
 // Windows mounts the vault's WebDAV server as a drive letter with `net use`,
@@ -77,7 +79,7 @@ func freeDriveLetter() string {
 	return ""
 }
 
-func mountVaultOS(ctx context.Context, url, mountpoint, label string, w io.Writer) (*osMount, error) {
+func mountVaultOS(ctx context.Context, url string, _ *davlogin.Login, mountpoint, label string, w io.Writer) (*osMount, error) {
 	warnWebClient(w)
 	drive := mountpoint
 	if drive == "" {

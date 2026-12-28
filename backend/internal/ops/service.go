@@ -337,6 +337,8 @@ type Service struct {
 	finishGrace time.Duration
 
 	stopMu sync.Mutex
+	// begun: Run was entered, so stopWg has something to wait for (stopMu).
+	begun  bool
 	stop   chan struct{}
 	stopWg sync.WaitGroup
 }
@@ -1161,6 +1163,7 @@ func (s *Service) Run(ctx context.Context) {
 	default:
 	}
 	stop := s.stop
+	s.begun = true
 	s.stopWg.Add(1)
 	s.stopMu.Unlock()
 	defer s.stopWg.Done()
@@ -1256,10 +1259,17 @@ func (s *Service) SetFinishGrace(d time.Duration) { s.finishGrace = d }
 // most finishGrace.
 func (s *Service) waitLanes() {
 	s.endLife()
+	// Run may be a goroutine that was not scheduled yet. Its lanes are not
+	// there to wait for then, and a Wait beside its first Add is a data race.
+	s.stopMu.Lock()
+	begun := s.begun
+	s.stopMu.Unlock()
 	done := make(chan struct{})
 	go func() {
-		s.stopWg.Wait()
-		s.finishWg.Wait()
+		if begun {
+			s.stopWg.Wait()
+			s.finishWg.Wait()
+		}
 		// Again: a lane may have asked for a life meanwhile (lifeCtx).
 		s.endLife()
 		s.bg.Wait()

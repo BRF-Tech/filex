@@ -307,6 +307,9 @@ test.describe('Admin SPA — dragging a file out rides a minted link (#71)', () 
       await page.mouse.down();
       const ticket = await (await minted).json();
       expect(ticket.mode).toBe('drag-zip');
+      // This test has the answer before the page has read it; the drag must
+      // start after the page has.
+      await page.waitForTimeout(300);
       await page.mouse.move(x + 12, y + 2, { steps: 4 });
       await page.mouse.move(x + 24, y + 1, { steps: 4 });
       await page.mouse.up();

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/cliclient"
 	"github.com/brf-tech/filex/backend/internal/filesync"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
+	"github.com/brf-tech/filex/backend/internal/syspath"
 )
 
 // apiAdapter bridges the REST client to the narrow interface the sync engine
@@ -44,6 +46,22 @@ func (a apiAdapter) List(ctx context.Context, remote string) (*filesync.Listing,
 			Size:         f.Size,
 			LastModified: f.LastModified,
 		})
+	}
+	// ⚠⚠ An encrypted folder's key file is in no listing, and a copy without
+	// it cannot be opened by anyone (task #641). What cannot be said about it
+	// is said, never left out: the engine takes "not listed" for "deleted".
+	key, err := a.c.KeyFile(ctx, remote, res)
+	switch {
+	case err == nil && key == nil:
+	case err == nil:
+		out.Files = append(out.Files, filesync.ListedFile{Basename: key.Basename, Size: key.Size, LastModified: key.LastModified})
+	case ctx.Err() != nil || cliclient.IsUnauthorized(err):
+		return nil, err
+	case errors.Is(err, cliclient.ErrE2EUnknown):
+		out.Files = append(out.Files, filesync.ListedFile{Basename: syspath.E2EKeyFile, Err: filesync.ErrUntold})
+	default:
+		out.Files = append(out.Files, filesync.ListedFile{Basename: syspath.E2EKeyFile,
+			Err: fmt.Errorf("the encrypted folder's key file was not copied, and without it the copy cannot be opened: %w", err)})
 	}
 	return out, nil
 }
@@ -81,7 +99,7 @@ func (a apiAdapter) Upload(ctx context.Context, localPath, remote, expect string
 		return nil, nil // the engine lists the folder again at the end of the pass
 	}
 	for _, f := range l.Files {
-		if f.Basename == rp.Base() && !f.IsDir {
+		if f.Basename == rp.Base() && !f.IsDir && f.Err == nil {
 			f := f
 			return &f, nil
 		}
@@ -405,6 +423,14 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 			odHost.homes = homes
 			defer odHost.closeAll()
 			odHost.setAll(pairs)
+			// An engine's transfers report side by side; their lines go out one
+			// at a time.
+			var saying sync.Mutex
+			say := func(line string) {
+				saying.Lock()
+				defer saying.Unlock()
+				fmt.Fprintln(cmd.OutOrStdout(), line)
+			}
 			engineFor := func(p filesync.Pair) *filesync.Engine {
 				eng := &filesync.Engine{Pair: p, API: apiAdapter{api}, Store: st, Transfers: transfers,
 					StopOn: cliclient.IsUnauthorized, Lock: locks.get(p.ID)}
@@ -416,9 +442,9 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 					eng.OnProgress = func(ev filesync.ProgressEvent) { rep.progress(p.ID, ev) }
 					return eng
 				}
-				eng.Progress = func(s string) { fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", p.ID, s) }
+				eng.Progress = func(s string) { say(p.ID + ": " + s) }
 				if !quietOut {
-					eng.Log = func(s string) { fmt.Fprintln(cmd.OutOrStdout(), s) }
+					eng.Log = say
 				}
 				return eng
 			}

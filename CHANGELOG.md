@@ -7,6 +7,155 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.75.1] - 2026-12-28
+
+⚠ **Before you upgrade, if a script or a mapped drive writes readable files into
+an end-to-end encrypted folder over WebDAV:** the server answers `403` there now
+and stores nothing (see *Changed*). Upload them in the web app with the folder
+unlocked, or write to a folder that is not encrypted.
+
+⚠ **Check your backups of encrypted folders:** a copy made with an older
+`filex sync` or *Keep on this computer*, or taken off a `filex mount` drive, has
+no key file and cannot be opened. The next sync adds it. To any other copy, add
+it while the folder is still on the server:
+`filex client download "docs://Folder/.filex-e2e.json" /backup/Folder/`. Copies
+made over WebDAV, SFTP, FTPS, NFS or S3, as a .zip or by replication have it.
+
+### Security
+
+- **On a multi-tenant install, where a storage points is the platform
+  operator's.** A tenant's administrator could change the location of a storage
+  of their own tenant, and so reach files outside it, another tenant's included.
+  The driver and the location of a storage, a new storage, and listing folders
+  to make storages of are now the operator's alone, in the panel, the API and
+  the MCP tools. *Test connection* works for a tenant's administrator on their
+  own storages as they are saved. They still change the name, access, scan
+  settings and password. Single-tenant installs are not affected. If your
+  tenants' administrators could sign in before this update, check that every
+  storage still points where you set it. Reported by @sametyilmaztemel.
+- **The sign-in attempt limit counts attempts that arrive together.** An attempt
+  still being compared now counts against its account and its address, for
+  passwords and for two-factor codes, on the web form and over WebDAV, SFTP and
+  FTPS. Sign-ins beyond that wait their turn for up to ten seconds, so several
+  people behind one address still get in at the same moment; past that they are
+  told to try again in a few seconds, and nothing is counted. A lock that falls
+  while a password is compared refuses it too. The PIN of a shared link or a file
+  request is held to its five tries in the same way. Nothing to configure.
+  Reported by @sametyilmaztemel.
+- **A password reset ends what the old password opened, at once.** After a reset
+  the old password could still work over WebDAV and SFTP for up to five minutes,
+  and an SFTP or FTPS connection that was already open went on. Both end now,
+  and so does a sign-in that was allowed before a password or two-factor reset
+  and not completed yet. The live-updates and editing-together connections of a
+  browser close when its sign-in ends, a sign-out included.
+  Notifications pushed to the account's browsers end with their sign-ins; the
+  browser you change your own password in turns them on again by itself. A
+  password changed with an API key now signs out every browser, and if the
+  sign-out fails the password is not changed. The audit log names every device,
+  key and export that a reset ended.
+- **What an open page hears follows the account's current permissions.** The
+  folders and files it listens to are asked about again every 15 seconds, and at
+  once after a change of permissions.
+- **A vault opened as a drive asks for a login of its own on macOS and Linux.**
+  `filex vault mount` protects the drive with a random user name and password
+  made for that mount, besides its random address. The system is given them for
+  you; if you connect a WebDAV client yourself, the command names the file that
+  holds them.
+- **Starred and Recent show only what you can open now.** Starring an item, or
+  recording that it was opened, needs access to it, and both lists leave out
+  what the account may not see, its name, path and thumbnail included. A file
+  you starred and lost access to leaves the list, and comes back with the
+  access. Installations where every storage has per-item access control off were
+  not affected. Reported by @sametyilmaztemel (GHSA-8j7x-6r68-rqg5).
+- **An API key limited to a folder reaches only the uploaders in that folder.**
+  It lists, changes, deletes and gives a new key to those alone; the others
+  answer as if they did not exist. An API key that expires can no longer create
+  an uploader or give one a new key, because an uploader's key has no expiry:
+  use a browser sign-in, or a key without one. If you gave such keys out, look
+  at your uploaders and give a new key to any you do not recognise the use of.
+  Reported by @sametyilmaztemel (GHSA-r6gc-pp42-fh94).
+- **An API key limited to a folder has only the assistant conversations of that
+  folder.** Listing, opening, continuing, undoing and deleting them, one or all,
+  is held to where a conversation was used. The conversations you already have do
+  not say where that was, so such a key does not see them; signed in, or with a
+  key that is not limited, you still have every one. Reported by
+  @sametyilmaztemel (GHSA-42v3-jxq4-xg9j).
+- **"Open with filex" no longer sends a document of an open vault to the server
+  unencrypted.** The desktop app puts a working copy of a document on the server
+  while it is edited. For a document on the drive of `filex vault mount` that
+  copy could be read there. The app now says so and sends nothing. If you opened
+  one that way before, delete its working copy from your filex trash, where it
+  went when you closed the window; a backup of the server may hold it too.
+
+### Added
+
+- **"End all other access too" on a reset.** An administrator who resets
+  somebody's password or two-factor, and a person who changes their own password,
+  can also delete the account's API keys, connected apps, SSH keys, S3 keys and
+  NFS exports. It is off unless ticked, because backups and scripts use those
+  keys; the dialog says how many of them stay. Also `end_all_access` in the API
+  and MCP, and `--end-all-access` for `filex admin`.
+- `filex client login` warns when `FILEX_TOKEN` is set, because the commands then
+  use that key and not the sign-in just made.
+
+### Changed
+
+- ⚠ **WebDAV no longer stores an unencrypted file in an end-to-end encrypted
+  folder.** It answers `403`, as the web app and the agent API refuse it already.
+  Encrypted files, and copies of encrypted folders and vaults, still go in.
+- `filex decrypt` says where a missing key file is and how to get it, and
+  `filex client ls` says when it leaves one out of a listing.
+
+### Fixed
+
+- **Trash shows the trash when the folder behind it refreshes at that moment.**
+  A refresh that came while the trash was still loading put the folder back on
+  screen, with *Trash* selected in the panel.
+- **The admin search's panel stays under its box** when the top bar is still
+  filling in as it opens.
+- **`filex sync` and *Keep on this computer* copy an encrypted folder's key
+  file.** `.filex-e2e.json` was left out without a word, and nobody could open the
+  copy. The first run after the update brings it. When the key file here and the
+  one on the server differ, neither is touched and every run says so. A folder
+  encrypted on this computer no longer has its key file sent again on every run.
+- **A save the server refuses over WebDAV no longer empties or deletes the
+  document.** With a full quota or a file over the upload limit, a program on
+  Windows could leave the document at 0 bytes without an error, or delete it
+  after a failed copy. Whichever step is refused, the document's name ends up
+  with the old document or the new one, the program is told, and other files in
+  the folder are not held back.
+- **An upload over WebDAV that breaks off no longer replaces the file** with the
+  part that arrived.
+- **An encrypted folder that is moved or copied into another one over WebDAV is
+  checked for readable files**, and a folder inside an encrypted folder can be
+  locked.
+- **A blocked file type is refused when the file is opened** over WebDAV, before
+  anything is written. A file over the account's upload limit answers `413`.
+- **A file saved twice within one second is read again on Windows**, instead of
+  its older version from the system's cache.
+- **`filex vault mount` says when a save was refused.** What could not be sent is
+  kept encrypted on the computer (`~/.filex/unsaved`, opened with
+  `filex decrypt`), the last message says so, and the command ends with an error.
+  A refused save deletes what it had uploaded, and nothing is uploaded when there
+  is not enough room.
+- **Making a storage read-only also stops a vault session that is open.**
+- **`filex mount`: a program that saves with one rename over the document no
+  longer gets an error.** The mount refused to rename onto a name that was
+  taken, which many editors do on Linux, and Windows' `ReplaceFile` when it is
+  given no backup name or one that is there already. The document keeps its
+  history, and another person's save is kept beside it, as with Office. A
+  rename that may not replace anything is still refused. On macOS and Linux,
+  saving over a file no longer fails with "file exists" a few seconds after it
+  was listed.
+- **An API key is no longer answered as invalid while the database does not
+  answer.** The answer is `503` and not `401`, so the apps keep the key and try
+  again. `/api/oauth/revoke` answers `503` too, and not `200`, when it could not
+  look the token up.
+- **A page that was signed out stops asking for its live connection**, and a
+  change it could not send stays kept in the browser for the next opening.
+- A second Ctrl-C that comes right after the first one ends `filex serve` at once;
+  it could be missed, and the server then finished its shutdown first.
+
 ## [0.75.0] - 2026-12-27
 
 ⚠ **Before you upgrade, if an agent or a script writes into an encrypted

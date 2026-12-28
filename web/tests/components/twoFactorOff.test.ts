@@ -41,7 +41,7 @@ describe('two-factor turned off', () => {
     await w.find('input[type="password"]').setValue('mine');
     await w.find('form').trigger('submit');
     await flushPromises();
-    expect(UsersApi.resetTwoFactor).toHaveBeenCalledWith(7, 'mine');
+    expect(UsersApi.resetTwoFactor).toHaveBeenCalledWith(7, 'mine', false);
     expect(w.emitted('done')).toEqual([[7]]);
     expect(w.emitted('close')).toHaveLength(1);
   });

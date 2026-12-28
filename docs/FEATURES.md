@@ -306,7 +306,8 @@ the web UI and the embeds render, not a separate half-copy. Install it from
   0.2.0-beta.2 ([docs/BACKEND.md](BACKEND.md#connecting-a-phone-with-a-qr-code)).
 - **A changed password signs your phones and computers out** - the form asks, with the box
   ticked, and says how many devices it signed out and how many API and SSH keys still work. A
-  password an administrator resets always does it
+  password an administrator resets always does it. One more box, for a stolen computer, ends
+  every API key, connected app, SSH key, S3 key and NFS export of the account as well
   ([docs/BACKEND.md](BACKEND.md#patch-apiauthprofile-)).
 - **Told when a device joins your account** - each phone, computer or app that is connected
   sends you a notification and an email with its name, the time and the address it came

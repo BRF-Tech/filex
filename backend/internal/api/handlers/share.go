@@ -1130,6 +1130,9 @@ func (h *Share) HandleDownload(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, share.ErrLocked):
 			h.renderPINForm(w, r, sh, tok, "pin_locked")
 			return
+		case errors.Is(err, share.ErrPinBusy):
+			h.renderPINForm(w, r, sh, tok, pinBusy)
+			return
 		case err != nil:
 			h.renderPINForm(w, r, sh, tok, "pin_wrong")
 			return
@@ -1660,6 +1663,10 @@ func (h *Share) renderPINForm(w http.ResponseWriter, r *http.Request, sh *model.
 	status := http.StatusOK
 	if errKey != "" {
 		errMsg, status = t[errKey], http.StatusUnauthorized
+	}
+	if errKey == pinBusy {
+		w.Header().Set("Retry-After", "3")
+		errMsg, status = srvtext.Text(lang, "server.login.busy", nil), http.StatusServiceUnavailable
 	}
 	writePublicPage(w, r, pageTemplates(h.Templates, h.Branding), linkTarget(r, sh, lang), "page.pin", status, t["pin_title"], map[string]any{
 		"form": map[string]any{"action": shareURLPath(r, token), "error": errMsg},

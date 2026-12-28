@@ -56,8 +56,11 @@ func (o Outcome) Message(lang string) string {
 }
 
 // Message is what to tell a caller whose attempt was refused because a lock is
-// in force.
+// in force, or because its turn did not come (Busy).
 func (v Verdict) Message(lang string) string {
+	if v.Busy {
+		return srvtext.Text(lang, "server.login.busy", nil)
+	}
 	return lockedText(lang, v.Scope, v.RetryAfter)
 }
 

@@ -2055,7 +2055,7 @@ func (a *aiOps) Unzip(ctx context.Context, src, destDir string) (int, int, membe
 	// UNDER an ordinary destination (`kasa/` in the archive, `<dest>/kasa`
 	// encrypted on the storage), and before anything is written, so a
 	// refusal leaves nothing half-extracted.
-	ask := askStorage(ctx, a.resolver, sDst.ID).remembered()
+	ask := askStorage(ctx, a.resolver, sDst.ID).Remembered()
 	judged := map[string]bool{}
 	for _, f := range zr.File {
 		safeRel, serr := sanitizeZipPath(names.name(f))

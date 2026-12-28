@@ -1102,6 +1102,8 @@ const savingPassword = ref(false);
 /** Ticked until the person unticks it: a password is changed because somebody
  *  may know the old one, and an app signed in with it would stay in. */
 const signOutDevices = ref(true);
+/** Everything else that opens the account as well: never ticked for them. */
+const endAllAccess = ref(false);
 
 /** What the change did, in a few sentences: the devices that are out,
  *  and the keys that are not. */
@@ -1112,6 +1114,9 @@ function passwordChangedText(done: PasswordChanged | undefined): string {
   }
   if (done?.keys_left) said.push(t('userSettings.security.keysLeft', { count: done.keys_left }));
   if (done?.ssh_keys_left) said.push(t('userSettings.security.sshKeysLeft', { count: done.ssh_keys_left }));
+  if (done?.s3_keys_left) said.push(t('userSettings.security.s3KeysLeft', { count: done.s3_keys_left }));
+  if (done?.nfs_exports_left) said.push(t('userSettings.security.nfsExportsLeft', { count: done.nfs_exports_left }));
+  if (done?.access_ended) said.push(t('userSettings.security.accessEnded'));
   return said.join(' ');
 }
 
@@ -1122,17 +1127,25 @@ async function changePassword() {
   }
   savingPassword.value = true;
   try {
-    const asked = signOutDevices.value;
-    const done = (await props.host.api.changePassword(currentPassword.value, newPassword.value, asked)) as
+    const all = endAllAccess.value;
+    const asked = signOutDevices.value || all;
+    const done = (await props.host.api.changePassword(currentPassword.value, newPassword.value, asked, all)) as
       | PasswordChanged
       | undefined;
     currentPassword.value = '';
     newPassword.value = '';
     newPasswordConfirm.value = '';
     signOutDevices.value = true;
+    endAllAccess.value = false;
+    // The change ended the notifications pushed to every browser of the
+    // account (the server cannot tell this one from the others): this one,
+    // still signed in, gets its own back.
+    void props.host.webPush?.reconcile().then(loadPush, () => undefined);
     if (asked && done?.devices_signed_out === undefined) {
       // A server from before this was asked for: it said yes and did half.
       props.host.toast('warn', t('userSettings.security.devicesOldServer'));
+    } else if (all && !done?.access_ended) {
+      props.host.toast('warn', t('userSettings.security.accessOldServer'));
     } else {
       props.host.toast('success', passwordChangedText(done));
     }
@@ -2342,6 +2355,18 @@ const profileSaveVisible = computed(() => section.value === 'profile' && !props.
                   <span class="fx-us__label">{{ t('userSettings.security.signOutDevices') }}</span>
                 </label>
                 <span id="fx-us-signout-hint" class="fx-us__hint">{{ t('userSettings.security.signOutDevicesHint') }}</span>
+              </div>
+              <div class="fx-us__field">
+                <label class="fe-checkbox">
+                  <input
+                    v-model="endAllAccess"
+                    type="checkbox"
+                    aria-describedby="fx-us-endall-hint"
+                    data-testid="user-settings-end-all-access"
+                  />
+                  <span class="fx-us__label">{{ t('userSettings.security.endAllAccess') }}</span>
+                </label>
+                <span id="fx-us-endall-hint" class="fx-us__hint">{{ t('userSettings.security.endAllAccessHint') }}</span>
               </div>
               <div class="fx-us__actions">
                 <button type="submit" class="fx-us__btn fx-us__btn--primary" :disabled="savingPassword">

@@ -35,7 +35,14 @@ type ListedFile struct {
 	IsDir        bool
 	Size         int64
 	LastModified int64 // Unix millis; 0 = the storage does not report one
+	// Err: the file may be there, but nobody could say what it is now. The
+	// path is left alone on both sides (Node.Err).
+	Err error
 }
+
+// ErrUntold is a ListedFile.Err not worth a word to the person: the server did
+// not even know whether there is such a file, and is asked again next pass.
+var ErrUntold = errors.New("the server could not tell")
 
 // skipNames are never synced in either direction, in any letter case (keys
 // lower-case): Windows writes `Thumbs.db` and `THUMBS.DB` alike, and both are
@@ -214,7 +221,7 @@ func ListRemoteDir(ctx context.Context, api RemoteLister, remoteRoot, dir string
 			out[rel] = Node{Rel: rel, IsDir: true}
 			continue
 		}
-		out[rel] = Node{Rel: rel, Size: f.Size, ModMillis: f.LastModified}
+		out[rel] = Node{Rel: rel, Size: f.Size, ModMillis: f.LastModified, Err: f.Err}
 	}
 	return out, nil
 }
@@ -321,6 +328,7 @@ func WalkRemote(ctx context.Context, api RemoteLister, remoteRoot string, progre
 					Rel:       childRel,
 					Size:      f.Size,
 					ModMillis: f.LastModified,
+					Err:       f.Err,
 				}
 			}
 			if progress != nil {

@@ -8,6 +8,7 @@ import { useStoragesStore } from '@/stores/storages';
 import { useSyncNow } from '@/composables/useSyncNow';
 import { useStorageDelete } from '@/composables/useStorageDelete';
 import { useToastStore } from '@/stores/toast';
+import { useCapabilitiesStore } from '@/stores/capabilities';
 import { extractError } from '@/api/client';
 import type { OpenStorage, StorageRef } from '@/api/types';
 import { fileCountOf, formatBytes, formatNumber, formatRelative } from '@/lib/format';
@@ -34,6 +35,10 @@ const { t, locale } = useI18n();
 const router = useRouter();
 const storages = useStoragesStore();
 const toast = useToastStore();
+const caps = useCapabilitiesStore();
+/** A new storage is the platform operator's: a tenant's administrator is
+ *  answered 403, so the button is not offered. */
+const mayAddStorage = computed(() => caps.data?.caller_platform !== false);
 
 const deleteTarget = ref<StorageRef | null>(null);
 const del = useStorageDelete();
@@ -226,7 +231,7 @@ onMounted(load);
           <RefreshCcw class="h-4 w-4" />
           {{ t('common.refresh') }}
         </Button>
-        <Button @click="router.push({ name: 'storages.new' })">
+        <Button v-if="mayAddStorage" data-testid="storage-add" @click="router.push({ name: 'storages.new' })">
           <Plus class="h-4 w-4" />
           {{ t('storages.addNew') }}
         </Button>
@@ -246,7 +251,7 @@ onMounted(load);
       :description="t('storages.subtitle')"
     >
       <template #action>
-        <Button @click="router.push({ name: 'storages.new' })">
+        <Button v-if="mayAddStorage" data-testid="storage-add" @click="router.push({ name: 'storages.new' })">
           <Plus class="h-4 w-4" />
           {{ t('storages.addNew') }}
         </Button>

@@ -421,6 +421,13 @@ func (e *Engine) finish(ctx context.Context, led *ledger, res *Result) error {
 // the conflicts it therefore left alone are added to the hold.
 func (e *Engine) applyPlan(ctx context.Context, led *ledger, actions []Action, local, remote Snapshot, base Baseline, res *Result, lv *localView, holding bool) {
 	res.Planned += len(actions)
+	for rel, n := range remote {
+		if n.Err != nil && !errors.Is(n.Err, ErrUntold) {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", rel, n.Err))
+			res.Retry = append(res.Retry, parentDir(rel))
+			e.logf("!! %s: %v", rel, n.Err)
+		}
+	}
 	if len(actions) > 0 {
 		e.progress(ProgressEvent{Phase: "plan", Total: len(actions)}, "plan: %d change(s) to make", len(actions))
 	}
@@ -661,7 +668,7 @@ func (e *Engine) runFile(ctx context.Context) (Result, error) {
 			if f.IsDir {
 				return nil, fmt.Errorf("%s is a folder on the server; remove the pair", e.Pair.Remote)
 			}
-			out[name] = Node{Rel: name, Size: f.Size, ModMillis: f.LastModified}
+			out[name] = Node{Rel: name, Size: f.Size, ModMillis: f.LastModified, Err: f.Err}
 		}
 		return out, nil
 	}
@@ -952,6 +959,15 @@ func (e *Engine) resolveConflict(ctx context.Context, pc *passCtx, a Action, lp,
 		return outcome{held: true}, nil
 	}
 
+	if isKeyFile(a.Rel) {
+		// Neither may win: this computer's sent up would lock everyone out of
+		// a folder whose password changed, the server's taken down would drop
+		// the only key to what was sealed here. Nor may a second one lie beside
+		// it, under a name nothing looks for.
+		os.Remove(tmp)
+		return outcome{}, errKeysDiffer
+	}
+
 	e.logf("!! %s  (%s) - keeping both", a.Rel, a.Reason)
 	relDir := parentDir(a.Rel)
 	sideName, err := freeSideName(filepath.Dir(lp), relDir, a.ConflictName, pc.remote)
@@ -1007,6 +1023,10 @@ func (e *Engine) resolveConflict(ctx context.Context, pc *passCtx, a Action, lp,
 	out.row, out.pending, out.onError = up.row, up.pending, nil
 	return out, nil
 }
+
+// errKeysDiffer: two different key files for one encrypted folder.
+var errKeysDiffer = errors.New("the encrypted folder's key file here is not the one on the server: nothing was touched. " +
+	"The files on the server open with the server's; to get it, move the one here out of the folder and keep it")
 
 // freeSideName returns name, or name with " (2)", " (3)"… before its
 // extension — the first that is taken neither in this folder nor in the

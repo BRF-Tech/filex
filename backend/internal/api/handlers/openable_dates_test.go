@@ -227,8 +227,9 @@ func TestRecent_OrderIsByWhatYouCanOpen(t *testing.T) {
 }
 
 // A file starred while it was the person's, whose grant was then taken away,
-// is still listed (so it can be unstarred) but says nothing of itself.
-func TestStarred_AFileYouCanNoLongerOpenSaysNothingOfItself(t *testing.T) {
+// is not listed: its row would tell its name and path, and the star does not
+// say the file was ever theirs to see (GHSA-8j7x-6r68-rqg5).
+func TestStarred_AFileYouCanNoLongerOpenIsNotListed(t *testing.T) {
 	f := newDatedFix(t)
 	u := f.user("eski@rows.test", model.RoleUser)
 	g := f.grant(f.proj, u, "projeler/rapor.pdf", model.GrantViewer, false)
@@ -237,7 +238,5 @@ func TestStarred_AFileYouCanNoLongerOpenSaysNothingOfItself(t *testing.T) {
 	f.grant(f.proj, u, "arşiv", model.GrantViewer, true) // still on the storage
 
 	page := f.metaList(u, (*handlers.Meta).ListStarred, url.Values{})
-	require.Len(t, page.Nodes, 1)
-	assert.Equal(t, int64(0), page.Nodes[0].Size, "not its 34 bytes")
-	assert.Nil(t, page.Nodes[0].BackendMtime)
+	assert.Empty(t, page.Nodes)
 }

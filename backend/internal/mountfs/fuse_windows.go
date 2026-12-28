@@ -386,7 +386,7 @@ func (w *winFS) Rename(oldpath, newpath string) int {
 	if w.fs.ReadOnly() {
 		return -fuse.EROFS
 	}
-	return errc(w.fs.Rename(w.ctx(), oldpath, newpath))
+	return errc(w.fs.RenameShown(w.ctx(), oldpath, newpath))
 }
 
 // Chmod / Chown / Utimens are accepted and ignored.

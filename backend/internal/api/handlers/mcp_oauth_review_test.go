@@ -18,7 +18,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/brf-tech/filex/backend/internal/api"
 	"github.com/brf-tech/filex/backend/internal/config"
+	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/testutil"
 )
 
@@ -105,6 +108,20 @@ func TestMCPOAuthReplayedCodeRevokesItsGrant(t *testing.T) {
 	require.Equal(t, 401, res.StatusCode, "the replay revoked the access token")
 	res, _ = oauthRefresh(t, srv.URL, id, data["refresh_token"].(string))
 	require.Equal(t, 400, res.StatusCode, "and the grant")
+	tokens, err := store.ListAPITokensByUser(context.Background(), uid)
+	require.NoError(t, err)
+	require.Empty(t, tokens)
+}
+
+// A code allowed before the password was changed is worth nothing after it.
+func TestMCPOAuthCodeFromBeforeAPasswordChangeMintsNothing(t *testing.T) {
+	srv, _, store := testutil.NewTestServerCfg(t, func(c *config.Config) { c.PublicURL = oauthPublic })
+	browser, uid, _ := desktopSession(t, srv.URL, store, "user", "oauth-code-reset@example.test")
+	id := oauthRegister(t, srv.URL)
+	code := oauthCode(t, srv.URL, id, browser, "read mcp")
+	require.NoError(t, store.UpdateUserPassword(context.Background(), uid, "another-hash"))
+	res, data := oauthExchange(t, srv.URL, id, code, oauthVerifier)
+	require.Equal(t, 400, res.StatusCode, "%v", data)
 	tokens, err := store.ListAPITokensByUser(context.Background(), uid)
 	require.NoError(t, err)
 	require.Empty(t, tokens)
@@ -264,4 +281,66 @@ func TestMCPOAuthRefreshTokenShape(t *testing.T) {
 	require.Equal(t, 400, res.StatusCode)
 	res, _ = oauthRefresh(t, srv.URL, id, data["refresh_token"].(string))
 	require.Equal(t, 400, res.StatusCode, "the grant was revoked")
+}
+
+// unansweredOAuth is a database that stops answering the questions a
+// revocation asks, one kind at a time.
+type unansweredOAuth struct {
+	db.Store
+	records string // the kind of OAuth record it says nothing about
+	keys    bool
+}
+
+func (s *unansweredOAuth) GetMCPOAuthRecord(ctx context.Context, kind, key string, now int64) (string, error) {
+	if s.records != "" && strings.HasPrefix(kind, s.records) {
+		return "", errors.New("connection refused")
+	}
+	return s.Store.GetMCPOAuthRecord(ctx, kind, key, now)
+}
+
+func (s *unansweredOAuth) GetAPITokenByHash(ctx context.Context, hash string) (*model.APIToken, error) {
+	if s.keys {
+		return nil, errors.New("connection refused")
+	}
+	return s.Store.GetAPITokenByHash(ctx, hash)
+}
+
+// A token nobody could look up is not revoked, and the client is told to try
+// again. It was told 200 and threw the token away, which went on working; a
+// client that could not be looked up was told it does not exist.
+func TestMCPOAuthRevocation_ADatabaseThatDoesNotAnswerIs503(t *testing.T) {
+	down := &unansweredOAuth{}
+	srv, _, store := testutil.NewTestServerWith(t, func(c *config.Config) { c.PublicURL = oauthPublic }, func(d *api.Deps) {
+		down.Store = d.Store
+		d.Store = down
+	})
+	browser, _, _ := desktopSession(t, srv.URL, store, "user", "oauth-revoke-down@example.test")
+	id := oauthRegister(t, srv.URL)
+	res, data := oauthExchange(t, srv.URL, id, oauthCode(t, srv.URL, id, browser, "read mcp"), oauthVerifier)
+	require.Equal(t, 200, res.StatusCode, "%v", data)
+	access, refresh := data["access_token"].(string), data["refresh_token"].(string)
+	revoke := func(token string) (int, string) {
+		res, body := oauthRequest(t, http.DefaultClient, "POST", srv.URL+"/api/oauth/revoke", url.Values{"client_id": {id}, "token": {token}}.Encode())
+		return res.StatusCode, body
+	}
+	for name, c := range map[string]struct {
+		token string
+		set   func()
+	}{
+		"access token":  {access, func() { down.keys = true }},
+		"refresh token": {refresh, func() { down.records = "grant" }},
+		"client":        {access, func() { down.records = "client" }},
+	} {
+		c.set()
+		status, body := revoke(c.token)
+		down.keys, down.records = false, ""
+		require.Equal(t, 503, status, "%s: %s", name, body)
+		require.Contains(t, body, "temporarily_unavailable", name)
+	}
+	res, _ = oauthBearer(t, "POST", srv.URL+"/api/ai/mcp", access, toolsList)
+	require.Equal(t, 200, res.StatusCode, "nothing was revoked")
+	status, body := revoke(refresh)
+	require.Equal(t, 200, status, body)
+	res, _ = oauthBearer(t, "POST", srv.URL+"/api/ai/mcp", access, toolsList)
+	require.Equal(t, 401, res.StatusCode)
 }

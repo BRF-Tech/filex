@@ -186,11 +186,18 @@ func (h *Auth) Login(w http.ResponseWriter, r *http.Request) {
 	// know which driver (local, LDAP, recovery…) will judge the password. The
 	// realm is part of the key: `acme/alex` and `beta/alex` are two people.
 	att := loginguard.Attempt{Identifier: req.Email, Realm: lr.CounterRealm(), IP: clientIP(r), Protocol: loginguard.ProtoWeb}
+	// ⚠ Begin also reserves the attempt's place until it is answered, second
+	// factor included: attempts that arrive together are held to the same
+	// limit as one after another. Release is deferred, so every way out of
+	// here gives the place back.
+	var try *loginguard.Try
 	if h.Guard != nil {
-		if v := h.Guard.Check(r.Context(), att); v.Blocked {
-			h.writeLocked(w, r, v.Scope, v.RetryAfter, v.Message(requestLang(r)))
+		var v loginguard.Verdict
+		if try, v = h.Guard.Begin(r.Context(), att, nil); v.Blocked {
+			h.writeBlocked(w, r, v)
 			return
 		}
+		defer try.Release()
 	}
 	if realmErr != nil {
 		if !errors.Is(realmErr, auth.ErrUnknownRealm) && !errors.Is(realmErr, auth.ErrRealmConflict) {
@@ -203,7 +210,7 @@ func (h *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		// not tell a stranger which realms exist.
 		slog.Debug("login refused", slog.String("reason", realmErr.Error()),
 			slog.String("realm", lr.CounterRealm()), slog.String("identifier", req.Email))
-		h.loginFailed(w, r, att, loginguard.ReasonCredentials, "invalid credentials", false)
+		h.loginFailed(w, r, try, loginguard.ReasonCredentials, "invalid credentials", false)
 		return
 	}
 	user, token, err := h.LocalAuth.Login(ctx, req.Email, req.Password)
@@ -211,10 +218,7 @@ func (h *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		// Not a judgement of the password: the provider is at its limit of
 		// simultaneous attempts. Try again — and it does not count against the
 		// person.
-		w.Header().Set("Retry-After", "3")
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-			"error": "busy", "message": srvtext.Text(requestLang(r), "server.login.busy", nil),
-		})
+		writeLoginBusy(w, r)
 		return
 	}
 	if err != nil {
@@ -225,6 +229,10 @@ func (h *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		// was not wrong. With the setting off the provider answered plain
 		// ErrUnauthorized and this is never reached.
 		if reason := auth.SSOReason(err); reason != "" && errors.Is(err, auth.ErrUnauthorized) {
+			if v := try.Locked(r.Context()); v.Blocked {
+				h.writeBlocked(w, r, v)
+				return
+			}
 			slog.Info("login refused after the password; the provider tells why",
 				slog.String("reason", reason), slog.String("identifier", req.Email))
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "sign-in refused", "reason": reason})
@@ -233,7 +241,14 @@ func (h *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		// ⚠ One answer for every failure, on purpose — see the comment on
 		// local.Driver.Login. The driver has already logged WHICH failure it
 		// was; what an anonymous caller learns must not depend on that.
-		h.loginFailed(w, r, att, loginguard.ReasonCredentials, "invalid credentials", false)
+		h.loginFailed(w, r, try, loginguard.ReasonCredentials, "invalid credentials", false)
+		return
+	}
+	// A lock that fell while the password was compared refuses the right one
+	// too, before any answer below says that it was right.
+	if v := try.Locked(r.Context()); v.Blocked {
+		_ = h.Store.DeleteSession(r.Context(), token)
+		h.writeBlocked(w, r, v)
 		return
 	}
 	// ⚠ The last word on the tenant boundary: whatever a provider returned, an
@@ -244,7 +259,7 @@ func (h *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		_ = h.Store.DeleteSession(r.Context(), token)
 		slog.Warn("login refused: the account is not in the realm the sign-in was for",
 			slog.Int64("user_id", user.ID), slog.String("realm", lr.CounterRealm()))
-		h.loginFailed(w, r, att, loginguard.ReasonCredentials, "invalid credentials", false)
+		h.loginFailed(w, r, try, loginguard.ReasonCredentials, "invalid credentials", false)
 		return
 	}
 	// A disabled account is refused on its own terms. Folding it into the
@@ -303,12 +318,14 @@ func (h *Auth) Login(w http.ResponseWriter, r *http.Request) {
 			// A wrong second factor is a wrong attempt like any other: it
 			// counts against the same account and address. (A MISSING code,
 			// above, does not — that is the form asking for its second step.)
-			h.loginFailed(w, r, att, loginguard.ReasonTOTP, "invalid two-factor code", true)
+			h.loginFailed(w, r, try, loginguard.ReasonTOTP, "invalid two-factor code", true)
 			return
 		}
 	}
-	if h.Guard != nil {
-		h.Guard.Succeeded(r.Context(), att)
+	if v := try.Succeeded(r.Context()); v.Blocked {
+		_ = h.Store.DeleteSession(r.Context(), token)
+		h.writeBlocked(w, r, v)
+		return
 	}
 	if h.handOff(w, r, lr, user, token) {
 		return
@@ -414,7 +431,7 @@ func (h *Auth) handOff(w http.ResponseWriter, r *http.Request, lr *auth.LoginRea
 	if origin == "" || origin == h.Tenants.Fallback() {
 		return false
 	}
-	t := auth.HandoffTicket{Purpose: auth.HandoffLogin, ActorID: u.ID, SubjectID: u.ID, Host: host, ProviderID: lr.Tenant.ID,
+	t := auth.HandoffTicket{Purpose: auth.HandoffLogin, ActorID: u.ID, SubjectID: u.ID, Stamp: auth.SignInStamp(u), Host: host, ProviderID: lr.Tenant.ID,
 		OAuthRequest: h.MCPOAuth.pendingKey(r)}
 	code, err := h.Handoffs.Issue(t, handoffTTL)
 	if err != nil {
@@ -525,7 +542,7 @@ func (h *Auth) oidcHandOff(r *http.Request, u *model.User, session string, ret *
 	if origin == "" || origin == h.Tenants.Fallback() {
 		return ""
 	}
-	t := auth.HandoffTicket{Purpose: auth.HandoffLogin, ActorID: u.ID, SubjectID: u.ID, Host: strings.ToLower(strings.TrimSpace(p.Host)), ProviderID: p.ID,
+	t := auth.HandoffTicket{Purpose: auth.HandoffLogin, ActorID: u.ID, SubjectID: u.ID, Stamp: auth.SignInStamp(u), Host: strings.ToLower(strings.TrimSpace(p.Host)), ProviderID: p.ID,
 		OAuthRequest: h.MCPOAuth.pendingKey(r)}
 	if ret != nil && ret.external {
 		t.ReturnTo = ret.target
@@ -546,17 +563,17 @@ func (h *Auth) oidcHandOff(r *http.Request, u *model.User, session string, ret *
 // the person needs — `message` in their language, `remaining` tries and the
 // `limit` at which the lock falls. When this attempt tripped a lock the answer
 // is 429 with Retry-After instead.
-func (h *Auth) loginFailed(w http.ResponseWriter, r *http.Request, att loginguard.Attempt, reason, errText string, totp bool) {
+func (h *Auth) loginFailed(w http.ResponseWriter, r *http.Request, try *loginguard.Try, reason, errText string, totp bool) {
 	lang := requestLang(r)
 	body := map[string]any{"error": errText}
 	if totp {
 		body["totp_required"] = true
 	}
-	if h.Guard == nil {
+	if try == nil {
 		writeJSON(w, http.StatusUnauthorized, body)
 		return
 	}
-	o := h.Guard.Failed(r.Context(), att, reason)
+	o := try.Failed(r.Context(), reason)
 	body["message"] = o.Message(lang)
 	switch {
 	case o.Locked:
@@ -569,6 +586,25 @@ func (h *Auth) loginFailed(w http.ResponseWriter, r *http.Request, att loginguar
 		body["scope"] = o.Scope
 		writeJSON(w, http.StatusUnauthorized, body)
 	}
+}
+
+// writeBlocked answers an attempt the limit did not let through: a lock in
+// force, or a turn that did not come.
+func (h *Auth) writeBlocked(w http.ResponseWriter, r *http.Request, v loginguard.Verdict) {
+	if v.Busy {
+		writeLoginBusy(w, r)
+		return
+	}
+	h.writeLocked(w, r, v.Scope, v.RetryAfter, v.Message(requestLang(r)))
+}
+
+// writeLoginBusy answers a sign-in nobody judged because too many are in
+// progress: 503, to be tried again in a few seconds.
+func writeLoginBusy(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Retry-After", "3")
+	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+		"error": "busy", "message": srvtext.Text(requestLang(r), "server.login.busy", nil),
+	})
 }
 
 // writeLocked answers a refused attempt: 429, Retry-After, and the sentence -
@@ -602,7 +638,13 @@ func (h *Auth) Logout(w http.ResponseWriter, r *http.Request) {
 		if u := h.idpLogoutURL(w, r, c.Value); u != "" {
 			out["logout_url"] = u
 		}
+		// Whose it was, for the sockets it opened: they close now, not at
+		// their next turn.
+		s, _ := h.Store.GetSessionByToken(r.Context(), c.Value)
 		_ = h.Store.DeleteSession(r.Context(), c.Value)
+		if s != nil {
+			auth.RecheckSignIns(s.UserID)
+		}
 	}
 	h.clearSessionCookie(w, r)
 	writeJSON(w, http.StatusOK, out)

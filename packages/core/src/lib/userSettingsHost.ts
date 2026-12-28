@@ -147,8 +147,9 @@ export interface UserSettingsApi {
    *  without it checks on Save only. */
   checkAccount?(q: AccountCheckQuery): Promise<AccountCheckAnswer>;
   /** `POST /api/auth/password`. `signOutDevices`: the connected phones and
-   *  computers are signed out too, except the one asking. */
-  changePassword(current: string, next: string, signOutDevices: boolean): Promise<PasswordChanged | void>;
+   *  computers are signed out too, except the one asking. `endAllAccess`: and
+   *  every API key, connected app, SSH key, S3 key and NFS export ends. */
+  changePassword(current: string, next: string, signOutDevices: boolean, endAllAccess?: boolean): Promise<PasswordChanged | void>;
   enrollTotp(): Promise<{ secret: string; qr_svg: string; recovery_codes?: string[] }>;
   verifyTotp(code: string): Promise<void>;
   /** `POST /api/auth/totp/disable`: the account's password and a code. */
@@ -347,10 +348,15 @@ export function userSettingsApi(
       await jsonFetch(`${root}/api/auth/profile/email`, json('DELETE'));
     },
     checkAccount: (q) => jsonFetch<AccountCheckAnswer>(`${root}/api/auth/account/check`, json('POST', q)),
-    changePassword: (current, next, signOutDevices) =>
+    changePassword: (current, next, signOutDevices, endAllAccess = false) =>
       jsonFetch<PasswordChanged>(
         `${root}/api/auth/password`,
-        json('POST', { current_password: current, new_password: next, sign_out_devices: signOutDevices }),
+        json('POST', {
+          current_password: current,
+          new_password: next,
+          sign_out_devices: signOutDevices,
+          ...(endAllAccess ? { end_all_access: true } : {}),
+        }),
       ),
     enrollTotp: () => jsonFetch(`${root}/api/auth/totp/enroll`, json('POST')),
     verifyTotp: async (code) => {

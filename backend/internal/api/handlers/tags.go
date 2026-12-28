@@ -243,9 +243,9 @@ func (o tagOps) level(ctx context.Context, n *model.Node) acl.Level {
 	return lv
 }
 
-// tagNode resolves a node for a tag request: tenant, token confinement, then
-// the ACL. A file the caller may not see answers exactly as a file that does
-// not exist (404 "node not found") — the same shape ownsNode uses, so an id
+// tagNode resolves a node for a tag, star or recently-opened request: tenant,
+// token confinement, then the ACL. A file the caller may not see answers
+// exactly as a file that does not exist (404 "node not found") — the same shape ownsNode uses, so an id
 // sweep learns nothing.
 //
 // ⚠ The ACL step is new in v0.43.0. Before it, tags?node_id= and the POST

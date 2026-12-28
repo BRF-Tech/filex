@@ -392,7 +392,13 @@ func (h *Storages) lazyCatalogue(ctx context.Context, storageID int64) *syncpkg.
 }
 
 // Create adds a new storage.
+//
+// The platform operator's on a multi-tenant install: a new storage points
+// wherever its body says (storages_location.go).
 func (h *Storages) Create(w http.ResponseWriter, r *http.Request) {
+	if !requireSupertenant(w, r, "a new storage points wherever its configuration says") {
+		return
+	}
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json"})
@@ -571,6 +577,13 @@ func (h *Storages) Update(w http.ResponseWriter, r *http.Request) {
 	if publicChanged && refusePublicAccessChange(w, r, h.Store, id) {
 		return
 	}
+	// Where it points is the platform operator's (storages_location.go). Asked
+	// before anything opens the configuration.
+	placed, ok := keepStorageLocation(w, r, cur.Driver, cur.ConfigJSON, &before)
+	if !ok {
+		return
+	}
+	cur.ConfigJSON = placed
 	// The form shows credentials masked and sends them back as shown: those
 	// are the stored ones - while they still go where they were saved.
 	kept, err := storage.KeepSecrets(cur.Driver, cur.ConfigJSON, before.Driver, before.ConfigJSON)

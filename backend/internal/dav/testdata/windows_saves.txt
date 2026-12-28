@@ -1,0 +1,197 @@
+# Requests of programs saving through a drive mapped with Windows' own WebDAV
+# client, as a server logged them on Windows 11 (task #630). One request a line:
+# method, name, bytes sent, then the headers that matter. L1, L2 are the locks
+# in the order they were granted. "report" is the document.
+
+== Word
+PROPFIND report 0
+PROPFIND ~$rd-y.docx 0 status=404
+PUT ~$rd-y.docx 0
+LOCK ~$rd-y.docx 216 granted=L1
+LOCK report 216 granted=L2
+GET report 0
+PROPFIND ~WRD0001.tmp 0 status=404
+PUT ~WRD0001.tmp 0
+LOCK ~WRD0001.tmp 216 granted=L3
+HEAD ~WRD0001.tmp 0
+PUT ~WRD0001.tmp 308337 if=L3
+PROPPATCH ~WRD0001.tmp 443 if=L3
+UNLOCK ~WRD0001.tmp 0 lock=L3
+UNLOCK report 0 lock=L2
+MOVE report 0 overwrite=F to=~WRL0001.tmp
+PROPFIND ~WRD0001.tmp 0
+MOVE ~WRD0001.tmp 0 overwrite=F to=report
+PROPFIND ~WRL0001.tmp 0
+DELETE ~WRL0001.tmp 0
+PROPFIND report 0
+LOCK report 216 granted=L4
+GET report 0
+PROPFIND ~WRD0002.tmp 0 status=404
+PUT ~WRD0002.tmp 0
+LOCK ~WRD0002.tmp 216 granted=L5
+HEAD ~WRD0002.tmp 0
+PUT ~WRD0002.tmp 308337 if=L5
+PROPPATCH ~WRD0002.tmp 443 if=L5
+UNLOCK ~WRD0002.tmp 0 lock=L5
+UNLOCK report 0 lock=L4
+MOVE report 0 overwrite=F to=~WRL0002.tmp
+PROPFIND ~WRD0002.tmp 0
+MOVE ~WRD0002.tmp 0 overwrite=F to=report
+PROPFIND ~WRL0002.tmp 0
+DELETE ~WRL0002.tmp 0
+PROPFIND report 0
+LOCK report 216 granted=L6
+GET report 0
+PROPFIND ~WRL0001.tmp 0 status=404
+
+== Excel
+PROPFIND report 0
+PROPFIND ~$cel-y.xlsx 0 status=404
+PUT ~$cel-y.xlsx 0
+LOCK ~$cel-y.xlsx 216 granted=L1
+LOCK report 216 granted=L2
+GET report 0
+PROPFIND A1B20001 0 status=404
+PUT A1B20001 0
+LOCK A1B20001 216 granted=L3
+HEAD A1B20001 0
+PUT A1B20001 308338 if=L3
+PROPPATCH A1B20001 443 if=L3
+UNLOCK A1B20001 0 lock=L3
+UNLOCK report 0 lock=L2
+PROPFIND A1B20001 0
+LOCK A1B20001 216 granted=L4
+PROPPATCH A1B20001 215 if=L4
+MOVE report 0 overwrite=T to=C3D40001.tmp
+MOVE A1B20001 0 if=L4 overwrite=T to=report
+PROPFIND C3D40001.tmp 0
+DELETE C3D40001.tmp 0
+PROPFIND report 0
+LOCK report 216 granted=L5
+GET report 0
+PROPFIND A1B20002 0 status=404
+PUT A1B20002 0
+LOCK A1B20002 216 granted=L6
+HEAD A1B20002 0
+PUT A1B20002 308338 if=L6
+PROPPATCH A1B20002 443 if=L6
+UNLOCK A1B20002 0 lock=L6
+UNLOCK report 0 lock=L5
+PROPFIND A1B20002 0
+LOCK A1B20002 216 granted=L7
+PROPPATCH A1B20002 215 if=L7
+MOVE report 0 overwrite=T to=C3D40002.tmp
+MOVE A1B20002 0 if=L7 overwrite=T to=report
+PROPFIND C3D40002.tmp 0
+DELETE C3D40002.tmp 0
+PROPFIND report 0
+LOCK report 216 granted=L8
+GET report 0
+
+== in place
+PROPFIND report 0
+PROPFIND ~$ace-y.pptx 0 status=404
+PUT ~$ace-y.pptx 0
+LOCK ~$ace-y.pptx 216 granted=L1
+LOCK report 216 granted=L2
+GET report 0
+HEAD report 0
+PUT report 308339 if=L2
+PROPPATCH report 316 if=L2
+UNLOCK report 0 lock=L2
+
+== copied, a new file
+PROPFIND report 0 status=404
+PUT report 0
+LOCK report 216 granted=L1
+PROPPATCH report 443 if=L1
+HEAD report 0
+PUT report 6 if=L1
+PROPPATCH report 295 if=L1
+UNLOCK report 0 lock=L1
+
+== LibreOffice, through the drive
+PROPFIND report 0
+LOCK report 216 granted=L1
+GET report 0
+PROPFIND .~lock.report# 0 status=404
+PUT .~lock.report# 0
+HEAD .~lock.report# 0
+PUT .~lock.report# 117
+PROPPATCH .~lock.report# 443
+PROPFIND .~lock.report# 0
+PROPPATCH .~lock.report# 215
+PROPFIND Desktop.ini 0 status=404
+PROPFIND AutoRun.inf 0 status=404
+UNLOCK report 0 lock=L1
+DELETE .~lock.report# 0
+PROPFIND lu6812eo90.tmp 0 status=404
+PUT lu6812eo90.tmp 0
+PROPPATCH lu6812eo90.tmp 443
+LOCK lu6812eo90.tmp 216 granted=L2
+LOCK report 216 granted=L3
+PUT .~lock.report# 0
+HEAD .~lock.report# 0
+PUT .~lock.report# 117
+PROPPATCH .~lock.report# 443
+PROPFIND .~lock.report# 0
+PROPPATCH .~lock.report# 215
+UNLOCK report 0 lock=L3
+HEAD lu6812eo90.tmp 0
+PUT lu6812eo90.tmp 5481 if=L2
+PROPPATCH lu6812eo90.tmp 443 if=L2
+UNLOCK lu6812eo90.tmp 0 lock=L2
+PROPFIND lu6812eo90.tmp 0
+LOCK lu6812eo90.tmp 216 granted=L4
+PROPPATCH lu6812eo90.tmp 215 if=L4
+PROPFIND report~RFa856b.TMP 0 status=404
+PUT report~RFa856b.TMP 0
+LOCK report~RFa856b.TMP 216 granted=L5
+PROPPATCH report~RFa856b.TMP 443 if=L5
+UNLOCK report~RFa856b.TMP 0 lock=L5
+MOVE report 0 overwrite=T to=report~RFa856b.TMP
+MOVE lu6812eo90.tmp 0 if=L4 overwrite=T to=report
+DELETE report~RFa856b.TMP 0
+PROPFIND report 0
+PROPPATCH report 215
+LOCK report 216 granted=L6
+GET report 0
+UNLOCK report 0 lock=L6
+LOCK report 216 granted=L7
+PROPFIND .~lock.report# 0
+
+== LibreOffice, by itself
+PROPFIND report 0
+PROPFIND report 0
+PROPFIND report 231
+PROPFIND report 144
+HEAD report 0
+GET report 0
+PROPFIND report 141
+LOCK report 166 granted=L1
+PROPFIND report 117
+PROPFIND report 84
+PROPFIND report 117
+PROPFIND report 226
+PROPFIND report 525
+GET report 0
+PROPFIND report 117
+PROPFIND report 142
+PUT report 5480 if=L1
+PROPFIND report 117
+PROPFIND report 84
+PROPFIND report 231
+PROPFIND report 117
+PROPFIND report 231
+PROPFIND report 117
+
+== cmd copy, onto a document
+LOCK report 216 granted=L1
+GET report 0
+UNLOCK report 0 lock=L1
+LOCK report 216 granted=L2
+PROPPATCH report 443 if=L2
+HEAD report 0
+PUT report 5480 if=L2
+PROPPATCH report 295 if=L2
+UNLOCK report 0 lock=L2

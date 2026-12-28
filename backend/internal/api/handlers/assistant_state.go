@@ -7,6 +7,7 @@ package handlers
 // server.assistant.*): what is stored is keys and values, never a sentence.
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"golang.org/x/text/language/display"
 
 	"github.com/brf-tech/filex/backend/internal/assistant"
+	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 )
@@ -43,6 +45,11 @@ const (
 // assistantConv is the stored conversation.
 type assistantConv struct {
 	V int `json:"v"`
+	// Root is the widest confinement root the conversation was used under:
+	// `<adapter>://<rel>`, or assistantNoRoot when that caller had none.
+	// Empty on a conversation kept before roots were (nobody knows what is
+	// in it). See assistantConv.within.
+	Root string `json:"root,omitempty"`
 	// System is the system prompt, written when the conversation began and
 	// sent the same every time after (a provider ties its cache, and
 	// Anthropic its thinking blocks, to it).
@@ -120,6 +127,37 @@ func parseAssistantConv(raw string) (*assistantConv, error) {
 func (c *assistantConv) encode() (string, error) {
 	b, err := json.Marshal(c)
 	return string(b), err
+}
+
+// assistantNoRoot marks a conversation a caller with no root used: it may
+// hold anything the person can reach. No adapter's root is spelled like it.
+const assistantNoRoot = "*"
+
+// assistantRootOf is what a conversation keeps as the root of the caller on
+// ctx.
+func assistantRootOf(ctx context.Context) string {
+	if root, confined := callerRoot(ctx); confined {
+		return root.String()
+	}
+	return assistantNoRoot
+}
+
+// within reports whether the caller on ctx may have the conversation: a
+// caller with no root may have all of their own, one confined to a folder
+// only those used in that folder or below it. ⚠⚠ What a conversation holds -
+// file contents, names, the steps that can be undone - was read with the
+// reach of whoever used it, so the person's id alone does not answer it
+// (GHSA-42v3-jxq4-xg9j). An unknown root is outside every folder.
+func (c *assistantConv) within(ctx context.Context) bool {
+	root, confined := callerRoot(ctx)
+	if !confined {
+		return true
+	}
+	if c.Root == "" || c.Root == assistantNoRoot {
+		return false
+	}
+	used, ok := confine.ParseRoot(c.Root)
+	return ok && root.Within(used.Adapter, used.Rel)
 }
 
 // step is the step of callID, nil when there is none.

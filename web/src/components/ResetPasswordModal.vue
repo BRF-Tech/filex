@@ -15,6 +15,7 @@ import type { User } from '@/api/types';
 import Button from '@/components/ui/Button.vue';
 import Modal from '@/components/ui/Modal.vue';
 import CopyButton from '@/components/ui/CopyButton.vue';
+import EndAllAccess from '@/components/EndAllAccess.vue';
 
 const props = defineProps<{ user: Pick<User, 'id' | 'email'> | null }>();
 const emit = defineEmits<{ close: [] }>();
@@ -25,11 +26,13 @@ const toast = useToastStore();
 
 const resetting = ref(false);
 const password = ref<string | null>(null);
+const endAll = ref(false);
 
 watch(
   () => props.user?.id,
   () => {
     password.value = null;
+    endAll.value = false;
   },
 );
 
@@ -37,7 +40,7 @@ async function confirm() {
   if (!props.user) return;
   resetting.value = true;
   try {
-    password.value = await users.resetPassword(props.user.id);
+    password.value = await users.resetPassword(props.user.id, endAll.value);
     toast.success(t('users.resetPasswordOk'));
   } catch (e: unknown) {
     toast.error(extractError(e, t('errors.generic')));
@@ -60,9 +63,12 @@ function close() {
     :prevent-close="resetting"
     @close="close"
   >
-    <p v-if="!password" class="text-sm" data-testid="user-reset-question">
-      {{ t('users.resetPasswordConfirm', { email: user?.email }) }}
-    </p>
+    <div v-if="!password" class="space-y-3">
+      <p class="text-sm" data-testid="user-reset-question">
+        {{ t('users.resetPasswordConfirm', { email: user?.email }) }}
+      </p>
+      <EndAllAccess v-model="endAll" :user-id="user?.id" />
+    </div>
     <div v-else class="space-y-2">
       <p class="text-sm text-zinc-600 dark:text-zinc-400">
         {{ t('users.resetPasswordSubtitle') }}

@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 	"time"
@@ -48,7 +49,7 @@ func TestResetPassword_SignsTheAccountOut(t *testing.T) {
 	_, err = store.CreateSession(ctx, me.ID, "session-1", time.Now().Add(time.Hour), "", "")
 	require.NoError(t, err)
 
-	require.NoError(t, resetPassword("me@reset.local", "A-new-Passw0rd", ""))
+	require.NoError(t, resetPassword("me@reset.local", "A-new-Passw0rd", "", false))
 
 	after, err := store.GetUser(ctx, me.ID)
 	require.NoError(t, err)
@@ -59,6 +60,32 @@ func TestResetPassword_SignsTheAccountOut(t *testing.T) {
 	assert.Equal(t, "by-hand", mine[0].Label)
 	s, _ := store.GetSessionByToken(ctx, "session-1")
 	assert.Nil(t, s, "the browser")
+	// --end-all-access: the key made by hand and the SSH key too.
+	_, err = store.CreateSSHPublicKey(ctx, &model.SSHPublicKey{UserID: me.ID, Name: "laptop", Fingerprint: "fp", PublicKey: "ssh-ed25519 x"})
+	require.NoError(t, err)
+	byHand := mine[0].ID
+	_, err = store.CreateS3AccessKey(ctx, &model.S3AccessKey{UserID: me.ID, AccessKeyID: "AKID", SecretEnc: "sealed", Label: "rclone", APITokenID: &byHand})
+	require.NoError(t, err)
+	require.NoError(t, resetPassword("me@reset.local", "A-newer-Passw0rd", "", true))
+	mine, err = store.ListAPITokensByUser(ctx, me.ID)
+	require.NoError(t, err)
+	assert.Empty(t, mine)
+	ssh, err := store.ListSSHPublicKeys(ctx, me.ID)
+	require.NoError(t, err)
+	assert.Empty(t, ssh)
+	rows, _, err := store.ListAuditFiltered(ctx, nil, "user.password_reset", nil, nil, 10, 0)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, "filex admin", rows[0].Entry.Metadata["via"])
+	// Newest first: the audit row names what went, as the panel's does.
+	meta, err := json.Marshal(rows[0].Entry.Metadata)
+	require.NoError(t, err)
+	assert.Contains(t, string(meta), `"access_ended":{"keys":1,"nfs_exports":0,"s3_keys":1,"ssh_keys":1}`)
+	for _, named := range []string{`"kind":"api_key","label":"by-hand"`, `"kind":"s3_key","label":"rclone"`, `"kind":"ssh_key","label":"laptop"`} {
+		assert.Contains(t, string(meta), named)
+	}
+	assert.NotContains(t, string(meta), "sealed")
+
 	theirs, err := store.ListAPITokensByUser(ctx, other.ID)
 	require.NoError(t, err)
 	assert.Len(t, theirs, 1)
@@ -83,14 +110,14 @@ func TestResetTwoFactor_TurnsItOffAndSignsTheAccountOut(t *testing.T) {
 	me, err := store.CreateUser(ctx, "me@reset.local", "old", model.RoleAdmin, "en", "UTC")
 	require.NoError(t, err)
 
-	require.ErrorContains(t, resetTwoFactor("me@reset.local"), "does not use")
-	require.ErrorContains(t, resetTwoFactor("nobody@reset.local"), "no account")
+	require.ErrorContains(t, resetTwoFactor("me@reset.local", false), "does not use")
+	require.ErrorContains(t, resetTwoFactor("nobody@reset.local", false), "no account")
 
 	require.NoError(t, store.SetTotpPendingSecret(ctx, me.ID, "JBSWY3DPEHPK3PXP", []string{"AAAAA-BBBBB"}))
 	require.NoError(t, store.ActivateTotp(ctx, me.ID))
 	_, err = store.CreateSession(ctx, me.ID, "session-1", time.Now().Add(time.Hour), "", "")
 	require.NoError(t, err)
-	require.NoError(t, resetTwoFactor("ME@reset.local"))
+	require.NoError(t, resetTwoFactor("ME@reset.local", false))
 
 	after, err := store.GetUser(ctx, me.ID)
 	require.NoError(t, err)

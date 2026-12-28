@@ -12,6 +12,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/auth"
+	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/coedit"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -130,6 +131,9 @@ func TestCoEditMember_AnAccountThatMayNoLongerSignInEndsTheMembership(t *testing
 		{"account switched off", func(t *testing.T, f *movedFixture) {
 			require.NoError(t, f.store.SetUserEnabled(context.Background(), f.uid, false))
 		}},
+		{"signed out", func(t *testing.T, f *movedFixture) {
+			require.NoError(t, f.store.DeleteSessionsForUser(context.Background(), f.uid, ""))
+		}},
 		{"tenant suspended", func(t *testing.T, f *movedFixture) {
 			ctx := context.Background()
 			p, err := f.store.GetProvider(ctx, f.alpha)
@@ -150,7 +154,9 @@ func TestCoEditMember_AnAccountThatMayNoLongerSignInEndsTheMembership(t *testing
 			}, coedit.Identity{User: f.uid, Person: "member", Name: "member", CanEdit: true, TokenHash: coedit.TokenHash("member-token")})
 			require.NoError(t, err)
 			h := &CoEdit{Relay: relay, Apps: &AppPlugins{Store: f.store, ACL: acl.New(f.store)}, WS: &WS{MultiTenant: true}}
-			tk := coeditTicket{SID: hello.SID, Client: hello.Me.Client, UserID: f.uid, CanEdit: true}
+			session, err := authlocal.IssueSession(ctx, f.store, f.uid)
+			require.NoError(t, err)
+			tk := coeditTicket{SID: hello.SID, Client: hello.Me.Client, UserID: f.uid, CanEdit: true, SignIn: auth.HeldSignIn{Session: session}}
 			u, err := f.store.GetUser(ctx, f.uid)
 			require.NoError(t, err)
 			ctx = auth.WithUser(ctx, u)

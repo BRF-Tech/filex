@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -93,28 +94,29 @@ func vaultExit(err error) error {
 	return authHint(err)
 }
 
-// readRemoteVaultMarker reads and parses the key file of a vault on a server.
-func readRemoteVaultMarker(ctx context.Context, api *cliclient.Client, wire string) (*e2edecrypt.Marker, error) {
+// readRemoteVaultMarker reads and parses the key file of a vault on a server;
+// its bytes come with it.
+func readRemoteVaultMarker(ctx context.Context, api *cliclient.Client, wire string) (*e2edecrypt.Marker, []byte, error) {
 	rp, err := cliclient.ParseRemotePath(wire)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	data, err := api.ReadSmall(ctx, rp.Join(e2edecrypt.MarkerName).String(), 1<<20)
 	if err != nil {
 		var ae *cliclient.APIError
 		if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
-			return nil, fmt.Errorf("%s has no key file (%s): it is not an encrypted folder", wire, e2edecrypt.MarkerName)
+			return nil, nil, fmt.Errorf("%s has no key file (%s): it is not an encrypted folder", wire, e2edecrypt.MarkerName)
 		}
-		return nil, fmt.Errorf("reading the key file of %s: %w", wire, authHint(err))
+		return nil, nil, fmt.Errorf("reading the key file of %s: %w", wire, authHint(err))
 	}
 	m, err := e2edecrypt.ParseMarker(data)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !m.IsVault() {
-		return nil, errNotVault(wire)
+		return nil, nil, errNotVault(wire)
 	}
-	return m, nil
+	return m, data, nil
 }
 
 // unlockVaultMarker asks for the password (or the recovery key) and opens the
@@ -258,6 +260,7 @@ type vaultSession struct {
 	remote string // the vault folder, adapter://path
 	name   string // its folder name
 	info   e2e.VaultInfo
+	marker []byte // the key file as it is stored
 	keys   *e2edecrypt.VaultKeys
 	src    *remoteVaultSource
 	client string // cli | mount
@@ -266,6 +269,11 @@ type vaultSession struct {
 	mu       sync.Mutex
 	token    string
 	uploaded map[[16]byte]bool
+	// tried are the packs stored, or perhaps stored, for a commit that is not
+	// there yet. unsure: one of those commits may have landed after all, so
+	// none of them is this session's to delete before the next one lands.
+	tried  map[[16]byte]bool
+	unsure bool
 }
 
 func openVaultSession(ctx context.Context, cmd *cobra.Command, f *vaultFlags, remote, client string) (*vaultSession, error) {
@@ -281,7 +289,7 @@ func openVaultSession(ctx context.Context, cmd *cobra.Command, f *vaultFlags, re
 		return nil, errors.New("a vault is a folder: name it, like docs://Kasa")
 	}
 	wire := rp.String()
-	m, err := readRemoteVaultMarker(ctx, api, wire)
+	m, marker, err := readRemoteVaultMarker(ctx, api, wire)
 	if err != nil {
 		return nil, err
 	}
@@ -299,7 +307,7 @@ func openVaultSession(ctx context.Context, cmd *cobra.Command, f *vaultFlags, re
 		label = label[:64]
 	}
 	return &vaultSession{
-		api: api, remote: wire, name: rp.Base(), info: *m.Vault, keys: vk,
+		api: api, remote: wire, name: rp.Base(), info: *m.Vault, marker: marker, keys: vk,
 		src:    &remoteVaultSource{api: api, remote: wire},
 		client: client, label: label,
 		uploaded: map[[16]byte]bool{},
@@ -323,7 +331,7 @@ func (s *vaultSession) lock(ctx context.Context) (*cliclient.VaultLock, error) {
 	}
 	s.mu.Lock()
 	s.token = l.Token
-	s.uploaded = map[[16]byte]bool{}
+	s.uploaded, s.tried, s.unsure = map[[16]byte]bool{}, nil, false
 	s.mu.Unlock()
 	return l, nil
 }
@@ -378,13 +386,19 @@ func outcomeUnknown(ctx context.Context, err error) bool {
 	}
 	var ae *cliclient.APIError
 	if errors.As(err, &ae) {
-		return ae.Status >= 500
+		return unknownStatus(ae.Status)
 	}
 	var ve *cliclient.VaultError
 	if errors.As(err, &ve) {
-		return ve.Status >= 500
+		return unknownStatus(ve.Status)
 	}
 	return true
+}
+
+// unknownStatus: a 507 is an answer like a 4xx, no room, given before anything
+// is stored.
+func unknownStatus(status int) bool {
+	return status >= 500 && status != http.StatusInsufficientStorage
 }
 
 // sink stores a pack under the write lock (e2edecrypt.VaultPackSink).
@@ -395,20 +409,87 @@ func (s *vaultSession) sink(ctx context.Context, id [16]byte, pack []byte) error
 	}
 	err := s.api.VaultPutPack(ctx, s.remote, tok, hex.EncodeToString(id[:]), pack)
 	if err == nil {
-		s.mu.Lock()
-		s.uploaded[id] = true
-		s.mu.Unlock()
+		s.stored(id)
 		return nil
 	}
-	if outcomeUnknown(ctx, err) {
+	if ctx.Err() != nil {
+		s.stored(id) // it may have landed
+	} else if outcomeUnknown(ctx, err) {
 		// It may have landed: count it as this writer's, so a collection
 		// never deletes it under a commit that names it.
-		s.mu.Lock()
-		s.uploaded[id] = true
-		s.mu.Unlock()
+		s.stored(id)
 		return fmt.Errorf("%v: %w", err, e2edecrypt.ErrVaultPackUnknown)
 	}
 	return err
+}
+
+func (s *vaultSession) stored(id [16]byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tried == nil {
+		s.tried = map[[16]byte]bool{}
+	}
+	s.uploaded[id], s.tried[id] = true, true
+}
+
+// discard deletes the packs of commits that were refused (task #632): every
+// attempt stores the same content again under new ids, and what the one before
+// it stored counted against the quota it had been refused for. They are this
+// writer's own and nothing names them; no other pack is asked for. When they
+// cannot be deleted either, the next collection takes them for the orphans
+// they are, in this session or in the next one.
+func (s *vaultSession) discard(ctx context.Context) error {
+	tok := s.heldToken()
+	s.mu.Lock()
+	var ids [][16]byte
+	if !s.unsure {
+		for id := range s.tried {
+			ids = append(ids, id)
+		}
+	}
+	s.mu.Unlock()
+	if len(ids) == 0 {
+		return nil
+	}
+	if tok == "" {
+		return errVaultLockGone
+	}
+	for part := range slices.Chunk(ids, e2edecrypt.VaultGCPassMax) {
+		names := make([]string, len(part))
+		for i, id := range part {
+			names[i] = hex.EncodeToString(id[:])
+		}
+		_, _, err := s.api.VaultDelete(ctx, s.remote, tok, names, nil)
+		s.mu.Lock()
+		for _, id := range part {
+			delete(s.uploaded, id)
+			if err == nil {
+				delete(s.tried, id)
+			}
+		}
+		s.mu.Unlock()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// roomFor refuses, before anything is stored, a commit of size bytes that the
+// server says there is no room for. A server that cannot say is asked by the
+// commit itself.
+func (s *vaultSession) roomFor(ctx context.Context, size int64) error {
+	if size <= 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	sp, err := s.api.Space(ctx, s.remote)
+	if err != nil || !sp.Known || uint64(size) <= sp.Free {
+		return nil
+	}
+	return &cliclient.VaultError{Status: http.StatusInsufficientStorage, Code: "QUOTA_EXCEEDED",
+		Message: fmt.Sprintf("there is room for %d bytes and it takes %d", sp.Free, size)}
 }
 
 // commit seals the writer's generation and stores its index file.
@@ -422,8 +503,18 @@ func (s *vaultSession) commit(ctx context.Context, w *e2edecrypt.VaultWriter) (*
 		return nil, errVaultLockGone
 	}
 	if _, err := s.api.VaultPutIndex(ctx, s.remote, tok, c.Index.Generation, c.File); err != nil {
+		if ctx.Err() != nil || outcomeUnknown(ctx, err) {
+			s.mu.Lock()
+			s.unsure = true
+			s.mu.Unlock()
+		}
 		return nil, err
 	}
+	// This generation is the latest: what it does not name, of this commit or
+	// of one before it, is an orphan.
+	s.mu.Lock()
+	s.uploaded, s.tried, s.unsure = map[[16]byte]bool{}, nil, false
+	s.mu.Unlock()
 	return c, nil
 }
 

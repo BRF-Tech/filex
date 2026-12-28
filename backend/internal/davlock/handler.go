@@ -121,8 +121,51 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, foreignLockText, http.StatusLocked)
 		return
 	}
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		w = &unsettled{ResponseWriter: w}
+	}
 	(&webdav.Handler{Prefix: h.Prefix, FileSystem: q, LockSystem: q, Logger: h.Logger}).ServeHTTP(w, r)
 }
+
+// unsettled answers a GET or a HEAD. Last-Modified counts whole seconds: a file
+// read in the second it was saved in may be saved again in that second, and
+// then has another content under the same date. Windows' WebDAV client asks for
+// the copy it keeps with If-Modified-Since alone, never by ETag, and was told
+// "not modified" about the older content for good (task #632).
+//
+// So the date of a file saved less than two seconds ago (two, for a disk that
+// keeps even seconds) goes out one second earlier: the copy is asked for again
+// and read, and the date it then has is the file's own. ⚠ Earlier, not left
+// out: a client without a date from here takes the one a PROPFIND has.
+type unsettled struct {
+	http.ResponseWriter
+	sent bool
+}
+
+func (u *unsettled) settle() {
+	if u.sent {
+		return
+	}
+	u.sent = true
+	h := u.Header()
+	at, err := http.ParseTime(h.Get("Last-Modified"))
+	if err == nil && time.Since(at) < 2*time.Second {
+		h.Set("Last-Modified", at.Add(-time.Second).Format(http.TimeFormat))
+	}
+}
+
+func (u *unsettled) WriteHeader(code int) {
+	u.settle()
+	u.ResponseWriter.WriteHeader(code)
+}
+
+func (u *unsettled) Write(b []byte) (int, error) {
+	u.settle()
+	return u.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the connection's own writer.
+func (u *unsettled) Unwrap() http.ResponseWriter { return u.ResponseWriter }
 
 // cappedTimeout is a LOCK's Timeout header as the library is to read it: a
 // time no longer than the longest there is. What the library cannot read is

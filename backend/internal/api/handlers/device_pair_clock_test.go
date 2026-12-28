@@ -100,7 +100,7 @@ func TestDevicePair_StartsBoundToItsSessionOrNotAtAll(t *testing.T) {
 func TestDevicePair_ACodeForgottenDuringTheClaimStaysForgotten(t *testing.T) {
 	store := &pairStore{user: &model.User{ID: 7}}
 	h := NewDevicePair(NewDesktopAuth(store))
-	p := &devicePairing{id: "a", userID: 7, session: "s1", state: deviceWaiting, ticket: sha256.Sum256([]byte("t")), expires: time.Now().Add(time.Minute)}
+	p := &devicePairing{id: "a", userID: 7, session: "s1", stamp: auth.SignInStamp(&model.User{}), state: deviceWaiting, ticket: sha256.Sum256([]byte("t")), expires: time.Now().Add(time.Minute)}
 	h.byID["a"], h.byTicket[p.ticket] = p, p
 	store.meanwhile = func() {
 		h.mu.Lock()

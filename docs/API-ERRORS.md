@@ -192,7 +192,10 @@ the reader's clock (the account's time zone; `UTC` when it has none).
 A wrong password answers `401` with `message` (the tries left) and a lock
 answers `429` with `message` and `countdown` - the same sentence with `{wait}`
 left open for a form that counts the lock down ([BACKEND.md →
-`POST /api/auth/login`](BACKEND.md#post-apiauthlogin-)).
+`POST /api/auth/login`](BACKEND.md#post-apiauthlogin-)). `503` with
+`"error": "busy"`, `message` and `Retry-After` is a sign-in nobody looked at,
+because too many of the same account or address were being checked: send it again
+after that time. A link's PIN is answered the same way.
 
 ## Account fields
 

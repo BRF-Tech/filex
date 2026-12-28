@@ -61,6 +61,24 @@ func mediaGrantOf(r *http.Request, store db.Store) wasmplugin.MediaGrant {
 	return g
 }
 
+// signInOf is the credential that signed the request in, for a connection that
+// outlives it (auth.HeldSignIn).
+func signInOf(r *http.Request, store db.Store) auth.HeldSignIn {
+	if tok := auth.TokenFrom(r.Context()); tok != nil {
+		return auth.HeldSignIn{TokenID: tok.ID}
+	}
+	u, raw := auth.UserFrom(r.Context()), sessionTokenOf(r)
+	if u == nil || raw == "" || store == nil {
+		return auth.HeldSignIn{}
+	}
+	// As in the media grant above: a cookie left from another sign-in is not
+	// the request's.
+	if s, err := store.GetSessionByToken(r.Context(), raw); err != nil || s == nil || s.UserID != u.ID {
+		return auth.HeldSignIn{}
+	}
+	return auth.HeldSignIn{Session: raw}
+}
+
 // sessionTokenOf is the sign-in session token a request carries, read the
 // way the local driver reads it: a Bearer header first, then the cookie.
 func sessionTokenOf(r *http.Request) string {

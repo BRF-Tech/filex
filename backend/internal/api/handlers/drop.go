@@ -290,6 +290,9 @@ func (h *Drop) Upload(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, share.ErrLocked):
 		h.renderDropPinForm(w, r, sh, tok, "pin_locked")
 		return
+	case errors.Is(err, share.ErrPinBusy):
+		h.renderDropPinForm(w, r, sh, tok, pinBusy)
+		return
 	case err != nil:
 		h.renderDropPinForm(w, r, sh, tok, "pin_wrong")
 		return
@@ -316,6 +319,7 @@ func (h *Drop) Upload(w http.ResponseWriter, r *http.Request) {
 var dropRefusalText = map[string]string{
 	"rate_limited":        "server.public.drop_err_rate",
 	"locked":              "server.public.pin_locked",
+	"busy":                "server.login.busy",
 	"bad_pin":             "server.public.drop_err_bad_pin",
 	"not_found":           "server.public.err_drop_notfound_body",
 	"folder_missing":      "server.public.err_drop_notfound_body",
@@ -523,6 +527,10 @@ func (h *Drop) openDropLink(w http.ResponseWriter, r *http.Request, tok, pin str
 		switch err := h.Service.CheckPIN(r.Context(), sh, pin); {
 		case errors.Is(err, share.ErrLocked):
 			h.refuse(w, r, http.StatusTooManyRequests, map[string]any{"error": "locked"})
+			return r, nil, false
+		case errors.Is(err, share.ErrPinBusy):
+			w.Header().Set("Retry-After", "3")
+			h.refuse(w, r, http.StatusServiceUnavailable, map[string]any{"error": "busy"})
 			return r, nil, false
 		case err != nil:
 			h.refuse(w, r, http.StatusUnauthorized, map[string]any{"error": "bad_pin"})
@@ -1012,6 +1020,10 @@ func dropScriptStrings(t map[string]string) map[string]string {
 	return out
 }
 
+// pinBusy is the PIN forms' errKey for a PIN nobody looked at because too many
+// of the link's were being compared (share.ErrPinBusy).
+const pinBusy = "pin_busy"
+
 // renderDropPinForm renders the gate (page.pin) on a PIN-protected drop
 // link. errKey is a string-table key ("pin_wrong") or empty — never a
 // sentence, so the gate and the uploader behind it cannot end up in different
@@ -1022,6 +1034,10 @@ func (h *Drop) renderDropPinForm(w http.ResponseWriter, r *http.Request, sh *mod
 	status := http.StatusOK
 	if errKey != "" {
 		errMsg, status = t[errKey], http.StatusUnauthorized
+	}
+	if errKey == pinBusy {
+		w.Header().Set("Retry-After", "3")
+		errMsg, status = srvtext.Text(lang, "server.login.busy", nil), http.StatusServiceUnavailable
 	}
 	writePublicPage(w, r, pageTemplates(h.Templates, h.Branding), linkTarget(r, sh, lang), "page.pin", status, t["pin_title"], map[string]any{
 		"form": map[string]any{"action": basepath.Path(r.Context(), "/d/"+path.Clean(token)), "error": errMsg},

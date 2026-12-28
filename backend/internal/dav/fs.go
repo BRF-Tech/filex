@@ -270,7 +270,7 @@ func (f *davFS) OpenFile(ctx context.Context, name string, flag int, _ os.FileMo
 				return nil, os.ErrNotExist // → 409 Conflict on PUT
 			}
 		}
-		return newWriteFile(ctx, f.h, st, drv, rel, f.inTurn(st, rel))
+		return newWriteFile(ctx, f.h, f.p, st, drv, rel, f.inTurn(st, rel))
 	}
 
 	// Read side.
@@ -343,13 +343,21 @@ func (f *davFS) RemoveAll(ctx context.Context, name string) error {
 	// The bytes and the DB bookkeeping below both run detached (above): once
 	// the bytes have moved, a client that hangs up mid-DELETE must not leave
 	// the node row pointing at a path the file no longer occupies.
-	//
+
+	// The row it has now says which entry of the trash it becomes.
+	var doc *model.Node
+	if obj.Kind != storage.KindDirectory && obj.Size > 0 {
+		doc = f.h.nodeAt(ctx, st, rel)
+	}
 	// The bytes and the rows go under the storage's row gate (Syncer.Discard,
 	// internal/rowgate): a storage scan never judges the catalogue between
 	// the two (issue #201).
 	out, terr := f.h.sync.Discard(ctx, st, drv, rel, unchanged)
 	switch {
 	case terr == nil && out.Trashed:
+		if doc != nil {
+			f.h.noteTrashed(f.p, st, rel, doc.ID)
+		}
 		return nil
 
 	case terr == nil && out.Missing:
@@ -453,7 +461,7 @@ func (f *davFS) Rename(ctx context.Context, oldName, newName string) error {
 	if f.inTurn(st, relDst) {
 		relocate = f.h.sync.RelocateInTurn
 	}
-	return noteMapErr(ctx, relocate(ctx, st, relSrc, relDst, func(ctx context.Context) error {
+	err = relocate(ctx, st, relSrc, relDst, func(ctx context.Context) error {
 		err := mv.Move(ctx, relSrc, relDst)
 		if err == nil {
 			return nil
@@ -478,7 +486,11 @@ func (f *davFS) Rename(ctx context.Context, oldName, newName string) error {
 			_ = del.Delete(ctx, prefix)
 		}
 		return nil
-	}, protocolsync.StillAsSeen(drv, relSrc, obj), f.h.sync.StillFree(st, drv, relDst, relSrc)))
+	}, protocolsync.StillAsSeen(drv, relSrc, obj), f.h.sync.StillFree(st, drv, relDst, relSrc))
+	if err == nil && obj.Kind != storage.KindDirectory {
+		f.h.noteMoved(context.WithoutCancel(ctx), f.p, st, drv, relSrc, relDst)
+	}
+	return noteMapErr(ctx, err)
 }
 
 func (f *davFS) Stat(ctx context.Context, name string) (os.FileInfo, error) {

@@ -81,6 +81,7 @@ test.describe('Multi-tenant mode off', () => {
   });
 
   test('no page of the panel says tenant or realm', async ({ page }) => {
+    test.setTimeout(120_000); // every page of the panel, one after the other
     await loginAs(page);
     const said: string[] = [];
     for (const address of PAGES) {

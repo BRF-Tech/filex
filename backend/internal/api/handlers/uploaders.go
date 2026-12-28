@@ -39,8 +39,13 @@ import (
 // asks access.api - an uploader is a key a program outside the web app uses,
 // as an API token is - and, from a personal API key (the desktop app's), the
 // key's `write` and a folder inside its `root:`: a key makes no credential
-// wider than itself. Deleting one asks nothing: a person may always take a
-// credential of theirs away.
+// wider than itself. An uploader's key has no expiry, so an API key that
+// expires makes none (mayMint). Deleting one asks no verb: a person may
+// always take a credential of theirs away.
+//
+// ⚠⚠ A key confined to a folder (`root:`) sees and touches only the uploaders
+// writing inside it, on every route: the rest answer as if they did not exist
+// (inRoot, asked in List and own; GHSA-r6gc-pp42-fh94).
 //
 // ⚠ The key is said exactly once, in the answer that made it (`key`, and in
 // `setup`, the ready-made client settings built from it). Only its hash is
@@ -181,6 +186,33 @@ func (h *Uploaders) view(r *http.Request, u *model.Uploader) uploaderView {
 	return v
 }
 
+// inRoot reports whether u's folder is inside the calling key's `root:`; true
+// for a caller with none. ⚠ It reads the storage's row and not only the
+// enabled ones: an owner changes a key while the storage is switched off. A
+// storage that is gone is inside nobody's root.
+func (h *Uploaders) inRoot(r *http.Request, u *model.Uploader) bool {
+	root, confined := callerRoot(r.Context())
+	if !confined {
+		return true
+	}
+	return root.Within(rootStorageName(r.Context(), h.ops.store, u.StorageID), u.Folder)
+}
+
+// mayMint reports whether the caller may be given an uploader's key, and
+// writes the refusal: a calling API key needs `write`, and no expiry of its
+// own - an uploader's key has none to inherit, so it would outlive the key
+// that made it (token_ceiling.go, as for an SSH key).
+func (h *Uploaders) mayMint(w http.ResponseWriter, r *http.Request) bool {
+	if !auth.AllowVerb(w, r, auth.VerbWrite) {
+		return false
+	}
+	if tok := auth.TokenFrom(r.Context()); tok != nil && tok.ExpiresAt != nil {
+		refuseWider(w, "it expires, and an uploader's key does not")
+		return false
+	}
+	return true
+}
+
 // List serves GET /api/auth/uploaders.
 func (h *Uploaders) List(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
@@ -195,7 +227,9 @@ func (h *Uploaders) List(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]uploaderView, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, h.view(r, row))
+		if h.inRoot(r, row) {
+			out = append(out, h.view(r, row))
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"uploaders": out,
@@ -355,9 +389,10 @@ func (h *Uploaders) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusUnauthorized, "unauthorized", nil)
 		return
 	}
-	// A key may make a credential no wider than itself: `write`, and the
-	// folder inside its `root:` (resolveStorage asks that in settle).
-	if !auth.AllowVerb(w, r, auth.VerbWrite) {
+	// A key may make a credential no wider than itself: `write` and no expiry
+	// (mayMint), and the folder inside its `root:` (resolveStorage asks that
+	// in settle).
+	if !h.mayMint(w, r) {
 		return
 	}
 	var req uploaderRequest
@@ -390,7 +425,8 @@ func (h *Uploaders) Create(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// own reads the caller's uploader {id}, or answers 404.
+// own reads the caller's uploader {id}, or answers 404: also for one of
+// theirs outside the calling key's root (inRoot).
 func (h *Uploaders) own(w http.ResponseWriter, r *http.Request) (*model.User, *model.Uploader) {
 	u := auth.UserFrom(r.Context())
 	if u == nil {
@@ -410,6 +446,10 @@ func (h *Uploaders) own(w http.ResponseWriter, r *http.Request) (*model.User, *m
 		}
 		// Somebody else's uploader is answered exactly like one that does
 		// not exist.
+		writeError(w, r, http.StatusNotFound, "uploader_not_found", nil)
+		return nil, nil
+	}
+	if !h.inRoot(r, up) {
 		writeError(w, r, http.StatusNotFound, "uploader_not_found", nil)
 		return nil, nil
 	}
@@ -455,7 +495,7 @@ func (h *Uploaders) Update(w http.ResponseWriter, r *http.Request) {
 // RotateKey serves POST /api/auth/uploaders/{id}/key: a new key, the old one
 // dead the moment this answers.
 func (h *Uploaders) RotateKey(w http.ResponseWriter, r *http.Request) {
-	if !auth.AllowVerb(w, r, auth.VerbWrite) {
+	if !h.mayMint(w, r) {
 		return
 	}
 	u, up := h.own(w, r)

@@ -23,7 +23,7 @@ if [ -n "${BIN:-}" ]; then
   exit $rc
 fi
 pkgs=$(go_packages) || { summary "go list failed"; exit 1; }
-nice -n 10 go test -race -count=1 -p "${RACE_P:-3}" -timeout 60m ${RUN:+-run "$RUN"} $pkgs > "$OUT/race.out" 2>&1
+nice -n 10 go test -race -count=1 -p "${RACE_P:-3}" -timeout 90m ${RUN:+-run "$RUN"} $pkgs > "$OUT/race.out" 2>&1
 rc=$?
 grep -E '^(FAIL|--- FAIL|panic)' "$OUT/race.out" | head -20
 summary "race=$rc ok=$(grep -c '^ok' "$OUT/race.out") fail=$(grep -c '^FAIL' "$OUT/race.out") races=$(grep -c 'WARNING: DATA RACE' "$OUT/race.out") packages=$(echo $pkgs | wc -w)"

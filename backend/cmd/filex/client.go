@@ -24,6 +24,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/brf-tech/filex/backend/internal/cliclient"
+	"github.com/brf-tech/filex/backend/internal/syspath"
 )
 
 // clientOpts carries the persistent `filex client` flags into each leaf.
@@ -236,6 +237,13 @@ func clientLoginCmd(opts *clientOpts) *cobra.Command {
 			if conn.InsecureSkipTLSVerify {
 				fmt.Fprintf(cmd.ErrOrStderr(), "Warning: saved for %s: %s\n", lr.URL, cliclient.InsecureNotice)
 			}
+			// ⚠ The environment wins over the saved session (cliclient.Resolve).
+			// Said here, or every later command runs on that key while the
+			// person believes in the sign-in they just made - and signing the
+			// account out then seems to do nothing.
+			if strings.TrimSpace(os.Getenv("FILEX_TOKEN")) != "" {
+				fmt.Fprintln(cmd.ErrOrStderr(), "Warning: FILEX_TOKEN is set here, and filex client, sync and mount use it instead of the session just saved. Unset it to use this sign-in.")
+			}
 			if opts.json {
 				b, err := json.Marshal(struct {
 					OK        bool   `json:"ok"`
@@ -330,6 +338,10 @@ func clientLsCmd(opts *clientOpts) *cobra.Command {
 				return nil
 			}
 			renderListing(cmd.OutOrStdout(), res)
+			// To stderr: a script that copies what this prints is reading stdout.
+			if rp, err := cliclient.ParseRemotePath(remote); err == nil && res.E2E {
+				fmt.Fprintf(cmd.ErrOrStderr(), "This is an encrypted folder. Its key file is not listed, and a copy without it cannot be opened:\n  filex client download \"%s\"\n", rp.Join(syspath.E2EKeyFile))
+			}
 			return nil
 		},
 	}

@@ -32,6 +32,10 @@ export default mergeConfig(
       pool: 'forks',
       poolOptions: { forks: { execArgv: webStorageOff } },
       environment: 'happy-dom',
+      // Not the 5 s default: a password's key derivation is slow on purpose, and
+      // on a loaded host a test with a few of them went past it, another one
+      // each time. A test that hangs is still red.
+      testTimeout: 30_000,
       environmentOptions: {
         happyDOM: {
           settings: {

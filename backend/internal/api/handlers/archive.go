@@ -602,7 +602,7 @@ func (a *Archive) newLanding(ctx context.Context, req archiveRequest, drv storag
 		st: a.storageRow(ctx, req.StorageID), sy: a.sync(),
 		progress: progress, keys: make([]string, 0),
 	}
-	l.ask = askStorage(ctx, func(int64) (storage.Driver, error) { return drv, nil }, req.StorageID).remembered()
+	l.ask = askStorage(ctx, func(int64) (storage.Driver, error) { return drv, nil }, req.StorageID).Remembered()
 	l.mkdirer, _ = drv.(storage.Mkdirer)
 	if a.ACL != nil {
 		l.locks = a.ACL.Locks(ctx, req.StorageID)

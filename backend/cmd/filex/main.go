@@ -144,11 +144,9 @@ func serveCmd() *cobra.Command {
 			setupLogger(cfg)
 			defer observability.Flush()
 
-			ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			// The first signal asks for the shutdown, which takes a few
-			// seconds; a second one (Ctrl-C again) ends the process at once.
-			context.AfterFunc(ctx, cancel)
+			endOnSignals(cancel)
 
 			s, err := server.New(ctx, cfg, embedded.FS)
 			if err != nil {
@@ -157,6 +155,22 @@ func serveCmd() *cobra.Command {
 			return s.Start(ctx)
 		},
 	}
+}
+
+// endOnSignals: the first Ctrl-C or SIGTERM asks for the shutdown, which takes
+// a few seconds; a second one ends the process at once.
+//
+// ⚠ One listener hears both. To stop listening after the first, and leave the
+// second to the system, loses a second one that comes in between.
+func endOnSignals(shutdown func()) {
+	heard := make(chan os.Signal, 2)
+	signal.Notify(heard, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-heard
+		shutdown()
+		<-heard
+		os.Exit(1)
+	}()
 }
 
 // ─────────────────── migrate ───────────────────
@@ -234,6 +248,7 @@ func adminCmd() *cobra.Command {
 
 func adminResetPasswordCmd() *cobra.Command {
 	var email, password string
+	var endAll bool
 	c := &cobra.Command{
 		Use:   "reset-password",
 		Short: "Reset an admin user's password",
@@ -241,16 +256,24 @@ func adminResetPasswordCmd() *cobra.Command {
 			if email == "" || password == "" {
 				return fmt.Errorf("--email and --password required")
 			}
-			return resetPassword(email, password, "")
+			return resetPassword(email, password, "", endAll)
 		},
 	}
 	c.Flags().StringVar(&email, "email", "", "user email")
 	c.Flags().StringVar(&password, "password", "", "new plaintext password")
+	endAllFlag(c, &endAll)
 	return c
+}
+
+// endAllFlag is --end-all-access of the commands that reset how an account
+// signs in, as the panel's dialogs and the API's end_all_access.
+func endAllFlag(c *cobra.Command, into *bool) {
+	c.Flags().BoolVar(into, "end-all-access", false, "also end everything else that opens the account: API keys, connected apps, SSH keys, S3 keys and NFS exports (scripts and backups that use them stop)")
 }
 
 func adminRandomPasswordCmd() *cobra.Command {
 	var email string
+	var endAll bool
 	c := &cobra.Command{
 		Use:   "random-password",
 		Short: "Generate a random password and set it for the user",
@@ -262,7 +285,7 @@ func adminRandomPasswordCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := resetPassword(email, pw, "(random) "); err != nil {
+			if err := resetPassword(email, pw, "(random) ", endAll); err != nil {
 				return err
 			}
 			fmt.Println("New password for", email+":", pw)
@@ -270,11 +293,13 @@ func adminRandomPasswordCmd() *cobra.Command {
 		},
 	}
 	c.Flags().StringVar(&email, "email", "", "user email")
+	endAllFlag(c, &endAll)
 	return c
 }
 
 func adminReset2FACmd() *cobra.Command {
 	var email string
+	var endAll bool
 	c := &cobra.Command{
 		Use:   "reset-2fa",
 		Short: "Turn a user's two-factor authentication off (a lost authenticator)",
@@ -282,16 +307,17 @@ func adminReset2FACmd() *cobra.Command {
 			if email == "" {
 				return fmt.Errorf("--email required")
 			}
-			return resetTwoFactor(email)
+			return resetTwoFactor(email, endAll)
 		},
 	}
 	c.Flags().StringVar(&email, "email", "", "user email")
+	endAllFlag(c, &endAll)
 	return c
 }
 
 // resetTwoFactor is the way back in when the only administrator lost their
 // authenticator and nobody is left to reset it in the panel.
-func resetTwoFactor(email string) error {
+func resetTwoFactor(email string, endAll bool) error {
 	store, closeDB, err := openAdminStore()
 	if err != nil {
 		return err
@@ -304,21 +330,49 @@ func resetTwoFactor(email string) error {
 	if !user.TOTPEnabled {
 		return fmt.Errorf("%s does not use two-factor authentication", email)
 	}
-	err = store.WithTx(context.Background(), func(ctx context.Context) error {
-		if err := store.ClearTotp(ctx, user.ID); err != nil {
-			return err
-		}
-		if err := store.DeleteSessionsForUser(ctx, user.ID, ""); err != nil {
-			return err
-		}
-		_, err := auth.SignOutDevices(ctx, store, user.ID, nil)
-		return err
+	done, err := changeSignIn(store, user, "user.two_factor_reset", endAll, func(ctx context.Context) error {
+		return store.ClearTotp(ctx, user.ID)
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Println("two-factor authentication is off for", email+"; signed out everywhere")
+	fmt.Println("two-factor authentication is off for", email)
+	saySignedOut(done, endAll)
 	return nil
+}
+
+// changeSignIn is auth.ChangeSignIn with an audit row: nobody is signed in to
+// this command, so the row names the command instead of a person.
+func changeSignIn(store db.Store, user *model.User, action string, endAll bool, write func(ctx context.Context) error) (auth.DeviceSignOut, error) {
+	ctx := context.Background()
+	change := auth.SignInChange{UserID: user.ID, EndAll: endAll, Write: write}
+	done, err := auth.ChangeSignIn(ctx, store, change)
+	if err != nil {
+		return done, err
+	}
+	meta := done.AuditDetail(change)
+	meta["via"] = "filex admin"
+	if err := store.InsertAuditEntry(ctx, &model.AuditEntry{Action: action, TargetType: "user", TargetID: strconv.FormatInt(user.ID, 10), Metadata: meta}); err != nil {
+		fmt.Fprintln(os.Stderr, "warning: the audit log was not written:", err)
+	}
+	return done, nil
+}
+
+// saySignedOut prints what a reset ended and what still opens the account.
+func saySignedOut(done auth.DeviceSignOut, endAll bool) {
+	fmt.Printf("signed out: every browser and command-line session, connected phones and computers: %d\n", done.Devices)
+	fmt.Println("connections already open on a running server close within 30 seconds")
+	list := func(what string, n auth.AccessCount) {
+		fmt.Printf("%s: %d API key(s) and connected app(s), %d SSH key(s), %d S3 key(s), %d NFS export(s)\n", what, n.Keys, n.SSHKeys, n.S3Keys, n.NFSExports)
+	}
+	if endAll {
+		list("ended as well", done.Ended)
+		return
+	}
+	if left := done.Left(); left != (auth.AccessCount{}) {
+		list("still working", left)
+		fmt.Println("to end those too, run this command with --end-all-access")
+	}
 }
 
 func openAdminStore() (db.Store, func(), error) {
@@ -338,7 +392,7 @@ func openAdminStore() (db.Store, func(), error) {
 	return sealstore.Wrap(drv.NewStore(conn), cfg.SecretKey), func() { _ = conn.Close() }, nil
 }
 
-func resetPassword(email, password, label string) error {
+func resetPassword(email, password, label string, endAll bool) error {
 	store, closeDB, err := openAdminStore()
 	if err != nil {
 		return err
@@ -361,30 +415,15 @@ func resetPassword(email, password, label string) error {
 	}
 	// Whoever had the old password is signed out with it: every browser and
 	// every connected phone and computer. Keys made by hand are only counted
-	// (auth.SignOutDevices).
-	var done auth.DeviceSignOut
-	err = store.WithTx(context.Background(), func(ctx context.Context) error {
-		if err := store.UpdateUserPassword(ctx, user.ID, hash); err != nil {
-			return err
-		}
-		if err := store.DeleteSessionsForUser(ctx, user.ID, ""); err != nil {
-			return err
-		}
-		var err error
-		done, err = auth.SignOutDevices(ctx, store, user.ID, nil)
-		return err
+	// unless --end-all-access asks (auth.SignOutDevices).
+	done, err := changeSignIn(store, user, "user.password_reset", endAll, func(ctx context.Context) error {
+		return store.UpdateUserPassword(ctx, user.ID, hash)
 	})
 	if err != nil {
 		return err
 	}
 	fmt.Println(label+"reset password for", email)
-	fmt.Printf("signed out: every browser, connected phones and computers: %d\n", done.Devices)
-	if done.KeysLeft > 0 {
-		fmt.Printf("still working: %d API key(s) of this account; an administrator removes them under API / MCP\n", done.KeysLeft)
-	}
-	if done.SSHKeysLeft > 0 {
-		fmt.Printf("still working: %d SSH key(s) of this account, for SFTP\n", done.SSHKeysLeft)
-	}
+	saySignedOut(done, endAll)
 	return nil
 }
 

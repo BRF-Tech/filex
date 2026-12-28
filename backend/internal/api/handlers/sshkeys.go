@@ -13,6 +13,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -172,9 +173,16 @@ func (h *SSHKeys) Create(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = comment
 	}
-	created, err := h.Store.CreateSSHPublicKey(r.Context(), &model.SSHPublicKey{
-		UserID: u.ID, Name: name, Fingerprint: fingerprint, PublicKey: normalized,
+	var created *model.SSHPublicKey
+	err = auth.WhileSignedIn(r.Context(), h.Store, u.ID, stillSignedIn(r, h.Store), func(ctx context.Context) (err error) {
+		created, err = h.Store.CreateSSHPublicKey(ctx, &model.SSHPublicKey{
+			UserID: u.ID, Name: name, Fingerprint: fingerprint, PublicKey: normalized,
+		})
+		return err
 	})
+	if refuseSignInEnded(w, err) {
+		return
+	}
 	if err != nil {
 		// ⚠ The fingerprint is unique across the install, so this also fires
 		// when SOMEBODY ELSE registered the same key. The message must not say

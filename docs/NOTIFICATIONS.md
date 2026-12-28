@@ -795,7 +795,11 @@ service (Chrome's, Firefox's, Apple's, Microsoft's), also with filex closed.
   410) is forgotten at once, one that refuses five pushes in a row too, and a
   person keeps at most 20 (the oldest goes). Turning the switch off forgets
   this browser; signing out does too, and signing back in where it was on
-  turns it on again. A second account that turns it on in the same browser
+  turns it on again. A new password and an administrator's two-factor reset
+  forget every browser of the account, as they sign it out; the browser the
+  person changes their own password in turns itself on again at once, or the
+  next time filex is opened in it. A phone app stops when its own sign-in
+  ends. A second account that turns it on in the same browser
   profile takes the device over.
 - **iPhone and iPad**: only filex added to the Home Screen (iOS and iPadOS 16.4
   or later) can receive pushes ([On a phone or a tablet](DESKTOP.md#on-a-phone-or-a-tablet-the-web-app));

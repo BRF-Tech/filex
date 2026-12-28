@@ -249,7 +249,7 @@ func (l *ledger) resolvePending(ctx context.Context) {
 		}
 		for _, rel := range rels {
 			f, ok := seen[path.Base(l.e.names.remoteRel(rel))]
-			if !ok || f.IsDir {
+			if !ok || f.IsDir || f.Err != nil {
 				continue
 			}
 			r := Node{Rel: rel, Size: f.Size, ModMillis: f.LastModified}

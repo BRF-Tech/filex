@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/brf-tech/filex/backend/internal/syspath"
 )
 
 // fakeServer is an in-memory filex. It is deliberately a real implementation
@@ -31,6 +33,8 @@ type fakeServer struct {
 	// listErr makes List fail for a folder, every time, until cleared — a
 	// proxy that cannot reach the server for one subtree.
 	listErr map[string]error
+	// untold makes List name a file without being able to describe it.
+	untold map[string]error
 	// afterTransfer runs at the end of every successful Download/Upload —
 	// the place a test pulls the plug mid-run.
 	afterTransfer func()
@@ -109,6 +113,9 @@ func (f *fakeServer) List(_ context.Context, remote string) (*Listing, error) {
 	for p, b := range f.files {
 		if path.Dir(p) == dirOf(rel) {
 			add(path.Base(p), false, int64(len(b)), f.mod[p])
+			if err := f.untold[p]; err != nil {
+				out.Files[len(out.Files)-1] = ListedFile{Basename: path.Base(p), Err: err}
+			}
 		}
 	}
 	sort.Slice(out.Files, func(i, j int) bool { return out.Files[i].Basename < out.Files[j].Basename })
@@ -246,6 +253,9 @@ func (f *fakeServer) Remove(_ context.Context, remote string) error {
 		return nil
 	}
 	if f.dirs[rel] {
+		// The server's delete takes a folder whole; the one thing this engine
+		// leaves in it for that is the folder's key file.
+		delete(f.files, rel+"/"+syspath.E2EKeyFile)
 		for p := range f.files {
 			if strings.HasPrefix(p, rel+"/") {
 				return fmt.Errorf("directory not empty: %s", rel)

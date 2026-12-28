@@ -31,6 +31,8 @@ import (
 //     store's EntityTooLarge, a FAT32 disk's 4 GiB): 413, the status HTTP
 //     keeps for a body too large to take - a 405 or a 500 had a client try
 //     again, sending the whole file each time (issue #159);
+//   - a file larger than the account may upload (quota.ErrFileTooLarge): 413
+//     too, with words of its own;
 //   - a PUT with no Content-Length past the owner's quota, which only Close
 //     can see: 507 Insufficient Storage, what preGate answers when it can
 //     tell from the Content-Length (RFC 4331 §5);
@@ -50,6 +52,7 @@ const (
 	refusedNothing refusal = iota
 	refusedNameTooLong
 	refusedTooLarge
+	refusedOverLimit
 	refusedTenantQuota
 	refusedQuota
 	refusedUnavailable
@@ -115,9 +118,12 @@ func noteMapErr(ctx context.Context, err error) error {
 // noteQuota notes err on the request when it is the quota's refusal, and
 // hands it back.
 func noteQuota(ctx context.Context, err error) error {
-	if errors.Is(err, quota.ErrTenantQuotaExceeded) {
+	switch {
+	case errors.Is(err, quota.ErrFileTooLarge):
+		note(ctx, refusedOverLimit)
+	case errors.Is(err, quota.ErrTenantQuotaExceeded):
 		note(ctx, refusedTenantQuota)
-	} else if errors.Is(err, quota.ErrQuotaExceeded) {
+	case errors.Is(err, quota.ErrQuotaExceeded):
 		note(ctx, refusedQuota)
 	}
 	return err
@@ -134,9 +140,11 @@ func noteUnavailable(ctx context.Context, err error) error {
 const (
 	tooLongText  = "a name in this path is too long for this storage\n"
 	tooLargeText = "the file is larger than this storage takes\n"
-	quotaText    = "quota exceeded\n"
-	unavailText  = "filex cannot look this up at the moment, try again"
-	busyText     = "another write to the destination is still running, try again\n"
+	// overLimitText has no line end: the pre-gate's http.Error adds one.
+	overLimitText = "the file is larger than your per-file upload limit"
+	quotaText     = "quota exceeded\n"
+	unavailText   = "filex cannot look this up at the moment, try again"
+	busyText      = "another write to the destination is still running, try again\n"
 	// The folder a PROPFIND asked for, and the server's own account may not
 	// list it (davFS.unreadable).
 	unreadableText = "the server's own account may not read this folder"
@@ -149,6 +157,8 @@ func (n *refusalNote) answer() (int, string) {
 		return http.StatusBadRequest, tooLongText
 	case refusedTooLarge:
 		return http.StatusRequestEntityTooLarge, tooLargeText
+	case refusedOverLimit:
+		return http.StatusRequestEntityTooLarge, overLimitText + "\n"
 	case refusedTenantQuota:
 		return http.StatusInsufficientStorage, "tenant storage quota exceeded\n"
 	case refusedQuota:
@@ -171,12 +181,13 @@ type refusalWriter struct {
 	http.ResponseWriter
 	note    *refusalNote
 	swapped bool
+	status  int // what went out
 }
 
 func (t *refusalWriter) WriteHeader(code int) {
 	if code >= http.StatusBadRequest {
 		if status, text := t.note.answer(); status != 0 {
-			t.swapped = true
+			t.swapped, t.status = true, status
 			h := t.ResponseWriter.Header()
 			h.Del("Content-Length")
 			h.Set("Content-Type", "text/plain; charset=utf-8")
@@ -185,6 +196,7 @@ func (t *refusalWriter) WriteHeader(code int) {
 			return
 		}
 	}
+	t.status = code
 	t.ResponseWriter.WriteHeader(code)
 }
 

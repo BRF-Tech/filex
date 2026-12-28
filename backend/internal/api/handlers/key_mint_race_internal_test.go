@@ -49,7 +49,7 @@ func TestKeyMint_APasswordChangeDuringASignInLeavesNoKey(t *testing.T) {
 			}}
 			w := httptest.NewRecorder()
 			_, ok := NewDesktopAuth(racing).issue(w, httptest.NewRequest(http.MethodPost, "/api/auth/desktop/exchange", nil),
-				&desktopPending{userID: u.ID, email: u.Email, label: "phone", scopes: "read", source: source, password: "old"}, "plain-key")
+				&desktopPending{userID: u.ID, email: u.Email, label: "phone", scopes: "read", source: source, stamp: auth.SignInStamp(u)}, "plain-key")
 			keys, err := store.ListAPITokensByUser(ctx, u.ID)
 			require.NoError(t, err)
 			if changed {

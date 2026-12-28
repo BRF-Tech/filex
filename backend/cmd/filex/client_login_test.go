@@ -98,6 +98,25 @@ func runLogin(t *testing.T, cfgPath, password string, args ...string) (string, e
 	return out.String(), err
 }
 
+// FILEX_TOKEN wins over the session just saved, and the login says so.
+func TestClientLogin_SaysThatFILEXTokenWins(t *testing.T) {
+	srv := httptest.NewServer(&loginFake{})
+	t.Cleanup(srv.Close)
+	for token, warned := range map[string]bool{"": false, "fxt_a-key": true} {
+		t.Setenv("FILEX_TOKEN", token)
+		t.Setenv("FILEX_CLI_CONFIG", filepath.Join(t.TempDir(), "cli.yaml"))
+		c := clientCmd()
+		var out, errOut bytes.Buffer
+		c.SetOut(&out)
+		c.SetErr(&errOut)
+		c.SetIn(strings.NewReader("s3cret\n"))
+		c.SetArgs([]string{"login", "--url", srv.URL, "--email", "alex"})
+		require.NoError(t, c.Execute())
+		assert.Equal(t, warned, strings.Contains(errOut.String(), "FILEX_TOKEN"), "%q: %s", token, errOut.String())
+		assert.NotContains(t, errOut.String()+out.String(), "fxt_a-key")
+	}
+}
+
 func TestClientLogin_RealmIsSentSavedAndReused(t *testing.T) {
 	f := &loginFake{}
 	srv := httptest.NewServer(f)

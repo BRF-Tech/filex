@@ -939,3 +939,38 @@ func TestVault_StateSaysTheLockWarningsWords(t *testing.T) {
 		require.NotContains(t, s, "server.e2e.vault.", k)
 	}
 }
+
+// A storage switched to read-only stops the session that holds the vault's
+// write lock too: only taking the lock asked, so the holder's packs and
+// generations, and its deletions for good, went on (task #632).
+func TestVault_AReadOnlyStorageStopsTheHolder(t *testing.T) {
+	f := newVaultFix(t, true)
+	f.create(t, f.admin, "Kasa")
+	tok := f.lock(t, f.admin, "Kasa", "mount")
+	id, hexID := newVaultID()
+	code, m := f.putPack(t, f.admin, tok, "Kasa", hexID, vaultPackOf(id, e2e.VaultDefaultPackLog2))
+	require.Equal(t, http.StatusCreated, code, "%v", m)
+
+	st, err := f.store.GetStorage(context.Background(), f.st.ID)
+	require.NoError(t, err)
+	st.ReadOnly = true
+	require.NoError(t, f.store.UpdateStorage(context.Background(), st))
+
+	id2, hexID2 := newVaultID()
+	code, m = f.putPack(t, f.admin, tok, "Kasa", hexID2, vaultPackOf(id2, e2e.VaultDefaultPackLog2))
+	require.Equal(t, http.StatusForbidden, code, "a pack: %v", m)
+	require.Contains(t, strings.ToLower(m["message"].(string)), "read-only")
+	require.False(t, f.exists("Kasa/"+e2e.VaultPackPath(id2)))
+	code, m = f.putIndex(t, f.admin, tok, "Kasa", 2, vaultIndexOf(2, e2e.VaultIndexMinSize))
+	require.Equal(t, http.StatusForbidden, code, "a generation: %v", m)
+	require.False(t, f.exists("Kasa/"+e2e.VaultIndexPath(2)))
+	code, m = f.post(t, f.admin, "/api/files/e2e/vault/delete", map[string]any{"path": "depo://Kasa", "packs": []string{hexID}},
+		map[string]string{handlers.VaultLockHeader: tok})
+	require.Equal(t, http.StatusForbidden, code, "a deletion: %v", m)
+	require.True(t, f.exists("Kasa/"+e2e.VaultPackPath(id)))
+
+	st.ReadOnly = false
+	require.NoError(t, f.store.UpdateStorage(context.Background(), st))
+	code, m = f.putIndex(t, f.admin, tok, "Kasa", 2, vaultIndexOf(2, e2e.VaultIndexMinSize))
+	require.Equal(t, http.StatusCreated, code, "writable again, the same session goes on: %v", m)
+}

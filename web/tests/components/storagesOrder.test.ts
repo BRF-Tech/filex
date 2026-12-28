@@ -37,6 +37,7 @@ vi.mock('@/api/storages', () => ({
 }));
 
 import Storages from '@/views/Storages.vue';
+import { useCapabilitiesStore } from '@/stores/capabilities';
 
 function mountPage(locale = 'en') {
   const i18n = createI18n({ legacy: false, locale, fallbackLocale: 'en', messages: { en, tr } });
@@ -65,6 +66,16 @@ describe('admin Storages — the administrator order', () => {
     ];
   });
   afterEach(() => closeRowMenus());
+
+  it('offers a new storage to the platform operator, not to a tenant administrator', async () => {
+    const w = mountPage();
+    await flushPromises();
+    expect(w.find('[data-testid="storage-add"]').exists()).toBe(true);
+    const caps = useCapabilitiesStore();
+    caps.data = { ...caps.data, caller_platform: false };
+    await flushPromises();
+    expect(w.find('[data-testid="storage-add"]').exists()).toBe(false);
+  });
 
   it('is THE table (DataTable) under its own id, with no sortable column to fight the order', async () => {
     const w = mountPage();

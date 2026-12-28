@@ -60,6 +60,9 @@ export interface StorageField {
   /** The switch this field means something only with: not offered while it is
    *  off (`insecure_skip_tls_verify` on FTP needs `tls`). */
   requires?: string;
+  /** A tenant's administrator may change it on a storage of their tenant; any
+   *  other field says where the storage points, the platform operator's. */
+  tenant_editable?: boolean;
   /** A setting that takes a protection away: the form draws the one warning
    *  under it (web's SecurityOffNote), with this setting's own risk. */
   security_off?: StorageFieldSecurityOff;

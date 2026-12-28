@@ -36,6 +36,10 @@ interface Props {
   /** The server asked for a saved credential to be typed again (lib/secretNeeded):
    *  said under that field until it is. */
   secretNeeded?: SecretNeeded | null;
+  /** The reader is a tenant's administrator: the fields that say where the
+   *  storage points are shown and not changed (`tenant_editable`; the server
+   *  refuses them either way). */
+  locationLocked?: boolean;
 }
 
 const props = defineProps<Props>();
@@ -59,6 +63,9 @@ function offered(f: StorageField): boolean {
   if (!f.requires) return true;
   const on = fields.value.find((o) => o.key === f.requires);
   return on ? bool(on) : props.modelValue?.[f.requires] === true;
+}
+function locked(f: StorageField): boolean {
+  return props.locationLocked === true && f.tenant_editable !== true;
 }
 const basicFields = computed(() => fields.value.filter((f) => !f.advanced && offered(f)));
 const advancedFields = computed(() => fields.value.filter((f) => f.advanced && offered(f)));
@@ -169,6 +176,9 @@ function setText(f: StorageField, v: unknown) {
 
 <template>
   <div class="space-y-3">
+    <p v-if="locationLocked" class="text-xs text-zinc-500 dark:text-zinc-400" data-testid="storage-location-locked">
+      {{ t('storages.locationLocked') }}
+    </p>
     <p v-if="!props.fields && drivers.loading && !fields.length" class="text-sm text-zinc-500">
       {{ t('common.loading') }}
     </p>
@@ -181,6 +191,7 @@ function setText(f: StorageField, v: unknown) {
         <Toggle
           :model-value="bool(f)"
           :label="label(f)"
+          :disabled="locked(f)"
           :description="help(f)"
           @update:model-value="(v) => set(f.key, v)"
         />
@@ -191,6 +202,7 @@ function setText(f: StorageField, v: unknown) {
         :model-value="str(f)"
         :options="(f.options ?? []).map((o) => ({ value: o.value, label: optionLabel(o) }))"
         :label="label(f)"
+        :disabled="locked(f)"
         :hint="help(f)"
         :required="f.required"
         @update:model-value="(v) => set(f.key, v)"
@@ -199,6 +211,7 @@ function setText(f: StorageField, v: unknown) {
         v-else-if="f.multiline"
         :model-value="text(f)"
         :label="label(f)"
+        :disabled="locked(f)"
         :hint="help(f)"
         :placeholder="placeholderOf(f)"
         :required="f.required && !isKept(f)"
@@ -211,6 +224,7 @@ function setText(f: StorageField, v: unknown) {
         v-else-if="f.type === 'int'"
         :model-value="num(f)"
         :label="label(f)"
+        :disabled="locked(f)"
         :hint="help(f)"
         :placeholder="f.placeholder"
         :required="f.required"
@@ -223,6 +237,7 @@ function setText(f: StorageField, v: unknown) {
         v-else
         :model-value="text(f)"
         :label="label(f)"
+        :disabled="locked(f)"
         :hint="help(f)"
         :placeholder="placeholderOf(f)"
         :required="f.required && !isKept(f)"
@@ -249,6 +264,7 @@ function setText(f: StorageField, v: unknown) {
             <Toggle
               :model-value="bool(f)"
               :label="label(f)"
+              :disabled="locked(f)"
               :description="help(f)"
               @update:model-value="(v) => set(f.key, v)"
             />
@@ -258,6 +274,7 @@ function setText(f: StorageField, v: unknown) {
             v-else-if="f.type === 'int'"
             :model-value="num(f)"
             :label="label(f)"
+            :disabled="locked(f)"
             :hint="help(f)"
             :placeholder="f.placeholder"
             type="number"
@@ -269,6 +286,7 @@ function setText(f: StorageField, v: unknown) {
             v-else
             :model-value="text(f)"
             :label="label(f)"
+            :disabled="locked(f)"
             :hint="help(f)"
             :placeholder="placeholderOf(f)"
             :monospace="f.monospace"

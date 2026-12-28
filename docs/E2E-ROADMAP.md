@@ -79,10 +79,11 @@ left:
 ### Open questions
 
 - **Lock the folder while it converts?** An app-style write lock would stop a
-  WebDAV client adding plaintext mid-conversion; without it the job finds the
+  SFTP or S3 client adding plaintext mid-conversion; without it the job finds the
   new file on its next run.
-- **Should the server refuse plaintext writes into an encrypted folder** (WebDAV,
-  CLI, AI) altogether? That is the gap [E2E-ENCRYPTION.md](E2E-ENCRYPTION.md#ways-plaintext-still-reaches-the-server)
+- **Should the server refuse plaintext writes into an encrypted folder** over
+  SFTP, FTP, NFS and S3 too, as it does over WebDAV, the file API and the AI
+  surface? That is the gap [E2E-ENCRYPTION.md](E2E-ENCRYPTION.md#ways-plaintext-still-reaches-the-server)
   already names; conversion makes it more visible.
 
 ---

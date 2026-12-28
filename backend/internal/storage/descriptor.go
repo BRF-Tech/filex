@@ -95,6 +95,14 @@ type Field struct {
 	// does nothing then. `insecure_skip_tls_verify` on FTP needs `tls`.
 	Requires string `json:"requires,omitempty"`
 
+	// TenantEditable says a tenant's administrator may change this setting on
+	// a storage of their tenant (multi-tenant installs). Unmarked, it counts
+	// as part of WHERE the storage points, which only the platform operator
+	// changes (KeepLocation), so mark a field only when no value of it can
+	// lead to other files. Never kept on the root or an address field
+	// (RegisterDescriptor).
+	TenantEditable bool `json:"tenant_editable,omitempty"`
+
 	// SecurityOff marks a setting that takes a protection away: the form draws
 	// the one warning under it (SecurityOffNote.vue).
 	SecurityOff *SecurityOff `json:"security_off,omitempty"`
@@ -466,6 +474,10 @@ func RegisterDescriptor(d Descriptor) {
 		// Said here, once, it holds for a plugin's root field as well.
 		if f.Root {
 			fields[i].Required = true
+		}
+		// Said here once, it holds for a plugin's fields as well.
+		if placesStorage(f) {
+			fields[i].TenantEditable = false
 		}
 	}
 	d.Fields = fields

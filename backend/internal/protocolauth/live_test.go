@@ -292,3 +292,29 @@ func enableTOTP(t *testing.T, store db.Store, userID int64) {
 		t.Fatalf("activate totp: %v", err)
 	}
 }
+
+func TestKickPassword_CutsOnlyWhatThePasswordOpened(t *testing.T) {
+	store := newStore(t)
+	ctx := context.Background()
+	u := mkUser(t, store, "kickpw@example.com", "user")
+	other := mkUser(t, store, "kickpw2@example.com", "user")
+	mkToken(t, store, u.ID, "sftp", "tok-live-pw", "read")
+	res := mkResolver(store, false)
+	enter := func(login, secret string) *protocolauth.LiveSession {
+		t.Helper()
+		p, err := res.Any(ctx, login, secret)
+		if err != nil {
+			t.Fatalf("sign in: %v", err)
+		}
+		ls := res.Enter(p, "ftps", "10.0.0.9:5556", login, nil)
+		t.Cleanup(ls.Leave)
+		return ls
+	}
+	mine, key, theirs := enter(u.Email, testPassword), enter(u.Email, "tok-live-pw"), enter(other.Email, testPassword)
+	if n := res.Kick(protocolauth.KickPassword, u.ID); n != 1 {
+		t.Fatalf("kick cut %d sessions, want 1", n)
+	}
+	if !mine.Revoked() || key.Revoked() || theirs.Revoked() {
+		t.Fatalf("cut: the password's %v, the key's %v, somebody else's %v", mine.Revoked(), key.Revoked(), theirs.Revoked())
+	}
+}

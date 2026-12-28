@@ -659,7 +659,9 @@ their own tenant from the same pages, with no help from the operator:
 - **Users**: the accounts of their tenant only (another tenant's account is
   neither listed nor opened). They add people - local accounts with a
   password, an invitation, or none - change their roles, reset passwords, reset the
-  two-factor of an account that is not an administrator,
+  two-factor of an account that is not an administrator, with either also end
+  that person's API keys, SSH keys, S3 keys and NFS exports
+  ([what ends a sign-in](BACKEND.md#what-ends-a-sign-in)),
   switch them off and delete them; every account they add is their tenant's,
   at one of its [allowed email domains](#allowed-email-domains) when it has any.
 - **Groups**: their tenant's groups (the operator's install-wide groups are
@@ -668,6 +670,11 @@ their own tenant from the same pages, with no help from the operator:
 - **Roles**: their tenant's custom roles, given to their tenant's people.
 - **Folder access**: grants on the storages linked to their tenant, to their
   tenant's people and groups.
+- **Storages**: the settings of the storages linked to their tenant - name,
+  access control, read-only, scanning, a changed password or secret key. Where a
+  storage points (its driver, path, host, bucket, user and the like) is shown
+  but not theirs to change
+  ([MULTI-TENANCY.md](MULTI-TENANCY.md#where-a-storage-points)).
 - **Apps** (Admin → My tenant → Apps): the apps the operator installed. They
   switch one off for their tenant, give their own value of the settings an app
   lets a tenant have, and answer the app's setup questions for their tenant
@@ -676,8 +683,8 @@ their own tenant from the same pages, with no help from the operator:
 What they cannot do is the operator's: install, update or remove an app, switch
 on one the operator does not allow in their tenant, change a setting the
 operator locked, see or move another tenant's people,
-link storages to their tenant, change the email domains it accepts, or change
-the instance's settings
+add a storage, change where one points, link storages to their tenant, change the
+email domains it accepts, or change the instance's settings
 ([ADMIN-PANEL.md → Who sees which page](ADMIN-PANEL.md#who-sees-which-page)).
 
 ### MCP tools

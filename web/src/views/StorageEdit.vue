@@ -17,6 +17,7 @@ import { useSyncNow } from '@/composables/useSyncNow';
 import { useStorageDelete } from '@/composables/useStorageDelete';
 import { useStorageDriversStore } from '@/stores/storageDrivers';
 import { useToastStore } from '@/stores/toast';
+import { useCapabilitiesStore } from '@/stores/capabilities';
 import { extractError } from '@/api/client';
 import { secretNeededOf, type SecretNeeded } from '@/lib/secretNeeded';
 import type { DriftReport, OpenStorage, StorageRef, SyncMode, SyncRun } from '@/api/types';
@@ -48,6 +49,10 @@ const router = useRouter();
 const storages = useStoragesStore();
 const drivers = useStorageDriversStore();
 const toast = useToastStore();
+const caps = useCapabilitiesStore();
+/** Where a storage points is the platform operator's; the server refuses a
+ *  tenant's administrator the change. */
+const locationLocked = computed(() => caps.data?.caller_platform === false);
 
 const id = computed(() => Number(route.params.id));
 const item = ref<StorageRef | null>(null);
@@ -507,6 +512,7 @@ onMounted(load);
         v-model="config"
         :driver="item.driver"
         :secret-needed="secretNeeded"
+        :location-locked="locationLocked"
         data-testid="storage-driver-fields"
       />
       <template v-if="scanFields.length">

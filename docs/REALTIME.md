@@ -19,6 +19,11 @@ Under a [base path](CONFIGURATION.md#base-path) both live under it
 (`/filex/api/files/ws-ticket`, `/filex/api/ws`), and `ws_url` names it:
 `wss://host/filex/api/ws`.
 
+When the ticket is answered `401` the client is signed out: stop there, and ask
+again once the person has signed in. The explorer asks again when a folder is
+opened, `filex client` and the desktop app when they are signed in again. Any
+other failure is worth another try, with a growing wait.
+
 The ticket exists so an **embedded** explorer never holds a durable token: the
 host application proxies step 1 (injecting its own credential server-side) and
 hands the browser only the one-shot ticket, which the browser spends
@@ -34,6 +39,13 @@ with `403`, and a socket already open is closed within about half a minute
 with close code `1008` and the reason `account_disabled` or `tenant_suspended`;
 opening it again is refused the same way.
 
+It lasts only while the sign-in it was opened with does, too. When that browser
+signs out, a password or two-factor reset ends it, or the API key is deleted, the
+socket is closed with `1008` and the reason `signed_out`: at once on the server
+where the person signed out or the password or two-factor was changed, within
+about half a minute otherwise. A ticket taken with it opens nothing any more
+(`401`).
+
 ### Client → server
 
 ```json
@@ -45,6 +57,23 @@ opening it again is refused the same way.
 `subscribe` moves the connection into one folder's room; there is one room per
 `(storage, folder)`. Subscribing to a folder you may not read is refused with
 an error frame and the socket stays open.
+
+What a socket listens to - its room, and each [recursive watch](#watching-a-whole-tree-sync-clients) -
+follows the rights of its account: they are asked about every 15 seconds, and
+at once for whoever is sent `access.changed`. A folder that may no longer be
+read goes silent, and its viewer leaves the presence strip:
+
+```json
+{"type":"error","path":"main://reports/2026","error":"forbidden"}
+{"type":"watching","roots":["main://projects"],"errors":[{"path":"main://inbox","error":"forbidden"}]}
+```
+
+The first is the room's, the frame a refused `subscribe` gets; the second is
+the watches as they stand now. When the folder may be read again it is heard
+again without a new `subscribe`: the room gets a `change` (`modify`, no
+`name`), each watch a `tree_change` with `overflow`, and `watching` comes once
+more. A socket opened with an API token, or with a ticket one minted, also
+follows the token: deleted, expired, without `read`, or held to another folder.
 
 ### Server → client
 
@@ -202,7 +231,7 @@ strip. That is a watch:
 - **Authorised like a subscribe**: the ticket's confinement, then RBAC ≥ viewer
   on the root, then the tenant boundary. Grants in filex are additive (a grant
   on a folder covers everything below it), so whoever may read the root may
-  read every folder under it and nothing is checked per event.
+  read every folder under it: the root is what is asked about, not each event.
 
 Every `watch` is **acknowledged**, even when every root was refused:
 

@@ -50,7 +50,7 @@ import {
   readPressure,
 } from './host.mjs';
 import { STALL, hostLine, pauseWords, stallWords } from './nightly-lib.mjs';
-import { CHAIN_DIR, PROFILES, WEIGHTS, argsEnv, argsShown, buildPlan, expectedMinutes, loadLists, trackShare, trackWeight } from './plan.mjs';
+import { CHAIN_DIR, PROFILES, WEIGHTS, argsEnv, argsShown, buildPlan, expectedMinutes, loadLists, pickPlan, planJson, trackShare, trackWeight } from './plan.mjs';
 import { hostBudget, ioWaits, pickJobs, poolBudget, poolCeiling, readyJobs, simulate } from './schedule.mjs';
 
 const REPO = path.resolve(CHAIN_DIR, '..', '..');
@@ -65,8 +65,12 @@ const USAGE = `usage: bash scripts/chain/run.sh [options]
                    ~/.config/filex-chain.env when it exists); the process
                    environment wins over the file
   --run-id ID      this run's directory name (default: <profile>-<UTC time>-<commit>)
+  --jobs a,b,c     run only these jobs of the profile, and the ones they need;
+                   the result says \`partial\` and is never the profile's latest
+                   (scripts/chain/round.mjs hands each arm its share this way)
   --plan           print the jobs, the memory budget and the expected wall
                    time, and run nothing (works on any machine)
+  --plan-json      the plan as JSON, for scripts/chain/round.mjs
   --keep-services  leave the sidecars running at the end
   --print-lock     print the lock file run.sh takes, and exit
   --print-hooks    print what run.sh runs around the run, one per line:
@@ -91,7 +95,9 @@ export function parseArgs(argv) {
     else if (a === '--src') args.src = val();
     else if (a === '--env') args.env = val();
     else if (a === '--run-id') args.runId = val();
+    else if (a === '--jobs') args.jobs = val().split(',').map((s) => s.trim()).filter(Boolean);
     else if (a === '--plan') args.plan = true;
+    else if (a === '--plan-json') args.planJson = true;
     else if (a === '--keep-services') args.keepServices = true;
     else if (a === '--print-lock') args.printLock = true;
     else if (a === '--print-hooks') args.printHooks = true;
@@ -141,13 +147,13 @@ export function pauseOf(env) {
   return { status, exit: n(env.CHAIN_PAUSE_EXIT), secs: n(env.CHAIN_PAUSE_SECS) };
 }
 
-function environment(args) {
+export function environment(args) {
   const fallback = path.join(os.homedir(), '.config', 'filex-chain.env');
   const file = args.env || process.env.CHAIN_ENV || (fs.existsSync(fallback) ? fallback : '');
   return { env: mergeEnv(file ? fs.readFileSync(file, 'utf8') : '', process.env), file };
 }
 
-function settings(env, args) {
+export function settings(env, args) {
   const num = (key, def) => {
     const v = env[key];
     if (v === undefined || v === '') return def;
@@ -206,6 +212,11 @@ function settings(env, args) {
     // (every test recorded, as before #194's fourth part).
     e2eRecord: e2eRecordOf(env.CHAIN_E2E_RECORD),
     cpus: num('CHAIN_CPUS', Math.min(12, os.cpus().length)),
+    // The processors every job container is pinned to (`docker run
+    // --cpuset-cpus`; empty: all), and the most memory one may be given, in
+    // GiB (0: the job kind's own cap). round.mjs gives each arm its own set.
+    cpuset: env.CHAIN_CPUSET || '',
+    jobMemMaxGb: num('CHAIN_JOB_MEM_MAX_GB', 0),
     goUser: { uid, gid },
     images: {
       pw: env.CHAIN_PW_IMAGE || playwrightImageOf(src),
@@ -891,10 +902,12 @@ class Chain {
     // Over the tree's own e2e/test-results: Playwright empties it at its start
     // and, finding a mount point (EBUSY), removes what is in it instead.
     if (k.results && c.tmpfsGb > 0) tmp.push('--tmpfs', `/w/src/e2e/test-results:rw,nosuid,nodev,size=${c.tmpfsGb}g,mode=1777`);
+    const cap = c.jobMemMaxGb > 0 && c.jobMemMaxGb < parseFloat(k.mem) ? `${c.jobMemMaxGb}g` : k.mem;
     return [
       // --cidfile: the container's id, for its cgroup (sample(): what the job holds and writes).
       'run', '--rm', '--cidfile', this.cidFile(job), '--name', `${this.P}-${job.name}`, ...this.label(),
-      '--network', `container:${this.P}-net`, '--memory', k.mem, '--cpus', String(c.cpus),
+      '--network', `container:${this.P}-net`, '--memory', cap, '--cpus', String(c.cpus),
+      ...(c.cpuset ? ['--cpuset-cpus', c.cpuset] : []),
       '--cpu-shares', String(k.shares ?? 1024), '--shm-size', '2g', '--init',
       ...tmp, ...user, ...mounts, ...envArgs, '-w', '/w/src', c.images[k.image], 'bash', `/w/chain/job/${k.script}`,
     ];
@@ -948,6 +961,9 @@ class Chain {
     fs.rmSync(this.cidFile(job), { force: true });
     fs.appendFileSync(logFile, `JOBEXIT=${rc} ${iso()}\n`);
     const secs = Math.round((Date.now() - start) / 1000);
+    // A signal sent to the whole process group can end the job before this
+    // process hears of it: that job was stopped, it is not red.
+    if (rc !== 0 && !this.stopping) await sleep(500);
     const summary = this.stopping ? 'stopped' : summaryOf(logFile);
     const warnings = this.stopping ? [] : jobWarnings(readOr(logFile).slice(-65536));
     const load = tally ? loadRecord(tally) : null;
@@ -1240,6 +1256,8 @@ class Chain {
       schema: 1,
       run_id: this.runId,
       profile: this.plan.profile,
+      // --jobs: a part of the profile's plan, whatever `ok` says.
+      partial: Boolean(this.plan.partial),
       src: this.cfg.src,
       sha: this.sha,
       subject: this.subject,
@@ -1304,7 +1322,7 @@ class Chain {
     const file = path.join(this.dir, 'result.json');
     fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(r, null, 2)}\n`);
     fs.renameSync(`${file}.tmp`, file);
-    if (final) fs.copyFileSync(file, path.join(this.cfg.root, 'runs', `latest-${this.plan.profile}.json`));
+    if (final && !this.plan.partial) fs.copyFileSync(file, path.join(this.cfg.root, 'runs', `latest-${this.plan.profile}.json`));
     return r;
   }
 
@@ -1433,7 +1451,13 @@ async function main() {
     console.log(hookLines(cfg.hooks));
     return 0;
   }
-  const plan = buildPlan({ profile: args.profile, lists: loadLists(env, { cwd: cfg.src }), env, src: cfg.src });
+  let plan = buildPlan({ profile: args.profile, lists: loadLists(env, { cwd: cfg.src }), env, src: cfg.src });
+  if (args.jobs) plan = pickPlan(plan, args.jobs);
+  if (args.planJson) {
+    // Written out before main() returns: process.exit would cut a pipe at 64 KiB.
+    await new Promise((done) => process.stdout.write(`${JSON.stringify(planJson(plan))}\n`, done));
+    return 0;
+  }
   if (args.plan) {
     printPlan(cfg, plan);
     return 0;

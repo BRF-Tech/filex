@@ -23,6 +23,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -132,7 +133,8 @@ func (d *Driver) Capabilities() auth.Capabilities {
 
 // Authenticate resolves a bearer/X-Filex-Token credential to its bound
 // user. Returns auth.ErrUnauthorized (so the middleware falls through to
-// the next driver) when no credential is present or it doesn't validate.
+// the next driver) when no credential is present or it doesn't validate, and
+// auth.ErrUnavailable when the database did not answer.
 //
 // ⚠ The user alone is not the whole answer for a token: see AuthenticateToken,
 // which is what auth.Middleware actually calls.
@@ -155,6 +157,9 @@ func (d *Driver) AuthenticateToken(r *http.Request) (*model.User, *model.APIToke
 	}
 	ctx := r.Context()
 	tok, err := d.store.GetAPITokenByHash(ctx, HashToken(raw))
+	if auth.Unanswered(err) {
+		return nil, nil, fmt.Errorf("%w: %w", auth.ErrUnavailable, err)
+	}
 	if err != nil || tok == nil {
 		return nil, nil, auth.ErrUnauthorized
 	}
@@ -162,6 +167,9 @@ func (d *Driver) AuthenticateToken(r *http.Request) (*model.User, *model.APIToke
 		return nil, nil, auth.ErrUnauthorized
 	}
 	user, err := d.store.GetUser(ctx, tok.UserID)
+	if auth.Unanswered(err) {
+		return nil, nil, fmt.Errorf("%w: %w", auth.ErrUnavailable, err)
+	}
 	if err != nil || user == nil {
 		return nil, nil, auth.ErrUnauthorized
 	}
@@ -172,7 +180,11 @@ func (d *Driver) AuthenticateToken(r *http.Request) (*model.User, *model.APIToke
 	//
 	// access.api / access.desktop (package perm): an account that may no
 	// longer use tokens is refused like a token that does not exist.
-	if !auth.TokenMayBeUsed(ctx, d.store, user, tok) {
+	mayUse, err := auth.TokenUse(ctx, d.store, user, tok)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: %w", auth.ErrUnavailable, err)
+	}
+	if !mayUse {
 		return nil, nil, auth.ErrUnauthorized
 	}
 	// Best-effort usage stamp — never fail the request on a write error.

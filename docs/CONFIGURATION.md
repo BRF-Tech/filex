@@ -788,6 +788,7 @@ next). Nothing to switch on: it is on by default.
 | **Per address** | 10 wrong attempts within 10 minutes lock the client address. |
 | **Lock length** | 1 minute, doubling with each lock in a row, up to 15 minutes. The doubling is forgotten after a success or a quiet spell. |
 | **While locked** | Even the **right** password is refused (`429` + `Retry-After` on the web and WebDAV; a plain refusal on FTPS / SFTP), and the refused attempt is not counted. A cached protocol credential is refused too - otherwise a lock would be a guessing oracle. |
+| **Many at once** | An attempt counts from the moment it is let in, not from the moment it is found wrong: the wrong attempts counted plus the ones still being compared never pass the limit. The others wait their turn, first come first served, for up to 10 seconds and at most 128 for one account or address (1024 in all), so an office signing in together from one address gets in. One whose turn does not come is not compared and not counted: the web form and WebDAV answer `503` + `Retry-After`, SFTP and FTPS close the connection so that the client tries again. An API token does not wait. |
 | **What is told** | Every wrong attempt says how many tries are left and at which failure the lock falls; a lock says when it opens. Same words for a name nobody owns. In the reader's language. |
 | **What counts** | A wrong password, and a wrong second-factor code. Not: the form asking for the code, a right password on a disabled account, an API token (not a password). |
 | **What resets** | A success resets the *account's* counter - never the address's, so one valid login between guesses cannot launder a spray. A protocol's cached credential and an API token do not reset it either (a busy client would wipe the counter with every request). |
@@ -831,9 +832,10 @@ Listing the locks on the page runs the sweep too.
 instance reads them every minute), the **counters are per instance** - each
 counts in its own memory and reads the table only at start. With N instances a
 guesser spread across all of them gets, in the worst case, **N × the limit** of
-wrong attempts per account (and per address); a lock one instance places is not
-seen by the others until they restart, and the table holds whichever instance
-wrote a counter last. If that matters, run the limit on one instance (or in
+wrong attempts per account (and per address), also when they arrive together:
+the attempts being compared are counted per instance as well. A lock one
+instance places is not seen by the others until they restart, and the table
+holds whichever instance wrote a counter last. If that matters, run the limit on one instance (or in
 front of all of them).
 
 **Audit trail** (Audit page → filter `login.`, or `GET /api/admin/login-security/attempts`,

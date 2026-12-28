@@ -9,6 +9,8 @@
 #   bash scripts/chain/run.sh --plan                    # the jobs, the budget, the expected time
 #   bash scripts/chain/run.sh --env ~/chain.env         # the full profile
 #   bash scripts/chain/run.sh --profile targeted ...    # see run.mjs --help
+#   bash scripts/chain/run.sh round --resume ...        # several runs side by side that carry on
+#                                                       # after a red: see round.mjs --help
 #
 # CHAIN_LOCK_WAIT_MIN (the process environment only) bounds the wait for the
 # lock: a run that has not got it within that many minutes exits 3 without
@@ -36,9 +38,14 @@
 # result.json (`host.pause`).
 set -u
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MAIN=run.mjs
+if [ "${1:-}" = round ]; then
+  MAIN=round.mjs
+  shift
+fi
 for a in "$@"; do
   case "$a" in
-    --plan|--help|-h|--print-lock|--print-hooks) exec node "$DIR/run.mjs" "$@" ;;
+    --plan-json|--summary|--plan|--help|-h|--print-lock|--print-hooks) exec node "$DIR/$MAIN" "$@" ;;
   esac
 done
 WAIT="${CHAIN_LOCK_WAIT_MIN:-}"
@@ -47,9 +54,9 @@ if [ -n "$WAIT" ]; then
     *[!0-9]*) echo "CHAIN_LOCK_WAIT_MIN=$WAIT is not a whole number of minutes"; exit 2 ;;
   esac
 fi
-LOCK="$(node "$DIR/run.mjs" --print-lock "$@")" || exit 2
+LOCK="$(node "$DIR/$MAIN" --print-lock "$@")" || exit 2
 [ -n "$LOCK" ] || exit 2
-mapfile -t HOOKS < <(node "$DIR/run.mjs" --print-hooks "$@")
+mapfile -t HOOKS < <(node "$DIR/$MAIN" --print-hooks "$@")
 [ "${#HOOKS[@]}" -eq 3 ] || exit 2
 HOOK_TIMEOUT="${HOOKS[0]}"
 PAUSE_CMD="${HOOKS[1]}"
@@ -163,7 +170,7 @@ fi
 
 if [ -z "$STOP" ]; then
   CHAIN_LOCK_HELD="$HELD" CHAIN_PAUSE_STATUS="$PAUSE_STATUS" CHAIN_PAUSE_EXIT="$HOOK_RC" CHAIN_PAUSE_SECS="$HOOK_SECS" \
-    node "$DIR/run.mjs" "$@" &
+    node "$DIR/$MAIN" "$@" &
   CHILD=$!
   if [ -n "$STOP" ]; then
     kill -s TERM "$CHILD" 2>/dev/null

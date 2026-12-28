@@ -9,6 +9,9 @@
 
 set -u
 set -f
+# The tree belongs to the user who started the run, and most jobs run as root:
+# git refuses such a repository ("dubious ownership") unless it is told.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
 # JOB_OUT: where a job started outside the chain keeps its output (the
 # release's keep-e2e gate runs job/desktop.sh so).
 OUT="${JOB_OUT:-/w/run/out/${JOB:?JOB is not set}}"

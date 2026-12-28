@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/cliclient"
 	"github.com/brf-tech/filex/backend/internal/davlock"
+	"github.com/brf-tech/filex/backend/internal/davlogin"
 	"github.com/brf-tech/filex/backend/internal/e2e"
 	"github.com/brf-tech/filex/backend/internal/e2edecrypt"
 )
@@ -36,18 +38,22 @@ import (
 // ─────────────────── vault mount ───────────────────
 //
 // `filex vault mount docs://Kasa` serves an unlocked vault from a WebDAV
-// server on 127.0.0.1 - a random port, and a random 128-bit path prefix as its
-// only credential - and asks the operating system to mount it (net use,
-// mount_webdav, gio/davfs2: vault_mount_<os>.go). No cgo, no FUSE.
+// server on 127.0.0.1 - a random port, a random 128-bit path prefix, and a user
+// name and password of its own (vault_mount_login.go) - and asks the operating
+// system to mount it (net use, mount_webdav, gio/davfs2: vault_mount_<os>.go).
+// No cgo, no FUSE.
 // docs/E2E-VAULT-FORMAT.md → "filex vault mount" is the contract:
 //
 //   - reading needs no lock: byte ranges through a cache of decrypted chunks;
 //   - the write lock is taken at the FIRST write, never at mount time, so a
 //     mount that only looks never stops anybody else writing; a lock someone
-//     else holds makes the write fail ("access denied") and the mount says who;
+//     else holds makes the write fail ("access denied") and the mount says who.
+//     A program that opens a file for writing sends a LOCK first, and that is
+//     refused already: its own save would be refused after it was closed;
 //   - a write is answered once its bytes are in the spool and committed
 //     within 5 seconds of the last write - the one exception to "saved means
-//     committed", said in the help;
+//     committed", said in the help. What the server then refuses, and what
+//     is given up, is vault_unsaved.go's;
 //   - the heartbeat, the person's idle time, a collection after each commit;
 //   - 15 minutes without any operation through the mount: it commits,
 //     releases the lock, unmounts, drops the keys and exits;
@@ -87,10 +93,11 @@ func vaultMountCmd() *cobra.Command {
 		Use:   "mount <adapter://vault> [<mountpoint>]",
 		Short: "Open a vault as a drive on this machine",
 		Long: `Unlocks a vault and serves it from a WebDAV server on this machine
-(127.0.0.1, a random port, and a random address that is its only key), then asks
-the system to mount it: a drive letter on Windows (net use), a folder on macOS
-(mount_webdav), GNOME's gio - or davfs2 at the folder you name - on Linux. When
-the system cannot, it prints the address for a WebDAV client.
+(127.0.0.1, a random port and a random address; on macOS and Linux also a random
+user name and password for this mount), then asks the system to mount it: a
+drive letter on Windows (net use), a folder on macOS (mount_webdav), GNOME's gio
+- or davfs2 at the folder you name - on Linux. When the system cannot, it prints
+the address for a WebDAV client.
 
 Reading takes no lock: anybody else may write meanwhile, and the mount follows
 the new state. The FIRST change takes the vault's write lock; while someone else
@@ -102,6 +109,10 @@ changed it); the next change takes it again if it is free.
 each, so the mount answers once a file's bytes are in its spool (encrypted, in
 a temporary folder) and commits them to the vault within 5 seconds of the last
 write. A crash in that window loses those writes, as a disk's write cache would.
+When the server refuses them (no room, no permission), every further change is
+refused with its reason until they are stored. What never reaches the vault is
+kept in ~/.filex/unsaved, encrypted: "filex decrypt <that folder>" opens it with
+the vault's password. The command then ends with an error.
 
 After 15 minutes with nothing done through the mount, it saves what is pending,
 gives the lock back, unmounts, forgets the keys and exits. .DS_Store, ._*,
@@ -169,12 +180,17 @@ func runVaultMount(ctx context.Context, w io.Writer, s *vaultSession, f *vaultMo
 	}
 	var osm *osMount
 	if !f.noOSMount {
-		osm, err = mountVaultOS(ctx, addr, mountpoint, s.name, w)
+		osm, err = mountVaultOS(ctx, addr, m.login, mountpoint, s.name, w)
 		if err != nil {
 			fmt.Fprintf(w, "The system did not mount it: %v\nOpen the address above in a WebDAV client instead.\n", err)
 			osm = nil
 		} else {
 			fmt.Fprintf(w, "Mounted at %s.\n", osm.where)
+		}
+	}
+	if osm == nil {
+		if err := m.sayLogin(w); err != nil {
+			return err
 		}
 	}
 	fmt.Fprintln(w, "The first change takes the vault's write lock. Changes are committed within 5 seconds of the last write.")
@@ -189,11 +205,15 @@ func runVaultMount(ctx context.Context, w io.Writer, s *vaultSession, f *vaultMo
 	if err := m.shutdown(context.WithoutCancel(ctx)); err != nil {
 		fmt.Fprintf(w, "warning: %v\n", err)
 	}
+	why := ""
 	if errors.Is(runErr, errVaultMountIdle) {
-		fmt.Fprintln(w, "Nothing happened in the vault for 15 minutes: saved, locked and unmounted.")
-	} else {
-		fmt.Fprintln(w, "Saved, locked and unmounted.")
+		why = "Nothing happened in the vault for 15 minutes. "
 	}
+	if m.leftUnsaved() {
+		fmt.Fprintln(w, why+"Locked and unmounted, but not everything was saved: see above.")
+		return errors.New("not everything reached the vault")
+	}
+	fmt.Fprintln(w, why+"Saved, locked and unmounted.")
 	return nil
 }
 
@@ -251,6 +271,7 @@ type vaultMount struct {
 	reader  *e2edecrypt.VaultReader
 	cache   *vaultChunkCache
 	secret  string
+	login   *davlogin.Login // vault_mount_login.go; nil: the address alone
 	dav     http.Handler
 	spool   string
 	ctx     context.Context
@@ -281,6 +302,9 @@ type vaultMount struct {
 	lastDenied   time.Time
 	litter       map[string]*vaultLitter
 	warned       bool
+	refused      string    // why the server takes no commit now, "" when it does
+	refusedAt    time.Time // when it last said so
+	left         bool      // something was given up unsaved (reportUnsaved)
 }
 
 func newVaultMount(s *vaultSession, st *e2edecrypt.VaultState, cfg vaultMountConfig) (*vaultMount, error) {
@@ -368,12 +392,17 @@ func (m *vaultMount) isHeld() bool {
 // ─────────────────────────── serving ──────────────────────────────────────
 
 func (m *vaultMount) listen() error {
+	login, err := newVaultLogin(runtime.GOOS)
+	if err != nil {
+		return err
+	}
+	m.login = login
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return err
 	}
 	m.port = ln.Addr().(*net.TCPAddr).Port
-	m.srv = &http.Server{Handler: m, ReadHeaderTimeout: 30 * time.Second}
+	m.srv = &http.Server{Handler: m.login.Require(m), ReadHeaderTimeout: 30 * time.Second}
 	go func() { _ = m.srv.Serve(ln) }()
 	return nil
 }
@@ -414,6 +443,14 @@ var davWriteMethods = map[string]bool{
 	http.MethodPut: true, "MKCOL": true, http.MethodDelete: true, "MOVE": true, "COPY": true,
 }
 
+// davWrites reports whether r changes the vault or announces that it will: a
+// LOCK is how a program on Windows opens a file for writing, and a refusal it
+// is told. ⚠ Not one without a body, which renews a lock: a document left open
+// would hold the vault's write lock for as long as it is.
+func davWrites(r *http.Request) bool {
+	return davWriteMethods[r.Method] || (r.Method == "LOCK" && r.ContentLength != 0)
+}
+
 func (m *vaultMount) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if m.port != 0 && !m.hostAllowed(r.Host) {
 		http.Error(w, "forbidden", http.StatusForbidden)
@@ -433,7 +470,7 @@ func (m *vaultMount) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.touch()
-	if davWriteMethods[r.Method] {
+	if davWrites(r) {
 		rel := strings.TrimPrefix(r.URL.Path, "/"+m.secret)
 		if !isOSLitter(path.Base(rel)) {
 			if err := m.ensureWritable(r.Context()); err != nil {
@@ -471,6 +508,9 @@ func (m *vaultMount) deniedText(err error) string {
 // first write of a session, or the first after the lock went back.
 func (m *vaultMount) ensureWritable(ctx context.Context) error {
 	if r := m.readOnlyReason(); r != "" {
+		return &errVaultDenied{why: r}
+	}
+	if r := m.refusedReason(); r != "" {
 		return &errVaultDenied{why: r}
 	}
 	if m.isHeld() {
@@ -531,31 +571,19 @@ func (m *vaultMount) ensureWritable(ctx context.Context) error {
 	return nil
 }
 
-// lost ends this mount's write session: what was not committed is not
-// saved, and the mount shows the last committed generation, read-only until
-// the next write takes the lock again.
+// lost ends this mount's write session: what was not committed is kept on
+// this computer instead (reportUnsaved), and the mount shows the last committed
+// generation, read-only until the next write takes the lock again.
 func (m *vaultMount) lost(reason string) {
 	m.s.dropLock()
 	m.mu.Lock()
-	ops := m.ops
-	m.ops, m.held, m.firstPending, m.forget = nil, false, time.Time{}, nil
+	u := m.takeUnsavedLocked()
+	m.held, m.forget = false, nil
 	m.view = m.base.Tree.Clone()
 	idle := m.idleSeconds
-	var unsaved []string
-	for _, op := range ops {
-		if op.spool != nil {
-			op.spool.lost = true
-			if op.spool.closed {
-				op.spool.release()
-			}
-		}
-		unsaved = append(unsaved, op.String())
-	}
 	m.mu.Unlock()
 	m.logf("%s", lostMessage(reason, idle))
-	if len(unsaved) > 0 {
-		m.logf("Not saved: %s", strings.Join(unsaved, "; "))
-	}
+	m.reportUnsaved(u)
 }
 
 func lostMessage(reason string, idleSeconds int) string {
@@ -623,7 +651,7 @@ func (m *vaultMount) tick(ctx context.Context) error {
 		m.renew(ctx, active, now)
 	}
 	if commitDue {
-		if err := m.commit(ctx); err != nil && ctx.Err() == nil {
+		if err := m.commit(ctx); err != nil && ctx.Err() == nil && m.refusedReason() == "" {
 			m.logf("warning: committing: %v (it is tried again)", err)
 		}
 	}
@@ -679,6 +707,9 @@ func (m *vaultMount) commitDueLocked(now time.Time) bool {
 	if !m.held || m.committableLocked() == 0 {
 		return false
 	}
+	if m.refused != "" {
+		return now.Sub(m.refusedAt) >= vaultRefusedEvery
+	}
 	return now.Sub(m.lastWrite) >= vaultCommitQuiet || now.Sub(m.firstPending) >= vaultCommitWithin
 }
 
@@ -701,6 +732,18 @@ func (m *vaultMount) logOpLocked(op *vaultOp) {
 func (m *vaultMount) commit(ctx context.Context) error {
 	m.commitM.Lock()
 	defer m.commitM.Unlock()
+	err := m.commitHeld(ctx)
+	if err != nil && m.s.heldToken() != "" {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if derr := m.s.discard(ctx); derr != nil && m.cfg.Debug {
+			m.logf("a refused save's data stays in the vault until the next collection: %v", derr)
+		}
+	}
+	return err
+}
+
+func (m *vaultMount) commitHeld(ctx context.Context) error {
 	m.mu.Lock()
 	k := m.committableLocked()
 	if !m.held || k == 0 {
@@ -711,6 +754,17 @@ func (m *vaultMount) commit(ctx context.Context) error {
 	base := m.base
 	forget := slices.Clone(m.forget)
 	m.mu.Unlock()
+
+	var size int64
+	for _, op := range batch {
+		if op.kind == vaultOpWrite {
+			size += op.spool.Size()
+		}
+	}
+	if err := m.s.roomFor(ctx, size); err != nil {
+		m.refusedCommit(err)
+		return err
+	}
 
 	w, err := e2edecrypt.NewVaultWriter(e2edecrypt.VaultWriterConfig{Keys: m.s.keys, PackLog2: m.s.info.PackLog2, Base: base, Sink: m.s.sink})
 	if err != nil {
@@ -743,6 +797,10 @@ func (m *vaultMount) commit(ctx context.Context) error {
 				return err
 			}
 			var ve *cliclient.VaultError
+			if lastingRefusal(err) {
+				m.refusedCommit(err)
+				return err
+			}
 			if errors.As(err, &ve) || isTransient(err) {
 				return err
 			}
@@ -759,10 +817,14 @@ func (m *vaultMount) commit(ctx context.Context) error {
 			m.lost(reason)
 		} else if cliclient.IsVaultCode(err, cliclient.VaultCodeGeneration) {
 			m.lost("conflict")
+		} else if lastingRefusal(err) {
+			m.refusedCommit(err)
 		}
 		return err
 	}
 	m.mu.Lock()
+	again := m.refused != ""
+	m.refused = ""
 	m.base = c.Index
 	m.seen = max(m.seen, c.Index.Generation)
 	m.knownLatest = c.Index.Generation
@@ -782,6 +844,9 @@ func (m *vaultMount) commit(ctx context.Context) error {
 	}
 	m.gcDue = true
 	m.mu.Unlock()
+	if again {
+		m.logf("Saved now: the vault takes changes again.")
+	}
 	if m.cfg.Debug {
 		m.logf("committed generation %d (%d change(s))", c.Index.Generation, len(batch))
 	}
@@ -843,26 +908,37 @@ func (m *vaultMount) follow(ctx context.Context, now time.Time) {
 	m.stateRO = st.ReadOnly()
 }
 
-// shutdown commits what can be committed and gives the lock back.
+// shutdown commits what can be committed, keeps the rest on this computer and
+// gives the lock back. Nothing more is written from here on.
 func (m *vaultMount) shutdown(ctx context.Context) error {
+	m.mu.Lock()
+	if m.stateRO == "" {
+		m.stateRO = "it is being closed"
+	}
+	m.mu.Unlock()
 	var err error
 	if m.isHeld() {
 		err = m.commit(ctx)
+	}
+	if m.isHeld() {
 		m.mu.Lock()
-		var unsaved []string
-		for _, op := range m.ops {
-			unsaved = append(unsaved, op.String())
-		}
+		u := m.takeUnsavedLocked()
+		m.held = false
 		m.mu.Unlock()
-		if len(unsaved) > 0 {
-			m.logf("Not saved (still being written when it stopped): %s", strings.Join(unsaved, "; "))
-		}
 		if err == nil {
 			m.collect(ctx)
 		}
+		m.s.release(ctx)
+		m.reportUnsaved(u)
 	}
 	m.s.release(ctx)
 	return err
+}
+
+func (m *vaultMount) leftUnsaved() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.left
 }
 
 // cleanup removes the spool.
@@ -1431,7 +1507,7 @@ type vaultFile struct {
 
 func (f *vaultFile) Close() error {
 	if f.write {
-		f.m.finishWrite(f.spool)
+		return f.m.finishWrite(f.spool)
 	}
 	return nil
 }
@@ -1519,17 +1595,18 @@ func (f *vaultFile) Stat() (fs.FileInfo, error) {
 	return f.m.infoLocked(f.node, f.name), nil
 }
 
-// finishWrite: the system closed a written file; its change may commit.
-func (m *vaultMount) finishWrite(sp *vaultSpool) {
+// finishWrite: the system closed a written file; its change may commit. A file
+// whose write session ended meanwhile is an error, never a quiet "saved".
+func (m *vaultMount) finishWrite(sp *vaultSpool) error {
 	size := sp.Size()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if sp.lost {
 		sp.release()
-		return
+		return &errVaultDenied{why: "the write session ended"}
 	}
 	if sp.closed {
-		return
+		return nil
 	}
 	sp.closed = true
 	now := m.nowMS()
@@ -1542,6 +1619,7 @@ func (m *vaultMount) finishWrite(sp *vaultSpool) {
 		sp.node.MTime, sp.node.Size = now, size
 	}
 	m.lastWrite = m.cfg.Now()
+	return nil
 }
 
 // ─────────────────────────── the system's litter ──────────────────────────

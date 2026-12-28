@@ -7,6 +7,7 @@ package main
 // to Stop before its process was gone, they could not see: it did not.
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -247,11 +248,15 @@ func TestServe_ASecondSignalEndsItAtOnce(t *testing.T) {
 	}
 	defer conn.Close()
 	// A sign-in whose body never arrives keeps the HTTP server's own stop
-	// waiting, for three seconds.
-	if _, err := fmt.Fprintf(conn, "POST /api/auth/login HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{", addr); err != nil {
+	// waiting, for three seconds. The server says "100 Continue" once the
+	// handler reads the body: only then is the request one it waits for.
+	if _, err := fmt.Fprintf(conn, "POST /api/auth/login HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: 100\r\nExpect: 100-continue\r\n\r\n", addr); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(300 * time.Millisecond)
+	_ = conn.SetReadDeadline(time.Now().Add(time.Minute))
+	if line, err := bufio.NewReader(conn).ReadString('\n'); err != nil || !strings.Contains(line, " 100 ") {
+		t.Fatalf("the server does not read the sign-in's body: %q, %v\n%s", line, err, p.log)
+	}
 	if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}

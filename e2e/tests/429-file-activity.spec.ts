@@ -22,7 +22,7 @@ import { test, expect, type APIRequestContext, type Browser, type Page } from '@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ADMIN_EMAIL, ADMIN_PASSWORD, dismissInstallBanner, loginAs } from '../helpers/auth';
+import { ADMIN_EMAIL, ADMIN_PASSWORD, dismissInstallBanner } from '../helpers/auth';
 import { bootExtraInstance, type ExtraInstance } from '../helpers/extraInstance';
 import { pickOption } from '../helpers/choiceSelect';
 
@@ -143,21 +143,11 @@ async function signedIn(browser: Browser, email?: string, realm?: string, colorS
   const context = await browser.newContext({ baseURL: filex.base, acceptDownloads: true, colorScheme, viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   await page.addInitScript(() => localStorage.setItem('filex.tourDone', '1'));
-  if (!email) {
-    await loginAs(page);
-    return page;
-  }
-  if (!realm) {
-    await loginAs(page, email, PW);
-    return page;
-  }
   await dismissInstallBanner(page);
-  await page.goto('/admin/login');
-  await page.getByTestId('login-realm').fill(realm!);
-  await page.getByLabel(/e-?mail|kullanıcı adı/i).fill(email);
-  await page.getByLabel(/password|parola/i).fill(PW);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.waitForURL(/\/admin\/(home|dashboard)([?#]|$)/);
+  // Not through the form: a page left while its start page is still asking is
+  // where WebKit drops its network process (helpers/auth.ts, openSignedIn).
+  const data = email ? { email, password: PW, ...(realm ? { realm } : {}) } : { email: ADMIN_EMAIL, password: ADMIN_PASSWORD };
+  await ok(`${data.email} sign-in`, await page.request.post('/api/auth/login', { data }));
   return page;
 }
 

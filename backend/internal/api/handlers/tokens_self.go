@@ -142,18 +142,8 @@ func (h *SelfTokens) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	// The sign-in that asks must still stand as the key is written: a password
 	// change or a "Disconnect" in between ended it (auth.MintKey).
-	created, cerr := auth.MintKey(r.Context(), h.store, row, func(ctx context.Context, now *model.User) (bool, error) {
-		if ceiling == nil {
-			return now.PasswordHash == u.PasswordHash, nil
-		}
-		_, err := h.store.GetAPITokenByID(ctx, ceiling.tok.ID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
-		}
-		return err == nil, err
-	})
-	if errors.Is(cerr, auth.ErrSignInEnded) {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+	created, cerr := auth.MintKey(r.Context(), h.store, row, stillSignedIn(r, h.store))
+	if refuseSignInEnded(w, cerr) {
 		return
 	}
 	if cerr != nil {
@@ -164,6 +154,33 @@ func (h *SelfTokens) Create(w http.ResponseWriter, r *http.Request) {
 		"token": plain, // shown ONCE
 		"row":   created.WithPermissions(),
 	})
+}
+
+// stillSignedIn asks, as a credential is written, whether the sign-in that
+// asked for it still stands (auth.WhileSignedIn): the key it came with, or an
+// account that signs in as it did when the request was let in.
+func stillSignedIn(r *http.Request, store db.Store) func(context.Context, *model.User) (bool, error) {
+	tok, stamp := auth.TokenFrom(r.Context()), auth.SignInStamp(auth.UserFrom(r.Context()))
+	return func(ctx context.Context, now *model.User) (bool, error) {
+		if tok == nil {
+			return auth.SignInStamp(now) == stamp, nil
+		}
+		_, err := store.GetAPITokenByID(ctx, tok.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+}
+
+// refuseSignInEnded answers a credential that was not made because the sign-in
+// asking for it ended meanwhile, and reports whether that is what err says.
+func refuseSignInEnded(w http.ResponseWriter, err error) bool {
+	if !errors.Is(err, auth.ErrSignInEnded) {
+		return false
+	}
+	writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+	return true
 }
 
 // Update edits one of the caller's own tokens (label / usernames, and the

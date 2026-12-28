@@ -337,3 +337,33 @@ func TestTheAnswerSaysHowLongTheLockLasts(t *testing.T) {
 	}
 	c.want(http.StatusBadRequest, "LOCK", "/x", lockBody, "Timeout", "soon")
 }
+
+// Windows asks for a file it keeps a copy of with If-Modified-Since alone, in
+// whole seconds, and the date is the Last-Modified of the answer it has. Two
+// saves within one second had the same one, so whoever read the file between
+// them was told "not modified" from then on (task #632).
+func TestAFileReadInTheSecondItWasSavedIsReadAgain(t *testing.T) {
+	c := newClient(t, webdav.NewMemFS(), filelock.NewMemory())
+	c.want(http.StatusCreated, http.MethodPut, "/a.txt", "one")
+	first := c.do(http.MethodGet, "/a.txt", "")
+	seen := first.Header().Get("Last-Modified")
+	if seen == "" || first.Body.String() != "one" {
+		t.Fatalf("GET = %d %q, Last-Modified %q", first.Code, first.Body.String(), seen)
+	}
+	c.want(http.StatusCreated, http.MethodPut, "/a.txt", "two")
+	again := c.do(http.MethodGet, "/a.txt", "", "If-Modified-Since", seen)
+	if again.Code != http.StatusOK || again.Body.String() != "two" {
+		t.Fatalf("GET with If-Modified-Since %s = %d %q, want the new content", seen, again.Code, again.Body.String())
+	}
+	if h := c.do(http.MethodHead, "/a.txt", "").Header().Get("Last-Modified"); h == "" {
+		t.Fatal("HEAD has no Last-Modified")
+	}
+	// Once that second is over the copy is good: the date is the file's own,
+	// and asking again costs no body.
+	time.Sleep(2100 * time.Millisecond)
+	settled := c.do(http.MethodGet, "/a.txt", "").Header().Get("Last-Modified")
+	if settled == seen {
+		t.Fatalf("Last-Modified stays %s", settled)
+	}
+	c.want(http.StatusNotModified, http.MethodGet, "/a.txt", "", "If-Modified-Since", settled)
+}

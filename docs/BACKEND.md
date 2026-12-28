@@ -70,6 +70,8 @@ route: see [RBAC.md → API tokens](RBAC.md#api-tokens-verbs-on-every-surface).
 Every caller is also held to the account's permissions
 ([PERMISSIONS.md](PERMISSIONS.md)); a refusal from that layer is
 `403 {"error": "permission_denied", "permission", "source", "message"}`.
+A key that is not valid, or no longer, is `401`. When the database does not
+answer the question, it is `503`: keep the key and try again.
 
 A refusal answers `{"error": "<code>", "message": "<sentence>", "params"?}`:
 `error` is a stable code to branch on, `message` the sentence to show, written
@@ -172,7 +174,9 @@ sign-in form that counts the lock down replaces `{wait}` with its own clock
 
 **Response 503** `{"error": "busy", "message": "…"}` with `Retry-After: 3` -
 the sign-in provider is at its limit of simultaneous sign-ins (a Linux PAM
-provider's `max_concurrent`). It is not a judgement of the password and is not
+provider's `max_concurrent`), or as many attempts for this account or address as
+its limit leaves were being checked and this one's turn did not come within ten
+seconds ([Sign-in attempt limits](CONFIGURATION.md#sign-in-attempt-limits)). It is not a judgement of the password and is not
 counted as a wrong attempt.
 
 **`realm`** (multi-tenant installs only; a single-tenant install ignores it) -
@@ -482,7 +486,9 @@ person's own change asked it.
 More than ten guesses at `current_password` for one account, then one a minute,
 are `429 rate_limited` with `Retry-After`.
 
-The other browsers of the account are signed out. `sign_out_devices: true` signs
+The other browsers of the account are signed out; every browser, when the change
+is made with an API key. If they cannot be, the password stays as it was and the
+answer is an error. `sign_out_devices: true` signs
 the phones and computers connected to it out too: the keys the filex apps got
 when they signed in (source `desktop`: the desktop app, a phone from a QR code
 or through its browser) and the keys those apps made for a folder they keep
@@ -491,28 +497,61 @@ asks to connect again; an SFTP or FTPS connection such a key holds open is cut.
 The answer says what happened:
 
 ```json
-{ "ok": true, "devices_signed_out": 2, "keys_left": 1, "ssh_keys_left": 1 }
+{ "ok": true, "devices_signed_out": 2, "keys_left": 1, "ssh_keys_left": 1,
+  "s3_keys_left": 0, "nfs_exports_left": 0 }
 ```
 
-`keys_left` counts the person's other keys, which are never ended here and still
-work: API keys they made themselves, apps they connected with **Allow** and MCP
-connections. `ssh_keys_left` counts their SSH public keys, which still open
-SFTP. The browser or the device the change is made on stays signed in.
+`keys_left` counts the person's other keys, which still work: API keys they made
+themselves, apps they connected with **Allow** and MCP connections.
+`ssh_keys_left` counts their SSH public keys, which still open SFTP,
+`s3_keys_left` their S3 access keys and `nfs_exports_left` their NFS exports. The
+browser or the device the change is made on stays signed in.
 Without the field, or with `false`, the apps stay signed in and the answer is
 `{ "ok": true }`. The settings dialog asks, with the box ticked. A sign-in an
 app has begun but not finished when the password changes is refused, and so is
 a key asked for at that moment.
 
-⚠ What a password change does not end: a computer the desktop app was connected
-on before 0.49 (its key does not say that it came from the app, so it is counted
-in `keys_left`; delete it under API keys), SSH public keys, and the S3 access
-keys and NFS exports a person made in the browser, which the answer does not
-count. An S3 access key or NFS export made under a key ends with that key.
+`end_all_access: true` ends those as well, and implies `sign_out_devices`: every
+API key, connected app and MCP connection, SSH public key, S3 access key and NFS
+export of the account is **deleted**, a switched-off one included, and the
+connections they hold open are cut. The answer then has every `*_left` at `0` and
+says what went:
+
+```json
+{ "ok": true, "devices_signed_out": 2, "keys_left": 0, "ssh_keys_left": 0,
+  "s3_keys_left": 0, "nfs_exports_left": 0,
+  "access_ended": { "keys": 1, "ssh_keys": 1, "s3_keys": 0, "nfs_exports": 0 } }
+```
+
+`access_ended` counts everything that was deleted: a switched-off or expired one
+too, and an S3 key or an NFS export that went with the API key it was made from.
+The audit row, of `filex admin` too, names each in `ended` (`kind`, `id`, `label`,
+never a secret), the devices and the browsers that got notifications as well.
+
+It is for a stolen computer or an account somebody else was in, and it is never
+the default: scripts and backups that use those keys stop. The browser, or the
+key, the change is made with stays. The keys of a
+[filex-watch](FILEX-WATCH.md) agent stay too: they belong to the storage. The
+settings dialog has it as **Also end all other access**.
+
+⚠ Without it a password change does not end a computer the desktop app was
+connected on before 0.49: its key does not say that it came from the app, so it is
+counted in `keys_left`; delete it under API keys. An S3 access key or NFS export
+made under a key ends with that key.
+
+[What ends when](#what-ends-a-sign-in) lists every kind of sign-in.
 
 A password somebody else sets always signs the account out everywhere, every
 browser and every connected device: `POST /api/admin/users/{id}/reset-password`,
 a new `password` on `PATCH /api/admin/users/{id}`, and `filex admin
-reset-password` / `random-password` on the server.
+reset-password` / `random-password` on the server. `reset-password` takes the
+same `{"end_all_access": true}` (no body is the plain reset), and the commands
+take `--end-all-access`.
+
+`GET /api/admin/users/{id}/standing-access` answers what a reset leaves open
+unless it is asked to end it, `{"keys", "ssh_keys", "s3_keys", "nfs_exports"}`:
+the reset dialogs show it before anything is done. It is refused where the reset
+is.
 
 `POST /api/auth/totp/disable` `{"password": "...", "code": "123456"}` turns the
 caller's own two-factor authentication off. `401` says which is wrong in
@@ -524,14 +563,48 @@ alone, from a browser session.
 **somebody else's** off when they lost their authenticator and their recovery
 codes. `current_password` is the calling administrator's own. The secret and the
 codes are deleted and never answered, the account is signed out everywhere as
-with a new password (`devices_signed_out`, `keys_left`, `ssh_keys_left`), its
+with a new password (the same answer, and the same `end_all_access`), its
 person gets a [`two_factor_reset`](NOTIFICATIONS.md#event-types--severities)
 notice, and the audit log keeps `user.two_factor_reset` with who, whom, when and
 the address. A tenant's administrator reaches the ordinary accounts of that
 tenant only (`403 admin_target` for an administrator, `404` outside it). `403
 session_required` for an API key, `409 own_account` for the caller's own, `409
 not_on` for an account without it. On the server:
-`filex admin reset-2fa --email <email>`.
+`filex admin reset-2fa --email <email>`, with `--end-all-access` as above. The
+password stays as it was: when somebody else may know it, reset that too.
+
+#### What ends a sign-in
+
+| Signed in with | A new password or a two-factor reset by an administrator | with `end_all_access` |
+|---|---|---|
+| A browser, with a password, SSO or LDAP | ends at once | ends |
+| Notifications pushed to a browser | end with its sign-in, at once. The browser the person changes their own password in turns them on again by itself | the same |
+| `filex client login`, and the `filex sync` / `filex mount` that use its saved session | ends at once; an open mount answers with errors, and a new one needs a new login | ends |
+| The desktop app, a phone | ends at once | ends |
+| The account's password over WebDAV, SFTP or FTPS | a new password ends the old one at once and cuts the open connections. A two-factor reset leaves the password as it was | the same |
+| An open live-updates or editing-together socket | closes with the sign-in it was opened with | closes |
+| An API key, also as `FILEX_TOKEN` for the CLI or a mount | **keeps working**, counted in `keys_left` | deleted |
+| An app connected with **Allow**, an MCP connection | **keeps working**, counted in `keys_left` | deleted |
+| An SSH key, an S3 access key, an NFS export | **keeps working**, counted apart | deleted |
+| A share link, a file request | keeps working: it is not a sign-in ([SHARING.md](SHARING.md)) | keeps working |
+
+A browser or CLI session that nothing ends lasts 12 hours. An API key, an SSH
+key, an S3 key and an NFS export last until their own end date, or until somebody
+deletes them.
+
+"At once" is on the server that did it. An open connection on another filex
+server on the same database, or after `filex admin`, closes within about half a
+minute.
+
+⚠ Somebody who signs in through SSO or LDAP can sign in again as soon as the
+identity provider lets them. To keep a person out, switch the account off
+([`enabled`](#patch-apiadminusersid-)).
+
+**A stolen computer.** The person changes their password with **Also end all
+other access** ticked, or an administrator resets it in **Admin → Users → Reset
+password** with **End all other access too**. Then make the keys that scripts and
+backups need again. If the authenticator was on that computer, reset the
+two-factor as well.
 
 `avatar_url` is the **profile picture**: a `data:image/…` URI (≤ 48 KB) or an
 `http(s)` / site-relative URL; an explicit `""` removes it. Anything else is a
@@ -1273,12 +1346,15 @@ server's order, with how many there are in all:
 Each Recent row carries `opened_at`, each Starred row `starred_at` (Unix
 milliseconds), so a client keeps the server's order rather than re-sorting by
 the file's own date. A row the caller cannot open whole carries the size and
-date of what they can open in it ([RBAC.md](RBAC.md)); one with nothing of
-theirs below it (a file they can no longer open), or whose part could not be
-counted, has no `size`, `backend_mtime`, `db_mtime`, `created_at` or
+date of what they can open in it ([RBAC.md](RBAC.md)); one whose part could not
+be counted has no `size`, `backend_mtime`, `db_mtime`, `created_at` or
 `updated_at` in its JSON at all, and `sort=size` / `sort=modified` order by
 those figures: Recent and Starred read the newest 10,000 rows and sort them in the
-server, since the database knows only the recorded ones (GitHub #149). Before 0.54 these lists had no offset, no total and no
+server, since the database knows only the recorded ones (GitHub #149). An item
+the caller may not see now is left out, so a page of Recent or Starred can hold
+fewer rows than `limit`: ask for the next one at `offset` + `limit` while
+`truncated` is true. In those two lists `total` may count such items, except
+with `sort=size` and `sort=modified`. Before 0.54 these lists had no offset, no total and no
 time: the explorer asked for the newest 50 or 200 and could not say there were
 more.
 
@@ -3334,6 +3410,12 @@ every change** - the operator may have just pointed it at a different bucket,
 and a configuration that half works fails the same way a half-working plugin
 does: in the user's hands, looking like filex.
 
+On a multi-tenant install the `driver` and the location in `config` are the
+platform operator's: a tenant's administrator who changes either gets **403**
+`supertenant_only` and nothing is saved
+([what counts as the location](MULTI-TENANCY.md#where-a-storage-points)). Creating a
+storage is the operator's too.
+
 The change applies without a restart. The storage's scanner is rebuilt only
 when the save changed something a scan reads: the driver, its configuration
 (root, credentials, scan exclusions), the sync mode, the interval, or
@@ -3438,6 +3520,10 @@ present, says why nothing was removed (partial listing, or the guard tripped).
 `?path=` empty, `/`, or anything that cleans to the root is the full scan above.
 
 ### `POST /api/admin/storages/test` ![admin](https://img.shields.io/badge/-admin-red)
+On a multi-tenant install a tenant's administrator may test only a saved storage
+of their tenant (`id`) with its driver and location as saved; anything else is
+**403** `supertenant_only`.
+
 Validates a connection without persisting. ⚠ The candidate configuration is in
 the body - there is no `:id` in this path, because the usual caller is the
 create form, which has no storage to name yet.
@@ -3925,8 +4011,8 @@ every password check refuses it (login form, recovery login, `/dav`, SFTP, FTP)
 and it signs in through SSO - found by the SSO identity it is bound to, or by
 its email address inside its tenant until it is bound
 ([SSO.md](SSO.md#which-account-an-sso-sign-in-opens)) - or with an API token. `POST /api/admin/users/{id}/reset-password` gives it one later; the
-answer carries the value once, as `new_password`, and `devices_signed_out`,
-`keys_left` and `ssh_keys_left` as [above](#patch-apiauthprofile-).
+answer carries the value once, as `new_password`, and what the reset ended and
+left as [above](#patch-apiauthprofile-).
 
 `provider_id` homes the user in a tenant. Omit it and the user lands in the
 **caller's** tenant. A tenant admin may only name their own provider (`403`

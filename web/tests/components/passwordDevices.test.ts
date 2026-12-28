@@ -23,7 +23,7 @@ afterEach(() => {
   w = undefined;
 });
 
-async function security(answer: PasswordChanged | undefined, locale = 'en') {
+async function security(answer: PasswordChanged | undefined, locale = 'en', extra: Partial<UserSettingsHost> = {}) {
   const changePassword = vi.fn(async () => answer);
   const toast = vi.fn();
   const host = {
@@ -47,6 +47,7 @@ async function security(answer: PasswordChanged | undefined, locale = 'en') {
     errorText: (_e: unknown, fallback: string) => fallback,
     zone: { get: () => 'UTC', set: vi.fn() },
     mode: { get: () => 'dark' as const, set: vi.fn() },
+    ...extra,
   } as unknown as UserSettingsHost;
   w = mount(UserSettingsDialog, { props: { modelValue: true, host }, attachTo: document.body });
   await flushPromises();
@@ -68,7 +69,7 @@ describe('a changed password and the connected devices', () => {
     const { pane, changePassword, toast } = await security({ devices_signed_out: 2, keys_left: 1, ssh_keys_left: 3 });
     expect((pane.get(BOX).element as HTMLInputElement).checked).toBe(true);
     await change(pane);
-    expect(changePassword).toHaveBeenCalledWith('old-passw0rd', 'new-passw0rd', true);
+    expect(changePassword).toHaveBeenCalledWith('old-passw0rd', 'new-passw0rd', true, false);
     expect(toast).toHaveBeenCalledTimes(1);
     expect(toast.mock.calls[0][0]).toBe('success');
     expect(toast.mock.calls[0][1]).toContain('Password changed');
@@ -81,7 +82,7 @@ describe('a changed password and the connected devices', () => {
     const { pane, changePassword, toast } = await security({});
     await pane.get(BOX).setValue(false);
     await change(pane);
-    expect(changePassword).toHaveBeenCalledWith('old-passw0rd', 'new-passw0rd', false);
+    expect(changePassword).toHaveBeenCalledWith('old-passw0rd', 'new-passw0rd', false, false);
     expect(toast).toHaveBeenCalledWith('success', 'Password changed');
     expect((pane.get(BOX).element as HTMLInputElement).checked).toBe(true);
   });
@@ -92,11 +93,45 @@ describe('a changed password and the connected devices', () => {
     expect(toast).toHaveBeenCalledWith('success', 'Password changed');
   });
 
+  it('turns push on again in this browser, which the change ended with the others', async () => {
+    const reconcile = vi.fn(async () => undefined);
+    const webPush = { reconcile, state: vi.fn(async () => null) } as unknown as UserSettingsHost['webPush'];
+    const { pane, changePassword, toast } = await security({ devices_signed_out: 0 }, 'en', { webPush });
+    expect(reconcile).not.toHaveBeenCalled();
+    await change(pane);
+    expect(reconcile).toHaveBeenCalledTimes(1);
+    expect(reconcile.mock.invocationCallOrder[0]).toBeGreaterThan(changePassword.mock.invocationCallOrder[0]);
+    expect(toast).toHaveBeenCalledWith('success', 'Password changed');
+  });
+
   it('does not claim it on a server that does not know the field', async () => {
     const { pane, toast } = await security(undefined);
     await change(pane);
     expect(toast.mock.calls[0][0]).toBe('warn');
     expect(toast.mock.calls[0][1]).toContain('too old');
+  });
+
+  it('ends all other access only when it is ticked, and the devices with it', async () => {
+    const { pane, changePassword, toast } = await security({
+      devices_signed_out: 1,
+      access_ended: { keys: 1, ssh_keys: 0, s3_keys: 0, nfs_exports: 0 },
+    });
+    const all = pane.get('[data-testid="user-settings-end-all-access"]');
+    expect((all.element as HTMLInputElement).checked).toBe(false);
+    await pane.get(BOX).setValue(false);
+    await all.setValue(true);
+    await change(pane);
+    expect(changePassword).toHaveBeenCalledWith('old-passw0rd', 'new-passw0rd', true, true);
+    expect(toast.mock.calls[0][0]).toBe('success');
+    expect(toast.mock.calls[0][1]).toContain('were deleted');
+    expect((all.element as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('does not claim that on a server that only signs devices out', async () => {
+    const { pane, toast } = await security({ devices_signed_out: 1, keys_left: 1 });
+    await pane.get('[data-testid="user-settings-end-all-access"]').setValue(true);
+    await change(pane);
+    expect(toast.mock.calls[0][0]).toBe('warn');
   });
 
   it('asks in Turkish', async () => {

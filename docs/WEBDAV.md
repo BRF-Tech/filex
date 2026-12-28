@@ -302,7 +302,77 @@ bucket, and a *virtual bucket* gives that bucket a name of the key's own,
 and an NFS export to a storage and a folder in it (**Connections →
 NFS**, [PROTOCOLS.md → NFSv3](PROTOCOLS.md#nfsv3)).
 
+### Encrypted folders
+
+Inside an [end-to-end encrypted folder](E2E-ENCRYPTION.md) WebDAV takes only
+files that are encrypted already. A file that is not is refused with **403**
+("This folder is end-to-end encrypted, and the file was not encrypted…"), before
+anything there changes; until 0.75 it was stored as it came, readable on the
+server.
+
+- It applies to a `PUT`, by the first bytes of the content, and to a `MOVE` or a
+  `COPY` that brings a readable file in from outside, alone or inside a folder,
+  another encrypted folder included.
+- The `LOCK` and the empty `PUT` a program on Windows opens a file with are
+  refused too, because of these answers alone the program hears
+  ([below](#limits--behavior-notes)). A `LOCK` on a folder that is there is not:
+  it writes nothing.
+- What still goes in: encrypted content under any name, a `.fxe`, the key file
+  (`.filex-e2e.json`), the file of a long name (`.fxl.name`), and with them a
+  copy of a whole encrypted folder or vault. Renames within the folder, deletes
+  and reads are as they were.
+- An operating system's own files (`.DS_Store`, `._*`, a program's `~$` lock
+  file) are not encrypted and are refused like any other.
+- ⚠ Through a **mapped Windows drive** a *new* encrypted file with an ordinary
+  name (from an encrypted folder whose names are not encrypted) is refused as
+  well: the drive makes it empty first, and an empty file does not say what it
+  will hold. Copy such a folder with a client that sends the content at once
+  (`rclone copy`, `curl -T`).
+- When the server cannot tell whether the folder is encrypted, the answer is
+  **503** and nothing is written.
+
+To work in an encrypted folder use the web app; a vault opens as a drive with
+[`filex vault mount`](CLI.md#filex-vault-mount).
+
 ## Limits & behavior notes
+
+- **A save that is refused.** Windows answers a program before it sends a new
+  file's content, so the program does not hear that the content was refused
+  (no room, too large, a full storage) and goes on. Whichever step of a save is
+  refused, the document's name ends up with the old document or the new one:
+  - A file that stayed empty because its content was refused is not moved or
+    copied onto a document, nor onto the name a document has just left. That is
+    the step the program is told about.
+  - A document the program had already moved aside, deleted or emptied for the
+    new one is put back at its name when the new one is refused there. When the
+    program then puts it back itself, it is told that this is done.
+  - A copy that failed does not delete the document it was made onto, and the
+    empty `PUT` Windows sends after some refusals does not empty it.
+  - Somebody else's save that came in between stays. The old document is then
+    left where the program had put it.
+
+  Other files in the folder are not concerned, and the next save that fits goes
+  through. The empty temporary file may stay. For ten seconds after a document
+  was put back, a `DELETE` of it by the same person is refused (`409`, or the
+  refusal's own status): the program takes it for the file it was writing. ⚠ A
+  document that a program *empties* before it sends the new content comes back
+  from its [version history](TRASH-VERSIONING.md): where filex keeps no
+  versions, or could not keep this one, there is nothing to put back.
+- **An upload that breaks off** (the connection is lost, the program is closed)
+  is not stored: the file keeps the content it had, and a new one is not made.
+  A `COPY` whose source cannot be read to its end is not stored either. Until
+  0.75 the part that had arrived became the file, and the whole one was only in
+  its versions.
+- **No room, and too large.** An account with no room at all is refused (`507`)
+  when it makes the file, before any content. A file over the
+  [upload limit](PERMISSIONS.md) of an account is `413`; it was `507` until 0.75.
+- **Blocked file types** of a [permission rule](PERMISSIONS.md) are refused with
+  `403` and the type's name at the `LOCK`, the `PUT`, and a `MOVE` or a `COPY`
+  onto such a name.
+- **`Last-Modified` of a file saved a moment ago** is sent one second earlier.
+  The header counts whole seconds, and Windows compares nothing else: without
+  this, whoever read a file between two saves of one second kept the older
+  content.
 
 - **DELETE goes to the trash**, exactly like the web UI. A `DELETE` - of a file
   or of a whole collection - renames the object into the hidden

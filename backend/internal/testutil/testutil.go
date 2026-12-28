@@ -44,6 +44,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/storage"
 	syncpkg "github.com/brf-tech/filex/backend/internal/sync"
 	"github.com/brf-tech/filex/backend/internal/tenantstore"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 
 	// Register drivers via init() blocks.
 	_ "github.com/brf-tech/filex/backend/internal/db/drivers/sqlite"
@@ -59,7 +60,7 @@ var dbCounter struct {
 	n int
 }
 
-// NewTestDB opens an in-memory SQLite DB, runs all migrations, and returns
+// NewTestDB opens an in-memory SQLite DB with every migration applied, and returns
 // the underlying *sql.DB plus a typed Store. Cleanup is registered via
 // t.Cleanup so tests don't have to remember to close.
 func NewTestDB(t *testing.T) (*sql.DB, db.Store) {
@@ -81,7 +82,7 @@ func NewTestDB(t *testing.T) (*sql.DB, db.Store) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 
-	if err := db.Migrate(context.Background(), drv, conn); err != nil {
+	if err := dbtest.LoadMigrated(conn); err != nil {
 		t.Fatalf("testutil: migrate: %v", err)
 	}
 	return conn, drv.NewStore(conn)

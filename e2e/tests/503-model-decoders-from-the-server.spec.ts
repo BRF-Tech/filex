@@ -58,7 +58,8 @@ async function open(page: Page, baseURL: string, name: string) {
   await page.goto(`/admin/files/edit?path=${encodeURIComponent(`${STORAGE}://${name}`)}&type=glb&mode=view`);
   const model = page.locator('.filex-viewer-3d model-viewer');
   await expect(model).toBeVisible({ timeout: 20_000 });
-  await expect.poll(() => model.evaluate((m) => (m as Model).loaded), { timeout: 30_000 }).toBe(true);
+  // Drawn by the processor, a model can hold the page longer than one action may take.
+  await expect.poll(() => model.evaluate((m) => (m as Model).loaded, undefined, { timeout: 30_000 }), { timeout: 60_000 }).toBe(true);
   return { model, outside, asked };
 }
 

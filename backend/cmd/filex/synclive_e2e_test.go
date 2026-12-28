@@ -27,10 +27,10 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/api"
 	"github.com/brf-tech/filex/backend/internal/auth"
+	"github.com/brf-tech/filex/backend/internal/auth/drivers/apitoken"
 	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/capability"
 	"github.com/brf-tech/filex/backend/internal/config"
-	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/filesync"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/share"
@@ -45,6 +45,8 @@ import (
 type liveServer struct {
 	srv       *httptest.Server
 	token     string
+	root      string       // the storage "main" on disk
+	apiToken  string       // an API token with every verb, for /api/ai
 	downloads atomic.Int64 // manager?action=download
 	lists     atomic.Int64 // manager?action=index
 	uploads   atomic.Int64 // manager?action=upload
@@ -78,7 +80,7 @@ func newLiveServer(t *testing.T) *liveServer {
 		Cfg: cfg, Store: store, Worker: syncpkg.New(store), Caps: capability.New(store),
 		Share: share.NewService(store), StorageResolver: resolver, LocalAuth: localDrv,
 	})
-	ls := &liveServer{}
+	ls := &liveServer{root: root}
 	ls.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/files/manager" && r.Header.Get("X-Test-Read") == "" {
 			switch r.URL.Query().Get("action") {
@@ -105,7 +107,13 @@ func newLiveServer(t *testing.T) *liveServer {
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&lr))
 	require.NotEmpty(t, lr.Token)
 	ls.token = lr.Token
-	_ = db.Store(store)
+	admin, err := store.GetUserByEmail(context.Background(), email)
+	require.NoError(t, err)
+	ls.apiToken = "live-test-api-token"
+	_, err = store.CreateAPIToken(context.Background(), &model.APIToken{
+		UserID: admin.ID, Label: "t", TokenHash: apitoken.HashToken(ls.apiToken), Scopes: "read,write,delete",
+	})
+	require.NoError(t, err)
 	return ls
 }
 

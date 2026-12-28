@@ -21,6 +21,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/model"
 )
 
@@ -118,10 +119,10 @@ type devicePairing struct {
 	challenge string
 	name      string
 	// session is the browser session that started it, "" where the server signs
-	// people in without one (a header proxy); password is their password's hash
+	// people in without one (a header proxy); stamp is their auth.SignInStamp
 	// then. Either gone, and the pairing is over (signedIn).
-	session  string
-	password string
+	session string
+	stamp   string
 	// check is the number the phone shows, one of choices: the browser is given
 	// the three and never told which.
 	check   string
@@ -233,7 +234,7 @@ func (h *DevicePair) Start(w http.ResponseWriter, r *http.Request) {
 	now := h.now()
 	p := &devicePairing{
 		id: id, realm: h.realmOf(r), userID: u.ID, email: u.Email, scopes: scopes,
-		session: session, password: u.PasswordHash,
+		session: session, stamp: auth.SignInStamp(u),
 		state: deviceWaiting, ticket: sha256.Sum256([]byte(ticket)), expires: now.Add(deviceTicketTTL),
 	}
 	h.mu.Lock()
@@ -292,12 +293,12 @@ func (h *DevicePair) signedInLocked(r *http.Request, p *devicePairing) bool {
 	if p.minting {
 		return true
 	}
-	session, password, userID, grant := p.session, p.password, p.userID, p.grant()
+	session, stamp, userID, grant := p.session, p.stamp, p.userID, p.grant()
 	h.mu.Unlock()
 	// A phone that hangs up in the middle does not end the pairing by it.
 	ctx := context.WithoutCancel(r.Context())
 	u, err := h.desktop.store.GetUser(ctx, userID)
-	ok := err == nil && u != nil && u.PasswordHash == password
+	ok := err == nil && u != nil && auth.SignInStamp(u) == stamp
 	if ok && session != "" {
 		s, serr := h.desktop.store.GetSessionByToken(ctx, session)
 		ok = serr == nil && s != nil && s.UserID == userID
@@ -643,7 +644,7 @@ func (h *DevicePair) proved(w http.ResponseWriter, r *http.Request) *devicePairi
 
 // grant is the pairing as the desktop's code mints it.
 func (p *devicePairing) grant() *desktopPending {
-	return &desktopPending{userID: p.userID, email: p.email, label: p.name, scopes: p.scopes, source: model.TokenSourceDesktop, password: p.password}
+	return &desktopPending{userID: p.userID, email: p.email, label: p.name, scopes: p.scopes, source: model.TokenSourceDesktop, stamp: p.stamp}
 }
 
 // over answers the phone about a pairing that ended.

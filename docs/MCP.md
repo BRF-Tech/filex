@@ -139,7 +139,8 @@ refresh token is spent, and presenting it again revokes the whole
 authorization (RFC 9700). An authorization ends 30 days after the person
 allowed it; the client then asks again. Removing the **MCP OAuth** key ends
 the connection at its next refresh. A client ends it at `/api/oauth/revoke`
-with its refresh token or its access token.
+with its refresh token or its access token. `503` there means that filex could
+not look the token up: it still works, so keep it and ask again.
 
 ### On a multi-tenant install
 
@@ -448,6 +449,10 @@ ceiling** it cannot escape. `<adapter>` is a storage name (see [STORAGE.md](STOR
   root, its owner's own notices included; a notice that names no file (the
   admin page's test, an app's notice about a list) stays readable. The admin
   history and the admin surface refuse a confined token outright.
+- So are a person's **conversations with the assistant**
+  ([AI-ASSISTANT.md](AI-ASSISTANT.md#conversations-are-kept-on-the-server)) and
+  their **[uploaders](UPLOADERS.md)**: a confined key has the ones used, or
+  writing, inside its root, and the others answer `404`.
 - A confined agent should call **`GET /api/ai/root`** (or the **`file_root`** MCP
   tool) first: it reports whether you're confined, your root, the storage
   adapters you can address, and a hint on how to phrase paths - so the agent
@@ -1113,6 +1118,10 @@ expired one. Re-issue and pass it on `X-Filex-Token` or `Authorization: Bearer`.
 A bare **`GET /api/ai/mcp` with no token returns 401** - that's expected; an MCP
 client must send the header on every request.
 
+### 503 Service Unavailable (`the account could not be checked; try again`)
+The database did not answer when the token was looked up. The token may well be
+valid: keep it and send the request again.
+
 ### 403 Forbidden (`this account is disabled`, `reason: "account_disabled"`)
 The token is valid, but the account it belongs to is switched off
 (**Admin → Users**). Every route refuses it, as it refuses that account's
@@ -1140,7 +1149,9 @@ A token tried to create a credential wider than itself - a verb it does not
 hold, a folder outside its `root:`, or an expiry past its own. The message
 names what was too wide. Give the automation a token that holds what it hands
 out, or create the credential from a signed-in browser (a session has no
-ceiling to exceed). Credentials created before v0.43.0 are untouched.
+ceiling to exceed). Credentials created before v0.43.0 are untouched. An
+uploader's key and an SSH key have no expiry, so a token that expires creates
+neither.
 
 ### 403 Forbidden (`session_required`)
 An API key asked for something only an administrator signed in to the panel

@@ -61,6 +61,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/syspath"
 	"github.com/brf-tech/filex/backend/internal/thumb"
+	"github.com/brf-tech/filex/backend/internal/versioning"
 	"github.com/brf-tech/filex/backend/internal/writegate"
 	"github.com/brf-tech/filex/backend/internal/writehook"
 )
@@ -99,6 +100,11 @@ type Config struct {
 	// shared with every other surface. nil: NewHandler builds one over
 	// Resolver and Quota.
 	Space *space.Service
+	// Versions and Untrash (a node out of a storage's trash, back to where it
+	// was) put a document back whose save was refused (refusedsave.go). nil:
+	// that way back is not taken.
+	Versions *versioning.Service
+	Untrash  func(ctx context.Context, storageID, nodeID int64) error
 	// MultiTenant mirrors config.MultiTenant for the login policy check.
 	MultiTenant bool
 	// Auth is the shared protocol credential resolver. Nil builds a private
@@ -126,6 +132,8 @@ type Handler struct {
 	// thumbnails, write hooks). Shared with every other protocol server so a
 	// fix lands once — see internal/protocolsync.
 	sync *protocolsync.Syncer
+	// traces are what each person did to a file's name (refusedsave.go).
+	traces *saveTraces
 }
 
 // NewHandler builds the /dav handler. The lock system is shared across all
@@ -159,7 +167,10 @@ func NewHandler(cfg Config) *Handler {
 		cfg:   cfg,
 		locks: davlock.New(cfg.Locks),
 		auth:  pa,
-		sync:  protocolsync.New(cfg.Store, cfg.Index, cfg.Thumbs, writehook.OriginDAV).WithResolver(cfg.Resolver),
+
+		traces: newSaveTraces(),
+
+		sync: protocolsync.New(cfg.Store, cfg.Index, cfg.Thumbs, writehook.OriginDAV).WithResolver(cfg.Resolver),
 	}
 }
 
@@ -204,6 +215,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		// Nobody could judge it: a 401 has a client ask for another password,
 		// or forget the one it kept, when that one is right.
+		if b, ok := protocolauth.AsBusy(err); ok {
+			w.Header().Set("Retry-After", strconv.Itoa(loginguard.RetryAfterSeconds(b.Verdict.RetryAfter)))
+			lang := srvtext.Pick(srvtext.FromAcceptLanguage(r.Header.Get("Accept-Language")))
+			http.Error(w, b.Verdict.Message(lang), http.StatusServiceUnavailable)
+			return
+		}
 		if errors.Is(err, protocolauth.ErrUnavailable) {
 			http.Error(w, unavailText, http.StatusServiceUnavailable)
 			return
@@ -241,10 +258,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(protocolsync.Replacing(r.Context()))
 	}
 
+	r = r.WithContext(withSaveLock(r.Context(), r.Header.Get("If")))
 	if status, msg := h.preGate(r, p); status != 0 {
+		if status < http.StatusBadRequest {
+			w.WriteHeader(status)
+			return
+		}
+		// What a refused step of a save leaves behind (refusedsave.go).
+		h.stepRefused(p, r, status, msg)
 		http.Error(w, msg, status)
 		return
 	}
+	given := r
 
 	// Under a base path (FILEX_BASE_PATH) the library has to see the path the
 	// CLIENT used: it writes it into every PROPFIND href and reads it back out
@@ -288,7 +313,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 	}
-	dh.ServeHTTP(&refusalWriter{ResponseWriter: servedFile(w, r), note: note}, r)
+	rw := &refusalWriter{ResponseWriter: servedFile(w, r), note: note}
+	dh.ServeHTTP(rw, r)
+	if rw.status >= http.StatusBadRequest {
+		dfs.endTurn()
+		_, why := note.answer()
+		h.stepRefused(p, given, rw.status, why)
+	} else if r.Method == "UNLOCK" {
+		if name, rel, ok := splitDavPath(asked); ok && name != "" && rel != "" {
+			if st, _, err := h.findStorage(ctx, p, name); err == nil && st != nil {
+				h.noteUnlocked(p, st, rel)
+			}
+		}
+	}
 }
 
 // lockHolder is the caller as a lock names them.
@@ -335,7 +372,8 @@ func servedFile(w http.ResponseWriter, r *http.Request) http.ResponseWriter {
 //
 // The error is protocolauth.ErrUnauthorized for every ordinary refusal and a
 // *protocolauth.ThrottledError when a sign-in limit lock is what refused it,
-// and protocolauth.ErrUnavailable when the database did not answer.
+// and protocolauth.ErrUnavailable when nobody could judge it: the database did
+// not answer, or too many sign-ins were being compared (*protocolauth.BusyError).
 func (h *Handler) authenticate(r *http.Request) (*principal, error) {
 	ident, secret, ok := r.BasicAuth()
 	if !ok || secret == "" || strings.TrimSpace(ident) == "" {
@@ -500,21 +538,29 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 	if r.Method == http.MethodPut && r.ContentLength > 0 && h.cfg.Quota != nil {
 		if u := auth.UserFrom(ctx); u != nil {
 			if err := h.cfg.Quota.CheckFileOn(ctx, u.ID, st.ID, r.ContentLength, r.ContentLength); err != nil {
-				if errors.Is(err, quota.ErrTenantQuotaExceeded) {
-					return http.StatusInsufficientStorage, "tenant storage quota exceeded"
-				}
-				return http.StatusInsufficientStorage, "quota exceeded"
+				return quotaAnswer(err)
 			}
+		}
+	}
+	if status, msg := h.plaintextRefused(r, st, rel); status != 0 {
+		return status, msg
+	}
+	if status, msg := h.noRoomForNew(r, st, rel); status != 0 {
+		return status, msg
+	}
+	switch r.Method {
+	case http.MethodPut, http.MethodDelete, "PROPPATCH":
+		if status, msg := h.afterRefusedSave(r, p, st, rel, nil, ""); status != 0 {
+			return status, msg
 		}
 	}
 
 	// MOVE/COPY also mutate the Destination.
 	if r.Method == "MOVE" || r.Method == "COPY" {
-		du, err := url.Parse(r.Header.Get("Destination"))
-		if err != nil || du.Path == "" {
+		if du, err := url.Parse(r.Header.Get("Destination")); err != nil || du.Path == "" {
 			return 0, "" // let the library produce its 400
 		}
-		dpath, inBase := basepath.Strip(basepath.From(ctx), du.Path)
+		dpath, inBase := destinationPath(r)
 		dname, drel, ok := splitDavPath(dpath)
 		if !inBase || !ok || dname == "" {
 			return http.StatusBadGateway, "destination outside /dav"
@@ -540,6 +586,9 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 				return http.StatusConflict, "destination storage not found"
 			}
 		}
+		if status, msg := h.afterRefusedSave(r, p, st, rel, dst, drel); status != 0 {
+			return status, msg
+		}
 		// Nor is anything moved or copied onto it: with Overwrite: T the
 		// library would delete it first.
 		if p.IsConfineRoot(dst.Name, drel) {
@@ -552,6 +601,9 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 			return http.StatusBadRequest, err.Error()
 		}
 		if status, msg := h.gateWrite(ctx, p, dst, drel, r.Method, true); status != 0 {
+			return status, msg
+		}
+		if status, msg := h.plaintextCarried(ctx, st, rel, dst, drel); status != 0 {
 			return status, msg
 		}
 		if r.Method == "COPY" {
@@ -584,8 +636,10 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 				return http.StatusServiceUnavailable, unavailText
 			}
 			for _, need := range perm.RelocateNeeds(st.ID, rel, st.ID, drel) {
-				if !set.AllowsAt(rel, need) || !set.AllowsAt(drel, need) {
-					return http.StatusForbidden, lacksPermission(need)
+				for _, at := range []string{rel, drel} {
+					if status, msg := lacksAt(ctx, set, at, need); status != 0 {
+						return status, msg
+					}
 				}
 			}
 			// Who may encrypt (internal/e2epolicy): a MOVE onto a key file's
@@ -611,6 +665,51 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 		}
 	}
 	return 0, ""
+}
+
+// destinationPath is the path a MOVE's or a COPY's Destination names, without
+// the base path; false when it names none under it.
+func destinationPath(r *http.Request) (string, bool) {
+	du, err := url.Parse(r.Header.Get("Destination"))
+	if err != nil || du.Path == "" {
+		return "", false
+	}
+	return basepath.Strip(basepath.From(r.Context()), du.Path)
+}
+
+// noRoomForNew refuses to make an empty file for an account with no room for a
+// single byte: an empty PUT, or a LOCK on a free name. It is how a program on
+// Windows opens a new file, and the one answer about the quota it is told; the
+// PUT of the content is refused after the program has closed the file. What is
+// there already is opened, and emptied, all the same.
+func (h *Handler) noRoomForNew(r *http.Request, st *model.Storage, rel string) (int, string) {
+	if h.cfg.Quota == nil || (r.Method != "LOCK" && (r.Method != http.MethodPut || r.ContentLength != 0)) {
+		return 0, ""
+	}
+	u := auth.UserFrom(r.Context())
+	if u == nil {
+		return 0, ""
+	}
+	full := h.cfg.Quota.CheckWriteOn(r.Context(), u.ID, st.ID, 1)
+	if full == nil {
+		return 0, ""
+	}
+	if drv, err := h.cfg.Resolver(st.ID); err != nil || storage.Exists(r.Context(), drv, rel) {
+		return 0, ""
+	}
+	return quotaAnswer(full)
+}
+
+// quotaAnswer is what the pre-gate answers for the quota's refusal: 507
+// (RFC 4331 §5), and 413 for one file over the account's own limit.
+func quotaAnswer(err error) (int, string) {
+	switch {
+	case errors.Is(err, quota.ErrFileTooLarge):
+		return http.StatusRequestEntityTooLarge, overLimitText
+	case errors.Is(err, quota.ErrTenantQuotaExceeded):
+		return http.StatusInsufficientStorage, "tenant storage quota exceeded"
+	}
+	return http.StatusInsufficientStorage, "quota exceeded"
 }
 
 // findStorage is the storage name refers to and what the caller may do on it,
@@ -684,6 +783,35 @@ func lacksPermission(p perm.Perm) string {
 	return "permission denied: your account lacks the " + string(p) + " permission"
 }
 
+// lacksAt refuses action need on rel to an account that may not take it: 403
+// that names the permission, or the file type a permission rule blocks
+// (acl.Set.BlockedExtension).
+//
+// ⚠ The blocked type is asked here, before the library runs, and not by the
+// FileSystem alone (canWrite). The library answered a LOCK with 200 and the
+// PUT after it with 404, so a program on Windows opened the file and never
+// heard that it was not saved; and it had put a MOVE's destination in the
+// trash by the time Rename refused the name (task #632).
+func lacksAt(ctx context.Context, set *acl.Set, rel string, need perm.Perm) (int, string) {
+	if set.Can(rel, need) {
+		return 0, ""
+	}
+	if set.AllowsAt(rel, need) {
+		if ext := set.BlockedExtension(rel); ext != "" {
+			return http.StatusForbidden, srvtext.Text(langFrom(ctx), "server.perm.blocked_extension", srvtext.Vars{"ext": ext})
+		}
+	}
+	return http.StatusForbidden, lacksPermission(need)
+}
+
+// langFrom is the language a refusal is said in: the account's.
+func langFrom(ctx context.Context) string {
+	if u := auth.UserFrom(ctx); u != nil {
+		return srvtext.Pick(u.Locale)
+	}
+	return srvtext.Pick()
+}
+
 // gateWrite enforces the write-side policy on one (storage, rel) target:
 // read-only flag → 403, missing driver capability → 403, ACL level below
 // editor → 403.
@@ -746,8 +874,10 @@ func (h *Handler) gateWrite(ctx context.Context, p *principal, st *model.Storage
 	if set.Effective(rel) < acl.LevelEditor {
 		return http.StatusForbidden, "insufficient permissions"
 	}
-	if need := davPerm(ctx, drv, method, rel, dest); need != "" && !set.AllowsAt(rel, need) {
-		return http.StatusForbidden, lacksPermission(need)
+	if need := davPerm(ctx, drv, method, rel, dest); need != "" {
+		if status, msg := lacksAt(ctx, set, rel, need); status != 0 {
+			return status, msg
+		}
 	}
 	// Who may encrypt (internal/e2epolicy): a request that CREATES an
 	// encrypted folder's key file or a `.fxe` needs the policy and

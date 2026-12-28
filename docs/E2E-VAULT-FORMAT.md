@@ -910,14 +910,17 @@ generation that is still kept.
 - `filex vault mount docs://Kasa [<mountpoint>]` unlocks the vault (the
   password on the terminal, `--password-stdin`, or `--recovery-key`), loads
   its latest generation, serves the tree from a **WebDAV server on 127.0.0.1**
-  (a random port, and a random 128-bit path prefix as its only credential),
+  (a random port, a random 128-bit path prefix and, except on Windows, a random
+  user name and password for this mount, asked for on every request),
   and asks the operating system to mount it - `net use` on Windows,
   `mount_webdav` on macOS, `gio mount` or davfs2 on Linux - or prints the
   address when it cannot. No cgo, no FUSE.
 - **Reading**: byte ranges, through a block cache.
 - **Writing** takes the lock at the **first write**, not when mounting:
   mounting to look must not stop anybody else writing. When somebody else
-  holds it, the write fails ("access denied") and the mount says who. From
+  holds it, the write fails ("access denied") and the mount says who; a
+  WebDAV `LOCK` that opens a file for writing counts as a write, its refresh
+  does not. From
   then on the session's ordinary rules apply: heartbeat, the person's idle
   time (after which the next write takes the lock again if it is free),
   collection after commits.
@@ -926,6 +929,12 @@ generation that is still kept.
   commits when **no write has come for 2 seconds, or the oldest change waiting
   is 5 seconds old**, whichever comes first. A crash in that window loses
   those writes, as a disk's write cache would. The command's help says so.
+- **A commit the server refuses for good** (a `4xx` that is neither a lost lock
+  nor a newer generation, or `507`) makes the mount refuse further changes with
+  that reason; it is tried again every 30 seconds. What a session gives up - at
+  a lost lock, or when the mount stops - is written to `~/.filex/unsaved` as a
+  vault of one generation: the vault's own key file, `v/idx`, `v/p`, under the
+  same keys. `filex decrypt` opens it.
 - **15 minutes with no file system operation** at all: it commits, releases
   the lock, unmounts and exits. An operation is something a person or a
   program does to the vault's files: reading a file's bytes, writing,

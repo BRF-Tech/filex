@@ -12,6 +12,7 @@
 // web/tests/deploy/chainSchedule.test.ts holds its shape.
 
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -609,7 +610,7 @@ export function buildPlan({ profile, lists, env = {}, src = path.resolve(CHAIN_D
     }
   });
 
-  const round = track.map((t) => ({
+  const round = splitRound(track, e2eParts(profile, env)).map((t) => ({
     ...t,
     name: `e2e-${t.name}`,
     needs: ['build'],
@@ -652,6 +653,78 @@ export function buildPlan({ profile, lists, env = {}, src = path.resolve(CHAIN_D
     pool: pool.map((j) => ({ ...j, io: ioOf(j) })),
     track: round.map((t, index) => ({ ...t, index, io: ioOf(t) })),
   };
+}
+
+/**
+ * CHAIN_E2E_PARTS: how many parts each whole-suite Playwright line is cut in
+ * (1, the default: none). The lines of one run go one at a time, so parts
+ * help where several runs share the list (scripts/chain/round.mjs, its arms),
+ * and there a red part costs its own minutes again, not its engine's.
+ */
+export function e2eParts(profile, env = {}) {
+  const v = String(env.CHAIN_E2E_PARTS ?? '').trim();
+  if (!v || v === '1') return 1;
+  if (!/^\d+$/.test(v) || Number(v) < 1 || Number(v) > 32) throw new Error(`CHAIN_E2E_PARTS=${v}: a whole number from 1 to 32`);
+  return profile === 'targeted' ? 1 : Number(v);
+}
+
+/** The browser list with every whole-suite Playwright line cut in `parts` (`<name>-<i>`, `--shard i/parts`). */
+export function splitRound(track, parts) {
+  if (parts <= 1) return track;
+  return track.flatMap((t) => {
+    if (t.shard || ioOf(t) !== 'heavy' || !PLAYWRIGHT_KINDS.includes(t.kind)) return [t];
+    return Array.from({ length: parts }, (_, i) => ({
+      ...t,
+      name: `${t.name}-${i + 1}`,
+      args: [...t.args, '--shard', `${i + 1}/${parts}`],
+      shard: { current: i + 1, total: parts },
+    }));
+  });
+}
+
+/**
+ * The plan cut down to the jobs `names` lists and the ones they need
+ * (run.mjs --jobs). A browser line keeps its `index`, and so its port. A name
+ * the plan does not have is refused: a job asked for and not run must not
+ * read as a green run.
+ */
+export function pickPlan(plan, names) {
+  const all = new Map([...plan.pool, ...plan.track].map((j) => [j.name, j]));
+  const unknown = names.filter((n) => !all.has(n));
+  if (unknown.length || names.length === 0) throw new Error(`--jobs: ${unknown.length ? `not in the ${plan.profile} plan: ${unknown.join(', ')}` : 'names no job'}`);
+  const keep = new Set();
+  const add = (n) => {
+    if (keep.has(n)) return;
+    keep.add(n);
+    for (const need of all.get(n).needs) add(need);
+  };
+  names.forEach(add);
+  const pool = plan.pool.filter((j) => keep.has(j.name));
+  const track = plan.track.filter((j) => keep.has(j.name));
+  return { ...plan, pool, track, partial: keep.size < all.size };
+}
+
+/**
+ * The plan as scripts/chain/round.mjs reads it, in the plan's order. `def` is
+ * a digest of what the job runs (its kind, tests, engines and arguments): a
+ * shard that got a new test file is another step under the same name, and its
+ * earlier green does not speak for it.
+ */
+export function planJson(plan) {
+  const row = (j, lane) => ({
+    name: j.name,
+    kind: j.kind,
+    lane,
+    needs: j.needs,
+    weight: j.weight,
+    expect: expectedMinutes(j),
+    def: crypto
+      .createHash('sha256')
+      .update(JSON.stringify([j.kind, j.env ?? {}, j.engines ?? [], Boolean(j.ds), j.args ?? []]))
+      .digest('hex')
+      .slice(0, 12),
+  });
+  return { schema: 1, profile: plan.profile, steps: [...plan.pool.map((j) => row(j, 'pool')), ...plan.track.map((j) => row(j, 'track'))] };
 }
 
 /**

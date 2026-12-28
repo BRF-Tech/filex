@@ -185,6 +185,17 @@ Token saved to /home/you/.filex/cli.yaml (0600)
   refuses a password sign-in from the CLI, and the CLI says so: create an API
   key in the browser (**Connections → API keys**) and use it with
   `FILEX_TOKEN` ([CI / scripts](#ci--scripts-no-config-file)).
+- ⚠ With `FILEX_TOKEN` set, every command uses that key and not the session the
+  login just saved; the login warns about it. Unset it to use the sign-in.
+
+**How long it lasts.** The saved session lasts 12 hours. It ends sooner when
+the person's password is changed in another browser, or an administrator resets
+their password or two-factor: the next command, and an open `filex mount` that
+uses it, get `401`. An API key does not end with a password: it works until its
+end date, until it is deleted under **Connections → API keys**, or until somebody
+ends all access of the account
+([what ends a sign-in](BACKEND.md#what-ends-a-sign-in)). That is why a key suits a
+script, and why a computer that is lost needs its key deleted.
 
 ### Multi-tenant servers: the realm
 
@@ -244,7 +255,10 @@ filex client upload build/report.pdf docs://ci-artifacts/
 
 Every remote argument uses the `adapter://relative/path` form, where the
 adapter is the storage name shown in the panel (e.g. `docs`, `s3-test`).
-`filex client ls` with no argument lists the adapters you can access.
+`filex client ls` with no argument lists the adapters you can access. An
+encrypted folder's key file is not in the list; `ls` says so on stderr, with the
+command that fetches it
+([why a copy needs it](E2E-ENCRYPTION.md#a-copy-that-opens-needs-the-key-file)).
 `..` segments are rejected client-side.
 
 ## Commands
@@ -664,6 +678,11 @@ filex mount Z:      # ⚠ Z: must be FREE - the letter is created, not reused
 
 Stop it by unmounting (`fusermount -u ~/filex`) or with Ctrl-C on Windows.
 
+A mount made with an API key goes on for as long as the key does, whatever happens
+to the person's password. On somebody's own computer, sign in with
+`filex client login` and leave `FILEX_TOKEN` unset: the mount then ends with
+that sign-in.
+
 > ⚠⚠ **It is not a sync.** Nothing is copied to this machine except a bounded
 > read cache, so a mount opens one file out of a hundred thousand without
 > downloading the rest - and nothing is available when you are offline. For
@@ -697,12 +716,13 @@ deletes the old copy. filex takes those steps for one save, so the document
 keeps its version history, shares and comments, and what it held becomes its
 newest version instead of a file in the trash
 ([TRASH-VERSIONING.md](TRASH-VERSIONING.md#programs-that-save-by-replacing-the-file)).
-When the new copy takes longer than two minutes to upload, the server may record
-it as a new document instead: the old one is then in the trash, with its history,
-shares and comments. Nothing is lost.
-A program that saves with one rename over the document gets an error on the
-mount: it renames through the explorer's rename, which refuses a name that is
-taken.
+How long the new copy takes to upload does not matter. When more than two minutes
+pass between the steps apart from that, the server records a new document
+instead: the old one is then in the trash, with its history, shares and comments.
+Nothing is lost.
+A program that saves with one rename over the document, or calls Windows'
+`ReplaceFile`, is the same to the document: the mount takes those steps for it.
+For a moment in between the document has no name, as in an Office save.
 
 ### Files other people work on
 
@@ -860,7 +880,10 @@ filex decrypt ./Kasa --generation 41 -o ./Kasa-41   # a vault's older state, sti
 folder from its parent in the web UI - the archive carries the folder's key
 file, `.filex-e2e.json`), or a single encrypted file. A subfolder or a single
 file downloaded on its own has no key file of its own: pass the encrypted
-folder's with `--marker`.
+folder's with `--marker`. A copy of the whole folder that has none was made by
+something that left it out: get it from the server
+(`filex client download "docs://Kasa/.filex-e2e.json" ./Kasa/`,
+[which copies have it](E2E-ENCRYPTION.md#a-copy-that-opens-needs-the-key-file)).
 
 **The password is never an argument.** It is asked for on the terminal without
 echo; with `--password-stdin` (or when stdin is a pipe) it is read as one line.
@@ -1068,21 +1091,35 @@ machine.
 ### `filex vault mount`
 
 The vault is served from a **WebDAV server on this machine** - `127.0.0.1`, a
-random port and a random 128-bit address that is its only key; the server
-refuses a request for any other host name - and the command asks the system to
+random port and a random 128-bit address; the server refuses a request for any
+other host name - and the command asks the system to
 mount it: `net use` on Windows, `mount_webdav` on macOS (at the folder you
 name, or `~/filex-vaults/<vault>`), GNOME's `gio mount` on Linux, or davfs2 at
 the folder you name (davfs2 needs root, or a `user` line for the address in
 `/etc/fstab`). When none of that works it prints the address for a WebDAV
 client. No FUSE, nothing to install.
 
+- **On macOS and Linux the server also asks for a user name and a password**,
+  random and made for this one mount: the other accounts of the computer can see
+  the address of a mounted drive, and the address alone opens nothing. The
+  command gives them to the system itself; you never type them. When you connect
+  a WebDAV client yourself (`--no-os-mount`, or a system that could not mount),
+  the command names a file that holds them, a line each; only your account can
+  read it, and it is deleted when the command ends. On Windows the address stays
+  the only key: Windows' WebDAV client does not send a password to a server
+  without https unless an administrator changes a setting.
+- **"Open with filex" does not open a document from the mount.** The desktop app
+  would put a working copy of it on the server, unencrypted. It says so and
+  sends nothing; open the document in a program on this computer, or open the
+  vault in the filex window. Files you upload yourself are not held back.
 - **Reading takes no lock.** Files are read in byte ranges and kept as
   decrypted 1 MiB chunks in a small cache (`--cache-chunks`). While the mount
   does not write, it follows what others commit (it asks the server every 30
   seconds).
 - **The first change takes the vault's write lock** - not the mount: mounting
   to look never stops anybody else from writing. When somebody else holds the
-  lock, the change fails with "access denied" and the command says who. The
+  lock, the change fails with "access denied" and the command says who; a
+  program that opens a file for writing is refused at once. The
   lock goes back after your idle time (the setting in the web app, 3 minutes
   unless you changed it); the next change takes it again if it is free.
 - ⚠ **Saved is not committed here.** The system writes file by file and waits
@@ -1097,7 +1134,19 @@ client. No FUSE, nothing to install.
   the same at once.
 - **Lost lock.** When the server ends the lock (your idle time, the owner broke
   it, the connection was gone for 45 seconds), what was not committed yet is
-  dropped and listed on the terminal; the mount shows the last committed state.
+  listed on the terminal and kept on this computer (below); the mount shows the
+  last committed state.
+- **When the server refuses what was saved** (no room, no permission, a storage
+  made read-only), the terminal says why and every further change is refused
+  with that reason, so the next save fails in the program. The mount tries
+  again every 30 seconds and takes changes again once it is stored. When the
+  server says beforehand that there is not enough room, nothing is uploaded;
+  what a refused save did upload is deleted again.
+- **What never reaches the vault is kept**, encrypted, in
+  `~/.filex/unsaved/<time> <vault> …`. It is a small vault of its own with the
+  same password: `filex decrypt "<that folder>"` opens it. A file still being
+  written when the mount stopped is only named. The command then ends with an
+  error instead of "Saved, locked and unmounted."
 - `.DS_Store`, `._*`, `Thumbs.db` and `desktop.ini` are kept in the mount's
   memory and never written to the vault.
 - A damaged newest state, or a vault written by a newer filex, is mounted
@@ -1117,7 +1166,7 @@ client. No FUSE, nothing to install.
 | `--read-only` | never write: the write lock is never taken |
 | `--cache-chunks` | how many decrypted 1 MiB chunks to keep in memory (default 32) |
 | `--spool-dir` | where written files wait for their commit (default: the system temp folder) |
-| `--no-os-mount` | do not ask the system to mount it: print the address |
+| `--no-os-mount` | do not ask the system to mount it: print the address, and on macOS and Linux the file with the login |
 | `--debug` | log every WebDAV request |
 | `--recovery-key`, `--password-stdin`, `--url`, `--token` | as for `filex decrypt` |
 

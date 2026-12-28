@@ -58,7 +58,7 @@ func TestDeviceTokenOnEveryEngine(t *testing.T) {
 			var done auth.DeviceSignOut
 			require.NoError(t, store.WithTx(ctx, func(ctx context.Context) error {
 				var err error
-				done, err = auth.SignOutDevices(ctx, store, me.ID, desk)
+				done, err = auth.SignOutDevices(ctx, store, me.ID, desk, false)
 				return err
 			}))
 			require.Equal(t, 1, done.Devices)
@@ -67,7 +67,7 @@ func TestDeviceTokenOnEveryEngine(t *testing.T) {
 
 			// The phone's own row is gone and its folder's was still known for
 			// what it is; from nowhere, the desktop goes too.
-			done, err = auth.SignOutDevices(ctx, store, me.ID, nil)
+			done, err = auth.SignOutDevices(ctx, store, me.ID, nil, false)
 			require.NoError(t, err)
 			require.Equal(t, []int64{desk.ID}, done.KeyIDs)
 			left, err := store.ListAPITokensByUser(ctx, me.ID)
@@ -118,7 +118,7 @@ func TestDeviceToken_MintAgainstSignOutOnEveryEngine(t *testing.T) {
 						if err := store.UpdateUserPassword(ctx, me.ID, after); err != nil {
 							return err
 						}
-						_, err := auth.SignOutDevices(ctx, store, me.ID, nil)
+						_, err := auth.SignOutDevices(ctx, store, me.ID, nil, false)
 						return err
 					})
 				}()
@@ -193,7 +193,7 @@ func TestDeviceToken_AFolderWhosePhoneIsGone(t *testing.T) {
 	require.NoError(t, err)
 	row, err := store.CreateAPIToken(ctx, &model.APIToken{UserID: me.ID, Label: "folder", TokenHash: "h", Scopes: "read", DeviceTokenID: 4711})
 	require.NoError(t, err)
-	done, err := auth.SignOutDevices(ctx, store, me.ID, nil)
+	done, err := auth.SignOutDevices(ctx, store, me.ID, nil, false)
 	require.NoError(t, err)
 	require.Equal(t, []int64{row.ID}, done.KeyIDs)
 	require.Zero(t, done.Devices)

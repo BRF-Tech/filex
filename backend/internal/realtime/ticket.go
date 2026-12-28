@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"sync"
 	"time"
+
+	"github.com/brf-tech/filex/backend/internal/auth"
 )
 
 // Ticket is a short-lived, single-use grant that authenticates one WebSocket
@@ -36,6 +38,11 @@ type Ticket struct {
 	// X-Filex-Root header). Empty adapter = unconfined.
 	ConfineAdapter string
 	ConfineRel     string
+	// SignIn is the credential the ticket was asked with: the ticket and the
+	// socket it opens end with it.
+	SignIn auth.HeldSignIn
+	// TokenID is the API token that minted the ticket, 0 for a session.
+	TokenID int64
 }
 
 // OneShot is an in-memory store of short-lived, single-use tickets that

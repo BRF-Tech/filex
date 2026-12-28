@@ -238,6 +238,19 @@ describe('push on this device: on every start, and on sign-out', () => {
     expect(server.api.subscribe).toHaveBeenCalledTimes(1);
   });
 
+  it('a browser the server forgot while its own subscription stands is told of again', async () => {
+    // A changed password: the server forgets every browser of the account.
+    const sub = fakeSubscription('https://fcm.googleapis.com/fcm/send/mine', KEY_A);
+    const browser = fakeBrowser('granted', sub);
+    browser.store.set(`${WEB_PUSH_NOTE_KEY}.7`, '1');
+    const server = fakeServer();
+    expect((await flowFor(browser, server).state()).on).toBe(false);
+    await flowFor(browser, server).reconcile();
+    expect(server.api.subscribe).toHaveBeenCalledWith(expect.objectContaining({ endpoint: sub.endpoint }));
+    expect(sub.unsubscribe).not.toHaveBeenCalled();
+    expect((await flowFor(browser, server).state()).on).toBe(true);
+  });
+
   it('the note is per person: another account on this browser is not subscribed', async () => {
     const browser = fakeBrowser('granted');
     browser.store.set(`${WEB_PUSH_NOTE_KEY}.7`, '1');

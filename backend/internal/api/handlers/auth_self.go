@@ -32,7 +32,6 @@ import (
 	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/identity"
-	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
 	"github.com/brf-tech/filex/backend/internal/sealstore"
 	"github.com/brf-tech/filex/backend/internal/tenant"
@@ -293,13 +292,17 @@ type passwordReq struct {
 	// but the one asking (auth.SignOutDevices), and every browser session but
 	// this one. Left out, or false: the apps stay signed in.
 	SignOutDevices bool `json:"sign_out_devices"`
+	// EndAllAccess is SignOutDevices and everything else that opens the
+	// account: API keys, connected apps, SSH keys, S3 keys, NFS exports.
+	EndAllAccess bool `json:"end_all_access"`
 }
 
 // ChangePassword verifies the old password then writes a new bcrypt hash
 // and revokes other sessions to force re-login. With sign_out_devices it also
 // signs the connected phones and computers out and answers how many
-// (`devices_signed_out`), and how many other keys still work (`keys_left`,
-// and SSH public keys apart: `ssh_keys_left`).
+// (`devices_signed_out`), and what still opens the account (`keys_left`,
+// `ssh_keys_left`, `s3_keys_left`, `nfs_exports_left`). end_all_access ends
+// those as well.
 func (h *AuthSelf) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
 	if u == nil {
@@ -338,73 +341,81 @@ func (h *AuthSelf) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "ChangePassword", err)
 		return
 	}
-	if !req.SignOutDevices {
-		if err := h.Store.UpdateUserPassword(r.Context(), u.ID, hash); err != nil {
-			writeInternal(w, r, "ChangePassword", err)
-			return
-		}
-		// Revoke other sessions; keep current.
-		if c, err := r.Cookie(authlocal.SessionCookieName); err == nil {
-			_ = h.Store.DeleteSessionsForUser(r.Context(), u.ID, c.Value)
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-		return
-	}
-	done, err := setPassword(r, h.Store, h.Protocols, u.ID, hash, true)
+	c := ownSignInChange(r, h.Store, u.ID)
+	c.EndAll = req.EndAllAccess
+	c.BrowsersOnly = !req.SignOutDevices && !req.EndAllAccess
+	c.Write = func(ctx context.Context) error { return h.Store.UpdateUserPassword(ctx, u.ID, hash) }
+	done, err := changeAndSignOut(r, h.Store, h.Protocols, c)
 	if err != nil {
 		writeInternal(w, r, "ChangePassword", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "devices_signed_out": done.Devices, "keys_left": done.KeysLeft,
-		"ssh_keys_left": done.SSHKeysLeft,
-	})
+	if c.BrowsersOnly {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
+	writeJSON(w, http.StatusOK, signOutAnswer(map[string]any{"ok": true}, done, req.EndAllAccess))
 }
 
 // setPassword writes userID's new password hash and signs the account out
-// everywhere: every browser session and every connected phone and computer
-// (auth.SignOutDevices). All of it or nothing: a password that changed while
-// the devices stayed signed in would be an answer nobody can read.
+// everywhere (changeAndSignOut).
 //
 // own: the caller's own account. The session and the key the request came with
 // stay; for anybody else's nothing does.
-func setPassword(r *http.Request, store db.Store, protocols *protocolauth.Resolver, userID int64, hash string, own bool) (auth.DeviceSignOut, error) {
-	return changeAndSignOut(r, store, protocols, userID, own, func(ctx context.Context) error {
-		return store.UpdateUserPassword(ctx, userID, hash)
-	})
+func setPassword(r *http.Request, store db.Store, protocols *protocolauth.Resolver, userID int64, hash string, own, endAll bool) (auth.DeviceSignOut, error) {
+	c := auth.SignInChange{UserID: userID}
+	if own {
+		c = ownSignInChange(r, store, userID)
+	}
+	c.EndAll = endAll
+	c.Write = func(ctx context.Context) error { return store.UpdateUserPassword(ctx, userID, hash) }
+	return changeAndSignOut(r, store, protocols, c)
 }
 
-// changeAndSignOut makes a change to how userID signs in and signs the account
-// out everywhere with it, all of it or nothing (setPassword; own is its own).
-func changeAndSignOut(r *http.Request, store db.Store, protocols *protocolauth.Resolver, userID int64, own bool, change func(context.Context) error) (auth.DeviceSignOut, error) {
-	session := ""
-	var keep *model.APIToken
-	if own {
-		if c, err := r.Cookie(authlocal.SessionCookieName); err == nil {
-			session = c.Value
-		}
-		keep = auth.TokenFrom(r.Context())
-	}
-	var done auth.DeviceSignOut
-	err := store.WithTx(r.Context(), func(ctx context.Context) error {
-		if err := change(ctx); err != nil {
-			return err
-		}
-		if err := store.DeleteSessionsForUser(ctx, userID, session); err != nil {
-			return err
-		}
-		var err error
-		done, err = auth.SignOutDevices(ctx, store, userID, keep)
-		return err
-	})
+// ownSignInChange is a change the person makes to their own account: the one
+// sign-in the request came with stays, a browser session or a key. A request
+// made with a key keeps no browser signed in.
+func ownSignInChange(r *http.Request, store db.Store, userID int64) auth.SignInChange {
+	return auth.SignInChange{UserID: userID, Session: signInOf(r, store).Session, Keep: auth.TokenFrom(r.Context())}
+}
+
+// changeAndSignOut makes a change to how an account signs in and signs it out
+// everywhere with it (auth.ChangeSignIn), then hangs up on what the ended
+// credentials had open.
+func changeAndSignOut(r *http.Request, store db.Store, protocols *protocolauth.Resolver, c auth.SignInChange) (auth.DeviceSignOut, error) {
+	done, err := auth.ChangeSignIn(r.Context(), store, c)
 	if err != nil {
 		return auth.DeviceSignOut{}, err
 	}
-	for _, id := range done.KeyIDs {
-		protocolauth.KickCredential(protocols, protocolauth.KickToken, id)
+	protocolauth.KickCredential(protocols, protocolauth.KickPassword, c.UserID)
+	for kind, ids := range map[protocolauth.CredKind][]int64{
+		protocolauth.KickToken:     done.KeyIDs,
+		protocolauth.KickSSHKey:    done.SSHKeyIDs,
+		protocolauth.KickAccessKey: done.S3KeyIDs,
+		protocolauth.KickExport:    done.NFSExportIDs,
+	} {
+		for _, id := range ids {
+			protocolauth.KickCredential(protocols, kind, id)
+		}
 	}
-	auth.AddAuditDetail(r.Context(), "devices_signed_out", done.Devices)
+	for key, v := range done.AuditDetail(c) {
+		auth.AddAuditDetail(r.Context(), key, v)
+	}
 	return done, nil
+}
+
+// signOutAnswer adds to out what a sign-out did: the devices, what still opens
+// the account, and what ending all access took when it was asked for.
+func signOutAnswer(out map[string]any, done auth.DeviceSignOut, endAll bool) map[string]any {
+	out["devices_signed_out"] = done.Devices
+	out["keys_left"] = done.KeysLeft
+	out["ssh_keys_left"] = done.SSHKeysLeft
+	out["s3_keys_left"] = done.S3KeysLeft
+	out["nfs_exports_left"] = done.NFSExportsLeft
+	if endAll {
+		out["access_ended"] = done.Ended
+	}
+	return out
 }
 
 // TotpEnroll generates a new pending secret + QR SVG + recovery codes.

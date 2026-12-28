@@ -318,6 +318,23 @@ function place(): void {
   );
 }
 
+/* The box moves without the window changing its size: a button of the bar that
+ * comes later pushes it aside, and the panel stayed where the box had been. No
+ * observer reports a move, so its place is read while the panel is open. */
+let following: ReturnType<typeof setInterval> | undefined;
+watch(open, (now) => {
+  clearInterval(following);
+  if (!now) return;
+  let was: DOMRect | undefined;
+  following = setInterval(() => {
+    const at = trigger.value?.getBoundingClientRect();
+    if (!at || (was && at.left === was.left && at.right === was.right && at.bottom === was.bottom)) return;
+    was = at;
+    place();
+  }, 200);
+});
+onBeforeUnmount(() => clearInterval(following));
+
 const layerStyle = computed<Record<string, string | undefined>>(() => {
   const style: Record<string, string | undefined> = { zIndex: String(z.value) };
   if (pos.value) {

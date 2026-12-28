@@ -8,6 +8,7 @@
 
 import { net } from 'electron';
 
+import { OpenVaultError, inOpenVault } from './open-vault.js';
 import { serverUrl } from './server-url.js';
 import {
   OFFICE_MIME_TYPES,
@@ -372,6 +373,8 @@ export async function ensureScratchDir(ctx: RemoteContext, storage: string): Pro
  * ⚠ Read a part at a time from the file and held to that version
  * (openwith.ts DocumentReader): saved again meanwhile, it is
  * SourceChangedError and nothing is committed. Memory is one part.
+ *
+ * ⚠ A document in an open vault is OpenVaultError, and nothing of it is sent.
  */
 export async function sendWorkingCopy(
   ctx: RemoteContext,
@@ -380,6 +383,7 @@ export async function sendWorkingCopy(
   doc: { path: string; version: LocalVersion },
   opts: { limitBytes?: number } = {},
 ): Promise<void> {
+  if (await inOpenVault(doc.path)) throw new OpenVaultError(doc.path);
   const src = await openDocument(doc.path, doc.version);
   try {
     await sendDocument(

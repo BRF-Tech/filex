@@ -129,6 +129,13 @@ function transient(e: unknown): boolean {
   return r.status === 502 || r.status === 503 || r.status === 504;
 }
 
+/** The membership is over for this page: the relay ended it, or the person was
+ *  signed out (401). Not asked again; what was not placed stays kept. */
+function over(e: unknown): boolean {
+  const r = refusalOf(e);
+  return r?.code === 'coedit_gone' || r?.status === 401;
+}
+
 /** WebSocket.OPEN. */
 const OPEN = 1;
 
@@ -538,11 +545,11 @@ export class CoEditSession {
           quiet++;
           continue;
         }
-        if (ref?.code === 'coedit_gone') {
+        if (over(e)) {
           // The membership ended with the change unplaced: it stays kept,
           // for the next opening to send.
           this.gone();
-          throw coeditFailure(e);
+          throw new BridgeFailure('unavailable', 'gone');
         }
         await forget();
         throw coeditFailure(e);
@@ -742,7 +749,7 @@ export class CoEditSession {
       const r = await this.transport.call(this.sid, 'ticket', { client: this.me.client, token: this.token });
       this.connect(String(r.url ?? ''), String(r.ticket ?? ''));
     } catch (e) {
-      if (refusalOf(e)?.code === 'coedit_gone') {
+      if (over(e)) {
         this.gone();
         return;
       }

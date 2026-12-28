@@ -9,6 +9,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -16,6 +17,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/secretbox"
+	"github.com/brf-tech/filex/backend/internal/waitline"
 )
 
 // ErrExpired is returned by Resolve when a share is past its TTL or
@@ -59,6 +61,11 @@ type Service struct {
 	// Never nil: NewService gives it a keyless Box, which refuses to Seal and
 	// therefore degrades honestly on an instance with no key configured.
 	box *secretbox.Box
+
+	// pinMu guards pinLine: the PINs being compared, one at a time per link,
+	// and the ones waiting for that (pin.go CheckPIN).
+	pinMu   sync.Mutex
+	pinLine waitline.Line[int64]
 }
 
 // NewService constructs a share Service.

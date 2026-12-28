@@ -284,8 +284,13 @@ personal API key with `write`) may use them for its own account.
 
 Creating, changing and a new key need `access.api`; a request with an API key
 needs the key's `write` and a folder inside its `root:` - a key makes no
-credential wider than itself. Deleting needs nothing. Somebody else's uploader
-answers `404`, like one that does not exist.
+credential wider than itself. An uploader's key does not expire, so an API key
+that expires cannot create an uploader or give one a new key (`403`, `reason:
+"token_ceiling"`): do it signed in, or with a key that has no expiry. Deleting
+needs neither the permission nor `write`. Somebody else's uploader answers
+`404`, like one that does not exist, and so does one of your own outside the
+`root:` of the key that asks: such a key lists, changes and deletes only the
+uploaders whose folder is inside it.
 
 ---
 

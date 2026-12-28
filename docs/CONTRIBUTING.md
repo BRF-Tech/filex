@@ -749,6 +749,60 @@ list in the same line format - for a one-off run, never as a second list kept
 beside `scripts/test-shards.json`. Every setting, with its default, is in
 `scripts/chain/chain.env.example`.
 
+### The whole chain on a throwaway server
+
+A server rented for a day has more processors and memory than one chain uses,
+and a red in its third hour must not cost the first two again. `run.sh round`
+runs the same steps in several **arms** side by side, keeps every step's
+result with its commit, and carries on after a fix (#627):
+
+```bash
+# on your machine: send a commit to the server, check it, write DIR/round
+node scripts/chain/round.mjs install --ssh root@server --root /srv/filex-round --packages
+# on the server
+/srv/filex-round/round --plan        # the steps by arm; runs nothing
+/srv/filex-round/round               # every step: a new cycle
+/srv/filex-round/round --resume      # after a fix (install the new commit first): what has not passed yet
+/srv/filex-round/round --final       # once everything has passed: the last pass, on the last commit
+/srv/filex-round/round --only 'go-.*,web' # these steps only
+/srv/filex-round/round --summary     # where every step stands; runs nothing
+```
+
+On a machine that has the repository, `bash scripts/chain/run.sh round` takes
+the same options, and `--commit REV` tests another commit than the one
+checked out.
+
+**The order of work.** Start the list. A red does not stop the other steps.
+Fix it, commit, send the commit and `--resume`: only the steps with no green
+in this cycle run, not the ones that passed on the commit before. When every
+step has passed once, `--final` runs, on the last commit, every step whose
+green is on an earlier one: the list from its start to where it was last
+stuck. A red there is fixed the same way. Only a list that is green on one
+commit goes to GitHub.
+
+**The steps** are the plan's (`run.mjs --plan-json`, asked of the commit under
+test), so there is no second list. A shard whose tests changed is open again
+under its old name. `CHAIN_E2E_PARTS=N` cuts each whole-suite Playwright line
+in N parts, which the arms share; keep it the same through a cycle.
+
+**The arms.** Each is a `run.mjs` of its own, on a checkout of its own, with an
+equal share of the processors (`--cpus`) and the memory (`--mem`), and each
+runs the build again, for its own tree. `--arms N` sets how many (default: one
+per 4 processors and 10 GiB, at most 4). A round holds `CHAIN_LOCK` like a run
+does.
+
+**What it says at the end**: a line per step with the commit it is green on,
+then what is red, skipped, stopped, never run, or green only on an earlier
+commit. Exit 0 means every step green on the commit; 1 a red; 4 nothing red
+but the list is not complete; 130 stopped (`--max-min N` stops a round by
+itself, and a stopped step is not a red one). `CHAIN_REQUIRE_APPS=0` lets
+browser specs skip themselves, so such a list is never called green. Under
+`$CHAIN_ROOT/round/`: `ledger.jsonl`, `rounds/<id>/summary.json`, and each
+arm's runs with their logs.
+
+What it does not run is what the chain does not run: Windows and macOS, the
+image builds and the public export's own checks stay with GitHub.
+
 ### An embargoed fix
 
 A fix for a hole in a released version lives on `sec/<name>` in the

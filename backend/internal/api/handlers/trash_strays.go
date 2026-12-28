@@ -212,7 +212,7 @@ func (h *Trash) StraysRestore(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := detachedMutation(r.Context())
 	defer cancel()
 	sy := protocolsync.New(h.Store, h.Index, nil, "").WithResolver(h.Service.Resolver)
-	ask := askStorage(ctx, h.Service.Resolver, st.ID).remembered()
+	ask := askStorage(ctx, h.Service.Resolver, st.ID).Remembered()
 	ans := strayAnswer{Failures: []strayFailure{}}
 	wait := r.Context()
 	// An encrypted folder's key file goes first: its folder is empty then, and
@@ -263,7 +263,7 @@ func (h *Trash) StraysRestore(w http.ResponseWriter, r *http.Request) {
 		ans.did(key)
 		if keyFileFirst(key) == 0 {
 			// Its folder is an encrypted one now; what was remembered is not so.
-			ask = askStorage(ctx, h.Service.Resolver, st.ID).remembered()
+			ask = askStorage(ctx, h.Service.Resolver, st.ID).Remembered()
 		}
 	}
 	h.Service.TidyStrays(ctx, st.ID, ans.keys)

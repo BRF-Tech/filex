@@ -254,6 +254,10 @@ func (h *Share) HandleBrowseFile(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, share.ErrLocked):
 			http.Error(w, "pin locked, try again later", http.StatusTooManyRequests)
 			return
+		case errors.Is(err, share.ErrPinBusy):
+			w.Header().Set("Retry-After", "3")
+			http.Error(w, "too many PINs at this moment, try again in a few seconds", http.StatusServiceUnavailable)
+			return
 		case err != nil:
 			http.Error(w, "pin required", http.StatusUnauthorized)
 			return

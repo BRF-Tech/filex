@@ -3,6 +3,7 @@ package handlers_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"mime"
 	"net/http"
 	"net/http/httptest"
@@ -36,6 +37,7 @@ func newWSFixture(t *testing.T, user *model.User) (string, *realtime.Hub, db.Sto
 		ConfigJSON: json.RawMessage(`{"root":"/tmp/ws-test"}`),
 	})
 	require.NoError(t, err)
+	seedWSUsers(t, store)
 
 	hub := realtime.NewHub()
 	wsh := handlers.NewWS(store, nil, hub, nil, "") // nil ACL → allow (RBAC covered elsewhere)
@@ -46,6 +48,17 @@ func newWSFixture(t *testing.T, user *model.User) (string, *realtime.Hub, db.Sto
 	t.Cleanup(srv.Close)
 
 	return "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/ws", hub, store
+}
+
+// seedWSUsers stores the accounts the fixtures connect as (ids 1 to 9): what a
+// socket may listen to is asked of the account's row.
+func seedWSUsers(t *testing.T, store db.Store) {
+	t.Helper()
+	for i := 1; i <= 9; i++ {
+		u, err := store.CreateUser(context.Background(), fmt.Sprintf("u%d@ws.test", i), "x", model.RoleUser, "en", "UTC")
+		require.NoError(t, err)
+		require.EqualValues(t, i, u.ID)
+	}
 }
 
 func wsSend(t *testing.T, conn *websocket.Conn, v any) {
@@ -191,6 +204,7 @@ func newWSTicketFixture(t *testing.T) (string, *realtime.Hub, db.Store, *realtim
 		ConfigJSON: json.RawMessage(`{"root":"/tmp/ws-test"}`),
 	})
 	require.NoError(t, err)
+	seedWSUsers(t, store)
 
 	tickets := realtime.NewTicketStore()
 	hub := realtime.NewHub()

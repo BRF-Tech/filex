@@ -186,6 +186,8 @@ export function instrumentPage(page: Page): { collect: () => ViewerErrorSink; di
   const onRequestFailed = (req: import('@playwright/test').Request) => {
     const url = req.url();
     if (!/\/admin\/assets\/.*\.js|api\.js$/.test(url)) return;
+    // Firefox's word for a request the page itself dropped by going on.
+    if (req.failure()?.errorText === 'NS_BINDING_ABORTED') return;
     sink.failedAssets.push(`${req.failure()?.errorText ?? 'failed'} ${url}`);
   };
 

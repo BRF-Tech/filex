@@ -22,7 +22,7 @@ const descriptors: StorageDriverDescriptor[] = [
     fields: [
       { key: 'bucket', type: 'string', label: 'Bucket', i18n_key: 'storages.fields.bucket', required: true, secret: false, placeholder: 'my-bucket' },
       { key: 'prefix', type: 'string', label: 'Prefix', i18n_key: 'storages.fields.prefix', required: true, secret: false, root: true, monospace: true },
-      { key: 'secret_key', type: 'password', label: 'Secret key', i18n_key: 'storages.fields.secretKey', required: false, secret: true },
+      { key: 'secret_key', type: 'password', label: 'Secret key', i18n_key: 'storages.fields.secretKey', required: false, secret: true, tenant_editable: true },
       { key: 'path_style', type: 'bool', label: 'Use path-style URLs', i18n_key: 'storages.fields.pathStyle', required: false, secret: false, default: true },
       { key: 'disable_presign', type: 'bool', label: 'Stream transfers through filex', i18n_key: 'storages.fields.disablePresign', required: false, secret: false, advanced: true },
     ],
@@ -124,6 +124,15 @@ describe('StorageDriverFields', () => {
     const w = await ready(mountFields('sftp', { base_path: '/srv/files' }));
     const values = w.findAll('input').map((i) => (i.element as HTMLInputElement).value);
     expect(values).toContain('/srv/files');
+  });
+
+  it('shows where the storage points without letting a tenant administrator change it', async () => {
+    const w = await ready(mountFields('s3', { bucket: 'b', prefix: 'p' }));
+    const disabled = () => w.findAll('input').map((i) => (i.element as HTMLInputElement).disabled);
+    expect(disabled(), 'the operator changes everything').toEqual([false, false, false]);
+    await w.setProps({ locationLocked: true });
+    expect(disabled(), 'bucket and prefix are locked, the secret key is not').toEqual([true, true, false]);
+    expect(w.find('[data-testid="storage-location-locked"]').text()).toBe(en.storages.locationLocked);
   });
 
   it('says so when the catalogue has nothing for a driver', async () => {

@@ -196,6 +196,16 @@ survives a closed tab. It is deleted after **Keep conversations** days (30 by
 default) counted from its last use - swept every hour - and the person can
 delete one or all of theirs at any time.
 
+A caller limited to a folder - a person's API key with a
+[`root:`](MCP.md#root-confinement), or a request with `X-Filex-Root` - has only
+the conversations that were used inside that folder: it lists, opens,
+continues, undoes and deletes those, and any other answers `404`, like one that
+does not exist. Deleting all of them deletes those alone. A conversation that
+is then continued without the limit, or from a wider folder, is the wider
+caller's from there on: it may hold what they read. A conversation from before
+0.75.1 does not say where it was used, so no limited caller has it. Signed in, or
+with a key that is not limited, the person has all of theirs.
+
 ## Limits
 
 | Setting | Default | What it bounds |
@@ -219,7 +229,7 @@ forwards `/api/files/*` reaches them):
 |---|---|
 | `GET /api/files/assistant` | the state for this person, provider and model, retention, their choice |
 | `PUT /api/files/assistant/prefs` | `{confirm_all}` |
-| `GET /api/files/assistant/conversations` | their conversations |
+| `GET /api/files/assistant/conversations` | their conversations (a caller limited to a folder: those used inside it, here and on every route below) |
 | `DELETE /api/files/assistant/conversations` | all of them, gone |
 | `GET /api/files/assistant/conversations/{id}` | one, as the panel draws it |
 | `DELETE /api/files/assistant/conversations/{id}` | one, gone |

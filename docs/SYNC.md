@@ -653,6 +653,28 @@ also means a full check walks the server tree once, not twice.
 
 ---
 
+## Encrypted folders
+
+An [end-to-end encrypted folder](E2E-ENCRYPTION.md) syncs as the server holds
+it: sealed files, and its key file, `.filex-e2e.json`, without which the copy
+[cannot be opened by anyone](E2E-ENCRYPTION.md#a-copy-that-opens-needs-the-key-file).
+Before 0.75.1 the key file was left out; the first run of 0.75.1 or later brings
+it, also from an older server. Check a copy with `filex decrypt`.
+
+The key file does not follow every rule of the others:
+
+- Deleted here on its own, it **comes back**; the server's is never deleted for
+  it. With the whole folder deleted here, it goes with the folder.
+- When the key file here and the one on the server differ, with changes on both sides or
+  no history to tell by, **both stay as they are** and every run says so. The server's is
+  the one that opens the files there: move yours out of the folder, and the
+  next run brings the server's.
+- When the server cannot say what the key file is, nothing is done about it, and
+  a refusal is reported: "not told" is never read as "deleted".
+
+A pair of a folder **inside** the encrypted one has no key file to copy: keep
+one yourself and pass it with `filex decrypt --marker`.
+
 ## What is not synced
 
 - The engine's own state (`.filex-sync`), or it would sync its bookkeeping,

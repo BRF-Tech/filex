@@ -21,6 +21,10 @@ package handlers
 // that talk to a model answer 404 (`assistant_off`, `assistant_not_configured`);
 // without the permission 403. A person's own history can be deleted, and
 // their choice changed, whatever the state.
+//
+// ⚠⚠ A caller confined to a folder (a key's `root:`, X-Filex-Root) has only
+// the conversations used inside it, on every route (assistantConv.within):
+// the rest answer like one that does not exist.
 
 import (
 	"context"
@@ -30,6 +34,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -200,6 +205,41 @@ func (h *Assistant) SetPrefs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, p)
 }
 
+// assistantListMax is the most conversations List answers.
+const assistantListMax = 100
+
+// reachable is the conversations of u the caller may have, the latest first,
+// at most limit, their state left out. ⚠ For a confined caller each one is
+// read to see where it was used, and the limit counts the ones they may have:
+// a hundred others in front of theirs must not hide it.
+func (h *Assistant) reachable(ctx context.Context, u *model.User, limit int) ([]*model.AssistantConversation, error) {
+	out := []*model.AssistantConversation{}
+	if _, confined := callerRoot(ctx); !confined {
+		rows, err := h.Store.ListAssistantConversations(ctx, u.ID, limit)
+		return append(out, rows...), err
+	}
+	rows, err := h.Store.ListAssistantConversations(ctx, u.ID, math.MaxInt32)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if len(out) >= limit {
+			break
+		}
+		full, err := h.Store.GetAssistantConversation(ctx, u.ID, row.ID)
+		if err != nil {
+			return nil, err
+		}
+		if full == nil {
+			continue
+		}
+		if conv, err := parseAssistantConv(full.State); err == nil && conv.within(ctx) {
+			out = append(out, row)
+		}
+	}
+	return out, nil
+}
+
 // List is the caller's conversations, the latest first.
 func (h *Assistant) List(w http.ResponseWriter, r *http.Request) {
 	_, u, ok := h.gate(w, r, true)
@@ -207,21 +247,34 @@ func (h *Assistant) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.maybeSweep(r.Context())
-	rows, err := h.Store.ListAssistantConversations(r.Context(), u.ID, 100)
+	rows, err := h.reachable(r.Context(), u, assistantListMax)
 	if err != nil {
 		writeInternal(w, r, "List", err)
 		return
 	}
-	if rows == nil {
-		rows = []*model.AssistantConversation{}
-	}
 	writeJSON(w, http.StatusOK, map[string]any{"conversations": rows})
 }
 
-// DeleteAll removes every conversation of the caller.
+// DeleteAll removes every conversation of the caller; for a confined one,
+// every conversation they may have (reachable).
 func (h *Assistant) DeleteAll(w http.ResponseWriter, r *http.Request) {
 	_, u, ok := h.gate(w, r, false)
 	if !ok {
+		return
+	}
+	if _, confined := callerRoot(r.Context()); confined {
+		rows, err := h.reachable(r.Context(), u, math.MaxInt32)
+		if err != nil {
+			writeInternal(w, r, "DeleteAll", err)
+			return
+		}
+		for _, row := range rows {
+			if _, err := h.Store.DeleteAssistantConversation(r.Context(), u.ID, row.ID); err != nil {
+				writeInternal(w, r, "DeleteAll", err)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if err := h.Store.DeleteAssistantConversations(r.Context(), u.ID); err != nil {
@@ -242,6 +295,11 @@ func (h *Assistant) Delete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if _, confined := callerRoot(r.Context()); confined {
+		if row, _ := h.load(w, r, u, convID(r)); row == nil {
+			return
+		}
+	}
 	found, err := h.Store.DeleteAssistantConversation(r.Context(), u.ID, convID(r))
 	if err != nil {
 		writeInternal(w, r, "Delete", err)
@@ -254,8 +312,8 @@ func (h *Assistant) Delete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// load reads one conversation of u: nil when there is none of theirs (the
-// refusal is written).
+// load reads one conversation of u: nil when there is none of theirs, or it
+// is outside the caller's root (the refusal is written, the same for both).
 func (h *Assistant) load(w http.ResponseWriter, r *http.Request, u *model.User, id int64) (*model.AssistantConversation, *assistantConv) {
 	row, err := h.Store.GetAssistantConversation(r.Context(), u.ID, id)
 	if err != nil {
@@ -267,6 +325,10 @@ func (h *Assistant) load(w http.ResponseWriter, r *http.Request, u *model.User, 
 		return nil, nil
 	}
 	conv, err := parseAssistantConv(row.State)
+	if _, confined := callerRoot(r.Context()); confined && (err != nil || !conv.within(r.Context())) {
+		writeError(w, r, http.StatusNotFound, "assistant_not_found", nil)
+		return nil, nil
+	}
 	if err != nil {
 		writeInternal(w, r, "load", err)
 		return nil, nil
@@ -402,8 +464,12 @@ func (h *Assistant) tools(r *http.Request, u *model.User, l assistantLoaded, lan
 	return tb, ctx, closer, nil
 }
 
-// attach gives the toolbox the conversation its steps are kept in.
-func (tb *assistantToolbox) attach(row *model.AssistantConversation, conv *assistantConv) {
+// attach gives the toolbox the conversation its steps are kept in. What the
+// caller on ctx adds to it was read with their reach, so the conversation
+// takes their root: the same one or a wider one, since load lets nobody
+// narrower in.
+func (tb *assistantToolbox) attach(ctx context.Context, row *model.AssistantConversation, conv *assistantConv) {
+	conv.Root = assistantRootOf(ctx)
 	tb.conv = conv
 	tb.call.conversation = row.ID
 }
@@ -500,7 +566,7 @@ func (h *Assistant) Chat(w http.ResponseWriter, r *http.Request) {
 		row, conv = created, &assistantConv{V: assistantStateVersion}
 		_ = json.Unmarshal([]byte(created.State), conv)
 	}
-	tb.attach(row, conv)
+	tb.attach(tctx, row, conv)
 
 	// A batch that waited for an answer the person never gave: they moved
 	// on, and every API refuses a call left without an answer.
@@ -534,6 +600,7 @@ func (h *Assistant) Chat(w http.ResponseWriter, r *http.Request) {
 func (h *Assistant) create(ctx context.Context, u *model.User, l assistantLoaded, lang, first string) (*model.AssistantConversation, error) {
 	conv := &assistantConv{
 		V:        assistantStateVersion,
+		Root:     assistantRootOf(ctx),
 		System:   assistantSystemPrompt(u, lang, h.now()),
 		Provider: string(l.Settings.Provider),
 		Model:    l.Settings.Model,
@@ -597,7 +664,7 @@ func (h *Assistant) Decide(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "Decide", err)
 		return
 	}
-	tb.attach(row, conv)
+	tb.attach(tctx, row, conv)
 	batch := conv.Pending
 	conv.Pending = nil
 	sse := newAssistantSSE(w)
@@ -775,7 +842,7 @@ func (h *Assistant) Undo(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "Undo", err)
 		return
 	}
-	tb.attach(row, conv)
+	tb.attach(tctx, row, conv)
 	if err := tb.runUndo(tctx, s); err != nil {
 		writeError(w, r, http.StatusConflict, "assistant_undo_failed", apierr.Params{"detail": firstLine(err.Error())})
 		return

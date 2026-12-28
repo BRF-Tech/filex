@@ -86,6 +86,7 @@ import { startDrag, type Gesture, type Preparation } from './drag-start.js';
 import { exactLocalPath, reallyInside, safeLocalName, serverRelFor } from './local-name.js';
 import { DragFills, throttleReports } from './dragfill.js';
 import { dragKeyOf } from './drag-policy.js';
+import { OpenVaultError } from './open-vault.js';
 import { nobodyBehind, offlineFile, offlineListing, opensAsDocument, type OfflinePair } from './offline.js';
 import { dropRoots, watchForDrop } from './dropwatch.js';
 import { remoteDownloadUrl, remoteSearchUrl, searchResults } from './remote-search.js';
@@ -3015,6 +3016,12 @@ const OPEN_WITH_STRINGS: Bilingual = {
     'The document on this computer has not been touched.',
     'Bu bilgisayardaki belgeye dokunulmadı.',
   ],
+  // A document in a vault that `filex vault mount` has open (open-vault.ts).
+  inVaultMessage: ['It is in a vault that is open on this computer.', 'Belge, bu bilgisayarda açık olan bir kasada.'],
+  inVaultDetail: [
+    'To open it, filex would put a copy on your server, and that copy would not be encrypted. Nothing was sent. Open the document in a program on this computer, or open the vault in the filex window.',
+    'filex onu açmak için sunucuna bir kopya koyardı ve bu kopya şifreli olmazdı. Hiçbir şey gönderilmedi. Belgeyi bu bilgisayardaki bir programla aç ya da kasayı filex penceresinde aç.',
+  ],
   bannerScratch: [
     'filex is editing a copy - every save is written back to {file}',
     'filex bir kopya üzerinde çalışıyor - her kayıt {file} dosyasına geri yazılır',
@@ -3496,8 +3503,8 @@ async function openDocuments(paths: string[]): Promise<void> {
       await tellUser(
         'error',
         openText('openFailedTitle', { name: path.basename(doc) }),
-        msg,
-        openText('openFailedDetail'),
+        err instanceof OpenVaultError ? openText('inVaultMessage') : msg,
+        openText(err instanceof OpenVaultError ? 'inVaultDetail' : 'openFailedDetail'),
       );
     }
   }

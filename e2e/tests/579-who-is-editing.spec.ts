@@ -63,9 +63,17 @@ test('the mark comes and goes without a reload, and the details panel can remove
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1360, height: 820 });
   await setAccountViewMode(admin, 'list');
+  // The lock is taken once the page hears its folder: who is in it is the
+  // first thing the server tells a page that listens.
+  const hears = new Promise<void>((resolve) => {
+    page.on('websocket', (ws) => ws.on('framereceived', (f) => {
+      if (String(f.payload).includes('"presence"')) resolve();
+    }));
+  });
   await openSignedIn(page, `/drive/explore?storage=${encodeURIComponent(STORAGE)}`);
   await at(page, DOC).waitFor({ timeout: 25_000 });
   await expect(mark(page, DOC)).toHaveCount(0);
+  await Promise.race([hears, page.waitForTimeout(15_000)]);
 
   const token = await take();
   await expect(mark(page, DOC)).toBeVisible({ timeout: 15_000 });

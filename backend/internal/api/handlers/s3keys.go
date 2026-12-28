@@ -15,6 +15,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -164,11 +165,18 @@ func (h *S3Keys) Create(w http.ResponseWriter, r *http.Request) {
 		tok = c.tok
 	}
 
-	issued, err := h.Auth.Issue(r.Context(), protocolauth.IssueRequest{
-		User: u, Token: tok, Label: req.Label,
-		Bucket: req.Bucket, Prefix: req.Prefix, Chroot: req.Chroot,
-		VirtualBucket: req.VirtualBucket, ExpiresAt: req.ExpiresAt,
+	var issued *protocolauth.IssuedKey
+	err := auth.WhileSignedIn(r.Context(), h.Store, u.ID, stillSignedIn(r, h.Store), func(ctx context.Context) (err error) {
+		issued, err = h.Auth.Issue(ctx, protocolauth.IssueRequest{
+			User: u, Token: tok, Label: req.Label,
+			Bucket: req.Bucket, Prefix: req.Prefix, Chroot: req.Chroot,
+			VirtualBucket: req.VirtualBucket, ExpiresAt: req.ExpiresAt,
+		})
+		return err
 	})
+	if refuseSignInEnded(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, protocolauth.ErrNoSecretBox):
 		// 503, not 500: the install is missing configuration.

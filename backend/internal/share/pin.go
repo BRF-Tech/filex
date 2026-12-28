@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/secretbox"
+	"github.com/brf-tech/filex/backend/internal/waitline"
 )
 
 // ── THE PIN GATE FOR EVERY PUBLIC LINK ─────────────────────────────────
@@ -35,6 +37,8 @@ const (
 	pinMaxFails = 5
 	// pinLockFor is how long the gate stays shut after the last strike.
 	pinLockFor = 10 * time.Minute
+	// pinWriteTimeout bounds the write of the counter.
+	pinWriteTimeout = 5 * time.Second
 	// unlockTTL is how long a browser that answered the PIN stays unlocked.
 	unlockTTL = 12 * time.Hour
 )
@@ -45,6 +49,9 @@ var (
 	ErrPinRequired = errors.New("share: pin required")
 	// ErrLocked means too many wrong PINs; the gate is shut for a while.
 	ErrLocked = errors.New("share: too many wrong pins")
+	// ErrPinBusy means too many PINs of this link are being entered at this
+	// moment and this one was not looked at. It is not counted; try again.
+	ErrPinBusy = errors.New("share: too many pins at once")
 )
 
 // AttachSecret gives the unlock cookie its signing key — the instance secret
@@ -130,7 +137,13 @@ func (s *Service) RevealPIN(sh *model.Share) (string, error) {
 // CheckPIN verifies a PIN against a link, counting the misses.
 //
 // ErrLocked while the gate is shut, ErrBadPIN on a miss (counted), nil on a
-// hit (counter reset). A link with no PIN always passes.
+// hit (counter reset), ErrPinBusy when it was not compared at all. A link with
+// no PIN always passes.
+//
+// ⚠ One PIN of a link is compared at a time and the link's counter is read
+// again when its turn comes, so guesses that arrive together are counted one
+// after another: against the row the caller read, each of them would be the
+// first. The others wait (internal/waitline).
 //
 // ⚠ The lock is checked BEFORE the hash comparison and the RIGHT PIN during a
 // lock is refused too: a lock the correct answer lifts is no lock at all
@@ -146,24 +159,48 @@ func (s *Service) CheckPIN(ctx context.Context, sh *model.Share, pin string) err
 	if sh.PinHash == "" {
 		return nil
 	}
+	if sh.PinLocked(time.Now()) {
+		return ErrLocked
+	}
+	slot, res := s.pinLine.Enter(ctx, &s.pinMu, []int64{sh.ID}, func(held func(int64) int) waitline.Decision {
+		if held(sh.ID) > 0 {
+			return waitline.Wait
+		}
+		return waitline.Admit
+	}, nil)
+	if res != waitline.Admitted {
+		return ErrPinBusy
+	}
+	defer slot.Release()
+	cur, err := s.store.GetShareByID(ctx, sh.ID)
+	if err != nil || cur == nil {
+		slog.Warn("share: could not read a link's wrong-PIN counter; the PIN was not compared",
+			slog.Int64("share_id", sh.ID), slog.Any("err", err))
+		return ErrPinBusy
+	}
+	sh.PinFails, sh.LockedUntil = cur.PinFails, cur.LockedUntil
 	now := time.Now()
 	if sh.PinLocked(now) {
 		return ErrLocked
 	}
+	// ⚠ Written whether or not the caller is still there: a visitor who hangs
+	// up while the PIN is compared has spent the guess all the same.
+	write, cancel := context.WithTimeout(context.WithoutCancel(ctx), pinWriteTimeout)
+	defer cancel()
 	if err := bcrypt.CompareHashAndPassword([]byte(sh.PinHash), []byte(strings.TrimSpace(pin))); err != nil {
 		sh.PinFails++
 		if sh.PinFails >= pinMaxFails {
 			until := now.Add(pinLockFor)
 			sh.LockedUntil, sh.PinFails = &until, 0
-			_ = s.store.UpdateSharePinLock(ctx, sh.ID, 0, &until)
+			_ = s.store.UpdateSharePinLock(write, sh.ID, 0, &until)
 			return ErrLocked
 		}
-		_ = s.store.UpdateSharePinLock(ctx, sh.ID, sh.PinFails, nil)
+		_ = s.store.UpdateSharePinLock(write, sh.ID, sh.PinFails, nil)
 		return ErrBadPIN
 	}
 	if sh.PinFails != 0 || sh.LockedUntil != nil {
 		sh.PinFails, sh.LockedUntil = 0, nil
-		_ = s.store.UpdateSharePinLock(ctx, sh.ID, 0, nil)
+		_ = s.store.UpdateSharePinLock(write, sh.ID, 0, nil)
 	}
 	return nil
 }

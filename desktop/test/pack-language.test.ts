@@ -93,7 +93,7 @@ test('a new text that asks, deletes or warns is decided on: a pack’s, or the a
   // Looked at, and a pack may say them: they report, explain, or lose nothing.
   const reports = ['window.boot.signed_out', 'window.set.signed_out', 'window.drive.err.tls', 'window.set.sync_note', 'window.set.other_copy_sub', 'window.set.other_copy_snap_sub',
     'window.set.portable_sub', 'window.set.portable_stuck', 'signin.wait.url_label', 'signin.wait.code_label',
-    'tray.signedOutSuffix', 'dialog.signedOutTitle', 'dialog.odWhich', 'open.signedOutTitle', 'open.chooseMessage', 'open.draftLeaveMessage'].map((key) => `desktop.${key}`);
+    'tray.signedOutSuffix', 'dialog.signedOutTitle', 'dialog.odWhich', 'open.signedOutTitle', 'open.chooseMessage', 'open.draftLeaveMessage', 'open.inVaultDetail'].map((key) => `desktop.${key}`);
   const { en } = JSON.parse(readFileSync(new URL('../../web/src/locales/desktop.json', import.meta.url), 'utf8')) as { en: Record<string, string> };
   for (const [key, text] of Object.entries(en)) {
     assert.equal(isOwnWord(key), false, key);

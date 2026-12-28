@@ -34,8 +34,14 @@ import (
 // would mix old and new plaintext; pick another -o.
 var ErrOutputExists = errors.New("the output directory already exists")
 
-// ErrNoMarker: the input carries no .filex-e2e.json and none was given.
-var ErrNoMarker = errors.New("no " + MarkerName + " found in the input - pass the encrypted folder's root, or its marker with --marker")
+// ErrNoMarker: the input carries no .filex-e2e.json and none was given. The
+// reader may hold a backup whose key stayed on the server (a drive's listing
+// does not show it), so it says where the file is and how to get it.
+var ErrNoMarker = errors.New("no " + MarkerName + " found in the input. It is the encrypted folder's key file and nothing opens without it.\n" +
+	"If this is a part of the folder, pass the folder itself, or its key file with --marker.\n" +
+	"If this is a copy of the whole folder, the key file was left behind: it is at the top of the folder on the server, where listings do not show it. Get it into the copy with\n" +
+	"  filex client download \"storage://path/to/folder/" + MarkerName + "\" <the copy>/\n" +
+	"or download the folder as a .zip in the web app: the key file is in it")
 
 // CorruptError names the entry that stopped a run.
 type CorruptError struct {

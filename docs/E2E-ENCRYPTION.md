@@ -35,7 +35,7 @@ body) for larger ones; single encrypted file (`.fxe`) **v1**. See
 - [Feature trade-offs](#feature-trade-offs)
 - [Editing in an app](#editing-in-an-app) - [the kind is the browser's](#the-kind-is-the-browsers) · [the app's own store, sealed](#the-apps-own-store-sealed)
 - [Ways plaintext still reaches the server](#ways-plaintext-still-reaches-the-server)
-- [Using it](#using-it) - [taking a folder out: `filex decrypt`](#taking-a-folder-out-filex-decrypt)
+- [Using it](#using-it) - [taking a folder out: `filex decrypt`](#taking-a-folder-out-filex-decrypt) · [a copy that opens needs the key file](#a-copy-that-opens-needs-the-key-file)
 - [What the server knows](#what-the-server-knows)
 - [Not implemented](#not-implemented)
 - [Format reference](#format-reference) - every parameter, for anything that reads or writes these folders
@@ -137,9 +137,11 @@ Implementation: `packages/core/src/lib/e2ecrypto.ts`.
 
 ### Folder marker - `.filex-e2e.json`
 
-Written at the root of the encrypted folder. It is **hidden from every listing
-and from search results**, but is readable by path through the preview endpoint -
-the client needs its contents to unlock:
+Written at the root of the encrypted folder. It is **hidden from the listings
+people browse (the web app, `filex client ls`, an agent's `file_list`) and from
+search results**, but is readable by path - the client needs its contents to
+unlock. What copies files carries it along:
+[A copy that opens needs the key file](#a-copy-that-opens-needs-the-key-file).
 
 ```json
 {
@@ -530,7 +532,7 @@ stop for it.
 
 The same pass fixes names later - **Encryption settings → Fix N names**,
 shown when there is something to fix: a file written into the folder over
-WebDAV or by the CLI (it keeps its plaintext name, and is shown with it), and
+SFTP or S3 (it keeps its plaintext name, and is shown with it), and
 an item moved in from another folder outside filex ([folder ids](#folder-ids)).
 It renames; it does not encrypt the content of such a file
 ([below](#ways-plaintext-still-reaches-the-server)).
@@ -776,7 +778,7 @@ Inside an unlocked encrypted folder, **Download** gives the plaintext:
 **Download encrypted copy** is the server's zip of the ciphertext, as before -
 with `.filex-e2e.json` when the encrypted folder itself is selected, ready for
 [`filex decrypt`](#taking-a-folder-out-filex-decrypt). A file in the folder
-that was never encrypted (written over WebDAV) goes into the decrypted zip as
+that was never encrypted (written over SFTP) goes into the decrypted zip as
 it is, and the notice says how many there were. One damaged file stops the
 whole download, and nothing is saved.
 
@@ -1166,8 +1168,8 @@ own folder; moving or renaming folders, whatever their name (but for the key
 file's name on the agent surface, above), and what they hold; a plain item
 moved or copied into a folder under its own name (over HTTP that is the
 transfer guard's: nothing encrypted leaves its encrypted folder, and nothing
-plain enters one. The protocols have no such guard, so over WebDAV, SFTP,
-FTPS, NFS and S3 nothing stops either, see
+plain enters one. Over WebDAV nothing plain enters one either; SFTP, FTPS, NFS
+and S3 have no such guard, see
 [Ways plaintext still reaches the server](#ways-plaintext-still-reaches-the-server));
 restoring from the trash or from a version; and the document server's save
 (ONLYOFFICE). Over WebDAV a `COPY` onto a key file or a `.fxe` that is there
@@ -1676,7 +1678,8 @@ read content is **off or limited** inside an encrypted folder:
 | **Desktop "keep local" / folder sync pinning** | **Off** - not offered for encrypted folders or their contents |
 | **Reads over DAV / CLI** | Return the raw ciphertext (magic and all). Those surfaces have no key and cannot decrypt |
 | **The AI surface (REST `/api/ai` + MCP)** | Says what it sees and refuses what it cannot do: every row of `file_list` / `file_info` / `file_search` carries `encrypted: true` and `e2e_root`, the key file is never listed, `file_read` and `/api/ai/download` answer `409 E2E_ENCRYPTED` instead of ciphertext, and the key file is never written, moved or deleted from there (`403 RESERVED_NAME`). See [MCP.md](MCP.md#encrypted-folders-and-fxe) |
-| **Writes over WebDAV, SFTP, FTP, NFS and S3** ⚠ | **Not encrypted.** See [below](#ways-plaintext-still-reaches-the-server) |
+| **Writes over WebDAV** | **Refused** with `403` when the file is not encrypted ([WebDAV](WEBDAV.md#encrypted-folders)) |
+| **Writes over SFTP, FTP, NFS and S3** ⚠ | **Not encrypted.** See [below](#ways-plaintext-still-reaches-the-server) |
 | **Uploads through the file API** (your own client, the CLI, desktop sync) | **Refused** with `409 E2E_PLAINTEXT_REFUSED` when the file is not encrypted: the client has to encrypt first, as the explorer does. See [below](#ways-plaintext-still-reaches-the-server) |
 | **Writes over the AI surface and uploaders** | **Refused** with `409 E2E_PLAINTEXT_REFUSED` (since v0.50): `file_write`, `/api/ai/upload`, upload tickets, the zip `file_zip` writes and the files `file_unzip` extracts, and the same for `archive_create` and `archive_extract`. No parameter turns this off (`allow_plaintext` did up to 0.74.3). An [uploader](UPLOADERS.md) and the deprecated ShareX endpoint are refused the same way |
 | **Versioning** | **Works** - versions store ciphertext; a restored version decrypts with the same folder password |
@@ -1810,7 +1813,7 @@ name key while the folder is unlocked:
   administrator's switch, an encrypted folder that is not a vault, the
   person's read right (and, for a save, their write right on the file), the
   write gates, `expect` and ciphertext only. A name in such a folder that the
-  server CAN read (written in the clear over WebDAV, or not reached yet by a
+  server CAN read (written in the clear over SFTP, or not reached yet by a
   [level change](#changing-the-level)) is held to its kind as at level 1.
 
 ⚠ What this means: at level 2, "this app opens only these kinds" is the
@@ -1897,7 +1900,7 @@ Encryption happens in the browser, in the filex web UI. Anything that puts bytes
 into the folder without going through that code path stores them **exactly as
 they arrive** - and the server cannot fix this, because it has no key.
 
-⚠ **A file written into an encrypted folder over WebDAV, SFTP, FTP, NFS or S3
+⚠ **A file written into an encrypted folder over SFTP, FTP, NFS or S3
 stays plaintext** - its content *and* its name. It
 sits in the encrypted folder, looks like it belongs there, and is readable by
 anyone with server access. In a level-2 folder the explorer at least notices
@@ -1914,6 +1917,16 @@ is ignored. The
 rule is `plaintextRefusal` in
 `backend/internal/api/handlers/ai_e2e.go`.
 
+✅ **WebDAV refuses it** with `403`: a file whose first bytes are not
+ciphertext, and a move or a copy that brings one in from outside. Until 0.75 it
+was stored as it came. What is encrypted already goes in, so a copy of an
+encrypted folder or a vault can be put back file by file; the exceptions, and
+what a mapped Windows drive cannot do, are in
+[WebDAV → Encrypted folders](WEBDAV.md#encrypted-folders). The rule is the file
+API's, in `backend/internal/plaindoor`. ⚠ Files written there in the clear
+before stay as they are: open the folder in the web app, take them out and
+upload them again.
+
 ✅ **The files the server writes itself are refused there too**, with the same
 `409 E2E_PLAINTEXT_REFUSED`: a new document, a saved draft, an archive created
 or added to. An app's result is refused unless it is what the browser
@@ -1926,7 +1939,7 @@ key file that would make an encrypted folder inside another one, or replace the
 one a folder already has. Where the
 catalogue has no key file for a folder, the storage is asked, for that folder
 and every one above it; when the database or the storage cannot say, nothing is
-written. The rule is in `backend/internal/api/handlers/plaintext_doors.go`.
+written. The rule is in `backend/internal/plaindoor`.
 
 ✅ **The explorer encrypts by the folder a file lands in.** It asks the server
 about that folder, whatever is on screen: a dropped folder that merges with an
@@ -1993,9 +2006,9 @@ remembers and another forgets. A zip of the encrypted folder itself is allowed
 and carries its key file, so `filex decrypt` can open it.
 
 **Rule: put files into an encrypted folder only by uploading them through the
-filex web UI, with the folder unlocked.** WebDAV, SFTP, FTP, NFS and S3 *write*
+filex web UI, with the folder unlocked.** SFTP, FTP, NFS and S3 *write*
 surfaces are still unguarded (see [Not implemented](#not-implemented)); the file
-API, the AI surface and an uploader refuse.
+API, WebDAV, the AI surface and an uploader refuse.
 
 One mitigation is already in place, and it is only a mitigation: a plaintext
 file that lands in an encrypted folder by one of these routes is **still not
@@ -2118,6 +2131,40 @@ password or a damaged file stops it with no partial output. It deliberately
 does not take the escrow key - the supported escrow path announces itself to
 the folder's owner, and an offline tool could not. Reference:
 [CLI.md → filex decrypt](CLI.md#filex-decrypt---an-encrypted-folder-offline).
+
+### A copy that opens needs the key file
+
+`.filex-e2e.json` at the top of the encrypted folder is the only thing the
+password opens. **A copy of the folder without it cannot be opened by anyone,
+with any password.** Who brings it:
+
+| The copy is made with | The key file |
+|---|---|
+| WebDAV, SFTP, FTPS, NFS, S3 (`rclone`, `aws s3 sync`, `cp -r`, a backup program on them) | is listed and copied |
+| A `.zip`: the web app's **Download** of the folder, a share link, an agent's `file_zip` | is in it |
+| A copy or a move inside filex, the trash, a [replica](REPLICATION.md) | goes along |
+| `filex sync`, the desktop app's *Keep on this computer* | is copied by filex 0.75.1 or later (the one on your computer; the server may be older). **Until then it was left out, without a word**: the first run after the update brings it |
+| `filex mount` | is **not** listed: a copy taken off the drive is without it |
+| A script over `filex client ls` or `GET /api/files/manager?action=index` | is **not** listed: a listing that says `"e2e": true` is of an encrypted folder, and the file is fetched by its name |
+| Files On-Demand on Windows | encrypted folders are not shown there at all |
+
+⚠ **If you have a backup from one of the last kinds, look into it now**, while
+the folder is still on the server. No `.filex-e2e.json` at the top of the
+folder: add it.
+
+```bash
+filex client download "docs://Kasa/.filex-e2e.json" /backup/Kasa/
+filex decrypt /backup/Kasa -o /tmp/check      # does it open?
+```
+
+Without the command line: download the folder as a `.zip` in the web app and
+take the file out of it. The key file of *today* opens the files of an older
+backup too, unless the folder was [re-keyed](#what-a-password-change-does-not-undo)
+since: then the backup needs the key file from before.
+
+A part of the folder (`docs://Kasa/2026`, synced or copied on its own) never
+has the key file: keep one beside the backup and pass it with
+`filex decrypt --marker`.
 
 ### Putting a folder in: `filex encrypt`
 
@@ -2358,9 +2405,9 @@ limitation you can hit today:
   editor app among them ([E2E-OFFICE.md](E2E-OFFICE.md)), in a folder whose
   names are encrypted too and in a vault ([In a vault](#in-a-vault)) - but
   not a `.fxe`, and editing together there is not built yet.
-- **A server-side guard against plaintext writes over DAV / CLI.** Copy and
-  move are guarded, and so (since v0.50) are the AI surface and uploaders; a
-  direct *write* over WebDAV or the CLI is not - see [Ways plaintext still
+- **A server-side guard against plaintext writes over SFTP, FTP, NFS and S3.**
+  The file API, WebDAV, the AI surface and uploaders are guarded; a write, a
+  move or a copy over these four is not - see [Ways plaintext still
   reaches the server](#ways-plaintext-still-reaches-the-server).
 - **Re-encrypting on move.** filex refuses a transfer across an encryption
   boundary rather than re-encrypting or decrypting the bytes, because it holds

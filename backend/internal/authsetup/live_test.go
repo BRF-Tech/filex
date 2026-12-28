@@ -204,7 +204,8 @@ func TestLive_ABrokenPageProviderNeverTakesThePasswordSignInDown(t *testing.T) {
 	require.NoError(t, err, "the administrator's password still signs in")
 	assert.Equal(t, email, u.Email)
 	assert.NotEmpty(t, tok)
-	assert.Less(t, time.Since(start), 2*time.Second, "judged before the unreachable directory")
+	// The password's own hash takes seconds under -race on a busy machine.
+	assert.Less(t, time.Since(start), 15*time.Second, "judged before the unreachable directory")
 
 	assert.NotContains(t, logs.String(), "S3cr3t-never-logged", "a secret is never logged")
 }

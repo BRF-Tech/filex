@@ -814,6 +814,11 @@ type adminWatchKeyIn struct {
 	Key int64 `json:"key" jsonschema:"numeric id of the filex-watch key (admin_storages_watch lists them)"`
 }
 
+type adminResetPasswordIn struct {
+	ID           int64 `json:"id" jsonschema:"numeric id"`
+	EndAllAccess bool  `json:"end_all_access,omitempty" jsonschema:"also delete the person's API keys, connected apps, SSH keys, S3 keys and NFS exports"`
+}
+
 type adminIDBodyIn struct {
 	ID   int64          `json:"id" jsonschema:"numeric id of the target row"`
 	Body map[string]any `json:"body" jsonschema:"JSON request body object"`
@@ -933,10 +938,10 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 			return reqSpec{handler: a.users.Delete, method: http.MethodDelete, path: "/api/ai/admin/users/" + itoa(in.ID),
 				urlParams: idParam(in.ID)}
 		})
-	regAdminTool(r, "admin_users_reset_password", "Reset a user's password to a fresh random one (returned ONCE). Signs the account out everywhere: every browser and every connected phone and computer. API keys and SSH keys the person made keep working (keys_left, ssh_keys_left).",
-		func(in adminIDIn) reqSpec {
+	regAdminTool(r, "admin_users_reset_password", "Reset a user's password to a fresh random one (returned ONCE). Signs the account out everywhere: every browser and command-line session and every connected phone and computer. API keys, connected apps, SSH keys, S3 keys and NFS exports of the person keep working (keys_left, ssh_keys_left, s3_keys_left, nfs_exports_left) unless end_all_access is true, which deletes them (access_ended): for a stolen computer or an account somebody else was in; scripts and backups that use them stop.",
+		func(in adminResetPasswordIn) reqSpec {
 			return reqSpec{handler: a.usersAdm.ResetPassword, method: http.MethodPost, path: "/api/ai/admin/users/" + itoa(in.ID) + "/reset-password",
-				urlParams: idParam(in.ID)}
+				urlParams: idParam(in.ID), body: map[string]any{"end_all_access": in.EndAllAccess}}
 		})
 
 	// ── storages ──

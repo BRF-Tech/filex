@@ -53,7 +53,13 @@ type ListResult struct {
 	// E2ERoot is the encrypted folder the listed folder is in, or at the
 	// root of (adapter://rel); "" when it is in none.
 	E2ERoot string `json:"e2e_root,omitempty"`
-	Raw     []byte `json:"-"`
+	// E2E: the listed folder IS an encrypted folder (E2ERoot names it). Its
+	// key file is there and is not among Files: KeyFile.
+	E2E bool `json:"e2e,omitempty"`
+	// E2EUnknown: the server could not tell whether the listed folder is in an
+	// encrypted one.
+	E2EUnknown bool   `json:"e2e_unknown,omitempty"`
+	Raw        []byte `json:"-"`
 }
 
 // List returns the directory listing at remote (`adapter://rel`). An

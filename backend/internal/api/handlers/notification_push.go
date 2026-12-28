@@ -170,6 +170,21 @@ func (h *Notifications) PushSubscribe(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "PushSubscribe", err)
 		return
 	}
+	// A password or two-factor reset while this browser was being recorded
+	// forgets the ones it finds (auth.ChangeSignIn); one it could not see yet
+	// is forgotten here. A key's device goes with the key.
+	if who.TokenID == 0 && h.Store != nil {
+		err := auth.WhileSignedIn(r.Context(), h.Store, who.UserID, stillSignedIn(r, h.Store), func(context.Context) error { return nil })
+		if err != nil {
+			if _, ferr := p.PushForget(r.Context(), who, dev.ID); ferr != nil {
+				err = errors.Join(err, ferr)
+			} else if refuseSignInEnded(w, err) {
+				return
+			}
+			writeInternal(w, r, "PushSubscribe", err)
+			return
+		}
+	}
 	writeJSON(w, http.StatusCreated, dev)
 }
 

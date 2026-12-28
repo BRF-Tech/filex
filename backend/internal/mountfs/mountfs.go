@@ -41,6 +41,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path"
 	"path/filepath"
@@ -447,6 +448,11 @@ func (f *FS) Remove(ctx context.Context, p string) error {
 	}
 	f.moving.Lock()
 	defer f.moving.Unlock()
+	return f.remove(ctx, p)
+}
+
+// remove is Remove for a caller that holds moving.
+func (f *FS) remove(ctx context.Context, p string) error {
 	held, release := f.hold(p)
 	defer release()
 	local := false
@@ -470,8 +476,36 @@ func (f *FS) Remove(ctx context.Context, p string) error {
 
 // Rename moves a path. What is written there and not uploaded yet is uploaded
 // first, so that the server has the file it is asked to move. A new file that
-// takes a document's name this way is a save of it (replace.go).
+// takes a document's name this way is a save of it (replace.go). A file that
+// has the new name already is replaced (over), whether or not this mount has
+// shown it: that is what rename(2) is, and what the mount last said of a name is
+// forgotten after a few seconds. What is replaced goes to the trash.
 func (f *FS) Rename(ctx context.Context, oldPath, newPath string) error {
+	return f.renamed(ctx, oldPath, newPath, replaceAny)
+}
+
+// RenameShown is Rename for a caller that cannot say whether a file may be
+// replaced (Windows, whose driver has asked for the name a moment before and
+// does not pass on the answer): only one this mount has shown is. One it did
+// not know of is somebody else's, made in that moment.
+func (f *FS) RenameShown(ctx context.Context, oldPath, newPath string) error {
+	return f.renamed(ctx, oldPath, newPath, replaceShown)
+}
+
+// RenameNew is Rename to a name nothing may have.
+func (f *FS) RenameNew(ctx context.Context, oldPath, newPath string) error {
+	return f.renamed(ctx, oldPath, newPath, replaceNone)
+}
+
+type replaces uint8
+
+const (
+	replaceNone replaces = iota
+	replaceShown
+	replaceAny
+)
+
+func (f *FS) renamed(ctx context.Context, oldPath, newPath string, may replaces) error {
 	if f.cfg.ReadOnly {
 		return errReadOnly
 	}
@@ -483,6 +517,9 @@ func (f *FS) Rename(ctx context.Context, oldPath, newPath string) error {
 	// that.
 	asked := time.Now()
 	from, to := normalize(oldPath), normalize(newPath)
+	// ⚠ replaceShown: before anything is asked, while the mount's answer is the
+	// one the caller acts on.
+	replace := from != to && (may == replaceAny || (may == replaceShown && f.shows(to) && f.shows(from)))
 	if err := f.locks.guard(ctx, from, "renamed"); err != nil {
 		return err
 	}
@@ -492,7 +529,35 @@ func (f *FS) Rename(ctx context.Context, oldPath, newPath string) error {
 	f.finish(from)
 	f.moving.Lock()
 	defer f.moving.Unlock()
-	held, release := f.hold(oldPath)
+	err := f.rename(ctx, from, to, asked)
+	if replace && Classify(err) == ErrExists && f.isFile(ctx, from) && f.isFile(ctx, to) {
+		return f.over(ctx, from, to)
+	}
+	return err
+}
+
+// shows reports whether the mount has p as a file, by what it last said of it.
+func (f *FS) shows(p string) bool {
+	if st := f.unsaved(p); st != nil {
+		return true
+	}
+	e, ok := f.cachedAttr(p)
+	return ok && !e.stat.IsDir
+}
+
+// isFile asks what p is now. A folder neither replaces nor is replaced.
+func (f *FS) isFile(ctx context.Context, p string) bool {
+	if f.shows(p) {
+		return true
+	}
+	f.Forget(p)
+	st, err := f.Stat(ctx, p)
+	return err == nil && !st.IsDir
+}
+
+// rename is one rename to a free name. The caller holds moving.
+func (f *FS) rename(ctx context.Context, from, to string, asked time.Time) error {
+	held, release := f.hold(from)
 	defer release()
 	for _, c := range held {
 		if err := c.save(ctx); err != nil {
@@ -520,9 +585,9 @@ func (f *FS) Rename(ctx context.Context, oldPath, newPath string) error {
 	if err != nil {
 		return err
 	}
-	f.moveOpen(oldPath, newPath)
-	f.Forget(oldPath)
-	f.Forget(newPath)
+	f.moveOpen(from, to)
+	f.Forget(from)
+	f.Forget(to)
 
 	f.ledger.settled(to)
 	f.ledger.moved(from, to)
@@ -541,6 +606,35 @@ func (f *FS) Rename(ctx context.Context, oldPath, newPath string) error {
 	}
 	if now := f.landed(ctx, dst, mine, was); now != nil {
 		f.ledger.saved(to, fresh.by, now)
+	}
+	return nil
+}
+
+// over renames from onto the file at to, which ReplaceFile and most editors do
+// in one step. The server renames onto no taken name, so these are the steps of
+// an Office save (replace.go): the file leaves its name, the new one takes it,
+// the old one is deleted. The document keeps its record that way, and somebody
+// else's save is kept beside it. The caller holds moving.
+//
+// ⚠ When the new file does not get the name, the old one gets it back.
+func (f *FS) over(ctx context.Context, from, to string) error {
+	aside := path.Join(path.Dir(to), fmt.Sprintf("~%016x.tmp", rand.Uint64()))
+	if err := f.rename(ctx, to, aside, time.Now()); err != nil {
+		return err
+	}
+	if err := f.rename(ctx, from, to, time.Now()); err != nil {
+		// replacing puts it back itself when it could not keep the other version.
+		if _, serr := f.Stat(ctx, aside); Classify(serr) == ErrNotFound {
+			return err
+		}
+		if perr := f.rename(ctx, aside, to, time.Now()); perr != nil {
+			f.notice(fmt.Sprintf("%s was not saved (%v), and what was there is now %s (%v)", to, err, aside, perr))
+		}
+		return err
+	}
+	// The save is done; what it replaced may stay a while longer.
+	if err := f.remove(ctx, aside); err != nil {
+		f.notice(fmt.Sprintf("%s is saved, and what it replaced could not be deleted: %s (%v)", to, aside, err))
 	}
 	return nil
 }

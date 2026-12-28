@@ -3,7 +3,8 @@ package handlers_test
 // A row that may not tell its figures tells none, and a search's date bounds
 // read the dates rows show (GitHub #149, task #399, fourth round).
 //
-// RED PROOF (before this round): a Starred file whose grant was taken away,
+// RED PROOF (before this round): a Starred file whose grant was taken away
+// (since GHSA-8j7x-6r68-rqg5 not listed at all),
 // and a folder on the way to a grant whose part could not be counted, said
 // `size: 0` (the listing: 0 with size_partial, "at least 0"), a figure that
 // is not the size; and "modified after / before" judged such a folder by its
@@ -97,8 +98,9 @@ func TestWithheld_APartThatCannotBeCountedSaysNoFigure(t *testing.T) {
 }
 
 // A file starred or opened while it was the person's, whose grant was then
-// taken away, is still listed, with no size and no date.
-func TestWithheld_AFileYouCanNoLongerOpenSaysNoFigure(t *testing.T) {
+// taken away, is not listed, in any order, and not counted where the server
+// orders the list itself.
+func TestWithheld_AFileYouCanNoLongerOpenIsNotListed(t *testing.T) {
 	f := newDatedFix(t)
 	u := f.user("geri@rows.test", model.RoleUser)
 	g := f.grant(f.proj, u, "projeler/rapor.pdf", model.GrantViewer, false)
@@ -113,7 +115,7 @@ func TestWithheld_AFileYouCanNoLongerOpenSaysNoFigure(t *testing.T) {
 	for name, serve := range map[string]func(http.ResponseWriter, *http.Request){"Starred": meta.ListStarred, "Recent": meta.ListRecent} {
 		for _, sort := range []string{"", "size", "-modified"} {
 			rows := rawRows(t, f.get(u, serve, "/api/files/meta?"+url.Values{"sort": {sort}}.Encode()), "nodes")
-			saysNoFigure(t, rows["rapor.pdf"], name+" sort="+sort)
+			assert.Empty(t, rows, name+" sort="+sort)
 		}
 	}
 }

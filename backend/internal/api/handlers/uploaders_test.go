@@ -621,6 +621,123 @@ func TestUploaders_AKeyMakesNoUploaderWiderThanItself(t *testing.T) {
 	assert.DirExists(t, filepath.Join(f.rootDir, "allowed", "shots"))
 }
 
+// A key confined to a folder reaches only the uploaders inside it, on every
+// route (GHSA-r6gc-pp42-fh94): the rest answer like one that does not exist.
+//
+// RED PROOF (before): the new-key route asked whose uploader it was and not
+// where it writes, so the confined key was handed a key for another folder;
+// the list named that uploader, and DELETE removed it.
+func TestUploaders_AConfinedKeyReachesOnlyItsFoldersUploaders(t *testing.T) {
+	f := newUploadersFixture(t)
+	_, out, _ := makeUploader(t, f, f.client, map[string]any{"name": "Out", "storage": "main", "folder": "elsewhere"})
+	_, twin, _ := makeUploader(t, f, f.client, map[string]any{"name": "Twin", "storage": "main", "folder": "allowed-not"})
+	_, in, _ := makeUploader(t, f, f.client, map[string]any{"name": "In", "storage": "main", "folder": "allowed/shots"})
+	tok := personKey(t, f.store, f.userID, "read,write,root:main://allowed")
+	at := func(id int64) string { return "/api/auth/uploaders/" + itoa(id) }
+
+	code, raw := uploaderKeyCall(t, f, tok, http.MethodGet, "/api/auth/uploaders", nil)
+	require.Equal(t, http.StatusOK, code, raw)
+	assert.Contains(t, raw, `"In"`)
+	assert.NotContains(t, raw, "elsewhere")
+	assert.NotContains(t, raw, "allowed-not")
+
+	for _, u := range []madeUploader{out, twin} {
+		for _, c := range []struct {
+			method, path string
+			body         map[string]any
+		}{
+			{http.MethodPost, "/key", nil},
+			{http.MethodPatch, "", map[string]any{"name": "taken", "folder": "allowed"}},
+			{http.MethodDelete, "", nil},
+		} {
+			missCode, missRaw := uploaderKeyCall(t, f, tok, c.method, at(987654)+c.path, c.body)
+			code, raw = uploaderKeyCall(t, f, tok, c.method, at(u.Uploader.ID)+c.path, c.body)
+			assert.Equal(t, http.StatusNotFound, code, "%s %s: %s", c.method, u.Uploader.Folder, raw)
+			assert.Equal(t, missCode, code)
+			assert.Equal(t, refusalCode(t, missRaw), refusalCode(t, raw), "%s: answered like one that does not exist", c.method)
+		}
+		code, _, raw = sendUpload(t, f, u.Key, "still.txt", []byte("x"), nil)
+		assert.Equal(t, http.StatusOK, code, "the owner's own key still works: %s", raw)
+	}
+
+	code, raw = uploaderKeyCall(t, f, tok, http.MethodPost, at(in.Uploader.ID)+"/key", nil)
+	require.Equal(t, http.StatusOK, code, raw)
+	code, raw = uploaderKeyCall(t, f, tok, http.MethodDelete, at(in.Uploader.ID), nil)
+	assert.Equal(t, http.StatusNoContent, code, raw)
+}
+
+// An uploader's key has no expiry, so a key that expires makes none.
+func TestUploaders_AnExpiringKeyMakesNoLastingOne(t *testing.T) {
+	f := newUploadersFixture(t)
+	_, made, _ := makeUploader(t, f, f.client, map[string]any{"name": "Mine", "storage": "main", "folder": "shots"})
+	soon := time.Now().Add(time.Hour)
+	raw := "filex_" + hashForTest("expiring")[:48]
+	_, err := f.store.CreateAPIToken(context.Background(), &model.APIToken{
+		UserID: f.userID, Label: "expiring", TokenHash: hashForTest(raw), Scopes: "read,write", Kind: model.TokenKindUser, ExpiresAt: &soon,
+	})
+	require.NoError(t, err)
+
+	code, body := uploaderKeyCall(t, f, raw, http.MethodPost, "/api/auth/uploaders/"+itoa(made.Uploader.ID)+"/key", nil)
+	assert.Equal(t, http.StatusForbidden, code, body)
+	assert.Contains(t, body, `"token_ceiling"`)
+	code, body = uploaderKeyCall(t, f, raw, http.MethodPost, "/api/auth/uploaders", map[string]any{"name": "New", "storage": "main", "folder": "shots"})
+	assert.Equal(t, http.StatusForbidden, code, body)
+	assert.Contains(t, body, `"token_ceiling"`)
+	code, _, body = sendUpload(t, f, made.Key, "still.txt", []byte("x"), nil)
+	assert.Equal(t, http.StatusOK, code, "the uploader keeps the key it had: %s", body)
+
+	// Changing where it goes hands out no key.
+	code, body = uploaderKeyCall(t, f, raw, http.MethodPatch, "/api/auth/uploaders/"+itoa(made.Uploader.ID), map[string]any{"name": "Renamed"})
+	assert.Equal(t, http.StatusOK, code, body)
+}
+
+// The owner changes a key while the storage is switched off, signed in or
+// with a key of theirs that is not confined.
+func TestUploaders_ANewKeyWhileTheStorageIsOff(t *testing.T) {
+	f := newUploadersFixture(t)
+	_, made, _ := makeUploader(t, f, f.client, map[string]any{"name": "Mine", "storage": "main", "folder": "shots"})
+	st, err := f.store.GetStorageByName(context.Background(), "main")
+	require.NoError(t, err)
+	st.Enabled = false
+	require.NoError(t, f.store.UpdateStorage(context.Background(), st))
+
+	at := "/api/auth/uploaders/" + itoa(made.Uploader.ID) + "/key"
+	code, out := doJSON(t, f.client, http.MethodPost, f.srv.URL+at, nil)
+	assert.Equal(t, http.StatusOK, code, "%v", out)
+	code, body := uploaderKeyCall(t, f, personKey(t, f.store, f.userID, "read,write"), http.MethodPost, at, nil)
+	assert.Equal(t, http.StatusOK, code, body)
+}
+
+// uploaderKeyCall sends one JSON call with an API key.
+func uploaderKeyCall(t *testing.T, f *stagedFixture, tok, method, path string, body map[string]any) (int, string) {
+	t.Helper()
+	var rd io.Reader
+	if body != nil {
+		rd = bytes.NewReader(jsonOf(t, body))
+	}
+	req, err := http.NewRequest(method, f.srv.URL+path, rd)
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Filex-Token", tok)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+// refusalCode is the `code` of an error answer, or its `error` where it has none.
+func refusalCode(t *testing.T, raw string) string {
+	t.Helper()
+	var m map[string]any
+	require.NoError(t, json.Unmarshal([]byte(raw), &m), raw)
+	if c, ok := m["code"].(string); ok {
+		return c
+	}
+	c, _ := m["error"].(string)
+	return c
+}
+
 func hashForTest(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])

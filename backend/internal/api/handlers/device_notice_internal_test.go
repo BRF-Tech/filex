@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/notify"
 	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
@@ -30,7 +31,7 @@ func TestDeviceNotice_EveryWayInTellsThePersonOnce(t *testing.T) {
 	exchange := func(h *DesktopAuth, uid int64, source, redirect, sent string) int {
 		h.pending["st"] = &desktopPending{
 			challenge: challenge, code: "c0de", userID: uid, label: "Office PC", scopes: "read",
-			source: source, redirect: redirect, password: "hash", expires: time.Now().Add(time.Minute),
+			source: source, redirect: redirect, stamp: auth.SignInStamp(&model.User{PasswordHash: "hash"}), expires: time.Now().Add(time.Minute),
 		}
 		w := httptest.NewRecorder()
 		h.Exchange(w, httptest.NewRequest(http.MethodPost, "/api/auth/desktop/exchange", strings.NewReader(
@@ -42,7 +43,7 @@ func TestDeviceNotice_EveryWayInTellsThePersonOnce(t *testing.T) {
 		claim := sha256.Sum256([]byte("claim"))
 		p := &devicePairing{
 			id: "p1", userID: uid, scopes: "read", name: "Office PC", state: deviceAllowed, claim: claim,
-			challenge: challenge, password: "hash", plain: "plain-key", expires: time.Now().Add(time.Minute),
+			challenge: challenge, stamp: auth.SignInStamp(&model.User{PasswordHash: "hash"}), plain: "plain-key", expires: time.Now().Add(time.Minute),
 		}
 		d.byID[p.id], d.byClaim[claim] = p, p
 		code := 0

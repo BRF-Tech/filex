@@ -51,7 +51,9 @@ describe('users: reset password from the list (issue #25)', () => {
         cy.get(`[data-testid="user-actions-${uid}-reset"]`).click();
 
         dialog().should('contain.text', email);
-        dialog().invoke('text').should('not.match', /delete|\bsil/i);
+        // Not the delete question (`users.deleteConfirm`). The dialog may say
+        // "Deletes the API keys ...": that is its own "End all other access too".
+        dialog().invoke('text').should('not.match', /delete user|kullanıcısını sil/i);
 
         dialog().contains('button', /confirm|onayla/i).click();
         dialog()

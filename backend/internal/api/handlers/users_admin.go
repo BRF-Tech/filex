@@ -4,16 +4,21 @@
 //
 //	POST /api/admin/users/{id}/reset-password
 //	POST /api/admin/users/{id}/reset-2fa        (two_factor.go)
+//	GET  /api/admin/users/{id}/standing-access
 package handlers
 
 import (
 	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/auth"
 	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/notify"
@@ -47,7 +52,9 @@ func NewUsersAdmin(store db.Store) *UsersAdmin {
 // hash, returns the cleartext password ONCE in the response (admin must save).
 // The account is signed out everywhere: every browser, and every connected
 // phone and computer. The keys the person made themselves keep working, and the
-// answer says how many (`keys_left`, and SSH public keys: `ssh_keys_left`).
+// answer says how many (`keys_left`, `ssh_keys_left`, `s3_keys_left`,
+// `nfs_exports_left`), unless the body asks for `{"end_all_access": true}`,
+// which ends those too. No body is the plain reset.
 func (h *UsersAdmin) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
@@ -89,6 +96,13 @@ func (h *UsersAdmin) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	if refuseTakeover(w, r, h.ACL, target) {
 		return
 	}
+	var req struct {
+		EndAllAccess bool `json:"end_all_access"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json"})
+		return
+	}
 	pw, err := generateRandomPassword(16)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -99,19 +113,44 @@ func (h *UsersAdmin) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	done, err := setPassword(r, h.Store, h.Protocols, id, hash, false)
+	done, err := setPassword(r, h.Store, h.Protocols, id, hash, false, req.EndAllAccess)
 	if err != nil {
 		writeInternal(w, r, "ResetPassword", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                 true,
-		"new_password":       pw,
-		"warning":            "this password is shown ONCE - copy it now",
-		"devices_signed_out": done.Devices,
-		"keys_left":          done.KeysLeft,
-		"ssh_keys_left":      done.SSHKeysLeft,
-	})
+	writeJSON(w, http.StatusOK, signOutAnswer(map[string]any{
+		"ok":           true,
+		"new_password": pw,
+		"warning":      "this password is shown ONCE - copy it now",
+	}, done, req.EndAllAccess))
+}
+
+// StandingAccess counts what a reset leaves open on the account unless it is
+// asked to end it: {keys, ssh_keys, s3_keys, nfs_exports}. The reset dialogs
+// show it before anything is done.
+func (h *UsersAdmin) StandingAccess(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad id"})
+		return
+	}
+	if !ownsUser(w, r, h.Store, id, "user") {
+		return
+	}
+	target, err := h.Store.GetUser(r.Context(), id)
+	if err != nil || target == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
+		return
+	}
+	if refuseAdminTarget(w, r, target, "") {
+		return
+	}
+	n, err := auth.StandingAccess(r.Context(), h.Store, id)
+	if err != nil {
+		writeInternal(w, r, "StandingAccess", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, n)
 }
 
 func generateRandomPassword(n int) (string, error) {

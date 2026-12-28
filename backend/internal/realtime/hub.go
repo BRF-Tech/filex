@@ -163,6 +163,9 @@ type Hub struct {
 	// shrink it.
 	access      accessPending
 	accessDelay time.Duration
+	// news is signalled when somebody was sent such an announcement
+	// (AccessNews).
+	news chan struct{}
 }
 
 // Default coalescing bounds.
@@ -194,6 +197,7 @@ func NewHub() *Hub {
 		coalesceMax: defaultCoalesceMax,
 		now:         time.Now,
 		accessDelay: accessDelayDefault,
+		news:        make(chan struct{}, 1),
 	}
 }
 
@@ -225,7 +229,7 @@ func (h *Hub) Subscribe(c *Client, storageID int64, dir, displayPath string) {
 
 	h.mu.Lock()
 	oldKey := c.room
-	if oldKey == key {
+	if oldKey == key && c.refused == "" {
 		// Re-subscribe to the same folder: just refresh presence.
 		c.file = ""
 		h.broadcastPresenceLocked(key)
@@ -235,13 +239,9 @@ func (h *Hub) Subscribe(c *Client, storageID int64, dir, displayPath string) {
 	if oldKey != "" {
 		h.removeLocked(c, oldKey)
 	}
-	rm := h.rooms[key]
-	if rm == nil {
-		rm = &room{clients: make(map[*Client]struct{})}
-		h.rooms[key] = rm
-	}
-	rm.clients[c] = struct{}{}
+	h.joinLocked(c, key)
 	c.room = key
+	c.roomStorage, c.roomDir, c.refused = storageID, dir, ""
 	c.path = displayPath
 	c.file = ""
 
@@ -250,6 +250,17 @@ func (h *Hub) Subscribe(c *Client, storageID int64, dir, displayPath string) {
 		h.broadcastPresenceLocked(oldKey)
 	}
 	h.mu.Unlock()
+}
+
+// joinLocked puts c into the room key names, making it when it is the first.
+// Caller holds h.mu.
+func (h *Hub) joinLocked(c *Client, key string) {
+	rm := h.rooms[key]
+	if rm == nil {
+		rm = &room{clients: make(map[*Client]struct{})}
+		h.rooms[key] = rm
+	}
+	rm.clients[c] = struct{}{}
 }
 
 // Unsubscribe removes c from its room entirely (called on disconnect) and

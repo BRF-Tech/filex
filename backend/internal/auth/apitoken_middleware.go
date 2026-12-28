@@ -3,10 +3,9 @@ package auth
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -131,7 +130,10 @@ func APITokenMiddleware(store db.Store, oauth ...MCPOAuthDoor) func(http.Handler
 				hash = HashMCPOAuthToken(resource, raw)
 			}
 			tok, err := store.GetAPITokenByHash(ctx, hash)
-			if err != nil {
+			if refuseUnanswered(w, err) {
+				return
+			}
+			if err != nil || tok == nil {
 				writeAuthErr(w, http.StatusUnauthorized, "invalid api token")
 				return
 			}
@@ -140,6 +142,9 @@ func APITokenMiddleware(store db.Store, oauth ...MCPOAuthDoor) func(http.Handler
 				return
 			}
 			user, err := store.GetUser(ctx, tok.UserID)
+			if refuseUnanswered(w, err) {
+				return
+			}
 			if err != nil || user == nil {
 				writeAuthErr(w, http.StatusUnauthorized, "token user not found")
 				return
@@ -163,6 +168,7 @@ func APITokenMiddleware(store db.Store, oauth ...MCPOAuthDoor) func(http.Handler
 // token (see package confine) while the native admin panel keeps using its
 // cookie/JWT session. An API-token bearer and a session JWT never collide:
 // the token's sha256 simply won't match a JWT, so we fall through cleanly.
+// A lookup the database did not answer falls through to nothing: 503.
 func MiddlewareWithToken(store db.Store, required bool) func(http.Handler) http.Handler {
 	// The session chain with the store, so a suspended tenant's session is
 	// refused as its keys are (AccountBlock reads the tenant).
@@ -172,9 +178,17 @@ func MiddlewareWithToken(store db.Store, required bool) func(http.Handler) http.
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if raw := extractAPIToken(r); raw != "" {
 				ctx := r.Context()
-				if tok, err := store.GetAPITokenByHash(ctx, hashAPIToken(raw)); err == nil && tok != nil {
+				tok, err := store.GetAPITokenByHash(ctx, hashAPIToken(raw))
+				if refuseUnanswered(w, err) {
+					return
+				}
+				if err == nil && tok != nil {
 					if tok.ExpiresAt == nil || tok.ExpiresAt.After(time.Now()) {
-						if user, err := store.GetUser(ctx, tok.UserID); err == nil && user != nil {
+						user, err := store.GetUser(ctx, tok.UserID)
+						if refuseUnanswered(w, err) {
+							return
+						}
+						if err == nil && user != nil {
 							// A token that matched is this request's credential:
 							// an owner it refuses is refused here, never handed
 							// to the session chain below.
@@ -216,17 +230,10 @@ func Readmit(store db.Store) func(http.Handler) http.Handler {
 				writeAuthErr(w, http.StatusUnauthorized, "unauthorized")
 				return
 			}
-			unread := func(err error) bool {
-				if err == nil || errors.Is(err, sql.ErrNoRows) {
-					return false
-				}
-				writeAuthErr(w, http.StatusServiceUnavailable, "the account could not be checked; try again")
-				return true
-			}
 			id := user.ID
 			if tok != nil {
 				fresh, err := store.GetAPITokenByID(ctx, tok.ID)
-				if unread(err) {
+				if refuseUnanswered(w, err) {
 					return
 				}
 				if err != nil || fresh == nil || fresh.TokenHash != tok.TokenHash ||
@@ -237,7 +244,7 @@ func Readmit(store db.Store) func(http.Handler) http.Handler {
 				tok, id = fresh, fresh.UserID
 			}
 			user, err := store.GetUser(ctx, id)
-			if unread(err) {
+			if refuseUnanswered(w, err) {
 				return
 			}
 			if err != nil || user == nil {
@@ -304,13 +311,16 @@ func admitTokenOwner(w http.ResponseWriter, r *http.Request, store db.Store, use
 		return "", false
 	}
 	ctx := r.Context()
-	mayUse := TokenMayBeUsed(ctx, store, user, tok)
+	mayUse, err := TokenUse(ctx, store, user, tok)
 	if tok.Source == model.TokenSourceMCPOAuth && r.URL.Path == MCPResourcePath {
 		// Reuse the ordinary API-use permission without letting any other
 		// driver accept this resource-bound token by id or by its secret.
 		ordinary := *tok
 		ordinary.Source = ""
-		mayUse = TokenMayBeUsed(ctx, store, user, &ordinary)
+		mayUse, err = TokenUse(ctx, store, user, &ordinary)
+	}
+	if refuseUnanswered(w, err) {
+		return "", false
 	}
 	if !mayUse {
 		writeAuthErr(w, http.StatusUnauthorized, "this account may not use API tokens")
@@ -437,6 +447,17 @@ func (w *mcpChallengeWriter) Unwrap() http.ResponseWriter { return w.ResponseWri
 
 func (w *mcpChallengeWriter) FlushError() error {
 	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+// refuseUnanswered answers 503 when err is a store that did not answer
+// (Unanswered), and reports whether it did. The cause goes to the log.
+func refuseUnanswered(w http.ResponseWriter, err error) bool {
+	if !Unanswered(err) {
+		return false
+	}
+	slog.Warn("auth: the account could not be checked", slog.String("err", err.Error()))
+	writeAuthErr(w, http.StatusServiceUnavailable, "the account could not be checked; try again")
+	return true
 }
 
 func writeAuthErr(w http.ResponseWriter, code int, msg string) {

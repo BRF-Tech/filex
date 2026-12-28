@@ -12,6 +12,10 @@
 // upgrade, unsupported env), `onFallback(true)` fires so the consumer can fall
 // back to plain API polling. The page always keeps working — every send is
 // guarded, connect() is wrapped, reconnects are capped.
+//
+// Signed out: the server closes a socket whose sign-in ended, and answers the
+// next ticket 401. The client stops there - no more attempts and no polling,
+// which would be refused as well - until the person opens another folder.
 
 export interface PresenceUser {
   id: number;
@@ -95,7 +99,8 @@ export interface RealtimeHandlers {
 }
 
 export interface RealtimeOptions {
-  /** Fetch a fresh ticket (single-use) via the host API. null → no live socket. */
+  /** Fetch a fresh ticket (single-use) via the host API. null → no live socket
+   *  for now; an error with `status` 401 → signed out, not asked again. */
   getTicket: () => Promise<WsTicket | null>;
   handlers: RealtimeHandlers;
 }
@@ -111,6 +116,7 @@ export class RealtimeClient {
   private connecting = false;
   private retries = 0;
   private fallback = false;
+  private signedOut = false;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -128,6 +134,13 @@ export class RealtimeClient {
   subscribe(path: string | null): void {
     this.currentPath = path;
     this.currentFocus = null;
+    if (this.signedOut) {
+      // The person went on, so they may have signed in again.
+      this.signedOut = false;
+      this.retries = 0;
+      void this.connect(); // subscribes once open
+      return;
+    }
     if (path) this.send({ type: 'subscribe', path });
   }
 
@@ -150,11 +163,15 @@ export class RealtimeClient {
     let ticket: WsTicket | null = null;
     try {
       ticket = await this.opts.getTicket();
-    } catch {
-      ticket = null;
+    } catch (e) {
+      this.signedOut = (e as { status?: number } | null)?.status === 401;
     }
     this.connecting = false;
     if (this.closed) return;
+    if (this.signedOut) {
+      this.setFallback(false);
+      return;
+    }
     if (!ticket || !ticket.ticket || !ticket.ws_url) {
       this.fail();
       return;

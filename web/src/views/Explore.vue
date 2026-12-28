@@ -41,6 +41,7 @@ import {
 // route mounting neither of them with no `--fe-*` tokens at all.
 
 import { useAuthStore } from '@/stores/auth';
+import { useCapabilitiesStore } from '@/stores/capabilities';
 import { useStoragesStore } from '@/stores/storages';
 import Button from '@/components/ui/Button.vue';
 // gorunum:v3-shell — the product mark, handed to the explorer's own header.
@@ -74,6 +75,10 @@ const { t, locale } = useI18n();
 const router = useRouter();
 const route = useRoute();
 const auth = useAuthStore();
+const caps = useCapabilitiesStore();
+/** A new storage is the platform operator's: a tenant's administrator is
+ *  answered 403, so the button is not offered. */
+const mayAddStorage = computed(() => caps.data?.caller_platform !== false);
 const storages = useStoragesStore();
 
 // gezinti:g1 — the API-key surface moved into the shared package and is opened
@@ -846,7 +851,7 @@ function firstAdminPage(): string {
           </p>
           <p class="max-w-md text-center">{{ translate(String(locale), 'home.storages.no_access_hint') }}</p>
         </template>
-        <Button v-if="auth.isAdmin" size="sm" variant="primary" @click="router.push({ name: 'storages.new' })">
+        <Button v-if="auth.isAdmin && mayAddStorage" size="sm" variant="primary" @click="router.push({ name: 'storages.new' })">
           {{ t('explore.addStorage') }}
         </Button>
         <!-- ⚠ The control again, and the reason it is data rather than markup.

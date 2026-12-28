@@ -125,14 +125,23 @@ func (h *Hub) flushAccess() {
 	if err != nil {
 		return
 	}
+	told := false
 	for c := range h.connected {
 		_, tenantTold := p.tenants[c.Tenant]
 		_, named := p.users[c.UserID]
 		switch {
 		case p.everywhere || (c.Tenant > 0 && tenantTold):
 			trySend(c, all)
+			c.told, told = true, true
 		case named:
 			trySend(c, one)
+			c.told, told = true, true
+		}
+	}
+	if told {
+		select {
+		case h.news <- struct{}{}:
+		default:
 		}
 	}
 }

@@ -199,7 +199,7 @@ func runDecryptRemoteVault(ctx context.Context, cmd *cobra.Command, remote strin
 		return fmt.Errorf("%s: %w", out, e2edecrypt.ErrOutputExists)
 	}
 	wire := rp.String()
-	m, err := readRemoteVaultMarker(ctx, api, wire)
+	m, _, err := readRemoteVaultMarker(ctx, api, wire)
 	if err != nil {
 		return decryptExit(err)
 	}

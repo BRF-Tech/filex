@@ -593,6 +593,9 @@ func (h *PublicAPI) pin(w http.ResponseWriter, r *http.Request, door model.LinkD
 		h.auditPinLock(r, sh)
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "locked", "message": "too many wrong PINs; try again in a few minutes"})
 		return
+	case errors.Is(err, share.ErrPinBusy):
+		writeLoginBusy(w, r)
+		return
 	case err != nil:
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "pin_wrong"})
 		return

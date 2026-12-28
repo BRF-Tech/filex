@@ -17,6 +17,7 @@ import (
 
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
+	"golang.org/x/sys/unix"
 
 	"github.com/brf-tech/filex/backend/internal/cliclient"
 )
@@ -258,12 +259,19 @@ func (n *node) Rmdir(ctx context.Context, name string) syscall.Errno {
 	return errnoOf(n.fs.Remove(anyway(ctx), n.child(name)))
 }
 
-func (n *node) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, _ uint32) syscall.Errno {
+func (n *node) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
 	target, ok := newParent.(*node)
 	if !ok {
 		return syscall.EXDEV
 	}
-	return errnoOf(n.fs.Rename(anyway(ctx), n.child(name), target.child(newName)))
+	from, to := n.child(name), target.child(newName)
+	switch flags {
+	case 0:
+		return errnoOf(n.fs.Rename(anyway(ctx), from, to))
+	case unix.RENAME_NOREPLACE:
+		return errnoOf(n.fs.RenameNew(anyway(ctx), from, to))
+	}
+	return syscall.EINVAL // the two names exchanged, which nothing here can do at once
 }
 
 // Setattr accepts what it cannot keep.

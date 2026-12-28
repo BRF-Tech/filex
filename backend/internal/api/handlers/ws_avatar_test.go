@@ -89,6 +89,7 @@ func TestWSPresenceCarriesAvatar(t *testing.T) {
 		ConfigJSON: json.RawMessage(`{"root":"/tmp/ws-avatar-test"}`),
 	})
 	require.NoError(t, err)
+	seedWSUsers(t, store)
 
 	hub := realtime.NewHub()
 	wsh := handlers.NewWS(store, nil, hub, nil, "")

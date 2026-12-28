@@ -107,11 +107,14 @@ test.describe('the admin panel says which thing, in words', () => {
     expect(made.ok(), await made.text()).toBe(true);
     await signIn(page);
 
-    await page.goto('/admin/dashboard');
-    const stats = await (await request.get('/api/admin/queue/stats')).json();
-    const depth = String((stats.pending ?? 0) + (stats.running ?? 0));
     const tile = page.locator('.stat-card', { hasText: /Kuyruk derinliği/i });
-    await expect(tile.locator('.stat-card__value')).toHaveText(depth);
+    // A job may start or end between the page's question and this one.
+    await expect(async () => {
+      await page.goto('/admin/dashboard');
+      const stats = await (await request.get('/api/admin/queue/stats')).json();
+      const depth = String((stats.pending ?? 0) + (stats.running ?? 0));
+      await expect(tile.locator('.stat-card__value')).toHaveText(depth, { timeout: 3_000 });
+    }).toPass({ timeout: 20_000 });
 
     const roCard = page.locator('.card', { hasText: RO }).first();
     const tags = roCard.getByTestId('storage-tags');

@@ -62,6 +62,14 @@ export interface UserListParams {
   page_size?: number;
 }
 
+/** What opens an account without a sign-in. */
+export interface StandingAccess {
+  keys: number;
+  ssh_keys: number;
+  s3_keys: number;
+  nfs_exports: number;
+}
+
 export const UsersApi = {
   async list(params: UserListParams = {}): Promise<PaginatedResponse<User>> {
     // Backend handler currently returns a flat User[] array (other
@@ -127,12 +135,21 @@ export const UsersApi = {
   // ⚠ The server answers `new_password` (handlers/users_admin.go). Reading
   // `password` here dropped the one-time value on the floor: the account was
   // reset and signed out, and nobody ever saw what it was reset to (issue #25).
-  async resetPassword(id: number): Promise<{ new_password: string }> {
-    const { data } = await api.post<{ new_password: string }>(`/admin/users/${id}/reset-password`);
+  /** `endAllAccess`: their API keys, connected apps, SSH keys, S3 keys and NFS
+   *  exports end too. */
+  async resetPassword(id: number, endAllAccess = false): Promise<{ new_password: string }> {
+    const { data } = await api.post<{ new_password: string }>(`/admin/users/${id}/reset-password`, {
+      end_all_access: endAllAccess,
+    });
     return data;
   },
   /** Somebody else's two-factor off; `password` is the caller's own. */
-  async resetTwoFactor(id: number, password: string): Promise<void> {
-    await api.post(`/admin/users/${id}/reset-2fa`, { current_password: password });
+  async resetTwoFactor(id: number, password: string, endAllAccess = false): Promise<void> {
+    await api.post(`/admin/users/${id}/reset-2fa`, { current_password: password, end_all_access: endAllAccess });
+  },
+  /** What a reset leaves open unless it is asked to end it. */
+  async standingAccess(id: number): Promise<StandingAccess> {
+    const { data } = await api.get<StandingAccess>(`/admin/users/${id}/standing-access`);
+    return data;
   },
 };

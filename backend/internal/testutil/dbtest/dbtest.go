@@ -34,7 +34,7 @@ var dbCounter struct {
 	n int
 }
 
-// NewTestDB opens an in-memory SQLite DB, runs all migrations, and returns
+// NewTestDB opens an in-memory SQLite DB with every migration applied, and returns
 // the underlying *sql.DB plus a typed Store. Cleanup is registered via
 // t.Cleanup so tests don't have to remember to close.
 func NewTestDB(t *testing.T) (*sql.DB, db.Store) {
@@ -54,10 +54,64 @@ func NewTestDB(t *testing.T) (*sql.DB, db.Store) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 
-	if err := db.Migrate(context.Background(), drv, conn); err != nil {
+	if err := LoadMigrated(conn); err != nil {
 		t.Fatalf("dbtest: migrate: %v", err)
 	}
 	return conn, drv.NewStore(conn)
+}
+
+// migrated is a database with every migration applied, as SQLite's own bytes.
+// It is made once in a test process and copied into each test's database: under
+// -race the migrations took about 19 seconds of every test (2026-12-27), and
+// what they do is tested in internal/db and by the chain's migrate job.
+var migrated = sync.OnceValues(func() ([]byte, error) {
+	drv := db.MustGet("sqlite")
+	conn, err := drv.Open(context.Background(), "file:filex_test_migrated?mode=memory&cache=shared")
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	if err := db.Migrate(context.Background(), drv, conn); err != nil {
+		return nil, err
+	}
+	var image []byte
+	err = rawSQLite(conn, func(c sqliteImage) (err error) {
+		image, err = c.Serialize()
+		return err
+	})
+	return image, err
+})
+
+// sqliteImage is what the SQLite driver's connection offers for copying a
+// whole database.
+type sqliteImage interface {
+	Serialize() ([]byte, error)
+	Deserialize([]byte) error
+}
+
+func rawSQLite(pool *sql.DB, do func(sqliteImage) error) error {
+	conn, err := pool.Conn(context.Background())
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	return conn.Raw(func(c any) error {
+		image, ok := c.(sqliteImage)
+		if !ok {
+			return fmt.Errorf("the SQLite driver's %T cannot copy a database", c)
+		}
+		return do(image)
+	})
+}
+
+// LoadMigrated makes conn's database a copy of the migrated one. The pool has
+// one connection (the SQLite driver's Open), so the copy is all it ever sees.
+func LoadMigrated(conn *sql.DB) error {
+	image, err := migrated()
+	if err != nil {
+		return err
+	}
+	return rawSQLite(conn, func(c sqliteImage) error { return c.Deserialize(image) })
 }
 
 // hashPassword is a local copy of authlocal.HashPassword. We can't import

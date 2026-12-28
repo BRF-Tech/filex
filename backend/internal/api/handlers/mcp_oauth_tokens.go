@@ -112,6 +112,18 @@ func (h *MCPOAuth) tokenClient(r *http.Request, s oauthSite) (*mcpOAuthClientRec
 	return c, kind, nil
 }
 
+// oauthClientRefused answers a client nobody could authenticate: 503 when it
+// could not be looked up, 401 when it is not the client it says it is. ⚠ A 401
+// here has a client forget its registration.
+func oauthClientRefused(w http.ResponseWriter, err error) {
+	if errors.Is(err, auth.ErrUnavailable) {
+		oauthError(w, 503, "temporarily_unavailable", "The client could not be looked up")
+		return
+	}
+	w.Header().Set("WWW-Authenticate", `Basic realm="filex OAuth"`)
+	oauthError(w, 401, "invalid_client", "Client authentication failed")
+}
+
 func oauthParseForm(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") || r.ParseForm() != nil {
@@ -146,8 +158,7 @@ func (h *MCPOAuth) Token(w http.ResponseWriter, r *http.Request) {
 	}
 	c, clientKind, err := h.tokenClient(r, s)
 	if err != nil {
-		w.Header().Set("WWW-Authenticate", `Basic realm="filex OAuth"`)
-		oauthError(w, 401, "invalid_client", "Client authentication failed")
+		oauthClientRefused(w, err)
 		return
 	}
 	grantType := r.PostForm.Get("grant_type")
@@ -157,7 +168,15 @@ func (h *MCPOAuth) Token(w http.ResponseWriter, r *http.Request) {
 	}
 	var out map[string]any
 	replayed := false
+	owner := h.ownerOf(r, grantType)
 	err = h.store.WithTx(r.Context(), func(ctx context.Context) error {
+		// The account first (Store.LockUser): ending all its access sees the
+		// key made here, or this sees that it ended.
+		if owner > 0 {
+			if _, err := h.store.LockUser(ctx, owner); err != nil {
+				return err
+			}
+		}
 		var grant mcpOAuthGrant
 		if grantType == "authorization_code" {
 			var err error
@@ -192,6 +211,25 @@ func (h *MCPOAuth) Token(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
+// ownerOf is the account a token request is about, read before its
+// transaction: 0 when the code or the refresh token names none, which the
+// exchange then refuses.
+func (h *MCPOAuth) ownerOf(r *http.Request, grantType string) int64 {
+	if grantType == "authorization_code" {
+		var req mcpOAuthRequest
+		if h.read(r.Context(), oauthKindCode, apitoken.HashToken(r.PostForm.Get("code")), &req, false) != nil {
+			return 0
+		}
+		return req.UserID
+	}
+	family, _, ok := splitRefreshToken(r.PostForm.Get("refresh_token"))
+	var grant mcpOAuthGrant
+	if !ok || h.read(r.Context(), oauthKindGrant, grantKey(family), &grant, false) != nil {
+		return 0
+	}
+	return grant.UserID
+}
+
 // exchangeCode redeems an authorization code: it must be live, this
 // client's, for this callback and this site, and the PKCE verifier must
 // match. A code that comes back after it was used revokes the grant it made.
@@ -211,6 +249,11 @@ func (h *MCPOAuth) exchangeCode(ctx context.Context, r *http.Request, s oauthSit
 			return mcpOAuthGrant{}, errOAuthRevoked
 		}
 		return mcpOAuthGrant{}, err
+	}
+	if req.SignIn != "" {
+		if u, err := h.store.GetUser(ctx, req.UserID); err != nil || auth.SignInStamp(u) != req.SignIn {
+			return mcpOAuthGrant{}, errors.New("the sign-in that allowed this has ended")
+		}
 	}
 	sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
@@ -350,7 +393,8 @@ func (h *MCPOAuth) issue(ctx context.Context, grant mcpOAuthGrant) (map[string]a
 // proof enough of itself - whoever holds it could use it - and removing its
 // key ends the grant at its next refresh, as removing it on the API keys
 // page does (section 2.1 lets the server revoke the refresh token with it).
-// Unknown tokens get the same 200.
+// Unknown tokens get the same 200, and a token nobody could look up a 503: it
+// may be a live one, and a client told 200 throws it away for revoked.
 func (h *MCPOAuth) Revoke(w http.ResponseWriter, r *http.Request) {
 	s, ok := h.ready(w, r)
 	if !ok {
@@ -361,15 +405,18 @@ func (h *MCPOAuth) Revoke(w http.ResponseWriter, r *http.Request) {
 	}
 	c, _, err := h.tokenClient(r, s)
 	if err != nil {
-		w.Header().Set("WWW-Authenticate", `Basic realm="filex OAuth"`)
-		oauthError(w, 401, "invalid_client", "Client authentication failed")
+		oauthClientRefused(w, err)
 		return
 	}
 	raw := r.PostForm.Get("token")
 	err = h.store.WithTx(r.Context(), func(ctx context.Context) error {
 		if family, secret, ok := splitRefreshToken(raw); ok {
 			var g mcpOAuthGrant
-			if h.read(ctx, oauthKindGrant, grantKey(family), &g, false) == nil && g.ClientID == c.Client.ID && g.Issuer == s.Issuer &&
+			err := h.read(ctx, oauthKindGrant, grantKey(family), &g, false)
+			if auth.Unanswered(err) {
+				return err
+			}
+			if err == nil && g.ClientID == c.Client.ID && g.Issuer == s.Issuer &&
 				subtle.ConstantTimeCompare([]byte(g.RefreshHash), []byte(apitoken.HashToken(secret))) == 1 {
 				return h.revokeFamily(ctx, family)
 			}
@@ -377,6 +424,9 @@ func (h *MCPOAuth) Revoke(w http.ResponseWriter, r *http.Request) {
 		}
 		if strings.HasPrefix(raw, auth.MCPOAuthTokenPrefix) {
 			tok, err := h.store.GetAPITokenByHash(ctx, auth.HashMCPOAuthToken(s.Resource, raw))
+			if auth.Unanswered(err) {
+				return err
+			}
 			if err == nil && tok != nil && tok.Source == model.TokenSourceMCPOAuth {
 				return h.store.DeleteAPIToken(ctx, tok.ID)
 			}

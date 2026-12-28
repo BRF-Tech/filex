@@ -66,6 +66,23 @@ type fakeVault struct {
 	locks      int
 	lostReason string // what the next renewal answers
 	writes     int
+	// refuse, when not 0, is what a pack or an index is answered with, and
+	// refuseCode the code beside it.
+	refuse     int
+	refuseCode string
+	// indexOnly: packs are taken. keeps: a delete is answered 503. dropped:
+	// the index is stored and the answer is a 502.
+	indexOnly, keeps, dropped bool
+	// onRefused runs, with mu held, when an index is refused.
+	onRefused func()
+	// free, when not nil, is the room the server says there is.
+	free *int64
+}
+
+func (f *fakeVault) refusing(status int, code string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refuse, f.refuseCode = status, code
 }
 
 func newFakeVault(t *testing.T, dir string) *fakeVault {
@@ -147,6 +164,10 @@ func (f *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rel := func(wire string) (string, bool) { return strings.CutPrefix(wire, f.wire+"/") }
 	switch r.URL.Path {
 	case "/api/files/manager":
+		if q.Get("action") == "space" && f.free != nil {
+			fakeJSON(w, http.StatusOK, map[string]any{"known": true, "free": *f.free})
+			return
+		}
 		p, ok := rel(q.Get("path"))
 		b, exists := f.files[p]
 		if q.Get("action") != "download" || !ok || !exists {
@@ -209,6 +230,10 @@ func (f *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.lockLostLocked(w)
 			return
 		}
+		if f.refuse != 0 && !f.indexOnly {
+			fakeJSON(w, f.refuse, map[string]string{"error": f.refuseCode, "message": "refused: " + f.refuseCode})
+			return
+		}
 		id := q.Get("id")
 		p := "v/p/" + id[:2] + "/" + id + ".fxp"
 		if _, ok := f.files[p]; ok {
@@ -224,6 +249,13 @@ func (f *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.lockLostLocked(w)
 			return
 		}
+		if f.refuse != 0 {
+			if f.onRefused != nil {
+				f.onRefused()
+			}
+			fakeJSON(w, f.refuse, map[string]string{"error": f.refuseCode, "message": "refused: " + f.refuseCode})
+			return
+		}
 		gen, _ := strconv.ParseUint(q.Get("generation"), 10, 64)
 		if latest := f.latestLocked(); gen != latest+1 {
 			fakeJSON(w, http.StatusConflict, map[string]any{"error": "VAULT_GENERATION", "message": "not latest + 1", "latest": latest})
@@ -232,10 +264,18 @@ func (f *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		f.put(e2e.VaultIndexPath(gen), b)
 		f.writes++
+		if f.dropped {
+			fakeJSON(w, http.StatusBadGateway, map[string]string{"error": "bad gateway"})
+			return
+		}
 		fakeJSON(w, http.StatusCreated, map[string]any{"generation": gen})
 	case "/api/files/e2e/vault/delete":
 		if !f.tokenOKLocked(r) {
 			f.lockLostLocked(w)
+			return
+		}
+		if f.keeps {
+			fakeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
 			return
 		}
 		var body struct {
@@ -285,7 +325,7 @@ func testVaultSession(t *testing.T, url string, f *fakeVault, client string) *va
 	require.NoError(t, err)
 	t.Cleanup(vk.Wipe)
 	return &vaultSession{
-		api: api, remote: f.wire, name: "Kasa", info: *m.Vault, keys: vk,
+		api: api, remote: f.wire, name: "Kasa", info: *m.Vault, marker: marker, keys: vk,
 		src:    &remoteVaultSource{api: api, remote: f.wire},
 		client: client, label: "test", uploaded: map[[16]byte]bool{},
 	}
@@ -310,6 +350,7 @@ func (c *fakeClock) Add(d time.Duration) {
 
 func newTestMount(t *testing.T, f *fakeVault) (*vaultMount, *vaultSession, *fakeClock, *syncBuffer) {
 	t.Helper()
+	ownHome(t)
 	s := testVaultSession(t, serveFakeVault(t, f), f, cliclient.VaultClientMount)
 	st, err := e2edecrypt.LoadVault(context.Background(), s.src, s.keys, s.info.PackLog2, e2edecrypt.VaultLoadOptions{})
 	require.NoError(t, err)
@@ -319,6 +360,51 @@ func newTestMount(t *testing.T, f *fakeVault) (*vaultMount, *vaultSession, *fake
 	require.NoError(t, err)
 	t.Cleanup(m.cleanup)
 	return m, s, clock, log
+}
+
+// ownHome gives the test a home folder of its own, where what a mount could not
+// save is kept.
+func ownHome(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+}
+
+// keptCopies are the folders of what did not reach the vault, each opened with
+// the vault's password by `filex decrypt`: file -> content.
+func keptCopies(t *testing.T) []map[string]string {
+	t.Helper()
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	dirs, err := filepath.Glob(filepath.Join(home, ".filex", "unsaved", "*"))
+	require.NoError(t, err)
+	var out []map[string]string
+	for _, d := range dirs {
+		require.NoError(t, filepath.WalkDir(d, func(p string, e fs.DirEntry, err error) error {
+			if err != nil || e.IsDir() {
+				return err
+			}
+			b, err := os.ReadFile(p)
+			require.NotContains(t, string(b), "chapter", "%s holds the content readable", p)
+			return err
+		}))
+		plain := filepath.Join(t.TempDir(), "plain")
+		_, stderr, err := runDecrypt(t, loadVaultSecrets(t).Password+"\n", d, "-o", plain, "--password-stdin")
+		require.NoError(t, err, stderr)
+		files := map[string]string{}
+		require.NoError(t, filepath.WalkDir(plain, func(p string, e fs.DirEntry, err error) error {
+			if err != nil || e.IsDir() {
+				return err
+			}
+			rel, _ := filepath.Rel(plain, p)
+			b, err := os.ReadFile(p)
+			files[filepath.ToSlash(rel)] = string(b)
+			return err
+		}))
+		out = append(out, files)
+	}
+	return out
 }
 
 func mountWrite(t *testing.T, m *vaultMount, p string, data []byte) error {
@@ -654,6 +740,158 @@ func TestVaultMount_AFileCanBeSavedAfterTheSaveWindowTriedItsName(t *testing.T) 
 	require.Equal(t, http.StatusNoContent, do(http.MethodDelete, "/yeni.txt", "", map[string]string{"If": token}).Code)
 	require.Equal(t, http.StatusCreated, do(http.MethodPut, "/yeni.txt", "saved", nil).Code)
 	require.Equal(t, "saved", string(mountRead(t, m, "yeni.txt")))
+}
+
+// mountDo is one request to the mount, as the system's client sends it.
+func mountDo(m *vaultMount, method, name, body string, hdr map[string]string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, "/"+m.secret+name, strings.NewReader(body))
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	m.ServeHTTP(rec, req)
+	return rec
+}
+
+const mountLockInfo = `<?xml version="1.0"?><D:lockinfo xmlns:D="DAV:"><D:lockscope><D:exclusive/></D:lockscope><D:locktype><D:write/></D:locktype><D:owner>alice</D:owner></D:lockinfo>`
+
+// The system answers a program "saved" once the mount has the bytes. When the
+// server then refuses them for good (no room, no permission, a read-only
+// storage), the program is told at its next save: every further change is
+// refused with the server's reason until what waits is stored (task #632).
+func TestVaultMount_WhatTheServerRefusesStopsTheNextSave(t *testing.T) {
+	for _, c := range []struct {
+		status int
+		code   string
+	}{{http.StatusRequestEntityTooLarge, "quota_exceeded"}, {http.StatusForbidden, "read_only"}} {
+		t.Run(c.code, func(t *testing.T) {
+			f := newFakeVault(t, vaultFixtureDir)
+			m, s, clock, log := newTestMount(t, f)
+			ctx := context.Background()
+			f.refusing(c.status, c.code)
+			require.Equal(t, http.StatusCreated, mountDo(m, http.MethodPut, "/rapor.txt", "a chapter", nil).Code)
+			clock.Add(vaultCommitQuiet)
+			require.NoError(t, m.tick(ctx))
+			for range 10 {
+				clock.Add(time.Second)
+				require.NoError(t, m.tick(ctx))
+			}
+			require.Equal(t, 1, strings.Count(log.String(), "Not saved yet: "), "said once, not every second:\n%s", log.String())
+
+			for method, body := range map[string]string{http.MethodPut: "more", "LOCK": mountLockInfo, "MKCOL": "", http.MethodDelete: ""} {
+				name := "/not.txt"
+				if method == "MKCOL" {
+					name = "/Yeni"
+				}
+				rec := mountDo(m, method, name, body, nil)
+				require.Equal(t, http.StatusForbidden, rec.Code, method)
+				require.Contains(t, rec.Body.String(), c.code, method)
+			}
+			require.Equal(t, "a chapter", string(mountRead(t, m, "/rapor.txt")), "what waits is still read")
+
+			f.refusing(0, "")
+			clock.Add(time.Minute)
+			require.NoError(t, m.tick(ctx))
+			got, _ := readFromServer(t, s, "rapor.txt")
+			require.Equal(t, "a chapter", string(got), "tried again, and stored")
+			require.Equal(t, http.StatusCreated, mountDo(m, http.MethodPut, "/daha.txt", "more", nil).Code)
+			require.Empty(t, keptCopies(t))
+		})
+	}
+}
+
+// Opening a document for writing sends a LOCK, and a refusal there is the one
+// a program shows. The save itself is refused too late for it.
+func TestVaultMount_SomeoneElseWritingIsSaidWhenTheDocumentIsOpened(t *testing.T) {
+	f := newFakeVault(t, vaultFixtureDir)
+	f.holder = "other"
+	m, _, _, _ := newTestMount(t, f)
+	rec := mountDo(m, "LOCK", "/not.txt", mountLockInfo, nil)
+	require.Equal(t, http.StatusForbidden, rec.Code)
+	require.Contains(t, rec.Body.String(), "Ayşe")
+	require.Equal(t, http.StatusOK, mountDo(m, http.MethodGet, "/not.txt", "", nil).Code)
+}
+
+// What was saved into the mount and never reached the vault is not thrown
+// away: it is kept on this computer, encrypted, and `filex decrypt` opens it
+// with the vault's password.
+func TestVaultMount_ALostLockKeepsWhatWasNotCommitted(t *testing.T) {
+	f := newFakeVault(t, vaultFixtureDir)
+	m, _, _, log := newTestMount(t, f)
+	ctx := context.Background()
+	fsys := &vaultFS{m: m}
+	require.NoError(t, fsys.Mkdir(ctx, "/Yeni", 0o755))
+	require.NoError(t, mountWrite(t, m, "/Yeni/~WRD0001.tmp", []byte("a chapter")))
+	require.NoError(t, fsys.Rename(ctx, "/Yeni/~WRD0001.tmp", "/Yeni/rapor.txt"))
+	open, err := fsys.OpenFile(ctx, "/yarım.txt", os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o644)
+	require.NoError(t, err)
+	_, err = open.Write([]byte("half a chapter"))
+	require.NoError(t, err)
+
+	m.lost("broken")
+	require.Equal(t, []map[string]string{{"Yeni/rapor.txt": "a chapter"}}, keptCopies(t))
+	require.Contains(t, log.String(), "filex decrypt")
+	require.Error(t, open.Close(), "a file still arriving is refused, not answered as saved")
+}
+
+// The last words of the command say what happened, and so does its status.
+func TestVaultMount_ItsLastWordsAreTrue(t *testing.T) {
+	run := func(t *testing.T, refuse int, code string) (string, error) {
+		t.Helper()
+		ownHome(t)
+		f := newFakeVault(t, vaultFixtureDir)
+		f.refusing(refuse, code)
+		s := testVaultSession(t, serveFakeVault(t, f), f, cliclient.VaultClientMount)
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		out := &syncBuffer{}
+		done := make(chan error, 1)
+		go func() {
+			done <- runVaultMount(ctx, out, s, &vaultMountFlags{noOSMount: true, spoolDir: t.TempDir()}, "")
+		}()
+		var addr string
+		require.Eventually(t, func() bool {
+			_, rest, ok := strings.Cut(out.String(), "http://")
+			addr, _, _ = strings.Cut(rest, "\n")
+			return ok && strings.Contains(out.String(), "Stop with")
+		}, 10*time.Second, 10*time.Millisecond)
+		req, err := http.NewRequest(http.MethodPut, "http://"+addr+"rapor.txt", strings.NewReader("a chapter"))
+		require.NoError(t, err)
+		if _, rest, asks := strings.Cut(out.String(), "the two lines of\n  "); asks { // not on Windows
+			file, _, _ := strings.Cut(rest, "\n")
+			b, err := os.ReadFile(file)
+			require.NoError(t, err)
+			login := strings.Fields(string(b))
+			require.Len(t, login, 2)
+			req.SetBasicAuth(login[0], login[1])
+		}
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusCreated, resp.StatusCode)
+		stop()
+		select {
+		case err := <-done:
+			return out.String(), err
+		case <-time.After(20 * time.Second):
+			t.Fatal("the mount did not stop")
+			return "", nil
+		}
+	}
+	t.Run("saved", func(t *testing.T) {
+		said, err := run(t, 0, "")
+		require.NoError(t, err)
+		require.Contains(t, said, "Saved, locked and unmounted.")
+		require.Empty(t, keptCopies(t))
+	})
+	t.Run("refused", func(t *testing.T) {
+		said, err := run(t, http.StatusRequestEntityTooLarge, "quota_exceeded")
+		require.NotContains(t, said, "Saved, locked")
+		require.Contains(t, said, "rapor.txt")
+		require.Contains(t, said, "quota_exceeded")
+		require.Error(t, err, "a script reads the status")
+		require.Equal(t, []map[string]string{{"rapor.txt": "a chapter"}}, keptCopies(t))
+	})
 }
 
 // ─────────────────────────── filex vault prune ────────────────────────────

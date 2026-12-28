@@ -110,9 +110,10 @@ type desktopPending struct {
 	label  string
 	scopes string
 	source string
-	// password is the account's password hash when the person allowed it: a
-	// grant from before a password change mints nothing (issue).
-	password string
+	// stamp is the account's auth.SignInStamp when the person allowed it: a
+	// grant from before a password change or a two-factor reset mints nothing
+	// (issue).
+	stamp string
 	// redirect is the address the code was sent to; "" for the deep link.
 	redirect string
 	expires  time.Time
@@ -248,7 +249,7 @@ func (h *DesktopAuth) Complete(w http.ResponseWriter, r *http.Request) {
 	code, err := h.park(req.State, &desktopPending{
 		challenge: req.Challenge, userID: u.ID, email: u.Email, label: label, scopes: scopes,
 		// Using this token is access.desktop, not access.api (package perm).
-		source: model.TokenSourceDesktop, password: u.PasswordHash,
+		source: model.TokenSourceDesktop, stamp: auth.SignInStamp(u),
 	}, desktopTTL)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
@@ -368,7 +369,7 @@ func (h *DesktopAuth) completeRedirect(w http.ResponseWriter, r *http.Request, u
 	}
 	code, err := h.park(req.State, &desktopPending{
 		challenge: req.Challenge, userID: u.ID, email: u.Email, label: g.label, scopes: g.scopes,
-		source: model.TokenSourceConnect, password: u.PasswordHash, redirect: g.address.Raw,
+		source: model.TokenSourceConnect, stamp: auth.SignInStamp(u), redirect: g.address.Raw,
 	}, connectTTL)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
@@ -638,7 +639,7 @@ func (h *DesktopAuth) exchange(w http.ResponseWriter, r *http.Request, connect b
 func (h *DesktopAuth) issue(w http.ResponseWriter, r *http.Request, p *desktopPending, plain string) (*model.APIToken, bool) {
 	ctx := r.Context()
 	u, err := h.store.GetUser(ctx, p.userID)
-	if err != nil || u == nil || u.PasswordHash != p.password || auth.AccountBlock(ctx, h.store, u) != "" || !h.mayHold(ctx, u, p) {
+	if err != nil || u == nil || auth.SignInStamp(u) != p.stamp || auth.AccountBlock(ctx, h.store, u) != "" || !h.mayHold(ctx, u, p) {
 		// The person signed in a minute ago; an administrator may have closed
 		// the account or taken the permission since, or the password changed
 		// and with it every device was signed out. Nothing is minted.
@@ -662,7 +663,7 @@ func (h *DesktopAuth) issue(w http.ResponseWriter, r *http.Request, p *desktopPe
 	}, func(_ context.Context, u *model.User) (bool, error) {
 		// Once more, with the account held: the password may have changed
 		// since the look above.
-		return u.PasswordHash == p.password, nil
+		return auth.SignInStamp(u) == p.stamp, nil
 	})
 	if errors.Is(err, auth.ErrSignInEnded) {
 		h.refusedExchange(r, p, "account")

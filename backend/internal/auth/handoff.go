@@ -110,7 +110,10 @@ type HandoffTicket struct {
 	// session is open on the target: a return address the start accepted
 	// (handlers/sso_return.go, package returnto), "" for none. The target
 	// answers it to the sign-in page, which goes on there.
-	ReturnTo  string
+	ReturnTo string
+	// Stamp is the subject's SignInStamp when the ticket was issued: a
+	// password or two-factor reset in between ends the ticket.
+	Stamp     string
 	IssuedAt  time.Time
 	ExpiresAt time.Time
 }
@@ -213,7 +216,7 @@ func CheckHandoffTarget(ctx context.Context, store db.Store, multiTenant bool, t
 			return nil, &HandoffRefusal{Reason: HandoffRefuseSubject}
 		}
 	}
-	if !subject.Enabled || !LoginAllowed(ctx, store, multiTenant, subject) {
+	if (t.Stamp != "" && t.Stamp != SignInStamp(subject)) || !subject.Enabled || !LoginAllowed(ctx, store, multiTenant, subject) {
 		return nil, &HandoffRefusal{Reason: HandoffRefuseSubject}
 	}
 	p, err := store.GetProviderByHost(ctx, strings.ToLower(strings.TrimSpace(host)))

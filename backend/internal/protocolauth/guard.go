@@ -59,38 +59,61 @@ func (r *Resolver) attempt(ctx context.Context, identifier string, lr *auth.Logi
 	return loginguard.Attempt{Identifier: identifier, Realm: lr.CounterRealm(), IP: clientip.FromContext(ctx), Protocol: doorOf(ctx)}
 }
 
-// gate asks the limit whether this attempt may be judged at all.
-func (r *Resolver) gate(ctx context.Context, identifier string, lr *auth.LoginRealm) (loginguard.Attempt, error) {
-	att := r.attempt(ctx, identifier, lr)
+// BusyError is what Password and Any answer when as many sign-ins of the
+// account or the address as its limit leaves were being compared, and this
+// one's turn did not come (loginguard.Guard.Begin). No password was looked at
+// and nothing was counted. It reads as ErrUnavailable: the client is to try
+// again, not to ask for another password.
+type BusyError struct {
+	Verdict loginguard.Verdict
+}
+
+func (e *BusyError) Error() string { return "protocolauth: too many sign-ins at this moment" }
+
+// Unwrap makes errors.Is(err, ErrUnavailable) true.
+func (e *BusyError) Unwrap() error { return ErrUnavailable }
+
+// AsBusy reports whether err is a sign-in whose turn did not come.
+func AsBusy(err error) (*BusyError, bool) {
+	var b *BusyError
+	if errors.As(err, &b) {
+		return b, true
+	}
+	return nil, false
+}
+
+// refusal is the error of a blocked Verdict.
+func refusal(v loginguard.Verdict) error {
+	if v.Busy {
+		return &BusyError{Verdict: v}
+	}
+	return &ThrottledError{Verdict: v}
+}
+
+// gate asks the limit whether this attempt may be judged at all, and reserves
+// its place. The caller Releases the Try however the sign-in ends. known: see
+// loginguard.Guard.Begin.
+func (r *Resolver) gate(ctx context.Context, identifier string, lr *auth.LoginRealm, known func() bool) (*loginguard.Try, error) {
 	if r.Guard == nil {
-		return att, nil
+		return nil, nil
 	}
-	if v := r.Guard.Check(ctx, att); v.Blocked {
-		return att, &ThrottledError{Verdict: v}
+	try, v := r.Guard.Begin(ctx, r.attempt(ctx, identifier, lr), known)
+	if v.Blocked {
+		return nil, refusal(v)
 	}
-	return att, nil
+	return try, nil
 }
 
 // failed records a wrong attempt. It answers the error to give: the plain
 // ErrUnauthorized, or a ThrottledError when this very attempt tripped a lock —
 // the caller is told the door has just shut, not merely "no". An attempt the
 // database left unjudged is not a wrong one, and is not counted.
-func (r *Resolver) failed(ctx context.Context, att loginguard.Attempt) error {
+func (r *Resolver) failed(ctx context.Context, try *loginguard.Try) error {
 	if noteOf(ctx).cause() != nil {
 		return ErrUnavailable
 	}
-	if r.Guard == nil {
-		return ErrUnauthorized
-	}
-	o := r.Guard.Failed(ctx, att, loginguard.ReasonCredentials)
-	if o.Locked {
+	if o := try.Failed(ctx, loginguard.ReasonCredentials); o.Locked {
 		return &ThrottledError{Verdict: loginguard.Verdict{Blocked: true, Scope: o.Scope, RetryAfter: o.RetryAfter}}
 	}
 	return ErrUnauthorized
-}
-
-func (r *Resolver) succeeded(ctx context.Context, att loginguard.Attempt) {
-	if r.Guard != nil {
-		r.Guard.Succeeded(ctx, att)
-	}
 }

@@ -74,6 +74,7 @@ export const CLI_PACKAGES = [
   'compat',
   'dailycheck',
   'davlock',
+  'davlogin',
   'db',
   'dbsetting',
   'e2e',

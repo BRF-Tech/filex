@@ -145,7 +145,14 @@ type metaRow struct {
 // `name://path` it needs to open a row from a number, so before the name was
 // attached these lists rendered names the user could click and nothing
 // happened. One storage query per call, one ACL set per storage per call.
+//
+// ⚠⚠ A row is only as good as the id it was asked by, and these lists are
+// keyed on ids recorded earlier: a star was once accepted on any id
+// (GHSA-8j7x-6r68-rqg5), and what was planted then is still in the database.
+// So a node the caller may not see now makes no row (shownTo), and nothing
+// made from a file's content is put on one they may not open.
 func (h *Meta) rows(ctx context.Context, nodes []*model.Node) []metaRow {
+	nodes, sets := h.shownTo(ctx, nodes)
 	out := make([]metaRow, 0, len(nodes))
 	if len(nodes) == 0 {
 		return out
@@ -156,8 +163,6 @@ func (h *Meta) rows(ctx context.Context, nodes []*model.Node) []metaRow {
 			byID[st.ID] = st
 		}
 	}
-	user := auth.UserFrom(ctx)
-	sets := map[int64]*acl.Set{}
 	roots := newE2eRoots(h.Store).withVaults(h.ACL)
 	hydrateThumbs(ctx, h.Store, h.ThumbRefresh, nodes)
 	// A link row says why it will not open (`link_state` on the node, read
@@ -185,10 +190,15 @@ func (h *Meta) rows(ctx context.Context, nodes []*model.Node) []metaRow {
 			continue
 		}
 		row := metaRow{Node: n, ShownSize: shownSize{n}, Kind: nodefilter.KindOf(n.Name, n.Mime, n.Type == model.NodeTypeDirectory)}
-		if n.Type == model.NodeTypeFile && thumbServable(n.Thumb) {
-			row.ThumbURL = thumbURL(h.ThumbSigner, n.ID, n.StorageID, n.Thumb)
-		} else if n.Type == model.NodeTypeFile {
-			row.ThumbNote = thumb.NoteOf(n.Thumb)
+		// ⚠ Only for who may open the file: a thumbnail is drawn from its
+		// content, and the URL is signed, so whoever holds it is served
+		// without being asked again (thumbURL).
+		if n.Type == model.NodeTypeFile && mayRead(h.ACL, sets[n.StorageID], n.Path) {
+			if thumbServable(n.Thumb) {
+				row.ThumbURL = thumbURL(h.ThumbSigner, n.ID, n.StorageID, n.Thumb)
+			} else {
+				row.ThumbNote = thumb.NoteOf(n.Thumb)
+			}
 		}
 		// ⚠ These rows are the node serialized as it is: the thumbnail row
 		// (its cache path, a generator's error text) is the server's
@@ -202,19 +212,14 @@ func (h *Meta) rows(ctx context.Context, nodes []*model.Node) []metaRow {
 			row.E2eRoot = roots.of(ctx, n.StorageID, st.Name, n.Path)
 			row.Encrypted = roots.encryptedOf(ctx, n.StorageID, n.Path, n.Type != model.NodeTypeDirectory)
 			if h.ACL != nil {
-				set, ok := sets[n.StorageID]
-				if !ok {
-					set, _ = h.ACL.LoadSet(ctx, user, st)
-					sets[n.StorageID] = set
-				}
-				row.Perm = permString(set, n.Path)
+				row.Perm = permString(sets[n.StorageID], n.Path)
 			}
 		}
 		out = append(out, row)
 	}
-	// A row the caller cannot open whole (starred while it was theirs, or on
-	// the way to a grant) says the size and date of what they can open below
-	// it, not its own (openable_sizes.go, GitHub #149).
+	// A row the caller cannot open whole (a folder on the way to a grant)
+	// says the size and date of what they can open below it, not its own
+	// (openable_sizes.go, GitHub #149).
 	shown := make([]*model.Node, len(out))
 	for i := range out {
 		shown[i] = out[i].Node
@@ -237,7 +242,7 @@ func (h *Meta) rows(ctx context.Context, nodes []*model.Node) []metaRow {
 		badges := appBadgesFor(ctx, h.Store, sid, rels)
 		for j, i := range idx {
 			b, ok := badges[rels[j]]
-			if !ok {
+			if !ok || !mayRead(h.ACL, sets[sid], rels[j]) {
 				continue
 			}
 			if b.Lock != nil {
@@ -274,11 +279,53 @@ func (h *Meta) rows(ctx context.Context, nodes []*model.Node) []metaRow {
 	return out
 }
 
+// shownTo keeps the nodes a row may be made of: the ones the explorer would
+// list for the caller (acl.Set.CanSee) - what they may open, and the folders
+// on the way to it (GitHub #149). It answers the ACL set of each storage as
+// well. A storage that is switched off, or whose set cannot be read, shows
+// nothing. Without a resolver (tests) every node stays.
+func (h *Meta) shownTo(ctx context.Context, in []*model.Node) ([]*model.Node, map[int64]*acl.Set) {
+	sets := map[int64]*acl.Set{}
+	if h.ACL == nil || len(in) == 0 {
+		return in, sets
+	}
+	storages, err := h.Store.ListEnabledStorages(ctx)
+	if err != nil {
+		return nil, sets
+	}
+	byID := make(map[int64]*model.Storage, len(storages))
+	for _, st := range storages {
+		byID[st.ID] = st
+	}
+	user := auth.UserFrom(ctx)
+	out := make([]*model.Node, 0, len(in))
+	for _, n := range in {
+		if n == nil {
+			continue
+		}
+		set, known := sets[n.StorageID]
+		if !known {
+			if st := byID[n.StorageID]; st != nil {
+				if s, err := h.ACL.LoadSet(ctx, user, st); err == nil {
+					set = s
+				}
+			}
+			sets[n.StorageID] = set
+		}
+		if set.CanSee(n.Path) {
+			out = append(out, n)
+		}
+	}
+	return out, sets
+}
+
 // userMetaList answers one page of a per-person view (Starred, Recent): the
 // rows in the asked order (newest first by default), each stamped with the
 // person's own time by stamp, and `total` / `offset` / `truncated` so the
 // explorer can say the list goes on and load the rest (audit D3). A
-// storage_id narrows the page to one storage.
+// storage_id narrows the page to one storage. A row the caller may not see
+// any more is left out of its page (rows), so a page can be shorter than
+// `limit`: the next one starts at offset + limit, not at the rows received.
 func (h *Meta) userMetaList(w http.ResponseWriter, r *http.Request, userID int64, key string, defLimit, maxLimit int, stamp func(*metaRow, time.Time)) {
 	q := r.URL.Query()
 	limit := parseLimit(q.Get("limit"), defLimit, maxLimit)
@@ -331,13 +378,12 @@ func (h *Meta) userMetaList(w http.ResponseWriter, r *http.Request, userID int64
 
 // userMetaListScoped is userMetaList sorted by size or date where a row may
 // not show its recorded figures (GitHub #149). The database orders by the
-// recorded ones, so a folder on the way to a grant, or a file starred while
-// it was the person's, took the place its hidden size or date gave it even
-// though the row printed the person's own part: the order told what the
+// recorded ones, so a folder on the way to a grant took the place its hidden
+// size or date gave it even though the row printed the person's own part: the order told what the
 // figure no longer did. Here the list is read whole (up to
 // db.UserMetaNodesMax, the newest flagged first), given the figures its rows
 // show, sorted by those and then cut into the page. `total` is the rows the
-// person is shown, after the tenant, root and storage narrowing.
+// person is shown, after the tenant, root, permission and storage narrowing.
 func (h *Meta) userMetaListScoped(w http.ResponseWriter, r *http.Request, userID int64, key string, order listorder.Order, limit, offset int, stamp func(*metaRow, time.Time)) {
 	ctx := r.Context()
 	nodes, err := h.Store.ListNodesByUserMeta(ctx, userID, key, db.UserMetaNodesMax)
@@ -352,7 +398,11 @@ func (h *Meta) userMetaListScoped(w http.ResponseWriter, r *http.Request, userID
 			nodes = filterByStorage(nodes, storageID)
 		}
 	}
-	h.scopeForOrder(ctx, nodes)
+	nodes, sets := h.shownTo(ctx, nodes)
+	// The size and date each row is owed (openable_sizes.go) before the list
+	// is sorted by them; rows does it again for the page it serializes, from
+	// the same cached figures.
+	scopeNodes(ctx, h.ACL, func(id int64) *acl.Set { return sets[id] }, nodes)
 	listorder.SortNodes(nodes, order)
 	total := len(nodes)
 	start := min(offset, total)
@@ -380,27 +430,6 @@ func (h *Meta) userMetaListScoped(w http.ResponseWriter, r *http.Request, userID
 		"truncated": start+len(page) < total,
 		"sort":      order.String(),
 	})
-}
-
-// scopeForOrder gives rows the size and date their reader is owed
-// (openable_sizes.go) before a list is sorted by them; rows does it again for
-// the page it serializes, from the same cached figures.
-func (h *Meta) scopeForOrder(ctx context.Context, nodes []*model.Node) {
-	if h.ACL == nil {
-		return
-	}
-	user := auth.UserFrom(ctx)
-	sets := map[int64]*acl.Set{}
-	scopeNodes(ctx, h.ACL, func(id int64) *acl.Set {
-		set, ok := sets[id]
-		if !ok {
-			if st, err := h.Store.GetStorage(ctx, id); err == nil && st != nil {
-				set, _ = h.ACL.LoadSet(ctx, user, st)
-			}
-			sets[id] = set
-		}
-		return set
-	}, nodes)
 }
 
 // Tags live in tags.go (personal + team, v0.43.0).
@@ -439,10 +468,16 @@ func (h *Meta) SetStar(w http.ResponseWriter, r *http.Request) {
 	// reconnaissance step that aims every other id-addressed endpoint. The
 	// listing is filtered too (defence in depth, and it covers rows planted
 	// before this landed), but only the write closes the oracle.
-	if !ownsNode(w, r, h.Store, req.NodeID, "node") {
-		return
-	}
-	if !rootNodeAllowed(w, r, h.Store, req.NodeID) {
+	//
+	// ⚠⚠ Tenant and token root are two of the three questions; the account's
+	// own access is the third (GHSA-8j7x-6r68-rqg5). tagNode asks all of them
+	// and gives one 404 for a node outside any of them and for an id that is
+	// nothing.
+	if req.Starred {
+		if _, _, ok := h.tagNode(w, r, req.NodeID); !ok {
+			return
+		}
+	} else if !h.mayUnstar(w, r, u.ID, req.NodeID) {
 		return
 	}
 	var err error
@@ -460,6 +495,23 @@ func (h *Meta) SetStar(w http.ResponseWriter, r *http.Request) {
 		"starred": req.Starred,
 		"node_id": req.NodeID,
 	})
+}
+
+// mayUnstar: a star may be taken off whatever happened to the caller's access
+// since, inside their tenant and the token's root. ⚠ Only a star that is
+// there: for a node they may not see and never starred the answer is the 404
+// of an id that is nothing, so removing one does not tell which ids exist.
+func (h *Meta) mayUnstar(w http.ResponseWriter, r *http.Request, userID, nodeID int64) bool {
+	at, err := h.Store.UserNodeMetaAt(r.Context(), userID, userMetaKeyStarred, []int64{nodeID})
+	if err != nil {
+		writeInternal(w, r, "SetStar", err)
+		return false
+	}
+	if _, starred := at[nodeID]; starred {
+		return ownsNode(w, r, h.Store, nodeID, "node") && rootNodeAllowed(w, r, h.Store, nodeID)
+	}
+	_, _, ok := h.tagNode(w, r, nodeID)
+	return ok
 }
 
 // ListStarred returns one page of the user's starred nodes, newest star
@@ -498,10 +550,7 @@ func (h *Meta) SetRecent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Same oracle as SetStar, same reasoning — see the note there.
-	if !ownsNode(w, r, h.Store, req.NodeID, "node") {
-		return
-	}
-	if !rootNodeAllowed(w, r, h.Store, req.NodeID) {
+	if _, _, ok := h.tagNode(w, r, req.NodeID); !ok {
 		return
 	}
 	ts := strconv.FormatInt(time.Now().UTC().Unix(), 10)

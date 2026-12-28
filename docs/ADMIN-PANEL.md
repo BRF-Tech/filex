@@ -101,7 +101,10 @@ the same rule the server applies to each page's API:
   own sign-in, apps and domains), Encryption, API / MCP and Notifications - where
   they see their tenant's [summary defaults](NOTIFICATIONS.md#the-digest),
   not the instance's history; and Tools, Audit log, File activity (their
-  tenant's rows), About. The capability behind it is `caller_platform` (true on a
+  tenant's rows), About. On *Storages* they change the settings of their
+  tenant's storages, but not where a storage points, and *New storage* is not
+  offered: both are the platform operator's
+  ([Multi-tenancy](MULTI-TENANCY.md#where-a-storage-points)). The capability behind it is `caller_platform` (true on a
   single-tenant install and for the supertenant's people).
 - *Multi-tenant mode* is the administrator's who may configure the instance:
   every administrator of a single-tenant install, the platform operator of a

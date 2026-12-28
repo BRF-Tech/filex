@@ -99,12 +99,16 @@ test.describe('Admin search - a wide screen', () => {
     // ⚠ Not under the BAR: the box sits inside the 56px bar, so its panel
     // starts above the bar's bottom edge (51 against 56, measured in the 0.53
     // round), as the bell's does.
-    const panel = await page.getByTestId('panel-search').boundingBox();
-    const box = await page.getByTestId('panel-search-open').boundingBox();
-    expect(panel!.y).toBeGreaterThanOrEqual(box!.y + box!.height);
-    expect(Math.abs(panel!.x + panel!.width - (box!.x + box!.width))).toBeLessThanOrEqual(1.5);
-    expect(panel!.x).toBeGreaterThanOrEqual(0);
-    expect(panel!.x + panel!.width).toBeLessThanOrEqual(1280);
+    // The two are measured one after the other, and the bar may still be
+    // filling in between: asked again until they agree.
+    await expect(async () => {
+      const panel = await page.getByTestId('panel-search').boundingBox();
+      const box = await page.getByTestId('panel-search-open').boundingBox();
+      expect(panel!.y).toBeGreaterThanOrEqual(box!.y + box!.height);
+      expect(Math.abs(panel!.x + panel!.width - (box!.x + box!.width))).toBeLessThanOrEqual(1.5);
+      expect(panel!.x).toBeGreaterThanOrEqual(0);
+      expect(panel!.x + panel!.width).toBeLessThanOrEqual(1280);
+    }).toPass({ timeout: 5_000 });
 
     await input.fill('apps');
     await expect(active(page)).toHaveAttribute('data-id', 'tab:plugins:apps');

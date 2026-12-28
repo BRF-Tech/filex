@@ -311,9 +311,6 @@ func TestDesktopPairing_ViewerDesktopActsLikeTheViewersBrowser(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status, "profile from the desktop: %s", body)
 	status, body = callWithToken(t, http.MethodPost, srv.URL+"/api/auth/totp/enroll", tok, "")
 	assert.Equal(t, http.StatusOK, status, "two-factor from the desktop: %s", body)
-	status, body = callWithToken(t, http.MethodPost, srv.URL+"/api/auth/password", tok,
-		`{"old_password":"`+desktopPW+`","new_password":"DesktopPairPass!2"}`)
-	assert.Equal(t, http.StatusOK, status, "password from the desktop: %s", body)
 
 	// …exactly as the viewer's browser session answers.
 	req, err := http.NewRequest(http.MethodPatch, srv.URL+"/api/auth/profile", strings.NewReader(`{"display_name":"Web Viewer"}`))
@@ -323,6 +320,11 @@ func TestDesktopPairing_ViewerDesktopActsLikeTheViewersBrowser(t *testing.T) {
 	require.NoError(t, err)
 	_ = resp.Body.Close()
 	assert.Equal(t, http.StatusOK, resp.StatusCode, "profile from the browser")
+
+	// Last: it signs the browser out.
+	status, body = callWithToken(t, http.MethodPost, srv.URL+"/api/auth/password", tok,
+		`{"old_password":"`+desktopPW+`","new_password":"DesktopPairPass!2"}`)
+	assert.Equal(t, http.StatusOK, status, "password from the desktop: %s", body)
 }
 
 // TestDesktopPairing_RefusesEveryAPIToken — the browser half is for a signed-in

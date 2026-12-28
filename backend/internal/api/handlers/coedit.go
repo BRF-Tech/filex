@@ -101,6 +101,9 @@ type coeditTicket struct {
 	Client  string
 	UserID  int64
 	CanEdit bool
+	// SignIn is the credential the ticket was asked with: the socket ends
+	// with it.
+	SignIn auth.HeldSignIn
 }
 
 // on answers 503 when editing together is off; true = go on.
@@ -368,7 +371,7 @@ func (h *CoEdit) Join(w http.ResponseWriter, r *http.Request) {
 		writeCoEditError(w, r, err)
 		return
 	}
-	ticket, err := h.tickets.Mint(coeditTicket{SID: hello.SID, Client: hello.Me.Client, UserID: u.ID, CanEdit: hello.Me.CanEdit}, coeditTicketTTL)
+	ticket, err := h.tickets.Mint(coeditTicket{SID: hello.SID, Client: hello.Me.Client, UserID: u.ID, CanEdit: hello.Me.CanEdit, SignIn: signInOf(r, h.Apps.Store)}, coeditTicketTTL)
 	if err != nil {
 		writeInternal(w, r, "Join", err)
 		return
@@ -587,7 +590,7 @@ func (h *CoEdit) Ticket(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ticket, err := h.tickets.Mint(coeditTicket{SID: s.SID, Client: m.Client, UserID: m.UserID, CanEdit: m.CanEdit}, coeditTicketTTL)
+	ticket, err := h.tickets.Mint(coeditTicket{SID: s.SID, Client: m.Client, UserID: m.UserID, CanEdit: m.CanEdit, SignIn: signInOf(r, h.Apps.Store)}, coeditTicketTTL)
 	if err != nil {
 		writeInternal(w, r, "Ticket", err)
 		return
@@ -837,6 +840,10 @@ func (h *CoEdit) Socket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	baseCtx := context.WithoutCancel(r.Context())
+	if t.SignIn.Ended(baseCtx, h.Apps.Store) {
+		http.Error(w, "invalid or expired ticket", http.StatusUnauthorized)
+		return
+	}
 	u, err := h.Apps.Store.GetUser(baseCtx, t.UserID)
 	if err != nil || u == nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -963,6 +970,8 @@ func (h *CoEdit) Socket(w http.ResponseWriter, r *http.Request) {
 	defer poll.Stop()
 	touch := time.NewTicker(coeditTouchEvery)
 	defer touch.Stop()
+	changed, unwatch := auth.WatchSignIns(t.UserID)
+	defer unwatch()
 	for {
 		select {
 		case <-ctx.Done():
@@ -1024,12 +1033,16 @@ func (h *CoEdit) Socket(w http.ResponseWriter, r *http.Request) {
 			if !h.stillAllowed(ctx, t) {
 				_ = h.Relay.Leave(ctx, t.SID, t.Client, "revoked")
 			}
+		case <-changed:
+			if t.SignIn.Ended(ctx, h.Apps.Store) {
+				_ = h.Relay.Leave(ctx, t.SID, t.Client, "revoked")
+			}
 		}
 	}
 }
 
 // stillAllowed reads the person's rights on the session's file again: their
-// account may still sign in, their tenant still reaches the storage, read,
+// sign-in still stands, their account may still sign in, their tenant still reaches the storage, read,
 // and change when the member may write.
 //
 // ⚠ The tenant is read from the rows, not from the socket's scope: that scope
@@ -1039,6 +1052,9 @@ func (h *CoEdit) Socket(w http.ResponseWriter, r *http.Request) {
 // tenant, whose people then joined the same session. The storage by its id
 // too: the name it had when the session began may be another storage's now.
 func (h *CoEdit) stillAllowed(ctx context.Context, t coeditTicket) bool {
+	if t.SignIn.Ended(ctx, h.Apps.Store) {
+		return false
+	}
 	s, err := h.Relay.Session(ctx, t.SID)
 	if err != nil {
 		return false

@@ -67,6 +67,8 @@ func (d Defaults) Fields(t Texts) []storage.Field {
 			Min:         intp(1),
 			Max:         intp(hi),
 			Advanced:    true,
+			// How long to wait, never where to connect.
+			TenantEditable: true,
 		}
 	}
 	return []storage.Field{

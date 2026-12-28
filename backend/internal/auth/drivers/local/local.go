@@ -163,7 +163,19 @@ func (d *Driver) Login(ctx context.Context, email, password string) (*model.User
 		}
 		return nil, "", auth.ErrUnauthorized
 	}
-	tok, err := IssueSession(ctx, d.store, user.ID)
+	// Under the account's lock: a password reset while this one was being
+	// checked ends the sign-in, or the old password left a session behind.
+	var tok string
+	stamp := auth.SignInStamp(user)
+	err = auth.WhileSignedIn(ctx, d.store, user.ID, func(_ context.Context, now *model.User) (bool, error) {
+		return auth.SignInStamp(now) == stamp, nil
+	}, func(ctx context.Context) (err error) {
+		tok, err = IssueSession(ctx, d.store, user.ID)
+		return err
+	})
+	if errors.Is(err, auth.ErrSignInEnded) {
+		return nil, "", auth.ErrUnauthorized
+	}
 	if err != nil {
 		slog.Error("local: could not issue a session",
 			slog.String("reason", "session insert failed"),

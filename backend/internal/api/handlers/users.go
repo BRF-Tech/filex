@@ -716,7 +716,7 @@ func (h *Users) Update(w http.ResponseWriter, r *http.Request) {
 		// script that repeats it does not sign people out each time.
 		if target == nil || bcrypt.CompareHashAndPassword([]byte(target.PasswordHash), []byte(*req.Password)) != nil {
 			me := auth.UserFrom(r.Context())
-			if _, err := setPassword(r, h.Store, h.Protocols, id, hash, me != nil && me.ID == id); err != nil {
+			if _, err := setPassword(r, h.Store, h.Protocols, id, hash, me != nil && me.ID == id, false); err != nil {
 				writeInternal(w, r, "Update", err)
 				return
 			}

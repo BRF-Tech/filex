@@ -280,8 +280,10 @@ func (s *Server) handleConn(nc net.Conn) {
 	}
 
 	_ = nc.SetDeadline(time.Now().Add(handshakeTimeout))
-	conf, unjudged := s.judging(nc)
-	sconn, chans, reqs, err := ssh.NewServerConn(nc, conf)
+	ctx, gone := context.WithCancel(context.Background())
+	defer gone()
+	conf, unjudged := s.judging(ctx, nc)
+	sconn, chans, reqs, err := ssh.NewServerConn(hangup{nc, gone}, conf)
 	if err != nil {
 		if !unjudged.Load() {
 			s.bans.fail(remote)

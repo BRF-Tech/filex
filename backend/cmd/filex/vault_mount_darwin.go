@@ -9,14 +9,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
+
+	"github.com/brf-tech/filex/backend/internal/davlogin"
 )
 
 // macOS mounts the vault's WebDAV server with mount_webdav at a folder: the
 // one named, or ~/filex-vaults/<vault>, made for the mount and removed after
-// it. -S keeps mount_webdav from showing dialogs of its own.
+// it.
 
-func mountVaultOS(ctx context.Context, url, mountpoint, label string, w io.Writer) (*osMount, error) {
+func mountVaultOS(ctx context.Context, url string, login *davlogin.Login, mountpoint, label string, w io.Writer) (*osMount, error) {
 	dir := mountpoint
 	if dir == "" {
 		home, err := os.UserHomeDir()
@@ -32,12 +33,12 @@ func mountVaultOS(ctx context.Context, url, mountpoint, label string, w io.Write
 		}
 		created = true
 	}
-	out, err := exec.CommandContext(ctx, "/sbin/mount_webdav", "-S", "-v", vaultVolumeName(label), url, dir).CombinedOutput()
+	out, err := login.RunInTerminal(exec.CommandContext(ctx, "/sbin/mount_webdav", mountWebdavArgs(label, url, dir)...))
 	if err != nil {
 		if created {
 			_ = os.Remove(dir)
 		}
-		return nil, fmt.Errorf("mount_webdav: %v: %s", err, strings.TrimSpace(string(out)))
+		return nil, fmt.Errorf("mount_webdav: %v: %s", err, out)
 	}
 	return &osMount{
 		where: dir,
@@ -52,18 +53,4 @@ func mountVaultOS(ctx context.Context, url, mountpoint, label string, w io.Write
 			return err
 		},
 	}, nil
-}
-
-// vaultVolumeName is a vault's name as a volume or folder name.
-func vaultVolumeName(label string) string {
-	s := strings.Map(func(r rune) rune {
-		if r == '/' || r == ':' || r < 0x20 {
-			return '_'
-		}
-		return r
-	}, label)
-	if s == "" || s == "." || s == ".." {
-		return "vault"
-	}
-	return s
 }

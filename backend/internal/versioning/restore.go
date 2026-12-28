@@ -114,11 +114,14 @@ func nodeKey(id int64) string { return strconv.FormatInt(id, 10) }
 // snapshotCurrent takes its place, and a version that was asked for and cannot
 // be taken refuses the restore. Never by both: that would record the same bytes
 // twice and spend a place in the history on the copy.
-func (s *Service) Restore(ctx context.Context, nodeID, versionID int64, snapshotCurrent bool) error {
+//
+// still are the caller's conditions for replacing what is there, asked in the
+// file's turn, as writehook.Overwrite asks a write's.
+func (s *Service) Restore(ctx context.Context, nodeID, versionID int64, snapshotCurrent bool, still ...writehook.Still) error {
 	if s == nil || s.Store == nil || s.Resolver == nil {
 		return errors.New("versioning: service not initialised")
 	}
-	if err := s.restoreHeld(ctx, nodeID, versionID, snapshotCurrent); err != nil {
+	if err := s.restoreHeld(ctx, nodeID, versionID, snapshotCurrent, still); err != nil {
 		return err
 	}
 	ctx, cancel := storage.DetachMutation(ctx)
@@ -130,7 +133,7 @@ func (s *Service) Restore(ctx context.Context, nodeID, versionID int64, snapshot
 	return nil
 }
 
-func (s *Service) restoreHeld(ctx context.Context, nodeID, versionID int64, snapshotCurrent bool) error {
+func (s *Service) restoreHeld(ctx context.Context, nodeID, versionID int64, snapshotCurrent bool, still []writehook.Still) error {
 	release := s.holds.take(nodeID, versionID)
 	defer release()
 	unlock := s.holds.restores.Lock(nodeKey(nodeID))
@@ -149,6 +152,11 @@ func (s *Service) restoreHeld(ctx context.Context, nodeID, versionID int64, snap
 		return err
 	}
 	defer done()
+	for _, holds := range still {
+		if err := holds(ctx); err != nil {
+			return err
+		}
+	}
 	drv, err := s.Resolver(node.StorageID)
 	if err != nil {
 		return fmt.Errorf("versioning: resolve storage: %w", err)

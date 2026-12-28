@@ -80,7 +80,7 @@ describe('the settings of the hooks', () => {
     // run.sh asks for them like it asks for the lock, and passes the flag
     // through untouched when it is asked directly.
     const sh = read('run.sh');
-    expect(sh).toMatch(/mapfile -t HOOKS < <\(node "\$DIR\/run\.mjs" --print-hooks "\$@"\)/);
+    expect(sh).toMatch(/mapfile -t HOOKS < <\(node "\$DIR\/\$MAIN" --print-hooks "\$@"\)/);
     expect(sh).toMatch(/--plan\|--help\|-h\|--print-lock\|--print-hooks\) exec node/);
   });
 });
@@ -131,7 +131,7 @@ describe('every run takes the hooks', () => {
     const sh = read('run.sh');
     const lock = sh.indexOf('HELD="$LOCK"');
     const pause = sh.indexOf('if hook pause "$PAUSE_CMD"; then');
-    const chain = sh.indexOf('node "$DIR/run.mjs" "$@" &');
+    const chain = sh.indexOf('node "$DIR/$MAIN" "$@" &');
     expect(lock).toBeGreaterThan(0);
     expect(pause).toBeGreaterThan(lock);
     expect(chain).toBeGreaterThan(pause);

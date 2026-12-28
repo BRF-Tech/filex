@@ -58,10 +58,24 @@ type Client struct {
 	// only its own sockets (access.go). Set once before any hub interaction.
 	Tenant int64
 
+	// TokenID is the API token the connection was opened with (directly, or
+	// through a ticket it minted), 0 for a signed-in session. Set once before
+	// any hub interaction. What the connection listens to ends with the token
+	// (handlers/ws_members.go).
+	TokenID int64
+
 	// Guarded by Hub.mu.
 	room string // current room key ("" = not subscribed)
 	path string // display path the client subscribed to ("<adapter>://<dir>")
 	file string // currently focused file name ("" = none)
+	// roomStorage and roomDir are what room was made of; refused is why the
+	// client is out of the room it asked for, "" while it is in it
+	// (members.go).
+	roomStorage int64
+	roomDir     string
+	refused     string
+	// told: it was sent `access.changed` since Members last asked (members.go).
+	told bool
 	// watches are this connection's recursive subscriptions (watch.go).
 	watches []*watch
 }

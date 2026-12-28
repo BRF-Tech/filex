@@ -10,13 +10,21 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/brf-tech/filex/backend/internal/api/handlers"
+	"github.com/brf-tech/filex/backend/internal/auth"
+	"github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/testutil"
@@ -288,4 +296,79 @@ func TestAdminPassword_SignsTheAccountOutEverywhere(t *testing.T) {
 	require.Equal(t, http.StatusOK, st, "%v", out)
 	st, _ = browserCall(t, admin, http.MethodGet, srv.URL+"/api/auth/me", "")
 	assert.Equal(t, http.StatusOK, st)
+}
+
+// A password changed with a key signs every browser out, asked for more or not:
+// whoever is in one signed in with the old password. The key stays.
+func TestPasswordChange_WithAKeyEndsEveryBrowser(t *testing.T) {
+	srv, _, store := testutil.NewTestServer(t)
+	for name, more := range map[string]string{"plain": "", "devices too": `,"sign_out_devices":true`} {
+		t.Run(name, func(t *testing.T) {
+			a := newDeviceAccount(t, srv.URL, store, "pw-key-"+strconv.Itoa(len(more))+"@test.local")
+			body := `{"current_password":"` + desktopPW + `","new_password":"` + changedPW + `"` + more + `}`
+			st, out := callWithToken(t, http.MethodPost, srv.URL+"/api/auth/password", a.desk, body)
+			require.Equal(t, http.StatusOK, st, out)
+			st, _ = browserCall(t, a.browser, http.MethodGet, srv.URL+"/api/auth/me", "")
+			assert.Equal(t, http.StatusUnauthorized, st, "a browser signed in with the old password")
+			assert.Equal(t, http.StatusOK, opens(t, srv.URL, a.desk), "the key that asked")
+		})
+	}
+}
+
+// The command line sends its session as a bearer token, not a cookie: it stays
+// signed in, and the browser does not.
+func TestPasswordChange_TheBearerSessionThatAsksStays(t *testing.T) {
+	srv, _, store := testutil.NewTestServer(t)
+	browser, uid, _ := desktopSession(t, srv.URL, store, model.RoleUser, "pw-cli@test.local")
+	const cli = "cli-session-of-the-person"
+	_, err := store.CreateSession(context.Background(), uid, cli, time.Now().Add(time.Hour), "", "")
+	require.NoError(t, err)
+	st, out := bearerPost(t, srv.URL+"/api/auth/password", cli, `{"current_password":"`+desktopPW+`","new_password":"`+changedPW+`"}`)
+	require.Equal(t, http.StatusOK, st, out)
+	assert.Equal(t, http.StatusOK, opens(t, srv.URL, cli))
+	st, _ = browserCall(t, browser, http.MethodGet, srv.URL+"/api/auth/me", "")
+	assert.Equal(t, http.StatusUnauthorized, st)
+}
+
+func bearerPost(t *testing.T, url, token, body string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer res.Body.Close()
+	raw, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+	return res.StatusCode, string(raw)
+}
+
+// noSignOut is a store whose sessions cannot be ended.
+type noSignOut struct{ db.Store }
+
+func (noSignOut) DeleteSessionsForUser(context.Context, int64, string) error {
+	return errors.New("the database did not answer")
+}
+
+// Browsers that could not be signed out are an error, and the password is the
+// one it was: never "done" with the old sign-ins still open.
+func TestPasswordChange_ASignOutThatFailsChangesNothing(t *testing.T) {
+	srv, _, store := testutil.NewTestServer(t)
+	_, uid, session := desktopSession(t, srv.URL, store, model.RoleUser, "pw-fails@test.local")
+	before, err := store.GetUser(context.Background(), uid)
+	require.NoError(t, err)
+	for name, more := range map[string]string{"plain": "", "devices too": `,"sign_out_devices":true`} {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/auth/password",
+				strings.NewReader(`{"current_password":"`+desktopPW+`","new_password":"`+changedPW+`"`+more+`}`))
+			req.AddCookie(&http.Cookie{Name: local.SessionCookieName, Value: session})
+			rec := httptest.NewRecorder()
+			handlers.NewAuthSelf(noSignOut{store}).ChangePassword(rec, req.WithContext(auth.WithUser(req.Context(), before)))
+			assert.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+			after, err := store.GetUser(context.Background(), uid)
+			require.NoError(t, err)
+			assert.Equal(t, before.PasswordHash, after.PasswordHash)
+		})
+	}
 }

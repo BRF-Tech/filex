@@ -423,6 +423,10 @@ notification; the rail shows a red dot on the account, and its file view reads
 changed password: its key looks like any other API key. Delete that key under
 *User settings → API keys*, or sign the app out and in once.
 
+A stolen computer: change the password with **Also end all other access** ticked.
+It ends the app's sign-in and every key that computer may hold
+([what ends a sign-in](BACKEND.md#what-ends-a-sign-in)).
+
 ### The token the app is given
 
 Signing in gives the app a **personal** API token (kind `user`, see
@@ -648,11 +652,12 @@ answer, and **Refresh**, which asks them again and tells the system at once.
 
 ### What happens to the file
 
-Two things can happen, and filex picks the right one per document:
+Three things can happen, and filex picks the right one per document:
 
 | The document is… | What filex does |
 |---|---|
 | inside a folder you **keep on this computer** | Opens its twin on the server directly. Nothing is copied. Saving goes to the server, and sync brings it back down to that same file - the one on your disk. |
+| in a vault that [`filex vault mount`](CLI.md#filex-vault-mount) has open | Does not open it, and says why: the copy on the server would not be encrypted. Open it in a program on this computer, or open the vault in the filex window. |
 | anywhere else | Copies it to a hidden working folder on your account (`<storage>://.filex-open`), opens that, and **writes every save back over your original file** - as long as it is still the version filex last read or wrote ([below](#when-the-file-changes-while-it-is-open)); a save in another format - an old `.doc` saved as DOCX - goes beside it instead ([below](#a-save-in-another-format)). When you close the window the copy is deleted. (The server allows only this round trip's writes in that folder: [BACKEND.md → Names filex keeps for itself](BACKEND.md#names-filex-keeps-for-itself).) |
 
 **A large file** goes the way the explorer sends one: from 8 MiB up in parts,
@@ -671,7 +676,7 @@ dropped and the document is sent again, so the copy on the server is always
 one version of it, never half of each. A file of 8 MiB or less goes in one
 request.
 
-In the second case a strip along the bottom of the editor window names the file
+When it works on a copy, a strip along the bottom of the editor window names the file
 on your disk that saves are landing on, for as long as the window is open.
 
 **The copy is cleaned up** when the editor window closes, after a short wait:

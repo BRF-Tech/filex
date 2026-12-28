@@ -24,6 +24,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/brf-tech/filex/backend/internal/syspath"
 )
 
 // Side names the two halves of a pair. Used in conflict copy names so the
@@ -44,6 +46,10 @@ type Node struct {
 	// ModMillis is the modification time in Unix milliseconds. Local and remote
 	// clocks are NEVER compared to each other — see Signature.
 	ModMillis int64
+	// Err: the server has, or may have, this file and could not describe it
+	// (ListedFile.Err). Nothing is decided about such a path: read as "gone",
+	// it would be deleted here.
+	Err error
 }
 
 // Signature is the cheap "has this changed?" test for one side.
@@ -203,6 +209,9 @@ func Plan(local, remote Snapshot, base Baseline, opts Options) []Action {
 		l, hasL := local[rel]
 		r, hasR := remote[rel]
 		b, hasB := base[rel]
+		if r.Err != nil {
+			continue
+		}
 
 		switch {
 		// ── directories ────────────────────────────────────────────────
@@ -309,6 +318,14 @@ func Plan(local, remote Snapshot, base Baseline, opts Options) []Action {
 			case b.Remote != r.Signature():
 				out = append(out, Action{Kind: ActionDownload, Rel: rel,
 					RemoteMod: r.ModMillis, RemoteSize: r.Size, Reason: "deleted here but edited on the server - kept"})
+			case isKeyFile(rel) && folderGoneHere(rel, local, remote):
+				// It goes with its folder, never ahead of it: cut off in
+				// between, the server would hold sealed files and no key.
+			case isKeyFile(rel):
+				// Nobody means "make this folder unreadable for everyone" by
+				// tidying away a file with a machine's name.
+				out = append(out, Action{Kind: ActionDownload, Rel: rel,
+					RemoteMod: r.ModMillis, RemoteSize: r.Size, Reason: "the encrypted folder's key file - it cannot be opened without it"})
 			default:
 				out = append(out, Action{Kind: ActionDeleteRemot, Rel: rel,
 					Reason: "deleted locally"})
@@ -320,6 +337,8 @@ func Plan(local, remote Snapshot, base Baseline, opts Options) []Action {
 			// the baseline from the post-run snapshots.
 		}
 	}
+
+	keepKeysOfKept(out)
 
 	// Every action carries both plan-time signatures (Action.LocalSig /
 	// RemoteSig) — the facts the decision was made from.
@@ -341,15 +360,51 @@ func Plan(local, remote Snapshot, base Baseline, opts Options) []Action {
 		if !di {
 			return false // keep the shallow-first order established above
 		}
-		return strings.Count(out[i].Rel, "/") > strings.Count(out[j].Rel, "/")
+		if a, b := strings.Count(out[i].Rel, "/"), strings.Count(out[j].Rel, "/"); a != b {
+			return a > b
+		}
+		// A folder's key goes after what it opens.
+		return !isKeyFile(out[i].Rel) && isKeyFile(out[j].Rel)
 	})
 	return out
+}
+
+// isKeyFile: rel is the key file of an end-to-end encrypted folder. Without it
+// nothing sealed in the folder can be opened, by anyone, ever: it is the one
+// file a sync must not lose a copy of on a guess.
+func isKeyFile(rel string) bool { return path.Base(rel) == syspath.E2EKeyFile }
+
+// folderGoneHere reports whether the folder holding rel, which the server has,
+// is no longer on this computer. A pass that did not look at the folder itself
+// (one folder's children, a subtree) read it here, so it exists.
+func folderGoneHere(rel string, local, remote Snapshot) bool {
+	dir := parentDir(rel)
+	_, there := remote[dir]
+	_, here := local[dir]
+	return there && !here
+}
+
+// keepKeysOfKept: a folder deleted on the server, with something in it edited
+// here since, comes back with what was edited - and with its key, or what comes
+// back is sealed for good.
+func keepKeysOfKept(actions []Action) {
+	for i, a := range actions {
+		if a.Kind != ActionDeleteLocal || !isKeyFile(a.Rel) {
+			continue
+		}
+		for _, b := range actions {
+			if b.Kind == ActionUpload && under(b.Rel, []string{parentDir(a.Rel)}) {
+				actions[i].Kind, actions[i].Reason = ActionUpload, "deleted on the server, but files it opens are kept"
+				break
+			}
+		}
+	}
 }
 
 // nearlySameFile is the no-history adoption test: equal size, mtimes within
 // two seconds. See the adopt rule in Plan for why the slack exists.
 func nearlySameFile(l, r Node) bool {
-	if l.IsDir || r.IsDir || l.Size != r.Size {
+	if l.IsDir || r.IsDir || r.Err != nil || l.Size != r.Size {
 		return false
 	}
 	d := l.ModMillis - r.ModMillis

@@ -374,6 +374,11 @@ func TestDecryptTree_SubfolderWithExplicitMarker(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "plain")
 	_, err = Open(sub, OpenOptions{Out: out})
 	require.ErrorIs(t, err, ErrNoMarker)
+	// Whoever reads this may be holding a backup: where the key is, and how to
+	// get it (#641).
+	require.ErrorContains(t, err, "--marker")
+	require.ErrorContains(t, err, `filex client download "storage://path/to/folder/`+MarkerName+`"`)
+	require.ErrorContains(t, err, "web app")
 
 	_, err = DecryptTree(sub, OpenOptions{Out: out, MarkerPath: filepath.Join(root, MarkerName)}, c.Password, false)
 	require.NoError(t, err)
