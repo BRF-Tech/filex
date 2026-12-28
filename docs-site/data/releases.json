@@ -3,6 +3,21 @@
   "generatedAt": "2026-12-28",
   "releases": [
     {
+      "tag": "v0.75.2",
+      "date": "2026-12-28T14:49:31Z",
+      "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.75.2",
+      "prerelease": false,
+      "headline": null,
+      "groups": [],
+      "prose": "## What changed\n\n### Fixed\n\n- **The live connection comes back by itself after a longer interruption.** The\n  page gave up after about 45 seconds without the network and kept *No live\n  connection* until it was opened again. It now asks again every 30 seconds, and\n  at once when the computer says the network is back (#211).\n- **A sync failure leaves the operations panel once syncing works again.** In the\n  desktop app the red count stayed until the window was closed, and the same\n  failure happening a second time was not shown (#211).\n\n[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0752---2026-12-28)\n\n- **Documentation** - <https://docs.filex.sh>\n- **Report a bug** - <https://github.com/BRF-Tech/filex/issues>\n- **Full changelog** - <https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>\n- **Every release** - <https://github.com/BRF-Tech/filex/releases>",
+      "images": [
+        "ghcr.io/brf-tech/filex:slim-v0.75.2",
+        "ghcr.io/brf-tech/filex:full-v0.75.2"
+      ],
+      "hasDesktop": false,
+      "assetCount": 15
+    },
+    {
       "tag": "v0.75.1",
       "date": "2026-12-28T11:41:45Z",
       "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.75.1",
@@ -15,7 +30,7 @@
         "ghcr.io/brf-tech/filex:full-v0.75.1"
       ],
       "hasDesktop": true,
-      "assetCount": 32
+      "assetCount": 37
     },
     {
       "tag": "v0.75.0",

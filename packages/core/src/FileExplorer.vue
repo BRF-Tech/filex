@@ -6737,12 +6737,11 @@ useKeyboardShortcuts(rootEl, {
     showNewFolder.value = false;
     showRename.value = false;
     showDelete.value = false;
-    /* #71 — a draft's editor is closed only through its own question (Save
-       to disk / Keep in Drafts / Discard). Its dialog answers Escape itself
-       (modals/Modal → PreviewModal.requestClose); closing it from here as
-       well dropped the editor behind the question the moment Escape was
-       pressed — measured in a real browser, question and editor both gone. */
-    if (!(previewTarget.value && draftKeyOf(previewTarget.value.path))) showPreview.value = false;
+    /* #71, #630: the viewer is not closed from here: its dialog answers
+       Escape itself (modals/Modal → PreviewModal.requestClose), and asks when
+       something in it is not saved: a draft, an app's document. Closing it
+       from here as well dropped the document behind the question; on a phone,
+       Back did (closeTopLayer presses this Escape). */
     ctxRef.value?.hide();
     dismissToast();
     /* gezinti:g1 — an open Connections / API-keys overlay is the topmost thing

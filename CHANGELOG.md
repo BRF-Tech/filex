@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.75.3] - 2026-12-28
+
+### Fixed
+
+- **Escape no longer closes a document with unsaved changes without asking.**
+  With the focus on filex's own bar, Escape closed a document that was open in an
+  app (the office editor, draw.io, filextext), and what was not saved yet was
+  lost. It now asks, as × does. On a phone, Back did the same.
+- **LibreOffice leaves no conflict copy at every save on a Windows drive.** On a
+  drive made with `filex mount` (WinFsp), each save put a copy named as a
+  conflict beside the document. The document itself was always the latest save, so
+  copies left by earlier saves of your own can be deleted.
+
 ## [0.75.2] - 2026-12-28
 
 ### Fixed

@@ -302,7 +302,17 @@ func (w *winFS) Open(p string, flags int) (int, uint64) {
 	return 0, w.put(h)
 }
 
+// ⚠⚠ WinFsp asks for a new file here without having looked whether there is one:
+// "make it, and fail when it is there" (CREATE_NEW) arrives as is, and the
+// others only after an open found nothing. LibreOffice asks that way before
+// every save; when it was told yes, it had an empty file in the document's
+// place, and each save became a conflict copy.
 func (w *winFS) Create(p string, flags int, _ uint32) (int, uint64) {
+	if _, err := w.fs.Stat(w.ctx(), p); err == nil {
+		return -fuse.EEXIST, ^uint64(0)
+	} else if Classify(err) != ErrNotFound {
+		return errc(err), ^uint64(0)
+	}
 	h, err := w.fs.CreateFile(w.opener(), p, openFlags(flags)|os.O_RDWR)
 	if err != nil {
 		return errc(err), ^uint64(0)

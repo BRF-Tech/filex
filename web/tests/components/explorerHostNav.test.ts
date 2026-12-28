@@ -81,6 +81,21 @@ describe('a host’s Back', () => {
     expect(close).toMatch(/return false;\s*$/);
   });
 
+  it('leaves an open document to its own dialog, which asks when something in it is not saved', () => {
+    // Red up to 0.75.2: Back (and Escape on a computer) closed an app's document
+    // from under its question, and what was typed in it was gone.
+    const esc = between(fe, '  onClose: () => {', '  onFocusSearch:').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(esc).toContain('showRename.value = false;');
+    expect(esc).not.toContain('showPreview');
+    const pm = read('packages/core/src/modals/PreviewModal.vue');
+    expect(pm).toMatch(/<Modal\s[^>]*@close="requestClose"/);
+    const ask = between(pm, 'async function requestClose()', '\n}\n');
+    for (const s of ['draftActive.value', 'appFrameRef.value.confirmClose()']) {
+      expect(ask.indexOf(s)).toBeGreaterThan(-1);
+      expect(ask.indexOf(s)).toBeLessThan(ask.indexOf("emit('close')"));
+    }
+  });
+
   it('is on the explorer', () => {
     const exposed = between(fe, 'defineExpose({', '});');
     expect(exposed).toContain('canGoUp: () => upTarget() !== null,');
