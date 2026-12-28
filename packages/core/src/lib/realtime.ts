@@ -11,7 +11,8 @@
 // Degradation: if the ticket or the socket is unavailable (old backend, blocked
 // upgrade, unsupported env), `onFallback(true)` fires so the consumer can fall
 // back to plain API polling. The page always keeps working — every send is
-// guarded, connect() is wrapped, reconnects are capped.
+// guarded, connect() is wrapped, and a socket given up is still asked for now
+// and then.
 //
 // Signed out: the server closes a socket whose sign-in ended, and answers the
 // next ticket 401. The client stops there - no more attempts and no polling,
@@ -108,6 +109,9 @@ export interface RealtimeOptions {
 const PING_INTERVAL_MS = 25_000;
 const MAX_BACKOFF_MS = 15_000;
 const MAX_RETRIES = 6;
+/** How often a socket that was given up is still asked for, while the consumer
+ *  polls. */
+const FALLBACK_RETRY_MS = 30_000;
 
 export class RealtimeClient {
   private ws: WebSocket | null = null;
@@ -126,6 +130,7 @@ export class RealtimeClient {
 
   constructor(opts: RealtimeOptions) {
     this.opts = opts;
+    if (typeof window !== 'undefined') window.addEventListener('online', this.onOnline);
     void this.connect();
   }
 
@@ -153,6 +158,7 @@ export class RealtimeClient {
   /** Tear down permanently — call on unmount. */
   close(): void {
     this.closed = true;
+    if (typeof window !== 'undefined') window.removeEventListener('online', this.onOnline);
     this.clearTimers();
     this.dropSocket();
   }
@@ -230,21 +236,29 @@ export class RealtimeClient {
     };
   }
 
-  // fail schedules a capped reconnect; after MAX_RETRIES it gives up on the live
-  // socket and flips to fallback (polling) mode.
+  // fail schedules a capped reconnect; after MAX_RETRIES the consumer is told
+  // to poll, and the socket is still asked for, less often: a network that was
+  // away for a minute used to leave the page without it until it was opened
+  // again (#211).
   private fail(): void {
     if (this.closed || this.reconnectTimer) return;
-    if (this.retries >= MAX_RETRIES) {
-      this.setFallback(true);
-      return;
-    }
-    const delay = Math.min(1000 * 2 ** this.retries, MAX_BACKOFF_MS);
-    this.retries += 1;
+    const givenUp = this.retries >= MAX_RETRIES;
+    if (givenUp) this.setFallback(true);
+    else this.retries += 1;
+    const delay = givenUp ? FALLBACK_RETRY_MS : Math.min(1000 * 2 ** (this.retries - 1), MAX_BACKOFF_MS);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       void this.connect();
     }, delay);
   }
+
+  /** The network is back: ask now, not when the wait is over. */
+  private onOnline = (): void => {
+    if (this.closed || this.signedOut || this.ws || !this.reconnectTimer) return;
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    void this.connect();
+  };
 
   private setFallback(active: boolean): void {
     if (this.fallback === active) return;

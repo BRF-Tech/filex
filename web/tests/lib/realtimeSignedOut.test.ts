@@ -74,14 +74,38 @@ describe('a socket whose sign-in ended', () => {
     rt.stop();
   });
 
-  it('a server that is away is asked again and then polled, as before', async () => {
+  // #211: the page polled, and never asked for the socket again.
+  it('a server that is away is polled, and live again once it is back', async () => {
     const { rt, reload } = await live();
     answer = 503;
     asked = 0;
     sockets[0].onclose?.();
     await vi.advanceTimersByTimeAsync(10 * 60_000);
-    expect(asked).toBe(6);
+    expect(asked).toBeGreaterThan(6);
+    expect(asked, 'not a storm').toBeLessThan(30);
+    expect(rt.degraded.value).toBe(true);
     expect(reload).toHaveBeenCalled();
+    answer = 200;
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(sockets).toHaveLength(2);
+    sockets[1].onopen?.();
+    expect(rt.degraded.value, 'the warning goes').toBe(false);
     rt.stop();
+  });
+
+  it('asks at once when the network is back, and not after it is closed', async () => {
+    const { rt } = await live();
+    answer = 503;
+    sockets[0].onclose?.();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    answer = 200;
+    window.dispatchEvent(new Event('online'));
+    await flushPromises();
+    expect(sockets).toHaveLength(2);
+    rt.stop();
+    asked = 0;
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked).toBe(0);
   });
 });

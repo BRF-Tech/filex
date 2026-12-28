@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.75.2] - 2026-12-28
+
+### Fixed
+
+- **The live connection comes back by itself after a longer interruption.** The
+  page gave up after about 45 seconds without the network and kept *No live
+  connection* until it was opened again. It now asks again every 30 seconds, and
+  at once when the computer says the network is back (#211).
+- **A sync failure leaves the operations panel once syncing works again.** In the
+  desktop app the red count stayed until the window was closed, and the same
+  failure happening a second time was not shown (#211).
+
 ## [0.75.1] - 2026-12-28
 
 ⚠ **Before you upgrade, if a script or a mapped drive writes readable files into

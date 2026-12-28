@@ -181,6 +181,38 @@ describe('shared transfer center', () => {
     expect(failed[0]).toMatchObject({ name: 'docs://', error: 'HTTP 401' });
   });
 
+  // #211: the engine worked again, and the badge stayed red until the window closed.
+  it('a sync failure is over once the engine works again, and the same one later is new', () => {
+    const center = useOperations();
+    const pub = createTransferPublisher(center);
+    pub.sync({ running: true, lastError: null, active: null });
+    pub.sync({ running: true, lastError: 'server unreachable', active: null });
+    expect(center.errorCount.value).toBe(1);
+    pub.sync({ running: false, lastError: null, active: null });
+    expect(center.errorCount.value, 'a stopped engine has not recovered').toBe(1);
+    pub.sync({ running: true, lastError: null, active: null });
+    expect(center.errorCount.value).toBe(0);
+    pub.sync({ running: true, lastError: 'server unreachable', active: null });
+    expect(center.errorCount.value).toBe(1);
+  });
+
+  it('a run that ends well ends the failure before it, and a row put away stays away', () => {
+    const center = useOperations();
+    const pub = createTransferPublisher(center);
+    const run = { remote: 'docs://', phase: 'transfer', done: 0, total: 2 };
+    pub.sync({ running: true, lastError: null, active: run });
+    pub.sync({ running: true, lastError: 'server unreachable', active: null });
+    pub.sync({ running: true, lastError: null, active: run });
+    pub.sync({ running: true, lastError: null, active: null });
+    expect(center.errorCount.value).toBe(0);
+    pub.sync({ running: true, lastError: 'server unreachable', active: null });
+    center.dismiss(center.active.value.find((o) => o.status === 'error')!.key);
+    const before = center.active.value.length;
+    pub.sync({ running: true, lastError: null, active: null });
+    expect(center.active.value.length).toBeLessThanOrEqual(before);
+    expect(center.errorCount.value).toBe(0);
+  });
+
   it('a Retry that fails again the same way comes back as a row of its own', () => {
     const center = useOperations();
     const pub = createTransferPublisher(center);

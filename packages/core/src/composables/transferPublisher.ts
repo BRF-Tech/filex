@@ -17,6 +17,7 @@ export function createTransferPublisher(center: OperationsStore) {
   let sequence = 0;
   function channel(kind: 'drag-out' | 'sync') {
     let current: OperationInput | undefined;
+    let failed: OperationInput[] = [];
     return {
       publish(name: string, done: number, total: number, status: OperationInput['status'], error: string | null, controls: Controls) {
         if (status !== 'running' && current?.status === status && current.error === error && current.name === name) return;
@@ -28,7 +29,17 @@ export function createTransferPublisher(center: OperationsStore) {
           cancellable: !!controls.cancel,
           retryable: !!controls.retry && (status === 'error' || status === 'aborted'),
         };
+        if (status === 'error') failed.push(current);
         center.sync(kind, [{ input: current, actions: controls }]);
+      },
+      /** What failed works again: its rows still on screen are done, and go
+       *  to the history as a finished one does. */
+      recovered() {
+        const rows = failed.filter((f) => center.active.value.some((o) => o.key === `${kind}:${f.id}`));
+        failed = [];
+        if (current?.status === 'error') current = undefined; // the same one later is a new row
+        if (!rows.length) return;
+        center.sync(kind, rows.map((f) => ({ input: { ...f, status: 'done', error: null, retryable: false } })));
       },
       running: () => current?.status === 'running',
       /** A new attempt starts: forget the last outcome, so the next one is a
@@ -100,6 +111,12 @@ export function createTransferPublisher(center: OperationsStore) {
       // A run ended that was watched, a retried one did, or the engine has a
       // different error to say: anything else is the same picture as before.
       const fresh = err !== null && (retried || err !== known);
+      // #211: a pass without a failure is what ends an earlier error. The row
+      // stayed red for as long as the window was open.
+      if (err === null && state.running) {
+        sync.recovered();
+        known = null; // the same failure after this is a new one
+      }
       if (!remote && !fresh) return;
       sync.publish(remote || (retried ? retriedName : ''), 0, 0,
         err ? 'error' : state.running ? 'done' : 'aborted', err, ctl);

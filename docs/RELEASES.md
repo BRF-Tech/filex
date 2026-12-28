@@ -19,14 +19,126 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.75.0, 27 December 2026
-A minor for everyone, with a security fix: please upgrade, and read the notes first if you use single sign-on. filex now tells you who is editing a document: the explorer marks it, a second person is told before they start, and filex mount and WebDAV take part. Rename many items at once with a preview and Undo. Move your files over from your own Nextcloud. Search by meaning and suggested tags are there for administrators who turn them on, over a local Ollama or a service of their choice. The desktop app lists and opens what you keep on the computer without the server, and "Send to filex" is in the file manager's right-click menu. Phones get row swipes, language packs translate the phone and desktop apps, a check finds damaged files, and changing your password can sign out your phones and computers too. Two changes that want one name at the same moment no longer replace one file with the other. Security: an account can no longer be reached through an email address its own user wrote. A new address counts once the link mailed to it is confirmed. Thanks to @nik-kl for the report. Before you upgrade: with SSO, LDAP, Windows, PAM or a header proxy, look through Admin, Users, filter Waiting, right after the first start: a marked account opens through that provider only once its address is confirmed. allow_plaintext is gone from the agent API and the MCP tools, and the server refuses a file that is not encrypted in an encrypted folder. The CHANGELOG has the full notes. The migrations run on the first start.
+::: tip Latest - v0.75.1, 28 December 2026
+A security patch: please upgrade. On a multi-tenant install, only the platform operator can say where a storage points now; if your tenants' administrators could sign in before, check that every storage still points where you set it. Sign-in attempts that arrive together count against the limit, Starred and Recent show only what you may open, an API key limited to a folder reaches only that folder's uploaders and assistant conversations, and a password reset ends every sign-in at once. Two things to read first if you use encrypted folders: WebDAV refuses a readable file in one now, and a copy made with an older filex sync or Keep on this computer has no key file and cannot be opened until the next sync adds it. A save the server refuses over WebDAV no longer empties or deletes the document, and the header of a file list stays above the rows. There is no migration that needs you. Thanks to @sametyilmaztemel for five of the reports.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.75.0
-docker pull ghcr.io/brf-tech/filex:full-v0.75.0
+docker pull ghcr.io/brf-tech/filex:slim-v0.75.1
+docker pull ghcr.io/brf-tech/filex:full-v0.75.1
 ```
+
+## v0.75.1
+
+<span class="filex-release-date">28 December 2026</span>
+
+A security patch: please upgrade. On a multi-tenant install, only the platform operator can say where a storage points now; if your tenants' administrators could sign in before, check that every storage still points where you set it. Sign-in attempts that arrive together count against the limit, Starred and Recent show only what you may open, an API key limited to a folder reaches only that folder's uploaders and assistant conversations, and a password reset ends every sign-in at once. Two things to read first if you use encrypted folders: WebDAV refuses a readable file in one now, and a copy made with an older filex sync or Keep on this computer has no key file and cannot be opened until the next sync adds it. A save the server refuses over WebDAV no longer empties or deletes the document, and the header of a file list stays above the rows. There is no migration that needs you. Thanks to @sametyilmaztemel for five of the reports.
+
+## What changed
+
+⚠ **Before you upgrade, if a script or a mapped drive writes readable files into
+an end-to-end encrypted folder over WebDAV:** the server answers `403` there now
+and stores nothing (see *Changed*). Upload them in the web app with the folder
+unlocked, or write to a folder that is not encrypted.
+
+⚠ **Check your backups of encrypted folders:** a copy made with an older
+`filex sync` or *Keep on this computer*, or taken off a `filex mount` drive, has
+no key file and cannot be opened. The next sync adds it. To any other copy, add
+it while the folder is still on the server:
+`filex client download "docs://Folder/.filex-e2e.json" /backup/Folder/`. Copies
+made over WebDAV, SFTP, FTPS, NFS or S3, as a .zip or by replication have it.
+
+### Security
+
+- **On a multi-tenant install, where a storage points is the platform operator's**.
+- **The sign-in attempt limit counts attempts that arrive together**.
+- **A password reset ends what the old password opened, at once**.
+- **What an open page hears follows the account's current permissions**.
+- **A vault opened as a drive asks for a login of its own on macOS and Linux**.
+- **Starred and Recent show only what you can open now**.
+- **An API key limited to a folder reaches only the uploaders in that folder**.
+- **An API key limited to a folder has only the assistant conversations of that folder**.
+- **"Open with filex" no longer sends a document of an open vault to the server unencrypted**.
+
+### Added
+
+- **"End all other access too" on a reset.** An administrator who resets
+  somebody's password or two-factor, and a person who changes their own password,
+  can also delete the account's API keys, connected apps, SSH keys, S3 keys and
+  NFS exports. It is off unless ticked, because backups and scripts use those
+  keys; the dialog says how many of them stay. Also `end_all_access` in the API
+  and MCP, and `--end-all-access` for `filex admin`.
+- `filex client login` warns when `FILEX_TOKEN` is set, because the commands then
+  use that key and not the sign-in just made.
+
+### Changed
+
+- ⚠ **WebDAV no longer stores an unencrypted file in an end-to-end encrypted
+  folder.** It answers `403`, as the web app and the agent API refuse it already.
+  Encrypted files, and copies of encrypted folders and vaults, still go in.
+- `filex decrypt` says where a missing key file is and how to get it, and
+  `filex client ls` says when it leaves one out of a listing.
+
+### Fixed
+
+- **The header of a file list stays above the rows scrolled under it.** The tick
+  box and name of a row were drawn over the *Name* heading (#209).
+- **Trash shows the trash when the folder behind it refreshes at that moment.**
+  A refresh that came while the trash was still loading put the folder back on
+  screen, with *Trash* selected in the panel.
+- **The admin search's panel stays under its box** when the top bar is still
+  filling in as it opens.
+- **`filex sync` and *Keep on this computer* copy an encrypted folder's key
+  file.** `.filex-e2e.json` was left out without a word, and nobody could open the
+  copy. The first run after the update brings it. When the key file here and the
+  one on the server differ, neither is touched and every run says so. A folder
+  encrypted on this computer no longer has its key file sent again on every run.
+- **A save the server refuses over WebDAV no longer empties or deletes the
+  document.** With a full quota or a file over the upload limit, a program on
+  Windows could leave the document at 0 bytes without an error, or delete it
+  after a failed copy. Whichever step is refused, the document's name ends up
+  with the old document or the new one, the program is told, and other files in
+  the folder are not held back.
+- **An upload over WebDAV that breaks off no longer replaces the file** with the
+  part that arrived.
+- **An encrypted folder that is moved or copied into another one over WebDAV is
+  checked for readable files**, and a folder inside an encrypted folder can be
+  locked.
+- **A blocked file type is refused when the file is opened** over WebDAV, before
+  anything is written. A file over the account's upload limit answers `413`.
+- **A file saved twice within one second is read again on Windows**, instead of
+  its older version from the system's cache.
+- **`filex vault mount` says when a save was refused.** What could not be sent is
+  kept encrypted on the computer (`~/.filex/unsaved`, opened with
+  `filex decrypt`), the last message says so, and the command ends with an error.
+  A refused save deletes what it had uploaded, and nothing is uploaded when there
+  is not enough room.
+- **Making a storage read-only also stops a vault session that is open.**
+- **`filex mount`: a program that saves with one rename over the document no
+  longer gets an error.** The mount refused to rename onto a name that was
+  taken, which many editors do on Linux, and Windows' `ReplaceFile` when it is
+  given no backup name or one that is there already. The document keeps its
+  history, and another person's save is kept beside it, as with Office. A
+  rename that may not replace anything is still refused. On macOS and Linux,
+  saving over a file no longer fails with "file exists" a few seconds after it
+  was listed.
+- **An API key is no longer answered as invalid while the database does not
+  answer.** The answer is `503` and not `401`, so the apps keep the key and try
+  again. `/api/oauth/revoke` answers `503` too, and not `200`, when it could not
+  look the token up.
+- **A page that was signed out stops asking for its live connection**, and a
+  change it could not send stays kept in the browser for the next opening.
+- A second Ctrl-C that comes right after the first one ends `filex serve` at once;
+  it could be missed, and the server then finished its shutdown first.
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0751---2026-12-28), with each security fix in full.
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.75.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.75.1`
 
 ## v0.75.0
 
@@ -1745,129 +1857,13 @@ Files On-Demand comes to File Explorer on Windows, and this release fixes two re
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.68.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.68.0`
 
-## v0.67.0
-
-<span class="filex-release-date">9 December 2026</span>
-
-Folders open under a drag, a shared file drags straight to the desktop, and an S3 key can answer to a bucket name of its own. Hold a dragged file or folder over a folder - a row, a card, a crumb of the path above the listing - and it opens after a moment, so one drag takes an item several folders down or back up; files dragged in from the computer open folders too, and the wait (Quickly, After a moment, Slowly or Off) is under User settings → Preferences (discussion #104). On a share link's page in Chrome, Edge or another Chromium browser, a file's Download button and a folder's Download all (ZIP) drag onto the desktop as the file itself; every drop counts against the link's download limit, a spent link fails the drop, and a PIN link drags only once it is open, without the PIN ever being in the dragged address (discussion #112). An S3 access key can answer to a virtual bucket - the one bucket name it then knows - so an application that expects a bucket of its own gets one folder of a shared bucket without learning which bucket it is, thanks to @mgarmash (PR #162, issue #161). The folder chooser behind Move to, Copy to and save-as now draws a folder's color and emblem, as the listing does. Fixes: SFTP, FTPS and NFS refuse a write over the quota in their own words (FTPS 552, NFS Disk quota exceeded) instead of a failure a client retries, deleting a storage removes the records apps kept on its files, and directory sync says when the groups it brings in stay empty. Security: an FTPS reply and the failure of a staged upload no longer carry a storage's own error text - a request id points to the log instead. The upgrade runs one database migration.
-
-## What changed
-
-### Security
-
-- **An FTPS reply no longer carries a storage's own error text**.
-- **A staged upload that fails in the background no longer shows the storage's error text**.
-
-### Added
-
-- **An S3 access key can answer to a bucket name of its own** (a *virtual
-  bucket*; by @mgarmash in [PR #162](https://github.com/BRF-Tech/filex/pull/162),
-  for [GitHub #161](https://github.com/BRF-Tech/filex/issues/161); task #430).
-  An application that expects a bucket of its own, say `ratings`, can be
-  handed one folder of a shared bucket without knowing it: the key's bucket
-  and folder, rooted or not, stay as they were, and the client addresses
-  `ratings` path-style or virtual-hosted. While the name is set it is the only
-  one the key answers to: the bucket's own name, its storage uid and every
-  other bucket are NoSuchBucket, and listings, multipart answers and copy
-  sources speak the virtual name throughout. Presigned URLs work unchanged,
-  as the name is translated after the signature is verified. Without **Show
-  folder as root** the name is a pure rename. The name is chosen beside the
-  bucket under **Connections → S3**, the key list shows it with the bucket it
-  stands for, and the connection guide writes it into that key's commands. It
-  follows S3's bucket-name rule (3 to 63 lowercase letters, digits and
-  hyphens, a letter or digit at each end, no dot) so both addressing styles
-  reach it, and is never the bucket's own name or shaped like a storage uid;
-  anything else is refused as `s3_key_virtual_bucket_invalid`, in the
-  reader's language.
-  [PROTOCOLS.md](./PROTOCOLS.md#the-one-thing-to-understand-first-credentials),
-  the `virtual_bucket` field: [BACKEND.md](./BACKEND.md#getpost-apiauths3-keys-).
-- **Folders open while a dragged item is held over them**
-  ([GitHub Discussion #104](https://github.com/BRF-Tech/filex/discussions/104);
-  task #230). A file or folder dragged over a folder - a row of the list, a
-  card of the grid or the gallery, a crumb of the path above the listing -
-  opens that folder after a moment, so an item goes several folders down, or
-  back up through the path, in one drag; let go and it lands in the folder
-  that opened. Files dragged in from the computer open folders the same way
-  and are uploaded into the folder they were dropped in, with that folder's
-  encryption. A line filling along the folder's edge shows the wait; its
-  length - *Quickly*, *After a moment* (the default, 0.8 s), *Slowly* - or
-  *Off* is **User settings → Preferences → Open folders while dragging**,
-  kept on the account. A folder never opens under its own drag, the folder on
-  screen's own crumb never springs, and with reduced motion the line is drawn
-  full instead of moving; a screen reader hears which folder opened. Every
-  surface that shows the explorer has it: the web app, the desktop app and
-  the embeds. In the split pane, rows dragged inside filex open folders too;
-  files from the computer open folders in the main view only, the one their
-  upload goes to. [FEATURES.md](./FEATURES.md),
-  [UPLOADS.md](./UPLOADS.md#folders-that-open-under-a-drag).
-- **Drag a file from a share link's page to the desktop**
-  ([GitHub Discussion #112](https://github.com/BRF-Tech/filex/discussions/112);
-  task #240). On the link's page, a document's **Download** button and a
-  folder's **Download all (ZIP)** button drag straight onto the desktop or
-  into a folder on the computer, and arrive as the file (the archive as
-  `<folder>.zip`), in Chromium-based browsers; Firefox and Safari keep
-  dropping the link's address. The files inside a folder are still listed on
-  the link's plain page, where they drag as links. Each drop goes through the
-  address a click downloads from, so it takes one off the link's download
-  limit, and a spent link fails the drop instead of handing out the file. A
-  PIN link drags only once it is open, on its unlock cookie: the PIN is never
-  in the dragged address, and a drop whose unlock has run out fails (`401`)
-  instead of saving the PIN form under the file's name (`drag=1`). The archive
-  is asked for as `?zip=wait`; a reverse proxy in front of filex needs a read
-  timeout longer than a large folder takes to zip. [SHARING.md](./SHARING.md#dragging-a-file-from-the-links-page-to-the-desktop-067).
-
-### Fixed
-
-- **The folder chooser draws a folder's color and emblem** (task #426,
-  following [#157](https://github.com/BRF-Tech/filex/issues/157)). 0.66.0
-  drew a folder's appearance in the list, the grid, the gallery, the details
-  panel and the command palette, but the rows of the chooser behind **Move
-  to**, **Copy to**, a new document's folder, an app's file chooser and
-  save-as drew every folder as the default one, so a team that sorts its
-  folders by color lost the colors exactly where it decides where things go.
-  The rows now take the same tile as the listing behind them, in the web
-  app, the desktop app and every embed: the color, the emblem once its
-  picture is loaded, and for an encrypted folder its padlock in the folder's
-  color. [thumbnails.md → Folder appearance](./thumbnails.md#design-notes-066-folder-appearance).
-- **SFTP, FTPS and NFS refuse a write over the quota in their own words**
-  (task #429). An account over its quota or its per-file upload limit was
-  refused in each protocol's generic failure with the quota package's words:
-  FTPS `550 Issue during transfer: quota: exceeded`, NFS `NFS3ERR_IO` (a
-  failing disk, which a client retries), SFTP `SSH_FX_FAILURE` "quota:
-  exceeded". FTPS now answers `552`, FTP's "exceeded storage allocation"; NFS
-  `NFS3ERR_DQUOT` ("Disk quota exceeded") for the quota and `NFS3ERR_FBIG`
-  for the per-file limit; SFTP, whose version 3 has no quota status,
-  `SSH_FX_FAILURE` with *quota exceeded* or *the file is larger than your
-  per-file upload limit*. [QUOTAS.md](./QUOTAS.md#a-quota-and-the-storage-limit).
-- **Deleting a storage removes the apps' records on its files** (task #429).
-  The records an app keeps on a file (`state_set`) have no link to the
-  storage's row, so the catalogue and the grants went with a deleted storage
-  and the records stayed behind with nothing to point at. They now go in the
-  same transaction, the trash's too
-  ([APP-PLUGINS-API.md → Per-file state goes with its file](./APP-PLUGINS-API.md#per-file-state-goes-with-its-file)).
-- **Directory sync says when the groups it brings in stay empty** (task
-  #429). With `group_attr: off` (`FILEX_LDAP_GROUP_ATTR=off`) and no
-  `group_filter`, sync brings the directory's groups in but reads nobody's
-  groups, so a role or a folder given to one reaches nobody - and the sync
-  report said nothing. The last run on the provider's card now says so, in
-  the reader's language (`group_members_unread` in the report;
-  [LDAP.md → Groups from the directory](./LDAP.md#groups-from-the-directory)).
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0670---2026-12-09), with each security fix in full.
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.67.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.67.0`
-
 ## Earlier releases
 
-The 168 releases before v0.67.0, in brief. Full notes are on GitHub.
+The 169 releases before v0.68.0, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.67.0](https://github.com/BRF-Tech/filex/releases/tag/v0.67.0) | 9 December 2026 | Folders open under a drag, a shared file drags straight to the desktop, and an S3 key can answer to a bucket name of its own. |
 | [v0.66.0](https://github.com/BRF-Tech/filex/releases/tag/v0.66.0) | 8 December 2026 | Folders get colours, new accounts get a quota, and the Helm chart gets every sign-in setting. |
 | [v0.65.1](https://github.com/BRF-Tech/filex/releases/tag/v0.65.1) | 7 December 2026 | A patch for share links and file requests opened by a browser that cannot run their page (discussion #154). |
 | [v0.65.0](https://github.com/BRF-Tech/filex/releases/tag/v0.65.0) | 6 December 2026 | A key limited to one folder now works over WebDAV, SFTP and FTPS, and is held to that folder there (issue #151). |
@@ -2039,4 +2035,4 @@ The 168 releases before v0.67.0, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-27 from 188 published releases.</small>
+<small>Last refreshed 2026-12-28 from 189 published releases.</small>
