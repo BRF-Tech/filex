@@ -12679,7 +12679,10 @@ filex-explorer {
 .fe-list__head {
   position: sticky;
   top: 0;
-  z-index: 2;
+  /* Above a row's frozen tick and Name (2) and its drop marker (3): on a level
+     with them, the later one in the page won, and a row scrolled up was drawn
+     over the header (GitHub #209). */
+  z-index: 4;
   background: var(--fe-bg);
 }
 

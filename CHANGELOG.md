@@ -108,6 +108,8 @@ made over WebDAV, SFTP, FTPS, NFS or S3, as a .zip or by replication have it.
 
 ### Fixed
 
+- **The header of a file list stays above the rows scrolled under it.** The tick
+  box and name of a row were drawn over the *Name* heading (#209).
 - **Trash shows the trash when the folder behind it refreshes at that moment.**
   A refresh that came while the trash was still loading put the folder back on
   screen, with *Trash* selected in the panel.
