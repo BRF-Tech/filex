@@ -400,16 +400,24 @@ export function stopForRemoval(st: SyncStatus | null | undefined, pairId: string
  * ⚠ One helper for both, because there were two ways and only one of them
  * stopped the pass: "Keep online only" removed the pair without it, and could
  * then move the folder to the Trash while that very pass was walking it.
+ *
+ * ⚠⚠ A Files On-Demand folder (`onDemand`) is held by its watcher the whole
+ * time, between passes and while paused, and the engine refuses to unregister
+ * a folder that is held: the watcher is always stopped, and has ended before
+ * the pair is removed (GitHub #214). A lock of another program stays a
+ * refusal: only this app's own watcher is stopped here.
  */
 export async function removeFolder(steps: {
   status: SyncStatus | null | undefined;
   pairId: string;
-  stop: () => void;
+  onDemand?: boolean;
+  /** Settles once the watcher has ended. */
+  stop: () => void | Promise<void>;
   remove: () => Promise<void>;
   refresh: () => Promise<void>;
 }): Promise<void> {
-  if (stopForRemoval(steps.status, steps.pairId)) steps.stop();
   try {
+    if (steps.onDemand || stopForRemoval(steps.status, steps.pairId)) await steps.stop();
     await steps.remove();
   } finally {
     await steps.refresh();

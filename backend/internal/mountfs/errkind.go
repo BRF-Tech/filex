@@ -65,7 +65,7 @@ func Classify(err error) ErrKind {
 		return ErrNone
 	}
 	switch {
-	case errors.Is(err, io.EOF):
+	case err == io.EOF: //nolint:errorlint // ⚠⚠ a request whose connection was cut wraps one
 		return ErrNone
 	case errors.Is(err, errReadOnly):
 		return ErrReadOnlyFS

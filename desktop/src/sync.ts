@@ -37,6 +37,7 @@ import {
 import { engineCopy, restartAgain, restartDelay, watchArgs, watchersWanted, type WatchPrefs } from './sync-policy.js';
 import { CURRENT_CHANNEL } from './channel.js';
 import { log } from './log.js';
+import { processEnded } from './proc-ended.js';
 
 export type { SyncActivity, SyncStatus, LiveState, PairHealth, LocalNote } from './syncstatus.js';
 
@@ -276,6 +277,8 @@ export interface SupervisorHooks {
 /** A run longer than this was healthy: a crash after it starts the backoff
  *  over rather than counting on (restartDelay). */
 const HEALTHY_RUN_MS = 2 * 60_000;
+/** How long stop() waits for a killed watcher to be gone. */
+const STOP_WAIT_MS = 10_000;
 
 /**
  * Keeps one `filex sync run --watch` process alive per signed-in account.
@@ -487,11 +490,15 @@ export class SyncSupervisor {
 
   /** Kills ONE account's watcher. Root migration renames mirrors on disk;
    *  a watcher mid-round holds the old paths in memory and would read the
-   *  half-moved tree as a mass local delete. reconcile() restarts it. */
-  stop(accountId: string): void {
+   *  half-moved tree as a mass local delete. reconcile() restarts it.
+   *  Settles once the process has ended (its locks go with it), or after
+   *  STOP_WAIT_MS. */
+  stop(accountId: string): Promise<void> {
     this.cancelRestart(accountId);
     const proc = this.procs.get(accountId);
+    let ended: Promise<void> = Promise.resolve();
     if (proc) {
+      ended = processEnded(proc, STOP_WAIT_MS);
       proc.kill();
       this.procs.delete(accountId);
     }
@@ -501,6 +508,7 @@ export class SyncSupervisor {
       st.active = null;
     }
     this.onChange();
+    return ended;
   }
 
   stopAll(): void {

@@ -2,6 +2,8 @@ package mountfs
 
 import (
 	"fmt"
+	"io"
+	"net/url"
 	"testing"
 
 	"github.com/brf-tech/filex/backend/internal/cliclient"
@@ -27,6 +29,9 @@ func TestClassify_NameRefusals(t *testing.T) {
 		{&cliclient.APIError{Status: 409}, ErrExists},
 		{&cliclient.APIError{Status: 507}, ErrNoSpace},
 		{&cliclient.APIError{Status: 500}, ErrIO},
+		// The end of a file is no failure. A connection that was cut is one.
+		{io.EOF, ErrNone},
+		{&url.Error{Op: "Get", URL: "http://filex", Err: io.EOF}, ErrIO},
 	}
 	for _, c := range cases {
 		if got := Classify(c.err); got != c.want {

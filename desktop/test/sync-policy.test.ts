@@ -459,6 +459,33 @@ test('taking a folder out of sync stops its pass first, then removes it, then lo
   assert.deepEqual(calls, ['remove', 'refresh'], 'the pair list is read again even when the remove failed');
 });
 
+// ⚠ A Files On-Demand folder is held by its watcher all the time, and the
+// engine refuses to unregister a held folder: the app told the person that it
+// was itself in the way, and Pause did not help (GitHub #214).
+test('a Files On-Demand folder is let go of before it is removed, between passes too', async () => {
+  const calls: string[] = [];
+  const steps = (st: SyncStatus | null, onDemand: boolean) => ({
+    status: st,
+    pairId: 'pair-1',
+    onDemand,
+    stop: async () => {
+      calls.push('stop');
+      await new Promise((r) => setTimeout(r, 20));
+      calls.push('ended');
+    },
+    remove: async () => void calls.push('remove'),
+    refresh: async () => void calls.push('refresh'),
+  });
+  for (const st of [running(), running({ running: false }), null]) {
+    calls.length = 0;
+    await removeFolder(steps(st, true));
+    assert.deepEqual(calls, ['stop', 'ended', 'remove', 'refresh']);
+  }
+  calls.length = 0;
+  await removeFolder(steps(running(), false));
+  assert.deepEqual(calls, ['remove', 'refresh'], 'an ordinary folder between passes: nothing to stop');
+});
+
 // Both of main.ts's ways out of sync go through it — read from the source, as
 // the net.fetch rule is (test/net-fetch-only.test.ts): the handlers are not
 // reachable without Electron.

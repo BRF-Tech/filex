@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   drive made with `filex mount` (WinFsp), each save put a copy named as a
   conflict beside the document. The document itself was always the latest save, so
   copies left by earlier saves of your own can be deleted.
+- **A mounted drive reports a dropped connection as an error.** When the server
+  went away in the middle of a request, for example while it restarted, a rename
+  or a delete that did not happen was reported to the program as done. A program
+  that saves by renaming a temporary file could say *saved* while the document
+  kept its old content.
+- **The desktop app can stop syncing a Files On-Demand folder again.** On
+  Windows, *Stop syncing* answered that the folder was in use by filex itself,
+  also after *Pause sync*. The app now lets go of the folder first (#214).
 
 ## [0.75.2] - 2026-12-28
 

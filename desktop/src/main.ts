@@ -1840,6 +1840,10 @@ function migrateLegacyLinuxNames(): void {
  */
 const rootMoves = new Set<string>();
 
+/** Accounts whose watcher is stopped while one of their folders is taken out
+ *  of sync (removeSyncedFolder): none is started until that has ended. */
+const folderRemovals = new Set<string>();
+
 /** The engine's reason for refusing the last window Settings asked for (its
  *  sentence, `filex sync window --json`), until a window is accepted. */
 let syncWindowProblem: string | null = null;
@@ -1998,7 +2002,7 @@ async function refreshPairs(): Promise<void> {
   await supervisor?.reconcile(
     watcherAccounts(state.accounts, {
       paused: state.syncPaused === true,
-      moving: rootMoves,
+      moving: new Set([...rootMoves, ...folderRemovals]),
       onDemand: new Set(knownPairs.filter((p) => p.on_demand).map((p) => p.account ?? '')),
     }),
     (id) => state.accounts.find((a) => a.id === id)?.token ?? null,
@@ -2531,15 +2535,22 @@ async function confirmOnDemandOff(p: Pair): Promise<boolean> {
 }
 
 async function removeSyncedFolder(pairId: string): Promise<void> {
-  const account = knownPairs.find((p) => p.id === pairId)?.account;
+  const pair = knownPairs.find((p) => p.id === pairId);
+  const account = pair?.account;
   await removeFolder({
     pairId,
+    onDemand: pair?.on_demand === true,
     status: account ? supervisor?.statuses().find((s) => s.accountId === account) : undefined,
-    stop: () => {
-      if (account) supervisor?.stop(account);
+    stop: async () => {
+      if (!account) return;
+      folderRemovals.add(account);
+      await supervisor?.stop(account);
     },
     remove: () => removePair(pairId),
-    refresh: () => refreshPairs(),
+    refresh: () => {
+      if (account) folderRemovals.delete(account);
+      return refreshPairs();
+    },
   });
   forgetUnusedFolders();
 }
