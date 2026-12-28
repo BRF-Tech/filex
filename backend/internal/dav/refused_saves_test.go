@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -50,6 +51,11 @@ type winDrive struct {
 
 func newWinDrive(t *testing.T) *winDrive {
 	t.Helper()
+	// The journal of saves (protocolsync/replacesave.go) knows a new file by its
+	// storage, its row and the second it was made in: one catalogue in one
+	// process, as filex runs. The test before this one has the same ids in a
+	// database of its own, so its second has to be over.
+	time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second)))
 	ha, st := versionedHarness(t)
 	ha.h.cfg.Quota = quota.New(ha.store)
 	ha.h.cfg.Versions = versioning.New(ha.store, ha.resolver)
