@@ -1,9 +1,11 @@
 package ondemand
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -438,7 +440,9 @@ func (p *Provider) convertFolder(lc local) bool {
 }
 
 // uploadNew uploads a file made here; a name the server already has keeps
-// both (the local file takes a conflict name on both sides).
+// both (the local file takes a conflict name on both sides), unless the two
+// are the same: a folder taken out of sync and turned on again still holds
+// what had been downloaded.
 func (p *Provider) uploadNew(ctx context.Context, lc local) {
 	remote, err := p.remoteOf(lc.path, nil)
 	if err != nil {
@@ -446,6 +450,10 @@ func (p *Provider) uploadNew(ctx context.Context, lc local) {
 	}
 	e, err := p.R.Upload(ctx, lc.path, remote, "none")
 	if errors.Is(err, ErrChanged) {
+		if same := p.sameOnServer(ctx, lc.path, remote); same != nil {
+			_ = p.convert(lc.path, lc.name, same)
+			return
+		}
 		p.keepBoth(ctx, lc, false)
 		return
 	}
@@ -457,6 +465,46 @@ func (p *Provider) uploadNew(ctx context.Context, lc local) {
 		return
 	}
 	p.report(Event{Code: "ondemand.uploaded", Path: lc.path})
+}
+
+// sameOnServer is the server's file at remote when it holds the very bytes
+// of the file at path, nil otherwise (also when that cannot be told). Only
+// files of one size are read, and only as far as they agree.
+func (p *Provider) sameOnServer(ctx context.Context, path, remote string) *Entry {
+	before, err := os.Stat(path)
+	if err != nil {
+		return nil
+	}
+	e, err := p.R.Stat(ctx, remote)
+	if err != nil || e.Dir || e.E2E || e.Size != before.Size() {
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	for off := int64(0); off < e.Size; {
+		n := min(p.block(), e.Size-off)
+		theirs, err := p.R.ReadRange(ctx, remote, off, n)
+		if err != nil || len(theirs) == 0 || int64(len(theirs)) > n {
+			return nil
+		}
+		ours := make([]byte, len(theirs))
+		if _, err := io.ReadFull(f, ours); err != nil || !bytes.Equal(ours, theirs) {
+			return nil
+		}
+		off += int64(len(theirs))
+	}
+	// Neither side may have changed while they were compared.
+	after, err := os.Stat(path)
+	if err != nil || after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+		return nil
+	}
+	if now, err := p.R.Stat(ctx, remote); err != nil || now.Size != e.Size || now.MTime != e.MTime {
+		return nil
+	}
+	return e
 }
 
 // uploadEdit uploads an edited placeholder, on the condition that the

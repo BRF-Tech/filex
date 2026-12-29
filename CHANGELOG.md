@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.75.3] - 2026-12-28
+## [0.75.3] - 2026-12-29
 
 ### Fixed
 
@@ -23,10 +23,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   went away in the middle of a request, for example while it restarted, a rename
   or a delete that did not happen was reported to the program as done. A program
   that saves by renaming a temporary file could say *saved* while the document
-  kept its old content.
+  kept its old content. One case stays on a WinFsp drive: Windows does not pass
+  the error of a delete on, so the file can look deleted until the folder is
+  listed again. It is still on the server.
 - **The desktop app can stop syncing a Files On-Demand folder again.** On
   Windows, *Stop syncing* answered that the folder was in use by filex itself,
-  also after *Pause sync*. The app now lets go of the folder first (#214).
+  also after *Pause sync*. The app now lets go of the folder first, also while a
+  file in it is being downloaded (#214).
+- **Turning a Files On-Demand folder on no longer fails now and then.** With
+  another folder already syncing, Windows could answer *Access to the cloud file
+  is denied*.
+- **A Files On-Demand folder that is turned on again makes no needless conflict
+  copies.** A file left in the folder that is the same as the one on the server
+  was uploaded a second time under a conflict name. Files that differ are both
+  kept, as before.
 
 ## [0.75.2] - 2026-12-28
 

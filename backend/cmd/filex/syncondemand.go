@@ -721,10 +721,14 @@ func addOnDemand(cmd *cobra.Command, st *filesync.Store, p filesync.Pair) error 
 	if err := odCheckFolder(abs); err != nil {
 		return err
 	}
-	p, err = st.AddPair(p)
+	// ⚠ Held until the folder is registered: a watcher that is running for
+	// another folder reads the new pair at once and registers it too, and
+	// Windows refuses one of two registrations made at the same time.
+	p, lk, err := st.AddPairHeld(p)
 	if err != nil {
 		return err
 	}
+	defer lk.Release()
 	if _, err := odRegister(p); err != nil {
 		_ = st.RemovePair(p.ID)
 		return fmt.Errorf("register %s with File Explorer: %w", p.Local, err)

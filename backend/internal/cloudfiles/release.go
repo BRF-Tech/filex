@@ -1,8 +1,11 @@
 package cloudfiles
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 // Release turns the placeholders under root into what stays on this
@@ -34,9 +37,59 @@ func Release(root string, dryRun bool, say func(what, path string)) error {
 			return nil
 		}
 	}
-	_, err := release(root, dryRun, say)
-	return err
+	return releaseSettled(func() error {
+		_, err := release(root, dryRun, say)
+		return err
+	}, func() error { return settle(root) })
 }
+
+// errProviderTerminated is ERROR_CLOUD_FILE_PROVIDER_TERMINATED, "The cloud
+// file provider exited unexpectedly".
+const errProviderTerminated = syscall.Errno(404)
+
+// releaseSettled runs release, and once more after settle when it ran into
+// a file whose download was cut. A provider that ends without disconnecting
+// (killed, crashed) while a program waits for a file leaves that file
+// answering every open and delete with errProviderTerminated. Waiting does
+// not help (90 s of trying, Windows lab, #214); a provider that connects
+// and disconnects in order does. release may run again over its own work.
+func releaseSettled(release, settle func() error) error {
+	err := release()
+	if !errors.Is(err, errProviderTerminated) {
+		return err
+	}
+	if serr := settle(); serr != nil {
+		return errors.Join(err, serr)
+	}
+	return release()
+}
+
+// settle connects to root and disconnects again.
+func settle(root string) error {
+	c, err := Connect(root, refuser{}, ConnectOptions{})
+	if err != nil {
+		return err
+	}
+	return c.Close()
+}
+
+// errLettingGo is what a refuser answers.
+var errLettingGo = errors.New("cloudfiles: the folder is being let go")
+
+// refuser is the provider of a root that is being released: nothing is
+// listed, sent, deleted or renamed through it, so what a program does in the
+// folder in that moment neither reaches the server nor marks a folder as
+// listed that was not.
+type refuser struct{ NopProvider }
+
+func (refuser) FetchPlaceholders(context.Context, *Request) ([]Placeholder, error) {
+	return nil, errLettingGo
+}
+func (refuser) FetchData(context.Context, *Request, int64, int64, *DataWriter) error {
+	return errLettingGo
+}
+func (refuser) Delete(context.Context, *Request, DeleteInfo) error { return errLettingGo }
+func (refuser) Rename(context.Context, *Request, RenameInfo) error { return errLettingGo }
 
 // release handles the entries of dir and returns how many stay in it.
 func release(dir string, dryRun bool, say func(what, path string)) (int, error) {

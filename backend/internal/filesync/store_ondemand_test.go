@@ -114,3 +114,44 @@ func TestSetOnDemandBy(t *testing.T) {
 		t.Fatal("an ordinary pair got an Explorer owner")
 	}
 }
+
+// A watcher that runs for another folder reads a new pair at once. While its
+// maker still works on it (Files On-Demand registers the folder with
+// Explorer), the pair's lock says so, from before the pair can be read (#214).
+func TestAddPairHeld(t *testing.T) {
+	st := &Store{Dir: t.TempDir()}
+	folder := t.TempDir()
+	p, lk, err := st.AddPairHeld(Pair{Local: folder, Remote: "docs://", OnDemand: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairs, err := st.LoadPairs()
+	if err != nil || len(pairs) != 1 || pairs[0].ID != p.ID {
+		t.Fatalf("pairs = %+v, %v", pairs, err)
+	}
+	if _, err := st.LockPair(p.ID); !errors.Is(err, ErrPairBusy) {
+		t.Fatalf("lock while it is being made: %v; want ErrPairBusy", err)
+	}
+	lk.Release()
+	again, err := st.LockPair(p.ID)
+	if err != nil {
+		t.Fatalf("lock once it is made: %v", err)
+	}
+	again.Release()
+
+	seen := -1
+	if _, err := st.addPair(Pair{Local: t.TempDir(), Remote: "other://", OnDemand: true}, func(string) error {
+		now, err := st.LoadPairs()
+		seen = len(now)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if seen != 1 {
+		t.Errorf("%d pairs were there when the second was locked; want 1, not itself", seen)
+	}
+
+	if _, lk, err := st.AddPairHeld(Pair{Local: folder, Remote: "third://", OnDemand: true}); err == nil || lk != nil {
+		t.Errorf("an overlapping folder: lock %v, error %v; want no lock and an error", lk, err)
+	}
+}

@@ -331,6 +331,43 @@ func TestEditAgainstServerChangeKeepsBoth(t *testing.T) {
 	eq(t, "the other person is told", g.r.kept, []string{adapter + "doc.txt|" + conflict + "|false"})
 }
 
+// A folder taken out of sync keeps what had been downloaded as ordinary
+// files. Turned on again, those are the server's files, not second versions of
+// them (#214); one that differs, also at the same size, still keeps both.
+func TestFileAlreadyHereThatTheServerHasToo(t *testing.T) {
+	g := newRig(t)
+	g.p.Block = 4
+	g.r.put("same.txt", "0123456789")
+	g.r.put("empty.txt", "")
+	g.r.put("differs.txt", "0123456789")
+	g.r.put("longer.txt", "0123456789")
+	g.open("")
+	for name, content := range map[string]string{"same.txt": "0123456789", "empty.txt": "", "differs.txt": "012345678X", "longer.txt": "0123456789 and more"} {
+		g.f.forget(g.path(name)) // an ordinary file of its own
+		g.f.edit(t, g.path(name), content)
+	}
+	g.tick(false)
+	g.tick(false)
+	for _, name := range []string{"same.txt", "empty.txt"} {
+		st := g.state(name)
+		eq(t, name+" is the server's file now", st.Placeholder && st.InSync, true)
+	}
+	var copies []string
+	for _, n := range names(t, g.root) {
+		if strings.Contains(n, "conflict") {
+			copies = append(copies, n[:strings.Index(n, " ")])
+			if !g.r.has(n) {
+				t.Errorf("%s is not on the server", n)
+			}
+		}
+	}
+	eq(t, "kept twice", copies, []string{"differs", "longer"})
+	for _, name := range []string{"same.txt", "differs.txt", "longer.txt"} {
+		srv, _ := g.r.get(name)
+		eq(t, name+" on the server", srv, "0123456789")
+	}
+}
+
 func TestNewFilesAndFoldersUpload(t *testing.T) {
 	g := newRig(t)
 	g.r.put("x.txt", "x")

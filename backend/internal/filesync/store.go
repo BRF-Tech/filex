@@ -110,7 +110,25 @@ func (s *Store) SavePairs(pairs []Pair) error {
 //
 // ⚠ Overlapping local roots are refused. Two pairs sharing a directory each
 // see the other's writes as user edits and push them back and forth forever.
-func (s *Store) AddPair(p Pair) (Pair, error) {
+func (s *Store) AddPair(p Pair) (Pair, error) { return s.addPair(p, nil) }
+
+// AddPairHeld is AddPair for a pair that is not ready yet: its lock is taken
+// before it is written, so a watcher that reads it at once waits until the
+// caller has finished and released the lock.
+func (s *Store) AddPairHeld(p Pair) (Pair, *PairLock, error) {
+	var lk *PairLock
+	p, err := s.addPair(p, func(id string) (err error) {
+		lk, err = s.LockPair(id)
+		return err
+	})
+	if err != nil {
+		lk.Release()
+		return p, nil, err
+	}
+	return p, lk, nil
+}
+
+func (s *Store) addPair(p Pair, before func(id string) error) (Pair, error) {
 	abs, err := filepath.Abs(p.Local)
 	if err != nil {
 		return p, err
@@ -169,6 +187,11 @@ func (s *Store) AddPair(p Pair) (Pair, error) {
 	}
 	if p.ID == "" {
 		p.ID = newPairID(pairs)
+	}
+	if before != nil {
+		if err := before(p.ID); err != nil {
+			return p, err
+		}
 	}
 	return p, s.SavePairs(append(pairs, p))
 }
