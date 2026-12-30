@@ -41,9 +41,15 @@ func TestLease_ARewindThatAdvancesIsNotHeld(t *testing.T) {
 				w := steppedRewind{done: tc.done, stepped: make(chan struct{}, 4)}
 				f.setup = func(s *ops.Service) { s.SetRewinder(w) }
 				f.boot(t)
-				op, err := f.svc.SubmitRewind(ctx, ops.OpRewind, f.st.ID, "/", 9, func(int64) error { return nil })
+				// The row is another server's before SubmitRewind starts the job:
+				// written after it, the job's own goroutine may have taken it.
+				op, err := f.svc.SubmitRewind(ctx, ops.OpRewind, f.st.ID, "/", 9, func(id int64) error {
+					return f.svc.Held(ctx, id, "dead.1", -time.Minute, ops.MaxUncleanStops-2, 2)
+				})
 				require.NoError(t, err)
-				require.NoError(t, f.svc.Held(ctx, op.ID, "dead.1", -time.Minute, ops.MaxUncleanStops-2, 2))
+				if over := f.svc.RewindOver(op.ID); over != nil {
+					<-over // it found the row taken
+				}
 				f.run()
 				defer f.stop()
 				select {
